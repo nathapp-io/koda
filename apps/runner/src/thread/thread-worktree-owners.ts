@@ -2,6 +2,16 @@ import type { SessionBackend } from '@nathapp/nax-agent';
 
 type FailureStage = 'shutdown' | 'transcript';
 
+/**
+ * The store error behind ACP_FINAL_TRANSCRIPT_FAILED. nax-agent-acp throws a NaxError, which has no
+ * `cause`, so the store error travels in `context.cause`; `error.cause` is the fallback.
+ */
+function transcriptFailureCause(error: Error): unknown {
+  const context = 'context' in error ? error.context : undefined;
+  if (typeof context === 'object' && context !== null && 'cause' in context) return context.cause;
+  return error.cause;
+}
+
 /** A thread keeps its checkout (or scratch directory) through the last operation the backend actually owns. */
 export class ThreadWorktreeLease {
   private readonly controller = new AbortController();
@@ -28,7 +38,8 @@ export class ThreadWorktreeLease {
             // Report storage failures separately. A physical shutdown failure retains the checkout.
             if (!backend.kind.startsWith('acp:') || !(error instanceof Error) ||
               !('code' in error) || error.code !== 'ACP_FINAL_TRANSCRIPT_FAILED') throw error;
-            if (!transcriptSignal?.aborted || error.cause !== transcriptSignal.reason) this.report('transcript', error.cause);
+            const cause = transcriptFailureCause(error);
+            if (!transcriptSignal?.aborted || cause !== transcriptSignal.reason) this.report('transcript', cause);
           }
         }, () => {});
         this.backends.add(closed);

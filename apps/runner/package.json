@@ -18,8 +18,8 @@
   },
   "dependencies": {
     "@nathapp/fleet-protocol": "workspace:*",
-    "@nathapp/nax-agent": "0.94.3",
-    "@nathapp/nax-agent-acp": "0.94.3",
+    "@nathapp/nax-agent": "0.94.4",
+    "@nathapp/nax-agent-acp": "0.94.4",
     "commander": "^12.0.0"
   },
   "devDependencies": {

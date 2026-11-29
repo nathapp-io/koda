@@ -4,9 +4,10 @@ import { dirname, join } from 'node:path';
 /**
  * Guards koda's patch of `@nathapp/nax-agent-acp` (`patches/@nathapp%2Fnax-agent-acp@<version>.patch`).
  * koda answers a thread ask with text only (`readAnswer` in thread-job-run.ts), never structured `answers`.
- * Since 0.94.x the ACP client sends an all-select elicitation form through `askChoices`, where a text reply
- * matches no choice once the form has more than one field, so every such form would be declined. The patch
- * keeps those forms on the one-field-at-a-time `askQuestion` path. If a version bump drops the hunk, this fails.
+ * Since 0.94.x the ACP client sends an all-select elicitation form through `askChoices`. A text reply matches
+ * no choice once the form has more than one field: 0.94.3 declined the form, and 0.94.4 re-asks every field,
+ * so a koda user would answer twice. The patch keeps those forms on the one-field-at-a-time `askQuestion`
+ * path. If a version bump drops the hunk, this fails.
  */
 const packageDir = dirname(Bun.resolveSync('@nathapp/nax-agent-acp/package.json', import.meta.dir));
 const { answerElicitation } = (await import(join(packageDir, 'dist/client/elicitation.js'))) as {

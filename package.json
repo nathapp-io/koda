@@ -43,8 +43,7 @@
     "bun": ">=1.0.0"
   },
   "patchedDependencies": {
-    "@nathapp/nax-agent@0.94.3": "patches/@nathapp%2Fnax-agent@0.94.3.patch",
-    "@nathapp/nax-agent-acp@0.94.3": "patches/@nathapp%2Fnax-agent-acp@0.94.3.patch"
+    "@nathapp/nax-agent-acp@0.94.4": "patches/@nathapp%2Fnax-agent-acp@0.94.4.patch"
   },
   "overrides": {
     "deepmerge-ts": "^8.0.2",
