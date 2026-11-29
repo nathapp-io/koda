@@ -80,3 +80,6 @@ export interface SourceFile {
   path: string;
   content: string;
 }
+
+/** #535 SEC-1: the error code the default VCS HTTP client throws when a response body passes its cap. */
+export const VCS_RESPONSE_TOO_LARGE = 'VCS_RESPONSE_TOO_LARGE';

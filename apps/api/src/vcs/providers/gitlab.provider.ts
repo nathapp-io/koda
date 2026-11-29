@@ -1,6 +1,6 @@
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { IVcsProvider } from '../vcs-provider';
-import { VcsIssue, VcsPullRequest, VcsPrStatus, VcsCommit, CreatePrParams, SourceFile, IssueFetchResult } from '../types';
+import { VcsIssue, VcsPullRequest, VcsPrStatus, VcsCommit, CreatePrParams, SourceFile, IssueFetchResult, VCS_RESPONSE_TOO_LARGE } from '../types';
 import { HttpClient } from '../factory';
 import { ISSUES_PER_PAGE, MAX_ISSUE_PAGES, MAX_MR_LOOKUP_PAGES, inclusiveSince, laterOf, nextGitLabPage } from './pagination';
 
@@ -368,6 +368,9 @@ export class GitLabProvider implements IVcsProvider {
         }
       } catch (error: unknown) {
         const errorObj = error as Record<string, unknown>;
+        // #535: one file too large for the body cap is skipped, as GitHub's contents API skips files over 1 MB,
+        // so the rest of the commit is still indexed. Such a file is far over the index size cap anyway.
+        if (errorObj?.code === VCS_RESPONSE_TOO_LARGE) continue;
         const status = (errorObj?.response as Record<string, unknown>)?.status;
         if (status !== 404) {
           throw error;

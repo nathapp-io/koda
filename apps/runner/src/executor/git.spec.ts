@@ -72,6 +72,29 @@ describe('createGit', () => {
     expect(Buffer.byteLength(result.stderr)).toBeLessThanOrEqual(65_536);
   });
 
+  test('#535 MEM-4: a buffered call stops git once stdout passes its cap and reports the overflow', async () => {
+    const cwd = await initRepo();
+    const result = await git.run(['-c', 'alias.flood=!yes x | head -c 300000', 'flood'], { cwd, maxStdoutBytes: 4096 });
+    expect(result.stdoutOverflow).toBe(true);
+    expect(result.code).not.toBe(0);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('4096');
+    await expect(git.ok(['-c', 'alias.flood=!yes x | head -c 300000', 'flood'], { cwd, maxStdoutBytes: 4096 }))
+      .rejects.toBeInstanceOf(GitError);
+  });
+  test('#535 MEM-4: a buffered call keeps stdout at the cap', async () => {
+    const cwd = await initRepo();
+    const result = await git.run(['-c', 'alias.exact=!printf 0123456789', 'exact'], { cwd, maxStdoutBytes: 10 });
+    expect(result).toEqual({ code: 0, stdout: '0123456789', stderr: '' });
+  });
+  test('#535 MEM-4: a buffered call bounds stderr and preserves the actual exit code', async () => {
+    const cwd = await initRepo();
+    const result = await git.run(['-c', 'alias.noisy=!{ printf "diagnostic "; yes x | head -c 300000; } >&2; exit 23', 'noisy'], { cwd });
+    expect(result.code).toBe(23);
+    expect(result.stderr).toStartWith('diagnostic ');
+    expect(Buffer.byteLength(result.stderr)).toBeLessThanOrEqual(65_536);
+  });
+
   test('stops a streaming child before it waits on stdout or stderr held by a descendant', async () => {
     const cwd = await initRepo();
     const result = await git.run(['-c', 'alias.waiter=!printf ready; sleep 30 & wait', 'waiter'], {
