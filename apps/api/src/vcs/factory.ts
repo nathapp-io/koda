@@ -2,6 +2,7 @@ import { ValidationAppException } from '@nathapp/nestjs-common';
 import { IVcsProvider } from './vcs-provider';
 import { GitHubProvider } from './providers/github.provider';
 import { GitLabProvider } from './providers/gitlab.provider';
+import { VCS_RESPONSE_TOO_LARGE } from './types';
 
 /**
  * HTTP client interface for making requests
@@ -58,11 +59,12 @@ async function readJsonCapped(response: Response, maxBytes: number): Promise<unk
     total += value.byteLength;
     if (total > maxBytes) {
       await reader.cancel().catch(() => undefined);
-      throw Object.assign(new Error(`VCS response body exceeds ${maxBytes} bytes`), { code: 'VCS_RESPONSE_TOO_LARGE' });
+      throw Object.assign(new Error(`VCS response body exceeds ${maxBytes} bytes`), { code: VCS_RESPONSE_TOO_LARGE });
     }
     chunks.push(value);
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  // TextDecoder drops a leading BOM, as response.json() does.
+  return JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)));
 }
 
 /**

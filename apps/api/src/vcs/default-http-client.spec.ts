@@ -108,6 +108,22 @@ describe('createDefaultHttpClient', () => {
     expect(result.data).toEqual({ text: 'x'.repeat(100) });
   });
 
+  it('#535 SEC-1: a leading UTF-8 BOM and a multi-byte character split across chunks still parse', async () => {
+    const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode('{"name":"caf\u00e9"}')]);
+    const split = bytes.indexOf(0xc3) + 1; // inside the two-byte e-acute
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, split));
+        controller.enqueue(bytes.subarray(split));
+        controller.close();
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(new Response(body, { status: 200 })));
+
+    const result = await createDefaultHttpClient().get('https://api.example.test/x', { headers: {} });
+    expect(result.data).toEqual({ name: 'caf\u00e9' });
+  });
+
   it('#535 SEC-1: an oversized error body keeps the status and drops the data', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ message: 'x'.repeat(512) }), { status: 409 }),
