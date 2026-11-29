@@ -91,7 +91,7 @@ RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \
     find node_modules -type f -name '*.map' -delete && \
     find node_modules -type f -path '*/@prisma/client/runtime/*' \
       \( -name 'edge*' -o -name 'react-native*' -o -name 'index-browser*' -o -name '*.mjs' \
-         -o \( -name 'query_compiler_*' ! -name 'query_compiler_fast_bg.postgresql*' \) \) \
+         -o \( -name 'query_compiler_*' ! -name 'query_compiler_small_bg.postgresql*' \) \) \
       -delete
 
 # Final image
