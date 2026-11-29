@@ -29,20 +29,48 @@ export interface VcsProviderConfig {
 /**
  * An HTTP error that keeps the status and the parsed JSON body (GitLab reports conflicts in the body).
  */
-async function httpError(response: Response): Promise<Error> {
-  const data: unknown = await response.json().catch(() => undefined);
+async function httpError(response: Response, maxBodyBytes: number): Promise<Error> {
+  const data: unknown = await readJsonCapped(response, Math.min(maxBodyBytes, VCS_HTTP_MAX_ERROR_BODY_BYTES)).catch(() => undefined);
   const error = new Error(`HTTP ${response.status}`);
   (error as unknown as Record<string, unknown>).response = { status: response.status, data };
   return error;
 }
 
 export const VCS_HTTP_TIMEOUT_MS = 30_000;
+/** #535 SEC-1: the largest success body read; a page of 100 issues or MRs with long descriptions fits well inside. */
+export const VCS_HTTP_MAX_BODY_BYTES = 32 * 1024 * 1024;
+/** An error body is only read for its message or conflict detail. */
+export const VCS_HTTP_MAX_ERROR_BODY_BYTES = 64 * 1024;
+
+/**
+ * Parses a JSON body read from the stream, stopping (and cancelling the stream) once it passes `maxBytes`,
+ * so a misbehaving or hostile forge cannot make the api buffer an unbounded response.
+ */
+async function readJsonCapped(response: Response, maxBytes: number): Promise<unknown> {
+  // No body: fail the way response.json() does on an empty body.
+  if (!response.body) return JSON.parse('');
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw Object.assign(new Error(`VCS response body exceeds ${maxBytes} bytes`), { code: 'VCS_RESPONSE_TOO_LARGE' });
+    }
+    chunks.push(value);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
 
 /**
  * Create a default HTTP client using native fetch API
  */
-export function createDefaultHttpClient(options?: { timeoutMs?: number }): HttpClient {
+export function createDefaultHttpClient(options?: { timeoutMs?: number; maxBodyBytes?: number }): HttpClient {
   const timeoutMs = options?.timeoutMs ?? VCS_HTTP_TIMEOUT_MS;
+  const maxBodyBytes = options?.maxBodyBytes ?? VCS_HTTP_MAX_BODY_BYTES;
   return {
     async get(url: string, config: { headers: Record<string, string>; params?: Record<string, unknown> }): Promise<{ data: unknown; headers?: Record<string, string> }> {
       const urlObj = new URL(url);
@@ -60,10 +88,10 @@ export function createDefaultHttpClient(options?: { timeoutMs?: number }): HttpC
       });
 
       if (!response.ok) {
-        throw await httpError(response);
+        throw await httpError(response, maxBodyBytes);
       }
 
-      const data = await response.json();
+      const data = await readJsonCapped(response, maxBodyBytes);
       return { data, headers: Object.fromEntries(response.headers.entries()) };
     },
     async post(url: string, config: { headers: Record<string, string>; body: unknown }): Promise<{ data: unknown }> {
@@ -79,10 +107,10 @@ export function createDefaultHttpClient(options?: { timeoutMs?: number }): HttpC
       });
 
       if (!response.ok) {
-        throw await httpError(response);
+        throw await httpError(response, maxBodyBytes);
       }
 
-      const data = await response.json();
+      const data = await readJsonCapped(response, maxBodyBytes);
       return { data };
     },
   };

@@ -9,6 +9,8 @@ export interface GitResult {
   readonly stderr: string;
   readonly timedOut?: boolean;
   readonly stdoutStopped?: boolean;
+  /** #535 MEM-4: a buffered call's stdout passed `maxStdoutBytes`; git was stopped and `stdout` is empty. */
+  readonly stdoutOverflow?: boolean;
 }
 
 export interface GitOptions {
@@ -18,6 +20,8 @@ export interface GitOptions {
   readonly signal?: AbortSignal;
   /** Receives raw stdout instead of capturing it. Return false to stop once enough output has been read. */
   readonly onStdout?: (chunk: Uint8Array, signal: AbortSignal) => boolean | Promise<boolean>;
+  /** #535 MEM-4: the most stdout a call without `onStdout` buffers (default `MAX_BUFFERED_STDOUT_BYTES`). */
+  readonly maxStdoutBytes?: number;
   readonly env?: Readonly<Record<string, string>>;
   /** D86: this call may authenticate, through the job's helper; every other call keeps an empty helper list. */
   readonly credentialHelper?: string | null;
@@ -49,6 +53,43 @@ export function gitFailureFields(error: unknown): LogFields {
 }
 
 const MAX_STREAMED_STDERR_BYTES = 64 * 1024;
+/**
+ * #535 MEM-4: buffered calls read refs, status lists and one prd.json, so this only stops a runaway
+ * command; a caller that expects more output streams it through `onStdout`.
+ */
+export const MAX_BUFFERED_STDOUT_BYTES = 64 * 1024 * 1024;
+
+interface CappedRead {
+  readonly bytes: Uint8Array;
+  readonly cut: boolean;
+}
+
+/**
+ * Reads a pipe keeping at most `max` bytes. `drain` keeps reading past the cap so the child never blocks on a
+ * full pipe; otherwise the read stops at the first byte over the cap and `overflow` runs.
+ */
+async function readCapped(stream: ReadableStream<Uint8Array>, max: number, overflow: 'drain' | (() => void)): Promise<CappedRead> {
+  // Chunks are kept as read (no up-front buffer of `max` bytes), so a small answer costs only its own size.
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  let cut = false;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (cut) continue;
+    const take = value.subarray(0, max - length);
+    if (take.byteLength > 0) chunks.push(take);
+    length += take.byteLength;
+    if (take.byteLength === value.byteLength) continue;
+    cut = true;
+    if (overflow === 'drain') continue;
+    overflow();
+    await reader.cancel().catch(() => undefined);
+    break;
+  }
+  return { bytes: Buffer.concat(chunks, length), cut };
+}
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 export const NO_CREDENTIALS_REASON = 'git auth failed';
@@ -110,8 +151,22 @@ export function createGit(): Git {
     options.signal?.throwIfAborted();
     if (consume === undefined) {
       const proc = Bun.spawn(argv, { ...spawnOptions, timeout, killSignal: 'SIGKILL', signal: options.signal });
-      const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-      return { code, stdout, stderr };
+      const maxStdout = options.maxStdoutBytes ?? MAX_BUFFERED_STDOUT_BYTES;
+      const [stdout, stderr, code] = await Promise.all([
+        readCapped(proc.stdout, maxStdout, () => proc.kill('SIGKILL')),
+        readCapped(proc.stderr, MAX_STREAMED_STDERR_BYTES, 'drain'),
+        proc.exited,
+      ]);
+      const decoder = new TextDecoder();
+      if (stdout.cut) {
+        return {
+          code: code === 0 ? 1 : code,
+          stdout: '',
+          stderr: `koda-runner: git stdout exceeded ${maxStdout} bytes; stopped`,
+          stdoutOverflow: true,
+        };
+      }
+      return { code, stdout: decoder.decode(stdout.bytes), stderr: decoder.decode(stderr.bytes, { stream: stderr.cut }) };
     }
 
     const proc = Bun.spawn(argv, { ...spawnOptions, detached: true });
