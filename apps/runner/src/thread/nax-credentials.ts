@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { CredentialAuthConfig, CredentialsConfig } from '@nathapp/nax-agent';
+import type { CredentialAuthConfig, CredentialsConfig } from '@nathapp/nax-agent/credentials';
 
 const DEFAULT_AUTH: CredentialAuthConfig = { source: 'file', onChange: 'warn' };
 
