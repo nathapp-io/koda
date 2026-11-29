@@ -1,6 +1,7 @@
 import { appendFileSync, statSync } from 'node:fs';
 import { THREAD_STREAM_LIMITS, type ThreadBackend } from '@nathapp/fleet-protocol';
-import { redactSecrets, type SessionEvent } from '@nathapp/nax-agent';
+import type { SessionEvent } from '@nathapp/nax-agent';
+import { redactSecrets } from '@nathapp/nax-agent/redact';
 import { TUNING } from '../daemon/tuning';
 import { publishedLineFits } from './thread-published-line';
 import { errorMessage } from '../errors';

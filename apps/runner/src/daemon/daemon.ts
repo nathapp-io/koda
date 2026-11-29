@@ -2,7 +2,7 @@ import { chmod, mkdir, readdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Database } from 'bun:sqlite';
 import type { CommandAck } from '@nathapp/fleet-protocol';
-import { configureCredentials as defaultConfigureCredentials, type CredentialsConfig } from '@nathapp/nax-agent';
+import { configureCredentials as defaultConfigureCredentials, type CredentialsConfig } from '@nathapp/nax-agent/credentials';
 import { uploadWithRetry } from '../bundle/upload-bundle';
 import { ApprovalRelay } from '../approvals/approval-relay';
 import type { AcpAgentProbe } from '../capabilities/acp-agent-probe';

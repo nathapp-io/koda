@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { getAgentRuntime, setAgentRuntime, type AgentRuntime } from '@nathapp/nax-agent';
+import { getAgentRuntime, setAgentRuntime, type AgentRuntime } from '@nathapp/nax-agent/runtime';
 import { errorMessage } from '../errors';
 import { isNoSuchProcess, probeProcessStart, REGISTRATION_SLACK_MS, type ProcessStartProbe } from '../executor/pid-registry';
 import type { Journal } from '../journal/journal';
