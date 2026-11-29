@@ -5,6 +5,8 @@ generator client {
   provider     = "prisma-client"
   output       = "../src/generated/prisma"
   moduleFormat = "cjs"
+  // Small query compiler (1.7 MB WASM vs 3.4 MB fast): ~16 MiB less RSS at boot (#535 MEM-2)
+  compilerBuild = "small"
 }
 
 datasource db {
