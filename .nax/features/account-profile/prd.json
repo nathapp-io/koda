@@ -3,7 +3,7 @@
   "feature": "account-profile",
   "branchName": "feat/account-profile",
   "createdAt": "2026-11-30T13:01:05.165Z",
-  "updatedAt": "2026-11-30T13:17:52.921Z",
+  "updatedAt": "2026-11-30T13:25:22.844Z",
   "userStories": [
     {
       "id": "US-001",
@@ -112,14 +112,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The binding spec deliberately keeps this access/refusal story separate. It extends established HTTP/PG and service-mock patterns, but validates principal types, implicit permissions and own-row isolation, requiring the security override."
+        "reasoning": "The binding spec deliberately keeps this access/refusal story separate. It extends established HTTP/PG and service-mock patterns, but validates principal types, implicit permissions and own-row isolation, requiring the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/auth/auth.service.ts",
@@ -139,6 +142,7 @@
       "priorErrors": [],
       "priorFailures": [],
       "storyPoints": 1,
+      "storyGitRef": "a372ca74c7ca994c4f9c3d864c3cfc09048672b9",
       "outOfScope": [
         "session revocation and token expiry for this route are enforced by the existing JWT guard and are not re-tested here; rate limiting uses the API default (feature Out of Scope)."
       ]
