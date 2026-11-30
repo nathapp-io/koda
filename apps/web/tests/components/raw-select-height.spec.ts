@@ -142,7 +142,8 @@ describe('remaining raw select heights', () => {
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); await nextTick()
     expect(changeStatus).toHaveBeenCalledWith('bot', 'PAUSED')
     expect(refresh).toHaveBeenCalled()
-    expect(select?.value).toBe('ACTIVE')
+    // R3-55: the control names only the transitions, so a refused change resets it to the placeholder.
+    expect(select?.value).toBe('')
     mounted.unmount()
   })
 })

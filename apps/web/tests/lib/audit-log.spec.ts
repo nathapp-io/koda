@@ -142,7 +142,17 @@ describe('auditApiQuery', () => {
   // AC-6
   test('emits the filter fields plus the API paging names', () => {
     expect(auditApiQuery(filters({ actorType: 'AGENT', actorId: 'a1', from: '2026-10-01', page: 2 })))
-      .toEqual({ actorType: 'AGENT', actorId: 'a1', from: '2026-10-01', current: '2', size: '50' })
+      .toEqual({ actorType: 'AGENT', actorId: 'a1', from: new Date(2026, 9, 1).toISOString(), current: '2', size: '50' })
+  })
+
+  // R3-53: the date filters are local calendar days, so the query sends each day's local bounds as UTC instants.
+  test('R3-53: a local from day starts at its local midnight and a to day ends at its last local millisecond', () => {
+    expect(auditApiQuery(filters({ from: '2026-10-01', to: '2026-10-31' }))).toEqual({
+      from: new Date(2026, 9, 1, 0, 0, 0, 0).toISOString(),
+      to: new Date(2026, 9, 31, 23, 59, 59, 999).toISOString(),
+      current: '1',
+      size: '50',
+    })
   })
 
   test('an empty filter set still asks for page 1 at the page size', () => {

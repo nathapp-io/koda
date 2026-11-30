@@ -69,4 +69,33 @@ describe('default layout project breadcrumb leaves', () => {
       { label: 'Koda', to: '/' }, { label: 'web' },
     ])
   })
+
+  test.each([
+    ['/', 'nav.dashboard', 'nav.sectionWorkspace'],
+    ['/agents', 'nav.agents', 'nav.sectionWorkspace'],
+    ['/projects', 'nav.projects', 'nav.sectionWorkspace'],
+    ['/approvals', 'nav.approvals', 'nav.sectionWorkspace'],
+    ['/threads', 'nav.myThreads', 'nav.sectionWorkspace'],
+    ['/settings/account', 'nav.account', 'nav.sectionWorkspace'],
+    ['/admin/users', 'nav.users', 'nav.sectionAdmin'],
+    ['/admin/audit', 'nav.audit', 'nav.sectionAdmin'],
+    ['/admin/fleet', 'nav.fleetOverview', 'nav.sectionAdmin'],
+    ['/admin/fleet/analytics', 'nav.fleetAnalytics', 'nav.sectionAdmin'],
+    ['/admin/fleet/credentials', 'nav.fleetCredentials', 'nav.sectionAdmin'],
+  ])('R3-12: %s shows a section crumb instead of no breadcrumb bar', (path, leaf, section) => {
+    expect(breadcrumbItemsFor(path, {})).toEqual([
+      { label: 'Koda', to: '/' }, { label: section }, { label: leaf },
+    ])
+  })
+
+  test('R3-12: a workspace thread page names the thread leaf under Workspace', () => {
+    expect(breadcrumbItemsFor('/threads/th1', { id: 'th1' })).toEqual([
+      { label: 'Koda', to: '/' }, { label: 'nav.sectionWorkspace' }, { label: 'fleet.threads.detail.title' },
+    ])
+  })
+
+  test('R3-12: unknown non-project paths keep no breadcrumb bar', () => {
+    expect(breadcrumbItemsFor('/no-such-page', {})).toEqual([])
+    expect(breadcrumbItemsFor('/admin/no-such-page', {})).toEqual([])
+  })
 })

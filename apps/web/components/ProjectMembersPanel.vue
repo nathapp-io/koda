@@ -198,6 +198,13 @@ async function onAddChip(row: ProjectPrincipalRow): Promise<void> {
 
 async function onRemoveChip(row: ProjectPrincipalRow, binding: MemberBinding): Promise<void> {
   if (busyRow.value !== null) return
+  if (!(await confirm({
+    title: t('projects.members.removeRoleConfirm', { role: binding.roleName, name: displayName(row) }),
+    body: t('projects.members.removeRoleConfirmBody'),
+    confirmLabel: t('projects.members.remove'),
+    destructive: true,
+  }))) return
+  if (busyRow.value !== null) return
   busyRow.value = rowKey(row)
   try {
     await removeBinding(binding.id)
@@ -291,7 +298,7 @@ onMounted(async () => {
       </Button>
     </form>
 
-    <form v-if="canManageBindings" data-testid="agent-add-form" class="flex flex-wrap gap-2" @submit.prevent="onAddAgent">
+    <form v-if="canManageBindings && offerableAgents.length > 0" data-testid="agent-add-form" class="flex flex-wrap gap-2" @submit.prevent="onAddAgent">
       <select
         data-testid="agent-add-select"
         :aria-label="t('projects.members.agentLabel')"

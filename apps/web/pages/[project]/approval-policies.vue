@@ -7,7 +7,7 @@ import ApprovableKeysTable from '~/components/approvals/ApprovableKeysTable.vue'
 import { extractApiError } from '~/composables/useApi'
 import { useApprovalPolicies } from '~/composables/useApprovalPolicies'
 import { isForbidden } from '~/composables/useFleetBudgetPage'
-import { isIncompletePolicyListError } from '~/lib/approval-policies'
+import { isIncompletePolicyListError, keysApplicableToProject } from '~/lib/approval-policies'
 import type { ApprovalPolicy, PolicyBase } from '~/lib/approval-policies'
 
 definePageMeta({ layout: 'default' })
@@ -22,6 +22,8 @@ const canRead = computed(() => permissions.value.has('approval.policy.read'))
 const canManage = computed(() => permissions.value.has('approval.policy.manage'))
 const base: PolicyBase = { kind: 'project', slug }
 const { policies, keys, list, loadKeys, remove } = useApprovalPolicies(base)
+// A project cannot hold a global-scope key, so the table does not list one.
+const applicableKeys = computed(() => keysApplicableToProject(keys.value))
 
 const loaded = ref(false)
 const loadFailed = ref(false)
@@ -116,7 +118,6 @@ async function onDelete(policy: ApprovalPolicy): Promise<void> {
         <Button variant="outline" size="sm" data-testid="policies-retry" @click="reload()">{{ t('common.retry') }}</Button>
       </div>
       <template v-else>
-        <ApprovableKeysTable :keys="keys" :policies="policies" />
         <section class="space-y-2">
           <h2 class="text-sm font-semibold">{{ t('approvals.policies.list.title') }}</h2>
           <ApprovalPolicyList
@@ -127,6 +128,7 @@ async function onDelete(policy: ApprovalPolicy): Promise<void> {
             @remove="onDelete"
           />
         </section>
+        <ApprovableKeysTable :keys="applicableKeys" :policies="policies" />
       </template>
     </template>
 

@@ -1,24 +1,26 @@
 <template>
   <div class="flex items-center gap-2">
-    <input
-      type="color"
-      :value="displayColor"
-      :aria-label="props.label"
-      class="h-10 w-10 cursor-pointer rounded border border-input p-0.5"
-      @input="onColorInput"
-    />
+    <!-- One swatch: the native picker is laid over it, so clicking the swatch opens the picker. -->
+    <div
+      id="color-swatch"
+      class="relative h-10 w-10 shrink-0 overflow-hidden rounded-md border border-input focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2"
+      :style="{ 'background-color': displayColor }"
+    >
+      <input
+        type="color"
+        :value="displayColor"
+        :aria-label="props.label"
+        class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        @input="onColorInput"
+      />
+    </div>
     <input
       type="text"
       :value="displayColor"
       :aria-label="props.label"
-      class="flex h-10 w-20 rounded-md border border-input bg-background px-3 py-2 text-sm uppercase ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      class="flex h-10 w-28 rounded-md border border-input bg-background px-3 py-2 text-sm uppercase ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       @input="onHexInput"
       placeholder="#FFFFFF"
-    />
-    <div
-      id="color-swatch"
-      class="h-10 w-10 rounded-md border border-input"
-      :style="{ 'background-color': displayColor }"
     />
   </div>
 </template>

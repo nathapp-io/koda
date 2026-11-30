@@ -117,15 +117,54 @@ function fleetLeaf(project: string, path: string): string {
   return t('fleet.jobs.detail.title')
 }
 
+/** Admin pages (`/admin/*`) keyed by the path after `/admin/`. */
+const adminCrumbLeaves: Record<string, string> = {
+  users: 'nav.users',
+  roles: 'nav.roles',
+  audit: 'nav.audit',
+  slos: 'nav.slos',
+  outbox: 'nav.outbox',
+  skills: 'nav.skills',
+  'approval-policies': 'nav.approvalPolicies',
+  fleet: 'nav.fleetOverview',
+  'fleet/analytics': 'nav.fleetAnalytics',
+  'fleet/budgets': 'nav.fleetBudgets',
+  'fleet/runners': 'nav.fleetRunners',
+  'fleet/repos': 'nav.fleetRepos',
+  'fleet/credentials': 'nav.fleetCredentials',
+  'fleet/provider-keys': 'nav.fleetProviderKeys',
+}
+/** Workspace pages outside any project, keyed by the path without its leading slash. */
+const workspaceCrumbLeaves: Record<string, string> = {
+  '': 'nav.dashboard',
+  agents: 'nav.agents',
+  approvals: 'nav.approvals',
+  notifications: 'notifications.title',
+  projects: 'nav.projects',
+  threads: 'nav.myThreads',
+  'settings/account': 'nav.account',
+  'settings/notifications': 'nav.settings',
+}
+
+/** Crumbs for a page outside any project: `Koda › Workspace|Admin › <page>`, so the header does not shift. */
+function globalBreadcrumb(path: string): { label: string; to?: string }[] {
+  const crumbs = (section: string, leaf: string) => [{ label: 'Koda', to: '/' }, { label: t(section) }, { label: t(leaf) }]
+  if (path.startsWith('/admin/')) {
+    const page = path.slice('/admin/'.length)
+    return Object.hasOwn(adminCrumbLeaves, page) ? crumbs('nav.sectionAdmin', adminCrumbLeaves[page]) : []
+  }
+  const page = path.replace(/^\//, '')
+  if (page.startsWith('threads/')) {
+    return crumbs('nav.sectionWorkspace', page === 'threads/new' ? 'fleet.threads.new.title' : 'fleet.threads.detail.title')
+  }
+  return Object.hasOwn(workspaceCrumbLeaves, page) ? crumbs('nav.sectionWorkspace', workspaceCrumbLeaves[page]) : []
+}
+
 const breadcrumbItems = computed(() => {
   const project = projectSlug.value
-  if (!project) return []
+  if (!project) return globalBreadcrumb(route.path)
 
   const path = route.path
-
-  if (path === '/agents') {
-    return [{ label: 'Koda', to: '/' }, { label: t('nav.agents') }]
-  }
 
   const projectBase = { label: project, to: `/${project}` }
 

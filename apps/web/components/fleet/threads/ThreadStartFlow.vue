@@ -4,16 +4,17 @@ import { useAuth } from '~/composables/useAuth'
 import { extractApiError } from '~/composables/useApi'
 import { useAppToast } from '~/composables/useAppToast'
 import { useFleetFlows } from '~/composables/useFleetFlows'
+import { useThreadFlows } from '~/composables/useThreadFlows'
 import type { FlowStartBody } from '~/lib/fleet-flow-start-body'
 import type { FlowWrite } from '~/composables/useFleetFlows'
-import { isLiveFlow, type FleetFlowDto } from '~/lib/fleet-flows'
+import { isLiveFlow } from '~/lib/fleet-flows'
 import { flowStartState } from '~/lib/fleet-flow-start'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 
 const props = defineProps<{ slug: string; thread: ThreadDetailDto }>()
 const { permissions } = useProjectPermissions(props.slug)
 const flows = useFleetFlows(props.slug)
-const records = ref<FleetFlowDto[]>([])
+const { records, load, clear } = useThreadFlows(props.slug, props.thread.id)
 const { t } = useI18n()
 const auth = useAuth()
 const toast = useAppToast()
@@ -45,23 +46,20 @@ async function submit(payload: unknown): Promise<void> {
   }
 }
 
-const fetchThreadFlows = (): void => {
-  void flows.list(1, props.thread.id)
-    .then(page => { records.value = page.records })
-    .catch(() => { records.value = [] })
-}
-
-watch(() => permissions.value.has('fleet.flow.read'), (allowed) => {
-  if (allowed) fetchThreadFlows()
-  else records.value = []
+const canRead = computed(() => permissions.value.has('fleet.flow.read'))
+watch(canRead, (allowed) => {
+  if (allowed) void load()
+  else clear()
 })
 onMounted(() => {
-  if (permissions.value.has('fleet.flow.read')) fetchThreadFlows()
+  if (canRead.value) void load()
+  else clear()
 })
 
 const state = computed(() => flowStartState(props.thread, {
   canCreate: permissions.value.has('fleet.flow.create'),
-  liveFlow: records.value.some(flow => isLiveFlow(flow.state)),
+  // A cached list only counts for a viewer who may read flows.
+  liveFlow: canRead.value && records.value.some(flow => isLiveFlow(flow.state)),
 }))
 </script>
 

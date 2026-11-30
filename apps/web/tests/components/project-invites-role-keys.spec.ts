@@ -367,3 +367,22 @@ describe('AC-8: an ADDED outcome emits member-added and reloads', () => {
     m.app.unmount()
   })
 })
+
+describe('invite rows show role, sent date and expiry consistently (R3-49)', () => {
+  test('every invite row shows a role line, the sent date and the expiry, whether or not it carries a role', async () => {
+    const withRole = await mountPanel({ invites: [invite({ id: 'i1', email: 'a@example.test' })] })
+    const rowWithRole = allById(withRole.app, 'invite-row')[0]
+    expect(withRole.app.textOf(byId(withRole.app, 'invite-row-role', rowWithRole))).toBe('Developer')
+    const dates = withRole.app.textOf(byId(withRole.app, 'invite-row-dates', rowWithRole))
+    expect(dates).toContain('Sent')
+    expect(dates).toContain('Expires')
+    expect(dates).toContain('2026')
+    withRole.app.unmount()
+
+    const withoutRole = await mountPanel({ invites: [invite({ id: 'i2', email: 'b@example.test', roleName: null, roleKey: null })] })
+    const rowWithoutRole = allById(withoutRole.app, 'invite-row')[0]
+    expect(withoutRole.app.textOf(byId(withoutRole.app, 'invite-row-role', rowWithoutRole))).toBe('No role')
+    expect(allById(withoutRole.app, 'invite-row-dates', rowWithoutRole)).toHaveLength(1)
+    withoutRole.app.unmount()
+  })
+})

@@ -624,8 +624,8 @@ describe('US-006 AC1 (Behavioral SSR): template renders one metric card per metr
   test('rendering with two metrics produces two metric cards containing their label and value', async () => {
     const ctx = createRenderContext({
       metrics: VueFull.ref([
-        { label: 'Availability', value: 99.95 },
-        { label: 'Latency p95', value: 120 },
+        { label: 'Availability', value: 99.95, display: '99.95%' },
+        { label: 'Latency p95', value: 120, display: '120 ms' },
       ]),
     })
 
@@ -644,11 +644,11 @@ describe('US-006 AC1 (Behavioral SSR): template renders one metric card per metr
     const cards = html.match(/data-testid="slo-metric-card"/g) ?? []
     expect(cards).toHaveLength(2)
 
-    // Each metric's label and value must be rendered inside its card.
+    // Each metric's label and its value, with the unit the page formatted, must be rendered inside its card.
     expect(html).toContain('Availability')
-    expect(html).toContain('99.95')
+    expect(html).toContain('99.95%')
     expect(html).toContain('Latency p95')
-    expect(html).toContain('120')
+    expect(html).toContain('120 ms')
   })
 
   test('rendering with an empty metrics list produces zero metric cards and the empty-state copy', async () => {

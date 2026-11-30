@@ -48,7 +48,7 @@ const formSchema = toTypedSchema(z.object({
   color: z.string().regex(/^#[0-9A-F]{6}$/, t('labels.validation.colorInvalid')),
 }))
 
-const { handleSubmit, resetForm } = useForm({
+const { handleSubmit, resetForm, values } = useForm({
   validationSchema: formSchema,
   initialValues: { name: '', color: '#6366F1' },
 })
@@ -142,6 +142,7 @@ async function saveEdit(label: Label) {
               <FormControl>
                 <ColorPicker v-bind="componentField" defaultColor="#6366F1" :label="t('labels.form.color')" />
               </FormControl>
+              <div class="pt-2"><LabelChip :name="values.name ?? ''" :color="values.color ?? '#6366F1'" /></div>
               <FormMessage />
             </FormItem>
           </FormField>
@@ -176,6 +177,7 @@ async function saveEdit(label: Label) {
             <div v-if="editingId === label.id" class="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
               <Input v-model="editName" class="w-40 sm:max-w-[200px]" />
               <ColorPicker v-model="editColor" defaultColor="#6366F1" :label="t('labels.form.color')" />
+              <LabelChip :name="editName" :color="editColor" />
             </div>
             <span v-else>{{ label.name }}</span>
           </TableCell>

@@ -268,7 +268,9 @@ describe('US-006 project agent roster page', () => {
     expect(rowText).toContain('builder')
     expect(rowText).toContain('code.write')
     expect(rowText).toContain('lint.run')
-    expect(rowText).toContain('ACTIVE')
+    // R3-55: the status reads in words; the chip is translated, not the raw enum.
+    expect(rowText).toContain('Active')
+    expect(rowText).not.toContain('ACTIVE')
     expect(rowText).toContain('2')
   })
 
@@ -341,7 +343,8 @@ describe('US-006 project agent roster page', () => {
     ;(select?.props.onChange as (e: Event) => void)({ target } as unknown as Event)
     await m.settle()
     expect(m.api.patch).toHaveBeenCalledWith('/projects/acme/agents/builder', { status: 'PAUSED' })
-    expect(target.value).toBe('ACTIVE')
+    // R3-55: the control holds only the placeholder after a refusal, not the stored status.
+    expect(target.value).toBe('')
     expect(m.toast.error).toHaveBeenCalledWith('Status refused')
   })
 

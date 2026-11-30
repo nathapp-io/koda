@@ -74,9 +74,9 @@
       "title": "Koda",
       "subtitle": "Tickets, threads and agent runs",
       "email": "Email",
-      "emailPlaceholder": "you{'@'}example.com",
+      "emailPlaceholder": "Enter your email",
       "password": "Password",
-      "passwordPlaceholder": "••••••••",
+      "passwordPlaceholder": "Enter your password",
       "signIn": "Sign in",
       "noAccount": "No account?",
       "createOne": "Create one"
@@ -163,7 +163,9 @@
     "trigger": "Search or jump to…",
     "title": "Command palette",
     "description": "Search pages, projects and tickets, then press Enter to open.",
+    "descriptionNoProject": "Search pages and projects, then press Enter to open.",
     "placeholder": "Type a page, project or ticket…",
+    "placeholderNoProject": "Type a page or project…",
     "openTicket": "Open ticket {ref}",
     "empty": "No matches.",
     "project": "Project",
@@ -181,8 +183,8 @@
         "allKeys": "All keys",
         "actorType": "Actor type",
         "allActorTypes": "All actor types",
-        "from": "From (UTC)",
-        "to": "To (UTC)",
+        "from": "From (local)",
+        "to": "To (local)",
         "byActor": "Filter by this actor",
         "byProject": "Filter by this project",
         "byApprover": "Filter by this approver",
@@ -376,6 +378,8 @@
       "addRole": "Add role",
       "selectRole": "Choose a role",
       "removeRole": "Remove {name}",
+      "removeRoleConfirm": "Remove the {role} role from {name}?",
+      "removeRoleConfirmBody": "This role no longer applies to them in this project.",
       "roles": {
         "ADMIN": "Admin",
         "DEVELOPER": "Developer",
@@ -404,6 +408,9 @@
       "cancel": "Cancel invite",
       "cancelConfirm": "Cancel the invite for {email}?",
       "cancelConfirmBody": "The invite link stops working.",
+      "noRole": "No role",
+      "sent": "Sent {date}",
+      "expires": "Expires {date}",
       "roles": {
         "ADMIN": "Admin",
         "DEVELOPER": "Developer",
@@ -587,7 +594,8 @@
       "eventType": "Event Type",
       "all": "All",
       "from": "From",
-      "to": "To"
+      "to": "To",
+      "dateHint": "Dates are your local days. The date pickers follow your browser's date format."
     },
     "columns": {
       "eventType": "Event",
@@ -656,7 +664,8 @@
       "placeholder": "Search symbols by name...",
       "button": "Search"
     },
-    "empty": "No symbols found.",
+    "empty": "No symbols match \"{query}\" in this project.",
+    "emptyHint": "Only symbols from indexed commits are searched. A symbol added since the last index appears once its commit is indexed.",
     "columns": {
       "name": "Name",
       "kind": "Kind",
@@ -729,9 +738,14 @@
       "addedAt": "Added"
     },
     "status": {
-      "ACTIVE": "ACTIVE",
-      "PAUSED": "PAUSED",
-      "OFFLINE": "OFFLINE"
+      "ACTIVE": "Active",
+      "PAUSED": "Paused",
+      "OFFLINE": "Offline"
+    },
+    "statusAction": {
+      "label": "Change status for {name}",
+      "placeholder": "Change status…",
+      "setTo": "Set to {status}"
     },
     "addProjectAgent": {
       "title": "Add agent to project",
@@ -848,6 +862,7 @@
       "addTitle": "Add Document",
       "addDescription": "Index a document into the knowledge base for this project.",
       "optimize": "Optimize",
+      "optimizeHint": "Compacts the knowledge base storage so searches stay fast. Documents are not changed.",
       "deleteConfirm": "Delete this document source from KB?",
       "deleteConfirmBody": "Its indexed content is removed from search.",
       "empty": "No documents yet.",
@@ -934,13 +949,15 @@
       "syncModeOff": "Off (manual import only)",
       "syncModePolling": "Polling (automatic periodic sync)",
       "syncModeWebhook": "Webhook (event-based sync)",
-      "pollingInterval": "Polling Interval (milliseconds)",
-      "pollingIntervalPlaceholder": "600000",
+      "pollingInterval": "Polling Interval (minutes)",
+      "pollingIntervalPlaceholder": "10",
       "authors": "Filter Authors (comma-separated, optional)",
       "authorsPlaceholder": "e.g. john,jane,bot",
       "testConnection": "Test Connection",
       "syncNow": "Sync Now",
       "syncPr": "Sync PR Status",
+      "fleetNote": "Fleet runs code from the repos on this project's Fleet page. Sync here only imports this repo's issues and PR status.",
+      "fleetLink": "Open Fleet repos",
       "submit": "Save Connection",
       "update": "Update Connection",
       "disconnect": "Disconnect",
@@ -965,8 +982,7 @@
       "tokenRequired": "Personal access token is required",
       "syncModeRequired": "Please select a sync mode",
       "pollingIntervalRequired": "Polling interval is required",
-      "pollingIntervalMin": "Polling interval must be at least 60000 ms",
-      "pollingIntervalMax": "Polling interval must not exceed 86400000 ms"
+      "pollingIntervalMin": "Polling interval must be at least 1 minute"
     },
     "toast": {
       "connectionSuccess": "VCS connection configured successfully",
@@ -1012,6 +1028,8 @@
       "from": "From",
       "to": "To"
     },
+    "units": { "queries": "queries", "incidents": "incidents", "itemsPerDay": "items/day" },
+    "hint": { "samples": "Based on {count} queries", "noSamples": "No queries in this window" },
     "metrics": {
       "retrievalLatencyP50": "Retrieval latency p50",
       "retrievalLatencyP95": "Retrieval latency p95",
@@ -3209,7 +3227,11 @@
         "floor": "Floor",
         "default": "Default",
         "overrides": "Overrides",
-        "empty": "No permission key can be held for approval."
+        "empty": "No permission key can be held for approval.",
+        "show": "Show",
+        "hide": "Hide",
+        "searchPlaceholder": "Search keys",
+        "noMatch": "No key matches the search."
       },
       "list": {
         "title": "Policies",

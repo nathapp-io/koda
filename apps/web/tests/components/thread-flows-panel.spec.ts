@@ -1,5 +1,6 @@
 import { describe, expect, test, jest } from '@jest/globals'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { nuxtUseState } from '../helpers/nuxt-use-state'
 import { enI18n, toastRecorder } from '../helpers/fleet-harness'
 import * as Vue from 'vue'
 import type { FleetFlowDto, FleetFlowPage } from '~/lib/fleet-flows'
@@ -8,7 +9,7 @@ const page = (records: FleetFlowDto[]): FleetFlowPage => ({ records, total: reco
 async function mountPanel(records: FleetFlowDto[], keys = ['fleet.flow.read'], reject = false) {
  const list = jest.fn(async (_page: number, _threadId?: string) => { if (reject) throw Error('nope'); return page(records) })
  const toast = toastRecorder()
- const mounted = mountSfc(webFile('components', 'fleet', 'threads', 'ThreadFlowsPanel.vue'), { props: { slug: 'web', threadId: 't1' }, globals: { onMounted: Vue.onMounted, watch: Vue.watch, useI18n: () => enI18n(), useAppToast: () => toast, useProjectPermissions: () => ({ permissions: { value: { has: (key: string) => keys.includes(key) } } }), useFleetFlows: () => ({ list }) }, alias: { '~/composables/useFleetFlows': { useFleetFlows: () => ({ list }) } }, components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } })
+ const mounted = mountSfc(webFile('components', 'fleet', 'threads', 'ThreadFlowsPanel.vue'), { props: { slug: 'web', threadId: 't1' }, globals: { useState: nuxtUseState(), onMounted: Vue.onMounted, watch: Vue.watch, useI18n: () => enI18n(), useAppToast: () => toast, useProjectPermissions: () => ({ permissions: { value: { has: (key: string) => keys.includes(key) } } }), useFleetFlows: () => ({ list }) }, alias: { '~/composables/useFleetFlows': { useFleetFlows: () => ({ list }) } }, components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } })
  await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve))
  return { mounted, list, toast }
 }

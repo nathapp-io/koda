@@ -19,13 +19,16 @@ import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
  */
 import { extractApiError } from '~/composables/useApi'
 import { useProjectInvites } from '~/composables/useProjectInvites'
+import { useLocalDates } from '~/lib/local-dates'
 import type { InviteDto } from '~/composables/useProjectInvites'
 import type { Ref } from 'vue'
 
 const props = defineProps<{ slug: string }>()
 const emit = defineEmits<{ 'member-added': [] }>()
 
-const { t } = useI18n()
+const i18n = useI18n()
+const { t } = i18n
+const dates = useLocalDates(i18n)
 const { confirm } = useConfirm()
 const toast = useAppToast()
 const { permissions } = useProjectPermissions(props.slug)
@@ -172,8 +175,11 @@ async function onCancel(invite: InviteDto): Promise<void> {
       <li v-for="invite in invites" :key="invite.id" data-testid="invite-row" class="flex items-center justify-between gap-4 py-2">
         <div>
           <div class="text-sm font-medium">{{ invite.email }}</div>
-          <div v-if="invite.roleName" data-testid="invite-row-role" class="text-xs text-muted-foreground">
-            {{ invite.roleName }}
+          <div data-testid="invite-row-role" class="text-xs text-muted-foreground">
+            {{ invite.roleName ?? t('projects.invites.noRole') }}
+          </div>
+          <div data-testid="invite-row-dates" class="text-xs text-muted-foreground">
+            {{ t('projects.invites.sent', { date: dates.date(invite.createdAt) }) }} · {{ t('projects.invites.expires', { date: dates.date(invite.expiresAt) }) }}
           </div>
         </div>
         <div class="flex items-center gap-2">
