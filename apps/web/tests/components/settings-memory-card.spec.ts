@@ -61,6 +61,13 @@ describe('US-009 SettingsMemoryCard', () => {
     app.unmount()
   })
 
+  test('R3-47: the selected mode looks selected (filled), not only aria-pressed', async () => {
+    const app = await mountCard()
+    expect(byId(app, 'memory-mode-direct')?.props.variant).toBe('default')
+    expect(byId(app, 'memory-mode-proposal')?.props.variant).toBe('outline')
+    app.unmount()
+  })
+
   test('a failed write-mode load shows the retry state and never offers unsafe writes', async () => {
     get.mockRejectedValueOnce(new apiModule.ApiError(500, 'Load refused'))
     const app = await mountCard()

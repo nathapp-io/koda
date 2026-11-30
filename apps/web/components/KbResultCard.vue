@@ -5,13 +5,13 @@ const i18n = useI18n()
 const { t } = i18n
 const dates = useLocalDates(i18n)
 
-defineProps<{
+const props = defineProps<{
   id: string
   source: string
   sourceId: string
   content: string
   score: number
-  similarity: 'high' | 'medium' | 'low'
+  similarity: 'high' | 'medium' | 'low' | 'none'
   createdAt: string
 }>()
 
@@ -19,7 +19,11 @@ const similarityConfig = {
   high: { label: 'kb.similarity.high', classes: 'bg-status-rejected/10 text-foreground' },
   medium: { label: 'kb.similarity.medium', classes: 'bg-status-review/10 text-foreground' },
   low: { label: 'kb.similarity.low', classes: 'bg-muted text-muted-foreground' },
+  none: { label: 'kb.similarity.none', classes: 'bg-muted text-muted-foreground' },
 }
+
+// A tier this build does not know (a newer API) renders like 'none' instead of breaking the list.
+const tier = computed(() => similarityConfig[props.similarity] ?? similarityConfig.none)
 </script>
 
 <template>
@@ -27,9 +31,9 @@ const similarityConfig = {
     <!-- Score pill -->
     <span
       class="mt-0.5 flex-shrink-0 rounded px-2 py-0.5 text-xs font-medium tabular-nums"
-      :class="similarityConfig[similarity].classes"
+      :class="tier.classes"
     >
-      {{ t(similarityConfig[similarity].label) }} {{ score.toFixed(2) }}
+      {{ t(tier.label) }} {{ score.toFixed(2) }}
     </span>
 
     <div class="min-w-0 flex-1">

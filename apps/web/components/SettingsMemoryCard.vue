@@ -52,7 +52,7 @@ async function choose(mode: 'direct' | 'proposal'): Promise<void> {
     <div v-else class="flex flex-wrap gap-3">
       <Button
         type="button"
-        variant="outline"
+        :variant="selected === 'direct' ? 'default' : 'outline'"
         data-testid="memory-mode-direct"
         :aria-pressed="selected === 'direct'"
         :disabled="!canManage || saving"
@@ -62,7 +62,7 @@ async function choose(mode: 'direct' | 'proposal'): Promise<void> {
       </Button>
       <Button
         type="button"
-        variant="outline"
+        :variant="selected === 'proposal' ? 'default' : 'outline'"
         data-testid="memory-mode-proposal"
         :aria-pressed="selected === 'proposal'"
         :disabled="!canManage || saving"

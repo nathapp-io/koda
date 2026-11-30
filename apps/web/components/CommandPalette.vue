@@ -31,6 +31,10 @@ const active = ref(0)
 const projects = ref<Project[]>([])
 const ticketResults = ref<Command[]>([])
 const searching = ref(false)
+// R3-4: true while /projects is in flight, so an early query shows "Searching" instead of "No matches".
+const projectsLoading = ref(false)
+// Only the latest /projects read may set the list or end the loading state (close + reopen race).
+let projectsSeq = 0
 let requestSeq = 0
 let ticketSearchQuery = ''
 const inputRef = ref<{ $el?: HTMLInputElement } | HTMLInputElement | null>(null)
@@ -167,14 +171,22 @@ watch(() => props.open, async (isOpen) => {
   }
   query.value = ''
   active.value = 0
-  try {
-    projects.value = await $api.get<Project[]>('/projects')
-  } catch {
-    projects.value = [] // palette still works for static destinations
-  }
+  // Focus first: the project list can be slow, and the user types the query meanwhile.
   await nextTick()
   const el = inputRef.value
   ;(el instanceof HTMLInputElement ? el : el?.$el)?.focus()
+  const seq = ++projectsSeq
+  projectsLoading.value = true
+  let loaded: Project[] = []
+  try {
+    loaded = await $api.get<Project[]>('/projects')
+  } catch {
+    loaded = [] // palette still works for static destinations
+  }
+  if (seq === projectsSeq) {
+    projects.value = loaded
+    projectsLoading.value = false
+  }
 })
 
 function onQueryInput(e: Event) {
@@ -227,8 +239,8 @@ function onKeydown(e: KeyboardEvent) {
           <span class="flex-1 truncate">{{ cmd.label }}</span>
           <span v-if="cmd.hint" class="truncate text-xs text-muted-foreground">{{ cmd.hint }}</span>
         </li>
-        <li v-if="searching" data-testid="palette-searching" class="px-3 py-6 text-center text-sm text-muted-foreground">
-          {{ t('palette.searching') }}
+        <li v-if="searching || (projectsLoading && results.length === 0)" data-testid="palette-searching" class="px-3 py-6 text-center text-sm text-muted-foreground">
+          {{ searching ? t('palette.searching') : t('palette.loadingProjects') }}
         </li>
         <li v-else-if="results.length === 0" class="px-3 py-6 text-center text-sm text-muted-foreground">
           {{ t('palette.empty') }}

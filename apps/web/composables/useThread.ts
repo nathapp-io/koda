@@ -15,6 +15,11 @@ import type { EventSourceLike } from '~/lib/project-event-stream'
 export interface ProjectThreadController extends ThreadController {
   /** True while no detail has loaded and the initial read is pending. */
   loading: Ref<boolean>
+  /**
+   * True while a `loadThread` transcript read is pending (R3-2). The detail can arrive first and
+   * clear `loading`, so the page needs this to tell "still loading" from "no messages".
+   */
+  transcriptLoading: Ref<boolean>
   /** True after a failed detail read, until a subsequent valid detail is loaded. */
   loadFailed: Ref<boolean>
   /** 403 and 404 share one presentation so the page does not disclose thread existence. */
@@ -51,11 +56,14 @@ export function useThread(slug: string, threadId: string): ProjectThreadControll
   })
 
   const loading = ref(true)
+  const transcriptLoading = ref(true)
   const loadFailed = ref(false)
   const unavailable = ref(false)
 
   const loadThread = async (): Promise<void> => {
     loading.value = true
+    // A retry re-reads the transcript too; the page only shows the spinner while no message is loaded.
+    transcriptLoading.value = true
     try {
       await controller.load()
       loadFailed.value = false
@@ -69,6 +77,7 @@ export function useThread(slug: string, threadId: string): ProjectThreadControll
       unavailable.value = isUnavailableError(error)
     } finally {
       loading.value = false
+      transcriptLoading.value = false
     }
   }
 
@@ -96,5 +105,5 @@ export function useThread(slug: string, threadId: string): ProjectThreadControll
     controller.stop()
   })
 
-  return { ...controller, loading, loadFailed, unavailable, loadThread }
+  return { ...controller, loading, transcriptLoading, loadFailed, unavailable, loadThread }
 }

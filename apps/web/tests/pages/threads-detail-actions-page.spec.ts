@@ -159,6 +159,7 @@ function mountPage(over: {
       useProjectEvents: () => undefined,
       useThreadHandoffJobs: () => ({ jobs: ref({ plan: null, run: null }), sync: jest.fn(async () => undefined), refreshJob: jest.fn(async () => undefined), isHandoffJob: () => false }),
       useThread: () => ({
+        transcriptLoading: ref(false),
         thread,
         messages,
         live: ref(true),

@@ -88,7 +88,10 @@ describe('KbResultCard: renders score and similarity', () => {
 
   test('source applies similarity-specific CSS classes', () => {
     const source = getSource()
-    expect(source).toContain('similarityConfig[similarity]')
+    // Classes come from the tier lookup, which falls back to 'none' (R3-5); the rendering is in
+    // kb-result-card-render.spec.ts.
+    expect(source).toContain('similarityConfig[props.similarity] ?? similarityConfig.none')
+    expect(source).toContain(':class="tier.classes"')
   })
 })
 

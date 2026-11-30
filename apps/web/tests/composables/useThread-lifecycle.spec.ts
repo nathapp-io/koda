@@ -104,4 +104,64 @@ describe('useThread mount lifecycle (US-003)', () => {
 
     expect(StubEventSource.instances).toEqual([])
   })
+
+  test('R3-2: the transcript reports loading until the first messages read settles, after the detail is shown', async () => {
+    let releaseMessages: (value: unknown) => void = () => undefined
+    const get = jest.fn((path: string) => {
+      if (path === THREAD_PATH) return Promise.resolve(thread())
+      if (path === `${THREAD_PATH}/messages`) return new Promise((resolve) => { releaseMessages = resolve })
+      return Promise.reject(new Error(`unexpected path ${path}`))
+    })
+    g.EventSource = StubEventSource
+    g.useApi = () => ({ $api: { get, post: jest.fn(), patch: jest.fn() } })
+    g.useAuth = () => ({ refresh: jest.fn(async () => true), refreshSession: jest.fn(async () => 'ok') })
+
+    const app = mountSfc(webFile('tests', 'fixtures', 'thread-client-probe.vue'), {
+      globals: { useApi: g.useApi, useAuth: g.useAuth },
+    })
+    await settle()
+
+    expect(app.text()).toContain('Plan the auth flow')
+    expect(app.one('[data-testid="transcript-loading"]')).toBeDefined()
+
+    releaseMessages({ items: [] })
+    await settle()
+
+    expect(app.one('[data-testid="transcript-loading"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('R3-2: a retry after a failed first load shows loading again until its messages read settles', async () => {
+    let detailCalls = 0
+    let releaseMessages: (value: unknown) => void = () => undefined
+    const get = jest.fn((path: string) => {
+      if (path === THREAD_PATH) {
+        detailCalls += 1
+        return detailCalls === 1 ? Promise.reject(new ApiError(500, 'first load failed')) : Promise.resolve(thread())
+      }
+      if (path === `${THREAD_PATH}/messages`) return new Promise((resolve) => { releaseMessages = resolve })
+      return Promise.reject(new Error(`unexpected path ${path}`))
+    })
+    g.EventSource = StubEventSource
+    g.useApi = () => ({ $api: { get, post: jest.fn(), patch: jest.fn() } })
+    g.useAuth = () => ({ refresh: jest.fn(async () => true), refreshSession: jest.fn(async () => 'ok') })
+
+    const app = mountSfc(webFile('tests', 'fixtures', 'thread-client-probe.vue'), {
+      globals: { useApi: g.useApi, useAuth: g.useAuth },
+    })
+    await settle()
+    expect(app.one('[data-testid="thread-load-failed"]')).toBeDefined()
+
+    const retry = app.one('[data-testid="thread-retry"]')
+    void (retry?.props.onClick as () => Promise<void>)()
+    await settle()
+
+    expect(app.text()).toContain('Plan the auth flow')
+    expect(app.one('[data-testid="transcript-loading"]')).toBeDefined()
+
+    releaseMessages({ items: [] })
+    await settle()
+    expect(app.one('[data-testid="transcript-loading"]')).toBeUndefined()
+    app.unmount()
+  })
 })

@@ -8,11 +8,44 @@ import { mountSfc } from './helpers/mount-sfc'
 test('AC-1 app shell positions three toasts at bottom-right', () => {
   const mounted = mountSfc('app.vue', {
     alias: { 'vue-sonner': { Toaster: { props: ['position', 'visibleToasts', 'richColors'], template: '<div data-testid="toaster" :data-position="position" :data-visible-toasts="visibleToasts" />' } } },
-    components: { NuxtLayout: { template: '<div><slot /></div>' }, NuxtPage: { template: '<div />' }, ConfirmDialogHost: { template: '<div />' } },
+    components: { NuxtLayout: { template: '<div><slot /></div>' }, NuxtPage: { template: '<div />' }, ConfirmDialogHost: { template: '<div />' }, ClientOnly: { template: '<div><slot /></div>' } },
+    globals: { useColorMode: () => ({ value: 'light', preference: 'system' }) },
   })
   const toaster = mounted.one('[data-testid="toaster"]')
   expect(toaster?.props['data-position']).toBe('bottom-right')
   expect(toaster?.props['data-visible-toasts']).toBe(3)
+  mounted.unmount()
+})
+
+// R3-13: vue-sonner defaults to its light theme; the toasts must follow the app's resolved color mode.
+test.each([
+  ['dark', 'dark'],
+  ['light', 'light'],
+  ['sepia', 'light'],
+])('R3-13 toaster theme follows color mode %s', (mode, expected) => {
+  const mounted = mountSfc('app.vue', {
+    alias: { 'vue-sonner': { Toaster: { props: ['position', 'visibleToasts', 'richColors', 'theme'], template: '<div data-testid="toaster" :data-theme="theme" />' } } },
+    components: { NuxtLayout: { template: '<div><slot /></div>' }, NuxtPage: { template: '<div />' }, ConfirmDialogHost: { template: '<div />' }, ClientOnly: { template: '<div><slot /></div>' } },
+    globals: { useColorMode: () => ({ value: mode, preference: 'system' }) },
+  })
+  expect(mounted.one('[data-testid="toaster"]')?.props['data-theme']).toBe(expected)
+  mounted.unmount()
+})
+
+// R3-13 (review): the server cannot see the stored color-mode choice, and production hydration keeps a
+// mismatched attribute, so the toaster must not be server-rendered at all.
+test('R3-13 the toaster renders only on the client', () => {
+  const mounted = mountSfc('app.vue', {
+    alias: { 'vue-sonner': { Toaster: { props: ['theme'], template: '<div data-testid="toaster" />' } } },
+    components: {
+      NuxtLayout: { template: '<div><slot /></div>' }, NuxtPage: { template: '<div />' }, ConfirmDialogHost: { template: '<div />' },
+      // A server-side ClientOnly renders nothing.
+      ClientOnly: { template: '<div data-testid="client-only" />' },
+    },
+    globals: { useColorMode: () => ({ value: 'dark', preference: 'dark' }) },
+  })
+  expect(mounted.one('[data-testid="client-only"]')).toBeDefined()
+  expect(mounted.one('[data-testid="toaster"]')).toBeUndefined()
   mounted.unmount()
 })
 

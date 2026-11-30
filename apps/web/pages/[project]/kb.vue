@@ -25,7 +25,7 @@ interface KbSearchResult {
     sourceId: string
     content: string
     score: number
-    similarity: 'high' | 'medium' | 'low'
+    similarity: 'high' | 'medium' | 'low' | 'none'
     createdAt: string
   }>
 }
