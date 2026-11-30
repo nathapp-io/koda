@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { attentionLink, attentionMessage, renderText, severityOf } from '~/lib/fleet-dashboard'
+import { attentionAdminHref, attentionLink, attentionMessage, renderText, severityOf } from '~/lib/fleet-dashboard'
 import type { I18nText } from '~/lib/fleet-dashboard'
 import type { AttentionItem, ScopeKind } from '~/lib/fleet-dashboard-types'
 
 /** Spec §4.2: what needs a human, in server order (errors first). Every line is worded here (D418). */
-const props = defineProps<{ items: readonly AttentionItem[]; generatedAt: string; now: Date; scope: ScopeKind }>()
+const props = withDefaults(defineProps<{ items: readonly AttentionItem[]; generatedAt: string; now: Date; scope: ScopeKind; adminHref?: string | null }>(), { adminHref: null })
 const { t, te } = useI18n()
 
 const say = (text: I18nText): string => renderText(text, (key, named) => t(key, named ?? {}), te)
@@ -17,6 +17,7 @@ const rows = computed(() =>
       item,
       severity: severityOf(item),
       link: attentionLink(item, props.scope),
+      adminLink: attentionAdminHref(item, props.scope, props.adminHref),
       summary: message.summary ? say(message.summary) : null,
       details: message.details.map(say),
       more: message.more,
@@ -61,6 +62,12 @@ const rows = computed(() =>
         <ul v-if="row.details.length > 0" class="list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">
           <li v-for="(detail, i) in row.details" :key="i" data-testid="fleet-dashboard-attention-detail">{{ detail }}</li>
         </ul>
+        <NuxtLink
+          v-if="row.adminLink"
+          :to="row.adminLink"
+          class="inline-block text-sm text-link underline-offset-4 hover:underline"
+          data-testid="fleet-dashboard-attention-admin-link"
+        >{{ t('fleet.dashboard.attention.adminDetails') }}</NuxtLink>
         <p v-if="row.more > 0" class="text-xs text-muted-foreground" data-testid="fleet-dashboard-attention-more">
           {{ t('fleet.dashboard.attention.more', { n: row.more }) }}
         </p>

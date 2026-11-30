@@ -187,3 +187,45 @@ describe('FleetScheduleEditDialog (behaviour)', () => {
     app.unmount()
   })
 })
+
+describe('FleetScheduleEditDialog cron presets and timezone select (R3-22)', () => {
+  test('a preset button fills the cron field, and the edit patches that cron', async () => {
+    const { api, toasts, flush } = harness()
+    const app = mountDialog({ open: true, schedule: schedule({ cron: '0 3 1 1 *' }) }, api, toasts)
+    await flush()
+    const daily = app.one('[data-testid="fleet-schedule-cron-preset-daily"]')
+    ;(daily?.props.onClick as () => void)()
+    await flush()
+    await submit(app)
+    await flush()
+    expect(api.patch).toHaveBeenCalledWith('/projects/koda/fleet/schedules/s1', expect.objectContaining({ cron: '0 9 * * *' }))
+    app.unmount()
+  })
+
+  test('a preset expression shows its plain description; a custom one shows the custom line', async () => {
+    const { api, toasts, flush } = harness()
+    const app = mountDialog({ open: true, schedule: schedule({ cron: '0 9 * * 1-5' }) }, api, toasts)
+    await flush()
+    expect(app.one('[data-testid="fleet-schedule-cron-description"]')?.props.text ?? app.text()).toContain('Monday to Friday at 09:00')
+    app.unmount()
+
+    const custom = mountDialog({ open: true, schedule: schedule({ cron: '0 9 * * 2' }) }, harness().api, toasts)
+    await flush()
+    expect(custom.text()).toContain('Custom expression')
+    custom.unmount()
+  })
+
+  test('the timezone is a select that offers the stored zone, and Other reveals the free-text zone', async () => {
+    const { api, toasts, flush } = harness()
+    const app = mountDialog({ open: true, schedule: schedule({ timezone: 'Asia/Singapore' }) }, api, toasts)
+    await flush()
+    const select = app.find('[data-stub="fleet-select"]').find(n => n.props.testid === 'fleet-schedule-timezone')
+    const values = ((select?.props.options ?? []) as Array<{ value: string }>).map(o => o.value)
+    expect(values).toEqual(expect.arrayContaining(['Asia/Singapore', 'UTC', '__other__']))
+    expect(app.one('[data-testid="fleet-schedule-timezone-custom"]')).toBeUndefined()
+    ;(select?.props['onUpdate:modelValue'] as (v: string) => void)('__other__')
+    await flush()
+    expect(app.one('[data-testid="fleet-schedule-timezone-custom"]')).toBeDefined()
+    app.unmount()
+  })
+})

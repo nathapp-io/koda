@@ -1,15 +1,17 @@
 <script setup lang="ts">
+import { pendingApproval } from '~/lib/approval-requests'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { extractApiError } from '~/composables/useApi'
 import type { ProjectSkillDto } from '~/composables/useProjectSkills'
-import { buildThreadCreateSchema, eligibleAgents, isAgentChoiceKey, threadModeChoices, toCreateThreadBody } from '~/lib/thread-create'
+import { buildThreadCreateSchema, eligibleAgents, firstMessageBody, isAgentChoiceKey, threadModeChoices, toCreateThreadBody } from '~/lib/thread-create'
 import type { AgentChoiceKey, ThreadCreateFormValues } from '~/lib/thread-create'
 import type { ChatThreadKind } from '~/lib/thread-types'
 import { repoChoices } from '~/lib/fleet-repo-choices'
 import { apiPath } from '~/lib/api-path'
 import AgentReadinessNotice from '~/components/fleet/threads/AgentReadinessNotice.vue'
+import ThreadModeHints from '~/components/fleet/threads/ThreadModeHints.vue'
 import { useAgentRecheck } from '~/composables/useAgentRecheck'
 
 definePageMeta({ layout: 'default' })
@@ -18,6 +20,7 @@ const route = useRoute()
 const slug = route.params.project as string
 const { t } = useI18n()
 const { $api } = useApi()
+const toast = useAppToast()
 const options = useFleetDispatchOptions(slug)
 const skillsApi = useProjectSkills()
 // Permissions P1 US-007: the create form needs `thread.create` in this project. A pending or failed
@@ -81,7 +84,7 @@ const { handleSubmit, isSubmitting, values, setFieldValue } = useForm({
   validationSchema: toTypedSchema(buildThreadCreateSchema(t)),
   initialValues: {
     kind: 'REPO', repoId: '', baseRef: '', feature: '', title: '', maxCostUsd: 5,
-    agent: 'native', mode: 'read', model: '', effort: '',
+    agent: 'native', mode: 'read', model: '', effort: '', firstMessage: '',
   },
   keepValuesOnUnmount: true,
 })
@@ -135,10 +138,35 @@ onMounted(async () => {
   }
 })
 
+/**
+ * R3-27: the first message goes to the thread the create just made. A failure keeps the thread (it exists now) and
+ * says so; a message the API holds for approval is reported as waiting, never as sent.
+ */
+async function sendFirstMessage(threadId: string, value: string): Promise<void> {
+  const body = firstMessageBody(value)
+  if (body === null) return
+  try {
+    const answer = await $api.post<unknown>(apiPath`/projects/${slug}/threads/${threadId}/messages`, body)
+    if (pendingApproval(answer, 'thread.message.send')) toast.success(t('fleet.threads.new.firstMessageApproval', { id: answer.id }))
+  }
+  catch (error: unknown) {
+    toast.error(t('fleet.threads.new.firstMessageFailed', { error: extractApiError(error) }))
+  }
+}
+
 const submit = handleSubmit(async (formValues: ThreadCreateFormValues) => {
   submitError.value = ''
   try {
-    const thread = await $api.post<{ id: string }>(apiPath`/projects/${slug}/threads`, { ...toCreateThreadBody(formValues) })
+    const answer = await $api.post<unknown>(apiPath`/projects/${slug}/threads`, { ...toCreateThreadBody(formValues) })
+    // The create route is approval-gated: a 202 answers an approval request, not a thread. There is no thread
+    // to message or open yet, so say so and open the inbox at that request.
+    if (pendingApproval(answer, 'thread.create')) {
+      toast.success(t('fleet.threads.new.createApproval', { id: answer.id }))
+      await navigateTo(`/${slug}/approvals?id=${encodeURIComponent(answer.id)}`)
+      return
+    }
+    const thread = answer as { id: string }
+    await sendFirstMessage(thread.id, formValues.firstMessage)
     await navigateTo(`/${slug}/threads/${thread.id}`)
   }
   catch (error: unknown) {
@@ -229,6 +257,15 @@ const submit = handleSubmit(async (formValues: ThreadCreateFormValues) => {
         <FormItem>
           <FormLabel for="thread-new-mode">{{ t('fleet.threads.new.mode.label') }}</FormLabel>
           <FormControl><FleetNativeSelect v-bind="componentField" :options="modeOptions" id="thread-new-mode" testid="thread-new-mode" /></FormControl>
+          <ThreadModeHints class="mt-2" />
+          <FormMessage />
+        </FormItem>
+      </FormField>
+      <FormField v-slot="{ componentField }" name="firstMessage">
+        <FormItem>
+          <FormLabel for="thread-new-first-message">{{ t('fleet.threads.new.firstMessage') }}</FormLabel>
+          <FormControl><Textarea v-bind="componentField" id="thread-new-first-message" rows="3" data-testid="thread-new-first-message" /></FormControl>
+          <p class="text-sm text-muted-foreground">{{ t('fleet.threads.new.firstMessageHint') }}</p>
           <FormMessage />
         </FormItem>
       </FormField>

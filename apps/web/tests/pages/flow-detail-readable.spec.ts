@@ -82,3 +82,40 @@ describe('flow detail readable labels', () => {
     mounted.unmount()
   })
 })
+
+describe('R3-29: flow detail links the source thread, shows the id small and labels the roles', () => {
+  test('the source thread is linked when the flow has one', async () => {
+    const { mounted } = await mountPage(flow({ threadId: 'th1' }))
+    const hrefs = mounted.find('a').map(a => a.props.href ?? a.props.to)
+    expect(hrefs).toContain('/acme/threads/th1')
+    mounted.unmount()
+  })
+
+  test('no thread link when the flow has no source thread', async () => {
+    const { mounted } = await mountPage(flow({ threadId: null }))
+    const hrefs = mounted.find('a').map(a => a.props.href ?? a.props.to)
+    expect(hrefs.some(href => typeof href === 'string' && href.includes('/threads/'))).toBe(false)
+    mounted.unmount()
+  })
+
+  test('the raw flow id is small monospace text', async () => {
+    const { mounted } = await mountPage(flow())
+    const idValue = mounted.find('dd').find(dd => mounted.textOf(dd) === 'flow-id')
+    expect(idValue).toBeDefined()
+    expect(String(idValue?.props.class)).toContain('font-mono')
+    expect(String(idValue?.props.class)).toContain('text-xs')
+    mounted.unmount()
+  })
+
+  test('each role shows a readable description and its model id as secondary monospace text', async () => {
+    const { mounted } = await mountPage(flow())
+    const model = mounted.one('[data-testid="flow-role-reviewer-model"]')
+    expect(model).toBeDefined()
+    expect(mounted.textOf(model as never)).toBe('reviewer')
+    expect(String(model?.props.class)).toContain('font-mono')
+    expect(mounted.text()).toContain(translate('fleet.flows.detail.roleDescription.reviewer'))
+    expect(mounted.text()).toContain(translate('fleet.flows.detail.roleDescription.supervisor'))
+    mounted.unmount()
+  })
+})
+

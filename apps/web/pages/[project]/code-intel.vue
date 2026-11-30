@@ -41,6 +41,8 @@ interface CodeIntelDetailState {
 }
 
 const searchQuery = ref('')
+// The query the last search ran, so the empty state names it even after the input changes.
+const searchedQuery = ref('')
 const isSearching = ref(false)
 const hasSearched = ref(false)
 const symbols = ref<CodeIntelSymbol[]>([])
@@ -55,6 +57,7 @@ async function handleSearch() {
   if (!searchQuery.value.trim()) return
   isSearching.value = true
   hasSearched.value = true
+  searchedQuery.value = searchQuery.value.trim()
   symbols.value = []
   expandedSymbolId.value = null
   detailState.value = null
@@ -151,7 +154,8 @@ const expandedCallees = computed(() => detailState.value?.callees ?? [])
       v-else-if="symbols.length === 0"
       class="rounded-lg border border-dashed border-border py-16 text-center"
     >
-      <p class="text-sm font-medium text-muted-foreground">{{ t('codeIntel.empty') }}</p>
+      <p class="text-sm font-medium text-muted-foreground">{{ t('codeIntel.empty', { query: searchedQuery }) }}</p>
+      <p class="mx-auto mt-2 max-w-md text-xs text-muted-foreground" data-testid="code-intel-empty-hint">{{ t('codeIntel.emptyHint') }}</p>
     </div>
 
     <div v-else class="space-y-3">

@@ -4,6 +4,8 @@
  * filter. Pure — no Vue, no fetch.
  */
 
+import { localDayBound } from '~/lib/local-day-range'
+
 export type AuditActorType = 'USER' | 'AGENT' | 'RUNNER' | 'SYSTEM'
 
 /** The four values `ListAuditQuery.actorType` accepts; the selects offer them in this order. */
@@ -20,7 +22,7 @@ export interface AuditFilters {
   resourceId: string
   /** Every write of one request or run. */
   correlationId: string
-  /** 'YYYY-MM-DD' (a UTC day) or '' for an open window. */
+  /** 'YYYY-MM-DD' (a local calendar day, as the browser shows it) or '' for an open window. */
   from: string
   to: string
   page: number
@@ -147,8 +149,11 @@ export function auditRouteQuery(filters: AuditFilters): Record<string, string> {
 
 /** The `GET /audit` query: the same filters under the API's names, plus its paging pairs. */
 export function auditApiQuery(filters: AuditFilters): Record<string, string> {
+  const query = auditRouteQuery({ ...filters, page: 1 })
   return {
-    ...auditRouteQuery({ ...filters, page: 1 }),
+    ...query,
+    ...(filters.from ? { from: localDayBound(filters.from, false) } : {}),
+    ...(filters.to ? { to: localDayBound(filters.to, true) } : {}),
     // The API refuses `current` below 1 (@Min(1)); a stray page 0 asks for the first page instead.
     current: String(Math.max(1, filters.page)),
     size: String(AUDIT_PAGE_SIZE),

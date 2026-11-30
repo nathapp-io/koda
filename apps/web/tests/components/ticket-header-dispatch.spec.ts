@@ -33,3 +33,30 @@ describe('TicketHeader Dispatch link (C9 §4, D461)', () => {
     }
   })
 })
+
+test('R3-18: in edit mode the title is a wrapping textarea, so a long title is not cut off', () => {
+  const app = mountSfc(webFile('components', 'TicketHeader.vue'), {
+    props: { ticket: { id: 't1', ref: 'WEB-1', title: 'A long title', type: 'BUG', priority: 'HIGH', status: 'CREATED', createdAt: '2026-01-01T00:00:00Z' }, editing: true, editTitle: 'A long title', editPriority: 'HIGH' },
+    components: uiStubs,
+    globals: { useI18n: () => ({ t: (key: string) => key }) },
+  })
+  const field = app.one('[data-testid="ticket-title-input"]')
+  expect(field).toBeDefined()
+  expect(field?.props['data-stub'] ?? field?.tag).toMatch(/textarea/)
+  app.unmount()
+})
+
+test('R3-18 review: Enter saves instead of adding a newline, and pasted line breaks become spaces', () => {
+  const app = mountSfc(webFile('components', 'TicketHeader.vue'), {
+    props: { ticket: { id: 't1', ref: 'WEB-1', title: 'T', type: 'BUG', priority: 'HIGH', status: 'CREATED', createdAt: '2026-01-01T00:00:00Z' }, editing: true, editTitle: 'T', editPriority: 'HIGH' },
+    components: uiStubs,
+    globals: { useI18n: () => ({ t: (key: string) => key }) },
+  })
+  const field = app.one('[data-testid="ticket-title-input"]')
+  const preventDefault = () => undefined
+  ;(field?.props.onKeydown as (event: unknown) => void)({ key: 'Enter', shiftKey: false, preventDefault })
+  expect(app.emitted('save')).toHaveLength(1)
+  ;(field?.props['onUpdate:modelValue'] as (value: string) => void)('Fix login\r\nnow')
+  expect(app.emitted('update:editTitle')?.at(-1)).toEqual(['Fix login now'])
+  app.unmount()
+})

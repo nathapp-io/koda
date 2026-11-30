@@ -70,3 +70,35 @@ describe('US-003 ThreadMessage overflow and interpolation', () => {
     app.unmount()
   })
 })
+
+describe('R3-25: message author, time and alignment', () => {
+  test('a user message is labelled You, carries its time and sits right-aligned in a tinted bubble', () => {
+    const app = mountMessage(message({ role: 'user', content: 'hello there', createdAt: '2026-11-30T09:15:00.000Z' }))
+    const author = app.find('[data-testid="thread-message-author"]')[0]
+    expect(app.textOf(author)).toBe('fleet.threads.message.you')
+    const time = app.find('time')[0]
+    expect(time).toBeDefined()
+    expect(time.props.datetime).toBe('2026-11-30T09:15:00.000Z')
+    const body = app.find('[data-testid="thread-message"]')[0]
+    expect(String(body.props.class)).toContain('ml-auto')
+    expect(String(body.props.class)).toContain('bg-primary/10')
+    app.unmount()
+  })
+
+  test('an assistant message is labelled Assistant, carries its time and stays left-aligned on the card tint', () => {
+    const app = mountMessage(message({ role: 'assistant', content: 'plain reply', createdAt: '2026-11-30T09:16:00.000Z' }))
+    const author = app.find('[data-testid="thread-message-author"]')[0]
+    expect(app.textOf(author)).toBe('fleet.threads.message.assistant')
+    expect(app.find('time')[0].props.datetime).toBe('2026-11-30T09:16:00.000Z')
+    const body = app.find('[data-testid="thread-message"]')[0]
+    expect(String(body.props.class)).not.toContain('ml-auto')
+    expect(String(body.props.class)).not.toContain('bg-primary/10')
+    app.unmount()
+  })
+
+  test('a system note keeps its own label and gets no author line', () => {
+    const app = mountMessage(message({ role: 'system', content: 'note' }))
+    expect(app.find('[data-testid="thread-message-author"]')).toHaveLength(0)
+    app.unmount()
+  })
+})

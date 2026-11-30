@@ -195,7 +195,7 @@ describe('Code-intel AC4: empty results render empty/no-matches state', () => {
     const source = readFileSync(pagePath, 'utf-8')
     // The empty-state branch must use an i18n key (not a hardcoded string).
     const hasI18nEmpty =
-      /t\(['"]codeIntel\.empty['"]\)/.test(source) ||
+      /t\(['"]codeIntel\.empty['"][,)]/.test(source) || // R3-42: the key takes the searched query
       /t\(['"]codeIntel\.noResults['"]\)/.test(source) ||
       /t\(['"]codeIntel\.noMatches['"]\)/.test(source)
     expect(hasI18nEmpty).toBe(true)

@@ -39,13 +39,30 @@
             <FormItem>
               <FormLabel>{{ t('fleet.schedules.form.cron') }}</FormLabel>
               <FormControl><Input v-bind="componentField" class="font-mono" data-testid="fleet-schedule-cron" /></FormControl>
+              <div class="flex flex-wrap gap-1" data-testid="fleet-schedule-cron-presets">
+                <Button
+                  v-for="preset in CRON_PRESETS"
+                  :key="preset.id"
+                  type="button"
+                  size="sm"
+                  :variant="cronPresetOf(formValues.cron ?? '') === preset.id ? 'secondary' : 'outline'"
+                  :data-testid="`fleet-schedule-cron-preset-${preset.id}`"
+                  @click="setFieldValue('cron', preset.cron)"
+                >
+                  {{ t(`fleet.schedules.form.cronPreset.${preset.id}`) }}
+                </Button>
+              </div>
+              <p class="text-xs text-muted-foreground" data-testid="fleet-schedule-cron-description">{{ cronDescription }}</p>
               <FormMessage />
             </FormItem>
           </FormField>
           <FormField v-slot="{ componentField }" name="timezone">
             <FormItem>
               <FormLabel>{{ t('fleet.schedules.form.timezone') }}</FormLabel>
-              <FormControl><Input v-bind="componentField" list="fleet-schedule-timezones" data-testid="fleet-schedule-timezone" /></FormControl>
+              <FormControl>
+                <FleetNativeSelect :model-value="timezoneSelect" :options="zoneOptions" testid="fleet-schedule-timezone" @update:model-value="onZoneSelect" />
+              </FormControl>
+              <Input v-if="customZone" v-bind="componentField" class="mt-2" list="fleet-schedule-timezones" data-testid="fleet-schedule-timezone-custom" />
               <FormMessage />
             </FormItem>
           </FormField>
@@ -164,15 +181,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { extractApiError } from '~/composables/useApi'
 import { useFleetSchedules } from '~/composables/useFleetSchedules'
 import { BASH_MODES } from '~/lib/fleet-bash-mode'
 import {
-  browserTimeZone, buildScheduleSchema, initialScheduleValues, PLACEMENT_MODES, timeZoneOptions, toCreateScheduleBody,
-  toSchedulePatchBody,
+  browserTimeZone, buildScheduleSchema, CRON_PRESETS, cronPresetOf, initialScheduleValues, PLACEMENT_MODES, timeZoneChoices,
+  timeZoneOptions, toCreateScheduleBody, toSchedulePatchBody,
 } from '~/lib/fleet-schedules'
 import type { ScheduleDto } from '~/lib/fleet-types'
 import FleetTokenListInput from '~/components/fleet/FleetTokenListInput.vue'
@@ -199,6 +216,7 @@ const toast = useAppToast()
 const { create, update } = useFleetSchedules(props.slug)
 
 const zones = timeZoneOptions()
+const browserZone = browserTimeZone()
 const placementOptions = computed(() => PLACEMENT_MODES.map((mode) => ({ value: mode, label: t(`fleet.schedules.form.placementMode.${mode}`) })))
 const bashOptions = computed(() => BASH_MODES.map((mode) => ({ value: mode, label: t(`fleet.bash.mode.${mode}`) })))
 const initialValues = () => initialScheduleValues(props.schedule, browserTimeZone())
@@ -210,9 +228,39 @@ const { handleSubmit, isSubmitting, resetForm, values: formValues, setFieldValue
   keepValuesOnUnmount: true,
 })
 
+const OTHER_ZONE = '__other__'
+/** Free text for an IANA zone outside the select's list; the API canonicalises any valid name. */
+const customZone = ref(false)
+/** The stored zone as it was when the dialog opened; typing in "Other" must not add half-typed zones. */
+const openedZone = ref(initialValues().timezone ?? '')
+const zoneOptions = computed(() => [
+  ...timeZoneChoices(openedZone.value, browserZone).map(zone => ({
+    value: zone,
+    label: zone === browserZone ? t('fleet.schedules.form.thisBrowser', { zone }) : zone,
+  })),
+  { value: OTHER_ZONE, label: t('fleet.schedules.form.otherZone') },
+])
+const timezoneSelect = computed(() => (customZone.value ? OTHER_ZONE : (formValues.timezone ?? '')))
+const cronDescription = computed(() => {
+  const preset = cronPresetOf(formValues.cron ?? '')
+  return t(`fleet.schedules.form.cronDescription.${preset ?? 'custom'}`)
+})
+function onZoneSelect(value: string): void {
+  if (value === OTHER_ZONE) {
+    customZone.value = true
+    return
+  }
+  customZone.value = false
+  setFieldValue('timezone', value)
+}
+
 // Reopening shows the stored values again, not the last unsaved edit.
 watch(() => props.open, (open) => {
-  if (open) resetForm({ values: initialValues() })
+  if (open) {
+    customZone.value = false
+    openedZone.value = initialValues().timezone ?? ''
+    resetForm({ values: initialValues() })
+  }
 })
 
 const onSubmit = handleSubmit(async (values) => {

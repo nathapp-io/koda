@@ -1,6 +1,7 @@
 import { describe, expect, test, jest } from '@jest/globals'
 import * as Vue from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { nuxtUseState } from '../helpers/nuxt-use-state'
 import { enI18n, toastRecorder } from '../helpers/fleet-harness'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 import type { FleetFlowDto, FleetFlowPage } from '~/lib/fleet-flows'
@@ -29,7 +30,7 @@ async function mountStart(records: FleetFlowDto[] = [], heldKeys = ['fleet.flow.
   const toast = toastRecorder()
   const mounted = mountSfc(webFile('components', 'fleet', 'threads', 'ThreadStartFlow.vue'), {
     props: { slug: 'web', thread: thread() },
-    globals: { watch: Vue.watch, onMounted: Vue.onMounted, useI18n: () => enI18n(), useProjectPermissions: () => ({ permissions }), useAppToast: () => toast },
+    globals: { useState: nuxtUseState(), watch: Vue.watch, onMounted: Vue.onMounted, useI18n: () => enI18n(), useProjectPermissions: () => ({ permissions }), useAppToast: () => toast },
     alias: {
       '~/composables/useFleetFlows': { useFleetFlows: () => ({ list }) },
       '~/composables/useAuth': { useAuth: () => ({ user: Vue.ref({ id: 'u1' }) }) },

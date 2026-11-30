@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import type { ThreadDto, ThreadMode } from '~/lib/thread-types'
+import ThreadModeHints from '~/components/fleet/threads/ThreadModeHints.vue'
 
 /**
  * thread-agents-modes US-012: the REPO thread's execution-profile control (Read, Ask, Full).
@@ -62,6 +63,7 @@ async function select(mode: ThreadMode): Promise<void> {
         {{ t(`fleet.threads.mode.${mode}`) }}
       </Button>
     </div>
+    <ThreadModeHints class="mt-2" />
     <p v-if="errorText" class="mt-1 text-xs text-status-rejected" role="alert" data-testid="thread-mode-error">{{ errorText }}</p>
   </div>
 </template>

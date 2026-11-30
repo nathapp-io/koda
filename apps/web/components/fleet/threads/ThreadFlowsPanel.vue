@@ -1,25 +1,25 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { useFleetFlows } from '~/composables/useFleetFlows'
-import { flowStateKey, type FleetFlowDto } from '~/lib/fleet-flows'
+import { computed, onMounted, watch } from 'vue'
+import { useThreadFlows } from '~/composables/useThreadFlows'
+import { flowStateKey } from '~/lib/fleet-flows'
 const props = defineProps<{ slug: string; threadId: string }>()
 const { permissions } = useProjectPermissions(props.slug)
-const flows = useFleetFlows(props.slug)
-const records = ref<FleetFlowDto[]>([])
+const { records, load, clear } = useThreadFlows(props.slug, props.threadId)
+// The cached list is another viewer's if this viewer cannot read flows, so it is neither loaded nor shown.
+const canRead = computed(() => permissions.value.has('fleet.flow.read'))
 const { t } = useI18n()
 // Permissions may hydrate after mount; the watch allows that late grant without issuing an unfiltered read.
-let stop = (): void => undefined
-const fetchThreadFlows = (): void => {
-  stop()
-  void flows.list(1, props.threadId).then(page => { records.value = page.records }).catch(() => { records.value = [] })
-}
-stop = watch(() => permissions.value.has('fleet.flow.read'), (allowed) => {
-  if (allowed) fetchThreadFlows()
+watch(canRead, (allowed) => {
+  if (allowed) void load()
+  else clear()
 })
-onMounted(() => { if (permissions.value.has('fleet.flow.read')) fetchThreadFlows() })
+onMounted(() => {
+  if (canRead.value) void load()
+  else clear()
+})
 </script>
 <template>
-  <section v-if="records.length" class="space-y-2" data-testid="thread-flows-panel">
+  <section v-if="canRead && records.length" class="space-y-2" data-testid="thread-flows-panel">
     <h2 class="text-sm font-medium">{{ t('fleet.flows.panel.title') }}</h2>
     <ul><li v-for="flow in records" :key="flow.id"><NuxtLink :to="`/${slug}/flows/${flow.id}`">{{ flowStateKey(flow.state) ? t(flowStateKey(flow.state)!) : flow.state }}</NuxtLink></li></ul>
   </section>

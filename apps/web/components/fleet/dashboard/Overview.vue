@@ -14,11 +14,15 @@ const props = defineProps<{
   now: Date
   scope: ScopeKind
   analyticsTo: string
+  /** R3-32: where a project viewer with admin access finds a runner's detail; null otherwise. */
+  adminHref?: string | null
 }>()
 const emit = defineEmits<{ retry: [] }>()
 const { t } = useI18n()
 
 const tiles = computed(() => (props.snapshot ? dashboardTiles(props.snapshot.counts) : []))
+/** R3-32: runners with an attention item, so the runner list can say what is wrong with them. */
+const attentionRunnerIds = computed(() => (props.snapshot?.attention ?? []).filter((item) => item.subjectType === 'runner').map((item) => item.subjectId))
 </script>
 
 <template>
@@ -39,7 +43,10 @@ const tiles = computed(() => (props.snapshot ? dashboardTiles(props.snapshot.cou
 
       <section :id="SECTION_IDS.attention" class="scroll-mt-20 space-y-3" data-testid="fleet-dashboard-section-attention">
         <h2 class="text-sm font-semibold">{{ t('fleet.dashboard.sections.attention') }}</h2>
-        <FleetDashboardAttentionList :items="snapshot.attention" :generated-at="snapshot.generatedAt" :now="now" :scope="scope" />
+        <p class="text-xs text-muted-foreground" data-testid="fleet-dashboard-attention-help">
+          {{ scope === 'global' ? t('fleet.dashboard.sections.attentionHelpGlobal') : t('fleet.dashboard.sections.attentionHelpProject') }}
+        </p>
+        <FleetDashboardAttentionList :items="snapshot.attention" :generated-at="snapshot.generatedAt" :now="now" :scope="scope" :admin-href="adminHref" />
       </section>
 
       <section :id="SECTION_IDS.active" class="scroll-mt-20 space-y-3" data-testid="fleet-dashboard-section-active">
@@ -57,7 +64,7 @@ const tiles = computed(() => (props.snapshot ? dashboardTiles(props.snapshot.cou
             data-testid="fleet-dashboard-credentials-link"
           >{{ t('fleet.dashboard.runners.board') }}</NuxtLink>
         </div>
-        <FleetDashboardRunnerHealthList :runners="snapshot.runners" :now="now" :scope="scope" />
+        <FleetDashboardRunnerHealthList :runners="snapshot.runners" :now="now" :scope="scope" :attention-runner-ids="attentionRunnerIds" />
       </section>
 
       <section :id="SECTION_IDS.recent" class="scroll-mt-20 space-y-3" data-testid="fleet-dashboard-section-recent">

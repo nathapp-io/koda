@@ -12,6 +12,7 @@ const REQUIRED = [
   'fleet.threads.workspace.title',
   'fleet.threads.workspace.homeProject',
   'fleet.threads.workspace.homeAutomatic',
+  'fleet.threads.workspace.emptyHint',
 ] as const
 
 function lookup(messages: unknown, key: string): unknown {
@@ -27,5 +28,12 @@ describe('US-005 AC-15: the workspace thread i18n keys', () => {
       expect(typeof value).toBe('string')
       expect((value as string).trim().length).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('R3-24: the personal list is named for what it holds', () => {
+  test('the sidebar link and page title say workspace threads, not all threads', () => {
+    expect(lookup(en, 'nav.myThreads')).toBe('My workspace threads')
+    expect(lookup(en, 'fleet.threads.workspace.title')).toBe('My workspace threads')
   })
 })

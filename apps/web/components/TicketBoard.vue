@@ -46,13 +46,24 @@ function scrollBy(left: number): void {
   scrollContainer.value?.scrollBy({ left, behavior: 'smooth' })
 }
 
+// R3-14: the board's own width changes after mount (layout settles, the sidebar opens) without a
+// window resize, so the scroller is observed too; otherwise the cue goes stale and a column is cut.
+let resizeObserver: { observe(target: Element): void; disconnect(): void } | null = null
+
 onMounted(() => {
   measure()
   if (typeof window !== 'undefined') window.addEventListener('resize', measure)
+  const Observer = (globalThis as { ResizeObserver?: new (callback: () => void) => { observe(target: Element): void; disconnect(): void } }).ResizeObserver
+  if (Observer && scrollContainer.value) {
+    resizeObserver = new Observer(() => measure())
+    resizeObserver.observe(scrollContainer.value)
+  }
 })
 
 onBeforeUnmount(() => {
   if (typeof window !== 'undefined') window.removeEventListener('resize', measure)
+  resizeObserver?.disconnect()
+  resizeObserver = null
 })
 
 const COLUMNS: Ticket['status'][] = [

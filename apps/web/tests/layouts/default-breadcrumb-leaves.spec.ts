@@ -51,6 +51,16 @@ describe('default layout project breadcrumb leaves', () => {
     ])
   })
 
+  test('R3-31: a job page crumb names the job, and its logs page adds a Logs leaf under it', () => {
+    const jobId = 'abcdef1234567890'
+    const jobCrumb = { label: 'fleet.jobs.crumb', to: `/web/fleet/jobs/${jobId}` }
+    const base = [{ label: 'Koda', to: '/' }, { label: 'web', to: '/web' }, { label: 'nav.fleetJobs', to: '/web/fleet' }]
+    expect(breadcrumbItemsFor(`/web/fleet/jobs/${jobId}`, { project: 'web', id: jobId })).toEqual([...base, { label: 'fleet.jobs.crumb' }])
+    expect(breadcrumbItemsFor(`/web/fleet/jobs/${jobId}/logs`, { project: 'web', id: jobId })).toEqual([
+      ...base, jobCrumb, { label: 'fleet.logs.title' },
+    ])
+  })
+
   test('preserves flows and project root breadcrumbs', () => {
     expect(breadcrumbItemsFor('/web/flows', { project: 'web' })).toEqual([
       { label: 'Koda', to: '/' }, { label: 'web', to: '/web' }, { label: 'nav.flows' },
@@ -58,5 +68,34 @@ describe('default layout project breadcrumb leaves', () => {
     expect(breadcrumbItemsFor('/web', { project: 'web' })).toEqual([
       { label: 'Koda', to: '/' }, { label: 'web' },
     ])
+  })
+
+  test.each([
+    ['/', 'nav.dashboard', 'nav.sectionWorkspace'],
+    ['/agents', 'nav.agents', 'nav.sectionWorkspace'],
+    ['/projects', 'nav.projects', 'nav.sectionWorkspace'],
+    ['/approvals', 'nav.approvals', 'nav.sectionWorkspace'],
+    ['/threads', 'nav.myThreads', 'nav.sectionWorkspace'],
+    ['/settings/account', 'nav.account', 'nav.sectionWorkspace'],
+    ['/admin/users', 'nav.users', 'nav.sectionAdmin'],
+    ['/admin/audit', 'nav.audit', 'nav.sectionAdmin'],
+    ['/admin/fleet', 'nav.fleetOverview', 'nav.sectionAdmin'],
+    ['/admin/fleet/analytics', 'nav.fleetAnalytics', 'nav.sectionAdmin'],
+    ['/admin/fleet/credentials', 'nav.fleetCredentials', 'nav.sectionAdmin'],
+  ])('R3-12: %s shows a section crumb instead of no breadcrumb bar', (path, leaf, section) => {
+    expect(breadcrumbItemsFor(path, {})).toEqual([
+      { label: 'Koda', to: '/' }, { label: section }, { label: leaf },
+    ])
+  })
+
+  test('R3-12: a workspace thread page names the thread leaf under Workspace', () => {
+    expect(breadcrumbItemsFor('/threads/th1', { id: 'th1' })).toEqual([
+      { label: 'Koda', to: '/' }, { label: 'nav.sectionWorkspace' }, { label: 'fleet.threads.detail.title' },
+    ])
+  })
+
+  test('R3-12: unknown non-project paths keep no breadcrumb bar', () => {
+    expect(breadcrumbItemsFor('/no-such-page', {})).toEqual([])
+    expect(breadcrumbItemsFor('/admin/no-such-page', {})).toEqual([])
   })
 })

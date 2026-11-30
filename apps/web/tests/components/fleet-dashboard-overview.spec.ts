@@ -78,3 +78,18 @@ describe('FleetDashboardOverview (spec §4, D420, D422)', () => {
     expect(byId(app, 'fleet-dashboard-attention-item')).toHaveLength(1)
   })
 })
+
+describe('FleetDashboardOverview: Needs attention on each scope (R3-32)', () => {
+  it('the heading description says what the section covers on the page it is on', () => {
+    const admin = mount({ snapshot: EMPTY, scope: 'global' })
+    expect(admin.textOf(byId(admin, 'fleet-dashboard-section-attention')[0])).toContain('Jobs and runners in every project that need attention, errors first.')
+    const project = mount({ snapshot: EMPTY, scope: 'project' })
+    expect(project.textOf(byId(project, 'fleet-dashboard-section-attention')[0])).toContain('Jobs in this project, and the runners that serve it, that need attention, errors first.')
+  })
+
+  it('passes the admin href down, so a project viewer with admin access gets the configuration detail link', () => {
+    const attention = [{ key: 'runner_unhealthy:r1', kind: 'runner_unhealthy', severity: 'warning', subjectType: 'runner', subjectId: 'r1', subjectName: 'wk-mac', projectSlug: null, since: null, conditions: [{ type: 'configuration' }] }]
+    const app = mount({ snapshot: { ...EMPTY, attention: attention as FleetDashboard['attention'] }, scope: 'project', adminHref: '/admin/fleet' })
+    expect(byId(app, 'fleet-dashboard-attention-admin-link')).toHaveLength(1)
+  })
+})

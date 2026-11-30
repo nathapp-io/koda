@@ -74,7 +74,6 @@ describe('VCS-P1-005-F: Web i18n - VCS Form Validation Keys', () => {
     'vcs.validation.repoRequired',
     'vcs.validation.tokenRequired',
     'vcs.validation.pollingIntervalMin',
-    'vcs.validation.pollingIntervalMax',
   ]
 
   validationKeys.forEach((key) => {

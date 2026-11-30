@@ -195,3 +195,25 @@ describe('US-007 AC12-AC13: ThreadListTable feature column by scope', () => {
     expect(app.text()).not.toContain('feat/')
   })
 })
+describe('R3-23: ThreadListTable column fit and cost label', () => {
+  test('the creator and backend cells truncate and carry their full text as a title', () => {
+    const app = mountTable([listItem({ backend: { kind: 'native', model: 'gpt-5-long-model-name' } })], { nameOf: () => 'Dana Long-Surname' })
+    const creator = app.find('[data-testid="thread-list-creator"]')[0]
+    const backend = app.find('[data-testid="thread-list-backend"]')[0]
+    expect(creator).toBeDefined()
+    expect(creator.props.title).toBe('Dana Long-Surname')
+    expect(String(creator.props.class)).toContain('truncate')
+    expect(backend).toBeDefined()
+    expect(backend.props.title).toBe('native · gpt-5-long-model-name')
+    expect(String(backend.props.class)).toContain('truncate')
+    app.unmount()
+  })
+
+  test('the cost column header names both the spend and the cap', () => {
+    const app = mountTable([listItem()])
+    const headers = app.find('th').map(th => app.textOf(th))
+    expect(headers).toContain('fleet.threads.list.costCap')
+    expect(headers).not.toContain('fleet.threads.list.cost')
+    app.unmount()
+  })
+})

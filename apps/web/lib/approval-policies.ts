@@ -327,3 +327,11 @@ export function toPatchBody(values: PolicyFormValues): Record<string, unknown> {
     requireDistinctApprover: values.requireDistinctApprover === true,
   }
 }
+
+/**
+ * The keys a project page offers: a global-scope key cannot apply to a project, so it is left out.
+ * `project` and `any` keys stay, in the order the API gave them. Pure: the input is not changed.
+ */
+export function keysApplicableToProject(keys: readonly ApprovableKey[]): ApprovableKey[] {
+  return keys.filter(entry => entry.scope !== 'global')
+}

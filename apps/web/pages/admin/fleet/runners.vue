@@ -124,7 +124,7 @@ onBeforeUnmount(polling.stop)
             </TableCell>
             <TableCell>
               <div class="flex flex-wrap gap-1">
-                <Badge v-for="label in runner.labels" :key="label" variant="outline">{{ label }}</Badge>
+                <Badge v-for="label in runner.labels" :key="label" variant="outline" class="max-w-[10rem] truncate whitespace-nowrap" :title="label">{{ label }}</Badge>
               </div>
             </TableCell>
             <TableCell>{{ runner.capacity }}</TableCell>
@@ -139,7 +139,8 @@ onBeforeUnmount(polling.stop)
                 {{ runner.enabled ? t('fleet.runners.actions.disable') : t('fleet.runners.actions.enable') }}
               </Button>
               <Button size="sm" variant="outline" @click="openEdit(runner)">{{ t('fleet.runners.actions.edit') }}</Button>
-              <Button size="sm" variant="destructive" @click="confirmDelete(runner)">{{ t('fleet.runners.actions.delete') }}</Button>
+              <!-- R3-38: a quiet danger control; the confirm dialog is what guards the delete. -->
+              <Button size="sm" variant="ghost" class="text-status-rejected hover:text-status-rejected" @click="confirmDelete(runner)">{{ t('fleet.runners.actions.delete') }}</Button>
             </TableCell>
           </TableRow>
         </TableBody>

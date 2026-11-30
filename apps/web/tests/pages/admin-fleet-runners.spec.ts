@@ -284,3 +284,32 @@ describe('Fleet admin Runners page (behaviour)', () => {
     unmount()
   })
 })
+
+describe('Fleet admin Runners page: row actions and chips (R3-38)', () => {
+  afterEach(() => {
+    delete (globalThis as Record<string, unknown>).window
+  })
+
+  test('Delete is a quiet danger (ghost) button beside Edit, and its confirmation is kept', async () => {
+    const { app, settle, unmount } = mountRunners({ get: jest.fn(async () => pageOf([runner('alpha')])) })
+    await settle()
+    const del = app.find('[data-stub="button"]').find((b) => app.textOf(b) === 'Delete')
+    expect(del?.props.variant).toBe('ghost')
+    expect(String(del?.props.class)).toContain('text-status-rejected')
+    expect(app.find('[data-stub="button"]').find((b) => app.textOf(b) === 'Edit')?.props.variant).toBe('outline')
+    unmount()
+  })
+
+  test('a label chip stays on one line, truncates, and shows the full label as its title', async () => {
+    const { app, settle, unmount } = mountRunners({
+      get: jest.fn(async () => pageOf([runner('alpha', { labels: ['a-very-long-runner-label-that-wraps'] })])),
+    })
+    await settle()
+    const chip = app.find('[data-stub="badge"]').find((b) => app.textOf(b) === 'a-very-long-runner-label-that-wraps')
+    expect(chip?.props.title).toBe('a-very-long-runner-label-that-wraps')
+    expect(String(chip?.props.class)).toContain('whitespace-nowrap')
+    expect(String(chip?.props.class)).toContain('truncate')
+    unmount()
+  })
+})
+

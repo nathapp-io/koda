@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import FleetJobStateBadge from '~/components/fleet/FleetJobStateBadge.vue'
 import { usd } from '~/lib/fleet-analytics-format'
-import { durationParts, jobPath, safeHttpUrl } from '~/lib/fleet-dashboard'
+import { durationParts, jobPath, safeHttpUrl, visibleStateReason } from '~/lib/fleet-dashboard'
+import { jobReasonKey } from '~/lib/fleet-job-reasons'
 import { jobFeatureLabel } from '~/lib/fleet-job-labels'
 import type { DashboardRecentJob, ScopeKind } from '~/lib/fleet-dashboard-types'
 
@@ -17,6 +18,8 @@ const rows = computed(() =>
       job,
       duration: duration ? t(`fleet.common.duration.${duration.unit}`, { n: duration.n }) : '-',
       prUrl: safeHttpUrl(job.resultPrUrl),
+      reason: visibleStateReason(job.state, job.stateReason),
+      reasonKey: jobReasonKey(visibleStateReason(job.state, job.stateReason)),
     }
   }))
 </script>
@@ -50,8 +53,9 @@ const rows = computed(() =>
             <TableCell v-if="scope === 'global'">{{ row.job.projectSlug }}</TableCell>
             <TableCell>
               <FleetJobStateBadge :state="row.job.state" />
-              <div v-if="row.job.stateReason" class="mt-1 text-xs text-muted-foreground" data-testid="fleet-dashboard-recent-reason">
-                {{ row.job.stateReason }}
+              <div v-if="row.reason" class="mt-1 text-xs text-muted-foreground" data-testid="fleet-dashboard-recent-reason">
+                {{ row.reasonKey ? t(row.reasonKey) : row.reason }}
+                <span v-if="row.reasonKey" class="block" data-testid="fleet-dashboard-recent-raw-reason">{{ row.reason }}</span>
               </div>
             </TableCell>
             <TableCell>{{ row.job.runnerName ?? '-' }}</TableCell>

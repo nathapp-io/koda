@@ -11,6 +11,7 @@ import {
   prUrl,
 } from '~/lib/fleet-flows'
 import type { FleetFlowDto, FleetFlowFeatureDto, FleetFlowJobDto } from '~/lib/fleet-flows'
+import { flowStateDotClass } from '~/lib/fleet-flows'
 
 const feature = (over: Partial<FleetFlowFeatureDto> = {}): FleetFlowFeatureDto => ({
   feature: 'f1', specPath: 'docs/f1.md', branch: null, dependsOn: [], state: 'PENDING', currentStep: null,
@@ -95,5 +96,17 @@ describe('fleet flow helpers', () => {
   test('AC-12: maps known steps and returns null for a null step', () => {
     expect(flowStepKey('PRD_REVIEW')).toBe('fleet.flows.step.PRD_REVIEW')
     expect(flowStepKey(null)).toBeNull()
+  })
+})
+
+describe('R3-28: flow state chip colours', () => {
+  test.each([
+    ['RUNNING', 'bg-status-active'],
+    ['COMPLETED', 'bg-status-done'],
+    ['WAITING_ANSWER', 'bg-status-review'],
+    ['STOPPED', 'bg-muted-foreground'],
+    ['SOMETHING_NEW', 'bg-muted-foreground'],
+  ])('%s maps to %s', (state, dot) => {
+    expect(flowStateDotClass(state)).toBe(dot)
   })
 })

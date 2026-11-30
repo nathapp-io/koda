@@ -83,6 +83,8 @@ const ENUMS: Record<string, string[]> = {
   'fleet.jobs.detail.pipeline.state': ['pending', 'running', 'passed', 'failed', 'skipped', 'unknown'],
   'fleet.jobs.detail.pipeline.view': ['label', 'graph', 'list'],
   'fleet.jobs.detail.wipPush': ['pushed', 'none', 'failed'],
+  // R3-30: the readopt reasons lib/fleet-job-reasons.ts maps to plain copy; an unknown detail falls back to `other`.
+  'fleet.jobs.reasons.readopt': ['threadSessionEnded', 'configInterrupted', 'noProcess', 'runIdMismatch', 'staleHeartbeat', 'processGone', 'other'],
 }
 
 describe('Fleet locale parity (en and zh)', () => {
@@ -113,6 +115,12 @@ describe('Fleet locale parity (en and zh)', () => {
 
   // Parity, not copy: rewording an English label must not fail a green test.
   test.each(['nav.fleetRunners', 'nav.fleetRepos', 'nav.fleetBudgets', 'nav.fleetApprovals', 'nav.fleetOverview'])('%s is translated in both locales', (key) => {
+    expect(String(at(en, key) ?? '').trim()).not.toBe('')
+    expect(String(at(zh, key) ?? '').trim()).not.toBe('')
+  })
+
+  // R3-32: the admin-dashboard link a project viewer gets for a configuration problem.
+  test.each(['fleet.dashboard.attention.adminDetails'])('%s is translated in both locales', (key) => {
     expect(String(at(en, key) ?? '').trim()).not.toBe('')
     expect(String(at(zh, key) ?? '').trim()).not.toBe('')
   })
@@ -227,14 +235,15 @@ describe('Fleet locale parity (en and zh)', () => {
   // thread-agents-modes US-012: the thread page's mode control renders `fleet.threads.mode.<mode>` and the approval
   // card names its two decisions, all through dynamic or two-letter keys a source scan cannot pin. The mode labels must
   // cover exactly the three `ThreadMode` values, and the approval keys the card and its badge render. B3 adds the two
-  // wordings of a runner-refused decision.
+  // wordings of a runner-refused decision. R3-25 adds one explanation per mode (`<mode>Hint`).
   test('the thread page mode and approval keys cover exactly what the controls render (US-012)', () => {
     const modeKeys = ['read', 'ask', 'full']
+    const modeHintKeys = ['readHint', 'askHint', 'fullHint']
     const approvalKeys = ['unsandboxed', 'command', 'reason', 'approve', 'deny', 'awaiting', 'queued', 'retry', 'rejected', 'rejectedNoDetail', 'invisible']
     for (const locale of [en, zh]) {
       const modes = at(locale, 'fleet.threads.mode') as Tree | undefined
-      expect(Object.keys(modes ?? {}).sort()).toEqual(['label', 'noPermission', ...modeKeys].sort())
-      for (const key of ['label', 'noPermission', ...modeKeys]) {
+      expect(Object.keys(modes ?? {}).sort()).toEqual(['label', 'noPermission', ...modeKeys, ...modeHintKeys].sort())
+      for (const key of ['label', 'noPermission', ...modeKeys, ...modeHintKeys]) {
         expect(String(at(locale, `fleet.threads.mode.${key}`) ?? '').trim()).not.toBe('')
       }
       const approvals = at(locale, 'fleet.threads.approval') as Tree | undefined

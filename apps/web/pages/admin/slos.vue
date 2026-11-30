@@ -8,10 +8,17 @@ const { t } = useI18n()
 const toast = useAppToast()
 const { $api } = useApi()
 
+type SloUnit = 'ms' | 'percent' | 'queries' | 'incidents' | 'itemsPerDay'
+
 interface SloMetric {
   label: string
   value: number
+  /** The value with its unit, ready to show. */
+  display: string
+  hint?: string
 }
+
+type SloTranslate = (key: string, named?: Record<string, unknown>) => string
 
 interface SloResponse {
   retrievalLatency: {
@@ -26,17 +33,40 @@ interface SloResponse {
   memoryGrowthRate: number
 }
 
-function flattenSloMetrics(response: SloResponse, t: (key: string) => string): SloMetric[] {
+/** A rate arrives as a 0-1 fraction and reads as a percentage with one decimal at most. */
+function formatSloValue(value: number, unit: SloUnit, t: SloTranslate): string {
+  switch (unit) {
+    case 'ms':
+      return `${value} ms`
+    case 'percent':
+      return `${Math.round(value * 1000) / 10}%`
+    case 'queries':
+      return `${value} ${t('slos.units.queries')}`
+    case 'incidents':
+      return `${value} ${t('slos.units.incidents')}`
+    case 'itemsPerDay':
+      return `${value} ${t('slos.units.itemsPerDay')}`
+  }
+}
+
+function flattenSloMetrics(response: SloResponse, t: SloTranslate): SloMetric[] {
   const lat = response.retrievalLatency ?? { p50: 0, p95: 0, p99: 0, sampleCount: 0 }
+  // A percentile over no queries is 0 by the API's convention, so the card says there is no data.
+  const latencyHint = lat.sampleCount === 0
+    ? t('slos.hint.noSamples')
+    : t('slos.hint.samples', { count: lat.sampleCount })
+  const metric = (label: string, value: number, unit: SloUnit, hint?: string): SloMetric => ({
+    label, value, display: formatSloValue(value, unit, t), ...(hint === undefined ? {} : { hint }),
+  })
   return [
-    { label: t('slos.metrics.retrievalLatencyP50'), value: lat.p50 },
-    { label: t('slos.metrics.retrievalLatencyP95'), value: lat.p95 },
-    { label: t('slos.metrics.retrievalLatencyP99'), value: lat.p99 },
-    { label: t('slos.metrics.retrievalLatencySamples'), value: lat.sampleCount },
-    { label: t('slos.metrics.staleHitRate'), value: response.staleHitRate },
-    { label: t('slos.metrics.provenanceCoverage'), value: response.provenanceCoverage },
-    { label: t('slos.metrics.leakageIncidents'), value: response.leakageIncidents },
-    { label: t('slos.metrics.memoryGrowthRate'), value: response.memoryGrowthRate },
+    metric(t('slos.metrics.retrievalLatencyP50'), lat.p50, 'ms', latencyHint),
+    metric(t('slos.metrics.retrievalLatencyP95'), lat.p95, 'ms', latencyHint),
+    metric(t('slos.metrics.retrievalLatencyP99'), lat.p99, 'ms', latencyHint),
+    metric(t('slos.metrics.retrievalLatencySamples'), lat.sampleCount, 'queries'),
+    metric(t('slos.metrics.staleHitRate'), response.staleHitRate, 'percent'),
+    metric(t('slos.metrics.provenanceCoverage'), response.provenanceCoverage, 'percent'),
+    metric(t('slos.metrics.leakageIncidents'), response.leakageIncidents, 'incidents'),
+    metric(t('slos.metrics.memoryGrowthRate'), response.memoryGrowthRate, 'itemsPerDay'),
   ]
 }
 
@@ -141,7 +171,8 @@ onMounted(reload)
         data-testid="slo-metric-card"
       >
         <p class="text-xs font-medium text-muted-foreground">{{ metric.label }}</p>
-        <p class="mt-2 text-2xl font-semibold text-foreground">{{ metric.value }}</p>
+        <p class="mt-2 text-2xl font-semibold text-foreground">{{ metric.display }}</p>
+        <p v-if="metric.hint" class="mt-1 text-xs text-muted-foreground">{{ metric.hint }}</p>
       </div>
     </div>
   </div>

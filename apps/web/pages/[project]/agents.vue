@@ -26,6 +26,8 @@ const AGENT_STATUS_DOT: Record<string, string> = {
   ACTIVE: 'bg-status-done', PAUSED: 'bg-status-review', OFFLINE: 'bg-status-todo',
 }
 function agentStatusDot(status: string) { return AGENT_STATUS_DOT[status] ?? 'bg-muted-foreground' }
+// The actions control names only the transitions: the status column already shows the current one.
+function transitionsFrom(agent: ProjectAgent): string[] { return AGENT_STATUSES.filter(status => status !== agent.status) }
 function apiErrorMessage(err: unknown): string {
   return extractApiError(err)
 }
@@ -37,9 +39,13 @@ async function changeStatus(agent: ProjectAgent, status: string, select?: HTMLSe
     await refresh()
   } catch (caught) {
     toast.error(apiErrorMessage(caught))
-    if (select) select.value = agent.status
     await refresh()
-  } finally { busySlug.value = null }
+  } finally {
+    busySlug.value = null
+    // Whatever the outcome, the control returns to its placeholder: after a success the first remaining
+    // status would otherwise stay selected, and choosing it again would fire no change.
+    if (select) select.value = ''
+  }
 }
 function onStatusChange(agent: ProjectAgent, event: Event): void {
   void changeStatus(agent, (event.target as HTMLSelectElement).value, event.target as HTMLSelectElement)
@@ -66,7 +72,7 @@ function onStatusChange(agent: ProjectAgent, event: Event): void {
         <TableCell><div class="flex flex-wrap gap-1"><Badge v-for="cap in agent.capabilities" :key="cap" variant="outline" class="text-xs">{{ cap }}</Badge></div></TableCell>
         <TableCell><span :class="TICKET_CHIP_CLASS"><span :class="[TICKET_DOT_CLASS, agentStatusDot(agent.status)]" aria-hidden="true"></span>{{ t(`agents.status.${agent.status}`) }}</span></TableCell>
         <TableCell><span class="text-sm tabular-nums">{{ agent.openTicketCount }}</span></TableCell>
-        <TableCell v-if="canUpdateAgentStatus"><select :value="agent.status" :aria-label="t('agents.columns.status')" :disabled="busySlug === agent.slug" :class="[FILTER_CONTROL_CLASS, 'disabled:cursor-not-allowed disabled:opacity-50']" @change="onStatusChange(agent, $event)"><option v-for="status in AGENT_STATUSES" :key="status" :value="status">{{ t(`agents.status.${status}`) }}</option></select></TableCell>
+        <TableCell v-if="canUpdateAgentStatus"><select :value="''" :aria-label="t('agents.statusAction.label', { name: agent.name })" :disabled="busySlug === agent.slug" :class="[FILTER_CONTROL_CLASS, 'disabled:cursor-not-allowed disabled:opacity-50']" @change="onStatusChange(agent, $event)"><option value="" disabled>{{ t('agents.statusAction.placeholder') }}</option><option v-for="status in transitionsFrom(agent)" :key="status" :value="status">{{ t('agents.statusAction.setTo', { status: t(`agents.status.${status}`) }) }}</option></select></TableCell>
       </TableRow></TableBody>
     </Table>
   </div>

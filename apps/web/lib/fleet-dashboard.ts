@@ -197,6 +197,24 @@ export function severityOf(item: AttentionItem): Severity {
   return item.severity === 'error' ? 'error' : 'warning'
 }
 
+/**
+ * R3-32: a project viewer's configuration line is collapsed by the API (B5), so its detail is only on the admin
+ * dashboard. A viewer who holds that dashboard gets a link to it. Never a runner link: project scope has none.
+ */
+export function attentionAdminHref(item: AttentionItem, scope: ScopeKind, adminHref: string | null | undefined): string | null {
+  if (scope !== 'project' || !adminHref || item.subjectType !== 'runner') return null
+  return item.conditions?.some((c) => c.type === 'configuration') ? adminHref : null
+}
+
+/**
+ * R3-33: the job's reason under its state chip, unless it only repeats the state ("cancelled" under "Cancelled").
+ */
+export function visibleStateReason(state: string, reason: string | null | undefined): string | null {
+  const text = reason?.trim() ?? ''
+  if (text === '') return null
+  return text.toLowerCase() === state.trim().toLowerCase() ? null : text
+}
+
 /** D419: where an attention item leads; null renders the subject as plain text. */
 export function attentionLink(item: AttentionItem, scope: ScopeKind): string | null {
   if (item.subjectType === 'runner') return scope === 'global' ? '/admin/fleet/runners' : null

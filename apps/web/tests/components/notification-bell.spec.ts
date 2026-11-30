@@ -195,7 +195,8 @@ describe('NotificationBell (S4a §5)', () => {
     await m.settle()
     const items = m.byId('notification-item')
     expect(items).toHaveLength(1)
-    expect(m.app.textOf(items[0])).toBe('Approval needed: Label create')
+    // R3-52: each row also shows its time, so the check is on the title it starts with.
+    expect(m.app.textOf(items[0])).toContain('Approval needed: Label create')
     m.app.unmount()
   })
 })

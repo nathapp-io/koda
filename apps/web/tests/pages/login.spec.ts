@@ -73,15 +73,17 @@ describe('AC3: email field validated as z.string().email()', () => {
 // AC4 — Password field validated as z.string().min(8)
 // ──────────────────────────────────────────────────────────────────────────────
 
-describe('AC4: password field validated as z.string().min(8)', () => {
-  test('source uses z.string().min(8) for the password field', () => {
+// R3-51: the sign-in form asks only for a password; an empty one is required, with no length rule.
+describe('AC4: password field validated as z.string().min(1) on login', () => {
+  test('source uses z.string().min(1) for the password field', () => {
     const source = readFileSync(loginPath, 'utf-8')
-    expect(source).toContain('password: z.string().min(8')
+    expect(source).toContain('password: z.string().min(1')
+    expect(source).not.toContain('passwordMin')
   })
 
   test('source references a password field in the zod schema', () => {
     const source = readFileSync(loginPath, 'utf-8')
-    expect(source).toContain('password: z.string().min(8')
+    expect(source).toContain('password: z.string().min(1')
   })
 })
 

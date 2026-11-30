@@ -144,7 +144,7 @@ async function deleteDocument(sourceId: string) {
           <Button :disabled="isSearching || !searchQuery.trim()" @click="handleSearch">
             {{ isSearching ? t('common.loading') : t('kb.search.button') }}
           </Button>
-          <Button variant="outline" :disabled="optimizing" @click="optimizeKb">
+          <Button variant="outline" :disabled="optimizing" :title="t('kb.documents.optimizeHint')" @click="optimizeKb">
             {{ optimizing ? t('common.loading') : t('kb.documents.optimize') }}
           </Button>
         </div>
@@ -198,7 +198,7 @@ async function deleteDocument(sourceId: string) {
           <div class="flex items-center justify-between">
             <p class="text-sm text-muted-foreground">{{ t('kb.documents.indexed', { count: docs.length }) }}</p>
             <div class="flex items-center gap-2">
-              <Button variant="outline" :disabled="optimizing" @click="optimizeKb">
+              <Button variant="outline" :disabled="optimizing" :title="t('kb.documents.optimizeHint')" @click="optimizeKb">
                 {{ optimizing ? t('common.loading') : t('kb.documents.optimize') }}
               </Button>
               <KbAddDocumentDialog :project-slug="slug" @added="onDocumentAdded" />

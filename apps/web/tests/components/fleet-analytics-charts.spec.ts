@@ -23,8 +23,15 @@ describe('chart components (D389, D398, spec §5.5)', () => {
   })
 
   it('stack one area per series in its slot color and pin the rate axis to 0..1', () => {
-    expect(area).toContain('<VisArea :x="x" :y="y" :color="color" />')
+    expect(area).toContain('<VisArea :x="x" :y="y" :color="color" curve-type="linear" />')
     expect(area).toContain("props.series[i]?.color ?? 'var(--chart-other)'")
     expect(line).toContain(':y-domain="[0, 1]"')
+  })
+})
+
+describe('spend curve (R3-35)', () => {
+  it('draws straight segments between daily points, not the default smoothed spline', () => {
+    const area = read('SpendAreaChart.client.vue')
+    expect(area).toMatch(/<VisArea[^>]*curve-type="linear"/)
   })
 })

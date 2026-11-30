@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FleetComponentName } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
+import { globalPermissionsStub } from '../helpers/permission-nav'
 import * as apiModule from '../../composables/useApi'
 import { ApiError } from '../../composables/useApi'
 import type { FleetDashboard } from '~/lib/fleet-dashboard-types'
@@ -51,7 +52,7 @@ function fakePolling() {
 
 type Get = jest.Mock<(path: string) => Promise<unknown>>
 
-function mountPage(file: string, get: Get) {
+function mountPage(file: string, get: Get, perms: { keys?: string[]; pending?: boolean } = {}) {
   const polling = fakePolling()
   const app = mountSfc(file, {
     components: stubs,
@@ -62,6 +63,7 @@ function mountPage(file: string, get: Get) {
       useI18n: () => enI18n(),
       useApi: () => ({ $api: { get } }),
       useRoute: () => ({ params: { project: 'koda' } }),
+      useGlobalPermissions: () => globalPermissionsStub(perms.keys ?? [], perms.pending ?? false),
       definePageMeta: () => undefined,
     },
   })
@@ -129,6 +131,32 @@ describe('admin fleet overview page (spec §4.1)', () => {
     await p.settle()
     expect(get).toHaveBeenCalledTimes(2)
     expect(p.byId('fleet-dashboard-tiles')).toHaveLength(1)
+  })
+})
+
+describe('project fleet overview page: admin link gate (R3-32)', () => {
+  test('a viewer holding fleet.dashboard.read sees the link to the admin dashboard for the configuration detail', async () => {
+    const p = mountPage(projectPage, jest.fn(async () => snapshot('project')) as Get, { keys: ['fleet.dashboard.read'] })
+    await p.settle()
+    const link = p.byId('fleet-dashboard-attention-admin-link')
+    expect(link).toHaveLength(1)
+    expect(link[0].props.to).toBe('/admin/fleet')
+    p.app.unmount()
+  })
+
+  test('a viewer without that key sees the configuration line and no admin link', async () => {
+    const p = mountPage(projectPage, jest.fn(async () => snapshot('project')) as Get, { keys: [] })
+    await p.settle()
+    expect(p.byId('fleet-dashboard-attention-admin-link')).toHaveLength(0)
+    expect(p.app.textOf(p.byId('fleet-dashboard-attention-detail')[0])).toBe('Configuration problem (ask a fleet admin)')
+    p.app.unmount()
+  })
+
+  test('while the permissions are still loading, no admin link is shown', async () => {
+    const p = mountPage(projectPage, jest.fn(async () => snapshot('project')) as Get, { keys: ['fleet.dashboard.read'], pending: true })
+    await p.settle()
+    expect(p.byId('fleet-dashboard-attention-admin-link')).toHaveLength(0)
+    p.app.unmount()
   })
 })
 

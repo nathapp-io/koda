@@ -203,7 +203,7 @@ describe('fleet flow detail page (US-006)', () => {
     const sections = mounted.find('section').filter(node => typeof node.props['data-feature'] === 'string').map(node => node.props['data-feature'])
     expect(sections).toEqual(['z-feature', 'a-feature'])
     expect(mounted.text()).toContain('fleet.flows.detail.flowJobs')
-    expect(mounted.text()).toContain('RUN · RUN · QUEUED · $0.50')
+    expect(mounted.text()).toContain('RUN · QUEUED · $0.50')
     expect(mounted.find('a').some(node => node.props.href === '/acme/fleet/jobs/flow-job')).toBe(true)
     expect(mounted.text()).toContain('fleet.flows.detail.truncated')
     mounted.unmount()

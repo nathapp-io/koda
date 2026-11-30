@@ -74,9 +74,9 @@
       "title": "Koda",
       "subtitle": "Tickets, threads and agent runs",
       "email": "Email",
-      "emailPlaceholder": "you{'@'}example.com",
+      "emailPlaceholder": "Enter your email",
       "password": "Password",
-      "passwordPlaceholder": "••••••••",
+      "passwordPlaceholder": "Enter your password",
       "signIn": "Sign in",
       "noAccount": "No account?",
       "createOne": "Create one"
@@ -155,7 +155,7 @@
     "sectionFleet": "Fleet",
     "threads": "Threads",
     "flows": "Flows",
-    "myThreads": "My threads",
+    "myThreads": "My workspace threads",
     "approvals": "Approvals",
     "approvalPolicies": "Approval policies"
   },
@@ -163,7 +163,9 @@
     "trigger": "Search or jump to…",
     "title": "Command palette",
     "description": "Search pages, projects and tickets, then press Enter to open.",
+    "descriptionNoProject": "Search pages and projects, then press Enter to open.",
     "placeholder": "Type a page, project or ticket…",
+    "placeholderNoProject": "Type a page or project…",
     "openTicket": "Open ticket {ref}",
     "empty": "No matches.",
     "project": "Project",
@@ -181,8 +183,8 @@
         "allKeys": "All keys",
         "actorType": "Actor type",
         "allActorTypes": "All actor types",
-        "from": "From (UTC)",
-        "to": "To (UTC)",
+        "from": "From (local)",
+        "to": "To (local)",
         "byActor": "Filter by this actor",
         "byProject": "Filter by this project",
         "byApprover": "Filter by this approver",
@@ -376,6 +378,8 @@
       "addRole": "Add role",
       "selectRole": "Choose a role",
       "removeRole": "Remove {name}",
+      "removeRoleConfirm": "Remove the {role} role from {name}?",
+      "removeRoleConfirmBody": "This role no longer applies to them in this project.",
       "roles": {
         "ADMIN": "Admin",
         "DEVELOPER": "Developer",
@@ -404,6 +408,9 @@
       "cancel": "Cancel invite",
       "cancelConfirm": "Cancel the invite for {email}?",
       "cancelConfirmBody": "The invite link stops working.",
+      "noRole": "No role",
+      "sent": "Sent {date}",
+      "expires": "Expires {date}",
       "roles": {
         "ADMIN": "Admin",
         "DEVELOPER": "Developer",
@@ -427,7 +434,7 @@
       "body": "{ref} does not exist in this project, or it was deleted.",
       "back": "Back to board"
     },
-    "filter": { "search": "Filter by ref or title…", "priority": "Priority", "clear": "Clear filters", "showing": "Showing {n} of {total}" },
+    "filter": { "search": "Filter by ref or title…", "priority": "Priority", "assignee": "Assignee", "type": "Type", "label": "Label", "any": "Any", "unassigned": "Unassigned", "clear": "Clear filters", "showing": "Showing {n} of {total}" },
     "newTicket": "New Ticket",
     "loadMore": "Load more",
     "board": {
@@ -483,6 +490,7 @@
       "properties": "Properties",
       "nextStep": "Next step",
       "nextHint": "Based on the current status",
+      "jumpToActions": "Jump to next step and properties",
       "prHint": {
         "mergedVerify": "PR #{number} is merged: close the ticket once the fix is checked.",
         "merged": "PR #{number} is merged: submit the fix for verification.",
@@ -535,7 +543,7 @@
     },
     "assignee": {
       "change": "Change",
-      "searchPlaceholder": "Search people or agents",
+      "assignMe": "Assign to me", "searchPlaceholder": "Search people or agents",
       "group": {
         "people": "People",
         "agents": "Agents"
@@ -586,7 +594,8 @@
       "eventType": "Event Type",
       "all": "All",
       "from": "From",
-      "to": "To"
+      "to": "To",
+      "dateHint": "Dates are your local days. The date pickers follow your browser's date format."
     },
     "columns": {
       "eventType": "Event",
@@ -655,7 +664,8 @@
       "placeholder": "Search symbols by name...",
       "button": "Search"
     },
-    "empty": "No symbols found.",
+    "empty": "No symbols match \"{query}\" in this project.",
+    "emptyHint": "Only symbols from indexed commits are searched. A symbol added since the last index appears once its commit is indexed.",
     "columns": {
       "name": "Name",
       "kind": "Kind",
@@ -728,9 +738,14 @@
       "addedAt": "Added"
     },
     "status": {
-      "ACTIVE": "ACTIVE",
-      "PAUSED": "PAUSED",
-      "OFFLINE": "OFFLINE"
+      "ACTIVE": "Active",
+      "PAUSED": "Paused",
+      "OFFLINE": "Offline"
+    },
+    "statusAction": {
+      "label": "Change status for {name}",
+      "placeholder": "Change status…",
+      "setTo": "Set to {status}"
     },
     "addProjectAgent": {
       "title": "Add agent to project",
@@ -847,6 +862,7 @@
       "addTitle": "Add Document",
       "addDescription": "Index a document into the knowledge base for this project.",
       "optimize": "Optimize",
+      "optimizeHint": "Compacts the knowledge base storage so searches stay fast. Documents are not changed.",
       "deleteConfirm": "Delete this document source from KB?",
       "deleteConfirmBody": "Its indexed content is removed from search.",
       "empty": "No documents yet.",
@@ -933,13 +949,15 @@
       "syncModeOff": "Off (manual import only)",
       "syncModePolling": "Polling (automatic periodic sync)",
       "syncModeWebhook": "Webhook (event-based sync)",
-      "pollingInterval": "Polling Interval (milliseconds)",
-      "pollingIntervalPlaceholder": "600000",
+      "pollingInterval": "Polling Interval (minutes)",
+      "pollingIntervalPlaceholder": "10",
       "authors": "Filter Authors (comma-separated, optional)",
       "authorsPlaceholder": "e.g. john,jane,bot",
       "testConnection": "Test Connection",
       "syncNow": "Sync Now",
       "syncPr": "Sync PR Status",
+      "fleetNote": "Fleet runs code from the repos on this project's Fleet page. Sync here only imports this repo's issues and PR status.",
+      "fleetLink": "Open Fleet repos",
       "submit": "Save Connection",
       "update": "Update Connection",
       "disconnect": "Disconnect",
@@ -964,8 +982,7 @@
       "tokenRequired": "Personal access token is required",
       "syncModeRequired": "Please select a sync mode",
       "pollingIntervalRequired": "Polling interval is required",
-      "pollingIntervalMin": "Polling interval must be at least 60000 ms",
-      "pollingIntervalMax": "Polling interval must not exceed 86400000 ms"
+      "pollingIntervalMin": "Polling interval must be at least 1 minute"
     },
     "toast": {
       "connectionSuccess": "VCS connection configured successfully",
@@ -1011,6 +1028,8 @@
       "from": "From",
       "to": "To"
     },
+    "units": { "queries": "queries", "incidents": "incidents", "itemsPerDay": "items/day" },
+    "hint": { "samples": "Based on {count} queries", "noSamples": "No queries in this window" },
     "metrics": {
       "retrievalLatencyP50": "Retrieval latency p50",
       "retrievalLatencyP95": "Retrieval latency p95",
@@ -1066,7 +1085,7 @@
         "human_stop": "Stopped by a person",
         "approval_rejected": "Approval rejected"
       },
-      "list": { "title": "Flows", "empty": "No flows yet", "state": "State", "features": "Features", "spend": "Spend / cap", "createdAt": "Created", "previous": "Previous", "next": "Next", "pagination": "Flow pages" },
+      "list": { "title": "Flows", "empty": "No flows yet", "state": "State", "rowLabel": "{state}: {features}", "features": "Features", "spend": "Spend / cap", "createdAt": "Created", "previous": "Previous", "next": "Next", "pagination": "Flow pages", "page": "Page {page}" },
       "panel": { "title": "Flows" },
       "start": {
         "title": "Start flow",
@@ -1129,6 +1148,12 @@
         "branch": "Branch",
         "reviewer": "Reviewer role",
         "supervisor": "Supervisor role",
+        "roleDescription": {
+          "reviewer": "Reviews the feature output before it is accepted.",
+          "supervisor": "Coordinates the feature steps and decides the next one."
+        },
+        "sourceThread": "Source thread",
+        "openThread": "Open the thread",
         "createdAt": "Created",
         "spend": "Spend / cap",
         "unknownCost": "Cap excludes {count} jobs with unknown cost",
@@ -1196,11 +1221,12 @@
         }
       },
       "workspace": {
-        "title": "My threads",
+        "title": "My workspace threads",
         "homeProject": "Home project",
         "homeAutomatic": "Automatic",
         "homeProjectAutoHint": "Automatic uses the oldest project you are a member of that has a repository",
-        "disabled": "Threads are disabled."
+        "disabled": "Threads are disabled.",
+        "emptyHint": "This list holds only your personal workspace threads. Threads you start inside a project are listed on that project's Threads page."
       },
       "list": {
         "title": "Threads",
@@ -1216,6 +1242,7 @@
         "session": "Session",
         "lastActivity": "Last activity",
         "cost": "Cost",
+        "costCap": "Cost / cap",
         "loadMore": "Load more",
         "loadMoreFailed": "Could not load more threads."
       },
@@ -1236,10 +1263,15 @@
         "repoPlaceholder": "Select a repository",
         "baseRef": "Base ref",
         "feature": "Feature",
-        "featureHint": "Names the branch and the nax feature, for example fix-login-redirect",
+        "featureHint": "Names the branch and the nax feature, for example fix-login-redirect. The thread works on the branch feat/<feature>.",
         "baseRefHint": "Leave empty to start from {branch}",
         "agentUnavailable": "The chosen agent is not available on an online runner. Choose another agent or try again later.",
         "threadTitle": "Title",
+        "firstMessage": "First message (optional)",
+        "firstMessageHint": "Sent to the thread once it is created. Leave it empty to write the first message later.",
+        "firstMessageFailed": "The thread was created, but its first message was not sent: {error}",
+        "firstMessageApproval": "The thread was created. Its first message is waiting for approval ({id}).",
+        "createApproval": "The thread is waiting for approval ({id}). It opens once the request is approved.",
         "maxCost": "Cost cap in USD",
         "backend": "Backend",
         "agent": {
@@ -1339,6 +1371,9 @@
         "read": "Read",
         "ask": "Ask",
         "full": "Full",
+        "readHint": "Reads the code and drafts docs; it makes no code edits and runs no commands.",
+        "askHint": "Edits code and runs commands after you approve each action.",
+        "fullHint": "Edits code and runs commands without asking for approval.",
         "noPermission": "You do not have permission to switch to this mode."
       },
       "approval": {
@@ -1357,7 +1392,9 @@
       "message": {
         "required": "Message cannot be empty.",
         "tooLong": "Message must be 32768 bytes or fewer.",
-        "system": "System note"
+        "system": "System note",
+        "you": "You",
+        "assistant": "Assistant"
       },
       "action": {
         "title": "The assistant asks to run {tool}",
@@ -1585,7 +1622,7 @@
       "loadFailed": "Could not load the credential board",
       "tabs": { "grid": "Credentials", "profiles": "Profiles" },
       "grid": {
-        "provider": "Provider", "unreadable": "Capabilities unreadable", "expires": "until {date}",
+        "provider": "Provider", "unreadable": "Capabilities unreadable", "expires": "until {date}", "renew": "Renew the login on {runner}",
         "koda": "Koda keys", "vaultOff": "Vault off"
       },
       "state": {
@@ -1895,6 +1932,21 @@
         "cron": "Cron",
         "cronHint": "Five fields: minute, hour, day of month, month, day of week. For example 0 9 * * 1-5. Fires at least 15 minutes apart.",
         "timezone": "Timezone",
+        "cronPreset": {
+          "hourly": "Hourly",
+          "daily": "Daily 09:00",
+          "weekdays": "Weekdays 09:00",
+          "weekly": "Mondays 09:00"
+        },
+        "cronDescription": {
+          "hourly": "Runs every hour, on the hour.",
+          "daily": "Runs every day at 09:00.",
+          "weekdays": "Runs Monday to Friday at 09:00.",
+          "weekly": "Runs every Monday at 09:00.",
+          "custom": "Custom expression: the five fields are checked when you save."
+        },
+        "thisBrowser": "{zone} (this browser)",
+        "otherZone": "Other zone...",
         "timezoneHint": "The IANA zone the cron is read in, for example Asia/Singapore.",
         "ref": "Git ref",
         "refHintCreate": "Blank uses the repo default branch.",
@@ -2251,6 +2303,7 @@
         "requester": "Requested by",
         "queued": "Queued"
       },
+      "crumb": "Job {id}",
       "detail": {
         "title": "Job",
         "progress": "Progress",
@@ -2321,6 +2374,7 @@
         "budgetStopLink": "View budgets",
         "fromSchedule": "Dispatched by a schedule",
         "openSchedule": "View schedule",
+        "thread": "Thread",
         "coalesced": "{count} later fires merged into this job",
         "bash": "Shell approvals",
         "waitingApproval": "Waiting for approval ({count})",
@@ -2395,7 +2449,19 @@
         "log": "Log: {text}",
         "approval": "Approval requested: {command}",
         "unknown": "Unknown event {type}",
-        "logs": "Full log of attempt {epoch}"
+        "logs": "Full log of attempt {epoch}",
+        "snapshotRepeated": "Status update x{count}"
+      },
+      "reasons": {
+        "readopt": {
+          "threadSessionEnded": "The runner restarted while this thread session was running.",
+          "configInterrupted": "The runner restarted while this config job was running.",
+          "noProcess": "The runner lost track of this job's process.",
+          "runIdMismatch": "The runner found a different run where this job's should be.",
+          "staleHeartbeat": "The runner stopped hearing from this job.",
+          "processGone": "This job's process had exited when the runner came back.",
+          "other": "The runner could not resume this job after a restart."
+        }
       }
     },
     "logs": {
@@ -2407,6 +2473,8 @@
       "filters": { "level": "Minimum level", "anyLevel": "Any level", "story": "Story", "stage": "Stage", "role": "Role", "text": "Text", "clear": "Clear filters" },
       "tags": { "unparsed": "unparsed", "cut": "line cut" },
       "empty": "No log lines yet",
+      "notReceived": "No log was received from the runner.",
+      "waiting": "Waiting for the runner to send log lines.",
       "emptyFiltered": "No matching lines in what was searched",
       "loadEarlier": "Load earlier",
       "loadMore": "Load more",
@@ -2545,7 +2613,7 @@
         "jobs": "Jobs",
         "median": "Median cost per job",
         "firstPass": "First-pass rate",
-        "escalations": "Finish escalations",
+        "escalations": "Escalated at finish",
         "cacheShare": "Cache share"
       },
       "panels": {
@@ -2582,6 +2650,8 @@
       },
       "reviewerDetail": "{rate} of {runs} runs",
       "reasonCount": "{count} jobs",
+      "reviewersEmpty": "No review runs in this window.",
+      "reasonsEmpty": "No escalation reasons recorded.",
       "table": {
         "story": "Story",
         "feature": "Feature",
@@ -2593,8 +2663,8 @@
         "job": "Job",
         "command": "Command",
         "state": "State",
-        "ledger": "Ledger",
-        "drift": "Drift",
+        "ledger": "Ledger cost",
+        "drift": "Ledger minus cost",
         "finished": "Finished",
         "yes": "Yes",
         "no": "No"
@@ -2669,9 +2739,12 @@
         "attention": "Needs attention",
         "active": "Active jobs",
         "runners": "Runners",
-        "recent": "Finished in the last 24 hours"
+        "recent": "Finished in the last 24 hours",
+        "attentionHelpGlobal": "Jobs and runners in every project that need attention, errors first.",
+        "attentionHelpProject": "Jobs in this project, and the runners that serve it, that need attention, errors first."
       },
       "attention": {
+        "adminDetails": "Runner details in the fleet admin dashboard",
         "allClear": "All clear",
         "silent": "No heartbeat for {age} on {runner}",
         "notStarted": "Assigned to {runner} {age} ago, not started",
@@ -2728,6 +2801,7 @@
       "runners": {
         "empty": "No runners enrolled",
         "busy": "{active} of {capacity} busy",
+        "needsAttention": "Needs attention",
         "lastSeen": "Last seen",
         "nax": "nax {version}",
         "naxUnknown": "nax version unknown",
@@ -3153,7 +3227,11 @@
         "floor": "Floor",
         "default": "Default",
         "overrides": "Overrides",
-        "empty": "No permission key can be held for approval."
+        "empty": "No permission key can be held for approval.",
+        "show": "Show",
+        "hide": "Hide",
+        "searchPlaceholder": "Search keys",
+        "noMatch": "No key matches the search."
       },
       "list": {
         "title": "Policies",

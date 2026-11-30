@@ -74,9 +74,9 @@
       "title": "Koda",
       "subtitle": "工单、会话与智能体运行",
       "email": "邮箱",
-      "emailPlaceholder": "you{'@'}example.com",
+      "emailPlaceholder": "请输入邮箱",
       "password": "密码",
-      "passwordPlaceholder": "••••••••",
+      "passwordPlaceholder": "请输入密码",
       "signIn": "登录",
       "noAccount": "没有账户？",
       "createOne": "注册"
@@ -140,7 +140,7 @@
     "outbox": "发件箱",
     "fleetRunners": "执行机",
     "fleetRepos": "仓库",
-    "fleetJobs": "Fleet 任务",
+    "fleetJobs": "集群任务",
     "fleetBudgets": "预算",
     "fleetApprovals": "审批",
     "fleetAnalytics": "集群分析",
@@ -152,10 +152,10 @@
     "sectionAdmin": "管理",
     "sectionWork": "工作",
     "sectionKnowledge": "知识",
-    "sectionFleet": "机群",
+    "sectionFleet": "集群",
     "threads": "线程",
     "flows": "流程",
-    "myThreads": "我的线程",
+    "myThreads": "我的工作区线程",
     "approvals": "审批",
     "approvalPolicies": "审批策略"
   },
@@ -163,7 +163,9 @@
     "trigger": "搜索或跳转…",
     "title": "命令面板",
     "description": "搜索页面、项目和工单，按回车打开。",
+    "descriptionNoProject": "搜索页面和项目，按回车打开。",
     "placeholder": "输入页面、项目或工单…",
+    "placeholderNoProject": "输入页面或项目…",
     "openTicket": "打开工单 {ref}",
     "empty": "没有匹配项。",
     "project": "项目",
@@ -181,8 +183,8 @@
         "allKeys": "全部操作键",
         "actorType": "执行者类型",
         "allActorTypes": "全部执行者类型",
-        "from": "开始日期（UTC）",
-        "to": "结束日期（UTC）",
+        "from": "开始日期（本地）",
+        "to": "结束日期（本地）",
         "byActor": "按该执行者筛选",
         "byProject": "按该项目筛选",
         "byApprover": "按该审批人筛选",
@@ -376,6 +378,8 @@
       "addRole": "添加角色",
       "selectRole": "选择角色",
       "removeRole": "移除 {name}",
+      "removeRoleConfirm": "确定移除 {name} 的“{role}”角色？",
+      "removeRoleConfirmBody": "此角色不再对其在本项目中生效。",
       "roles": {
         "ADMIN": "管理员",
         "DEVELOPER": "开发者",
@@ -403,6 +407,9 @@
       "resend": "重新发送",
       "cancel": "取消邀请",
       "cancelConfirm": "确定取消发送给 {email} 的邀请？",
+      "noRole": "未分配角色",
+      "sent": "发送于 {date}",
+      "expires": "过期于 {date}",
       "cancelConfirmBody": "该邀请链接将失效。",
       "roles": {
         "ADMIN": "管理员",
@@ -427,7 +434,7 @@
       "body": "此项目中不存在 {ref}，或它已被删除。",
       "back": "返回看板"
     },
-    "filter": { "search": "按编号或标题筛选…", "priority": "优先级", "clear": "清除筛选", "showing": "显示 {n} / {total}" },
+    "filter": { "search": "按编号或标题筛选…", "priority": "优先级", "assignee": "负责人", "type": "类型", "label": "标签", "any": "全部", "unassigned": "未指派", "clear": "清除筛选", "showing": "显示 {n} / {total}" },
     "newTicket": "新建工单",
     "loadMore": "加载更多",
     "board": {
@@ -483,6 +490,7 @@
       "properties": "属性",
       "nextStep": "下一步",
       "nextHint": "基于当前状态",
+      "jumpToActions": "跳转到下一步和属性",
       "prHint": {
         "mergedVerify": "PR #{number} 已合并：确认修复后即可关闭工单。",
         "merged": "PR #{number} 已合并：请提交修复以供验证。",
@@ -535,7 +543,7 @@
     },
     "assignee": {
       "change": "更改",
-      "searchPlaceholder": "搜索人员或代理",
+      "assignMe": "指派给我", "searchPlaceholder": "搜索人员或代理",
       "group": {
         "people": "人员",
         "agents": "代理"
@@ -586,7 +594,8 @@
       "eventType": "事件类型",
       "all": "全部",
       "from": "起始",
-      "to": "结束"
+      "to": "结束",
+      "dateHint": "日期为你所在时区的本地日期，选择器按浏览器的日期格式显示。"
     },
     "columns": {
       "eventType": "事件",
@@ -655,7 +664,8 @@
       "placeholder": "按名称搜索符号...",
       "button": "搜索"
     },
-    "empty": "未找到符号。",
+    "empty": "本项目中没有与“{query}”匹配的符号。",
+    "emptyHint": "只搜索已索引提交中的符号。上次索引之后新增的符号，要等其所在提交被索引后才会出现。",
     "columns": {
       "name": "名称",
       "kind": "类型",
@@ -728,9 +738,14 @@
       "addedAt": "添加时间"
     },
     "status": {
-      "ACTIVE": "ACTIVE",
-      "PAUSED": "PAUSED",
-      "OFFLINE": "OFFLINE"
+      "ACTIVE": "活跃",
+      "PAUSED": "已暂停",
+      "OFFLINE": "离线"
+    },
+    "statusAction": {
+      "label": "修改 {name} 的状态",
+      "placeholder": "修改状态…",
+      "setTo": "设为{status}"
     },
     "addProjectAgent": {
       "title": "将代理添加到项目",
@@ -847,6 +862,7 @@
       "addTitle": "添加文档",
       "addDescription": "将文档添加到该项目的知识库。",
       "optimize": "优化",
+      "optimizeHint": "压缩知识库存储，使搜索保持快速。不会改动文档。",
       "deleteConfirm": "确认从知识库删除该来源文档？",
       "deleteConfirmBody": "其已索引内容将从搜索中移除。",
       "empty": "暂无文档。",
@@ -933,13 +949,15 @@
       "syncModeOff": "关闭（仅手动导入）",
       "syncModePolling": "轮询（定期自动同步）",
       "syncModeWebhook": "Webhook（基于事件的同步）",
-      "pollingInterval": "轮询间隔（毫秒）",
-      "pollingIntervalPlaceholder": "600000",
+      "pollingInterval": "轮询间隔（分钟）",
+      "pollingIntervalPlaceholder": "10",
       "authors": "筛选作者（逗号分隔，可选）",
       "authorsPlaceholder": "例如 john,jane,bot",
       "testConnection": "测试连接",
       "syncNow": "立即同步",
       "syncPr": "同步 PR 状态",
+      "fleetNote": "集群任务使用本项目集群页面所列的仓库。此处同步只导入本仓库的工单和 PR 状态。",
+      "fleetLink": "打开集群仓库",
       "submit": "保存连接",
       "update": "更新连接",
       "disconnect": "断开连接",
@@ -964,8 +982,7 @@
       "tokenRequired": "个人访问令牌必填",
       "syncModeRequired": "请选择同步模式",
       "pollingIntervalRequired": "轮询间隔必填",
-      "pollingIntervalMin": "轮询间隔最少 60000 毫秒",
-      "pollingIntervalMax": "轮询间隔不超过 86400000 毫秒"
+      "pollingIntervalMin": "轮询间隔至少 1 分钟"
     },
     "toast": {
       "connectionSuccess": "VCS 连接配置成功",
@@ -1011,6 +1028,8 @@
       "from": "开始",
       "to": "结束"
     },
+    "units": { "queries": "次查询", "incidents": "起", "itemsPerDay": "条/天" },
+    "hint": { "samples": "基于 {count} 次查询", "noSamples": "此时间段没有查询" },
     "metrics": {
       "retrievalLatencyP50": "检索延迟 p50",
       "retrievalLatencyP95": "检索延迟 p95",
@@ -1066,7 +1085,7 @@
         "human_stop": "由人员停止",
         "approval_rejected": "审批已拒绝"
       },
-      "list": { "title": "流程", "empty": "暂无流程", "state": "状态", "features": "功能", "spend": "花费 / 上限", "createdAt": "创建时间", "previous": "上一页", "next": "下一页", "pagination": "流程分页" },
+      "list": { "title": "流程", "empty": "暂无流程", "state": "状态", "rowLabel": "{state}：{features}", "features": "功能", "spend": "花费 / 上限", "createdAt": "创建时间", "previous": "上一页", "next": "下一页", "pagination": "流程分页", "page": "第 {page} 页" },
       "panel": { "title": "流程" },
       "start": {
         "title": "启动流程",
@@ -1129,6 +1148,12 @@
         "branch": "分支",
         "reviewer": "评审角色",
         "supervisor": "监督角色",
+        "roleDescription": {
+          "reviewer": "在接受功能输出前进行审阅。",
+          "supervisor": "协调功能的各个步骤并决定下一步。"
+        },
+        "sourceThread": "来源线程",
+        "openThread": "打开线程",
         "createdAt": "创建时间",
         "spend": "已花费 / 上限",
         "unknownCost": "上限未计入 {count} 个费用未知的任务",
@@ -1192,7 +1217,7 @@
           "runners_paused": "所有符合条件的运行器均已暂停",
           "no_fit": "没有符合条件的运行器可以执行此轮",
           "no_runners": "没有可用的运行器",
-          "budget_paused": "舰队预算已暂停"
+          "budget_paused": "集群预算已暂停"
         }
       },
       "workspace": {
@@ -1200,7 +1225,8 @@
         "homeProject": "归属项目",
         "homeAutomatic": "自动",
         "homeProjectAutoHint": "自动选择你所属且有代码库的最早项目",
-        "disabled": "线程功能已停用。"
+        "disabled": "线程功能已停用。",
+        "emptyHint": "此列表只包含您个人的工作区线程。在项目中发起的线程，请到该项目的线程页面查看。"
       },
       "list": {
         "title": "线程",
@@ -1216,6 +1242,7 @@
         "session": "会话",
         "lastActivity": "最近活动",
         "cost": "费用",
+        "costCap": "费用 / 上限",
         "loadMore": "加载更多",
         "loadMoreFailed": "无法加载更多线程。"
       },
@@ -1236,10 +1263,15 @@
         "repoPlaceholder": "选择代码库",
         "baseRef": "基础分支",
         "feature": "功能标识",
-        "featureHint": "用于分支名和 nax 功能名，例如 fix-login-redirect",
+        "featureHint": "用于分支名和 nax 功能名，例如 fix-login-redirect。线程在分支 feat/<feature> 上工作。",
         "baseRefHint": "留空则从 {branch} 开始",
         "agentUnavailable": "所选智能体在在线运行器上不可用。请选择其他智能体或稍后再试。",
         "threadTitle": "标题",
+        "firstMessage": "首条消息（可选）",
+        "firstMessageHint": "线程创建后发送。留空则稍后再写首条消息。",
+        "firstMessageFailed": "线程已创建，但首条消息未发送：{error}",
+        "firstMessageApproval": "线程已创建，第一条消息正在等待审批（{id}）。",
+        "createApproval": "线程正在等待审批（{id}），审批通过后即可打开。",
         "maxCost": "费用上限（美元）",
         "backend": "后端",
         "agent": {
@@ -1339,6 +1371,9 @@
         "read": "只读",
         "ask": "询问",
         "full": "完全",
+        "readHint": "阅读代码并起草文档；不修改代码，也不执行命令。",
+        "askHint": "每个操作经你批准后才编辑代码或执行命令。",
+        "fullHint": "无需批准，直接编辑代码并执行命令。",
         "noPermission": "你没有切换到该模式的权限。"
       },
       "approval": {
@@ -1357,7 +1392,9 @@
       "message": {
         "required": "消息不能为空。",
         "tooLong": "消息长度不能超过 32768 字节。",
-        "system": "系统消息"
+        "system": "系统消息",
+        "you": "你",
+        "assistant": "助手"
       },
       "action": {
         "title": "助手请求运行 {tool}",
@@ -1408,7 +1445,7 @@
       "offline": "离线",
       "enabled": "已启用",
       "disabled": "已停用",
-      "adminOnly": "只有全局管理员可以管理执行机群。",
+      "adminOnly": "只有全局管理员可以管理执行集群。",
       "more": "仅显示前 {n} 条。还有更多，请在 API 或 CLI 中筛选。",
       "stale": "刷新失败，显示的是上一次的数据。",
       "copy": "复制",
@@ -1529,7 +1566,7 @@
       "bot_rulings": "此运行器无法应用 PR 裁定",
       "disabled": "执行机已停用",
       "offline": "执行机离线",
-      "budget_paused": "执行机的舰队预算已暂停",
+      "budget_paused": "执行机的集群预算已暂停",
       "labels": "执行机缺少所需标签",
       "executor": "执行机没有主机执行器",
       "protocol": "某个配置需要执行机的 nax 不支持的协议",
@@ -1585,7 +1622,7 @@
       "loadFailed": "无法加载凭据面板",
       "tabs": { "grid": "凭据", "profiles": "配置档" },
       "grid": {
-        "provider": "提供商", "unreadable": "能力信息无法读取", "expires": "至 {date}",
+        "provider": "提供商", "unreadable": "能力信息无法读取", "expires": "至 {date}", "renew": "在 {runner} 上续期登录",
         "koda": "koda 密钥", "vaultOff": "密钥库未启用"
       },
       "state": {
@@ -1725,15 +1762,15 @@
       }
     },
     "budgets": {
-      "title": "Fleet 预算",
-      "subtitleAdmin": "整个 Fleet 以及单台执行机的支出上限。",
-      "subtitleProject": "此项目及其仓库的支出上限。Fleet 全局上限仅供查看。",
+      "title": "集群预算",
+      "subtitleAdmin": "整个集群以及单台执行机的支出上限。",
+      "subtitleProject": "此项目及其仓库的支出上限。集群全局上限仅供查看。",
       "empty": "暂无预算策略。",
       "readOnly": "你没有修改预算策略的权限。",
       "forbidden": "您没有访问该项目的权限。",
       "sections": {
         "own": "项目与仓库策略",
-        "global": "Fleet 全局策略",
+        "global": "集群全局策略",
         "globalHint": "由全局管理员设置，对所有项目生效。"
       },
       "actions": {
@@ -1750,13 +1787,13 @@
         "status": "状态"
       },
       "scope": {
-        "global": "整个 Fleet",
+        "global": "整个集群",
         "project": "项目",
         "repo": "仓库",
         "runner": "执行机"
       },
       "scopeText": {
-        "global": "整个 Fleet",
+        "global": "整个集群",
         "project": "项目 {name}",
         "repo": "仓库 {name}",
         "runner": "执行机 {name}"
@@ -1835,8 +1872,8 @@
       "deleteConfirm": "删除 {scope} 的预算策略？",
       "deleteConfirmBody": "已暂停的范围将立即恢复。",
       "banner": {
-        "paused": "{scope}的 Fleet 预算已暂停：已支出 {spent} / {amount}。恢复前将拒绝新任务。",
-        "warning": "{scope}的 Fleet 预算已达 {percent}%（{spent} / {amount}）。",
+        "paused": "{scope}的集群预算已暂停：已支出 {spent} / {amount}。恢复前将拒绝新任务。",
+        "warning": "{scope}的集群预算已达 {percent}%（{spent} / {amount}）。",
         "more": "另有 {count} 项",
         "view": "查看预算",
         "review": "处理超额审批"
@@ -1895,6 +1932,21 @@
         "cron": "Cron",
         "cronHint": "五个字段：分、时、日、月、星期。例如 0 9 * * 1-5。两次触发至少间隔 15 分钟。",
         "timezone": "时区",
+        "cronPreset": {
+          "hourly": "每小时",
+          "daily": "每天 09:00",
+          "weekdays": "工作日 09:00",
+          "weekly": "每周一 09:00"
+        },
+        "cronDescription": {
+          "hourly": "每小时整点运行。",
+          "daily": "每天 09:00 运行。",
+          "weekdays": "周一至周五 09:00 运行。",
+          "weekly": "每周一 09:00 运行。",
+          "custom": "自定义表达式：保存时检查五个字段。"
+        },
+        "thisBrowser": "{zone}（本浏览器）",
+        "otherZone": "其他时区...",
         "timezoneHint": "解读 cron 所用的 IANA 时区，例如 Asia/Singapore。",
         "ref": "Git 引用",
         "refHintCreate": "留空则使用仓库默认分支。",
@@ -1965,7 +2017,7 @@
         "queued": "排队时间",
         "previous": "上一页",
         "next": "下一页",
-        "budgetStop": "被舰队预算停止"
+        "budgetStop": "被集群预算停止"
       }
     },
     "approvals": {
@@ -2195,7 +2247,7 @@
         "writeTokenHint": "可以推送分支并创建合并请求的令牌。",
         "confirmBot": "此写入令牌属于专用机器人账号",
         "tokensRequired": "请填写读取令牌和写入令牌。",
-        "humanWarning": "写入令牌属于人类账号 {username}，fleet 任务将以该用户身份操作。如非有意为之，请改用专用机器人账号。",
+        "humanWarning": "写入令牌属于人类账号 {username}，集群任务将以该用户身份操作。如非有意为之，请改用专用机器人账号。",
         "done": "完成",
         "humanBadge": "人类账号",
         "none": "未保存令牌",
@@ -2215,8 +2267,8 @@
     },
     "jobs": {
       "ruleOverride": { "summary": "已分配的仓库规则覆盖：{files} 个文件，规则模式 {mode}，上下文 {context}，SHA-256 {sha256}。此记录表示已分配的内容，不代表执行机已应用。" },
-      "title": "Fleet 任务",
-      "subtitle": "派发到 fleet 执行机的 nax run 与 nax plan",
+      "title": "集群任务",
+      "subtitle": "派发到集群执行机的 nax run 与 nax plan",
       "dispatch": "派发",
       "dispatchNoPermission": "你没有在此项目中派发任务的权限。",
       "budgets": "预算",
@@ -2226,7 +2278,7 @@
       "threadFeature": "线程",
       "approvalsSection": { "title": "审批", "empty": "尚无 Shell 命令询问。", "open": "打开" },
       "needsApproval": "待审批（{count}）",
-      "empty": "还没有 fleet 任务",
+      "empty": "还没有集群任务",
       "total": "共 {total} 个任务",
       "unknownMember": "未知成员",
       "previous": "上一页",
@@ -2251,6 +2303,7 @@
         "requester": "发起人",
         "queued": "排队时间"
       },
+      "crumb": "任务 {id}",
       "detail": {
         "title": "任务",
         "progress": "进度",
@@ -2317,10 +2370,11 @@
           "nodeLabelRoot": "{id} {title}。{status}。无依赖。"
         },
         "cancelRequested": "已于 {at} 请求取消",
-        "budgetStop": "因 Fleet 预算而停止",
+        "budgetStop": "因集群预算而停止",
         "budgetStopLink": "查看预算",
         "fromSchedule": "由定时计划派发",
         "openSchedule": "查看定时计划",
+        "thread": "线程",
         "coalesced": "之后的 {count} 次触发已合并到此任务",
         "bash": "Shell 审批",
         "waitingApproval": "等待审批（{count}）",
@@ -2395,7 +2449,19 @@
         "log": "日志：{text}",
         "approval": "请求审批：{command}",
         "unknown": "未知事件 {type}",
-        "logs": "第 {epoch} 次尝试的完整日志"
+        "logs": "第 {epoch} 次尝试的完整日志",
+        "snapshotRepeated": "状态更新 x{count}"
+      },
+      "reasons": {
+        "readopt": {
+          "threadSessionEnded": "执行机重启时，此线程会话正在运行，会话已结束。",
+          "configInterrupted": "执行机重启时，此配置任务正在运行，任务已中断。",
+          "noProcess": "执行机丢失了此任务的进程记录。",
+          "runIdMismatch": "执行机发现的运行与此任务不符。",
+          "staleHeartbeat": "执行机已长时间没有收到此任务的心跳。",
+          "processGone": "执行机回来时，此任务的进程已经退出。",
+          "other": "执行机重启后无法恢复此任务。"
+        }
       }
     },
     "logs": {
@@ -2407,6 +2473,8 @@
       "filters": { "level": "最低级别", "anyLevel": "任意级别", "story": "故事", "stage": "阶段", "role": "角色", "text": "文本", "clear": "清除筛选" },
       "tags": { "unparsed": "未解析", "cut": "行被截断" },
       "empty": "还没有日志行",
+      "notReceived": "执行机没有上传任何日志。",
+      "waiting": "正在等待执行机发送日志行。",
       "emptyFiltered": "已搜索的部分中没有匹配的行",
       "loadEarlier": "加载更早",
       "loadMore": "加载更多",
@@ -2427,9 +2495,9 @@
     "dispatch": {
       "pendingApproval": "派发请求等待审批：{id}",
       "title": "派发任务",
-      "subtitle": "在一台 fleet 执行机上运行 nax",
+      "subtitle": "在一台集群执行机上运行 nax",
       "noPermission": "你没有在此项目中派发任务的权限。",
-      "noRepos": "这个项目还没有登记仓库。全局管理员在 Fleet 仓库页面登记。",
+      "noRepos": "这个项目还没有登记仓库。全局管理员在集群仓库页面登记。",
       "repo": "仓库",
       "repoPlaceholder": "选择仓库",
       "moreRepos": "只列出前 100 个仓库。",
@@ -2501,14 +2569,14 @@
       }
     },
     "tickets": {
-      "title": "Fleet 运行",
+      "title": "集群运行",
       "dispatch": "派发",
-      "viaFleet": "来自 fleet",
+      "viaFleet": "来自集群",
       "pr": "PR",
       "unlink": "取消关联",
-      "unlinkTitle": "取消关联此 fleet 任务？",
-      "unlinkBody": "任务、其 PR 和工单历史都会保留。该任务将不再显示在此工单上，其 fleet PR 链接也会从工单中移除。",
-      "unlinked": "已取消关联 fleet 任务"
+      "unlinkTitle": "取消关联此集群任务？",
+      "unlinkBody": "任务、其 PR 和工单历史都会保留。该任务将不再显示在此工单上，其集群 PR 链接也会从工单中移除。",
+      "unlinked": "已取消关联集群任务"
     },
     "analytics": {
       "title": "集群分析",
@@ -2545,7 +2613,7 @@
         "jobs": "任务数",
         "median": "每个任务的花费中位数",
         "firstPass": "首次通过率",
-        "escalations": "收尾升级",
+        "escalations": "收尾时升级",
         "cacheShare": "缓存占比"
       },
       "panels": {
@@ -2582,6 +2650,8 @@
       },
       "reviewerDetail": "{runs} 次中 {rate}",
       "reasonCount": "{count} 个任务",
+      "reviewersEmpty": "本时段内没有审查运行。",
+      "reasonsEmpty": "没有记录升级原因。",
       "table": {
         "story": "故事",
         "feature": "功能",
@@ -2593,8 +2663,8 @@
         "job": "任务",
         "command": "命令",
         "state": "状态",
-        "ledger": "账本",
-        "drift": "差额",
+        "ledger": "账本成本",
+        "drift": "账本减任务成本",
         "finished": "结束时间",
         "yes": "是",
         "no": "否"
@@ -2669,9 +2739,12 @@
         "attention": "需要关注",
         "active": "活动任务",
         "runners": "执行机",
-        "recent": "最近 24 小时内完成"
+        "recent": "最近 24 小时内完成",
+        "attentionHelpGlobal": "所有项目中需要关注的任务和执行机，错误优先。",
+        "attentionHelpProject": "本项目中需要关注的任务，以及为本项目服务的执行机，错误优先。"
       },
       "attention": {
+        "adminDetails": "在集群管理总览中查看执行机详情",
         "allClear": "一切正常",
         "silent": "{runner} 上已 {age} 没有心跳",
         "notStarted": "{age}前已分配给 {runner}，尚未开始",
@@ -2728,6 +2801,7 @@
       "runners": {
         "empty": "尚未注册执行机",
         "busy": "{capacity} 个槽位中 {active} 个忙碌",
+        "needsAttention": "需要关注",
         "lastSeen": "最后在线",
         "nax": "nax {version}",
         "naxUnknown": "nax 版本未知",
@@ -2893,7 +2967,7 @@
   "notifications": {
     "mentions": { "pickerLabel": "提及项目成员" },
     "title": "通知",
-    "subtitle": "你关注的工单以及需要你处理的 fleet 任务。",
+    "subtitle": "你关注的工单以及需要你处理的集群任务。",
     "empty": "没有新通知。",
     "emptyUnread": "没有未读通知。",
     "markAllRead": "全部标为已读",
@@ -2914,10 +2988,10 @@
       "ticket_mentioned": "{actorName} 在 {ref} 中提到了你",
       "ticket_commented": "{actorName} 评论了 {ref}",
       "ticket_status_changed": "{ref} 从 {fromStatus} 变为 {newStatus}",
-      "job_escalated": "{repo} 上的 fleet 任务已升级处理",
-      "job_failed": "{repo} 上的 fleet 任务失败",
-      "job_crashed": "{repo} 上的 fleet 任务崩溃",
-      "job_pr_opened": "{repo} 上的 fleet 任务创建了 PR",
+      "job_escalated": "{repo} 上的集群任务已升级处理",
+      "job_failed": "{repo} 上的集群任务失败",
+      "job_crashed": "{repo} 上的集群任务崩溃",
+      "job_pr_opened": "{repo} 上的集群任务创建了 PR",
       "approval_requested": "需要审批：{repo} 上的 {kind}",
       "approval_request": "需要审批：{key}",
       "action_requested": "确认助手操作：{tool}",
@@ -2932,8 +3006,8 @@
       "ASSIGNED": { "label": "分配给我", "description": "有工单分配给你。" },
       "MENTIONED": { "label": "提及", "description": "有人在工单或评论中提到你。" },
       "WATCHED_ACTIVITY": { "label": "关注的工单", "description": "你关注的工单有新评论或状态变化。" },
-      "FLEET_NEEDS_YOU": { "label": "Fleet 需要你", "description": "你发起的 fleet 任务异常结束或创建了 PR；审批请求（管理员）。" },
-      "FLEET_HEALTH": { "label": "Fleet 健康", "description": "预算告警、Runner 离线和凭据即将过期（管理员）。" }
+      "FLEET_NEEDS_YOU": { "label": "集群需要你", "description": "你发起的集群任务异常结束或创建了 PR；审批请求（管理员）。" },
+      "FLEET_HEALTH": { "label": "集群健康", "description": "预算告警、Runner 离线和凭据即将过期（管理员）。" }
     },
     "preferences": {
       "title": "通知设置",
@@ -3005,8 +3079,8 @@
   },
   "approvals": {
     "keys": {
-      "fleet_job_shell_escalate": "Fleet 任务中的 Shell 命令",
-      "fleet_budget_override": "Fleet 预算超额"
+      "fleet_job_shell_escalate": "集群任务中的 Shell 命令",
+      "fleet_budget_override": "集群预算超额"
     },
     "comment": {
       "tooLong": "备注过长（最多 2000 个字符）"
@@ -3084,7 +3158,7 @@
         "gone": "未重新排队：任务已不存在。",
         "activeJob": "未重新排队：该功能已有活动任务。",
         "notCancelled": "未重新排队：任务已不再是已取消状态。",
-        "paused": "未重新排队：Fleet 预算仍在暂停它。",
+        "paused": "未重新排队：集群预算仍在暂停它。",
         "unknown": "未重新排队。"
       },
       "resolvedBy": {
@@ -3153,7 +3227,11 @@
         "floor": "下限",
         "default": "默认",
         "overrides": "覆盖数",
-        "empty": "没有可以审批的权限键。"
+        "empty": "没有可以审批的权限键。",
+        "show": "展开",
+        "hide": "收起",
+        "searchPlaceholder": "搜索权限键",
+        "noMatch": "没有匹配搜索的权限键。"
       },
       "list": {
         "title": "策略",

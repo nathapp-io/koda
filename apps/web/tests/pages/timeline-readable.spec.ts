@@ -1,5 +1,5 @@
 import { describe, expect, jest, test } from '@jest/globals'
-import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { mountSfc, webFile, type FakeNode } from '../helpers/mount-sfc'
 import { useProjectMemberNames } from '../../composables/useProjectMemberNames'
 import { uiStubs } from '../helpers/fleet-harness'
 
@@ -125,5 +125,21 @@ describe('Timeline readable labels', () => {
     const { mounted } = setupPage()
     expect(mounted.find('[data-testid="timeline-ticket"]')).toHaveLength(0)
     mounted.unmount()
+  })
+})
+
+describe('Timeline actor and date format (R3-44)', () => {
+  test('the actor is shown in normal text, not monospace', () => {
+    const { mounted } = setupPage({ memberName: 'Ann' })
+    const actorCell = mounted.find('td')[1]
+    expect(mounted.textOf(actorCell)).toBe('Ann')
+    expect(String(actorCell.props.class)).not.toContain('font-mono')
+  })
+
+  test('the date filters say they are local days, because the rows show local time', () => {
+    const { mounted } = setupPage({ memberName: 'Ann' })
+    const hint = mounted.one('[data-testid="timeline-date-hint"]')
+    expect(hint).toBeDefined()
+    expect(mounted.textOf(hint as FakeNode)).toBe('timeline.filter.dateHint')
   })
 })

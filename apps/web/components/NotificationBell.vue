@@ -53,8 +53,9 @@
             :data-id="item.id"
             @click="onOpen(item)"
           >
-            <span class="block truncate">{{ notificationText(item, i18n) }}</span>
-            <span v-if="notificationDetail(item, i18n)" class="block truncate text-xs text-muted-foreground">{{ notificationDetail(item, i18n) }}</span>
+            <span class="line-clamp-2 break-words">{{ notificationText(item, i18n) }}</span>
+            <span v-if="notificationDetail(item, i18n)" class="line-clamp-2 break-words text-xs text-muted-foreground">{{ notificationDetail(item, i18n) }}</span>
+            <span class="block text-xs text-muted-foreground" data-testid="notification-time">{{ dates.dateTime(item.createdAt) }}</span>
           </button>
         </li>
       </ul>
@@ -77,6 +78,7 @@ import { extractApiError } from '~/composables/useApi'
 import { useNotifications } from '~/composables/useNotifications'
 import { useUserEvents } from '~/composables/useUserEvents'
 import { createDebouncer } from '~/lib/debounce'
+import { useLocalDates } from '~/lib/local-dates'
 import { badgeText } from '~/lib/fleet-approvals'
 import { isInAppPath, notificationDetail, notificationText } from '~/lib/notifications'
 import type { NotificationDto } from '~/lib/notification-types'
@@ -84,6 +86,7 @@ import type { NotificationDto } from '~/lib/notification-types'
 /** Fleet S4a §5: header bell. Live notices and the 60 s poll refresh it; the API owns read state. */
 const i18n = useI18n()
 const { t } = i18n
+const dates = useLocalDates(i18n)
 const toast = useAppToast()
 const { unreadCount, latest, refresh, markRead, markAllRead } = useNotifications()
 const open = ref(false)

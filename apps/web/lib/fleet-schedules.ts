@@ -69,6 +69,36 @@ export function browserTimeZone(): string {
   }
 }
 
+/** One-click cron expressions for the schedule form (R3-22); the label and description are i18n keys by id. */
+export const CRON_PRESETS = [
+  { id: 'hourly', cron: '0 * * * *' },
+  { id: 'daily', cron: '0 9 * * *' },
+  { id: 'weekdays', cron: '0 9 * * 1-5' },
+  { id: 'weekly', cron: '0 9 * * 1' },
+] as const
+
+export type CronPresetId = (typeof CRON_PRESETS)[number]['id']
+
+/** The preset an expression exactly is (whitespace-insensitive), or null for a custom expression. */
+export function cronPresetOf(cron: string): CronPresetId | null {
+  const normalised = normalizeCron(cron)
+  return CRON_PRESETS.find(preset => preset.cron === normalised)?.id ?? null
+}
+
+/** Zones the timezone select offers in the common case (IANA names, the API canonicalises them). */
+export const COMMON_TIME_ZONES: readonly string[] = [
+  'UTC', 'Asia/Singapore', 'Asia/Kuala_Lumpur', 'Asia/Hong_Kong', 'Asia/Shanghai', 'Asia/Tokyo', 'Asia/Kolkata',
+  'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'Australia/Sydney',
+]
+
+/**
+ * The zones the select lists: the browser's zone first, then the common ones, then the stored zone when it is
+ * neither (an edit must still show it). Free text for any other IANA name stays behind the select's Other option.
+ */
+export function timeZoneChoices(stored: string, browser: string): string[] {
+  return [...new Set([browser, ...COMMON_TIME_ZONES, stored].filter(zone => zone !== ''))]
+}
+
 /** Suggestions for the timezone input; empty where the runtime cannot list zones. */
 export function timeZoneOptions(): string[] {
   const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] }

@@ -2,6 +2,7 @@ import { describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { nuxtUseState } from '../helpers/nuxt-use-state'
 import { enI18n, toastRecorder } from '../helpers/fleet-harness'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 import type { FlowStartBody } from '~/lib/fleet-flow-start-body'
@@ -36,7 +37,7 @@ async function mountStart(result: Promise<unknown> = Promise.resolve({ kind: 'pe
   const mounted = mountSfc(startFile, {
     props: { slug: 'web', thread },
     components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }, ThreadStartFlowDialog: dialogStub, FleetThreadsThreadStartFlowDialog: dialogStub, Button: Vue.defineComponent({ emits: ['click'], setup(_props, { attrs, slots, emit }) { return () => Vue.h('button', { ...attrs, onClick: () => emit('click') }, slots.default?.()) } }) },
-    globals: { useAuth: () => auth, useAppToast: () => toast, useI18n: () => enI18n(), useProjectPermissions: () => projectPermissionsStub(['fleet.flow.create', 'fleet.flow.read']), navigateTo },
+    globals: { useState: nuxtUseState(), useAuth: () => auth, useAppToast: () => toast, useI18n: () => enI18n(), useProjectPermissions: () => projectPermissionsStub(['fleet.flow.create', 'fleet.flow.read']), navigateTo },
     alias: {
       '~/composables/useAuth': { useAuth: () => auth },
       '~/composables/useAppToast': { useAppToast: () => toast },

@@ -89,6 +89,7 @@ function formatDate(dateStr: string) {
         <Input id="timeline-to" v-model="toFilter" type="date" @change="applyAndToast" />
       </div>
     </FilterBar>
+    <p data-testid="timeline-date-hint" class="-mt-4 text-xs text-muted-foreground">{{ t('timeline.filter.dateHint') }}</p>
 
     <LoadingState v-if="isLoading" />
 
@@ -120,7 +121,7 @@ function formatDate(dateStr: string) {
         <tbody class="divide-y divide-border">
           <tr v-for="event in events" :key="event.id" class="hover:bg-muted/30">
             <td class="px-4 py-3 font-mono text-xs">{{ eventTypeLabel(event.eventType) }}</td>
-            <td class="px-4 py-3 font-mono text-xs text-muted-foreground">{{ actorName(event) }}</td>
+            <td class="px-4 py-3 text-muted-foreground">{{ actorName(event) }}</td>
             <td class="px-4 py-3" :title="event.action">{{ humanizeCode(event.action) }}</td>
             <td class="px-4 py-3">
               <NuxtLink

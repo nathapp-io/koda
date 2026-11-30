@@ -43,7 +43,7 @@ function remove(token: string): void {
       <Input v-model="draft" :placeholder="placeholder" :data-testid="`${testId}-input`" @keydown.enter.prevent="add(draft)" />
       <Button type="button" variant="outline" :data-testid="`${testId}-add`" @click="add(draft)">{{ t('fleet.dispatch.add') }}</Button>
     </div>
-    <div v-if="unused.length > 0" class="space-y-2">
+    <div v-if="unused.length > 0" class="max-h-48 space-y-2 overflow-y-auto pr-1" :data-testid="`${testId}-suggestions`">
       <template v-if="groupByPrefix">
         <div v-for="group in groupedUnused" :key="group.prefix || 'other'" role="group" :aria-label="group.prefix || t('fleet.dispatch.profileGroupOther')" class="space-y-1">
           <p class="text-xs font-medium text-muted-foreground">{{ group.prefix || t('fleet.dispatch.profileGroupOther') }}</p>

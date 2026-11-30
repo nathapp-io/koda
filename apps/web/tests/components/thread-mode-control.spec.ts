@@ -167,3 +167,13 @@ describe('US-012 AC-1..AC-4: ThreadModeControl', () => {
     m.app.unmount()
   })
 })
+
+describe('R3-25: mode explanations', () => {
+  test('each mode has a one-line explanation under the buttons', () => {
+    const { app, byId, textOf } = mountControl({ allowed: ['read', 'ask', 'full'] })
+    expect(byId('thread-mode-hint-read')).toBeDefined()
+    expect(textOf('thread-mode-hint-ask')).toContain('Edits code and runs commands after you approve each action.')
+    expect(textOf('thread-mode-hint-full')).toContain('Edits code and runs commands without asking for approval.')
+    app.unmount()
+  })
+})

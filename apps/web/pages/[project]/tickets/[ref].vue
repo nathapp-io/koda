@@ -337,8 +337,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           :can-work="canUnlinkFleetRun"
           @changed="refetchAll()"
         />
+        <!-- R3-19: below lg the rail comes last; this jumps to its Next step actions. -->
+        <a href="#ticket-next-step" class="inline-flex text-sm text-link underline-offset-4 hover:underline lg:hidden">{{ t('tickets.detail.jumpToActions') }}</a>
       </div>
 
+
+      <div class="min-w-0 lg:col-span-2 lg:col-start-1 lg:row-start-2">
+        <TicketActivity
+          :ticket="ticket"
+          :project-slug="slug"
+          :ticket-ref="ref"
+          :editing="editState.isEditing"
+          :edit-description="editState.description"
+          :history="ticketHistory"
+          :links="ticketLinks"
+          @update:edit-description="editState.description = $event"
+        />
+      </div>
+
+      <!-- R3-19: the rail follows the description and activity in reading and tab order; grid placement keeps it on the right. -->
       <div class="min-w-0 space-y-3 lg:col-span-1 lg:col-start-3 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-[72px] lg:self-start">
         <TicketWatchButton :project-slug="slug" :ticket-ref="ref" />
         <TicketProperties
@@ -354,19 +371,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           :can-delete="canDelete"
           @transition="onTransition"
           @changed="refetchAll()"
-        />
-      </div>
-
-      <div class="min-w-0 lg:col-span-2 lg:col-start-1 lg:row-start-2">
-        <TicketActivity
-          :ticket="ticket"
-          :project-slug="slug"
-          :ticket-ref="ref"
-          :editing="editState.isEditing"
-          :edit-description="editState.description"
-          :history="ticketHistory"
-          :links="ticketLinks"
-          @update:edit-description="editState.description = $event"
         />
       </div>
     </div>

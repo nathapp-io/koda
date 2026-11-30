@@ -203,6 +203,22 @@ describe('US-005 AC-1..AC-5: pages/threads/index.vue', () => {
     m.app.unmount()
   })
 
+  test('R3-24: an empty personal list says it holds only workspace threads and points to project threads', async () => {
+    const m = mountPage({ items: [] })
+    await m.settle()
+
+    expect(m.app.text()).toContain('fleet.threads.workspace.emptyHint')
+    m.app.unmount()
+  })
+
+  test('R3-24 (control): a list with rows shows no empty hint', async () => {
+    const m = mountPage({ items: [workspaceItem()] })
+    await m.settle()
+
+    expect(m.app.text()).not.toContain('fleet.threads.workspace.emptyHint')
+    m.app.unmount()
+  })
+
   test('AC-5: threadsEnabled false renders no link to /threads/new', async () => {
     const m = mountPage({ threadsEnabled: false })
     await m.settle()

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Pencil, Plus, Trash2 } from 'lucide-vue-next'
+import { Eye, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import RoleEditorDialog from '~/components/RoleEditorDialog.vue'
 import { ApiError, extractApiError } from '~/composables/useApi'
 import type { Role } from '~/composables/useRoles'
@@ -102,12 +102,13 @@ onMounted(() => reload())
               <span class="mr-2">{{ role.name }}</span>
               <Badge v-if="role.system" variant="secondary" data-testid="role-system-badge">{{ t('admin.roles.badge.system') }}</Badge>
               <Badge v-if="role.locked" variant="outline" class="ml-1" data-testid="role-locked-badge">{{ t('admin.roles.badge.locked') }}</Badge>
+              <p v-if="role.description" class="mt-1 text-xs text-muted-foreground" data-testid="role-description">{{ role.description }}</p>
             </TableCell>
             <TableCell data-testid="role-key-cell"><code>{{ role.key }}</code></TableCell>
             <TableCell data-testid="role-scope-cell">{{ t(`admin.roles.scope.${role.scope}`) }}</TableCell>
             <TableCell class="text-right">
               <Button v-if="canManage" size="sm" variant="outline" data-testid="role-edit" @click="openEdit(role)">
-                <Pencil class="mr-1 h-3.5 w-3.5" />{{ role.locked ? t('admin.roles.view') : t('admin.roles.edit') }}
+                <Eye v-if="role.locked" class="mr-1 h-3.5 w-3.5" /><Pencil v-else class="mr-1 h-3.5 w-3.5" />{{ role.locked ? t('admin.roles.view') : t('admin.roles.edit') }}
               </Button>
               <Button v-if="canDelete(role)" size="sm" variant="outline" class="ml-2" data-testid="role-delete" @click="onDelete(role)">
                 <Trash2 class="mr-1 h-3.5 w-3.5" />{{ t('admin.roles.delete') }}

@@ -142,7 +142,7 @@ describe('admin audit page (Permissions P2 US-004)', () => {
     const p = mountPage(reference(), { key: 'ticket.create', actorType: 'AGENT', from: '2026-10-01' })
     await p.settle()
     expect(p.auditQueries()).toEqual([
-      { key: 'ticket.create', actorType: 'AGENT', from: '2026-10-01', current: '1', size: '50' },
+      { key: 'ticket.create', actorType: 'AGENT', from: new Date(2026, 9, 1).toISOString(), current: '1', size: '50' },
     ])
     p.app.unmount()
   })
@@ -300,7 +300,8 @@ describe('admin audit page (Permissions P2 US-004)', () => {
     expect(p.optionValues('audit-actor-type-filter')).toEqual(['', 'USER', 'AGENT', 'RUNNER', 'SYSTEM'])
     expect(p.byId('audit-from')[0].props.type).toBe('date')
     expect(p.byId('audit-to')[0].props.type).toBe('date')
-    expect(p.app.text()).toContain('UTC')
+    expect(p.app.text()).toContain('From (local)')
+    expect(p.app.text()).not.toContain('(UTC)')
     p.app.unmount()
   })
 

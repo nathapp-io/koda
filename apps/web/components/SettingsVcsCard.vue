@@ -43,6 +43,16 @@ const toast = useAppToast()
 
 const existingConnection = computed(() => props.connection)
 
+const MS_PER_MINUTE = 60000
+const DEFAULT_INTERVAL_MINUTES = 10
+const SYNC_MODES = ['off', 'polling', 'webhook'] as const
+type SyncMode = (typeof SYNC_MODES)[number]
+
+/** A stored mode the form knows; anything else reads as off. */
+function syncModeOf(value: string | undefined): SyncMode {
+  return SYNC_MODES.find(mode => mode === value) ?? 'off'
+}
+
 // Form validation schema
 const formSchema = toTypedSchema(z.object({
   provider: z.string().min(1, t('vcs.validation.providerRequired')),
@@ -50,11 +60,21 @@ const formSchema = toTypedSchema(z.object({
   repo: z.string().min(1, t('vcs.validation.repoRequired')),
   token: z.string().optional(),
   syncMode: z.enum(['off', 'polling', 'webhook']),
-  pollingInterval: z.coerce.number().min(60000, t('vcs.validation.pollingIntervalMin')).max(86400000, t('vcs.validation.pollingIntervalMax')).optional(),
+  // The field is in minutes (the API stores milliseconds, see onSubmit). An empty field is no value.
+  pollingInterval: z.preprocess(value => (value === '' || value === null || value === undefined ? undefined : Number(value)), z.number().optional()),
   authors: z.string().optional(),
+}).superRefine((value, ctx) => {
+  // The interval only applies to polling, so other saves are not blocked by it. The API's floor is one minute.
+  if (value.syncMode !== 'polling') return
+  if (value.pollingInterval === undefined || Number.isNaN(value.pollingInterval)) {
+    ctx.addIssue({ code: 'custom', path: ['pollingInterval'], message: t('vcs.validation.pollingIntervalRequired') })
+  }
+  else if (value.pollingInterval < 1) {
+    ctx.addIssue({ code: 'custom', path: ['pollingInterval'], message: t('vcs.validation.pollingIntervalMin') })
+  }
 }))
 
-const { handleSubmit, setValues, isSubmitting, values } = useForm({
+const { handleSubmit, setValues, setFieldValue, isSubmitting, values } = useForm({
   validationSchema: formSchema,
   initialValues: {
     provider: '',
@@ -62,7 +82,7 @@ const { handleSubmit, setValues, isSubmitting, values } = useForm({
     repo: '',
     token: '',
     syncMode: 'off',
-    pollingInterval: 600000,
+    pollingInterval: DEFAULT_INTERVAL_MINUTES,
     authors: '',
   },
 })
@@ -75,8 +95,8 @@ watch(existingConnection, (connection) => {
       owner: connection.repoOwner || '',
       repo: connection.repoName || '',
       token: '',
-      syncMode: connection.syncMode || 'off',
-      pollingInterval: connection.pollingIntervalMs || 600000,
+      syncMode: syncModeOf(connection.syncMode),
+      pollingInterval: (connection.pollingIntervalMs || DEFAULT_INTERVAL_MINUTES * MS_PER_MINUTE) / MS_PER_MINUTE,
       authors: connection.allowedAuthors?.join(', ') || '',
     })
   }
@@ -97,7 +117,7 @@ const onSubmit = handleSubmit(async (values) => {
       ...(values.token ? { token: values.token } : {}),
       syncMode: values.syncMode,
       pollingIntervalMs: values.syncMode === 'polling' && values.pollingInterval !== undefined && !Number.isNaN(values.pollingInterval)
-        ? Number(values.pollingInterval)
+        ? Math.round(Number(values.pollingInterval) * MS_PER_MINUTE)
         : undefined,
       allowedAuthors: values.authors
         ? values.authors.split(',').map(author => author.trim()).filter(Boolean)
@@ -202,77 +222,105 @@ async function disconnect() {
 
 <template>
   <form @submit="onSubmit" class="space-y-6">
+    <!-- Each field is a form item: its label gets the item's spacing from the field above. -->
     <!-- Provider Field -->
     <FormField name="provider" v-slot="{ componentField }">
-      <FormLabel>{{ t('vcs.form.provider') }}</FormLabel>
-      <Select v-bind="componentField">
-        <FormControl>
-          <SelectTrigger data-testid="provider">
-            <SelectValue :placeholder="t('vcs.form.providerPlaceholder')" />
-          </SelectTrigger>
-        </FormControl>
-        <SelectContent>
-          <SelectItem value="github">{{ t('vcs.form.providerGithub') }}</SelectItem>
-          <SelectItem value="gitlab">{{ t('vcs.form.providerGitlab') }}</SelectItem>
-        </SelectContent>
-      </Select>
-      <FormMessage />
+      <FormItem>
+        <FormLabel>{{ t('vcs.form.provider') }}</FormLabel>
+        <Select v-bind="componentField">
+          <FormControl>
+            <SelectTrigger data-testid="provider">
+              <SelectValue :placeholder="t('vcs.form.providerPlaceholder')" />
+            </SelectTrigger>
+          </FormControl>
+          <SelectContent>
+            <SelectItem value="github">{{ t('vcs.form.providerGithub') }}</SelectItem>
+            <SelectItem value="gitlab">{{ t('vcs.form.providerGitlab') }}</SelectItem>
+          </SelectContent>
+        </Select>
+        <FormMessage />
+      </FormItem>
     </FormField>
 
     <!-- Owner Field -->
     <FormField name="owner" v-slot="{ componentField }">
-      <FormLabel>{{ t('vcs.form.owner') }}</FormLabel>
-      <Input data-testid="owner" :placeholder="t('vcs.form.ownerPlaceholder')" v-bind="componentField" type="text" />
-      <FormMessage />
+      <FormItem>
+        <FormLabel>{{ t('vcs.form.owner') }}</FormLabel>
+        <Input data-testid="owner" :placeholder="t('vcs.form.ownerPlaceholder')" v-bind="componentField" type="text" />
+        <FormMessage />
+      </FormItem>
     </FormField>
 
     <!-- Repo Field -->
     <FormField name="repo" v-slot="{ componentField }">
-      <FormLabel>{{ t('vcs.form.repo') }}</FormLabel>
-      <Input data-testid="repo" :placeholder="t('vcs.form.repoPlaceholder')" v-bind="componentField" type="text" />
-      <FormMessage />
+      <FormItem>
+        <FormLabel>{{ t('vcs.form.repo') }}</FormLabel>
+        <Input data-testid="repo" :placeholder="t('vcs.form.repoPlaceholder')" v-bind="componentField" type="text" />
+        <FormMessage />
+      </FormItem>
     </FormField>
 
     <!-- Token Field -->
     <FormField name="token" v-slot="{ componentField }">
-      <FormLabel>{{ t('vcs.form.token') }}</FormLabel>
-      <Input data-testid="token" :placeholder="t('vcs.form.tokenPlaceholder')" v-bind="componentField" type="password" />
-      <FormMessage />
+      <FormItem>
+        <FormLabel>{{ t('vcs.form.token') }}</FormLabel>
+        <Input data-testid="token" :placeholder="t('vcs.form.tokenPlaceholder')" v-bind="componentField" type="password" />
+        <FormMessage />
+      </FormItem>
     </FormField>
 
-    <!-- Sync Mode Field (RadioGroup) -->
+    <!-- Sync Mode Field (RadioGroup). The selection is the form value itself, so it always shows the stored mode. -->
     <FormField name="syncMode" v-slot="{ componentField }">
-      <FormLabel>{{ t('vcs.form.syncMode') }}</FormLabel>
-      <RadioGroup data-testid="syncMode" v-bind="componentField" class="space-y-2">
-        <div class="flex items-center space-x-2">
-          <RadioGroupItem value="off" />
-          <label>{{ t('vcs.form.syncModeOff') }}</label>
-        </div>
-        <div class="flex items-center space-x-2">
-          <RadioGroupItem value="polling" />
-          <label>{{ t('vcs.form.syncModePolling') }}</label>
-        </div>
-        <div class="flex items-center space-x-2">
-          <RadioGroupItem value="webhook" :disabled="values.provider === 'gitlab'" />
-          <label>{{ t('vcs.form.syncModeWebhook') }}</label>
-        </div>
-      </RadioGroup>
-      <p v-if="values.provider === 'gitlab'" class="text-xs text-muted-foreground">{{ t('vcs.form.gitlabPollingOnly') }}</p>
-      <FormMessage />
+      <FormItem>
+        <FormLabel>{{ t('vcs.form.syncMode') }}</FormLabel>
+        <RadioGroup
+          data-testid="syncMode"
+          :model-value="values.syncMode"
+          class="space-y-2"
+          @update:model-value="setFieldValue('syncMode', syncModeOf($event))"
+        >
+          <div class="flex items-center space-x-2">
+            <RadioGroupItem value="off" />
+            <label>{{ t('vcs.form.syncModeOff') }}</label>
+          </div>
+          <div class="flex items-center space-x-2">
+            <RadioGroupItem value="polling" />
+            <label>{{ t('vcs.form.syncModePolling') }}</label>
+          </div>
+          <div class="flex items-center space-x-2">
+            <RadioGroupItem value="webhook" :disabled="values.provider === 'gitlab'" />
+            <label>{{ t('vcs.form.syncModeWebhook') }}</label>
+          </div>
+        </RadioGroup>
+        <p v-if="values.provider === 'gitlab'" class="text-xs text-muted-foreground">{{ t('vcs.form.gitlabPollingOnly') }}</p>
+        <FormMessage />
+      </FormItem>
     </FormField>
 
-    <!-- Polling Interval Field -->
+    <!-- Polling Interval Field (minutes; converted to milliseconds on save) -->
     <FormField name="pollingInterval" v-slot="{ componentField }">
-      <FormLabel>{{ t('vcs.form.pollingInterval') }}</FormLabel>
-      <Input data-testid="pollingInterval" :placeholder="t('vcs.form.pollingIntervalPlaceholder')" v-bind="componentField" type="number" />
-      <FormMessage />
+      <FormItem>
+        <FormLabel>{{ t('vcs.form.pollingInterval') }}</FormLabel>
+        <Input
+          data-testid="pollingInterval"
+          :placeholder="t('vcs.form.pollingIntervalPlaceholder')"
+          :model-value="values.pollingInterval as number | undefined"
+          type="number"
+          min="1"
+          @blur="componentField.onBlur"
+          @update:model-value="setFieldValue('pollingInterval', $event === '' ? undefined : Number($event))"
+        />
+        <FormMessage />
+      </FormItem>
     </FormField>
 
     <!-- Authors Field -->
     <FormField name="authors" v-slot="{ componentField }">
-      <FormLabel>{{ t('vcs.form.authors') }}</FormLabel>
-      <Input data-testid="authors" :placeholder="t('vcs.form.authorsPlaceholder')" v-bind="componentField" type="text" />
-      <FormMessage />
+      <FormItem>
+        <FormLabel>{{ t('vcs.form.authors') }}</FormLabel>
+        <Input data-testid="authors" :placeholder="t('vcs.form.authorsPlaceholder')" v-bind="componentField" type="text" />
+        <FormMessage />
+      </FormItem>
     </FormField>
 
     <!-- Form Actions -->
@@ -294,7 +342,7 @@ async function disconnect() {
         type="button"
         variant="outline"
         @click="syncNow"
-        :disabled="syncing"
+        :disabled="syncing || !existingConnection"
       >
         {{ syncing ? t('vcs.form.syncing') : t('vcs.form.syncNow') }}
       </Button>
@@ -303,7 +351,7 @@ async function disconnect() {
         type="button"
         variant="outline"
         @click="syncPrStatus"
-        :disabled="syncingPr"
+        :disabled="syncingPr || !existingConnection"
       >
         {{ syncingPr ? t('common.loading') : t('vcs.form.syncPr') }}
       </Button>
@@ -327,5 +375,9 @@ async function disconnect() {
         {{ t('vcs.form.disconnect') }}
       </Button>
     </div>
+    <p class="text-xs text-muted-foreground" data-testid="vcs-fleet-note">
+      {{ t('vcs.form.fleetNote') }}
+      <NuxtLink :to="`/${slug}/fleet`" class="text-link hover:underline">{{ t('vcs.form.fleetLink') }}</NuxtLink>
+    </p>
   </form>
 </template>

@@ -6,7 +6,8 @@ import { startLogDownload } from '~/lib/fleet-log-download'
 import { entriesQuery, hasActiveFilter, logViewQuery, parseLogViewQuery, type LogFilters, type LogViewParams } from '~/lib/fleet-log-query'
 import { LOG_STREAMS, type FleetJobLogListDto, type LogStream } from '~/lib/fleet-log-types'
 import { createLogViewer, type LogViewer, type LogViewerState } from '~/lib/fleet-log-viewer'
-import { formatBytes, isNearBottom, logNotices } from '~/lib/fleet-log-view'
+import { emptyLogState, formatBytes, isNearBottom, logIsEmpty, logNotices } from '~/lib/fleet-log-view'
+import { codeLabel } from '~/lib/fleet-i18n'
 import { isActiveJobState, isTerminalJobState } from '~/lib/fleet-jobs'
 import { jobFeatureLabel } from '~/lib/fleet-job-labels'
 import type { FleetJobDto } from '~/lib/fleet-types'
@@ -20,7 +21,7 @@ const route = useRoute()
 const router = useRouter()
 const slug = route.params.project as string
 const jobId = route.params.id as string
-const { t } = useI18n()
+const { t, te } = useI18n()
 const jobsApi = useFleetJobs(slug)
 const logsApi = useFleetJobLogs(slug, jobId)
 
@@ -39,6 +40,20 @@ const attempt = computed(() => list.value?.attempts.find((a) => a.leaseEpoch ===
 const summary = computed(() => attempt.value?.streams.find((s) => s.stream === params.value.stream) ?? null)
 const view = computed(() => state.value?.view ?? null)
 const filtered = computed(() => hasActiveFilter(params.value.stream, params.value.filters))
+/** R3-31: a log with no bytes hides the filters and says so in plain words. */
+const logEmpty = computed(() => logIsEmpty(view.value, summary.value))
+const logComplete = computed(() => view.value?.complete ?? summary.value?.complete ?? false)
+const jobTerminal = computed(() => job.value !== null && isTerminalJobState(job.value.state))
+/** The empty-log line: a complete empty log, a job that ended with nothing received, or a job still running. */
+const emptyText = computed(() => {
+  if (logEmpty.value) {
+    const state = emptyLogState({ complete: logComplete.value, jobTerminal: jobTerminal.value })
+    if (state === 'notReceived') return t('fleet.logs.notReceived')
+    if (state === 'waiting') return t('fleet.logs.waiting')
+    return t('fleet.logs.empty')
+  }
+  return filtered.value ? t('fleet.logs.emptyFiltered') : t('fleet.logs.empty')
+})
 const stories = computed(() => (job.value?.stories ?? []).map((s) => s.id))
 const attemptOptions = computed(() => {
   const epochs = list.value?.attempts.map((a) => a.leaseEpoch) ?? []
@@ -181,7 +196,7 @@ useProjectEvents(slug, {
     <LoadingState v-if="pending" />
     <ErrorState v-else-if="loadFailed || !job" @retry="load()" />
     <template v-else>
-      <PageHeader :title="t('fleet.logs.title')" :subtitle="`${jobFeatureLabel(job, t)} | ${job.command}`">
+      <PageHeader :title="t('fleet.logs.title')" :subtitle="`${jobFeatureLabel(job, t)} | ${codeLabel(t, te, 'fleet.command', job.command)}`">
         <template #actions>
           <span v-if="downloadError" class="text-sm text-status-rejected" data-testid="fleet-log-download-error">{{ downloadError }}</span>
           <a
@@ -219,7 +234,7 @@ useProjectEvents(slug, {
         </label>
       </div>
 
-      <FleetLogFilters :stream="params.stream" :filters="params.filters" :stories="stories" @update="updateFilters($event)" />
+      <FleetLogFilters v-if="!logEmpty" :stream="params.stream" :filters="params.filters" :stories="stories" @update="updateFilters($event)" />
       <FleetLogNotices :notices="notices" :timeline-href="timelineHref" :truncated-at="view?.size ?? summary?.sizeBytes ?? 0" />
 
       <p v-if="state?.rateLimited" class="text-sm text-muted-foreground" data-testid="fleet-log-rate-limited">{{ t('fleet.logs.rateLimited') }}</p>
@@ -242,7 +257,7 @@ useProjectEvents(slug, {
           </p>
           <FleetLogRows v-if="view" :stream="params.stream" :rows="view.rows" />
           <p v-if="view && view.rows.length === 0 && !view.searching" class="p-4 text-sm text-muted-foreground" data-testid="fleet-log-empty">
-            {{ filtered ? t('fleet.logs.emptyFiltered') : t('fleet.logs.empty') }}
+            {{ emptyText }}
           </p>
           <p v-if="view?.searching?.direction === 'forward'" class="flex flex-wrap items-center gap-2 p-2 text-sm text-muted-foreground" data-testid="fleet-log-searching">
             {{ t('fleet.logs.searching.forward', { scanned: formatBytes(view.searching.scannedTo), size: formatBytes(view.size) }) }}

@@ -33,16 +33,21 @@ function resetGlobals() {
 }
 
 function buildQueryInTimezone(timezone: string, filters: Record<string, string>) {
+  // timeline-query.ts imports ~/lib/local-day-range, so the child loads that module too.
   const script = `
     const fs = require('fs')
     const ts = require('typescript')
-    const source = fs.readFileSync(process.argv[1], 'utf8')
-    const js = ts.transpile(source, { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 })
-    const loaded = { exports: {} }
-    new Function('exports', 'module', 'require', js)(loaded.exports, loaded, require)
-    console.log(JSON.stringify(loaded.exports.buildTimelineQuery(JSON.parse(process.argv[2]))))
+    const webDir = process.argv[3]
+    const load = (file) => {
+      const js = ts.transpile(fs.readFileSync(file, 'utf8'), { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 })
+      const mod = { exports: {} }
+      const req = (id) => load(webDir + '/' + id.slice(2) + '.ts')
+      new Function('exports', 'module', 'require', js)(mod.exports, mod, req)
+      return mod.exports
+    }
+    console.log(JSON.stringify(load(process.argv[1]).buildTimelineQuery(JSON.parse(process.argv[2]))))
   `
-  const result = spawnSync(process.execPath, ['-e', script, timelineQueryPath, JSON.stringify(filters)], {
+  const result = spawnSync(process.execPath, ['-e', script, timelineQueryPath, JSON.stringify(filters), webDir], {
     cwd: webDir,
     encoding: 'utf8',
     env: { ...process.env, TZ: timezone },
@@ -509,5 +514,28 @@ describe('Stale-response guard: newer request wins over older one', () => {
     expect(tl.error.value).toBeNull()
     expect(tl.events.value.map(e => e.id)).toEqual(['fresh'])
     expect(tl.isLoading.value).toBe(false)
+  })
+})
+
+describe('R3-44 fix: the timeline request carries local-day instants for the date filters', () => {
+  beforeEach(resetGlobals)
+
+  test('from and to are the local start and last millisecond of the picked days', async () => {
+    const fetchMock = jest.fn((_url: string, _opts?: Record<string, unknown>) =>
+      Promise.resolve({ data: { events: [], nextCursor: undefined } }),
+    )
+    applyNuxtGlobals({ fetchMock, tokenRef: ref(null), errorFn: jest.fn() })
+
+    const { useTimelineEvents } = await import(composablePath)
+    const tl = useTimelineEvents('acme')
+    tl.fromFilter.value = '2026-10-01'
+    tl.toFilter.value = '2026-10-31'
+    await tl.loadEvents()
+
+    const [, opts] = fetchMock.mock.calls[0] as [string, { query: Record<string, string> }]
+    expect(opts.query).toEqual({
+      from: new Date(2026, 9, 1, 0, 0, 0, 0).toISOString(),
+      to: new Date(new Date(2026, 10, 1).getTime() - 1).toISOString(),
+    })
   })
 })

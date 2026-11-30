@@ -11,13 +11,17 @@
 
     <form class="space-y-4" @submit.prevent="onSubmit">
       <FormField name="email" v-slot="{ componentField }">
-        <FormItem>
-          <FormLabel>{{ t('auth.login.email') }}</FormLabel>
+        <!-- min-h keeps the field's height with or without its message, so the card does not jump. -->
+        <FormItem class="min-h-[5.75rem]">
+          <FormLabel for="login-email">{{ t('auth.login.email') }}</FormLabel>
           <FormControl>
             <Input
+              id="login-email"
               type="email"
+              autocomplete="username"
               :placeholder="t('auth.login.emailPlaceholder')"
               v-bind="componentField"
+              @update:model-value="loginError = ''"
             />
           </FormControl>
           <FormMessage />
@@ -25,18 +29,24 @@
       </FormField>
 
       <FormField name="password" v-slot="{ componentField }">
-        <FormItem>
-          <FormLabel>{{ t('auth.login.password') }}</FormLabel>
+        <FormItem class="min-h-[5.75rem]">
+          <FormLabel for="login-password">{{ t('auth.login.password') }}</FormLabel>
           <FormControl>
             <Input
+              id="login-password"
               type="password"
+              autocomplete="current-password"
               :placeholder="t('auth.login.passwordPlaceholder')"
               v-bind="componentField"
+              @update:model-value="loginError = ''"
             />
           </FormControl>
           <FormMessage />
         </FormItem>
       </FormField>
+
+      <!-- Reserved line: a wrong password is announced here; it is empty (and takes no visible text) otherwise. -->
+      <p role="alert" class="min-h-[1.25rem] text-sm text-status-rejected" data-testid="login-error">{{ loginError }}</p>
 
       <Button type="submit" class="w-full">
         {{ t('auth.login.signIn') }}
@@ -55,6 +65,7 @@
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
@@ -72,7 +83,8 @@ useHead({ title: () => `${t('auth.login.signIn')} · Koda` })
 const formSchema = toTypedSchema(
   z.object({
     email: z.string().min(1, t('auth.validation.emailRequired')).email(t('auth.validation.emailInvalid')),
-    password: z.string().min(8, t('auth.validation.passwordMin')),
+    // The sign-in form only asks for the password; the length rule applies when a password is set.
+    password: z.string().min(1, t('auth.validation.passwordRequired')),
   })
 )
 
@@ -84,17 +96,20 @@ const { handleSubmit } = useForm({
 const auth = useAuth()
 const route = useRoute()
 const toast = useAppToast()
+const loginError = ref('')
 
 const { open: registrationOpen, load: loadRegistrationStatus } = useRegistrationStatus()
 onMounted(loadRegistrationStatus)
 
 const onSubmit = handleSubmit(async (values) => {
+  loginError.value = ''
   try {
     await auth.login(values)
     toast.success(t('toast.loggedIn'))
     navigateTo(safeRedirectPath(route.query.redirect))
   } catch (err: unknown) {
-    toast.error(extractApiError(err))
+    loginError.value = extractApiError(err)
+    toast.error(loginError.value)
   }
 })
 </script>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { activeBoardFilters, boardFilterOptions, filterBoardTickets, UNASSIGNED } from '~/lib/board-filters'
+import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import { useTicketBoardPages, type TicketPage } from '~/composables/useTicketBoardPages'
@@ -20,6 +22,7 @@ interface Ticket {
   priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'
   status: 'CREATED' | 'VERIFIED' | 'IN_PROGRESS' | 'VERIFY_FIX' | 'CLOSED' | 'REJECTED'
   assignee?: Assignee | null
+  labels?: Array<{ id: string; name: string }>
 }
 
 const route = useRoute()
@@ -62,16 +65,32 @@ const search = ref('')
 const priorityFilter = ref<Ticket['priority'] | null>(null)
 const PRIORITIES: Ticket['priority'][] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
 
-const filteredTickets = computed(() => {
-  const q = search.value.trim().toLowerCase()
-  return tickets.value.filter((tk) =>
-    (!priorityFilter.value || tk.priority === priorityFilter.value)
-    && (!q || `${tk.ref} ${tk.title}`.toLowerCase().includes(q)))
+// R3-14: assignee, type and label filters beside search and priority, all over the loaded tickets.
+const assigneeFilter = ref('')
+const typeFilter = ref('')
+const labelFilter = ref('')
+const filterOptions = computed(() => boardFilterOptions(tickets.value))
+watch(filterOptions, (options) => {
+  const next = activeBoardFilters({ assigneeId: assigneeFilter.value, labelId: labelFilter.value, type: typeFilter.value }, options)
+  assigneeFilter.value = next.assigneeId
+  labelFilter.value = next.labelId
+  typeFilter.value = next.type
 })
-const isFiltering = computed(() => search.value.trim() !== '' || priorityFilter.value !== null)
+const filteredTickets = computed(() => filterBoardTickets(tickets.value, {
+  search: search.value,
+  priority: priorityFilter.value,
+  assigneeId: assigneeFilter.value || null,
+  type: typeFilter.value || null,
+  labelId: labelFilter.value || null,
+}))
+const isFiltering = computed(() => search.value.trim() !== '' || priorityFilter.value !== null
+  || assigneeFilter.value !== '' || typeFilter.value !== '' || labelFilter.value !== '')
 function clearFilters() {
   search.value = ''
   priorityFilter.value = null
+  assigneeFilter.value = ''
+  typeFilter.value = ''
+  labelFilter.value = ''
 }
 
 const showCreateDialog = ref(false)
@@ -127,6 +146,22 @@ function handleCreated() {
             {{ t(`tickets.priority.${p}`) }}
           </button>
         </div>
+        <label class="sr-only" for="board-filter-assignee">{{ t('tickets.filter.assignee') }}</label>
+        <select id="board-filter-assignee" v-model="assigneeFilter" :class="FILTER_CONTROL_CLASS">
+          <option value="">{{ t('tickets.filter.assignee') }}: {{ t('tickets.filter.any') }}</option>
+          <option :value="UNASSIGNED">{{ t('tickets.filter.unassigned') }}</option>
+          <option v-for="person in filterOptions.assignees" :key="person.id" :value="person.id">{{ person.name }}</option>
+        </select>
+        <label class="sr-only" for="board-filter-type">{{ t('tickets.filter.type') }}</label>
+        <select id="board-filter-type" v-model="typeFilter" :class="FILTER_CONTROL_CLASS">
+          <option value="">{{ t('tickets.filter.type') }}: {{ t('tickets.filter.any') }}</option>
+          <option v-for="type in filterOptions.types" :key="type" :value="type">{{ t(`tickets.type.${type}`) }}</option>
+        </select>
+        <label v-if="filterOptions.labels.length > 0" class="sr-only" for="board-filter-label">{{ t('tickets.filter.label') }}</label>
+        <select v-if="filterOptions.labels.length > 0" id="board-filter-label" v-model="labelFilter" :class="FILTER_CONTROL_CLASS">
+          <option value="">{{ t('tickets.filter.label') }}: {{ t('tickets.filter.any') }}</option>
+          <option v-for="label in filterOptions.labels" :key="label.id" :value="label.id">{{ label.name }}</option>
+        </select>
         <Button v-if="isFiltering" variant="ghost" size="sm" @click="clearFilters">{{ t('tickets.filter.clear') }}</Button>
         <p v-if="isFiltering" class="text-xs text-muted-foreground" aria-live="polite">
           {{ t('tickets.filter.showing', { n: filteredTickets.length, total: tickets.length }) }}

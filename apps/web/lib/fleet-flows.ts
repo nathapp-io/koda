@@ -121,6 +121,20 @@ const FLOW_STATE_KEYS: Readonly<Record<string, string>> = {
   STOPPED: 'fleet.flows.state.STOPPED',
 }
 
+/** Status-dot token for a flow state chip (R3-28); unknown states get the neutral dot. */
+const FLOW_STATE_DOT: Readonly<Record<string, string>> = {
+  PENDING: 'bg-status-todo',
+  APPROVED: 'bg-status-todo',
+  RUNNING: 'bg-status-active',
+  WAITING_MERGE: 'bg-status-review',
+  WAITING_ANSWER: 'bg-status-review',
+  COMPLETED: 'bg-status-done',
+}
+
+export function flowStateDotClass(state: string): string {
+  return FLOW_STATE_DOT[state] ?? 'bg-muted-foreground'
+}
+
 const FEATURE_STATE_KEYS: Readonly<Record<string, string>> = {
   PENDING: 'fleet.flows.featureState.PENDING',
   RUNNING: 'fleet.flows.featureState.RUNNING',

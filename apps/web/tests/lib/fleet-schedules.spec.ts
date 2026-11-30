@@ -1,8 +1,8 @@
 import { describe, expect, test } from '@jest/globals'
 import {
-  buildScheduleSchema, canChangeSchedule, formatDelta, formatInZone, historyRows, initialScheduleValues, isAcceptedTimeZone,
+  buildScheduleSchema, canChangeSchedule, cronPresetOf, formatDelta, formatInZone, historyRows, initialScheduleValues, isAcceptedTimeZone,
   isCronShape, normalizeCron, parseMaxCost, parseNoProgressLimit, placementOf, scheduleStatusKey, sortSchedules,
-  toCreateScheduleBody, toSchedulePatchBody,
+  timeZoneChoices, toCreateScheduleBody, toSchedulePatchBody,
 } from '../../lib/fleet-schedules'
 import type { ScheduleFormValues } from '../../lib/fleet-schedules'
 import type { FleetJobDto, ScheduleDto } from '../../lib/fleet-types'
@@ -242,5 +242,35 @@ describe('history rows (D221, Review Focus 5)', () => {
 
   test('formatDelta', () => {
     expect([formatDelta(2), formatDelta(0), formatDelta(-1), formatDelta(null)]).toEqual(['+2', '0', '-1', '-'])
+  })
+})
+
+describe('cron presets (R3-22)', () => {
+  test.each([
+    ['0 * * * *', 'hourly'],
+    ['0 9 * * *', 'daily'],
+    ['  0 9   * * 1-5 ', 'weekdays'],
+    ['0 9 * * 1', 'weekly'],
+  ])('%p is the %s preset, whitespace-insensitive', (cron, preset) => {
+    expect(cronPresetOf(cron)).toBe(preset)
+  })
+
+  test('a custom expression has no preset', () => {
+    expect(cronPresetOf('0 9 * * 2')).toBeNull()
+    expect(cronPresetOf('')).toBeNull()
+  })
+})
+
+describe('timezone choices (R3-22)', () => {
+  test('lists the browser zone first, then the common zones, without duplicates', () => {
+    const choices = timeZoneChoices('UTC', 'Asia/Singapore')
+    expect(choices[0]).toBe('Asia/Singapore')
+    expect(choices).toContain('Europe/London')
+    expect(choices.filter(zone => zone === 'UTC')).toHaveLength(1)
+    expect(new Set(choices).size).toBe(choices.length)
+  })
+
+  test('keeps a stored zone outside the common list so an edit still shows it', () => {
+    expect(timeZoneChoices('Asia/Kuching', 'UTC')).toContain('Asia/Kuching')
   })
 })

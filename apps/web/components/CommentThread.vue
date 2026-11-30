@@ -233,7 +233,8 @@ async function deleteComment(comment: Comment) {
           <Button v-if="item.comment.type === 'GENERAL'" size="sm" variant="ghost" @click="startEdit(item.comment)">
             {{ t('common.edit') }}
           </Button>
-          <Button size="sm" variant="ghost" class="text-status-rejected" @click="deleteComment(item.comment)">
+          <!-- R3-20: the API deletes only GENERAL comments; a workflow comment (Fix Report, Verification, Ruling) is evidence. -->
+          <Button v-if="item.comment.type === 'GENERAL'" size="sm" variant="ghost" class="text-status-rejected" @click="deleteComment(item.comment)">
             {{ t('common.delete') }}
           </Button>
         </template>

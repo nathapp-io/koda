@@ -23,6 +23,19 @@ function cellText(cell: BoardCell): string {
   return cell.state === 'missing' ? state : `${state} · ${kind}${until}`
 }
 
+/** R3-37: a warning chip is outlined in the review token, so an expiring key does not read as OK. */
+function toneClass(tone: ChipTone): string {
+  return tone === 'warn' ? 'border-status-review text-status-review' : ''
+}
+
+/**
+ * R3-37: an expiring or expired cell is an OAuth login stored on the runner (the API's credential board). Only that
+ * runner can renew it, so the cell names the runner instead of linking to koda's API-key vault.
+ */
+function needsRenewal(state: string | undefined): boolean {
+  return state === 'expiring' || state === 'expired'
+}
+
 function kodaKey(providerId: string): KodaKey | undefined {
   return kodaKeyFor(props.board, providerId)
 }
@@ -71,7 +84,14 @@ function kodaKey(providerId: string): KodaKey | undefined {
           :data-runner="runner.id"
           :data-state="row.cells[runner.id]?.state ?? 'none'"
         >
-          <Badge v-if="row.cells[runner.id]" :variant="variantOf(cellTone(row.cells[runner.id].state))">{{ cellText(row.cells[runner.id]) }}</Badge>
+          <template v-if="row.cells[runner.id]">
+            <Badge :variant="variantOf(cellTone(row.cells[runner.id].state))" :class="toneClass(cellTone(row.cells[runner.id].state))">{{ cellText(row.cells[runner.id]) }}</Badge>
+            <p
+              v-if="needsRenewal(row.cells[runner.id].state)"
+              class="mt-1 text-xs text-muted-foreground"
+              data-testid="fleet-credentials-renew-hint"
+            >{{ t('fleet.credentials.grid.renew', { runner: runner.name }) }}</p>
+          </template>
           <span v-else class="text-muted-foreground">-</span>
         </TableCell>
       </TableRow>

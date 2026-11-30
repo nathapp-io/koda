@@ -215,7 +215,7 @@ function onKeydown(e: KeyboardEvent) {
   <Dialog :open="open" @update:open="emit('update:open', $event)">
     <DialogContent class="top-[20%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl" @keydown="onKeydown">
       <DialogTitle class="sr-only">{{ t('palette.title') }}</DialogTitle>
-      <DialogDescription class="sr-only">{{ t('palette.description') }}</DialogDescription>
+      <DialogDescription class="sr-only">{{ projectSlug ? t('palette.description') : t('palette.descriptionNoProject') }}</DialogDescription>
       <div class="flex items-center gap-2 border-b border-border px-4">
         <Search class="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -227,7 +227,7 @@ function onKeydown(e: KeyboardEvent) {
           aria-expanded="true"
           aria-controls="palette-list"
           :aria-activedescendant="results[active] ? `palette-${results[active].id}` : undefined"
-          :placeholder="t('palette.placeholder')"
+          :placeholder="projectSlug ? t('palette.placeholder') : t('palette.placeholderNoProject')"
           class="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         >
       </div>

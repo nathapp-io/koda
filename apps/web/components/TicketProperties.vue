@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref as vueRef } from 'vue'
+import { computed, nextTick, ref as vueRef } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import TicketActionPanel from '~/components/TicketActionPanel.vue'
 import AssigneePicker from '~/components/AssigneePicker.vue'
@@ -177,6 +177,17 @@ interface AssigneeChoice {
   id: string
 }
 
+/** R3-17: closing the picker returns keyboard focus to its "Change" button instead of the page body. */
+const assigneeChangeButton = vueRef<{ $el?: HTMLElement } | HTMLElement | null>(null)
+function closePicker(): void {
+  pickerOpen.value = false
+  void nextTick(() => {
+    const target = assigneeChangeButton.value
+    const element = target && '$el' in target ? target.$el : target
+    if (element && typeof (element as HTMLElement).focus === 'function') (element as HTMLElement).focus()
+  })
+}
+
 async function onAssigneeSelect(choice: AssigneeChoice): Promise<void> {
   // A second pick while one assign is in flight would race the first POST.
   if (assigning.value) return
@@ -295,7 +306,7 @@ async function removeLink(linkId: string) {
 
 <template>
   <div class="min-w-0 space-y-3">
-    <section :class="panelClass" aria-label="Next step">
+    <section id="ticket-next-step" :class="panelClass" aria-label="Next step">
       <h3 :class="panelHeadingClass">{{ t('tickets.detail.nextStep') }}</h3>
       <div :class="panelBodyClass">
         <p class="text-xs text-muted-foreground">{{ t('tickets.detail.nextHint') }}</p>
@@ -331,12 +342,12 @@ async function removeLink(linkId: string) {
           <span v-else class="text-sm text-muted-foreground">{{ t('common.unassigned') }}</span>
         </div>
         <div v-if="canAssign" class="space-y-2 border-t pt-2.5">
-          <AssigneePicker v-if="pickerOpen" :project-slug="projectSlug" :disabled="assigning" @select="onAssigneeSelect" />
+          <AssigneePicker v-if="pickerOpen" :project-slug="projectSlug" :disabled="assigning" @select="onAssigneeSelect" @cancel="closePicker" />
           <div class="flex items-center gap-2">
             <Button v-if="pickerOpen" size="sm" variant="ghost" data-testid="assignee-cancel" @click="pickerOpen = false">
               {{ t('common.cancel') }}
             </Button>
-            <Button v-else size="sm" variant="outline" data-testid="assignee-change" @click="pickerOpen = true">
+            <Button v-else ref="assigneeChangeButton" size="sm" variant="outline" data-testid="assignee-change" @click="pickerOpen = true">
               {{ t('tickets.assignee.change') }}
             </Button>
             <Button v-if="ticket.assignee" size="sm" variant="outline" :disabled="assigning" @click="unassignTicket">
@@ -516,8 +527,9 @@ async function removeLink(linkId: string) {
       </div>
     </details>
 
-    <div v-if="canDelete" :class="panelClass" class="p-3.5">
-      <Button variant="destructive" class="w-full" :disabled="deletingTicket" @click="deleteTicket">
+    <!-- R3-19: a quiet danger link at the end of the rail; the confirmation dialog carries the weight. -->
+    <div v-if="canDelete" class="flex justify-end px-1">
+      <Button variant="ghost" size="sm" class="text-status-rejected" :disabled="deletingTicket" @click="deleteTicket">
         {{ deletingTicket ? t('common.loading') : t('tickets.delete.button') }}
       </Button>
     </div>

@@ -19,6 +19,19 @@ test.describe('Settings Project + VCS Sync PR', () => {
       description: 'E2E settings coverage',
     });
     projectSlug = proj.slug;
+    // R3-48: Sync PR Status stays disabled until the project has a VCS connection, so the
+    // journey needs a real connection (the settings page reads it during SSR, where a
+    // browser route mock cannot reach).
+    const apiUrl = process.env['E2E_API_URL'] ?? 'http://localhost:3102';
+    const res = await fetch(`${apiUrl}/api/projects/${projectSlug}/vcs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        provider: 'github', repoOwner: 'e2e-owner', repoName: 'e2e-repo', token: 'test-token',
+        syncMode: 'off', pollingIntervalMs: 600000, allowedAuthors: [],
+      }),
+    });
+    if (!res.ok) throw new Error(`Failed to create VCS connection: ${res.status} ${await res.text()}`);
   });
 
   test.afterAll(async () => {
