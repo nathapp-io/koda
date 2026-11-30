@@ -1,0 +1,532 @@
+{
+  "project": "koda",
+  "feature": "web-live-single-stream",
+  "branchName": "feat/web-live-single-stream",
+  "createdAt": "2026-11-30T08:09:22.427Z",
+  "updatedAt": "2026-11-30T09:31:11.464Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Live channel mapping",
+      "description": "**Goal** — Create the pure, bidirectional mapping between existing browser live URLs, named channels and whitelisted API upstream paths.\n\n**Motivation** — Decision (user, 2026-11-30): merge per tab in the web app and reconnect the single stream when its channel set changes (stateless; works with several web replicas).\n\n**Approach** — One physical connection per tab, carrying named channels:\n\n| channel | browser URL the stream clients use today | API upstream path |\n|:--|:--|:--|\n| `me` | `/api/me/events` | `/me/events` |\n| `project:<slug>` | `/api/projects/<slug>/events` | `/projects/<slug>/events` |\n| `thread:<slug>:<id>` | `/api/projects/<slug>/threads/<id>/events` | `/projects/<slug>/threads/<id>/events` |\n| `workspace-thread:<id>` | `/api/threads/<id>/events` | `/threads/<id>/events` |\n\n`<slug>` follows the existing slug rule `^[a-z0-9]+(-[a-z0-9]+)*$` and `<id>` the existing thread id rule `^[A-Za-z0-9_-]{1,64}$`. Both live as module-private constants in `server/utils/live-proxy.ts`; the contract module copies the two expressions, because `lib/` must not import from `server/`. (Having `live-proxy.ts` import them from the contract instead would also remove the copy; this feature leaves `live-proxy.ts` untouched so the fallback routes keep working unchanged, and the later cleanup that removes those routes removes the copy too.)\n\nCreate `lib/live-mux-contract.ts` with `muxChannelForUrl` and `upstreamPathForChannel`: the channel table in Design § Approach, both directions. Pure functions only: no Nitro, Vue or browser globals, so both the server route and the browser client can import the module. The slug and thread id rules are not exported from `server/utils/live-proxy.ts` (module-private `SLUG_PATTERN` and `THREAD_ID_PATTERN`), and `lib/` must not import from `server/`, so copy the two regular expressions into the contract module: slug `^[a-z0-9]+(-[a-z0-9]+)*$`, thread id `^[A-Za-z0-9_-]{1,64}$`.\n\n**Scope** — In: the two mapping functions and their unit tests. Out: request parsing/building (US-002), streaming/proxying (US-003/US-004), client virtual sources (US-005 onward), and modifications to live-proxy or fallback routes.\n\n**Interface** —\n```ts\nexport function muxChannelForUrl(url: string): string | null\nexport function upstreamPathForChannel(channel: string): string | null\n```",
+      "acceptanceCriteria": [
+        "[unit] muxChannelForUrl('/api/me/events') returns 'me'.",
+        "[unit] muxChannelForUrl('/api/projects/web/events') returns 'project:web'.",
+        "[unit] muxChannelForUrl('/api/projects/web/threads/th1/events') returns 'thread:web:th1'.",
+        "[unit] muxChannelForUrl('/api/threads/t1/events') returns 'workspace-thread:t1'.",
+        "[unit] muxChannelForUrl('/api/projects/Bad_Slug/events') returns null (the slug fails the slug rule).",
+        "[unit] muxChannelForUrl('/api/projects/web/fleet/jobs') returns null (no channel shape).",
+        "[unit] upstreamPathForChannel('me') returns '/me/events'.",
+        "[unit] upstreamPathForChannel('project:web') returns '/projects/web/events'.",
+        "[unit] upstreamPathForChannel('thread:web:th1') returns '/projects/web/threads/th1/events'.",
+        "[unit] upstreamPathForChannel('workspace-thread:t1') returns '/threads/t1/events'.",
+        "[unit] upstreamPathForChannel('project:Bad Slug') returns null.",
+        "[unit] upstreamPathForChannel('other:x') returns null."
+      ],
+      "tags": [
+        "web",
+        "live-stream",
+        "contract"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Pure additive whitelist mappings in one production module using existing grammar; no authorization or session logic changes.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/server/utils/live-proxy.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/live-mux-contract.ts",
+        "apps/web/tests/lib/live-mux-contract.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "1517d71f4382ebdc063bef7102ffc6ac4e5403bf"
+    },
+    {
+      "id": "US-002",
+      "title": "Live request contract",
+      "description": "**Goal** — Extend the shared contract with deterministic mux request URLs, event names, constants and channel-query validation.\n\n**Motivation** — Decision (user, 2026-11-30): merge per tab in the web app and reconnect the single stream when its channel set changes (stateless; works with several web replicas).\n\n**Approach** — Wire contract (one pure module, `lib/live-mux-contract.ts`, imported by the server route and the client):\n\n- Request: `GET /api/live?channel=<c1>&channel=<c2>...`, channels sorted ascending and de-duplicated, encoded with `URLSearchParams` (so `project:web` is `project%3Aweb`). At most `MAX_MUX_CHANNELS = 6` channels.\n- Response: `text/event-stream` with `LIVE_STREAM_HEADERS`. Each upstream frame is forwarded whole, with its `event: <type>` line renamed to `event: <channel>/<type>`; `id:` and `data:` lines are unchanged. The API's NestJS 12 writer puts `event:` first, then `id:`, then `data:` (`@nestjs/core` `router/sse-stream.js`).\n- Control frames written by the route, not the API: `event: <channel>/@open` with `data: {}` when that channel's upstream answers 200, and `event: <channel>/@closed` with `data: {\"status\":<n>}` when it is refused or ends.\n\nAdd to `lib/live-mux-contract.ts` the request URL builder `muxUrl`, the frame name builder `muxEventName`, the constants `LIVE_MUX_PATH`, `MAX_MUX_CHANNELS = 6`, `MUX_OPEN` and `MUX_CLOSED`, and `parseMuxChannels` for the route's query, as in Design § Approach and § Failure Handling. `parseMuxChannels` validates every channel before it counts them, so an invalid channel is reported as `invalid live channel` even when there are also too many.\n\nFailure handling: no `channel` parameter or an empty list returns 400 `no live channel`; an empty channel value (`?channel=` gives `''`) or a channel failing grammar returns 400 `invalid live channel`; more than six distinct valid channels returns 400 `too many live channels`. The route subsequently fetches nothing for any error.\n\n**Scope** — In: extend the US-001 pure contract and create request-contract unit tests. Out: opening upstreams or writing frames (US-003), Nitro handler (US-004), client state machine (US-005 through US-008), singleton/cutover (US-009).\n\n**Interface** —\n```ts\nexport const LIVE_MUX_PATH = '/api/live'\nexport const MAX_MUX_CHANNELS = 6\nexport const MUX_OPEN = '@open'\nexport const MUX_CLOSED = '@closed'\nexport function muxUrl(channels: readonly string[]): string\nexport function muxEventName(channel: string, type: string): string\nexport type MuxChannelsResult = { kind: 'ok'; channels: string[] } | { kind: 'error'; status: 400; body: string }\nexport function parseMuxChannels(query: string | string[] | undefined): MuxChannelsResult\n```",
+      "acceptanceCriteria": [
+        "[unit] muxUrl(['project:web', 'me', 'project:web']) returns exactly '/api/live?channel=me&channel=project%3Aweb' (sorted, de-duplicated, encoded).",
+        "[unit] muxUrl(['thread:web:th1']) returns exactly '/api/live?channel=thread%3Aweb%3Ath1'.",
+        "[unit] muxEventName('thread:web:th1', 'ready') returns 'thread:web:th1/ready'.",
+        "[unit] muxEventName('me', MUX_OPEN) returns 'me/@open'.",
+        "[unit] muxEventName('me', MUX_CLOSED) returns 'me/@closed'.",
+        "[unit] parseMuxChannels(['project:web', 'me', 'me']) returns { kind: 'ok', channels: ['me', 'project:web'] }.",
+        "[unit] parseMuxChannels('me') returns { kind: 'ok', channels: ['me'] }.",
+        "[unit] parseMuxChannels(undefined) returns { kind: 'error', status: 400, body: 'no live channel' }.",
+        "[unit] parseMuxChannels([]) returns { kind: 'error', status: 400, body: 'no live channel' }.",
+        "[unit] parseMuxChannels(['']) returns { kind: 'error', status: 400, body: 'invalid live channel' }.",
+        "[unit] parseMuxChannels(['me', 'project:Bad Slug']) returns { kind: 'error', status: 400, body: 'invalid live channel' }.",
+        "[unit] parseMuxChannels(['me', 'project:p1', 'project:p2', 'project:p3', 'project:p4', 'project:p5', 'project:p6']) returns { kind: 'error', status: 400, body: 'too many live channels' } for seven distinct valid channels.",
+        "[unit] parseMuxChannels with six distinct valid channels plus 'project:Bad Slug' returns { kind: 'error', status: 400, body: 'invalid live channel' } (validity is checked before the count).",
+        "[unit] parseMuxChannels(['project:p1', 'project:p2', 'project:p3', 'project:p4', 'project:p5', 'project:p6']) returns { kind: 'ok', channels: ['project:p1', 'project:p2', 'project:p3', 'project:p4', 'project:p5', 'project:p6'] } for six distinct valid channels, sorted.",
+        "[unit] parseMuxChannels('') (the query ?channel=) returns { kind: 'error', status: 400, body: 'invalid live channel' }."
+      ],
+      "tags": [
+        "web",
+        "live-stream",
+        "contract"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "tdd-simple",
+        "reasoning": "One pure module extension with deterministic encoding, validation order and fixed protocol constants; no credential handling.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/live-mux-contract.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/lib/live-mux-request.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "8d21e3e5f7ca8e876e5daaf1b2577a40f03079cc"
+    },
+    {
+      "id": "US-003",
+      "title": "Merged live stream",
+      "description": "**Goal** — Merge independently authorized API live streams into one namespaced SSE ReadableStream with isolated channel failures and shared disconnect cleanup.\n\n**Motivation** — Decision (user, 2026-11-30): merge per tab in the web app and reconnect the single stream when its channel set changes (stateless; works with several web replicas).\n\n**Approach** — Create `server/utils/live-mux.ts` with `openLiveMux`. For each channel it resolves the upstream with `resolveProxyTarget(upstreamPathForChannel(channel), { apiInternalUrl })` and opens it with `openLiveUpstreamUrl`, then writes control frames and renamed upstream frames into one `ReadableStream<Uint8Array>`, splitting upstream bytes into frames on blank lines across chunk boundaries. `openLiveUpstreamUrl` calls the `onClientClose` it is given once per upstream, so `openLiveMux` passes each upstream a registrar of its own and calls `req.onClientClose` exactly once, with one callback that aborts every upstream. Tests drive it with `fetchImpl`, like `tests/server/live-proxy.spec.ts`.\n\n- Response: `text/event-stream` with `LIVE_STREAM_HEADERS`. Each upstream frame is forwarded whole, with its `event: <type>` line renamed to `event: <channel>/<type>`; `id:` and `data:` lines are unchanged. The API's NestJS 12 writer puts `event:` first, then `id:`, then `data:` (`@nestjs/core` `router/sse-stream.js`).\n- Control frames written by the route, not the API: `event: <channel>/@open` with `data: {}` when that channel's upstream answers 200, and `event: <channel>/@closed` with `data: {\"status\":<n>}` when it is refused or ends.\n\nThe server helper implements the route's control-frame writing. Example response for `channel=me&channel=project%3Aweb`:\n```\nevent: me/@open\ndata: {}\n\nevent: me/ready\ndata: {}\n\nevent: project:web/@open\ndata: {}\n\nevent: project:web/ticket\nid: e1\ndata: {\"id\":\"e1\",\"type\":\"ticket\",\"action\":\"created\",\"projectId\":\"p1\",\"ticketId\":\"t1\",\"actorId\":\"u1\",\"at\":\"2026-11-30T00:00:00.000Z\"}\n\n```\n\nRead-only integration: `openLiveUpstreamUrl(url: string, req: LiveUpstreamRequest): Promise<LiveProxyResult>` where `LiveUpstreamRequest = { cookie: string | undefined; onClientClose: (cb: () => void) => void; fetchImpl?: typeof fetch }` and `LiveProxyResult = { kind: 'stream'; body: ReadableStream<Uint8Array> } | { kind: 'error'; status: number; body: string }`; it sends `accept: text/event-stream` and the cookie, maps a thrown fetch to `{ kind: 'error', status: 502 }`, and aborts the upstream when `onClientClose` fires. `LIVE_STREAM_HEADERS` is exported from the same file. `resolveProxyTarget(path, { apiInternalUrl })` returns `<apiInternalUrl>/api<path>` (it adds `/api` unless the base already ends with it).\n\nFailure handling: one upstream non-200 emits that channel's @closed with the status while other channels keep streaming; a thrown fetch or a body that ends or errors emits @closed 502. When every channel closes, end the merged stream. Browser disconnect aborts every fetch. Split only on LF blank lines; forward a frame lacking event: unchanged. Preserve cookie forwarding without adding session/auth logic.\n\n**Scope** — In: server merger, controlled-fetch/stream tests, contract consumption. Out: query validation (US-002), Nitro route (US-004), client recovery (US-008), changing live-proxy/fallback routes, API cap changes, Last-Event-ID replay, CRLF support, transient EOF recovery, and per-channel slow-browser backpressure.\n\n**Interface** —\n```ts\nexport interface LiveMuxRequest {\n  channels: readonly string[]\n  cookie: string | undefined\n  apiInternalUrl: string\n  onClientClose: (cb: () => void) => void\n  fetchImpl?: typeof fetch\n}\nexport function openLiveMux(req: LiveMuxRequest): ReadableStream<Uint8Array>\n```",
+      "acceptanceCriteria": [
+        "[unit] openLiveMux with channels ['me', 'project:web'] and apiInternalUrl 'http://api:3100' calls fetchImpl with URLs ['http://api:3100/api/me/events', 'http://api:3100/api/projects/web/events'] (in any order).",
+        "[unit] In that call, with request cookie 'koda_token=a', the headers of every fetchImpl request equal { accept: 'text/event-stream', cookie: 'koda_token=a' }.",
+        "[unit] When only project:web is requested, its upstream answers 200 and sends one ticket frame, the merged stream starts with 'event: project:web/@open\ndata: {}\n\n', followed by the renamed project:web/ticket frame.",
+        "[unit] An upstream frame 'event: ticket\nid: e1\ndata: {\"id\":\"e1\"}\n\n' on project:web appears as 'event: project:web/ticket\nid: e1\ndata: {\"id\":\"e1\"}\n\n'.",
+        "[unit] An upstream frame 'event: ticket\ndata: {\"id\":\"e2\"}\n\n' delivered in two chunks split inside its data: line makes the merged project:web/ticket frames equal ['event: project:web/ticket\ndata: {\"id\":\"e2\"}\n\n'].",
+        "[unit] When the thread:web:th1 upstream answers 403, the merged stream contains 'event: thread:web:th1/@closed\ndata: {\"status\":403}\n\n'.",
+        "[unit] When thread:web:th1 is refused with 403, a frame the me upstream sends after that refusal still appears in the merged stream as event: me/<type>.",
+        "[unit] When fetchImpl throws for me, the merged stream contains 'event: me/@closed\ndata: {\"status\":502}\n\n'.",
+        "[unit] When only project:web is requested and its upstream body ends after one ticket frame, the merged frames equal the project:web/@open frame, the renamed ticket frame and 'event: project:web/@closed\ndata: {\"status\":502}\n\n', in that order.",
+        "[unit] When every channel's upstream has closed, the merged ReadableStream closes (a reader's next read returns done: true).",
+        "[unit] openLiveMux with two channels calls req.onClientClose exactly once.",
+        "[unit] Invoking that one registered callback aborts the AbortSignal of every upstream fetchImpl call.",
+        "[unit] When an upstream body errors, the merged stream emits that channel's @closed frame with data {\"status\":502}, as specified by the body-ends-or-errors failure mode."
+      ],
+      "tags": [
+        "web",
+        "live-stream",
+        "server",
+        "security"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Concurrent stream decoding, failure isolation and abort fan-out introduce a new server abstraction; forwarding auth cookies invokes the security override.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/web/server/utils/live-proxy.ts",
+        "apps/web/server/utils/proxy-target.ts",
+        "apps/web/lib/live-mux-contract.ts",
+        "apps/web/tests/server/live-proxy.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/server/utils/live-mux.ts",
+        "apps/web/tests/server/live-mux.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "6bb6e23c8c0d64dbc28fc0ad468dfd38f6f54f2f"
+    },
+    {
+      "id": "US-004",
+      "title": "Live route",
+      "description": "**Goal** — Expose GET /api/live through a Nitro route that rejects invalid channel queries before any fetch and streams valid requests through openLiveMux.\n\n**Motivation** — Decision (user, 2026-11-30): merge per tab in the web app and reconnect the single stream when its channel set changes (stateless; works with several web replicas).\n\n**Approach** — Route `server/api/live.get.ts`, same shape as `server/api/me/events.get.ts`:\n```ts\nexport default defineEventHandler(async (event) => {\n  const parsed = parseMuxChannels(getQuery(event).channel as string | string[] | undefined)\n  if (parsed.kind === 'error') {\n    setResponseStatus(event, parsed.status)\n    setResponseHeader(event, 'content-type', 'text/plain; charset=utf-8')\n    return parsed.body\n  }\n  const config = useRuntimeConfig(event)\n  setResponseHeaders(event, { ...LIVE_STREAM_HEADERS })\n  return sendStream(event, openLiveMux({\n    channels: parsed.channels,\n    cookie: getRequestHeader(event, 'cookie'),\n    apiInternalUrl: String(config.apiInternalUrl ?? ''),\n    onClientClose: cb => event.node.res.on('close', cb),\n  })).catch(() => undefined)\n})\n```\n\nNovel shape: nothing in `server/` imports from `lib/` today. The route imports the contract by relative path (`../../lib/live-mux-contract`); Nitro bundles relative imports, and the module stays free of Nitro and browser globals.\n\nCreate the route `server/api/live.get.ts` as sketched in Design. The route test copies the global-stub harness in `tests/server/auth-me-route.spec.ts` and also stubs the route's other Nitro globals: `getQuery`, `useRuntimeConfig`, `getRequestHeader`, `setResponseStatus`, `setResponseHeader`, `setResponseHeaders` and `sendStream`. The route calls `.catch` on the value `sendStream` returns, so the `sendStream` stub returns a Promise and records the stream it was given.\n\nFailure handling before streaming: absent channel/empty list -> 400 no live channel; empty value or invalid grammar -> 400 invalid live channel; more than six distinct valid channels -> 400 too many live channels; all fetch nothing. Use the real parseMuxChannels and openLiveMux in the route seam test, with a global fetch stub, and inspect the first frame passed to sendStream. The merger, not the Nitro handler, isolates upstream statuses inside control frames.\n\n**Scope** — In: one route and its handler tests, cookie/runtime config/disconnect plumbing. Out: contract rules (US-002), merger changes (US-003), client transport (US-005 onward), deleting or changing the four fallback routes, API changes and session-refresh changes.\n\n**Interface** — The default Nitro handler above consumes `parseMuxChannels(query: string | string[] | undefined): MuxChannelsResult` and `openLiveMux(req: LiveMuxRequest): ReadableStream<Uint8Array>` unchanged.",
+      "acceptanceCriteria": [
+        "[unit] The server/api/live.get.ts handler, called with query channel=me&channel=bad%20channel, sets response status 400.",
+        "[unit] In that call the handler returns the body 'invalid live channel'.",
+        "[unit] In that call the handler never calls fetch.",
+        "[unit] The handler, called with query channel=me and a global fetch stub answering 200, sets response header content-type to text/event-stream.",
+        "[unit] In that call the stream the handler passes to sendStream yields 'event: me/@open\ndata: {}\n\n' as its first frame.",
+        "[unit] When the route receives no channel, an empty list, an empty channel value, invalid channel grammar, or more than six distinct valid channels, it makes no upstream fetch and answers status 400 with the matching body (`no live channel` for no channel or an empty list, `invalid live channel` for an empty value or invalid grammar, `too many live channels` for more than six)."
+      ],
+      "tags": [
+        "web",
+        "live-stream",
+        "server",
+        "security"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard Nitro route and harness over existing seams, but cookie/session forwarding at a new endpoint requires the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/server/api/me/events.get.ts",
+        "apps/web/server/utils/live-mux.ts",
+        "apps/web/lib/live-mux-contract.ts",
+        "apps/web/tests/server/auth-me-route.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/server/api/live.get.ts",
+        "apps/web/tests/server/live-route.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "9589ddcfaf1b8007531a22b5971d3cb7a7b432f9"
+    },
+    {
+      "id": "US-005",
+      "title": "Client multiplexer: virtual sources",
+      "description": "**Goal** — Add framework-free virtual EventSourceLike objects that route each existing stream URL through the shared physical mux wire contract.\n\n**Motivation** — Decision (user, 2026-11-30): merge per tab in the web app and reconnect the single stream when its channel set changes (stateless; works with several web replicas).\n\n**Approach** — Client multiplexer (`lib/live-mux.ts`, `createLiveMux(deps)`): `createEventSource(url)` maps the URL to a channel with `muxChannelForUrl` and returns a virtual `EventSourceLike` for it; an unknown URL falls back to `deps.createEventSource(url)` unchanged. Channel-set changes in one tick (open or close of virtual sources) are coalesced with `deps.setTimer(fn, 0)` into one reconnect: close the old physical source, open one at `muxUrl(channels)`; no channels means no physical source.\n\nVirtual source state follows the existing stream clients' expectations:\n- `<channel>/@open` sets that virtual `readyState` to 1 and calls its `onopen`.\n- `<channel>/@closed` sets it to 2 and calls its `onerror` (the stream client then runs its existing backoff, auth refresh and reopen, which creates a new virtual source).\n\nCreate `lib/live-mux.ts` with `createLiveMux` and its virtual `EventSourceLike` sources, as described in Design § Approach: one physical source at `muxUrl(channels)`, listeners registered on it under `muxEventName(channel, type)` (also for listeners added after it opened), the `@open` / `@closed` mapping, and the fallback for URLs with no channel. Framework-free, like `lib/project-event-stream.ts`; tests use a fake physical `EventSource` and fake timers.\n\nEventSourceLike is the existing structural contract from lib/project-event-stream.ts: readyState, onopen, onerror, addEventListener(type, listener) and close(). Do not add new demands to stream clients. Route named data events only to listeners on the matching channel, keep listener payloads as { data }, and use the exact URL and names asserted by the server seam. The first same-tick subscriptions must already coalesce in this story; subsequent stories extend this state machine, not replace its public interface.\n\n**Scope** — In: virtual-source API, initial zero-delay physical construction, channel isolation, late listener registration, control mapping, unknown-URL fallback and unit tests. Out: full duplicate-channel ownership and late joins (US-006), complete channel-set replacement semantics (US-007), physical error fan-out and stream-client composition (US-008), Vue singleton and production wiring (US-009).\n\n**Interface** —\n```ts\nexport interface LiveMuxDeps {\n  createEventSource: (url: string) => EventSourceLike\n  setTimer: (fn: () => void, ms: number) => unknown\n  clearTimer: (handle: unknown) => void\n}\nexport interface LiveMux { createEventSource: (url: string) => EventSourceLike }\nexport function createLiveMux(deps: LiveMuxDeps): LiveMux\n```",
+      "acceptanceCriteria": [
+        "[unit] Calling mux.createEventSource('/api/me/events') and mux.createEventSource('/api/projects/web/events') in the same tick, then running the pending zero-delay timer, makes the physical source URLs equal ['/api/live?channel=me&channel=project%3Aweb'].",
+        "[unit] A listener added with addEventListener('ticket', …) on the project:web virtual source receives { data } when the physical source dispatches project:web/ticket.",
+        "[unit] In that setup a ticket listener on the me virtual source is not called for project:web/ticket.",
+        "[unit] A listener added on a virtual source after its physical source was created receives the next matching physical event.",
+        "[unit] The physical event project:web/@open sets the project:web virtual readyState to 1.",
+        "[unit] That event calls the project:web virtual source's onopen once and does not call the me virtual source's onopen.",
+        "[unit] The physical event project:web/@closed with data {\"status\":403} sets the project:web virtual readyState to 2 and calls its onerror once.",
+        "[unit] That event leaves the me virtual readyState unchanged.",
+        "[unit] mux.createEventSource('/api/projects/web/fleet/jobs/j1/logs') (no channel mapping) returns the object deps.createEventSource returns for that same URL.",
+        "[unit] That fallback call creates no physical source at /api/live."
+      ],
+      "tags": [
+        "web",
+        "live-stream",
+        "client"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "New virtual transport abstraction with dynamic event routing and timed physical construction; no auth logic is implemented here.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/web/lib/project-event-stream.ts",
+        "apps/web/lib/live-mux-contract.ts",
+        "apps/web/tests/lib/project-event-stream-recovery.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/live-mux.ts",
+        "apps/web/tests/lib/live-mux.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "d4fda2aad3e11747d6839343e078d68d457f1b51"
+    },
+    {
+      "id": "US-006",
+      "title": "Client multiplexer: several sources on one channel",
+      "description": "**Goal** — Make shared-channel virtual ownership reference-counted and reconnect once for a join that missed that channel's open/readiness frames.\n\n**Motivation** — Decision (user, 2026-11-30): merge per tab in the web app and reconnect the single stream when its channel set changes (stateless; works with several web replicas).\n\n**Approach** — Several virtual sources may share one channel (a page remount, or the new page's setup running before the old page's unmount). The channel stays in the set while at least one of its virtual sources is open; every physical event for the channel, `@open` and `@closed` included, reaches each of its open virtual sources. A virtual source that joins a channel after that channel's `@open` has arrived would otherwise never see its own `@open` or `ready` (the set is unchanged), so such a join also schedules the coalesced reconnect. A join before the channel's `@open` needs no reconnect: the coming `@open` reaches every open virtual source. A join and a close in the same tick that leave the set unchanged schedule nothing.\n\nAdd to `createLiveMux` the per-channel reference rule from Design § Approach: a channel stays in the set while any of its virtual sources is open, every physical event for the channel reaches each open virtual source, and a virtual source that joins a channel the open physical source already carries forces one coalesced reconnect, so the new source gets its own `@open` and `ready`.\n\nThe precise late-join trigger is the channel's @open already having arrived, as specified above; a physical transport opening alone is not channel readiness. Before replacing the connection for this late join, existing nonclosed owners get readyState 0 and onerror before the new physical source is created. Explicitly closed owners stop receiving data while remaining owners retain the channel. Extend the existing US-005 module without changing LiveMux, LiveMuxDeps or EventSourceLike.\n\n**Scope** — In: multiple owners, control/data fan-out, final-owner membership, late-open join reconnect and shared-channel tests. Out: completing general channel-set reconciliation (US-007), physical error fan-out/composition (US-008), singleton and composable cutover (US-009).\n\n**Interface** —\n```ts\nexport interface LiveMux { createEventSource: (url: string) => EventSourceLike }\nexport function createLiveMux(deps: LiveMuxDeps): LiveMux\n```",
+      "acceptanceCriteria": [
+        "[unit] Two virtual sources created for /api/projects/web/events in one tick both receive a physical project:web/ticket event.",
+        "[unit] Those two virtual sources both get onopen on project:web/@open.",
+        "[unit] Closing one of those two virtual sources, then running the pending timer, creates no new physical source.",
+        "[unit] After that close, the other virtual source still receives the next project:web/ticket event.",
+        "[unit] Creating a second /api/projects/web/events virtual source after the physical source dispatched project:web/@open, then running the pending timer, closes the old physical source and creates one new physical source with the same URL.",
+        "[unit] After that reconnect, the next project:web/@open sets the new virtual source's readyState to 1 and calls its onopen.",
+        "[unit] In that reconnect the first project:web virtual source gets readyState 0 and one onerror call before the new physical source is created.",
+        "[unit] Given two open virtual sources for project:web, when the physical source dispatches project:web/@closed with data {\"status\":403}, each source's onerror callback is called once."
+      ],
+      "tags": [
+        "web",
+        "live-stream",
+        "client",
+        "lifecycle"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Extends the existing US-005 mux in one source module with specified reference ownership and late-join rules; fake sources and injected timers make the single-module change directly testable.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/live-mux.ts",
+        "apps/web/lib/live-mux-contract.ts",
+        "apps/web/tests/lib/live-mux.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/lib/live-mux-shared-channel.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a second virtual source joins project:web before its @open arrives, no replacement physical source is created before that @open.",
+        "When a virtual source has been explicitly closed, subsequent project:web/ticket events do not invoke that source's listeners."
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "35582c0b21d20d07910e54affac99cca05bc80bd"
+    },
+    {
+      "id": "US-007",
+      "title": "Client multiplexer: reconnect on channel-set change",
+      "description": "**Goal** — Reconcile channel changes once per tick, replacing the one physical source and notifying remaining virtual sources of the reconnect.\n\n**Motivation** — Decision (user, 2026-11-30): merge per tab in the web app and reconnect the single stream when its channel set changes (stateless; works with several web replicas).\n\n**Approach** — Channel-set changes in one tick (open or close of virtual sources) are coalesced with `deps.setTimer(fn, 0)` into one reconnect: close the old physical source, open one at `muxUrl(channels)`; no channels means no physical source.\n\nBefore a reconnect caused by a channel-set change, each virtual source that stays open (not at `readyState` 2) gets `readyState` 0 and an `onerror` call, so its next `@open` is a reconnect: `createProjectEventStream` then fires `onResync` as after any reconnect today, and `createThreadEventStream` catches up on the next `ready` frame.\n\nA join and a close in the same tick that leave the set unchanged schedule nothing.\n\nCost, by design: every channel-set change makes each remaining channel reconnect and catch up once (a project page refetches, a thread's live flag drops until its next `ready`). Moving between pages of one project changes no channel. `useThread` opens its stream only after the thread load, so opening a thread page reconnects `me` and the project channel once. The old physical source is closed and the new one opened at once; the API frees a stream slot only when the upstream abort arrives, so with many tabs a reconnect can briefly meet the per-user cap (429) on a channel, which then takes its terminal recovery path.\n\nAdd to `createLiveMux` the coalesced reconnect: channel-set changes in one tick are collected with `deps.setTimer(fn, 0)` into one reconnect; remaining channels get `readyState` 0 and `onerror` before the old physical source closes; no channels means no physical source.\n\nUse the final desired channel set after same-tick operations, maintaining US-006's late-join rule. A create-and-close in one tick must not churn the physical transport if the set is unchanged. Reinstall named listeners on the replacement source while retaining virtual registrations. Cancel pending work where no connection is needed.\n\n**Scope** — In: complete add/remove/no-op channel-set reconciliation, timer coalescing, pre-close reconnect notification and last-owner shutdown. Out: physical error behavior/composition (US-008), Vue singleton and page adapters (US-009), in-place subscriptions, sticky sessions and avoiding catch-up.\n\n**Interface** —\n```ts\nexport interface LiveMuxDeps {\n  createEventSource: (url: string) => EventSourceLike\n  setTimer: (fn: () => void, ms: number) => unknown\n  clearTimer: (handle: unknown) => void\n}\nexport function createLiveMux(deps: LiveMuxDeps): LiveMux\n```",
+      "acceptanceCriteria": [
+        "[unit] With virtual sources for me and project:web open on one physical source, closing the project:web virtual source and running the pending timer closes the old physical source.",
+        "[unit] In that case the physical source URLs become ['/api/live?channel=me&channel=project%3Aweb', '/api/live?channel=me'].",
+        "[unit] In that reconnect the me virtual source gets readyState 0 and one onerror call before the new physical source is created.",
+        "[unit] After that reconnect, the next me/@open on the new physical source calls the me virtual source's onopen.",
+        "[unit] With a me virtual source open on one physical source, creating a /api/projects/web/threads/th1/events virtual source and running the pending timer closes the old physical source.",
+        "[unit] In that case the newest physical source created has URL '/api/live?channel=me&channel=thread%3Aweb%3Ath1'.",
+        "[unit] In that case the me virtual source gets readyState 0 and one onerror call before the new physical source is created.",
+        "[unit] Closing the last open virtual source, then running the pending timer, closes the physical source.",
+        "[unit] In that case no new physical source is created.",
+        "[unit] Creating a thread:web:th1 virtual source and closing it again within the same tick, then running the pending timer, creates no new physical source.",
+        "[unit] Creating virtual sources for three channels in one tick, then running the pending timer, creates exactly one physical source."
+      ],
+      "tags": [
+        "web",
+        "live-stream",
+        "client",
+        "lifecycle"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Completes the already introduced mux's prescribed zero-delay set reconciliation in one source module; deterministic injected timers expose reconnect ordering and cancellation without new integrations.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/live-mux.ts",
+        "apps/web/lib/live-mux-contract.ts",
+        "apps/web/tests/lib/live-mux-shared-channel.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/lib/live-mux-reconnect.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "3b7de984769927914321e307f406e834899b344b"
+    },
+    {
+      "id": "US-008",
+      "title": "Client multiplexer: physical errors and stream-client composition",
+      "description": "**Goal** — Translate physical transport failures into virtual-source states and preserve existing project resync, thread readiness and terminal auth recovery behavior through the mux.\n\n**Motivation** — Decision (user, 2026-11-30): merge per tab in the web app and reconnect the single stream when its channel set changes (stateless; works with several web replicas).\n\n**Approach** — A physical `onerror` while the physical `readyState` is 0 (browser auto-reconnect) gives every virtual source that is not already closed (`readyState` 2) `readyState` 0 and an `onerror` call; with physical `readyState` 2 every virtual source becomes 2 and gets `onerror`.\n\n- client: `<channel>/@closed` — that virtual source becomes `readyState` 2 and gets `onerror`; its stream client runs its existing terminal recovery.\n- client: physical transient error (`readyState` 0) — every virtual source not already closed gets `readyState` 0 and `onerror`; a closed one stays closed.\n- client: physical terminal error (`readyState` 2) — every virtual source gets `readyState` 2 and `onerror`; no new physical source until a virtual source is created.\n\nMap physical errors onto the virtual sources (transient `readyState` 0 and terminal `readyState` 2, Design § Approach), and prove the multiplexer composes with the unchanged `createProjectEventStream` and `createThreadEventStream`.\n\nRead-only integration: `createProjectEventStream(url, handlers, deps)` has onerror set hadError and only recover at readyState 2; onopen fires onResync when hadError was set. `createThreadEventStream(url, handlers, deps)` has onopen reset its catch-up flag, then the first ready frame per connection calls onLiveChange(true) and onResync. Before any channel-set replacement, remaining nonclosed virtual sources receive state 0/onerror; virtual open is driven by channel/@open. In composition tests, send @open on each new connection before ready to exercise the unchanged catch-up reset. Virtual event listeners registered before reconnect must remain effective on the replacement physical source.\n\n**Scope** — In: physical state-0/state-2 error mapping, no autonomous terminal reopen, listener continuity, and in-process project/thread stream-client composition tests. Out: changing stream-client parsing/dedupe/backoff/auth-refresh logic or the hub, adding session-refresh coordination, server route changes (US-004), singleton and composable cutover (US-009).\n\n**Interface** —\n```ts\nexport function createLiveMux(deps: LiveMuxDeps): LiveMux\n```\nThe existing EventSourceLike, createProjectEventStream and createThreadEventStream interfaces remain unchanged.",
+      "acceptanceCriteria": [
+        "[unit] A physical onerror while the physical readyState is 0 gives every virtual source that is not closed readyState 0 and one onerror call.",
+        "[unit] In that case a virtual source already at readyState 2 (after its @closed) stays at 2 and gets no onerror call.",
+        "[unit] A physical onerror while the physical readyState is 2 gives every virtual source readyState 2 and one onerror call.",
+        "[unit] In that case no new physical source is created.",
+        "[integration] With createProjectEventStream('/api/projects/web/events', handlers, { createEventSource: mux.createEventSource, … }) open after its project:web/@open, create a /api/me/events virtual source and run the pending timer, then close it and run the pending timer again; when the latest physical source dispatches project:web/@open, handlers.onResync has been called exactly once.",
+        "[integration] With createThreadEventStream('/api/projects/web/threads/th1/events', handlers, { createEventSource: mux.createEventSource, … }) and the pending timer run, the physical event thread:web:th1/ready calls handlers.onLiveChange(true) once.",
+        "[integration] In that thread stream setup, the same thread:web:th1/ready dispatch calls handlers.onResync once.",
+        "[unit] A ticket listener added on the me virtual source before a channel-set reconnect receives a me/ticket event dispatched on the new physical source after the reconnect.",
+        "[integration] In the thread stream setup, after a channel-set reconnect (a /api/me/events virtual source created and the pending timer run), thread:web:th1/ready on the new physical source calls handlers.onResync a second time.",
+        "[unit] After a physical terminal error has stopped physical creation, creating a new mapped virtual source and running the pending connect timer opens a new physical source, as required by the terminal-error failure mode."
+      ],
+      "tags": [
+        "web",
+        "live-stream",
+        "client",
+        "security",
+        "recovery"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Adds two prescribed physical-error mappings to the existing mux and composes unchanged stream clients; the limited code change is medium, but its terminal session-recovery path retains the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/live-mux.ts",
+        "apps/web/lib/project-event-stream.ts",
+        "apps/web/lib/thread-event-stream.ts",
+        "apps/web/tests/lib/thread-event-stream.spec.ts",
+        "apps/web/lib/project-event-hub.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/lib/live-mux-errors.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "dd557ac519c039697fe2469ba242c3fe19b66cf5"
+    },
+    {
+      "id": "US-009",
+      "title": "Route every live stream in the tab through the multiplexer",
+      "description": "**Goal** — Introduce the per-tab client singleton and switch all four production stream factories to it while preserving page, bell and thread behavior.\n\n**Motivation** — Decision (user, 2026-11-30): merge per tab in the web app and reconnect the single stream when its channel set changes (stateless; works with several web replicas).\n\n**Approach** — Per tab the multiplexer is a client-only module singleton, `useLiveMux()` in `composables/useLiveMux.ts`, created on the first call with `setTimeout` and `clearTimeout` (the same pattern as `sharedHub()` in `composables/useUserEvents.ts`). It looks up the global `EventSource` each time it opens a physical source, and opens none when `typeof EventSource === 'undefined'`. The four composables import it explicitly, `import { useLiveMux } from '~/composables/useLiveMux'` (not by auto-import), and pass `(url) => useLiveMux().createEventSource(url)` as their `createEventSource` dependency instead of `new EventSource(url)`. The explicit import matters for tests: `tests/helpers/mount-sfc.ts` instantiates every imported module afresh, so a probe that mounts several composables passes an alias for `~/composables/useLiveMux` holding one module instance to give them one shared multiplexer, and a fresh module instance per test keeps tests isolated.\n\nIntegration targets:\n- `composables/useUserEvents.ts` `sharedHub()`: `createEventSource: url => useLiveMux().createEventSource(url)`. `USER_EVENTS_URL` stays `'/api/me/events'`.\n- `composables/useProjectEvents.ts` `sharedHub()`: `createEventSource: url => useLiveMux().createEventSource(url)`. The subscribe URL stays apiPath`/api/projects/${slug}/events`.\n- `composables/useThread.ts` `createThreadEventStream(…, { createEventSource })`: `createEventSource: (url) => useLiveMux().createEventSource(url)`.\n- `composables/useWorkspaceThread.ts` `createThreadEventStream(…, { createEventSource })`: `createEventSource: (url) => useLiveMux().createEventSource(url)`.\n\nCreate `composables/useLiveMux.ts` (client-only module singleton) and switch the `createEventSource` dependency of `useUserEvents`, `useProjectEvents`, `useThread` and `useWorkspaceThread` to it through an explicit import, as in Design § Approach and § Integration. Create the probe component `tests/fixtures/live-streams-probe.vue`: it calls the composables its props select (`user`, `projectSlug`, `threadId`, `workspaceThreadId`), and a `showThread` prop toggles a child that calls `useThread`, so a test can unmount that child with `setProps`. Its tests mount with an alias for `~/composables/useLiveMux` holding one module instance per test, so every composable shares one multiplexer, and alias `~/composables/useVisiblePolling` to an object whose `start` and `stop` do nothing, because the Jest environment is `node` and the real polling reads `window` and `document` (the alias pattern is in `tests/pages/fleet-dashboard-pages.spec.ts`), and provide the `useApi` and `useAuth` globals the thread composables read (the pattern is in `tests/composables/useThread.spec.ts`). The thread detail stubs resolve at once, so each thread load finishes before the zero-delay connect timer; use real timers and wait for that timer (for example a `setTimeout` of 5 ms) before asserting.\n\nUpdate these existing regression tests without changing the behavior they assert:\n- `apps/web/tests/composables/useThread.spec.ts` — its tests assert the one physical EventSource URL is the project thread events route and deliver frames with emit of bare event names such as ready and thread; the physical source is now the multiplexer at /api/live?channel=thread%3Aweb%3Ath1 and frames arrive named thread:web:th1/<type>, so assert that URL and emit the prefixed names; its settle helper only awaits setImmediate turns, which can return before the zero-delay connect timer fires, so make settle also await a real setTimeout of 5 ms; in the tests that run under fake timers (the terminal-failure recovery tests that set the stub readyState to 2 and call onerror), advance the fake timers by 1 ms after each step that opens or closes a stream before counting instances; the behaviour asserted (one physical stream per mounted thread, ready makes the thread live and catches up, a terminal failure recovers with one new stream) is unchanged.\n- `apps/web/tests/composables/useThread-lifecycle.spec.ts` — the test a failing mount load still starts the stream asserts the physical EventSource URLs equal the project thread events route; with the multiplexer the one physical source is /api/live?channel=thread%3Aweb%3Ath1, so assert that URL, and make its settle helper also await a real setTimeout of 5 ms so the zero-delay connect timer has fired; the asserted behaviour (a failed load still opens exactly one stream, an unmount during load opens none) is unchanged.\n- `apps/web/tests/composables/useWorkspaceThread.spec.ts` — its tests assert the physical EventSource URL is the workspace thread events route and deliver frames with emit of bare names such as ready; the physical source is now /api/live?channel=workspace-thread%3At1 and frames arrive named workspace-thread:t1/<type>, so assert that URL, emit the prefixed names, and make its settle helper also await a real setTimeout of 5 ms before reading the first stub instance; the asserted behaviour (one stream per mounted workspace thread, ready makes it live) is unchanged.\n- `apps/web/tests/e2e/notifications.e2e.spec.ts` — it waits for a 200 response whose URL includes /api/me/events before it acts; the browser no longer requests that route, so wait for a 200 response whose URL includes /api/live and channel=me instead; the journey asserted (a notification reaches the bell live) is unchanged.\n- `apps/web/tests/e2e/live-board.spec.ts` — its gotoLive helper waits for a 200 response whose URL includes the project events route; the browser now requests /api/live with channel=project%3A<slug>, so wait for a 200 response whose URL includes /api/live and that encoded project channel instead; the journeys asserted (board updates arrive live) are unchanged.\n\nNo other existing spec needs a change: `tests/composables/useUserEvents.spec.ts` and `tests/composables/useProjectEvents.spec.ts` pin the `USER_EVENTS_URL` constant, the subscribe URL and the `typeof EventSource === 'undefined'` guard, all kept; `tests/pages/workspace-thread-detail-page.spec.ts` installs a global `EventSource` stub but asserts no URL, event name or instance count; the `tests/lib/*event-stream*.spec.ts` and `tests/lib/project-event-hub.spec.ts` specs drive the stream clients with their own fake `createEventSource`, which this feature does not change.\n\n**Scope** — In: new singleton, explicit imports/factory replacements in the four adapters, multi-composable probe, singleton/composition tests and the five prescribed existing test updates. Out: changing the contract, server merger/route or mux state machine (US-001 through US-008), changing stream-client parsing/dedupe/recovery or hub logic, coordinating multi-channel auth refresh, altering polling fallbacks, cross-tab sharing, deleting fallback routes, other Round 3 UI work.\n\n**Interface** —\n```ts\nexport function useLiveMux(): LiveMux\n```",
+      "acceptanceCriteria": [
+        "[unit] useLiveMux() returns the same object on two calls in one module instance.",
+        "[unit] With no global EventSource, useLiveMux().createEventSource('/api/me/events') followed by the zero-delay timer creates no physical source and throws nothing.",
+        "[integration] Mounting the probe with user and projectSlug: 'web', with a global EventSource stub, makes constructed EventSource URLs equal ['/api/live?channel=me&channel=project%3Aweb'].",
+        "[integration] Mounting the probe with user, projectSlug: 'web' and threadId: 'th1' (thread detail stub answering 200) makes constructed EventSource URLs equal ['/api/live?channel=me&channel=project%3Aweb&channel=thread%3Aweb%3Ath1'] once the thread load and connect timer have run.",
+        "[integration] Mounting the probe with user and workspaceThreadId: 't1' makes constructed EventSource URLs equal ['/api/live?channel=me&channel=workspace-thread%3At1'] once the thread load and connect timer have run.",
+        "[integration] Re-trigger: in the user + project + thread probe mount, setting showThread to false closes the three-channel EventSource.",
+        "[integration] In that re-trigger the newest constructed EventSource has URL '/api/live?channel=me&channel=project%3Aweb', and it is the only one not closed.",
+        "[integration] In the user + project probe mount, dispatching project:web/fleet_job with a valid fleet job payload on the stub calls the onFleetJob handler passed to useProjectEvents once with the parsed event.",
+        "[integration] In the user + project probe mount, dispatching me/notification with {\"id\":\"n1\",\"type\":\"notification\",\"userId\":\"u1\",\"at\":\"2026-11-30T00:00:00.000Z\"} on the stub calls the useUserEvents callback.",
+        "[integration] In the user + project + thread probe mount, dispatching thread:web:th1/ready on the stub makes the useThread controller's live value true."
+      ],
+      "tags": [
+        "web",
+        "live-stream",
+        "composables",
+        "security",
+        "integration"
+      ],
+      "dependencies": [
+        "US-004",
+        "US-008"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Cross-composable singleton cutover with SSR safety, module-isolation seams and existing auth/session recovery wiring; security override applies.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/web/composables/useUserEvents.ts",
+        "apps/web/composables/useProjectEvents.ts",
+        "apps/web/composables/useThread.ts",
+        "apps/web/composables/useWorkspaceThread.ts",
+        "apps/web/tests/pages/fleet-dashboard-pages.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useLiveMux.ts",
+        "apps/web/tests/composables/useLiveMux.spec.ts",
+        "apps/web/tests/fixtures/live-streams-probe.vue"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/composables/useThread.spec.ts",
+          "reason": "its tests assert the one physical EventSource URL is the project thread events route and deliver frames with emit of bare event names such as ready and thread; the physical source is now the multiplexer at /api/live?channel=thread%3Aweb%3Ath1 and frames arrive named thread:web:th1/<type>, so assert that URL and emit the prefixed names; its settle helper only awaits setImmediate turns, which can return before the zero-delay connect timer fires, so make settle also await a real setTimeout of 5 ms; in the tests that run under fake timers (the terminal-failure recovery tests that set the stub readyState to 2 and call onerror), advance the fake timers by 1 ms after each step that opens or closes a stream before counting instances; the behaviour asserted (one physical stream per mounted thread, ready makes the thread live and catches up, a terminal failure recovers with one new stream) is unchanged."
+        },
+        {
+          "path": "apps/web/tests/composables/useThread-lifecycle.spec.ts",
+          "reason": "the test a failing mount load still starts the stream asserts the physical EventSource URLs equal the project thread events route; with the multiplexer the one physical source is /api/live?channel=thread%3Aweb%3Ath1, so assert that URL, and make its settle helper also await a real setTimeout of 5 ms so the zero-delay connect timer has fired; the asserted behaviour (a failed load still opens exactly one stream, an unmount during load opens none) is unchanged."
+        },
+        {
+          "path": "apps/web/tests/composables/useWorkspaceThread.spec.ts",
+          "reason": "its tests assert the physical EventSource URL is the workspace thread events route and deliver frames with emit of bare names such as ready; the physical source is now /api/live?channel=workspace-thread%3At1 and frames arrive named workspace-thread:t1/<type>, so assert that URL, emit the prefixed names, and make its settle helper also await a real setTimeout of 5 ms before reading the first stub instance; the asserted behaviour (one stream per mounted workspace thread, ready makes it live) is unchanged."
+        },
+        {
+          "path": "apps/web/tests/e2e/notifications.e2e.spec.ts",
+          "reason": "it waits for a 200 response whose URL includes /api/me/events before it acts; the browser no longer requests that route, so wait for a 200 response whose URL includes /api/live and channel=me instead; the journey asserted (a notification reaches the bell live) is unchanged."
+        },
+        {
+          "path": "apps/web/tests/e2e/live-board.spec.ts",
+          "reason": "its gotoLive helper waits for a 200 response whose URL includes the project events route; the browser now requests /api/live with channel=project%3A<slug>, so wait for a 200 response whose URL includes /api/live and that encoded project channel instead; the journeys asserted (board updates arrive live) are unchanged."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "ffcc975b48f9b12663a690aca0d0054ad92aacf1"
+    }
+  ],
+  "analysis": "Repository inspection and goal\n- Graph-first navigation was unavailable because this session exposes no codebase-memory MCP tools; discovery used direct Read/Grep tools against the supplied repository root. No implementation or tests were executed while drafting this PRD.\n- This is an enhancement of an existing Nuxt 4 SSR application, NOT Next.js despite the supplied detected metadata. apps/web/package.json:6 declares nuxt build, :33 declares Nuxt ^4.6.4, and apps/web/nuxt.config.ts:24 configures Nuxt. The app-specific source of truth is .nax/mono/apps/web/context.md:1. All nine stories run in apps/web, with the exact dependency graph in the binding structure. The parenthetical US numbers in the spec's New symbols block are stale relative to its Stories section; use this PRD's binding ids: mapping US-001, request contract US-002, server core US-003, route US-004, client US-005 through US-008, singleton/integration US-009.\n- docs/ux/redesign/AUDIT-2026-11.md:269 documents the R3-1 evidence: 52.8 s queued document request with three tabs, 30-51 s document waits and 48 s KB search in one tab, exactly six established browser sockets, while curl takes 5-30 ms. Done means one physical /api/live EventSource per tab for all mapped channels, preserving live board, bell and thread behavior, not an API throughput change or a promise to support unlimited tabs under HTTP/1.1.\n\nCurrent architecture and read-only seams\n- apps/web/composables/useUserEvents.ts:8 pins USER_EVENTS_URL='/api/me/events', :10 pins the 60 s poll, :17 creates a module-level createProjectEventHub on first mount, :19 constructs EventSource directly, and :37-51 starts polling, guards absent EventSource, subscribes and unsubscribes. apps/web/composables/useProjectEvents.ts:17-24 owns a separate module-level hub; :19 constructs another source; :35-43 guards the browser and subscribes to apiPath`/api/projects/${slug}/events`. Preserve both hubs, URLs, latestRefresh callbacks, guards, lifecycle and polling; only replace their createEventSource dependency and remove obsolete type imports if unused.\n- apps/web/composables/useThread.ts:32-58 constructs the project thread controller and stream dependency; :47 creates a direct EventSource. Its mounted guard and load-before-start sequence at :92-106 deliberately allow a failed initial load to start streaming but forbid an unmount racing a load from reopening it. Its loading/transcript/error behavior is unrelated and must stay unchanged. apps/web/composables/useWorkspaceThread.ts:30-53 is the analogous personal-thread adapter; :45 constructs EventSource and :72-87 owns the same guarded lifecycle. Only these four production new EventSource sites were found by text search.\n- apps/web/lib/project-event-stream.ts:100 defines the structural EventSourceLike interface: readonly readyState, nullable onopen/onerror, addEventListener(type, listener receiving {data:string}), close(). :117 defines CLOSED=2; :206 onward implements createProjectEventStream. Its onopen resets failures and resyncs only after hadError; onerror sets hadError and performs terminal recovery only at state 2. It owns parsing, a 200-id dedupe window, backoff, tri-state refresh and recovery limits. Do not alter this implementation.\n- apps/web/lib/thread-event-stream.ts:73 onward implements createThreadEventStream using the same dependency types. onopen resets caughtUp, ready marks live and catches up once per connection, and any onerror drops the live flag; only terminal errors initiate auth/backoff recovery. Preserve it. Tests for reconnect readiness must emit channel/@open before the new ready frame so the unchanged caughtUp reset runs.\n- apps/web/lib/project-event-hub.ts:19 creates streams by URL and fans events to current subscribers; :34-53 holds a URL until its final unsubscribe. It intentionally retains a given-up stream while subscribers remain. The mux sits below this hub, not in place of it.\n- apps/web/server/utils/live-proxy.ts:12 and :42 contain module-private slug and thread-id patterns; :14-18 exports text/event-stream, no-cache/no-transform, no-buffering headers; :89-108 exports openLiveUpstreamUrl. It creates an AbortController, registers the supplied close callback, forwards accept plus the original cookie, maps thrown fetch to 502, and returns either a body stream or an error status/body. Leave this file untouched, copying only the two regexes into the pure contract. The helper uses upstream.ok; the design assumes the API SSE success response is 200.\n- apps/web/server/utils/proxy-target.ts:11-15 resolves a server-owned path against apiInternalUrl and appends /api only when necessary. Never pass a client-provided arbitrary upstream URL; the grammar-to-path whitelist is the mux boundary.\n- apps/web/server/api/me/events.get.ts:8-22 is the route template. The existing project, project-thread and workspace-thread routes are apps/web/server/api/projects/[slug]/events.get.ts:9, apps/web/server/api/projects/[slug]/threads/[id]/events.get.ts:10 and apps/web/server/api/threads/[id]/events.get.ts:10. All use response close (not request close), forward cookies, preserve LIVE_STREAM_HEADERS and catch sendStream rejection. Keep these four routes and their tests for fallback/rollback.\n- apps/web/nuxt.config.ts:76-90 documents the runtime catch-all proxy and server-only apiInternalUrl; the new specific filesystem route /api/live supersedes the catch-all for that path without changing proxy configuration. Its pure contract import is ../../lib/live-mux-contract from server/api/live.get.ts; use a relative import for Nitro. No server globals, Vue or browser globals may enter the shared contract.\n- apps/api/src/config/live.config.ts:12 sets MAX_LIVE_STREAMS_PER_USER=10. Every mux channel is still a separate API stream with independent authorization and cap accounting. No API, OpenAPI, CLI client, database or runner changes are required.\n\nTarget architecture and dependency order\n- US-001 creates the pure bidirectional whitelist for me, project:<slug>, thread:<slug>:<id> and workspace-thread:<id>. Exact whole-string grammar is slug ^[a-z0-9]+(-[a-z0-9]+)*$ and thread id ^[A-Za-z0-9_-]{1,64}$. libs cannot import server utilities.\n- US-002 extends the same contract with deterministic sorted/deduplicated URLSearchParams requests, maximum six distinct valid channels, namespaced event names and control constants. Validate every input before count enforcement; missing/empty list, empty value, invalid grammar and excess distinct channels have distinct prescribed 400 bodies.\n- US-003 merges independently opened upstreams into a ReadableStream. Retain partial decoded frames across byte chunks, split on LF blank lines, rename only event lines and preserve id/data text and frame boundaries. Emit @open before upstream frames and @closed with the refusal status or 502 for fetch/body failure/EOF. One channel failure cannot kill another; finish when all are closed. Register exactly one browser-disconnect callback and fan it out to per-upstream abort registrars supplied to the existing helper. Prevent completion/abort races from writing after shutdown. No Last-Event-ID forwarding or slow-browser backpressure redesign.\n- US-004 adds the Nitro route around validation and the merger. Invalid requests must not fetch anything. Valid transport always uses SSE headers; per-channel refusal is represented inside SSE, not by failing the entire response.\n- In parallel after US-002, US-005 introduces framework-free virtual sources and namespaced listener routing. US-006 adds many virtual owners per channel; US-007 completes the zero-delay reconciliation of the desired set against the physical set; US-008 maps physical errors and composes the unchanged stream clients. Keep one physical source, re-register listeners on every replacement, support listeners added after opening, and prevent explicitly closed virtual sources from receiving events. A late join requires reconnect only after that channel's @open. A before-@open join can use the imminent control frame. Same-tick joins/closes that leave the desired set unchanged must not churn transport.\n- US-009 depends on US-004 and US-008 and is the production cutover: one lazily created client module singleton, runtime lookup of global EventSource on each physical open, safe absence of EventSource, explicit imports from ~/composables/useLiveMux in all four composables. No eager SSR transport or cross-request server singleton should be created. An inert structural source may satisfy the no-EventSource case without a browser connection; do not alter the public LiveMux return type.\n\nConsumers and compatibility impact\n- The bell invokes useUserEvents at apps/web/components/NotificationBell.vue:101; the notifications page invokes it at apps/web/pages/notifications.vue:59. Their handlers and polling remain unchanged. Project events feed the board (apps/web/pages/[project]/index.vue:54), ticket detail (apps/web/pages/[project]/tickets/[ref].vue:149), fleet jobs/logs (apps/web/pages/[project]/fleet/jobs/[id]/index.vue:209 and logs.vue:161), schedules, budgets, approval panels and TicketFleetRuns (apps/web/components/TicketFleetRuns.vue:53). No consumer should require a URL or handler change.\n- apps/web/pages/[project]/threads/[id].vue:31-33 combines useThread and useProjectEvents; apps/web/pages/threads/[id].vue:30 uses useWorkspaceThread. These are key three-/two-channel seam journeys. The existing per-URL hubs still prevent duplicate logical streams for ordinary page/header subscriptions; the mux must additionally tolerate page-remount overlap and duplicate virtual sources on one channel.\n- apps/web/lib/api-path.ts:11 encodes interpolated path segments. Valid slug/id strings use the unescaped allowed character set, so mapped existing URLs and contract channels agree without broadening accepted input. Unknown URLs are delegated unchanged to deps.createEventSource, not dropped or rewritten.\n\nVerification design and existing tests\n- apps/web/package.json:60-110 configures Jest in node with ~/ mapping, excludes tests/e2e and .nax, and compiles TypeScript with the local transformer. apps/web/package.json:14-17 defines unit and Playwright commands. Pure contract, server stream and virtual-source tests need no API/database or real sockets. Integration-labeled ACs in US-008 and US-009 are in-process composition/mount tests, not DB tests. Follow the spec's expected test file layout.\n- apps/web/tests/server/live-proxy.spec.ts:9 creates a streaming Response and :31 onward injects fetchImpl to inspect URLs, headers and AbortSignal; mirror this for merger tests using controllable bodies and readers. apps/web/tests/server/auth-me-route.spec.ts:4-17 demonstrates globalThis Nitro stubs and importing the real route. The new route harness must additionally stub getQuery, useRuntimeConfig, getRequestHeader, response setters and sendStream. sendStream must return a Promise and record the stream; do not await an infinite body to get the handler's result. Restore globals and close test streams.\n- apps/web/tests/lib/project-event-stream-recovery.spec.ts:28-109 supplies structural fake sources, a deterministic timer queue and tri-state auth outcomes. apps/web/tests/lib/thread-event-stream.spec.ts:5-38 supplies named event dispatch plus transient/terminal errors. Reuse these patterns rather than changing existing stream-client tests or APIs. New tests must separately assert data fan-out, cross-channel isolation, late listeners, channel sharing, coalescing and both error states.\n- apps/web/tests/helpers/mount-sfc.ts:11-12 and :203-246 show that imports are instantiated freshly rather than module-cached. An explicit ~/composables/useLiveMux alias pointing to one freshly loaded module per test is essential: otherwise each imported composable gets a different mux and a misleading multi-connection result. apps/web/tests/pages/fleet-dashboard-pages.spec.ts:39-69 shows a useVisiblePolling alias; use inert start/stop in the new probe because node lacks window/document. Provide real Vue lifecycle helpers plus useApi/useAuth globals, as in apps/web/tests/composables/useThread.spec.ts:112-128. Use immediately resolved detail/messages stubs, real timers and a 5 ms wait after microtask/load settling so channels coalesce before asserting constructed URLs. The probe needs a toggled child for useThread because changing a prop alone does not tear down a setup-time composable.\n- Existing regression files that MUST change in US-009: apps/web/tests/composables/useThread.spec.ts:102-104 settles only setImmediate, :130 asserts the old URL, :239 onward and :381 onward emit bare thread/ready frames; update to /api/live?channel=thread%3Aweb%3Ath1 and thread:web:th1/<type>, wait a real 5 ms, and account for zero-delay connect/disconnect timers with 1 ms fake-timer advances in terminal-recovery tests. apps/web/tests/composables/useThread-lifecycle.spec.ts:51-53 needs the timer wait and :78 the mux URL, preserving failed-load and unmount-race assertions. apps/web/tests/composables/useWorkspaceThread.spec.ts:74-76 needs the timer wait, :136 and :185 the workspace mux URL, and ready emissions at :186 and :200 must be workspace-thread:t1/ready.\n- apps/web/tests/e2e/notifications.e2e.spec.ts:37-40 waits for /api/me/events today; change to a 200 /api/live response with channel=me. apps/web/tests/e2e/live-board.spec.ts:36-43 waits for the old project route; change to /api/live plus channel=project%3A<slug>. Preserve the journeys proving bell delivery, board movement, comments and stream release. Never wait for networkidle on SSE pages.\n- apps/web/tests/composables/useUserEvents.spec.ts:8-34 and useProjectEvents.spec.ts:8-29 pin existing URLs, mount/unmount, guards and refresh callbacks, not the physical constructor; leave them unchanged. Existing lib event-stream and project-event-hub tests inject their own factories and need no changes. The workspace detail page test stubs EventSource but does not assert physical URL/names/counts; no change is required by this feature.\n- Generated acceptance material, if present when implementation runs, belongs in apps/web/.nax/features/web-live-single-stream/.nax-acceptance.test.ts, is not edited, and runs separately with bun test filtered by AC ids as documented in .nax/mono/apps/web/context.md:100. Ordinary Jest must not be reconfigured to discover it.\n\nRisks, failure behavior and migration\n- The central risk is concurrency/lifecycle rather than event parsing: asynchronous upstream completion, disconnect before fetch settles, reentrant onerror handlers closing virtual sources, late same-channel joins, and obsolete physical-source callbacks after replacement can leak transport or duplicate recovery. Track explicit-close separately from terminal readyState where needed; transient errors must not revive closed sources. Preserve only open memberships during coalesced reconnect and compare final desired sets to avoid no-op reconnects.\n- Before channel-set replacement, remaining nonclosed virtual sources must receive state 0 and onerror BEFORE physical close/new construction; this sets project hadError and drops thread live status. The new per-channel @open, not the physical onopen, sets virtual state 1. Project resync occurs once at the next open; thread catch-up occurs on ready after @open reset. Virtual listeners must survive replacements.\n- Refusal/end handling deliberately changes from native transient EOF reconnect to per-channel terminal @closed status 502. Other channels keep flowing, while existing stream clients independently back off, refresh auth and create replacement virtual sources. Preserve 401/403/429 statuses in control payloads without interpreting them as new frontend authorization rules. The mux and route do not mint, rotate or expose tokens. Cookie forwarding and auth-recovery composition receive the strict security test strategy.\n- There is no automatic physical reopen on terminal physical error until a virtual source is newly created. Closed virtual sources remain closed through transient errors. Browser native auto-reconnect at physical state 0 still fans transient errors out to every eligible virtual source.\n- A physical reconnect briefly overlaps upstream release at the API, so the unchanged ten-stream per-user cap can refuse a channel with 429; existing terminal recovery is the chosen behavior. One per tab reduces HTTP/1.1 browser socket pressure but does not lower API stream counts. Cross-tab sharing, sticky sessions, dynamic in-place subscription, HTTP/2, CRLF framing, replay and backpressure are explicitly deferred.\n- Rollout is additive: land contract, merger/route and client stages first, then switch the four factories atomically in US-009. Keep all four fallback Nuxt routes and live-proxy untouched so reverting the factory cutover restores the original transport without API deployment, data migration or client generation. There are no new dependencies or user-facing UI/i18n strings. The prescribed plain-text 400 bodies and wire control statuses are protocol text, not UI copy. No board/layout/token redesign is included.\n\nSecond-pass adversarial audit\n- Re-read the persisted spec's complete Acceptance Criteria, Failure Handling, Out of Scope, Stories, Context Files and Modifies sections, plus the web context and the real stream readiness, proxy and polling-harness seams. This is a requirements review, not an execution claim. All 91 numbered spec criteria survive in their original stories. The following ledger maps every spec-local AC number to its one-based acceptanceCriteria array position; added failure-mode criteria are appended so the original mapping stays stable.\n- US-001: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12. US-002: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14, 15->15. US-003: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12. US-004: 1->1, 2->2, 3->3, 4->4, 5->5. US-005: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10. US-006: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7. US-007: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11. US-008: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9. US-009: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10.\n- Preserved qualifiers include invalid-slug/no-channel-shape explanations, sorted/deduplicated/encoded URL behavior, validity before channel count, upstream order independence, exact frame ordering and chunk boundaries, isolation of the other channel, no physical creation on unknown-URL fallback, same URL for late joins, notification ordering before new construction, already-closed state retention, listeners surviving reconnect, parsed payload delivery and waiting for both thread load and the zero-delay timer. Original compound state/callback assertions remain intact rather than losing either part. All assertions are observable through returned values, recorded fetch/constructor calls, decoded stream bytes, callback calls or readyState/live changes.\n- Negative-path check by story: US-001 invalid slug/unknown shape; US-002 absent/empty/invalid/excess channels; US-003 403, thrown fetch, EOF and body error; US-004 rejected query with zero fetches; US-005 @closed and unknown URL; US-006 shared-channel refusal now explicitly fans @closed 403 out to both owners; US-007 same-tick subscription cancellation and last-owner shutdown create no replacement; US-008 transient/terminal errors and already-closed sources; US-009 absent global EventSource. Shared-channel refusal moved from suggestedCriteria into acceptanceCriteria to make US-006's failure case mandatory without changing any original AC.\n- The 13 Failure Handling rows are represented by US-002 AC8-15 and US-004 AC1-3/6 for validation, US-003 AC6-13 for upstream refusal/continuation/fetch/body/end/abort behavior, US-005 AC7-10 for channel terminal control and fallback identity, and US-008 AC1-4/10 for physical transient/terminal recovery gating.\n- Context alignment corrected: US-009 now lists the spec-recommended tests/pages/fleet-dashboard-pages.spec.ts instead of the less critical upstream lib/live-mux.ts, retaining all four adapter files within the five-file limit. Every other spec-recommended context file is present, including the upstream-created files that exist by dependency completion. Each story's own new files appear only in expectedFiles.\n- Dependencies and ids remain exactly binding: US-001 none; US-002->US-001; US-003->US-002; US-004->US-003; US-005->US-002; US-006->US-005; US-007->US-006; US-008->US-007; US-009->US-004,US-008. No nonexistent ids or added prerequisite edges.\n- Routing was reduced for bounded extensions: US-006 and US-007 are medium/tdd-simple because they extend an already-created single-module transport with deterministic injected-timer tests; US-008 is medium but keeps three-session-tdd because error mapping enters the existing session-recovery path. New abstraction stories US-003 and US-005 and cross-composable cutover US-009 retain complex routing for their actual integrations; cookie/session stories retain the security override. No production helper, dependency or file beyond the spec's architecture was introduced.\n- Compatibility assertions remain: US-005 unknown-URL identity/fallback; US-006 surviving owners; US-007 unchanged-set cancellation; US-008 unchanged project resync and thread ready/catch-up contracts plus retained listeners; US-009 parsed project/bell delivery and thread live state through the existing adapters. Descriptions do not change the stream clients, hub, fallback routes or polling. The thread composition setup explicitly sends @open before reconnect ready, matching apps/web/lib/thread-event-stream.ts:140-152.\n- All 14 feature-level exclusions are retained verbatim as separate top-level strings: (1) fallback-route deletion, (2) API changes/cap accounting, (3) HTTP/2/TLS, (4) in-place subscription/sticky sessions, (5) cross-tab sharing, (6) multi-channel session-refresh coordination, (7) polling fallback changes, (8) Last-Event-ID replay, (9) CRLF frames, (10) unnamed frames, (11) transient upstream-EOF recovery, (12) browser backpressure, (13) avoiding catch-up, (14) other Round 3 items/R3-58. Literal backslashes in the CRLF exclusion are JSON-escaped so its decoded string matches the spec. No story-local deferral has been hoisted into this list.\n- Final audit total: 91 original numbered ACs plus four explicit failure-mode extensions (US-003 body error, US-004 invalid-query no-fetch cases, US-006 shared-channel refusal, US-008 fresh virtual creation after terminal failure) = 95 acceptanceCriteria entries; optional additional hardening remains separate in suggestedCriteria.",
+  "outOfScope": [
+    "Deleting the four per-channel Nuxt routes (`server/api/me/events.get.ts`, `server/api/projects/[slug]/events.get.ts`, `server/api/projects/[slug]/threads/[id]/events.get.ts`, `server/api/threads/[id]/events.get.ts`) and their tests: they stay as a fallback and rollback path; a later cleanup removes them.",
+    "Any API change: each mux channel still opens one API stream and counts against `MAX_LIVE_STREAMS_PER_USER` (10); the cap and how it is counted are unchanged.",
+    "HTTP/2 or TLS at the nginx proxy.",
+    "Adding or removing a channel without reconnecting (an in-place subscribe on an open connection): rejected because it needs connection state in one web instance (sticky sessions).",
+    "Sharing one connection across tabs (BroadcastChannel, SharedWorker): each tab keeps its own single connection.",
+    "Session refresh when several channels are refused with 401 at once: each stream client refreshes through `useAuth().refreshSession` exactly as it does today.",
+    "The polling fallbacks (the 60 s visible-tab poll in `useUserEvents`, the thread controller's turn poll, the queued-job 30 s reload) are unchanged.",
+    "Last-Event-ID replay: the route does not forward the browser's `Last-Event-ID` header to the API (the per-channel routes do not either); a reconnect catches up through `onResync` as today.",
+    "Upstream frames with `\\r\\n` line endings: the API writes `\\n` only (NestJS SSE), so the route splits frames on `\\n\\n`.",
+    "Frames without an `event:` line (NestJS comment-only frames): the API names every event it sends (`ready`, `ping`, `ticket`, …), so the route forwards such a frame unchanged and no client listens for it.",
+    "Turning an upstream that ends into a transient reconnect: it becomes `@closed` 502, and the stream client recovers through its terminal path (backoff, auth refresh, reopen).",
+    "Backpressure from a slow browser to the API: `openLiveMux` forwards frames into its `ReadableStream` as they arrive, so the API's stalled-socket check sees the Nuxt server rather than the browser; propagating backpressure per channel is deferred.",
+    "Avoiding the catch-up on a channel-set change: each remaining channel reconnects and refetches once per change (Design § Approach), which is accepted.",
+    "Other Round 3 audit items, including R3-58 (workspace thread page has no transcript loading state)."
+  ],
+  "routingProfile": "native-codex-ds"
+}

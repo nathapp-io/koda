@@ -1,8 +1,8 @@
 import { onBeforeUnmount, onMounted } from 'vue'
+import { useLiveMux } from '~/composables/useLiveMux'
 import { useVisiblePolling } from '~/composables/useVisiblePolling'
 import { createProjectEventHub } from '~/lib/project-event-hub'
 import type { ProjectEventHub } from '~/lib/project-event-hub'
-import type { EventSourceLike } from '~/lib/project-event-stream'
 import type { RefreshOutcome } from '~/composables/useAuth'
 
 export const USER_EVENTS_URL = '/api/me/events'
@@ -16,7 +16,8 @@ let latestRefresh: () => Promise<RefreshOutcome> = async () => 'unauthorized'
 /** Created on first client mount only, so it never exists during SSR. */
 function sharedHub(): ProjectEventHub {
   hub ??= createProjectEventHub({
-    createEventSource: url => new EventSource(url) as unknown as EventSourceLike,
+    // US-009: the tab's one physical connection; the mux turns this URL into its `me` channel.
+    createEventSource: url => useLiveMux().createEventSource(url),
     refreshAuth: () => latestRefresh(),
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),

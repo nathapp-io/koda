@@ -50,6 +50,9 @@ const g = globalThis as Record<string, unknown>
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 8; i += 1) await new Promise((resolve) => { setImmediate(resolve) })
+  // US-009: the mux opens the physical source on a zero-delay timer, which `setImmediate` turns can miss.
+  await new Promise((resolve) => { setTimeout(resolve, 5) })
+  for (let i = 0; i < 4; i += 1) await new Promise((resolve) => { setImmediate(resolve) })
 }
 
 describe('useThread mount lifecycle (US-003)', () => {
@@ -75,7 +78,8 @@ describe('useThread mount lifecycle (US-003)', () => {
     await settle()
 
     expect(get).toHaveBeenCalledWith(THREAD_PATH)
-    expect(StubEventSource.instances.map(source => source.url)).toEqual(['/api/projects/web/threads/th1/events'])
+    // US-009: one physical source, the tab's multiplexer connection for this thread's channel.
+    expect(StubEventSource.instances.map(source => source.url)).toEqual(['/api/live?channel=thread%3Aweb%3Ath1'])
 
     app.unmount()
   })
