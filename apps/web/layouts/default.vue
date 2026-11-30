@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send } from 'lucide-vue-next'
+import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, ChevronDown } from 'lucide-vue-next'
+import { defaultNavGroupOpen } from '~/lib/nav-groups'
 
 const { t } = useI18n()
 const auth = useAuth()
@@ -42,7 +43,8 @@ const layoutReady = ref(false)
 watch(sidebarOpen, (open) => {
   if (!layoutReady.value || !import.meta.client || !isDrawer()) return
   if (open) {
-    nextTick(() => document.querySelector<HTMLElement>('#primary-nav a')?.focus())
+    // R3-10: the project switcher is the drawer's first control and is never inside a collapsed group.
+    nextTick(() => document.querySelector<HTMLElement>('[data-testid="project-switcher-toggle"]')?.focus())
   } else {
     document.getElementById('sidebar-toggle')?.focus()
   }
@@ -68,6 +70,8 @@ const canReadSkills = computed(() => globalPermissions.value.has('skill.source.r
 // see it. The global policy page follows the key its routes need.
 const canDecideApprovals = computed(() => globalPermissions.value.mayDecide())
 const canManageApprovalPolicies = computed(() => globalPermissions.value.has('approval.policy.manage'))
+// R3-11: the credential board and provider keys share the global credential read key.
+const canReadFleetCredentials = computed(() => globalPermissions.value.has('fleet.credential.read'))
 const showAdminNav = computed(() =>
   canReadUsers.value
   || canReadRoles.value
@@ -79,10 +83,23 @@ const showAdminNav = computed(() =>
   || canReadFleetRepos.value
   || canReadFleetBudgets.value
   || canReadFleetAnalytics.value
-  || canReadSkills.value,
+  || canReadSkills.value
+  || canReadFleetCredentials.value,
 )
 
 const projectSlug = computed(() => route.params.project as string | undefined)
+
+/**
+ * R3-9: Workspace and Admin are collapsible groups: open outside a project, collapsed inside one so the
+ * project's links lead. A user's own toggle holds until the project changes.
+ */
+const groupsFor = (slug: string | undefined) => ({ workspace: defaultNavGroupOpen(slug), admin: defaultNavGroupOpen(slug) })
+const navGroupOpen = ref(groupsFor(projectSlug.value))
+watch(projectSlug, (slug) => { navGroupOpen.value = groupsFor(slug) })
+function onNavGroupToggle(group: 'workspace' | 'admin', event: Event): void {
+  navGroupOpen.value = { ...navGroupOpen.value, [group]: (event.target as HTMLDetailsElement).open }
+}
+const groupSummaryClass = 'flex cursor-pointer list-none items-center justify-between px-3 pb-2 pt-6 text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden'
 
 const navLinkClass =
   'flex items-center min-h-8 gap-2 rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer'
@@ -233,9 +250,14 @@ const backTo = computed(() => {
         <span class="text-base font-semibold tracking-tight">Koda</span>
       </div>
 
+      <!-- R3-10: the current project and a way to switch, above every link. -->
+      <ProjectSwitcher :current="projectSlug" />
+
       <!-- Nav links -->
       <nav id="primary-nav" class="flex flex-1 flex-col overflow-y-auto px-3 pb-4 pt-2">
-        <p :class="sectionLabelClass">{{ t('nav.sectionWorkspace') }}</p>
+        <!-- R3-9: Workspace and Admin collapse inside a project; the project's own links lead. -->
+        <details class="group flex flex-col" data-testid="nav-group-workspace" :open="navGroupOpen.workspace" @toggle="onNavGroupToggle('workspace', $event)">
+        <summary :class="groupSummaryClass">{{ t('nav.sectionWorkspace') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
         <NuxtLink
           to="/"
           :class="navLinkClass"
@@ -246,26 +268,28 @@ const backTo = computed(() => {
           {{ t('nav.dashboard') }}
         </NuxtLink>
 
-        <NuxtLink to="/agents" :class="navLinkClass" :active-class="activeClass"><Bot class="h-4 w-4 shrink-0" />{{ t('nav.agents') }}</NuxtLink>
+        <NuxtLink to="/agents" :class="navLinkClass" :active-class="activeClass"><Bot class="h-4 w-4 shrink-0" />{{ t('nav.allAgents') }}</NuxtLink>
 
         <NuxtLink to="/threads" :class="navLinkClass" :active-class="activeClass"><MessagesSquare class="h-4 w-4 shrink-0" />{{ t('nav.myThreads') }}</NuxtLink>
 
-        <NuxtLink v-if="canDecideApprovals" to="/approvals" :class="navLinkClass" :active-class="activeClass"><Inbox class="h-4 w-4 shrink-0" />{{ t('nav.approvals') }}</NuxtLink>
+        <NuxtLink v-if="canDecideApprovals" to="/approvals" :class="navLinkClass" :active-class="activeClass"><Inbox class="h-4 w-4 shrink-0" />{{ t('nav.allApprovals') }}</NuxtLink>
 
         <NuxtLink to="/admin/slos" :class="navLinkClass" :active-class="activeClass"><Activity class="h-4 w-4 shrink-0" />{{ t('nav.slos') }}</NuxtLink>
+        </details>
 
-        <p v-if="showAdminNav" :class="sectionLabelClass">{{ t('nav.sectionAdmin') }}</p>
+        <details v-if="showAdminNav" class="group flex flex-col" data-testid="nav-group-admin" :open="navGroupOpen.admin" @toggle="onNavGroupToggle('admin', $event)">
+        <summary :class="groupSummaryClass">{{ t('nav.sectionAdmin') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
         <NuxtLink v-if="canReadUsers" to="/admin/users" :class="navLinkClass" :active-class="activeClass"><Users class="h-4 w-4 shrink-0" />{{ t('nav.users') }}</NuxtLink>
 
         <NuxtLink v-if="canReadRoles" to="/admin/roles" :class="navLinkClass" :active-class="activeClass"><ShieldCheck class="h-4 w-4 shrink-0" />{{ t('nav.roles') }}</NuxtLink>
 
-        <NuxtLink v-if="canManageApprovalPolicies" to="/admin/approval-policies" :class="navLinkClass" :active-class="activeClass"><ScrollText class="h-4 w-4 shrink-0" />{{ t('nav.approvalPolicies') }}</NuxtLink>
+        <NuxtLink v-if="canManageApprovalPolicies" to="/admin/approval-policies" :class="navLinkClass" :active-class="activeClass"><ScrollText class="h-4 w-4 shrink-0" />{{ t('nav.globalApprovalPolicies') }}</NuxtLink>
 
         <NuxtLink v-if="canReadAudit" to="/admin/audit" :class="navLinkClass" :active-class="activeClass"><ScrollText class="h-4 w-4 shrink-0" />{{ t('nav.audit') }}</NuxtLink>
 
         <NuxtLink v-if="canReadOutbox" to="/admin/outbox" :class="navLinkClass" :active-class="activeClass"><Send class="h-4 w-4 shrink-0" />{{ t('nav.outbox') }}</NuxtLink>
 
-        <NuxtLink v-if="canReadFleetDashboard" to="/admin/fleet" :class="navLinkClass" :active-class="activeClass"><Gauge class="h-4 w-4 shrink-0" />{{ t('nav.fleetOverview') }}</NuxtLink>
+        <NuxtLink v-if="canReadFleetDashboard" to="/admin/fleet" :class="navLinkClass" :active-class="activeClass"><Gauge class="h-4 w-4 shrink-0" />{{ t('nav.allFleetOverview') }}</NuxtLink>
 
         <NuxtLink v-if="canReadFleetRunners" to="/admin/fleet/runners" :class="navLinkClass" :active-class="activeClass"><Server class="h-4 w-4 shrink-0" />{{ t('nav.fleetRunners') }}</NuxtLink>
 
@@ -273,14 +297,18 @@ const backTo = computed(() => {
 
         <NuxtLink v-if="canReadFleetBudgets" to="/admin/fleet/budgets" :class="navLinkClass" :active-class="activeClass"><Wallet class="h-4 w-4 shrink-0" />{{ t('nav.fleetBudgets') }}</NuxtLink>
 
-        <NuxtLink v-if="canReadFleetAnalytics" to="/admin/fleet/analytics" :class="navLinkClass" :active-class="activeClass"><BarChart3 class="h-4 w-4 shrink-0" />{{ t('nav.fleetAnalytics') }}</NuxtLink>
+        <NuxtLink v-if="canReadFleetCredentials" to="/admin/fleet/credentials" :class="navLinkClass" :active-class="activeClass"><KeyRound class="h-4 w-4 shrink-0" />{{ t('nav.fleetCredentials') }}</NuxtLink>
+
+        <NuxtLink v-if="canReadFleetCredentials" to="/admin/fleet/provider-keys" :class="navLinkClass" :active-class="activeClass"><KeyRound class="h-4 w-4 shrink-0" />{{ t('nav.fleetProviderKeys') }}</NuxtLink>
+
+        <NuxtLink v-if="canReadFleetAnalytics" to="/admin/fleet/analytics" :class="navLinkClass" :active-class="activeClass"><BarChart3 class="h-4 w-4 shrink-0" />{{ t('nav.allFleetAnalytics') }}</NuxtLink>
 
         <NuxtLink v-if="canReadSkills" to="/admin/skills" :class="navLinkClass" :active-class="activeClass"><Sparkles class="h-4 w-4 shrink-0" />{{ t('nav.skills') }}</NuxtLink>
+        </details>
 
         <!-- Project-scoped links: rendered after the global block in source, shown first via flex order -->
         <template v-if="projectSlug">
           <div class="order-first mb-1 flex flex-col border-b border-border pb-3">
-            <p class="truncate px-3 pb-1 pt-3 text-sm font-medium text-foreground" :title="projectSlug">{{ projectSlug }}</p>
             <p :class="sectionLabelClass">{{ t('nav.sectionWork') }}</p>
             <NuxtLink
               :to="`/${projectSlug}`"
@@ -305,7 +333,7 @@ const backTo = computed(() => {
               :active-class="activeClass"
             >
               <Bot class="h-4 w-4 shrink-0" />
-              {{ t('nav.agents') }}
+              {{ t('nav.projectAgents') }}
             </NuxtLink>
             <NuxtLink
               :to="`/${projectSlug}/threads`"
@@ -365,7 +393,7 @@ const backTo = computed(() => {
               :active-class="activeClass"
             >
               <Gauge class="h-4 w-4 shrink-0" />
-              {{ t('nav.fleetOverview') }}
+              {{ t('nav.projectFleetOverview') }}
             </NuxtLink>
             <NuxtLink
               :to="`/${projectSlug}/fleet`"
@@ -381,7 +409,23 @@ const backTo = computed(() => {
               :active-class="activeClass"
             >
               <BarChart3 class="h-4 w-4 shrink-0" />
-              {{ t('nav.fleetAnalytics') }}
+              {{ t('nav.projectFleetAnalytics') }}
+            </NuxtLink>
+            <NuxtLink
+              :to="`/${projectSlug}/fleet/schedules`"
+              :class="navLinkClass"
+              :active-class="activeClass"
+            >
+              <CalendarClock class="h-4 w-4 shrink-0" />
+              {{ t('nav.fleetSchedules') }}
+            </NuxtLink>
+            <NuxtLink
+              :to="`/${projectSlug}/fleet/budgets`"
+              :class="navLinkClass"
+              :active-class="activeClass"
+            >
+              <Wallet class="h-4 w-4 shrink-0" />
+              {{ t('nav.projectFleetBudgets') }}
             </NuxtLink>
             <NuxtLink
               :to="`/${projectSlug}/settings`"

@@ -134,15 +134,15 @@ test.describe('VCS-P1-005-C: Settings page VCS Integration tab E2E', () => {
 
   test('AC1b: VCS Integration tab is visible on settings page', async ({ page }) => {
     await openSettingsWithConnection(page)
-    // VCS tab should be present (either as a button, tab, or text)
-    const vcsTab = page.locator('button, [role="tab"]', { hasText: /VCS|vcs/ })
+    // The settings VCS tab (by role: the sidebar's project switcher also shows the project name, which can contain "vcs").
+    const vcsTab = page.getByRole('tab', { name: /VCS/i })
     await expect(vcsTab.first()).toBeVisible()
   })
 
   test('AC1c: Clicking VCS tab shows VCS Integration form', async ({ page }) => {
     await openSettingsWithConnection(page)
     // Click VCS tab if it exists
-    const vcsTab = page.locator('button, [role="tab"]', { hasText: /VCS|vcs/ })
+    const vcsTab = page.getByRole('tab', { name: /VCS/i })
     if (await vcsTab.isVisible()) {
       await vcsTab.first().click()
     }

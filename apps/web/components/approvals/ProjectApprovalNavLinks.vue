@@ -6,7 +6,7 @@
     :active-class="activeClass"
   >
     <Inbox class="h-4 w-4 shrink-0" />
-    {{ t('nav.approvals') }}
+    {{ t('nav.projectApprovals') }}
   </NuxtLink>
   <NuxtLink
     v-if="canReadPolicies"
@@ -15,7 +15,7 @@
     :active-class="activeClass"
   >
     <ScrollText class="h-4 w-4 shrink-0" />
-    {{ t('nav.approvalPolicies') }}
+    {{ t('nav.projectApprovalPolicies') }}
   </NuxtLink>
 </template>
 

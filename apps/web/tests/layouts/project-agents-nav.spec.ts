@@ -74,9 +74,10 @@ function render(ctx: Record<string, unknown>) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('Issue #252: project agents nav link in the sidebar project block', () => {
-  test('the project block links to /:project/agents with the Bot icon and nav.agents', () => {
+  test('the project block links to /:project/agents with the Bot icon and nav.projectAgents', () => {
     expect(projectLinks).toContain(':to="`/${projectSlug}/agents`"')
-    expect(projectLinks).toMatch(/<Bot class="h-4 w-4 shrink-0" \/>\s*\{\{ t\('nav\.agents'\) \}\}/)
+    // R3-9: the project link names its scope.
+    expect(projectLinks).toMatch(/<Bot class="h-4 w-4 shrink-0" \/>\s*\{\{ t\('nav\.projectAgents'\) \}\}/)
     expect(projectLinks).toContain(':active-class="activeClass"')
   })
 
@@ -107,7 +108,7 @@ describe('Issue #252: project agents nav link in the sidebar project block', () 
 })
 
 describe('Issue #252 (Behavioral SSR): default layout rendered with a project slug', () => {
-  test('renders a link to /acme/agents labelled nav.agents', async () => {
+  test('renders a link to /acme/agents labelled nav.projectAgents', async () => {
     const html = await renderToString(render({
       t: (key: string) => key,
       auth: { user: VueFull.ref({ email: 'test@example.com' }), logout: () => {} },
@@ -121,11 +122,15 @@ describe('Issue #252 (Behavioral SSR): default layout rendered with a project sl
       ],
       backTo: '/acme',
       navLinkClass: 'nav-link',
+      // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
+      navGroupOpen: { workspace: true, admin: true },
+      onNavGroupToggle: () => undefined,
+      groupSummaryClass: '',
       activeClass: 'active',
     }))
 
     expect(html).toContain('href="/acme/agents"')
-    expect(html).toMatch(/nav\.agents\s*<\/a>/)
+    expect(html).toMatch(/nav\.projectAgents\s*<\/a>/)
     // The global registry link is still there and is a different target.
     expect(html).toContain('href="/agents"')
   })
@@ -140,6 +145,10 @@ describe('Issue #252 (Behavioral SSR): default layout rendered with a project sl
       breadcrumbItems: [{ label: 'Koda', to: '/' }, { label: 'nav.agents' }],
       backTo: '/',
       navLinkClass: 'nav-link',
+      // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
+      navGroupOpen: { workspace: true, admin: true },
+      onNavGroupToggle: () => undefined,
+      groupSummaryClass: '',
       activeClass: 'active',
     }))
 

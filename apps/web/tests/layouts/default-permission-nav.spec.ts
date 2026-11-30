@@ -323,12 +323,12 @@ describe('P3b US-006: /admin/approval-policies follows the global approval.polic
     for (const [href] of ADMIN_LINKS) if (href !== '/admin/approval-policies') expect(hasLink(nav, href)).toBe(false)
   })
 
-  test('the link is labelled with the nav.approvalPolicies key', async () => {
+  test('the link is labelled with the nav.globalApprovalPolicies key', async () => {
     const nav = primaryNav(await renderLayout({ keys: ['approval.policy.manage'] }))
 
     const link = /<a href="\/admin\/approval-policies"[^>]*>([\s\S]*?)<\/a>/.exec(nav)?.[0]
     expect(link).toBeDefined()
-    expect(link).toContain('nav.approvalPolicies')
+    expect(link).toContain('nav.globalApprovalPolicies')
   })
 
   test('the source order survives: Roles, then the policy page, then Audit and the fleet links', async () => {

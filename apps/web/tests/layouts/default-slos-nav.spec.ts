@@ -57,6 +57,10 @@ describe('US-006 AC7 (Behavioral SSR): default layout renders /admin/slos top-le
       breadcrumbItems: [{ label: 'Koda', to: '/' }],
       backTo: '/',
       navLinkClass: 'nav-link',
+      // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
+      navGroupOpen: { workspace: true, admin: true },
+      onNavGroupToggle: () => undefined,
+      groupSummaryClass: '',
       activeClass: 'active',
     }
 

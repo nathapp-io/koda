@@ -48,6 +48,10 @@ describe('US-007 admin Skills nav link', () => {
         breadcrumbItems: [],
         backTo: '/',
         navLinkClass: 'nav-link',
+        // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
+        navGroupOpen: { workspace: true, admin: true },
+        onNavGroupToggle: () => undefined,
+        groupSummaryClass: '',
         activeClass: 'active',
         ...adminNavFlags(holdsAdminKeys ? ADMIN_NAV_KEYS : []),
       }),
