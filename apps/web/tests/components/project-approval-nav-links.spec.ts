@@ -50,7 +50,8 @@ describe('us-006 AC-8: the project inbox link follows the project decide keys', 
     const m = mountLinks('sandbox', ['approval.decide'])
 
     expect(m.hrefs()).toContain('/sandbox/approvals')
-    expect(m.text('/sandbox/approvals')).toBe('Approvals')
+    // R3-9: the project links name their scope.
+    expect(m.text('/sandbox/approvals')).toBe('Project approvals')
     m.app.unmount()
   })
 
@@ -74,7 +75,7 @@ describe('us-006 AC-9: the project policy link follows approval.policy.read', ()
     const m = mountLinks('sandbox', ['approval.policy.read'])
 
     expect(m.hrefs()).toContain('/sandbox/approval-policies')
-    expect(m.text('/sandbox/approval-policies')).toBe('Approval policies')
+    expect(m.text('/sandbox/approval-policies')).toBe('Project approval policies')
     m.app.unmount()
   })
 

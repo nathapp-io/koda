@@ -152,12 +152,13 @@ const hasLink = (html: string, href: string): boolean => html.includes(`href="${
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('us-006 AC-7: /approvals follows the global mayDecide()', () => {
-  test('AC-7: approval.decide renders the global inbox link, labelled nav.approvals', async () => {
+  test('AC-7: approval.decide renders the global inbox link, labelled nav.allApprovals', async () => {
     const nav = primaryNav(await renderLayout({ keys: ['approval.decide'] }))
 
     expect(hasLink(nav, '/approvals')).toBe(true)
     const link = /<a href="\/approvals"[^>]*>([\s\S]*?)<\/a>/.exec(nav)?.[0]
-    expect(link).toContain('nav.approvals')
+    // R3-9: the global inbox names its scope.
+    expect(link).toContain('nav.allApprovals')
   })
 
   test('AC-7: a narrowed decide key is a decide key', async () => {
@@ -197,7 +198,7 @@ describe('us-006 AC-10: /admin/approval-policies follows the global approval.pol
 
     expect(hasLink(nav, '/admin/approval-policies')).toBe(true)
     const link = /<a href="\/admin\/approval-policies"[^>]*>([\s\S]*?)<\/a>/.exec(nav)?.[0]
-    expect(link).toContain('nav.approvalPolicies')
+    expect(link).toContain('nav.globalApprovalPolicies')
     expect(nav).toContain('nav.sectionAdmin')
   })
 

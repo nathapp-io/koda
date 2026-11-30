@@ -124,6 +124,10 @@ function renderProjectLayout(projectSlug: string | undefined): Promise<string> {
       breadcrumbItems: [],
       backTo: projectSlug ? `/${projectSlug}` : '/',
       navLinkClass: 'nav-link',
+      // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
+      navGroupOpen: { workspace: true, admin: true },
+      onNavGroupToggle: () => undefined,
+      groupSummaryClass: '',
       activeClass: 'active',
       ...adminNavFlags([]),
     }),

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, Clock, Brain, Code2, Rocket, Gauge, BarChart3, Settings, FolderKanban, SunMoon, Sparkles, ShieldCheck, MessagesSquare, ScrollText, Inbox } from 'lucide-vue-next'
+import { Search, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, Clock, Brain, Code2, Rocket, Gauge, BarChart3, Settings, FolderKanban, SunMoon, Sparkles, ShieldCheck, MessagesSquare, ScrollText, Inbox, KeyRound, CalendarClock, Wallet } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
@@ -22,6 +22,8 @@ const canReadSkills = computed(() => globalPermissions.value.has('skill.source.r
 const canReadRoles = computed(() => globalPermissions.value.has('role.read'))
 // US-007: Admin -> Audit log is a top-level destination, gated on the key `GET /audit` needs.
 const canReadAudit = computed(() => globalPermissions.value.has('audit.read'))
+// R3-11: the credential board and provider keys, under the global credential read key.
+const canReadFleetCredentials = computed(() => globalPermissions.value.has('fleet.credential.read'))
 // P3b US-006: `/approvals` is a top-level destination (the badge and the sidebar both lead there), so
 // the palette offers it. Any decide key counts, narrowed patterns included — hence `mayDecide()`.
 const mayDecideApprovals = computed(() => globalPermissions.value.mayDecide())
@@ -95,6 +97,12 @@ const commands = computed<Command[]>(() => {
   if (mayDecideApprovals.value) {
     list.push({ id: 'approvals', label: t('nav.approvals'), icon: Inbox, run: go('/approvals') })
   }
+  if (canReadFleetCredentials.value) {
+    list.push(
+      { id: 'fleet-credentials', label: t('nav.fleetCredentials'), icon: KeyRound, run: go('/admin/fleet/credentials') },
+      { id: 'fleet-provider-keys', label: t('nav.fleetProviderKeys'), icon: KeyRound, run: go('/admin/fleet/provider-keys') },
+    )
+  }
   const slug = props.projectSlug
   if (slug) {
     const hint = slug
@@ -110,6 +118,8 @@ const commands = computed<Command[]>(() => {
       { id: 'fleet-overview', label: t('nav.fleetOverview'), hint, icon: Gauge, run: go(`/${slug}/fleet/overview`) },
       { id: 'fleet', label: t('nav.fleetJobs'), hint, icon: Rocket, run: go(`/${slug}/fleet`) },
       { id: 'analytics', label: t('nav.fleetAnalytics'), hint, icon: BarChart3, run: go(`/${slug}/fleet/analytics`) },
+      { id: 'fleet-schedules', label: t('nav.fleetSchedules'), hint, icon: CalendarClock, run: go(`/${slug}/fleet/schedules`) },
+      { id: 'fleet-budgets', label: t('nav.projectFleetBudgets'), hint, icon: Wallet, run: go(`/${slug}/fleet/budgets`) },
       { id: 'settings', label: t('nav.settings'), hint, icon: Settings, run: go(`/${slug}/settings`) },
     )
   }

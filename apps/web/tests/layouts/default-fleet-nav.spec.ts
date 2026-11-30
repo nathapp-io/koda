@@ -54,6 +54,10 @@ describe('Fleet admin nav links', () => {
         breadcrumbItems: [],
         backTo: '/',
         navLinkClass: 'nav-link',
+        // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
+        navGroupOpen: { workspace: true, admin: true },
+        onNavGroupToggle: () => undefined,
+        groupSummaryClass: '',
         activeClass: 'active',
         ...adminNavFlags(holdsAdminKeys ? ADMIN_NAV_KEYS : []),
       }),
@@ -79,8 +83,8 @@ describe('Fleet admin nav links', () => {
     expect(html.match(/<a href="\/admin\/fleet\/runners"[^>]*>[\s\S]*?<\/a>/)?.[0]).toContain('nav.fleetRunners')
     expect(html.match(/<a href="\/admin\/fleet\/repos"[^>]*>[\s\S]*?<\/a>/)?.[0]).toContain('nav.fleetRepos')
     expect(html.match(/<a href="\/admin\/fleet\/budgets"[^>]*>[\s\S]*?<\/a>/)?.[0]).toContain('nav.fleetBudgets')
-    expect(html.match(/<a href="\/admin\/fleet\/analytics"[^>]*>[\s\S]*?<\/a>/)?.[0]).toContain('nav.fleetAnalytics')
-    expect(html.match(/<a href="\/admin\/fleet"[^>]*>[\s\S]*?<\/a>/)?.[0]).toContain('nav.fleetOverview')
+    expect(html.match(/<a href="\/admin\/fleet\/analytics"[^>]*>[\s\S]*?<\/a>/)?.[0]).toContain('nav.allFleetAnalytics')
+    expect(html.match(/<a href="\/admin\/fleet"[^>]*>[\s\S]*?<\/a>/)?.[0]).toContain('nav.allFleetOverview')
     // US-010: the retired fleet inbox link is gone; /approvals in the workspace block replaced it.
     expect(html).not.toContain('href="/admin/fleet/approvals"')
     // D425: the overview is the first admin fleet link.

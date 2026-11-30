@@ -64,6 +64,10 @@ describe('US-004 AC9 (Behavioral SSR): default layout renders /<slug>/memory pro
       ],
       backTo: '/acme',
       navLinkClass: 'nav-link',
+      // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
+      navGroupOpen: { workspace: true, admin: true },
+      onNavGroupToggle: () => undefined,
+      groupSummaryClass: '',
       activeClass: 'active',
     }
 
@@ -130,6 +134,10 @@ describe('US-004 AC9 (Behavioral SSR): default layout renders /<slug>/memory pro
       ],
       backTo: '/other-project',
       navLinkClass: 'nav-link',
+      // R3-9: the collapsible Workspace/Admin groups' state, open as outside a project.
+      navGroupOpen: { workspace: true, admin: true },
+      onNavGroupToggle: () => undefined,
+      groupSummaryClass: '',
       activeClass: 'active',
     }
 
