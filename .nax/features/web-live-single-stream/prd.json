@@ -3,7 +3,7 @@
   "feature": "web-live-single-stream",
   "branchName": "feat/web-live-single-stream",
   "createdAt": "2026-11-30T08:09:22.427Z",
-  "updatedAt": "2026-11-30T08:23:52.363Z",
+  "updatedAt": "2026-11-30T08:31:51.331Z",
   "userStories": [
     {
       "id": "US-001",
@@ -137,14 +137,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Concurrent stream decoding, failure isolation and abort fan-out introduce a new server abstraction; forwarding auth cookies invokes the security override."
+        "reasoning": "Concurrent stream decoding, failure isolation and abort fan-out introduce a new server abstraction; forwarding auth cookies invokes the security override.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/server/utils/live-proxy.ts",
@@ -160,7 +163,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "6bb6e23c8c0d64dbc28fc0ad468dfd38f6f54f2f"
     },
     {
       "id": "US-004",
