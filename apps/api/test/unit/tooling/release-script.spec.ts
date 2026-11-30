@@ -8,7 +8,7 @@ import { REPO_ROOT } from './helpers/workflow-steps';
 // Git runs with an empty global config, so the developer's hooks and identity never apply, and nothing here
 // touches the real checkout.
 
-const MANIFESTS = ['package.json', 'apps/api/package.json', 'apps/cli/package.json', 'apps/web/package.json'];
+const MANIFESTS = ['package.json', 'apps/api/package.json', 'apps/cli/package.json', 'apps/runner/package.json', 'apps/web/package.json'];
 
 interface Fixture {
   work: string;
@@ -224,14 +224,14 @@ describe('release script: planning the version bump', () => {
 });
 
 describe('release script: preparing the release PR', () => {
-  it('pushes release/vX.Y.Z with one commit of the four manifests and bun.lock, opens the PR, returns to main', () => {
+  it('pushes release/vX.Y.Z with one commit of the five manifests and bun.lock, opens the PR, returns to main', () => {
     const fixture = makeFixture();
     const run = release(fixture, ['patch'], 'y\n', withStubs(fixture));
     expect(run.status).toBe(0);
     expect(git(fixture, fixture.origin, 'branch', '--list', 'release/v0.4.3')).toContain('release/v0.4.3');
     expect(git(fixture, fixture.origin, 'rev-list', '--count', 'main..release/v0.4.3')).toBe('1');
     const changed = git(fixture, fixture.origin, 'diff', '--name-only', 'main', 'release/v0.4.3').split('\n').sort();
-    expect(changed).toEqual(['apps/api/package.json', 'apps/cli/package.json', 'apps/web/package.json', 'bun.lock', 'package.json']);
+    expect(changed).toEqual(['apps/api/package.json', 'apps/cli/package.json', 'apps/runner/package.json', 'apps/web/package.json', 'bun.lock', 'package.json']);
     expect(git(fixture, fixture.origin, 'log', '-1', '--format=%s', 'release/v0.4.3')).toBe('chore: release v0.4.3');
     expect(git(fixture, fixture.origin, 'show', 'release/v0.4.3:bun.lock')).toBe('lock 0.4.3');
     expect(ghCalls(fixture)).toMatch(/pr create .*--head release\/v0\.4\.3/);

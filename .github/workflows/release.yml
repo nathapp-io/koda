@@ -99,8 +99,8 @@ jobs:
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "created=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-      # Every manifest that ships under the release version must carry the tag (RELEASING.md). The runner is
-      # versioned on its own and is not checked. This stays inline: a re-publish runs main's workflow against an
+      # Every manifest that ships under the release version must carry the tag (RELEASING.md), the runner
+      # included. This stays inline: a re-publish runs main's workflow against an
       # old tag's checkout, where a newer script would not exist.
       - name: Validate version
         env:
@@ -108,7 +108,12 @@ jobs:
         run: |
           set -euo pipefail
           status=0
-          for manifest in package.json apps/api/package.json apps/cli/package.json apps/web/package.json; do
+          for manifest in package.json apps/api/package.json apps/cli/package.json apps/runner/package.json apps/web/package.json; do
+            # A tag from before the runner shipped on npm (a re-dispatch of an old tag) has it private and on its own version.
+            if [ "$(node -p "require('./${manifest}').private === true")" = "true" ]; then
+              echo "${manifest} is private at this tag; not checked"
+              continue
+            fi
             version="v$(node -p "require('./${manifest}').version")"
             if [ "$version" != "$TAG" ]; then
               echo "::error::${manifest} is at ${version}, not ${TAG}"
@@ -412,17 +417,77 @@ jobs:
           NPM_CONFIG_PROVENANCE: "true"
         run: npm publish --access public --tag "$NPM_TAG" --provenance
 
+  # ─── Runner: npm publish ──────────────────────────────────────────────────────
+
+  # The runner ships as one bundled entry (fleet-protocol inlined, npm dependencies external). The pack smoke installs
+  # the packed tarball from the registry and runs it before anything publishes (RELEASING.md).
+  runner:
+    needs: info
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.info.outputs.tag }}
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      # Same rule as the cli job: npm versions are immutable, so a version already on npm is left alone.
+      - name: Check npm for this runner version
+        id: npm
+        env:
+          VERSION: ${{ needs.info.outputs.version }}
+        run: |
+          # A tag from before the runner shipped on npm has it private: nothing to publish (a re-dispatch of an old tag).
+          if [ "$(node -p "require('./apps/runner/package.json').private === true")" = "true" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::apps/runner is private at this tag; skipping publish"
+          elif npm view "@nathapp/koda-runner@${VERSION}" version >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::@nathapp/koda-runner@${VERSION} is already on npm; skipping publish"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.npm.outputs.published != 'true'
+        run: bun install --frozen-lockfile
+
+      - name: Build and smoke the runner package
+        if: steps.npm.outputs.published != 'true'
+        working-directory: apps/runner
+        run: bun run pack:smoke
+
+      - name: Publish runner to npm
+        if: steps.npm.outputs.published != 'true'
+        working-directory: apps/runner
+        env:
+          NPM_TAG: ${{ needs.info.outputs.npm_tag }}
+          NPM_CONFIG_PROVENANCE: "true"
+        run: npm publish --access public --tag "$NPM_TAG" --provenance
+
   # ─── Docker ───────────────────────────────────────────────────────────────────
 
   # Each image builds once per platform, each on its native runner: arm64 under QEMU on an x86 runner took 9-11
   # minutes per image. Each build pushes its platform image by digest only; the docker job below publishes the tags.
   # No layer cache: GitHub Actions caches are scoped to the ref that wrote them, so a tag's cache (2.5 GB) was never
   # readable by the next tag and only evicted CI's caches.
-  # Images push only after the CLI job succeeded (review E/BUG-4), so a failed release never leaves new images
-  # behind a version that npm rejected.
+  # Images push only after the CLI and runner jobs succeeded (review E/BUG-4), so a failed release never leaves new
+  # images behind a version that npm rejected.
   docker-build:
     name: docker-build (${{ matrix.app }}, ${{ matrix.arch }})
-    needs: [info, cli]
+    needs: [info, cli, runner]
     strategy:
       fail-fast: true
       matrix:
@@ -582,7 +647,7 @@ jobs:
   # ─── GitHub Release ───────────────────────────────────────────────────────────
 
   release:
-    needs: [info, cli, docker]
+    needs: [info, cli, runner, docker]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the release

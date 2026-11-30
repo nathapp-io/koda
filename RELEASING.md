@@ -1,13 +1,13 @@
 # Releasing koda
 
-One version is shared by the root `package.json` and the api, cli and web apps. One `vX.Y.Z` tag publishes:
+One version is shared by the root `package.json` and the api, cli, runner and web apps. One `vX.Y.Z` tag publishes:
 
-- `@nathapp/koda-cli` to npm
+- `@nathapp/koda-cli` and `@nathapp/koda-runner` to npm
 - `nathapp/koda-api` and `nathapp/koda-web` to Docker Hub (linux/amd64 and linux/arm64)
 - a GitHub Release with generated notes
 
-The runner (`apps/runner`) is versioned on its own and is not published by a release. Its version is what
-`koda-runner --version` and the sync `daemonVersion` report, so a release never changes it.
+The runner's version is what `koda-runner --version` and the sync `daemonVersion` report, so they name the koda
+release a runner came from. Hosts install it with `bun add -g` ([runner guide](docs/deployment/runner.md)).
 
 Releases are maintainer-initiated only, and every tag push needs its own approval.
 
@@ -32,7 +32,7 @@ above the current version:
 | `0.5.0-canary.1` | 0.5.0-canary.1 | refused (not above) |
 
 Before asking for confirmation it checks that the tag and the `release/vX.Y.Z` branch exist neither locally nor on
-`origin`, and that `gh` is signed in. It then sets the version in the four manifests, refreshes `bun.lock`, commits
+`origin`, and that `gh` is signed in. It then sets the version in the five manifests, refreshes `bun.lock`, commits
 `chore: release vX.Y.Z` on `release/vX.Y.Z`, pushes that branch, opens a PR labelled `skip-changelog` (so
 `.github/release.yml` leaves it out of the release notes) and returns to main. It never tags.
 main is protected, so the version only lands through that reviewed PR. If a step fails partway, the error says
@@ -60,15 +60,17 @@ clean main pushes the existing local tag.
 
 `.github/workflows/release.yml` then runs:
 
-1. `info`: validates the tag and checks that all four manifests carry its version. The release runs no tests
+1. `info`: validates the tag and checks that all five manifests carry its version. The release runs no tests
    itself, so it then requires the tagged commit to be on main and to have a passing CI run, waiting up to 45
    minutes for one. Only push and manual CI runs count: a pull_request run tests the PR's merge ref, not this
    commit. A run cancelled by main's CI concurrency (a later merge) is not a result, so it keeps waiting for a
    re-run. It then works out the release channels below from the tags on `origin`.
 2. `cli`: publishes `@nathapp/koda-cli` with provenance. A version already on npm is skipped.
+   `runner` (in parallel): builds `@nathapp/koda-runner`, runs `bun run pack:smoke` (packs it, installs the tarball
+   from the registry, runs the installed `koda-runner`), then publishes it the same way.
 3. `docker-build`: builds each image once per platform, each on its native runner (`ubuntu-latest` for amd64,
-   `ubuntu-24.04-arm` for arm64; no QEMU), and pushes it by digest only. These jobs start only after the CLI job
-   succeeded. No layer cache is kept: Actions caches are scoped to the ref that wrote them, so a tag's cache could
+   `ubuntu-24.04-arm` for arm64; no QEMU), and pushes it by digest only. These jobs start only after the CLI and
+   runner jobs succeeded. No layer cache is kept: Actions caches are scoped to the ref that wrote them, so a tag's cache could
    never serve the next tag.
 4. `docker`: per app, publishes the tags below as one multi-arch image over the two platform digests, then checks
    that the published image has both platforms. It refuses unless both digests arrived and every tag names that
@@ -105,8 +107,8 @@ A canary is the safe way to exercise the whole pipeline: it moves only `:canary`
 
 ## Trusted publishing and secrets
 
-The CLI publishes through npm trusted publishing (OIDC), with no token. The npm settings of `@nathapp/koda-cli`
-must list this trusted publisher:
+The CLI and the runner publish through npm trusted publishing (OIDC), with no token. The npm settings of
+`@nathapp/koda-cli` and `@nathapp/koda-runner` must each list this trusted publisher:
 
 | Field | Value |
 |---|---|
@@ -114,6 +116,12 @@ must list this trusted publisher:
 | Repository | `koda` |
 | Workflow filename | `release.yml` |
 | Environment | `release` |
+
+npm attaches a trusted publisher only to a package that exists, so a new package is published once by hand first
+(the runner's first publish): a maintainer logged in to npm runs, on clean main,
+`cd apps/runner && bun run pack:smoke && npm publish --access public`, adds the trusted publisher above, and then
+tags the next release within 2 days (a new trusted-publisher configuration must see its first publish within 2 days,
+[npm docs](https://docs.npmjs.com/trusted-publishers)).
 
 The `release` environment holds `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`,
 `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Its deployment policy allows `main` and `v*` tags.
