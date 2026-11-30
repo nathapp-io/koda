@@ -3,7 +3,7 @@
   "feature": "web-live-single-stream",
   "branchName": "feat/web-live-single-stream",
   "createdAt": "2026-11-30T08:09:22.427Z",
-  "updatedAt": "2026-11-30T08:09:22.427Z",
+  "updatedAt": "2026-11-30T08:21:13.867Z",
   "userStories": [
     {
       "id": "US-001",
@@ -29,14 +29,17 @@
         "contract"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "simple",
         "testStrategy": "tdd-simple",
-        "reasoning": "Pure additive whitelist mappings in one production module using existing grammar; no authorization or session logic changes."
+        "reasoning": "Pure additive whitelist mappings in one production module using existing grammar; no authorization or session logic changes.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/server/utils/live-proxy.ts"
@@ -46,7 +49,11 @@
         "apps/web/tests/lib/live-mux-contract.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "1517d71f4382ebdc063bef7102ffc6ac4e5403bf"
     },
     {
       "id": "US-002",
@@ -93,7 +100,10 @@
         "apps/web/tests/lib/live-mux-request.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-003",
@@ -143,7 +153,10 @@
         "apps/web/tests/server/live-mux.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-004",
@@ -186,7 +199,10 @@
         "apps/web/tests/server/live-route.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-005",
@@ -231,7 +247,10 @@
         "apps/web/tests/lib/live-mux.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-006",
@@ -278,7 +297,10 @@
         "When a virtual source has been explicitly closed, subsequent project:web/ticket events do not invoke that source's listeners."
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-007",
@@ -324,7 +346,10 @@
         "apps/web/tests/lib/live-mux-reconnect.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-008",
@@ -372,7 +397,10 @@
         "apps/web/tests/lib/live-mux-errors.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-009",
@@ -445,7 +473,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     }
   ],
   "analysis": "Repository inspection and goal\n- Graph-first navigation was unavailable because this session exposes no codebase-memory MCP tools; discovery used direct Read/Grep tools against the supplied repository root. No implementation or tests were executed while drafting this PRD.\n- This is an enhancement of an existing Nuxt 4 SSR application, NOT Next.js despite the supplied detected metadata. apps/web/package.json:6 declares nuxt build, :33 declares Nuxt ^4.6.4, and apps/web/nuxt.config.ts:24 configures Nuxt. The app-specific source of truth is .nax/mono/apps/web/context.md:1. All nine stories run in apps/web, with the exact dependency graph in the binding structure. The parenthetical US numbers in the spec's New symbols block are stale relative to its Stories section; use this PRD's binding ids: mapping US-001, request contract US-002, server core US-003, route US-004, client US-005 through US-008, singleton/integration US-009.\n- docs/ux/redesign/AUDIT-2026-11.md:269 documents the R3-1 evidence: 52.8 s queued document request with three tabs, 30-51 s document waits and 48 s KB search in one tab, exactly six established browser sockets, while curl takes 5-30 ms. Done means one physical /api/live EventSource per tab for all mapped channels, preserving live board, bell and thread behavior, not an API throughput change or a promise to support unlimited tabs under HTTP/1.1.\n\nCurrent architecture and read-only seams\n- apps/web/composables/useUserEvents.ts:8 pins USER_EVENTS_URL='/api/me/events', :10 pins the 60 s poll, :17 creates a module-level createProjectEventHub on first mount, :19 constructs EventSource directly, and :37-51 starts polling, guards absent EventSource, subscribes and unsubscribes. apps/web/composables/useProjectEvents.ts:17-24 owns a separate module-level hub; :19 constructs another source; :35-43 guards the browser and subscribes to apiPath`/api/projects/${slug}/events`. Preserve both hubs, URLs, latestRefresh callbacks, guards, lifecycle and polling; only replace their createEventSource dependency and remove obsolete type imports if unused.\n- apps/web/composables/useThread.ts:32-58 constructs the project thread controller and stream dependency; :47 creates a direct EventSource. Its mounted guard and load-before-start sequence at :92-106 deliberately allow a failed initial load to start streaming but forbid an unmount racing a load from reopening it. Its loading/transcript/error behavior is unrelated and must stay unchanged. apps/web/composables/useWorkspaceThread.ts:30-53 is the analogous personal-thread adapter; :45 constructs EventSource and :72-87 owns the same guarded lifecycle. Only these four production new EventSource sites were found by text search.\n- apps/web/lib/project-event-stream.ts:100 defines the structural EventSourceLike interface: readonly readyState, nullable onopen/onerror, addEventListener(type, listener receiving {data:string}), close(). :117 defines CLOSED=2; :206 onward implements createProjectEventStream. Its onopen resets failures and resyncs only after hadError; onerror sets hadError and performs terminal recovery only at state 2. It owns parsing, a 200-id dedupe window, backoff, tri-state refresh and recovery limits. Do not alter this implementation.\n- apps/web/lib/thread-event-stream.ts:73 onward implements createThreadEventStream using the same dependency types. onopen resets caughtUp, ready marks live and catches up once per connection, and any onerror drops the live flag; only terminal errors initiate auth/backoff recovery. Preserve it. Tests for reconnect readiness must emit channel/@open before the new ready frame so the unchanged caughtUp reset runs.\n- apps/web/lib/project-event-hub.ts:19 creates streams by URL and fans events to current subscribers; :34-53 holds a URL until its final unsubscribe. It intentionally retains a given-up stream while subscribers remain. The mux sits below this hub, not in place of it.\n- apps/web/server/utils/live-proxy.ts:12 and :42 contain module-private slug and thread-id patterns; :14-18 exports text/event-stream, no-cache/no-transform, no-buffering headers; :89-108 exports openLiveUpstreamUrl. It creates an AbortController, registers the supplied close callback, forwards accept plus the original cookie, maps thrown fetch to 502, and returns either a body stream or an error status/body. Leave this file untouched, copying only the two regexes into the pure contract. The helper uses upstream.ok; the design assumes the API SSE success response is 200.\n- apps/web/server/utils/proxy-target.ts:11-15 resolves a server-owned path against apiInternalUrl and appends /api only when necessary. Never pass a client-provided arbitrary upstream URL; the grammar-to-path whitelist is the mux boundary.\n- apps/web/server/api/me/events.get.ts:8-22 is the route template. The existing project, project-thread and workspace-thread routes are apps/web/server/api/projects/[slug]/events.get.ts:9, apps/web/server/api/projects/[slug]/threads/[id]/events.get.ts:10 and apps/web/server/api/threads/[id]/events.get.ts:10. All use response close (not request close), forward cookies, preserve LIVE_STREAM_HEADERS and catch sendStream rejection. Keep these four routes and their tests for fallback/rollback.\n- apps/web/nuxt.config.ts:76-90 documents the runtime catch-all proxy and server-only apiInternalUrl; the new specific filesystem route /api/live supersedes the catch-all for that path without changing proxy configuration. Its pure contract import is ../../lib/live-mux-contract from server/api/live.get.ts; use a relative import for Nitro. No server globals, Vue or browser globals may enter the shared contract.\n- apps/api/src/config/live.config.ts:12 sets MAX_LIVE_STREAMS_PER_USER=10. Every mux channel is still a separate API stream with independent authorization and cap accounting. No API, OpenAPI, CLI client, database or runner changes are required.\n\nTarget architecture and dependency order\n- US-001 creates the pure bidirectional whitelist for me, project:<slug>, thread:<slug>:<id> and workspace-thread:<id>. Exact whole-string grammar is slug ^[a-z0-9]+(-[a-z0-9]+)*$ and thread id ^[A-Za-z0-9_-]{1,64}$. libs cannot import server utilities.\n- US-002 extends the same contract with deterministic sorted/deduplicated URLSearchParams requests, maximum six distinct valid channels, namespaced event names and control constants. Validate every input before count enforcement; missing/empty list, empty value, invalid grammar and excess distinct channels have distinct prescribed 400 bodies.\n- US-003 merges independently opened upstreams into a ReadableStream. Retain partial decoded frames across byte chunks, split on LF blank lines, rename only event lines and preserve id/data text and frame boundaries. Emit @open before upstream frames and @closed with the refusal status or 502 for fetch/body failure/EOF. One channel failure cannot kill another; finish when all are closed. Register exactly one browser-disconnect callback and fan it out to per-upstream abort registrars supplied to the existing helper. Prevent completion/abort races from writing after shutdown. No Last-Event-ID forwarding or slow-browser backpressure redesign.\n- US-004 adds the Nitro route around validation and the merger. Invalid requests must not fetch anything. Valid transport always uses SSE headers; per-channel refusal is represented inside SSE, not by failing the entire response.\n- In parallel after US-002, US-005 introduces framework-free virtual sources and namespaced listener routing. US-006 adds many virtual owners per channel; US-007 completes the zero-delay reconciliation of the desired set against the physical set; US-008 maps physical errors and composes the unchanged stream clients. Keep one physical source, re-register listeners on every replacement, support listeners added after opening, and prevent explicitly closed virtual sources from receiving events. A late join requires reconnect only after that channel's @open. A before-@open join can use the imminent control frame. Same-tick joins/closes that leave the desired set unchanged must not churn transport.\n- US-009 depends on US-004 and US-008 and is the production cutover: one lazily created client module singleton, runtime lookup of global EventSource on each physical open, safe absence of EventSource, explicit imports from ~/composables/useLiveMux in all four composables. No eager SSR transport or cross-request server singleton should be created. An inert structural source may satisfy the no-EventSource case without a browser connection; do not alter the public LiveMux return type.\n\nConsumers and compatibility impact\n- The bell invokes useUserEvents at apps/web/components/NotificationBell.vue:101; the notifications page invokes it at apps/web/pages/notifications.vue:59. Their handlers and polling remain unchanged. Project events feed the board (apps/web/pages/[project]/index.vue:54), ticket detail (apps/web/pages/[project]/tickets/[ref].vue:149), fleet jobs/logs (apps/web/pages/[project]/fleet/jobs/[id]/index.vue:209 and logs.vue:161), schedules, budgets, approval panels and TicketFleetRuns (apps/web/components/TicketFleetRuns.vue:53). No consumer should require a URL or handler change.\n- apps/web/pages/[project]/threads/[id].vue:31-33 combines useThread and useProjectEvents; apps/web/pages/threads/[id].vue:30 uses useWorkspaceThread. These are key three-/two-channel seam journeys. The existing per-URL hubs still prevent duplicate logical streams for ordinary page/header subscriptions; the mux must additionally tolerate page-remount overlap and duplicate virtual sources on one channel.\n- apps/web/lib/api-path.ts:11 encodes interpolated path segments. Valid slug/id strings use the unescaped allowed character set, so mapped existing URLs and contract channels agree without broadening accepted input. Unknown URLs are delegated unchanged to deps.createEventSource, not dropped or rewritten.\n\nVerification design and existing tests\n- apps/web/package.json:60-110 configures Jest in node with ~/ mapping, excludes tests/e2e and .nax, and compiles TypeScript with the local transformer. apps/web/package.json:14-17 defines unit and Playwright commands. Pure contract, server stream and virtual-source tests need no API/database or real sockets. Integration-labeled ACs in US-008 and US-009 are in-process composition/mount tests, not DB tests. Follow the spec's expected test file layout.\n- apps/web/tests/server/live-proxy.spec.ts:9 creates a streaming Response and :31 onward injects fetchImpl to inspect URLs, headers and AbortSignal; mirror this for merger tests using controllable bodies and readers. apps/web/tests/server/auth-me-route.spec.ts:4-17 demonstrates globalThis Nitro stubs and importing the real route. The new route harness must additionally stub getQuery, useRuntimeConfig, getRequestHeader, response setters and sendStream. sendStream must return a Promise and record the stream; do not await an infinite body to get the handler's result. Restore globals and close test streams.\n- apps/web/tests/lib/project-event-stream-recovery.spec.ts:28-109 supplies structural fake sources, a deterministic timer queue and tri-state auth outcomes. apps/web/tests/lib/thread-event-stream.spec.ts:5-38 supplies named event dispatch plus transient/terminal errors. Reuse these patterns rather than changing existing stream-client tests or APIs. New tests must separately assert data fan-out, cross-channel isolation, late listeners, channel sharing, coalescing and both error states.\n- apps/web/tests/helpers/mount-sfc.ts:11-12 and :203-246 show that imports are instantiated freshly rather than module-cached. An explicit ~/composables/useLiveMux alias pointing to one freshly loaded module per test is essential: otherwise each imported composable gets a different mux and a misleading multi-connection result. apps/web/tests/pages/fleet-dashboard-pages.spec.ts:39-69 shows a useVisiblePolling alias; use inert start/stop in the new probe because node lacks window/document. Provide real Vue lifecycle helpers plus useApi/useAuth globals, as in apps/web/tests/composables/useThread.spec.ts:112-128. Use immediately resolved detail/messages stubs, real timers and a 5 ms wait after microtask/load settling so channels coalesce before asserting constructed URLs. The probe needs a toggled child for useThread because changing a prop alone does not tear down a setup-time composable.\n- Existing regression files that MUST change in US-009: apps/web/tests/composables/useThread.spec.ts:102-104 settles only setImmediate, :130 asserts the old URL, :239 onward and :381 onward emit bare thread/ready frames; update to /api/live?channel=thread%3Aweb%3Ath1 and thread:web:th1/<type>, wait a real 5 ms, and account for zero-delay connect/disconnect timers with 1 ms fake-timer advances in terminal-recovery tests. apps/web/tests/composables/useThread-lifecycle.spec.ts:51-53 needs the timer wait and :78 the mux URL, preserving failed-load and unmount-race assertions. apps/web/tests/composables/useWorkspaceThread.spec.ts:74-76 needs the timer wait, :136 and :185 the workspace mux URL, and ready emissions at :186 and :200 must be workspace-thread:t1/ready.\n- apps/web/tests/e2e/notifications.e2e.spec.ts:37-40 waits for /api/me/events today; change to a 200 /api/live response with channel=me. apps/web/tests/e2e/live-board.spec.ts:36-43 waits for the old project route; change to /api/live plus channel=project%3A<slug>. Preserve the journeys proving bell delivery, board movement, comments and stream release. Never wait for networkidle on SSE pages.\n- apps/web/tests/composables/useUserEvents.spec.ts:8-34 and useProjectEvents.spec.ts:8-29 pin existing URLs, mount/unmount, guards and refresh callbacks, not the physical constructor; leave them unchanged. Existing lib event-stream and project-event-hub tests inject their own factories and need no changes. The workspace detail page test stubs EventSource but does not assert physical URL/names/counts; no change is required by this feature.\n- Generated acceptance material, if present when implementation runs, belongs in apps/web/.nax/features/web-live-single-stream/.nax-acceptance.test.ts, is not edited, and runs separately with bun test filtered by AC ids as documented in .nax/mono/apps/web/context.md:100. Ordinary Jest must not be reconfigured to discover it.\n\nRisks, failure behavior and migration\n- The central risk is concurrency/lifecycle rather than event parsing: asynchronous upstream completion, disconnect before fetch settles, reentrant onerror handlers closing virtual sources, late same-channel joins, and obsolete physical-source callbacks after replacement can leak transport or duplicate recovery. Track explicit-close separately from terminal readyState where needed; transient errors must not revive closed sources. Preserve only open memberships during coalesced reconnect and compare final desired sets to avoid no-op reconnects.\n- Before channel-set replacement, remaining nonclosed virtual sources must receive state 0 and onerror BEFORE physical close/new construction; this sets project hadError and drops thread live status. The new per-channel @open, not the physical onopen, sets virtual state 1. Project resync occurs once at the next open; thread catch-up occurs on ready after @open reset. Virtual listeners must survive replacements.\n- Refusal/end handling deliberately changes from native transient EOF reconnect to per-channel terminal @closed status 502. Other channels keep flowing, while existing stream clients independently back off, refresh auth and create replacement virtual sources. Preserve 401/403/429 statuses in control payloads without interpreting them as new frontend authorization rules. The mux and route do not mint, rotate or expose tokens. Cookie forwarding and auth-recovery composition receive the strict security test strategy.\n- There is no automatic physical reopen on terminal physical error until a virtual source is newly created. Closed virtual sources remain closed through transient errors. Browser native auto-reconnect at physical state 0 still fans transient errors out to every eligible virtual source.\n- A physical reconnect briefly overlaps upstream release at the API, so the unchanged ten-stream per-user cap can refuse a channel with 429; existing terminal recovery is the chosen behavior. One per tab reduces HTTP/1.1 browser socket pressure but does not lower API stream counts. Cross-tab sharing, sticky sessions, dynamic in-place subscription, HTTP/2, CRLF framing, replay and backpressure are explicitly deferred.\n- Rollout is additive: land contract, merger/route and client stages first, then switch the four factories atomically in US-009. Keep all four fallback Nuxt routes and live-proxy untouched so reverting the factory cutover restores the original transport without API deployment, data migration or client generation. There are no new dependencies or user-facing UI/i18n strings. The prescribed plain-text 400 bodies and wire control statuses are protocol text, not UI copy. No board/layout/token redesign is included.\n\nSecond-pass adversarial audit\n- Re-read the persisted spec's complete Acceptance Criteria, Failure Handling, Out of Scope, Stories, Context Files and Modifies sections, plus the web context and the real stream readiness, proxy and polling-harness seams. This is a requirements review, not an execution claim. All 91 numbered spec criteria survive in their original stories. The following ledger maps every spec-local AC number to its one-based acceptanceCriteria array position; added failure-mode criteria are appended so the original mapping stays stable.\n- US-001: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12. US-002: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14, 15->15. US-003: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12. US-004: 1->1, 2->2, 3->3, 4->4, 5->5. US-005: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10. US-006: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7. US-007: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11. US-008: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9. US-009: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10.\n- Preserved qualifiers include invalid-slug/no-channel-shape explanations, sorted/deduplicated/encoded URL behavior, validity before channel count, upstream order independence, exact frame ordering and chunk boundaries, isolation of the other channel, no physical creation on unknown-URL fallback, same URL for late joins, notification ordering before new construction, already-closed state retention, listeners surviving reconnect, parsed payload delivery and waiting for both thread load and the zero-delay timer. Original compound state/callback assertions remain intact rather than losing either part. All assertions are observable through returned values, recorded fetch/constructor calls, decoded stream bytes, callback calls or readyState/live changes.\n- Negative-path check by story: US-001 invalid slug/unknown shape; US-002 absent/empty/invalid/excess channels; US-003 403, thrown fetch, EOF and body error; US-004 rejected query with zero fetches; US-005 @closed and unknown URL; US-006 shared-channel refusal now explicitly fans @closed 403 out to both owners; US-007 same-tick subscription cancellation and last-owner shutdown create no replacement; US-008 transient/terminal errors and already-closed sources; US-009 absent global EventSource. Shared-channel refusal moved from suggestedCriteria into acceptanceCriteria to make US-006's failure case mandatory without changing any original AC.\n- The 13 Failure Handling rows are represented by US-002 AC8-15 and US-004 AC1-3/6 for validation, US-003 AC6-13 for upstream refusal/continuation/fetch/body/end/abort behavior, US-005 AC7-10 for channel terminal control and fallback identity, and US-008 AC1-4/10 for physical transient/terminal recovery gating.\n- Context alignment corrected: US-009 now lists the spec-recommended tests/pages/fleet-dashboard-pages.spec.ts instead of the less critical upstream lib/live-mux.ts, retaining all four adapter files within the five-file limit. Every other spec-recommended context file is present, including the upstream-created files that exist by dependency completion. Each story's own new files appear only in expectedFiles.\n- Dependencies and ids remain exactly binding: US-001 none; US-002->US-001; US-003->US-002; US-004->US-003; US-005->US-002; US-006->US-005; US-007->US-006; US-008->US-007; US-009->US-004,US-008. No nonexistent ids or added prerequisite edges.\n- Routing was reduced for bounded extensions: US-006 and US-007 are medium/tdd-simple because they extend an already-created single-module transport with deterministic injected-timer tests; US-008 is medium but keeps three-session-tdd because error mapping enters the existing session-recovery path. New abstraction stories US-003 and US-005 and cross-composable cutover US-009 retain complex routing for their actual integrations; cookie/session stories retain the security override. No production helper, dependency or file beyond the spec's architecture was introduced.\n- Compatibility assertions remain: US-005 unknown-URL identity/fallback; US-006 surviving owners; US-007 unchanged-set cancellation; US-008 unchanged project resync and thread ready/catch-up contracts plus retained listeners; US-009 parsed project/bell delivery and thread live state through the existing adapters. Descriptions do not change the stream clients, hub, fallback routes or polling. The thread composition setup explicitly sends @open before reconnect ready, matching apps/web/lib/thread-event-stream.ts:140-152.\n- All 14 feature-level exclusions are retained verbatim as separate top-level strings: (1) fallback-route deletion, (2) API changes/cap accounting, (3) HTTP/2/TLS, (4) in-place subscription/sticky sessions, (5) cross-tab sharing, (6) multi-channel session-refresh coordination, (7) polling fallback changes, (8) Last-Event-ID replay, (9) CRLF frames, (10) unnamed frames, (11) transient upstream-EOF recovery, (12) browser backpressure, (13) avoiding catch-up, (14) other Round 3 items/R3-58. Literal backslashes in the CRLF exclusion are JSON-escaped so its decoded string matches the spec. No story-local deferral has been hoisted into this list.\n- Final audit total: 91 original numbered ACs plus four explicit failure-mode extensions (US-003 body error, US-004 invalid-query no-fetch cases, US-006 shared-channel refusal, US-008 fresh virtual creation after terminal failure) = 95 acceptanceCriteria entries; optional additional hardening remains separate in suggestedCriteria.",
