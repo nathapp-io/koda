@@ -125,6 +125,19 @@ test('US-006 hardening: approvalTimeoutSec is clamped to the 30s..3600s bounds',
   expect(high.created[0]?.approvalTimeoutMs).toBe(3_600_000);
 });
 
+test('choice forms: a created session asks choices as text, since koda answers asks with text only', async () => {
+  const h = harness();
+  await h.open();
+  expect(h.created[0]?.choiceAnswers).toBe('text');
+});
+
+test('choice forms: a resumed session asks choices as text too', async () => {
+  const resumed: CreateAgentSessionOptions[] = [];
+  const h = harness({ resumeAgentSession: async (_id, options) => { resumed.push(options); return session; } });
+  await h.open({ thread: thread({ resume: true }) });
+  expect(resumed[0]?.choiceAnswers).toBe('text');
+});
+
 test('US-006 hardening: a duck-typed AGENT_SESSION_EXISTS error still falls back to resume', async () => {
   const h = harness({ createAgentSession: async () => { throw codedError('AGENT_SESSION_EXISTS'); } });
   const result = await h.open();
