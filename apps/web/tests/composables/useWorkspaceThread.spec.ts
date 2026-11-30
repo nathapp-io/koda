@@ -71,7 +71,13 @@ const g = globalThis as Record<string, unknown>
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 8; i += 1) await new Promise((resolve) => { setImmediate(resolve) })
+  // US-009: the mux opens the physical source on a zero-delay timer, which `setImmediate` turns can miss.
+  await new Promise((resolve) => { setTimeout(resolve, 5) })
+  for (let i = 0; i < 4; i += 1) await new Promise((resolve) => { setImmediate(resolve) })
 }
+
+/** The one physical connection the workspace thread's channel rides (US-009: the tab's multiplexer). */
+const THREAD_STREAM_URL = '/api/live?channel=workspace-thread%3At1'
 
 /** One transcript message (the API's ChatMessageDto shape the probe renders). */
 const chatMessage = (overrides: Record<string, unknown> = {}): ChatMessageDto => ({
@@ -118,7 +124,7 @@ describe('useWorkspaceThread (US-004)', () => {
     delete g.useAuth
   })
 
-  test('AC-8: mounted useWorkspaceThread loads /threads/t1 and opens one EventSource on /api/threads/t1/events', async () => {
+  test('AC-8: mounted useWorkspaceThread loads /threads/t1 and opens one EventSource for its mux channel', async () => {
     const get = jest.fn(async (path: string) => {
       if (path === THREAD_PATH) return thread()
       if (path === MESSAGES_PATH) return { items: [] }
@@ -133,7 +139,8 @@ describe('useWorkspaceThread (US-004)', () => {
     })
     await settle()
 
-    expect(StubEventSource.instances.map(source => source.url)).toEqual(['/api/threads/t1/events'])
+    // US-009: the physical source is the tab's multiplexer connection, not the per-channel route.
+    expect(StubEventSource.instances.map(source => source.url)).toEqual([THREAD_STREAM_URL])
     expect(get).toHaveBeenCalledWith(THREAD_PATH)
     expect(get).toHaveBeenCalledWith(MESSAGES_PATH, { query: { afterSeq: '0', limit: '200' } })
 
@@ -178,8 +185,8 @@ describe('useWorkspaceThread (US-002): the ready frame catches up the initial GE
       // The runner finishes after the snapshot and before the server accepts the subscription.
       server.finishTurn()
       const source = StubEventSource.instances[0]
-      expect(source.url).toBe('/api/threads/t1/events')
-      source.emit('ready')
+      expect(source.url).toBe(THREAD_STREAM_URL)
+      source.emit('workspace-thread:t1/ready')
       await settle()
 
       expect(server.get.mock.calls.filter(([path]) => path === MESSAGES_PATH)).toHaveLength(2)
@@ -196,7 +203,7 @@ describe('useWorkspaceThread (US-002): the ready frame catches up the initial GE
       expect(app.one('[data-testid="composer"]')?.props.disabled).toBe(true)
 
       server.finishTurn()
-      StubEventSource.instances[0].emit('ready')
+      StubEventSource.instances[0].emit('workspace-thread:t1/ready')
       await settle()
 
       expect(app.one('[data-testid="composer"]')?.props.disabled).toBe(false)

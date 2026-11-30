@@ -7,9 +7,9 @@
  */
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 import { apiPath } from '~/lib/api-path'
+import { useLiveMux } from '~/composables/useLiveMux'
 import { createThreadController, type ThreadController } from '~/lib/thread-controller'
 import { createThreadEventStream } from '~/lib/thread-event-stream'
-import type { EventSourceLike } from '~/lib/project-event-stream'
 
 /**
  * The workspace thread page's controller, plus the mount-load outcome the page's error state reads.
@@ -42,7 +42,8 @@ export function useWorkspaceThread(threadId: string): WorkspaceThreadController 
         apiPath`/api/threads/${threadId}/events`,
         handlers,
         {
-          createEventSource: (url) => new EventSource(url) as unknown as EventSourceLike,
+          // US-009: the tab's one physical connection; the mux turns this URL into its workspace-thread channel.
+          createEventSource: (url) => useLiveMux().createEventSource(url),
           refreshAuth: () => refreshSession(),
           setTimer: (fn, ms) => setTimeout(fn, ms),
           clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),

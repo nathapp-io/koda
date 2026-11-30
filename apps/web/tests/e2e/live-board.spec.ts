@@ -34,8 +34,10 @@ async function openAs(browser: Browser, email: string, password: string): Promis
 
 /** Navigate and resolve once this page's live stream answered 200. */
 async function gotoLive(page: Page, url: string, slug: string): Promise<void> {
+  // Since US-009 the tab opens one merged stream (`/api/live`) carrying the project's channel, not the
+  // per-channel route; the channel is URL-encoded in the query (`project%3A<slug>`).
   const streamOpen = page.waitForResponse(
-    (res) => res.url().includes(`/api/projects/${slug}/events`) && res.status() === 200,
+    (res) => res.url().includes('/api/live') && res.url().includes(`channel=project%3A${slug}`) && res.status() === 200,
     { timeout: 10000 },
   );
   await page.goto(url);

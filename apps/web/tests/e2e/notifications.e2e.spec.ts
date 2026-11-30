@@ -34,8 +34,9 @@ test.describe('Notifications (S4a)', () => {
     const ticket = await createTicket(token, slug, { title, type: 'BUG' });
     await webLogin(page, MEMBER.email, MEMBER.password);
 
+    // Since US-009 the browser opens one merged stream per tab instead of the per-channel route.
     const streamOpen = page.waitForResponse(
-      (res) => res.url().includes('/api/me/events') && res.status() === 200,
+      (res) => res.url().includes('/api/live') && res.url().includes('channel=me') && res.status() === 200,
       { timeout: 10000 },
     );
     await page.goto(`/${slug}`);

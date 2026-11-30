@@ -8,9 +8,9 @@
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { apiPath } from '~/lib/api-path'
 import { isUnavailableError } from '~/composables/useApi'
+import { useLiveMux } from '~/composables/useLiveMux'
 import { createThreadController, type ThreadController } from '~/lib/thread-controller'
 import { createThreadEventStream } from '~/lib/thread-event-stream'
-import type { EventSourceLike } from '~/lib/project-event-stream'
 
 export interface ProjectThreadController extends ThreadController {
   /** True while no detail has loaded and the initial read is pending. */
@@ -44,7 +44,8 @@ export function useThread(slug: string, threadId: string): ProjectThreadControll
         apiPath`/api/projects/${slug}/threads/${threadId}/events`,
         handlers,
         {
-          createEventSource: (url) => new EventSource(url) as unknown as EventSourceLike,
+          // US-009: the tab's one physical connection; the mux turns this URL into its thread channel.
+          createEventSource: (url) => useLiveMux().createEventSource(url),
           refreshAuth: () => refreshSession(),
           setTimer: (fn, ms) => setTimeout(fn, ms),
           clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),

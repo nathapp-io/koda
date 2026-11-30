@@ -8,8 +8,9 @@ const THREAD_PATH = '/projects/web/threads/th1'
 const MESSAGES_PATH = '/projects/web/threads/th1/messages'
 
 /**
- * Global EventSource stub: records every URL it was constructed with, and every frame the test asks
- * the stream to deliver (US-002 drives `ready` through it).
+ * Global EventSource stub: records every physical URL it was constructed with, and every frame the test
+ * asks the stream to deliver. Since US-009 the tab's streams ride the multiplexer, so the one physical
+ * source is `/api/live` and its frames are named `<channel>/<type>`.
  */
 class StubEventSource implements EventSourceLike {
   static instances: StubEventSource[] = []
@@ -100,7 +101,14 @@ const g = globalThis as Record<string, unknown>
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 8; i += 1) await new Promise((resolve) => { setImmediate(resolve) })
+  // US-009: the mux coalesces the channel set with a zero-delay timer, so the physical source exists only
+  // after a real timer turn — `setImmediate` alone can return before it fires.
+  await new Promise((resolve) => { setTimeout(resolve, 5) })
+  for (let i = 0; i < 4; i += 1) await new Promise((resolve) => { setImmediate(resolve) })
 }
+
+/** The one physical connection the thread's channel rides (US-009: the tab's multiplexer). */
+const THREAD_STREAM_URL = '/api/live?channel=thread%3Aweb%3Ath1'
 
 describe('useThread (US-003)', () => {
   afterEach(() => {
@@ -125,7 +133,7 @@ describe('useThread (US-003)', () => {
     })
     await settle()
 
-    expect(StubEventSource.instances.map(source => source.url)).toEqual(['/api/projects/web/threads/th1/events'])
+    expect(StubEventSource.instances.map(source => source.url)).toEqual([THREAD_STREAM_URL])
     expect(get).toHaveBeenCalledWith(THREAD_PATH)
     expect(get).toHaveBeenCalledWith(MESSAGES_PATH, { query: { afterSeq: '0', limit: '200' } })
 
@@ -157,7 +165,11 @@ describe('useThread (US-003)', () => {
       source.onerror?.({})
       // The refresh waits for the 1 s backoff, so a navigating page never sends it.
       expect(refreshSession).not.toHaveBeenCalled()
+      // The mux re-evaluates the channel set on a zero-delay timer once the stream closed.
+      jest.advanceTimersByTime(1)
       jest.advanceTimersByTime(1000)
+      // Any timer the recovery path armed has now run, so the instance count below is final.
+      jest.advanceTimersByTime(1)
     }
     finally {
       jest.useRealTimers()
@@ -247,7 +259,7 @@ describe('useThread (US-003): failed loads recover without another stream', () =
     })
     await settle()
     expect(app.one('[data-testid="thread-load-failed"]')).toBeDefined()
-    StubEventSource.instances[0].emit('thread', { id: 'event-1', threadId: 'th1', type: 'thread', at: '2026-10-14T00:00:00.000Z' })
+    StubEventSource.instances[0].emit('thread:web:th1/thread', { id: 'event-1', threadId: 'th1', type: 'thread', at: '2026-10-14T00:00:00.000Z' })
     await settle()
     expect(app.text()).toContain('Live recovery')
     expect(app.one('[data-testid="thread-load-failed"]')).toBeUndefined()
@@ -378,8 +390,8 @@ describe('useThread (US-002): the ready frame catches up the initial GET-to-subs
       // The runner finishes after the snapshot and before the server accepts the subscription.
       server.finishTurn()
       const source = StubEventSource.instances[0]
-      expect(source.url).toBe('/api/projects/web/threads/th1/events')
-      source.emit('ready')
+      expect(source.url).toBe(THREAD_STREAM_URL)
+      source.emit('thread:web:th1/ready')
       await settle()
 
       // The ready frame itself reconciled the thread and its messages: no reconnect needed.
@@ -397,7 +409,7 @@ describe('useThread (US-002): the ready frame catches up the initial GET-to-subs
       expect(app.one('[data-testid="composer"]')?.props.disabled).toBe(true)
 
       server.finishTurn()
-      StubEventSource.instances[0].emit('ready')
+      StubEventSource.instances[0].emit('thread:web:th1/ready')
       await settle()
 
       expect(app.one('[data-testid="composer"]')?.props.disabled).toBe(false)
