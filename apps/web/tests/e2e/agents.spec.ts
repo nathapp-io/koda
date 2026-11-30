@@ -25,11 +25,12 @@ test.describe('Agents', () => {
       const agentRow = page.getByRole('row').filter({ hasText: agentSlug });
       await expect(agentRow).toBeVisible();
       await expect(agentRow).toContainText(agentName);
-      await expect(agentRow).toContainText('ACTIVE');
+      // R3-55: statuses render through i18n (en "Active"), not the raw enum value.
+      await expect(agentRow).toContainText('Active');
 
       await updateAgentStatus(token, agentSlug, 'PAUSED');
       await page.reload();
-      await expect(page.getByRole('row').filter({ hasText: agentSlug })).toContainText('PAUSED');
+      await expect(page.getByRole('row').filter({ hasText: agentSlug })).toContainText('Paused');
 
       await deleteAgent(token, agentSlug);
       await page.reload();
