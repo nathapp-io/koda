@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -159,11 +159,13 @@ describe('CI change filter workflow step', () => {
     }
   });
 
+  // Every declared patch plus a sample path, so the patch-only checks still run while the repo declares none.
   function declaredPatches(): string[] {
     const manifest = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as {
-      patchedDependencies: Record<string, string>;
+      patchedDependencies?: Record<string, string>;
     };
-    return Object.values(manifest.patchedDependencies);
+    const declared = Object.values(manifest.patchedDependencies ?? {});
+    return [...new Set([...declared, 'patches/sample-package@1.0.0.patch'])];
   }
 
   function makeGitHistory(changedPath: string): { base: string; head: string; cwd: string } {
@@ -241,6 +243,11 @@ describe('CI change filter workflow step', () => {
         if (!task) throw new Error('Runner test task missing from Turbo dry run');
         return task.hash;
       };
+      // The sample patch is not in HEAD: write it first, so its edit below is still a patch-only change.
+      if (!existsSync(join(worktree, patch))) {
+        mkdirSync(join(worktree, patch, '..'), { recursive: true });
+        writeFileSync(join(worktree, patch), 'sample patch content\n');
+      }
       const baselineContents = readFileSync(join(worktree, patch));
       const baseline = taskHash();
       writeFileSync(join(worktree, patch), Buffer.concat([baselineContents, Buffer.from('\nchanged patch content\n')]));
