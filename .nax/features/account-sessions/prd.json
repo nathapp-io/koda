@@ -3,7 +3,7 @@
   "feature": "account-sessions",
   "branchName": "feat/account-sessions",
   "createdAt": "2026-11-30T15:07:24.831Z",
-  "updatedAt": "2026-11-30T16:24:28.871Z",
+  "updatedAt": "2026-11-30T16:28:35.903Z",
   "userStories": [
     {
       "id": "US-001",
@@ -502,14 +502,17 @@
         "dependency"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Pure helpers use a constrained third-party dependency and locale edits; session-related work receives the explicit security TDD override even for display-only code."
+        "reasoning": "Pure helpers use a constrained third-party dependency and locale edits; session-related work receives the explicit security TDD override even for display-only code.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/local-dates.ts"
@@ -544,7 +547,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "5bd361bd6fa43c9aed8177211f66ea029e69bdfe"
     },
     {
       "id": "US-007",
