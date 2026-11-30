@@ -2,6 +2,44 @@
 const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const THREAD_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 
+export const LIVE_MUX_PATH = '/api/live'
+export const MAX_MUX_CHANNELS = 6
+export const MUX_OPEN = '@open'
+export const MUX_CLOSED = '@closed'
+
+export function muxUrl(channels: readonly string[]): string {
+  const params = new URLSearchParams()
+  for (const channel of [...new Set(channels)].sort()) params.append('channel', channel)
+  const query = params.toString()
+  return query ? `${LIVE_MUX_PATH}?${query}` : LIVE_MUX_PATH
+}
+
+export function muxEventName(channel: string, type: string): string {
+  return `${channel}/${type}`
+}
+
+export type MuxChannelsResult =
+  | { kind: 'ok'; channels: string[] }
+  | { kind: 'error'; status: 400; body: string }
+
+export function parseMuxChannels(query: string | string[] | undefined): MuxChannelsResult {
+  if (query === undefined || (Array.isArray(query) && query.length === 0)) {
+    return { kind: 'error', status: 400, body: 'no live channel' }
+  }
+
+  const channels = typeof query === 'string' ? [query] : query
+  if (channels.some((channel) => upstreamPathForChannel(channel) === null)) {
+    return { kind: 'error', status: 400, body: 'invalid live channel' }
+  }
+
+  const uniqueChannels = [...new Set(channels)].sort()
+  if (uniqueChannels.length > MAX_MUX_CHANNELS) {
+    return { kind: 'error', status: 400, body: 'too many live channels' }
+  }
+
+  return { kind: 'ok', channels: uniqueChannels }
+}
+
 /** Convert one of the existing browser live URLs to its mux channel. */
 export function muxChannelForUrl(url: string): string | null {
   if (url === '/api/me/events') return 'me'
