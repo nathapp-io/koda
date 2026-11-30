@@ -1,12 +1,24 @@
 <template>
-  <div class="flex items-center gap-2">
+  <div class="flex flex-wrap items-center gap-2">
     <Switch
       :checked="repo.fixAllowUnprotected"
       :disabled="!allowed || saving"
-      :aria-label="t('fleet.repos.fixUnprotected.toggle')"
+      :aria-label="t('fleet.repos.fixUnprotected.label')"
+      :aria-describedby="hintId"
       @update:checked="toggle"
     />
-    <span class="text-xs text-muted-foreground">{{ t(props.repo.provider === 'gitlab' ? 'fleet.repos.fixUnprotected.hintGitlab' : 'fleet.repos.fixUnprotected.hint') }}</span>
+    <!-- R3-36: a short visible label names the switch; the provider's safety hint is its description, opened on demand. -->
+    <span class="whitespace-nowrap text-xs" aria-hidden="true">{{ t('fleet.repos.fixUnprotected.label') }}</span>
+    <button
+      type="button"
+      class="inline-flex h-5 w-5 items-center justify-center rounded-full border border-border text-[10px] text-muted-foreground hover:bg-muted"
+      :aria-expanded="hintOpen"
+      :aria-controls="hintId"
+      :aria-label="t('fleet.repos.hintToggle')"
+      :data-testid="`${testId}-hint-toggle`"
+      @click="hintOpen = !hintOpen"
+    >?</button>
+    <span :id="hintId" :class="hintOpen ? 'basis-full text-xs text-muted-foreground' : 'sr-only'" data-testid="fleet-repo-fix-unprotected-hint">{{ hint }}</span>
     <p v-if="notice" class="text-xs text-muted-foreground">{{ notice }}</p>
     <p v-if="error" role="alert" class="text-xs text-muted-foreground">{{ error }}</p>
   </div>
@@ -23,6 +35,10 @@ const emit = defineEmits<{ (e: 'saved', repo: FleetRepo): void }>()
 const { t } = useI18n()
 const { permissions } = useGlobalPermissions()
 const allowed = computed(() => permissions.value.has('fleet.repo.fix.unprotected'))
+const testId = 'fleet-repo-fix-unprotected'
+const hintId = computed(() => `${testId}-hint-${props.repo.id}`)
+const hintOpen = ref(false)
+const hint = computed(() => t(props.repo.provider === 'gitlab' ? 'fleet.repos.fixUnprotected.hintGitlab' : 'fleet.repos.fixUnprotected.hint'))
 const { setFixUnprotected } = useFleetRepos()
 const saving = ref(false)
 const notice = ref('')

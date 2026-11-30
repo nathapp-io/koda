@@ -18,6 +18,7 @@ import { MemoryController } from './memory.controller';
 import { MemoryWriteGuard } from './memory-write.guard';
 import { MemoryWriteService } from './memory-write.service';
 import { MemoryReadController } from './memory-read.controller';
+import { MemoryTicketRefReader } from './memory-ticket-refs';
 import { CanonicalStateService } from './canonical-state.service';
 import { PrismaCanonicalStateRepository } from './prisma-canonical-state.repository';
 import { CANONICAL_STATE_REPOSITORY } from './domain/canonical-state.domain';
@@ -39,6 +40,7 @@ import { MemoryWriteModeService } from './memory-write-mode.service';
   imports: [ApprovalEngineModule, AuthRepositoryModule, PrismaModule, forwardRef(() => ProjectsModule), ProjectAccessModule, OutboxModule],
   controllers: [TimelineController, MemoryController, MemoryReadController],
   providers: [
+    MemoryTicketRefReader,
     PrismaTimelineRepository,
     TimelineService,
     PrismaCanonicalStateRepository,

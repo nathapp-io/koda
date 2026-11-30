@@ -48,6 +48,10 @@ describe('FleetRepoAutoReview', () => {
     expect(enKeys.length).toBeGreaterThan(0)
     expect(zhKeys).toEqual(enKeys)
   })
+  test('R3-36: a short visible label names the switch', () => {
+    const { app } = mounted()
+    expect(app.text()).toContain('fleet.repos.autoReview.label'); app.unmount()
+  })
   test('lists stored profiles when enabled (AC-4)', () => {
     const { app } = mounted({ current: repo({ autoReview: true, autoReviewProfiles: ['native-ds', 'review'] }) })
     expect(app.text()).toContain('native-ds'); expect(app.text()).toContain('review'); app.unmount()

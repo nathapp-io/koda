@@ -26,6 +26,7 @@ const {
   kindFilter,
   statusFilter,
   textFilter,
+  showStatusMirrors,
   loadMemory,
   applyFilters,
   loadMore,
@@ -128,9 +129,26 @@ function kindLabel(kind: string) {
   return te(key) ? t(key) : humanizeCode(kind)
 }
 
+/** R3-41: a known predicate reads as words; anything else is humanized (`assigned_to` -> "Assigned to"). */
+function predicateLabel(predicate: string): string {
+  const key = `memory.predicates.${predicate}`
+  return te(key) ? t(key) : humanizeCode(predicate)
+}
+
+/** R3-41: a status reads as a word, never the raw lowercase value. */
+function statusLabel(status: string): string {
+  const key = `memory.status.${status}`
+  return te(key) ? t(key) : humanizeCode(status)
+}
+
+/** R3-41: the API's ticket ref names the ticket; the short id is only the fallback for an unresolved one. */
+function ticketLabel(item: MemoryItem): string {
+  return item.ticketRef ?? `${t('memory.subject.ticket')} ${memorySubject(item.subject).short}`
+}
+
 function subjectLabel(item: MemoryItem): string {
   const subject = memorySubject(item.subject)
-  if (subject.type === 'ticket') return `${t('memory.subject.ticket')} ${subject.short}`
+  if (subject.type === 'ticket') return ticketLabel(item)
   if (subject.type === 'agent') return `${t('memory.subject.agent')} ${agentNames.nameOf(subject.id) ?? subject.short}`
   return item.subject
 }
@@ -150,7 +168,7 @@ function objectLabel(item: MemoryItem) {
       </template>
     </PageHeader>
 
-    <FilterBar columns="3">
+    <FilterBar columns="4">
       <div class="flex flex-col gap-1">
         <label for="memory-kind-filter" class="text-xs font-medium text-muted-foreground">{{ t('memory.filter.kind') }}</label>
         <select id="memory-kind-filter" v-model="kindFilter" :class="FILTER_CONTROL_CLASS" @change="applyAndToast">
@@ -164,7 +182,7 @@ function objectLabel(item: MemoryItem) {
         <label for="memory-status-filter" class="text-xs font-medium text-muted-foreground">{{ t('memory.filter.status') }}</label>
         <select id="memory-status-filter" v-model="statusFilter" :class="FILTER_CONTROL_CLASS" @change="applyAndToast">
           <option v-for="opt in STATUS_OPTIONS" :key="opt" :value="opt">
-            {{ opt || t('memory.filter.all') }}
+            {{ opt ? statusLabel(opt) : t('memory.filter.all') }}
           </option>
         </select>
       </div>
@@ -172,6 +190,10 @@ function objectLabel(item: MemoryItem) {
         <label class="text-xs font-medium text-muted-foreground">{{ t('memory.filter.search') }}</label>
         <input v-model="textFilter" type="search" maxlength="100" :placeholder="t('memory.searchPlaceholder')" :class="FILTER_CONTROL_CLASS">
       </div>
+      <label class="flex items-center gap-2 text-xs text-muted-foreground">
+        <input v-model="showStatusMirrors" type="checkbox" data-testid="memory-show-status-mirrors" @change="applyAndToast">
+        {{ t('memory.filter.showStatusMirrors') }}
+      </label>
     </FilterBar>
 
     <LoadingState v-if="isLoading" />
@@ -208,8 +230,8 @@ function objectLabel(item: MemoryItem) {
             <td class="px-4 py-3 font-mono text-xs">
               <template v-for="subject in [memorySubject(item.subject)]" :key="item.id">
                 <span :title="item.subject">
-                  <NuxtLink v-if="subject.type === 'ticket'" :to="`/${slug}/tickets/${subject.id}`">
-                    {{ t('memory.subject.ticket') }} {{ subject.short }}
+                  <NuxtLink v-if="subject.type === 'ticket'" :to="`/${slug}/tickets/${item.ticketRef ?? subject.id}`">
+                    {{ ticketLabel(item) }}
                   </NuxtLink>
                   <template v-else-if="subject.type === 'agent'">{{ subjectLabel(item) }}</template>
                   <template v-else>{{ item.subject }}</template>
@@ -217,7 +239,7 @@ function objectLabel(item: MemoryItem) {
               </template>
               <span v-if="item.scope === 'user'" class="ml-2 rounded border border-border px-1.5 py-0.5 text-xs font-sans">{{ t('memory.scope.user') }}</span>
             </td>
-            <td class="px-4 py-3 font-mono text-xs text-muted-foreground">{{ item.predicate }}</td>
+            <td class="px-4 py-3 text-xs text-muted-foreground" :title="item.predicate">{{ predicateLabel(item.predicate) }}</td>
             <td class="px-4 py-3 font-mono text-xs text-muted-foreground">
               <template v-if="item.kind === 'NOTE'">
                 <p>{{ item.description }}</p>
@@ -228,7 +250,7 @@ function objectLabel(item: MemoryItem) {
             </td>
             <td class="px-4 py-3"><span :title="item.kind" class="rounded border border-border px-1.5 py-0.5 text-xs">{{ kindLabel(item.kind) }}</span></td>
             <td class="px-4 py-3 font-mono text-xs text-muted-foreground">{{ formatConfidence(item.confidence) }}</td>
-            <td class="px-4 py-3"><span class="rounded border border-border px-1.5 py-0.5 text-xs">{{ item.status }}</span></td>
+            <td class="px-4 py-3"><span class="rounded border border-border px-1.5 py-0.5 text-xs" data-testid="memory-status">{{ statusLabel(item.status) }}</span></td>
             <td class="px-4 py-3">
               <Button v-if="canRetire(item)" variant="outline" size="sm" @click="openRetire(item)">{{ t('memory.retire.action') }}</Button>
             </td>

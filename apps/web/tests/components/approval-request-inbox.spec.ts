@@ -233,6 +233,35 @@ describe('ApprovalRequestInbox — tabs and rows', () => {
     m.app.unmount()
   })
 
+  test('R3-40: a row names the requester and project from the API and shows when it was requested', async () => {
+    const get = jest.fn(async () => pageOf([row('r1', {
+      actorType: 'AGENT', actorId: 'cmagent123', actorName: 'Fleet bot', projectId: 'cmproj999', projectSlug: 'other',
+      createdAt: '2026-11-01T00:00:00.000Z',
+    })]))
+    const m = mountInbox({ get, base: { kind: 'all' }, projectName: () => null as unknown as string })
+    await m.settle()
+    const text = m.app.textOf(m.rowEl('r1'))
+    expect(text).toContain('Fleet bot')
+    expect(text).toContain('other')
+    expect(text).not.toContain('cmagent123')
+    expect(text).not.toContain('cmproj999')
+    expect(m.byId('approval-request-created')[0]?.props.datetime).toBe('2026-11-01T00:00:00.000Z')
+    m.app.unmount()
+  })
+
+  test('R3-40: rejected and executed chips look different', async () => {
+    const get = jest.fn(async () => pageOf([row('r1', { status: 'rejected' }), row('r2', { status: 'executed' })]))
+    const m = mountInbox({ get, base: { kind: 'all' } })
+    await m.settle()
+    ;(m.byId('approvals-inbox-tab-all')[0].props.onClick as () => void)()
+    await m.settle()
+    const [rejected, executed] = m.byId('approval-request-status')
+    expect(rejected?.props['data-status']).toBe('rejected')
+    expect(executed?.props['data-status']).toBe('executed')
+    expect(String(rejected?.props.class)).not.toBe(String(executed?.props.class))
+    m.app.unmount()
+  })
+
   test('an empty list words the empty state for the open tab', async () => {
     const get = jest.fn(async () => pageOf([]))
     const m = mountInbox({ get, base: { kind: 'all' } })

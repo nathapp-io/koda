@@ -3,7 +3,7 @@ import * as Vue from 'vue'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { ref, computed, watch, nextTick, defineComponent, h } from 'vue'
-import { mountSfc } from '../helpers/mount-sfc'
+import { mountSfc, textOf } from '../helpers/mount-sfc'
 import {
   reposPage, addRepoDialog, reachabilityBadge, uiStubs, enI18n, toastRecorder, ToastRecorder,
 } from '../helpers/fleet-harness'
@@ -11,6 +11,9 @@ import * as apiModule from '../../composables/useApi'
 import { ApiError } from '../../composables/useApi'
 import { useFleetRepos } from '../../composables/useFleetRepos'
 import type { FleetPage, FleetRepo, FleetRepoCheck } from '../../lib/fleet-types'
+
+/** The element an assertion reads must exist; a missing one fails the test instead of reading nothing. */
+function fail(): never { throw new Error('expected element not found') }
 
 const repo = (id: string, over: Partial<FleetRepo> = {}): FleetRepo => ({
   id, projectId: 'p1', provider: 'github', owner: 'acme', name: id, defaultBranch: 'main',
@@ -182,7 +185,7 @@ describe('Fleet admin Repos page (behaviour)', () => {
     const { app, settle, rowOf, unmount } = mountRepos({ repos: [connected] })
     await settle()
     expect(app.find('[data-stub="switch"]', rowOf('connected')).map((node) => node.props['aria-label']))
-      .toContain('Enable automatic reviews')
+      .toContain('Auto-review')
     unmount()
   })
 
@@ -194,7 +197,7 @@ describe('Fleet admin Repos page (behaviour)', () => {
     const { app, settle, rowOf, unmount } = mountRepos({ repos: [connected] })
     await settle()
     expect(app.find('[data-stub="switch"]', rowOf('connected')).map((node) => node.props['aria-label']))
-      .toContain('Trust detected checks for fixes')
+      .toContain('Trust detected checks')
     unmount()
   })
 
@@ -215,14 +218,14 @@ describe('Fleet admin Repos page (behaviour)', () => {
     expect(switches()).toHaveLength(3)
 
     // The trusted-checks switch saves straight away; the API answers with the whole repo.
-    const trusted = switches().find((node) => node.props['aria-label'] === 'Trust detected checks for fixes')
+    const trusted = switches().find((node) => node.props['aria-label'] === 'Trust detected checks')
     await (trusted?.props['onUpdate:checked'] as (value: boolean) => Promise<void>)(true)
     await settle()
 
     expect(api.patch).toHaveBeenCalledWith('/fleet/repos/connected/fix-checks', { trustDetectedChecks: true })
     // The row still holds its three switches, and its connection summary is still on screen.
     expect(switches()).toHaveLength(3)
-    expect(switches().find((node) => node.props['aria-label'] === 'Trust detected checks for fixes')?.props.checked).toBe(true)
+    expect(switches().find((node) => node.props['aria-label'] === 'Trust detected checks')?.props.checked).toBe(true)
     expect(app.textOf(rowOf('connected'))).toContain('Read token')
     expect(app.textOf(rowOf('connected'))).not.toContain('No tokens stored')
     unmount()
@@ -238,15 +241,15 @@ describe('Fleet admin Repos page (behaviour)', () => {
     await settle()
     const labels = app.find('[data-stub="switch"]').map((node) => node.props['aria-label'])
     expect(labels).toEqual([
-      'Enable automatic reviews', 'Trust detected checks for fixes', 'Allow fixes on an unprotected default branch',
-      'Enable automatic reviews', 'Trust detected checks for fixes', 'Allow fixes on an unprotected default branch',
+      'Auto-review', 'Trust detected checks', 'Fix on unprotected branch',
+      'Auto-review', 'Trust detected checks', 'Fix on unprotected branch',
     ])
     const connectedRow = app.find('[data-testid="fleet-repo-acme-connected"]')[0]
     const unconnectedRow = app.find('[data-testid="fleet-repo-acme-unconnected"]')[0]
     expect(app.find('[data-stub="switch"]', connectedRow)).toHaveLength(3)
     expect(app.find('[data-stub="switch"]', unconnectedRow)).toHaveLength(0)
     expect(app.find('[data-stub="switch"]', connectedRow).map((node) => node.props['aria-label'])).toEqual([
-      'Enable automatic reviews', 'Trust detected checks for fixes', 'Allow fixes on an unprotected default branch',
+      'Auto-review', 'Trust detected checks', 'Fix on unprotected branch',
     ])
     unmount()
   })
@@ -258,8 +261,30 @@ describe('Fleet admin Repos page (behaviour)', () => {
     expect(rows()).toHaveLength(2)
     expect(app.text()).toContain('acme/alpha')
     expect(app.text()).toContain('main')
-    // The project id is resolved to a slug via the loaded project list.
-    expect(app.text()).toContain('koda')
+    // The project id is resolved to the project's name via the loaded project list (R3-36: names, not slugs).
+    expect(app.text()).toContain('Koda')
+    unmount()
+  })
+
+  test('R3-36: a repo in a project the admin cannot open shows the project name from the repo, not the raw id', async () => {
+    const { app, settle, unmount } = mountRepos({ repos: [repo('gamma', { projectId: 'p9', project: { slug: 'sb', name: 'Sandbox' } })] })
+    await settle()
+
+    expect(app.text()).toContain('Sandbox')
+    expect(app.text()).not.toContain('p9')
+    // The admin cannot open that project, so the row names it without linking to its dispatch form.
+    expect(app.one('[data-testid="fleet-repo-dispatch-acme-gamma"]')).toBeUndefined()
+    unmount()
+  })
+
+  test('R3-36: the connection column is provider-neutral and a GitHub row shows its App installation', async () => {
+    const { app, settle, unmount } = mountRepos({ repos: [repo('alpha'), repo('bare', { githubInstallationId: null })] })
+    await settle()
+
+    expect(app.text()).toContain('Connection')
+    expect(app.text()).not.toContain('GitLab')
+    expect(textOf(app.one('[data-testid="fleet-repo-github-app-acme-alpha"]') ?? fail())).toBe('GitHub App installed')
+    expect(textOf(app.one('[data-testid="fleet-repo-github-app-acme-bare"]') ?? fail())).toBe('GitHub App not installed')
     unmount()
   })
 

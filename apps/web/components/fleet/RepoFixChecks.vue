@@ -1,12 +1,24 @@
 <template>
-  <div class="flex items-center gap-2">
+  <div class="flex flex-wrap items-center gap-2">
     <Switch
       :checked="repo.fixTrustDetectedChecks"
       :disabled="!allowed || saving"
-      :aria-label="t('fleet.repos.fixChecks.toggle')"
+      :aria-label="t('fleet.repos.fixChecks.label')"
+      :aria-describedby="hintId"
       @update:checked="toggle"
     />
-    <span class="text-xs text-muted-foreground">{{ t('fleet.repos.fixChecks.hint') }}</span>
+    <!-- R3-36: a short visible label names the switch; the long hint is its description, opened on demand. -->
+    <span class="whitespace-nowrap text-xs" aria-hidden="true">{{ t('fleet.repos.fixChecks.label') }}</span>
+    <button
+      type="button"
+      class="inline-flex h-5 w-5 items-center justify-center rounded-full border border-border text-[10px] text-muted-foreground hover:bg-muted"
+      :aria-expanded="hintOpen"
+      :aria-controls="hintId"
+      :aria-label="t('fleet.repos.hintToggle')"
+      :data-testid="`${testId}-hint-toggle`"
+      @click="hintOpen = !hintOpen"
+    >?</button>
+    <span :id="hintId" :class="hintOpen ? 'basis-full text-xs text-muted-foreground' : 'sr-only'" data-testid="fleet-repo-fix-checks-hint">{{ t('fleet.repos.fixChecks.hint') }}</span>
     <p v-if="notice" class="text-xs text-muted-foreground">{{ notice }}</p>
     <p v-if="error" role="alert" class="text-xs text-muted-foreground">{{ error }}</p>
   </div>
@@ -23,6 +35,9 @@ const emit = defineEmits<{ (e: 'saved', repo: FleetRepo): void }>()
 const { t } = useI18n()
 const { permissions } = useGlobalPermissions()
 const allowed = computed(() => permissions.value.has('fleet.repo.review.configure'))
+const testId = 'fleet-repo-fix-checks'
+const hintId = computed(() => `${testId}-hint-${props.repo.id}`)
+const hintOpen = ref(false)
 const { setFixChecks } = useFleetRepos()
 const saving = ref(false)
 const notice = ref('')

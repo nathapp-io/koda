@@ -37,17 +37,21 @@ export async function readPrincipalNames(
   return names;
 }
 
-/** `KEY-N` ref and title by ticket id. Soft-deleted tickets are included: an event about a deleted ticket still names it. */
+/**
+ * `KEY-N` ref and title by ticket id. Soft-deleted tickets are included: an event about a deleted ticket still names it.
+ * `projectId` limits the read to one project's tickets (R3-41), so a caller never learns another project's ref.
+ */
 export async function readTicketLabels(
   client: EventLabelClient,
   ids: readonly string[],
+  projectId?: string,
 ): Promise<Map<string, TicketLabel>> {
   const uniqueIds = [...new Set(ids.filter((id) => id.length > 0))];
   const labels = new Map<string, TicketLabel>();
   if (uniqueIds.length === 0) return labels;
 
   const tickets = await client.ticket.findMany({
-    where: { id: { in: uniqueIds } },
+    where: projectId === undefined ? { id: { in: uniqueIds } } : { id: { in: uniqueIds }, projectId },
     select: { id: true, number: true, title: true, project: { select: { key: true } } },
   });
 

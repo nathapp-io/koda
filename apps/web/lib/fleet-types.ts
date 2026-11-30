@@ -164,6 +164,8 @@ export interface FleetRuleOverrideBody {
 export interface FleetRepo {
   id: string
   projectId: string
+  /** R3-36: the owning project's label; null when the read did not include it. Optional for older fixtures. */
+  project?: { slug: string; name: string } | null
   provider: FleetProvider
   owner: string
   name: string

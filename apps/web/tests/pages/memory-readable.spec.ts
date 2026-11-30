@@ -13,12 +13,13 @@ const items = [
   { id: 'agent', subject: 'agent:a1', predicate: 'related', object: '', kind: 'INCIDENT_PATTERN', confidence: 1, status: 'active' },
   { id: 'known-status', subject: 'deploy', predicate: 'status', object: 'IN_PROGRESS', kind: 'FACT', confidence: 1, status: 'active' },
   { id: 'unknown-status', subject: 'deploy', predicate: 'status', object: 'open', kind: 'FACT', confidence: 1, status: 'active' },
+  { id: 'with-ref', subject: 'ticket:cmwq4pek9', ticketRef: 'SB-12', predicate: 'assigned_to', object: '', kind: 'FACT', confidence: 1, status: 'active' },
 ]
 
 function mountMemory(applyFilters = async () => undefined) {
   const memory = {
     items: ref(items), isLoading: ref(false), error: ref(null), hasMore: ref(false),
-    kindFilter: ref(''), statusFilter: ref(''), textFilter: ref(''),
+    kindFilter: ref(''), statusFilter: ref(''), textFilter: ref(''), showStatusMirrors: ref(false),
     loadMemory: async () => undefined, applyFilters, loadMore: async () => undefined,
   }
   return mountSfc(page, {
@@ -45,6 +46,30 @@ function mountMemory(applyFilters = async () => undefined) {
 }
 
 describe('Memory readable labels', () => {
+  test('R3-41: a ticket subject with a ref shows and links the ref, never the raw id', () => {
+    const mounted = mountMemory()
+    const link = mounted.find('a').find((node) => node.props.href === '/acme/tickets/SB-12')
+    expect(link).toBeDefined()
+    if (!link) return
+    expect(mounted.textOf(link)).toContain('SB-12')
+    expect(mounted.textOf(link)).not.toContain('cmwq4pek')
+  })
+  test('R3-41: predicates and statuses read as words, not raw codes', () => {
+    const mounted = mountMemory()
+    expect(mounted.text()).toContain('Assigned to')
+    expect(mounted.text()).not.toContain('assigned_to')
+    const chips = mounted.find('[data-testid="memory-status"]').map((node) => mounted.textOf(node))
+    expect(chips.length).toBeGreaterThan(0)
+    expect(chips.every((text) => text === 'Active')).toBe(true)
+    const option = mounted.find('option').find((node) => node.props.value === 'superseded')
+    expect(option && mounted.textOf(option)).toBe('Superseded')
+  })
+  test('R3-41: a toggle shows or hides the ticket status mirrors', () => {
+    const mounted = mountMemory()
+    const toggle = mounted.one('[data-testid="memory-show-status-mirrors"]')
+    expect(toggle).toBeDefined()
+    expect(toggle?.props.type).toBe('checkbox')
+  })
   test('ticket subjects link to the project ticket route and retain the raw subject as title', () => {
     const mounted = mountMemory()
     const link = mounted.find('a').find((node) => node.props.href === '/acme/tickets/t1')

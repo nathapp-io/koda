@@ -270,7 +270,7 @@ describe('US-004 Memory retire flow', () => {
     expect(loadMore).toBeDefined()
     ;(loadMore?.props.onClick as (() => void) | undefined)?.()
     await flush()
-    expect(x.memoryRequests[1]).toEqual({ current: '2' })
+    expect(x.memoryRequests[1]).toEqual({ current: '2', excludePredicate: 'status' })
 
     await openRetire(x.app)
     await submit(x.app)
@@ -333,7 +333,7 @@ describe('US-004 Memory retire flow', () => {
     await flush()
     await submit(x.app)
     expect(x.memoryRequests).toHaveLength(2)
-    expect(x.memoryRequests[1]).toEqual({ status: 'active' })
+    expect(x.memoryRequests[1]).toEqual({ status: 'active', excludePredicate: 'status' })
     x.app.unmount()
   })
 

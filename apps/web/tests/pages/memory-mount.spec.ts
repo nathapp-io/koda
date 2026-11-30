@@ -212,7 +212,8 @@ describe('US-004 AC2 (Behavioral SFC mount): page calls $api.get with /projects/
     const mountCall = fetchCalls.find(c => c.url === '/projects/acme/memory')
     expect(mountCall).toBeDefined()
     const query = (mountCall?.opts?.query ?? {}) as Record<string, unknown>
-    expect(query).toEqual({})
+    // R3-41: the default hides the ticket status mirrors; no other filter is sent.
+    expect(query).toEqual({ excludePredicate: 'status' })
   })
 })
 

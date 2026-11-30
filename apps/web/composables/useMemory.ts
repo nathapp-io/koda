@@ -26,6 +26,8 @@ export interface MemoryItem {
   status: string
   description?: string
   scope: string
+  /** R3-41: the ref (`<KEY>-<number>`) of the ticket a `ticket:<id>` subject names; null when it cannot be resolved. */
+  ticketRef?: string | null
 }
 
 export interface MemoryQuery {
@@ -33,6 +35,8 @@ export interface MemoryQuery {
   status?: string
   text?: string
   page?: number
+  /** R3-41: leave out the `status` rows, which only mirror a ticket's status. */
+  hideStatusMirrors?: boolean
 }
 
 export interface MemoryResponse {
@@ -67,6 +71,7 @@ export function buildMemoryQuery(
   if (filters.kind) query.kind = filters.kind
   if (filters.status) query.status = filters.status
   if (filters.text) query.text = clampSearchText(filters.text)
+  if (filters.hideStatusMirrors) query.excludePredicate = 'status'
   if (filters.page && filters.page > 1) query.current = String(filters.page)
   return query
 }
@@ -100,6 +105,8 @@ export function useMemory(slug: string) {
   const kindFilter = ref<string>('')
   const statusFilter = ref<string>('')
   const textFilter = ref<string>('')
+  /** R3-41: off by default, so the list leads with what agents learned rather than mirrored ticket statuses. */
+  const showStatusMirrors = ref(false)
 
   const hasMore = computed(() => hasNext.value)
 
@@ -112,6 +119,7 @@ export function useMemory(slug: string) {
         kind: kindFilter.value || undefined,
         status: statusFilter.value || undefined,
         text: textFilter.value.trim() || undefined,
+        hideStatusMirrors: !showStatusMirrors.value,
         page: page.value || undefined,
       })
       const res = await $api.get<MemoryResponse>(
@@ -192,6 +200,7 @@ export function useMemory(slug: string) {
     kindFilter,
     statusFilter,
     textFilter,
+    showStatusMirrors,
     loadMemory,
     applyFilters,
     loadMore,

@@ -574,12 +574,15 @@
       "kind": "类型",
       "search": "搜索",
       "status": "状态",
-      "all": "全部"
+      "all": "全部",
+      "showStatusMirrors": "显示工单状态镜像"
     },
+    "status": { "active": "有效", "superseded": "已取代", "rejected": "已拒绝" },
+    "predicates": { "status": "状态", "assigned_to": "指派给", "related": "关联" },
     "columns": {
-      "subject": "主体",
-      "predicate": "谓词",
-      "object": "客体",
+      "subject": "关于",
+      "predicate": "关系",
+      "object": "值",
       "kind": "类型",
       "confidence": "置信度",
       "status": "状态"
@@ -2071,20 +2074,22 @@
         "repo": "仓库",
         "project": "项目",
         "provider": "平台",
-        "gitlab": "GitLab",
+        "connection": "连接",
         "branch": "默认分支",
         "reachability": "可达性"
       },
       "autoReview": {
-        "heading": "自动审查", "toggle": "启用自动审查", "edit": "编辑", "title": "自动审查设置", "profiles": "配置档案（逗号分隔）", "maxCost": "最高费用（美元）", "save": "保存", "pending": "审批待处理；已保存的设置尚未更改。", "profilesInvalid": "最多使用 8 个配置档案，每个不超过 64 个字符。", "maxCostInvalid": "请输入 0.0001 至 10000 且最多 4 位小数的费用。"
+        "heading": "自动化", "label": "自动审查", "toggle": "启用自动审查", "edit": "编辑", "title": "自动审查设置", "profiles": "配置档案（逗号分隔）", "maxCost": "最高费用（美元）", "save": "保存", "pending": "审批待处理；已保存的设置尚未更改。", "profilesInvalid": "最多使用 8 个配置档案，每个不超过 64 个字符。", "maxCostInvalid": "请输入 0.0001 至 10000 且最多 4 位小数的费用。"
       },
       "fixUnprotected": {
+        "label": "在未保护分支上修复",
         "toggle": "允许在未受保护的默认分支上修复",
         "pending": "审批待处理；已保存的设置尚未更改。",
         "hint": "覆盖：即使默认分支没有保护规则，FIX 任务也可以推送。除非仓库无法设置保护，否则请保持关闭。",
         "hintGitlab": "覆盖：即使机器人账号可以推送到默认分支（默认分支没有保护规则，或保护规则允许机器人推送），FIX 任务也可以推送。除非仓库无法设置保护，否则请保持关闭。"
       },
       "fixChecks": {
+        "label": "信任检测到的检查",
         "toggle": "允许修复任务信任检测到的检查",
         "pending": "审批待处理；已保存的设置尚未更改。",
         "hint": "没有 nax 检查配置时，允许 FIX 任务运行从 package 脚本检测到的检查。"
@@ -2109,6 +2114,11 @@
       "provider": {
         "github": "GitHub",
         "gitlab": "GitLab"
+      },
+      "hintToggle": "显示或隐藏说明",
+      "github": {
+        "installed": "已安装 GitHub App",
+        "notInstalled": "未安装 GitHub App"
       },
       "toast": {
         "added": "仓库已添加",
@@ -2953,6 +2963,8 @@
     },
     "panel": {
       "input": "冻结的输入",
+      "rawInput": "原始 JSON",
+      "decision": { "approve": "已批准", "reject": "已拒绝" },
       "decisions": "决策记录",
       "comment": "评论",
       "commentPlaceholder": "可选评论或原因",
@@ -3037,10 +3049,10 @@
     },
     "inbox": {
       "title": "审批",
-      "subtitle": "等待决策的所有请求。",
-      "subtitleProject": "本项目等待决策的请求。",
+      "subtitle": "等待决策的请求，以及已决策请求的历史。",
+      "subtitleProject": "本项目等待决策的请求，以及已决策请求的历史。",
       "tabs": { "pending": "待处理", "all": "全部" },
-      "row": { "requester": "请求者", "project": "项目", "expiresIn": "剩余时间" },
+      "row": { "requester": "请求者", "project": "项目", "expiresIn": "剩余时间", "requested": "请求时间" },
       "status": {
         "pending": "待处理",
         "approved": "已批准",

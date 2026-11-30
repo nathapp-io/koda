@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import type { ApprovalRequestDetail } from '../approval-request.queries';
 import type { ApprovalDecisionRecord, ApprovalRequestRecord } from '../domain/approval.domain';
 import { APPROVAL_REQUEST_STATUSES } from './list-approval-requests.query';
+import { NO_APPROVAL_LABELS, type ApprovalLabels } from '../approval-labels';
 
 class ApprovalRequestFields {
   @ApiProperty() id!: string;
@@ -22,11 +23,21 @@ class ApprovalRequestFields {
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) decidedAt!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) settledAt!: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  /** R3-40: the requester's display name (user name or email, agent name); null when it cannot be resolved. */
+  @ApiProperty({ type: String, nullable: true }) actorName!: string | null;
+  /** R3-40: the request's project slug; null for a global request or when it cannot be resolved. */
+  @ApiProperty({ type: String, nullable: true }) projectSlug!: string | null;
 }
 
 export class ApprovalRequestSummaryDto extends ApprovalRequestFields {
+  /** Without a label lookup (a gate's 202 answer): the names are null. */
   static from(record: ApprovalRequestRecord): ApprovalRequestSummaryDto {
+    return ApprovalRequestSummaryDto.labeled(record, NO_APPROVAL_LABELS);
+  }
+
+  static labeled(record: ApprovalRequestRecord, labels: ApprovalLabels): ApprovalRequestSummaryDto {
     return Object.assign(new ApprovalRequestSummaryDto(), {
+      actorName: labels.principal(record.actor.type, record.actor.id), projectSlug: labels.projectSlug(record.projectId),
       id: record.id, permissionKey: record.permissionKey, projectId: record.projectId,
       actorType: record.actor.type, actorId: record.actor.id,
       onBehalfOfType: record.onBehalfOf?.type ?? null, onBehalfOfId: record.onBehalfOf?.id ?? null,
@@ -46,9 +57,12 @@ export class ApprovalDecisionDto {
   @ApiProperty({ type: String, nullable: true }) comment!: string | null;
   @ApiProperty({ type: Object, nullable: true }) params!: unknown;
   @ApiProperty({ format: 'date-time' }) decidedAt!: string;
+  /** R3-40: the decider's display name; null when it cannot be resolved. */
+  @ApiProperty({ type: String, nullable: true }) deciderName!: string | null;
 
-  static from(record: ApprovalDecisionRecord): ApprovalDecisionDto {
+  static from(record: ApprovalDecisionRecord, labels: ApprovalLabels = NO_APPROVAL_LABELS): ApprovalDecisionDto {
     return Object.assign(new ApprovalDecisionDto(), {
+      deciderName: labels.principal(record.deciderType, record.deciderId),
       id: record.id, deciderType: record.deciderType, deciderId: record.deciderId,
       decision: record.decision, comment: record.comment, params: record.params, decidedAt: record.decidedAt.toISOString(),
     });
@@ -90,10 +104,10 @@ export class ApprovalRequestDto extends ApprovalRequestFields {
   result!: unknown;
   @ApiProperty({ type: [ApprovalDecisionDto] }) decisions!: ApprovalDecisionDto[];
 
-  static from(detail: ApprovalRequestDetail): ApprovalRequestDto {
-    return Object.assign(new ApprovalRequestDto(), ApprovalRequestSummaryDto.from(detail.request), {
+  static from(detail: ApprovalRequestDetail, labels: ApprovalLabels = NO_APPROVAL_LABELS): ApprovalRequestDto {
+    return Object.assign(new ApprovalRequestDto(), ApprovalRequestSummaryDto.labeled(detail.request, labels), {
       input: detail.request.input, result: detail.request.result, details: detail.details ?? null,
-      decisions: detail.decisions.map(ApprovalDecisionDto.from),
+      decisions: detail.decisions.map((decision) => ApprovalDecisionDto.from(decision, labels)),
     });
   }
 }

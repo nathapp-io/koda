@@ -30,7 +30,15 @@ describe('approval HTTP boundary', () => {
       onBehalfOfType: 'USER', onBehalfOfId: 'user', origin: 'rest', requiredMode: 'human', status: 'executed',
       satisfiedBy: 'human', approverType: 'USER', approverId: 'approver', expiresAt: date.toISOString(),
       decidedAt: date.toISOString(), settledAt: date.toISOString(), createdAt: date.toISOString(), redeem: false,
+      // R3-40: the display names; null without a label lookup.
+      actorName: null, projectSlug: null,
     });
+  });
+  it('R3-40: labelled summaries and decisions carry the resolved names', () => {
+    const labels = { principal: (type: string, id: string) => `${type}:${id}:name`, projectSlug: (id: string | null) => (id === null ? null : `${id}-slug`) };
+    expect(ApprovalRequestSummaryDto.labeled(record, labels)).toMatchObject({ actorName: 'AGENT:agent:name', projectSlug: 'p-slug' });
+    const decision = { id: 'd', requestId: record.id, deciderType: 'USER' as const, deciderId: 'u', decision: 'approve' as const, comment: null, decidedAt: date, params: null };
+    expect(ApprovalRequestDto.from({ request: record, decisions: [decision] }, labels).decisions[0]?.deciderName).toBe('USER:u:name');
   });
   it('AC-1: summary serializes redeem true', () => {
     expect(ApprovalRequestSummaryDto.from({ ...record, redeem: true }).redeem).toBe(true);
@@ -48,7 +56,7 @@ describe('approval HTTP boundary', () => {
     const decision = { id: 'decision', requestId: record.id, deciderType: 'USER' as const, deciderId: 'user', decision: 'reject' as const, comment: null, decidedAt: date, params: null };
     expect(ApprovalRequestDto.from({ request: record, decisions: [decision] })).toEqual({
       ...ApprovalRequestSummaryDto.from(record), input: record.input, result: record.result, details: null,
-      decisions: [{ id: 'decision', deciderType: 'USER', deciderId: 'user', decision: 'reject', comment: null, params: null, decidedAt: date.toISOString() }],
+      decisions: [{ id: 'decision', deciderType: 'USER', deciderId: 'user', decision: 'reject', comment: null, params: null, decidedAt: date.toISOString(), deciderName: null }],
     });
     expect(ApprovalDecisionDto.from(decision)).not.toHaveProperty('requestId');
   });

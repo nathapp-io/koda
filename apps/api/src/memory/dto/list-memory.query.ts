@@ -49,4 +49,11 @@ export class ListMemoryQuery extends KodaPageQuery {
   @IsOptional()
   @IsIn(MEMORY_READ_SCOPES)
   scope?: MemoryReadScope;
+
+  /** R3-41: hide the rows with this predicate (the web hides `status`, which only mirrors a ticket's status). */
+  @ApiPropertyOptional({ description: 'Hide rows with this predicate (1-64 characters)', minLength: 1, maxLength: 64 })
+  @IsOptional()
+  @IsString()
+  @Length(1, 64)
+  excludePredicate?: string;
 }

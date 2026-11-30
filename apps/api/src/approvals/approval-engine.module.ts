@@ -14,6 +14,7 @@ import { PrismaApprovalPolicyRepository } from './prisma-approval-policy.reposit
 import { PrismaApprovalRequestRepository } from './prisma-approval-request.repository';
 import { ApprovalRequestEvents } from './approval-request-events';
 import { ApprovalRequestQueries } from './approval-request.queries';
+import { ApprovalLabelReader } from './approval-labels';
 import { ApprovalMcpTools } from './mcp/approval-mcp-tools';
 import { ApprovalRouteGate } from './route/approval-route-gate';
 
@@ -31,10 +32,11 @@ import { ApprovalRouteGate } from './route/approval-route-gate';
  */
 @Module({
   imports: [WebhookDispatchModule],
-  exports: [ApprovalPolicyResolver, ApprovalPolicyService, ApprovalCommandRegistry, ApprovalGate, ApprovalRouteGate, ApprovalAskService, ApprovalDecisionService, ApprovalExecutionService, ApprovalRequestQueries, ApprovalMcpTools],
+  exports: [ApprovalPolicyResolver, ApprovalPolicyService, ApprovalCommandRegistry, ApprovalGate, ApprovalRouteGate, ApprovalAskService, ApprovalDecisionService, ApprovalExecutionService, ApprovalRequestQueries, ApprovalMcpTools, ApprovalLabelReader],
   providers: [
     ApprovalMcpTools,
     ApprovalRequestQueries,
+    ApprovalLabelReader,
     ApprovalDecisionService,
     ApprovalExecutionService,
     ApprovalRequestEvents,

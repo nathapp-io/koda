@@ -11,6 +11,7 @@ import type {
   FleetRepoRecord,
   FleetRepoRuleOverrideRecord,
   GitLabCredentialView,
+  FleetRepoProjectView,
   GitLabRemoteIdentity,
   IFleetRepoRepository,
   RuleOverrideActor,
@@ -51,6 +52,8 @@ const GITLAB_CREDENTIAL_SELECT = {
 const REPO_WRITE_INCLUDE = {
   ruleOverride: { select: RULE_OVERRIDE_SUMMARY_SELECT },
   gitlabCredential: { select: GITLAB_CREDENTIAL_SELECT },
+  // R3-36: the listing names each repo's project without a second read the caller may not be allowed.
+  project: { select: { slug: true, name: true } },
 } as const;
 
 /**
@@ -79,6 +82,7 @@ interface RuleOverrideSummaryRow {
 type FleetRepoRow = Prisma.FleetRepoGetPayload<object> & {
   ruleOverride?: RuleOverrideSummaryRow | null;
   gitlabCredential?: GitLabCredentialView | null;
+  project?: FleetRepoProjectView | null;
 };
 
 /** The summary a stored override row answers, or null when the repo has none. */
@@ -146,10 +150,11 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
     return { ...row, autoReviewMaxCostUsd: row.autoReviewMaxCostUsd.toFixed(4),
       autoReviewEnabledByType: row.autoReviewEnabledByType === 'USER' || row.autoReviewEnabledByType === 'AGENT' ? row.autoReviewEnabledByType : null,
       ruleOverride: toSummary(row.ruleOverride),
-      gitlabCredential: row.gitlabCredential ?? null };
+      gitlabCredential: row.gitlabCredential ?? null,
+      project: row.project ?? null };
   }
 
-  async create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'ruleOverride' | 'gitlabCredential'>): Promise<FleetRepoRecord> {
+  async create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord> {
     try {
       return this.toDomain(await this.db.fleetRepo.create({ data }));
     } catch (error) {

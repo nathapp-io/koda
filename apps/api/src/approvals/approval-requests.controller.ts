@@ -7,7 +7,7 @@ import { parseQuery, remapPage } from '../common/dto/koda-page.query';
 import { Requires } from '../permissions/requires.decorator';
 import { RequiresGuard } from '../permissions/requires.guard';
 import type { PrincipalRef } from '../permissions/permissions.types';
-import { ApprovalRequestQueries } from './approval-request.queries';
+import { ApprovalRequestQueries, type ApprovalRequestDetail } from './approval-request.queries';
 import { ApprovalDecisionService } from './approval-decision.service';
 import { ApprovalExecutionService } from './approval-execution.service';
 import { ApprovalRouteGate } from './route/approval-route-gate';
@@ -20,6 +20,7 @@ import { rethrowApprovalError } from './approval-http-errors';
 import { ListApprovalRequestsQuery } from './dto/list-approval-requests.query';
 import { ApprovalRequestDto, ApprovalRequestSummaryDto } from './dto/approval-request.dto';
 import { ApprovalRequestCountsDto } from './dto/approval-request-counts.dto';
+import { ApprovalLabelReader } from './approval-labels';
 
 const ref = (principal: KodaPrincipal): PrincipalRef => ({ type: principal.actorType === 'user' ? 'USER' : 'AGENT', id: principal.id });
 
@@ -33,6 +34,7 @@ export class ApprovalRequestsController {
     private readonly decisions: ApprovalDecisionService,
     private readonly routeGate: ApprovalRouteGate,
     private readonly execution: ApprovalExecutionService,
+    private readonly labels: ApprovalLabelReader,
   ) {}
 
   @Get()
@@ -56,7 +58,9 @@ export class ApprovalRequestsController {
   async list(@Principal() principal: KodaPrincipal, @Query() rawQuery: ListApprovalRequestsQuery) {
     try {
       const { current, size, ...filter } = parseQuery(ListApprovalRequestsQuery, rawQuery);
-      return JsonResponse.Ok(remapPage(await this.queries.list(ref(principal), filter, { current, size }), ApprovalRequestSummaryDto.from));
+      const page = await this.queries.list(ref(principal), filter, { current, size });
+      const labels = await this.labels.read(page.records);
+      return JsonResponse.Ok(remapPage(page, (record) => ApprovalRequestSummaryDto.labeled(record, labels)));
     } catch (error) { rethrowApprovalError(error); }
   }
 
@@ -86,7 +90,7 @@ export class ApprovalRequestsController {
   @ApiResponse({ status: 401, description: 'Missing or invalid credentials' })
   @ApiResponse({ status: 404, description: 'Approval request missing or invisible' })
   async get(@Principal() principal: KodaPrincipal, @Param('id') id: string) {
-    try { return JsonResponse.Ok(ApprovalRequestDto.from(await this.queries.getDetail(ref(principal), id))); }
+    try { return JsonResponse.Ok(await this.labeledDetail(await this.queries.getDetail(ref(principal), id))); }
     catch (error) { rethrowApprovalError(error); }
   }
 
@@ -116,7 +120,7 @@ export class ApprovalRequestsController {
       });
       if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
       const request = dto.decision === 'approve' ? await this.execution.execute(id) : outcome.result;
-      return JsonResponse.Ok(ApprovalRequestDto.from({ request, decisions: await this.queries.decisionsFor(request.id) }));
+      return JsonResponse.Ok(await this.labeledDetail({ request, decisions: await this.queries.decisionsFor(request.id) }));
     } catch (error) { rethrowApprovalError(error); }
   }
 
@@ -138,7 +142,12 @@ export class ApprovalRequestsController {
     try {
       await this.queries.get(ref(principal), id);
       const request = await this.decisions.cancel(id);
-      return JsonResponse.Ok(ApprovalRequestDto.from({ request, decisions: await this.queries.decisionsFor(request.id) }));
+      return JsonResponse.Ok(await this.labeledDetail({ request, decisions: await this.queries.decisionsFor(request.id) }));
     } catch (error) { rethrowApprovalError(error); }
+  }
+
+  /** R3-40: a detail response names its requester, project and deciders. */
+  private async labeledDetail(detail: ApprovalRequestDetail): Promise<ApprovalRequestDto> {
+    return ApprovalRequestDto.from(detail, await this.labels.read([detail.request], detail.decisions));
   }
 }

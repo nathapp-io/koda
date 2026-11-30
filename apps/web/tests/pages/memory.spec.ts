@@ -492,6 +492,10 @@ function createRenderContext(overrides: Record<string, unknown> = {}) {
     subjectLabel: (item: MemoryItem) => item.subject,
     kindLabel: (kind: string) => humanizeCode(kind),
     objectLabel: (item: MemoryItem) => item.object,
+    // R3-41: the page's ref, predicate and status labels; this context renders their raw inputs.
+    ticketLabel: (item: MemoryItem) => item.subject,
+    predicateLabel: (predicate: string) => predicate,
+    statusLabel: (status: string) => status,
     toast: { error: jest.fn(), success: jest.fn() },
 
     items: ref<MemoryItem[]>([]),
@@ -499,7 +503,7 @@ function createRenderContext(overrides: Record<string, unknown> = {}) {
     error: ref<unknown>(null),
     hasMore: ref(false),
     kindFilter: ref(''),
-    statusFilter: ref(''),
+    statusFilter: ref(''), showStatusMirrors: ref(false),
     textFilter: ref(''),
     expandedNotes: VueFull.reactive(new Set<string>()),
     loadMemory: jest.fn(),

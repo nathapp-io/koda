@@ -2,13 +2,26 @@
   <section class="space-y-4 text-sm" data-testid="approval-request-panel">
     <div>
       <h3 class="font-medium">{{ t('approvals.panel.input') }}</h3>
-      <pre class="mt-2 whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs" data-testid="approval-request-input">{{ inputText }}</pre>
+      <!-- R3-40: labelled fields first; the exact frozen JSON stays one click away. -->
+      <dl class="mt-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-xs" data-testid="approval-request-input-fields">
+        <template v-for="field in fields" :key="field.key">
+          <dt class="font-mono text-muted-foreground">{{ field.key }}</dt>
+          <dd class="break-all">{{ field.value }}</dd>
+        </template>
+      </dl>
+      <details class="mt-2">
+        <summary class="cursor-pointer text-xs text-muted-foreground">{{ t('approvals.panel.rawInput') }}</summary>
+        <pre class="mt-2 whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs" data-testid="approval-request-input">{{ inputText }}</pre>
+      </details>
     </div>
     <div v-if="request.decisions.length" class="space-y-2">
       <h3 class="font-medium">{{ t('approvals.panel.decisions') }}</h3>
       <ul class="space-y-1" data-testid="approval-request-decisions">
         <li v-for="decision in request.decisions" :key="decision.id">
-          <span>{{ decision.deciderId }}</span> · <span>{{ decision.decision }}</span><span v-if="decision.comment !== null"> · {{ decision.comment }}</span>
+          <span class="font-medium">{{ decision.deciderName ?? decision.deciderId }}</span>
+          · <span>{{ t(`approvals.panel.decision.${decision.decision}`) }}</span>
+          · <time class="text-muted-foreground" :datetime="decision.decidedAt">{{ dates.dateTime(decision.decidedAt) }}</time>
+          <span v-if="decision.comment !== null"> · {{ decision.comment }}</span>
         </li>
       </ul>
     </div>
@@ -56,7 +69,8 @@
 import { computed, ref } from 'vue'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import { requestPanelKind } from '~/lib/approval-request-fleet'
-import { buildCommentSchema, viewerActions } from '~/lib/approval-requests'
+import { buildCommentSchema, inputFields, viewerActions } from '~/lib/approval-requests'
+import { useLocalDates } from '~/lib/local-dates'
 import type { ApprovalRequestDetail, DecideRequestBody } from '~/lib/approval-requests'
 
 const props = defineProps<{
@@ -67,7 +81,9 @@ const props = defineProps<{
   projectSlug?: string | null
 }>()
 const emit = defineEmits<{ (event: 'decide', body: DecideRequestBody): void; (event: 'cancel'): void }>()
-const { t } = useI18n()
+const i18n = useI18n()
+const { t } = i18n
+const dates = useLocalDates(i18n)
 const { now } = useApprovalCountdown()
 const comment = ref('')
 const commentError = ref('')
@@ -75,6 +91,7 @@ const actions = computed(() => viewerActions(props.request, props.userId))
 const kind = computed(() => requestPanelKind(props.request))
 const settled = computed(() => props.request.status !== 'pending')
 const inputText = computed(() => JSON.stringify(props.request.input, null, 2) ?? 'undefined')
+const fields = computed(() => inputFields(props.request.input))
 const commentSchema = computed(() => buildCommentSchema(t))
 
 function body(decision: 'approve' | 'reject'): void {

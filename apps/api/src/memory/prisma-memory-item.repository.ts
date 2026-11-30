@@ -688,6 +688,7 @@ export class PrismaMemoryItemRepository
     if (query.subject && query.subject.trim().length > 0) {
       conditions.push(Prisma.sql`starts_with(m."subject", ${query.subject})`);
     }
+    if (query.excludePredicate) conditions.push(Prisma.sql`m."predicate" <> ${query.excludePredicate}`);
     conditions.push(Prisma.sql`m."searchVector" @@ ${textQuery}`);
     const where = Prisma.join(conditions, ' AND ');
 
@@ -759,6 +760,7 @@ export class PrismaMemoryItemRepository
 
     if (query.kind) where.kind = query.kind;
     if (query.subject && query.subject.trim().length > 0) where.subject = { startsWith: query.subject };
+    if (query.excludePredicate) where.predicate = { not: query.excludePredicate };
     // S5b US-004: the text match is its own AND term. It must never join the TTL `OR` above: an `OR` of a
     // text match and a TTL bound would return expired rows that match the text.
     if (query.text && query.text.trim().length > 0) {
