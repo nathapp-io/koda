@@ -3,7 +3,7 @@
   "feature": "account-sessions",
   "branchName": "feat/account-sessions",
   "createdAt": "2026-11-30T15:07:24.831Z",
-  "updatedAt": "2026-11-30T15:49:15.297Z",
+  "updatedAt": "2026-11-30T16:00:24.333Z",
   "userStories": [
     {
       "id": "US-001",
@@ -228,14 +228,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Adds a read query, DTO mapping and route using the existing AuthController/RequiresGuard/implicit-catalog patterns without a new abstraction; own-session isolation and principal validation still mandate strict security TDD."
+        "reasoning": "Adds a read query, DTO mapping and route using the existing AuthController/RequiresGuard/implicit-catalog patterns without a new abstraction; own-session isolation and principal validation still mandate strict security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/auth/auth.controller.ts",
@@ -289,7 +292,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c312186a73535136cc73af53ab0bc8ee0437936b"
     },
     {
       "id": "US-004",
