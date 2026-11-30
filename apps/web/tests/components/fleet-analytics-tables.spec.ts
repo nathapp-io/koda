@@ -79,3 +79,35 @@ describe('FleetAnalyticsIngestNotice (D401)', () => {
     expect(byId(admin, 'fleet-analytics-ingest-link')[0].props.to).toBe('/admin/fleet/analytics')
   })
 })
+
+describe('FleetAnalyticsStoryTable (R3-34)', () => {
+  const row = { jobId: 'j1', leaseEpoch: 1, featureName: 'multiply', storyId: 'US-001', attempts: 3, firstPassSuccess: false, success: true, costUsd: '0.1395', completedAt: null }
+
+  it('the story cell names the feature next to the story id, so two US-001 rows of different features read apart', () => {
+    const app = mount('StoryTable.vue', { slug: 'koda', testid: 'stories', rows: [row] })
+    const storyCell = app.find('td', byId(app, 'stories-row')[0])[0]
+    expect(app.textOf(storyCell)).toContain('US-001')
+    expect(app.textOf(storyCell)).toContain('multiply')
+  })
+
+  it('every column header and cell has horizontal spacing, so the headers do not run together', () => {
+    const app = mount('StoryTable.vue', { slug: 'koda', testid: 'stories', rows: [row] })
+    const headers = app.find('th')
+    expect(headers.length).toBeGreaterThan(0)
+    expect(headers.every((th) => String(th.props.class).includes('px-2'))).toBe(true)
+    const cells = app.find('td', byId(app, 'stories-row')[0])
+    expect(cells.every((td) => String(td.props.class).includes('px-2'))).toBe(true)
+  })
+})
+
+describe('FleetAnalyticsJobTable (R3-35)', () => {
+  it('ledger and drift read in plain words, and the command goes through codeLabel', () => {
+    const app = mount('JobTable.vue', {
+      slug: 'koda', testid: 'jobs',
+      rows: [{ jobId: 'j1', command: 'RUN', featureName: 'alpha', state: 'COMPLETED', costUsd: '0.1', ledgerCostUsd: '0.2', driftUsd: '0.1', finishedAt: null }],
+    })
+    expect(app.find('th').map((th) => app.textOf(th))).toEqual(['Job', 'Command', 'State', 'Cost', 'Ledger cost', 'Ledger minus cost', 'Finished'])
+    const row = byId(app, 'jobs-row')[0]
+    expect(app.textOf(app.find('td', row)[1])).toBe('Run')
+  })
+})

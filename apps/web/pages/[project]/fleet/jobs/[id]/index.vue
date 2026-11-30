@@ -6,6 +6,7 @@ import { budgetStopPolicyId } from '~/lib/fleet-budgets'
 import { loadFleetJobDetail } from '~/lib/fleet-job-detail'
 import { canCancelJob, canRequeueJob, fixDispatchQuery, isActiveJobState, isConfigJob, isTerminalJobState, mayHaveBundle, mergeEvents, safePrUrl, showFixAction, wipPushStatus } from '~/lib/fleet-jobs'
 import { jobFeatureLabel, jobRequesterLabel, preserveJobLabels } from '~/lib/fleet-job-labels'
+import { jobReasonKey } from '~/lib/fleet-job-reasons'
 import type { JobViewer } from '~/lib/fleet-jobs'
 import type { DispatchResultDto, FleetJobDto, FleetJobEventDto } from '~/lib/fleet-types'
 import FleetJobProgress from '~/components/fleet/FleetJobProgress.vue'
@@ -110,6 +111,8 @@ const logsHref = `/${slug}/fleet/jobs/${jobId}/logs`
 const prUrl = computed(() => safePrUrl(job.value?.resultPrUrl))
 const wipPush = computed(() => wipPushStatus(job.value?.wipPush))
 const budgetPolicyId = computed(() => budgetStopPolicyId(job.value?.stateReason))
+/** R3-30: an internal runner reason shows plain copy; the raw text stays beneath it. */
+const stateReasonKey = computed(() => jobReasonKey(job.value?.stateReason))
 const cancelPending = computed(() => job.value !== null && job.value.cancelRequestedAt !== null && !isTerminalJobState(job.value.state))
 const showApprovals = computed(() => job.value !== null && (job.value.bashMode !== 'raw' || jobApprovals.value.length > 0))
 /**
@@ -334,7 +337,10 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
             {{ t('fleet.jobs.detail.budgetStop') }}
             <NuxtLink :to="`/${slug}/fleet/budgets`" class="text-link underline-offset-4 hover:underline" data-testid="fleet-job-budget-link">{{ t('fleet.jobs.detail.budgetStopLink') }}</NuxtLink>
           </template>
-          <template v-else>{{ job.stateReason }}</template>
+          <template v-else>
+            {{ stateReasonKey ? t(stateReasonKey) : job.stateReason }}
+            <span v-if="stateReasonKey" class="block text-xs" data-testid="fleet-job-state-reason-raw">{{ job.stateReason }}</span>
+          </template>
         </span>
         <span v-if="cancelPending" class="text-sm text-muted-foreground" data-testid="fleet-job-cancel-pending">
           {{ t('fleet.jobs.detail.cancelRequested', { at: formatTime(job.cancelRequestedAt) }) }}
@@ -386,6 +392,11 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
             <a v-if="prUrl" :href="prUrl" target="_blank" rel="noopener noreferrer" class="break-all text-link underline-offset-4 hover:underline" data-testid="fleet-job-pr">{{ prUrl }}</a>
             <span v-else class="break-all">{{ job.resultPrUrl ?? '-' }}</span>
           </dd>
+        </div>
+        <!-- A THREAD job is titled by its thread, so the row shows only when the name adds something to the title. -->
+        <div v-if="job.threadTitle && job.threadTitle !== jobTitle" data-testid="fleet-job-thread">
+          <dt class="text-muted-foreground">{{ t('fleet.jobs.detail.thread') }}</dt>
+          <dd class="break-all">{{ job.threadTitle }}</dd>
         </div>
         <div v-if="job.tickets && job.tickets.length > 0" class="sm:col-span-3" data-testid="fleet-job-tickets">
           <dt class="text-muted-foreground">{{ t('fleet.jobs.detail.tickets') }}</dt>

@@ -171,7 +171,8 @@ const tiles = computed(() => {
         <div class="space-y-4">
           <div class="space-y-2">
             <h3 class="text-xs font-medium text-muted-foreground">{{ t('fleet.analytics.panels.reviewers') }}</h3>
-            <FleetAnalyticsBarList :rows="reviewerBars" :label="t('fleet.analytics.panels.reviewers')" testid="fleet-analytics-reviewers" />
+            <FleetAnalyticsBarList v-if="reviewerBars.length > 0" :rows="reviewerBars" :label="t('fleet.analytics.panels.reviewers')" testid="fleet-analytics-reviewers" />
+            <p v-else class="text-sm text-muted-foreground" data-testid="fleet-analytics-reviewers-empty">{{ t('fleet.analytics.reviewersEmpty') }}</p>
           </div>
           <div class="space-y-2">
             <h3 class="text-xs font-medium text-muted-foreground">{{ t('fleet.analytics.panels.outcomes') }}</h3>
@@ -179,12 +180,13 @@ const tiles = computed(() => {
           </div>
           <div class="space-y-2">
             <h3 class="text-xs font-medium text-muted-foreground">{{ t('fleet.analytics.panels.reasons') }}</h3>
-            <ol class="space-y-1 text-sm" data-testid="fleet-analytics-reasons">
+            <ol v-if="reasons.length > 0" class="space-y-1 text-sm" data-testid="fleet-analytics-reasons">
               <li v-for="r in reasons" :key="r.reason" class="flex justify-between gap-3">
                 <span class="min-w-0 break-words">{{ r.reason }}</span>
                 <span class="shrink-0 text-muted-foreground">{{ t('fleet.analytics.reasonCount', { count: r.count }) }}</span>
               </li>
             </ol>
+            <p v-else class="text-sm text-muted-foreground" data-testid="fleet-analytics-reasons-empty">{{ t('fleet.analytics.reasonsEmpty') }}</p>
           </div>
         </div>
       </div>

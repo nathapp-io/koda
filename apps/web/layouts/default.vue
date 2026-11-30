@@ -197,6 +197,13 @@ const breadcrumbItems = computed(() => {
     const schedules = { label: t('fleet.schedules.title'), to: `/${project}/fleet/schedules` }
     return [{ label: 'Koda', to: '/' }, projectBase, fleetJobs, schedules, { label: t('fleet.schedules.detailTitle') }]
   }
+  const jobId = route.params.id as string | undefined
+  if (path.startsWith(`/${project}/fleet/jobs/`) && jobId) {
+    // R3-31: a job's crumb names the job by its short id; its logs page adds a Logs leaf under it.
+    const base = [{ label: 'Koda', to: '/' }, projectBase, { label: t('nav.fleetJobs'), to: `/${project}/fleet` }]
+    const jobCrumb = { label: t('fleet.jobs.crumb', { id: jobId.slice(0, 8) }), to: `/${project}/fleet/jobs/${jobId}` }
+    return path.endsWith('/logs') ? [...base, jobCrumb, { label: t('fleet.logs.title') }] : [...base, { label: jobCrumb.label }]
+  }
   if (path.startsWith(`/${project}/fleet/`)) {
     const leaf = fleetLeaf(project, path)
     return [{ label: 'Koda', to: '/' }, projectBase, { label: t('nav.fleetJobs'), to: `/${project}/fleet` }, { label: leaf }]

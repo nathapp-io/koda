@@ -109,8 +109,32 @@ export function logNotices(input: LogNoticeInput): LogNotice[] {
   if (input.legacySampled) notices.push({ key: 'legacy' })
   if (input.summary?.source === 'bundle') notices.push({ key: 'bundle' })
   if (truncated) notices.push({ key: 'truncated' })
-  else if (input.jobTerminal && !complete && !input.legacySampled) notices.push({ key: 'incomplete', size })
+  // R3-31: an empty log is shown as the plain empty state, not as "incomplete (0 B received)".
+  else if (input.jobTerminal && !complete && !input.legacySampled && size > 0) notices.push({ key: 'incomplete', size })
   return notices
+}
+
+/**
+ * R3-31: the stream holds no bytes. The fresher page decides; with no page yet the list row does, and with neither
+ * the answer is unknown (false), so the filters stay on screen while the log loads.
+ */
+export function logIsEmpty(
+  view: Pick<LogView, 'size'> | null,
+  summary: Pick<FleetJobLogStreamDto, 'sizeBytes'> | null,
+): boolean {
+  if (view) return view.size === 0
+  return summary !== null && summary.sizeBytes === 0
+}
+
+export type EmptyLogState = 'complete' | 'waiting' | 'notReceived'
+
+/**
+ * R3-31 follow-up: for a log with no bytes. A complete one is simply empty. An incomplete one of a finished job means
+ * the runner sent nothing (a crash, say); an incomplete one of a running job is still waiting for the runner.
+ */
+export function emptyLogState(input: { complete: boolean; jobTerminal: boolean }): EmptyLogState {
+  if (input.complete) return 'complete'
+  return input.jobTerminal ? 'notReceived' : 'waiting'
 }
 
 const UNITS = ['B', 'KiB', 'MiB', 'GiB'] as const

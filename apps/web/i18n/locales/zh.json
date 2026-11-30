@@ -1604,7 +1604,7 @@
       "loadFailed": "无法加载凭据面板",
       "tabs": { "grid": "凭据", "profiles": "配置档" },
       "grid": {
-        "provider": "提供商", "unreadable": "能力信息无法读取", "expires": "至 {date}",
+        "provider": "提供商", "unreadable": "能力信息无法读取", "expires": "至 {date}", "renew": "在 {runner} 上续期登录",
         "koda": "koda 密钥", "vaultOff": "密钥库未启用"
       },
       "state": {
@@ -2285,6 +2285,7 @@
         "requester": "发起人",
         "queued": "排队时间"
       },
+      "crumb": "任务 {id}",
       "detail": {
         "title": "任务",
         "progress": "进度",
@@ -2355,6 +2356,7 @@
         "budgetStopLink": "查看预算",
         "fromSchedule": "由定时计划派发",
         "openSchedule": "查看定时计划",
+        "thread": "线程",
         "coalesced": "之后的 {count} 次触发已合并到此任务",
         "bash": "Shell 审批",
         "waitingApproval": "等待审批（{count}）",
@@ -2429,7 +2431,19 @@
         "log": "日志：{text}",
         "approval": "请求审批：{command}",
         "unknown": "未知事件 {type}",
-        "logs": "第 {epoch} 次尝试的完整日志"
+        "logs": "第 {epoch} 次尝试的完整日志",
+        "snapshotRepeated": "状态更新 x{count}"
+      },
+      "reasons": {
+        "readopt": {
+          "threadSessionEnded": "执行机重启时，此线程会话正在运行，会话已结束。",
+          "configInterrupted": "执行机重启时，此配置任务正在运行，任务已中断。",
+          "noProcess": "执行机丢失了此任务的进程记录。",
+          "runIdMismatch": "执行机发现的运行与此任务不符。",
+          "staleHeartbeat": "执行机已长时间没有收到此任务的心跳。",
+          "processGone": "执行机回来时，此任务的进程已经退出。",
+          "other": "执行机重启后无法恢复此任务。"
+        }
       }
     },
     "logs": {
@@ -2441,6 +2455,8 @@
       "filters": { "level": "最低级别", "anyLevel": "任意级别", "story": "故事", "stage": "阶段", "role": "角色", "text": "文本", "clear": "清除筛选" },
       "tags": { "unparsed": "未解析", "cut": "行被截断" },
       "empty": "还没有日志行",
+      "notReceived": "执行机没有上传任何日志。",
+      "waiting": "正在等待执行机发送日志行。",
       "emptyFiltered": "已搜索的部分中没有匹配的行",
       "loadEarlier": "加载更早",
       "loadMore": "加载更多",
@@ -2579,7 +2595,7 @@
         "jobs": "任务数",
         "median": "每个任务的花费中位数",
         "firstPass": "首次通过率",
-        "escalations": "收尾升级",
+        "escalations": "收尾时升级",
         "cacheShare": "缓存占比"
       },
       "panels": {
@@ -2616,6 +2632,8 @@
       },
       "reviewerDetail": "{runs} 次中 {rate}",
       "reasonCount": "{count} 个任务",
+      "reviewersEmpty": "本时段内没有审查运行。",
+      "reasonsEmpty": "没有记录升级原因。",
       "table": {
         "story": "故事",
         "feature": "功能",
@@ -2627,8 +2645,8 @@
         "job": "任务",
         "command": "命令",
         "state": "状态",
-        "ledger": "账本",
-        "drift": "差额",
+        "ledger": "账本成本",
+        "drift": "账本减任务成本",
         "finished": "结束时间",
         "yes": "是",
         "no": "否"
@@ -2703,9 +2721,12 @@
         "attention": "需要关注",
         "active": "活动任务",
         "runners": "执行机",
-        "recent": "最近 24 小时内完成"
+        "recent": "最近 24 小时内完成",
+        "attentionHelpGlobal": "所有项目中需要关注的任务和执行机，错误优先。",
+        "attentionHelpProject": "本项目中需要关注的任务，以及为本项目服务的执行机，错误优先。"
       },
       "attention": {
+        "adminDetails": "在舰队管理总览中查看执行机详情",
         "allClear": "一切正常",
         "silent": "{runner} 上已 {age} 没有心跳",
         "notStarted": "{age}前已分配给 {runner}，尚未开始",
@@ -2762,6 +2783,7 @@
       "runners": {
         "empty": "尚未注册执行机",
         "busy": "{capacity} 个槽位中 {active} 个忙碌",
+        "needsAttention": "需要关注",
         "lastSeen": "最后在线",
         "nax": "nax {version}",
         "naxUnknown": "nax 版本未知",

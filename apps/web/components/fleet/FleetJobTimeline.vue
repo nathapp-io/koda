@@ -2,7 +2,9 @@
 import { computed } from 'vue'
 import { useLocalDates } from '~/lib/local-dates'
 import { codeLabel } from '~/lib/fleet-i18n'
-import { summarizeEvent, visibleTimelineEvents, type TimelineEntry } from '~/lib/fleet-jobs'
+import { jobReasonKey } from '~/lib/fleet-job-reasons'
+import type { TimelineEntry } from '~/lib/fleet-jobs'
+import { groupTimelineEvents } from '~/lib/fleet-timeline'
 import type { FleetJobEventDto } from '~/lib/fleet-types'
 
 const props = withDefaults(defineProps<{
@@ -20,17 +22,16 @@ const dates = useLocalDates(i18n)
 
 const stateLabel = (code: string): string => codeLabel(t, te, 'fleet.state', code)
 
-function describe(entry: TimelineEntry): string {
+function describe(entry: TimelineEntry, count: number): string {
   switch (entry.kind) {
     case 'transition':
-      // Only server rows reach here (visibleTimelineEvents); the one without `from` is the dispatch.
+      // Only server rows reach here (groupTimelineEvents drops the runner's own); the one without `from` is the dispatch.
       return entry.from
         ? t('fleet.jobs.timeline.transition', { from: stateLabel(entry.from), to: stateLabel(entry.to) })
         : t('fleet.jobs.timeline.queued')
     case 'snapshot':
-      return entry.parts.length > 0
-        ? t('fleet.jobs.timeline.snapshot', { detail: entry.parts.join(' | ') })
-        : t('fleet.jobs.timeline.snapshotEmpty')
+      if (entry.parts.length > 0) return t('fleet.jobs.timeline.snapshot', { detail: entry.parts.join(' | ') })
+      return count > 1 ? t('fleet.jobs.timeline.snapshotRepeated', { count }) : t('fleet.jobs.timeline.snapshotEmpty')
     case 'lifecycle':
       return t('fleet.jobs.timeline.lifecycle', { level: entry.level, message: entry.message })
     case 'log':
@@ -42,14 +43,22 @@ function describe(entry: TimelineEntry): string {
   }
 }
 
-const rows = computed(() => visibleTimelineEvents(props.events).map((event) => {
-  const entry = summarizeEvent(event)
+/**
+ * R3-30: steps are numbered by display position, so the stored seq (which skips the runner rows that are
+ * dropped) never shows as a gap. An internal reason shows plain copy, with the raw reason kept beneath it.
+ */
+const rows = computed(() => groupTimelineEvents(props.events).map((group, index) => {
+  const reason = group.entry.kind === 'transition' ? group.entry.reason : null
+  const key = jobReasonKey(reason)
   return {
-    id: event.id,
-    seq: event.seq,
-    at: dates.dateTime(event.createdAt),
-    text: describe(entry),
-    reason: entry.kind === 'transition' ? entry.reason : null,
+    id: group.id,
+    step: index + 1,
+    at: dates.dateTime(group.createdAt),
+    /** R3-30: a folded row ends at its last event's time. */
+    until: group.count > 1 ? dates.dateTime(group.lastAt) : null,
+    text: describe(group.entry, group.count),
+    reason: key ? t(key) : reason,
+    rawReason: key ? reason : null,
   }
 }))
 </script>
@@ -67,11 +76,12 @@ const rows = computed(() => visibleTimelineEvents(props.events).map((event) => {
     <p v-if="rows.length === 0 && !loading" class="text-sm text-muted-foreground">{{ t('fleet.jobs.timeline.empty') }}</p>
     <ol class="space-y-2">
       <li v-for="row in rows" :key="row.id" class="flex gap-3 text-sm" data-testid="fleet-job-event">
-        <span class="w-10 shrink-0 text-right text-muted-foreground">{{ row.seq }}</span>
-        <span class="w-44 shrink-0 text-muted-foreground">{{ row.at }}</span>
+        <span class="w-10 shrink-0 text-right text-muted-foreground" data-testid="fleet-job-event-step">{{ row.step }}</span>
+        <span class="w-44 shrink-0 text-muted-foreground" data-testid="fleet-job-event-time">{{ row.at }}<template v-if="row.until"> &ndash; {{ row.until }}</template></span>
         <span class="break-all">
           {{ row.text }}
           <span v-if="row.reason" class="text-muted-foreground"> - {{ row.reason }}</span>
+          <span v-if="row.rawReason" class="block text-xs text-muted-foreground" data-testid="fleet-job-event-raw-reason">{{ row.rawReason }}</span>
         </span>
       </li>
     </ol>

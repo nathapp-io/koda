@@ -159,3 +159,23 @@ describe('FleetDashboardRecentRunsList (spec §4.2, B6, D419)', () => {
     expect(admin.find('[data-stub="th"]').length).toBe(member.find('[data-stub="th"]').length + 1)
   })
 })
+
+describe('FleetDashboardRecentRunsList: finished rows (R3-33, R3-31 reasons)', () => {
+  const props = (jobs: DashboardRecentJob[]) =>
+    ({ jobs, now: NOW, scope: 'project', truncated: false, analyticsTo: '/koda/fleet/analytics' })
+
+  it('a cancelled job shows its chip once, with no lowercase repeat under it', () => {
+    const app = mount('RecentRunsList.vue', props([recent('c', { state: 'CANCELLED', stateReason: 'cancelled' })]))
+    expect(byId(app, 'fleet-dashboard-recent-reason')).toHaveLength(0)
+    expect(app.textOf(byId(app, 'fleet-dashboard-recent-row')[0])).toContain('Cancelled')
+  })
+
+  it('an internal crash reason shows plain copy, with the raw reason kept as secondary text', () => {
+    const app = mount('RecentRunsList.vue', props([recent('x', {
+      state: 'CRASHED', stateReason: 'readopt rejected: process gone',
+    })]))
+    const reason = byId(app, 'fleet-dashboard-recent-reason')[0]
+    expect(app.textOf(reason)).toContain('This job\'s process had exited when the runner came back.')
+    expect(app.textOf(reason)).toContain('readopt rejected: process gone')
+  })
+})

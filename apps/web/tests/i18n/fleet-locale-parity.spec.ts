@@ -83,6 +83,8 @@ const ENUMS: Record<string, string[]> = {
   'fleet.jobs.detail.pipeline.state': ['pending', 'running', 'passed', 'failed', 'skipped', 'unknown'],
   'fleet.jobs.detail.pipeline.view': ['label', 'graph', 'list'],
   'fleet.jobs.detail.wipPush': ['pushed', 'none', 'failed'],
+  // R3-30: the readopt reasons lib/fleet-job-reasons.ts maps to plain copy; an unknown detail falls back to `other`.
+  'fleet.jobs.reasons.readopt': ['threadSessionEnded', 'configInterrupted', 'noProcess', 'runIdMismatch', 'staleHeartbeat', 'processGone', 'other'],
 }
 
 describe('Fleet locale parity (en and zh)', () => {
@@ -113,6 +115,12 @@ describe('Fleet locale parity (en and zh)', () => {
 
   // Parity, not copy: rewording an English label must not fail a green test.
   test.each(['nav.fleetRunners', 'nav.fleetRepos', 'nav.fleetBudgets', 'nav.fleetApprovals', 'nav.fleetOverview'])('%s is translated in both locales', (key) => {
+    expect(String(at(en, key) ?? '').trim()).not.toBe('')
+    expect(String(at(zh, key) ?? '').trim()).not.toBe('')
+  })
+
+  // R3-32: the admin-dashboard link a project viewer gets for a configuration problem.
+  test.each(['fleet.dashboard.attention.adminDetails'])('%s is translated in both locales', (key) => {
     expect(String(at(en, key) ?? '').trim()).not.toBe('')
     expect(String(at(zh, key) ?? '').trim()).not.toBe('')
   })

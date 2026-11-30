@@ -1604,7 +1604,7 @@
       "loadFailed": "Could not load the credential board",
       "tabs": { "grid": "Credentials", "profiles": "Profiles" },
       "grid": {
-        "provider": "Provider", "unreadable": "Capabilities unreadable", "expires": "until {date}",
+        "provider": "Provider", "unreadable": "Capabilities unreadable", "expires": "until {date}", "renew": "Renew the login on {runner}",
         "koda": "Koda keys", "vaultOff": "Vault off"
       },
       "state": {
@@ -2285,6 +2285,7 @@
         "requester": "Requested by",
         "queued": "Queued"
       },
+      "crumb": "Job {id}",
       "detail": {
         "title": "Job",
         "progress": "Progress",
@@ -2355,6 +2356,7 @@
         "budgetStopLink": "View budgets",
         "fromSchedule": "Dispatched by a schedule",
         "openSchedule": "View schedule",
+        "thread": "Thread",
         "coalesced": "{count} later fires merged into this job",
         "bash": "Shell approvals",
         "waitingApproval": "Waiting for approval ({count})",
@@ -2429,7 +2431,19 @@
         "log": "Log: {text}",
         "approval": "Approval requested: {command}",
         "unknown": "Unknown event {type}",
-        "logs": "Full log of attempt {epoch}"
+        "logs": "Full log of attempt {epoch}",
+        "snapshotRepeated": "Status update x{count}"
+      },
+      "reasons": {
+        "readopt": {
+          "threadSessionEnded": "The runner restarted while this thread session was running.",
+          "configInterrupted": "The runner restarted while this config job was running.",
+          "noProcess": "The runner lost track of this job's process.",
+          "runIdMismatch": "The runner found a different run where this job's should be.",
+          "staleHeartbeat": "The runner stopped hearing from this job.",
+          "processGone": "This job's process had exited when the runner came back.",
+          "other": "The runner could not resume this job after a restart."
+        }
       }
     },
     "logs": {
@@ -2441,6 +2455,8 @@
       "filters": { "level": "Minimum level", "anyLevel": "Any level", "story": "Story", "stage": "Stage", "role": "Role", "text": "Text", "clear": "Clear filters" },
       "tags": { "unparsed": "unparsed", "cut": "line cut" },
       "empty": "No log lines yet",
+      "notReceived": "No log was received from the runner.",
+      "waiting": "Waiting for the runner to send log lines.",
       "emptyFiltered": "No matching lines in what was searched",
       "loadEarlier": "Load earlier",
       "loadMore": "Load more",
@@ -2579,7 +2595,7 @@
         "jobs": "Jobs",
         "median": "Median cost per job",
         "firstPass": "First-pass rate",
-        "escalations": "Finish escalations",
+        "escalations": "Escalated at finish",
         "cacheShare": "Cache share"
       },
       "panels": {
@@ -2616,6 +2632,8 @@
       },
       "reviewerDetail": "{rate} of {runs} runs",
       "reasonCount": "{count} jobs",
+      "reviewersEmpty": "No review runs in this window.",
+      "reasonsEmpty": "No escalation reasons recorded.",
       "table": {
         "story": "Story",
         "feature": "Feature",
@@ -2627,8 +2645,8 @@
         "job": "Job",
         "command": "Command",
         "state": "State",
-        "ledger": "Ledger",
-        "drift": "Drift",
+        "ledger": "Ledger cost",
+        "drift": "Ledger minus cost",
         "finished": "Finished",
         "yes": "Yes",
         "no": "No"
@@ -2703,9 +2721,12 @@
         "attention": "Needs attention",
         "active": "Active jobs",
         "runners": "Runners",
-        "recent": "Finished in the last 24 hours"
+        "recent": "Finished in the last 24 hours",
+        "attentionHelpGlobal": "Jobs and runners in every project that need attention, errors first.",
+        "attentionHelpProject": "Jobs in this project, and the runners that serve it, that need attention, errors first."
       },
       "attention": {
+        "adminDetails": "Runner details in the fleet admin dashboard",
         "allClear": "All clear",
         "silent": "No heartbeat for {age} on {runner}",
         "notStarted": "Assigned to {runner} {age} ago, not started",
@@ -2762,6 +2783,7 @@
       "runners": {
         "empty": "No runners enrolled",
         "busy": "{active} of {capacity} busy",
+        "needsAttention": "Needs attention",
         "lastSeen": "Last seen",
         "nax": "nax {version}",
         "naxUnknown": "nax version unknown",

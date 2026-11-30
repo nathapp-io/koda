@@ -340,3 +340,21 @@ describe('project Analytics page (spec §5.2)', () => {
     p.app.unmount()
   })
 })
+
+describe('project analytics: R3-35 labels and empty states', () => {
+  test('the escalation tile says what it counts: nax finish results, not the job state', async () => {
+    const p = mountPage(makeGet(FULL))
+    await p.settle()
+    expect(p.text('fleet-analytics-tile-escalations')).toContain('Escalated at finish')
+    p.app.unmount()
+  })
+
+  test('an empty reviewer list and an empty reason list each say so instead of showing nothing', async () => {
+    const quiet = { ...QUALITY, reviewByReviewer: [], topEscalationReasons: [] }
+    const p = mountPage(makeGet({ ...FULL, quality: () => quiet }))
+    await p.settle()
+    expect(p.text('fleet-analytics-reviewers-empty')).toBe('No review runs in this window.')
+    expect(p.text('fleet-analytics-reasons-empty')).toBe('No escalation reasons recorded.')
+    p.app.unmount()
+  })
+})

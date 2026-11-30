@@ -51,6 +51,16 @@ describe('default layout project breadcrumb leaves', () => {
     ])
   })
 
+  test('R3-31: a job page crumb names the job, and its logs page adds a Logs leaf under it', () => {
+    const jobId = 'abcdef1234567890'
+    const jobCrumb = { label: 'fleet.jobs.crumb', to: `/web/fleet/jobs/${jobId}` }
+    const base = [{ label: 'Koda', to: '/' }, { label: 'web', to: '/web' }, { label: 'nav.fleetJobs', to: '/web/fleet' }]
+    expect(breadcrumbItemsFor(`/web/fleet/jobs/${jobId}`, { project: 'web', id: jobId })).toEqual([...base, { label: 'fleet.jobs.crumb' }])
+    expect(breadcrumbItemsFor(`/web/fleet/jobs/${jobId}/logs`, { project: 'web', id: jobId })).toEqual([
+      ...base, jobCrumb, { label: 'fleet.logs.title' },
+    ])
+  })
+
   test('preserves flows and project root breadcrumbs', () => {
     expect(breadcrumbItemsFor('/web/flows', { project: 'web' })).toEqual([
       { label: 'Koda', to: '/' }, { label: 'web', to: '/web' }, { label: 'nav.flows' },

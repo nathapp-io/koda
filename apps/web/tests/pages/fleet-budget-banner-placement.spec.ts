@@ -33,7 +33,7 @@ describe('budget banner placement (D179)', () => {
 describe('job page budget stop reason (D188)', () => {
   test('a budget:<id> reason renders as text and a link; any other reason renders raw', () => {
     expect(detail).toContain("const budgetPolicyId = computed(() => budgetStopPolicyId(job.value?.stateReason))")
-    expect(detail).toMatch(/<template v-if="budgetPolicyId">[\s\S]*?fleet\.jobs\.detail\.budgetStop[\s\S]*?fleet-job-budget-link[\s\S]*?<\/template>\s*<template v-else>\{\{ job\.stateReason \}\}<\/template>/)
+    expect(detail).toMatch(/<template v-if="budgetPolicyId">[\s\S]*?fleet\.jobs\.detail\.budgetStop[\s\S]*?fleet-job-budget-link[\s\S]*?<\/template>\s*<template v-else>\s*\{\{ stateReasonKey \? t\(stateReasonKey\) : job\.stateReason \}\}/)
     expect(detail).toContain(':title="job.stateReason"')
   })
 })

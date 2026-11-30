@@ -126,7 +126,7 @@ describe('Job logs page (spec §4.1)', () => {
   test("AC-9: labels a THREAD subtitle with its title", async () => {
     const p = mountPage({ command: 'THREAD', feature: 'thread-abc', threadTitle: 'Fix login' })
     await p.settle()
-    expect(p.app.find('[data-stub="page-header"]')[0].props.subtitle).toBe('Fix login | THREAD')
+    expect(p.app.find('[data-stub="page-header"]')[0].props.subtitle).toBe('Fix login | Thread turn')
     p.app.unmount()
   })
   test('opens the latest attempt backward from the end and follows a running job', async () => {

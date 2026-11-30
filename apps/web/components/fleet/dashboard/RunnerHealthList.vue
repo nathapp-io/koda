@@ -2,7 +2,7 @@
 import type { DashboardRunner, ScopeKind } from '~/lib/fleet-dashboard-types'
 
 /** Spec §4.2, B5: every runner; versions and credentials only in the admin scope. */
-defineProps<{ runners: readonly DashboardRunner[]; now: Date; scope: ScopeKind }>()
+withDefaults(defineProps<{ runners: readonly DashboardRunner[]; now: Date; scope: ScopeKind; attentionRunnerIds?: readonly string[] }>(), { attentionRunnerIds: () => [] })
 const { t } = useI18n()
 </script>
 
@@ -26,9 +26,13 @@ const { t } = useI18n()
         {{ runner.online ? t('fleet.common.online') : t('fleet.common.offline') }}
       </Badge>
       <Badge v-if="!runner.enabled" variant="destructive">{{ t('fleet.common.disabled') }}</Badge>
-      <span class="text-sm" data-testid="fleet-dashboard-runner-busy">
+      <!-- R3-33: an offline or disabled runner has no capacity to show; its badge says what it is. -->
+      <span v-if="runner.online && runner.enabled" class="text-sm" data-testid="fleet-dashboard-runner-busy">
         {{ t('fleet.dashboard.runners.busy', { active: runner.activeJobs, capacity: runner.capacity }) }}
       </span>
+      <Badge v-if="attentionRunnerIds.includes(runner.id)" variant="outline" class="text-status-review" data-testid="fleet-dashboard-runner-attention">
+        {{ t('fleet.dashboard.runners.needsAttention') }}
+      </Badge>
       <span class="text-xs text-muted-foreground">
         {{ t('fleet.dashboard.runners.lastSeen') }} <FleetAge :iso="runner.lastSeenAt" :now="now" mode="ago" />
       </span>

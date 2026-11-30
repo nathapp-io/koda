@@ -22,7 +22,8 @@ const template = (d: AreaRow): string => crosshairHtml(d, props.series, props.bu
 <template>
   <div role="img" :aria-label="label" data-testid="fleet-analytics-spend-chart">
     <VisXYContainer :data="data" :height="240">
-      <VisArea :x="x" :y="y" :color="color" />
+      <!-- R3-35: daily buckets are points, so straight segments; the default curve smooths between them. -->
+      <VisArea :x="x" :y="y" :color="color" curve-type="linear" />
       <VisAxis type="x" :tick-format="xTick" :num-ticks="6" :grid-line="false" />
       <VisAxis type="y" :tick-format="yTick" :num-ticks="4" />
       <!-- camelCase on purpose: VisCrosshair declares only `data` and forwards other attrs as written, so `y-stacked` never reaches Unovis (F29) -->

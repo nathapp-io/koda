@@ -79,7 +79,7 @@ describe('job detail', () => {
   })
 
   test('the timeline lists each transition once (server rows only) and names the dispatch row Queued', () => {
-    expect(timeline).toContain('visibleTimelineEvents(props.events)')
+    expect(timeline).toContain('groupTimelineEvents(props.events)')
     expect(timeline).toContain("t('fleet.jobs.timeline.queued')")
     expect(timeline).not.toContain('timeline.reported')
   })
