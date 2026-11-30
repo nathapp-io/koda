@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JsonResponse } from '@nathapp/nestjs-common';
 import { Public } from '@nathapp/nestjs-auth';
 import { Throttle } from '@nathapp/nestjs-throttler';
 import { AUTH_LOGIN_LIMIT, AUTH_LOGIN_TTL_MS } from '../../auth/auth-throttle';
+import { sessionClientFrom, type RefreshRequestLike } from '../../auth/sessions/refresh-client';
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { AcceptInviteDto } from './dto/accept-invite.dto';
@@ -46,7 +47,7 @@ export class PublicInvitesController {
   @ApiResponse({ status: 400, description: 'Invalid name or password' })
   @ApiResponse({ status: 404, description: 'Unknown, expired or already redeemed token' })
   @ApiResponse({ status: 409, description: 'An account already exists for the invited address' })
-  async accept(@Param('token') token: string, @Body() dto: AcceptInviteDto) {
-    return JsonResponse.Ok(await this.acceptance.accept(token, dto));
+  async accept(@Param('token') token: string, @Body() dto: AcceptInviteDto, @Req() req: RefreshRequestLike) {
+    return JsonResponse.Ok(await this.acceptance.accept(token, dto, sessionClientFrom(req)));
   }
 }

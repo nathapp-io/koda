@@ -25,7 +25,7 @@ import { Requires } from '../permissions/requires.decorator';
 import { RequiresGuard } from '../permissions/requires.guard';
 import { AUTH_LOGIN_LIMIT, AUTH_LOGIN_TTL_MS } from './auth-throttle';
 import { KodaPrincipal, isUserPrincipal } from './principal/koda-principal.types';
-import { refreshClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
+import { refreshClientFrom, sessionClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
 
 /**
  * Permissions P1 (US-010): every auth route states its catalog key. The four session-starting routes
@@ -50,8 +50,8 @@ export class AuthController {
   @UseGuards(RequiresGuard)
   @Requires('auth.register')
   @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
-  async register(@Body() registerDto: RegisterDto) {
-    const data = await this.authService.register(registerDto);
+  async register(@Body() registerDto: RegisterDto, @Req() req: RefreshRequestLike) {
+    const data = await this.authService.register(registerDto, sessionClientFrom(req));
     return JsonResponse.Ok(data);
   }
 
@@ -77,8 +77,8 @@ export class AuthController {
   @UseGuards(RequiresGuard)
   @Requires('session.login')
   @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
-  async login(@Body() loginDto: LoginDto) {
-    const data = await this.authService.login(loginDto);
+  async login(@Body() loginDto: LoginDto, @Req() req: RefreshRequestLike) {
+    const data = await this.authService.login(loginDto, sessionClientFrom(req));
     return JsonResponse.Ok(data);
   }
 

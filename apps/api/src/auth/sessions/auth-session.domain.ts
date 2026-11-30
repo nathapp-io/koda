@@ -21,6 +21,12 @@ export interface AuthSessionDomain {
   userId: string;
   createdAt: Date;
   expiresAt: Date;
+  /** The device that signed in (auth-sessions US-001), or null when the client presented none. */
+  userAgent: string | null;
+  /** The address the sign-in came from, or null when none was resolvable. */
+  ip: string | null;
+  /** When the session was last used: its sign-in time until a rotation moves it. */
+  lastActiveAt: Date;
   revokedAt: Date | null;
   revokedReason: SessionRevokeReason | null;
 }
@@ -43,6 +49,12 @@ export interface NewAuthSession {
   id: string;
   userId: string;
   expiresAt: Date;
+  /**
+   * auth-sessions US-001: the client the sign-in presented. `lastActiveAt` is left to the column default,
+   * which is the same statement's `now()`, so a new session's last activity is its sign-in time.
+   */
+  userAgent: string | null;
+  ip: string | null;
 }
 
 /**

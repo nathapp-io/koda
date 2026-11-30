@@ -5,6 +5,7 @@ import * as bcrypt from 'bcrypt';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { AuthService } from '../../auth/auth.service';
 import { AuthResponseDto } from '../../auth/dto/auth-response.dto';
+import type { SessionClient } from '../../auth/sessions/refresh-client';
 import { UserDomain } from '../../auth/domain/auth.domain';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
@@ -63,7 +64,7 @@ export class InviteAcceptanceService {
     };
   }
 
-  async accept(token: string, dto: AcceptInviteDto): Promise<AuthResponseDto> {
+  async accept(token: string, dto: AcceptInviteDto, client: SessionClient): Promise<AuthResponseDto> {
     // bcrypt never runs inside the transaction: the tx only covers the claim and the two writes.
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
     const now = new Date();
@@ -106,7 +107,8 @@ export class InviteAcceptanceService {
     }));
 
     // Issued after commit: a rolled-back accept never hands out a token for a user that does not exist.
-    return await this.auth.issueSession(user);
+    // auth-sessions US-001: the anonymous visitor's client is what the new session records.
+    return await this.auth.issueSession(user, client);
   }
 
   /**

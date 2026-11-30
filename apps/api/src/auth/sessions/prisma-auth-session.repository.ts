@@ -47,6 +47,9 @@ export class PrismaAuthSessionRepository extends AbstractPrismaRepository<AuthSe
       userId: model.userId,
       createdAt: model.createdAt,
       expiresAt: model.expiresAt,
+      userAgent: model.userAgent,
+      ip: model.ip,
+      lastActiveAt: model.lastActiveAt,
       revokedAt: model.revokedAt,
       revokedReason: model.revokedReason as SessionRevokeReason | null,
     };
@@ -58,6 +61,9 @@ export class PrismaAuthSessionRepository extends AbstractPrismaRepository<AuthSe
       userId: domain.userId,
       createdAt: domain.createdAt,
       expiresAt: domain.expiresAt,
+      userAgent: domain.userAgent,
+      ip: domain.ip,
+      lastActiveAt: domain.lastActiveAt,
       revokedAt: domain.revokedAt,
       revokedReason: domain.revokedReason,
     };
@@ -70,7 +76,13 @@ export class PrismaAuthSessionRepository extends AbstractPrismaRepository<AuthSe
   /** Inserts the session of a sign-in; its one refresh token is inserted right after by `createToken`. */
   async createSession(session: NewAuthSession): Promise<void> {
     await this.db.authSession.create({
-      data: { id: session.id, userId: session.userId, expiresAt: session.expiresAt },
+      data: {
+        id: session.id,
+        userId: session.userId,
+        expiresAt: session.expiresAt,
+        userAgent: session.userAgent,
+        ip: session.ip,
+      },
     });
   }
 

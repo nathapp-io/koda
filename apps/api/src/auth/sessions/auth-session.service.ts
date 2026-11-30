@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { bookkeeping } from '../../action-context/audit-coverage';
-import type { RefreshClient } from './refresh-client';
+import type { RefreshClient, SessionClient } from './refresh-client';
 import { PrismaAuthSessionRepository } from './prisma-auth-session.repository';
 import type { SessionRevokeReason } from './auth-session.domain';
 
@@ -38,6 +38,8 @@ export const LOST_RESPONSE_WINDOW_MS = 20 * 60_000;
 export type { SessionRevokeReason };
 /** Re-exported like the revoke reason: `rotate` takes it, so callers may name it from here. */
 export type { RefreshClient };
+/** Likewise `start`: a caller that names the session client should not reach into the store's internals. */
+export type { SessionClient };
 
 export type RotateOutcome =
   | { kind: 'rotated' }
@@ -71,13 +73,30 @@ export class AuthSessionService {
    * because a change leaves `tokenVersion` (the only thing a refresh checks) alone.
    */
   async start(
-    input: { userId: string; sessionId: string; tokenId: string; expiresAt: Date },
+    input: {
+      userId: string;
+      sessionId: string;
+      tokenId: string;
+      expiresAt: Date;
+      /**
+       * auth-sessions US-001: the client the sign-in presented, recorded on the row so the account page
+       * can name the device. Required on purpose — a sign-in that forgot to read the request would store
+       * a session nobody can identify, and the compiler is what stops it.
+       */
+      client: SessionClient;
+    },
     fence?: () => Promise<boolean>,
   ): Promise<boolean> {
     return await bookkeeping('auth.session-start', () =>
       this.txManager.run(async () => {
         if (fence !== undefined && !(await fence())) return false;
-        await this.sessions.createSession({ id: input.sessionId, userId: input.userId, expiresAt: input.expiresAt });
+        await this.sessions.createSession({
+          id: input.sessionId,
+          userId: input.userId,
+          expiresAt: input.expiresAt,
+          userAgent: input.client.userAgent,
+          ip: input.client.ip,
+        });
         await this.sessions.createToken({ id: input.tokenId, sessionId: input.sessionId });
         return true;
       }),

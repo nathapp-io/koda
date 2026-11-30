@@ -133,6 +133,12 @@ describe('AuthService', () => {
   /** auth-passwords US-005: the client facts every refresh presents. */
   const REFRESH_CLIENT = { uaHash: 'ua-hash-1', ip: '198.51.100.9' };
 
+  /**
+   * auth-sessions US-001: the client every sign-in presents, recorded on the session row. The cases that
+   * do not assert the client pass it unchanged, so a sign-in still names its device.
+   */
+  const SESSION_CLIENT = { userAgent: 'koda-spec/1.0', ip: '192.0.2.1' };
+
   beforeEach(async () => {
     mockAuditRecorder.record.mockReset();
     mockAuditRecorder.audited.mockReset().mockImplementation(async <T>(fn: () => Promise<T>) => fn());
@@ -201,13 +207,13 @@ describe('AuthService', () => {
       const error = new Error('binding lookup unavailable');
       mockMembership.isGlobalAdmin.mockRejectedValueOnce(error);
       mockAuthRepository.findUserByEmail.mockResolvedValue({ ...mockUser, passwordHash: await bcrypt.hash('Password123!', 4) });
-      await expect(service.login({ email: mockUser.email, password: 'Password123!' })).rejects.toBe(error);
+      await expect(service.login({ email: mockUser.email, password: 'Password123!' }, SESSION_CLIENT)).rejects.toBe(error);
       expect(mockJwtStrategyProvider.sign).not.toHaveBeenCalled();
       expect(mockJwtRefreshStrategyProvider.sign).not.toHaveBeenCalled();
     });
 
     it('US-002 AC-12: issues one session and preserves exactly the response keys', async () => {
-      const response = await service.issueSession(mockUser);
+      const response = await service.issueSession(mockUser, SESSION_CLIENT);
 
       expect(Object.keys(response).sort()).toEqual(['accessToken', 'refreshToken', 'user']);
       expect(mockAuthSessions.start).toHaveBeenCalledWith(expect.objectContaining({
@@ -218,15 +224,16 @@ describe('AuthService', () => {
       const accessClaims = (mockJwtStrategyProvider.sign as Mock).mock.calls[0][0];
       expect(refreshClaims).toEqual(expect.objectContaining({ sid: expect.any(String), jti: expect.any(String) }));
       expect(accessClaims).toEqual(expect.objectContaining({ sid: refreshClaims.sid }));
+      // auth-sessions US-001: the session this issues records the client the sign-in presented.
       expect(mockAuthSessions.start).toHaveBeenCalledWith({
         userId: mockUser.id, sessionId: refreshClaims.sid, tokenId: refreshClaims.jti,
-        expiresAt: expect.any(Date),
+        expiresAt: expect.any(Date), client: SESSION_CLIENT,
       }, undefined);
     });
 
     it.each([true, false])('uses one role lookup for the response and claim (admin=%s)', async (admin) => {
       mockMembership.isGlobalAdmin.mockResolvedValueOnce(admin).mockResolvedValue(!admin);
-      const response = await service.issueSession(mockUser);
+      const response = await service.issueSession(mockUser, SESSION_CLIENT);
       const role = admin ? 'ADMIN' : 'MEMBER';
       expect(response.user.role).toBe(role);
       expect(mockJwtStrategyProvider.sign).toHaveBeenCalledWith(expect.objectContaining({ role }));
@@ -254,23 +261,35 @@ describe('AuthService', () => {
         expect(id).toBe(mockUser.id);
         return { ...mockUser, tokenVersion: 7 };
       });
-      await service.register({ email: mockUser.email, password: 'Password123!' });
+      await service.register({ email: mockUser.email, password: 'Password123!' }, SESSION_CLIENT);
       expect(mockAuthRepository.findUserById).toHaveBeenCalledWith(mockUser.id);
       expect(mockJwtStrategyProvider.sign).toHaveBeenCalledWith(expect.objectContaining({ tokenVersion: 7 }));
     });
   });
 
   describe('register', () => {
+    it('AC-12 (unit): hands the client the request presented to the session it starts', async () => {
+      mockMembership.afterCommit.mockImplementationOnce(fn => fn());
+
+      await service.register({ email: mockUser.email, name: mockUser.name, password: 'Password123!' }, SESSION_CLIENT);
+
+      // The registration's own session records the device, so the row is not anonymous (auth-sessions US-001).
+      expect(mockAuthSessions.start).toHaveBeenCalledWith(
+        expect.objectContaining({ client: SESSION_CLIENT }),
+        undefined,
+      );
+    });
+
     it('AC-14/18: records only registered for the created user', async () => {
       // Run the real transaction callback rather than skipping it in the afterCommit stub.
       mockMembership.afterCommit.mockImplementationOnce(fn => fn());
-      await service.register({ email: mockUser.email, name: mockUser.name, password: 'Password123!' });
+      await service.register({ email: mockUser.email, name: mockUser.name, password: 'Password123!' }, SESSION_CLIENT);
       expect(mockAuditRecorder.record).toHaveBeenCalledExactlyOnceWith({ key: 'auth.register', resourceType: 'user', resourceId: mockUser.id, projectId: null, summary: 'registered' });
     });
     it('AC-22: a locked registration refusal creates and records nothing', async () => {
       mockMembership.afterCommit.mockImplementationOnce(fn => fn());
       mockAuthRepository.findAnyUserAndCreate.mockResolvedValueOnce(null);
-      await expect(service.register({ email: mockUser.email, password: 'Password123!' })).rejects.toMatchObject({ httpStatus: 403 });
+      await expect(service.register({ email: mockUser.email, password: 'Password123!' }, SESSION_CLIENT)).rejects.toMatchObject({ httpStatus: 403 });
       expect(mockTxManager.run).toHaveBeenCalled();
       expect(mockAuditRecorder.record).not.toHaveBeenCalled();
       expect(mockMembership.bindBaseline).not.toHaveBeenCalled();
@@ -287,7 +306,7 @@ describe('AuthService', () => {
         firstUser: true,
       });
 
-      const result = await service.register(registerDto);
+      const result = await service.register(registerDto, SESSION_CLIENT);
 
       expect(authRepo.findAnyUserAndCreate).toHaveBeenCalled();
       const createCall = (authRepo.findAnyUserAndCreate as Mock).mock.calls[0][0];
@@ -316,7 +335,7 @@ describe('AuthService', () => {
         firstUser: false,
       });
 
-      const result = await service.register(registerDto);
+      const result = await service.register(registerDto, SESSION_CLIENT);
 
       // Should not return passwordHash
       expect(result.user).not.toHaveProperty('passwordHash');
@@ -338,7 +357,7 @@ describe('AuthService', () => {
         firstUser: true,
       });
 
-      await service.register(registerDto);
+      await service.register(registerDto, SESSION_CLIENT);
 
       // The service must NOT do its own write path (find-any + create) outside
       // one transaction — that is exactly the race the repository method
@@ -354,7 +373,7 @@ describe('AuthService', () => {
         firstUser: true,
       });
 
-      await service.register({ email: 'first@example.com', name: 'First', password: 'Password123!' });
+      await service.register({ email: 'first@example.com', name: 'First', password: 'Password123!' }, SESSION_CLIENT);
 
       expect(mockMembership.bindOwnerIfFirst).toHaveBeenCalledWith('first-user', true);
       expect(mockMembership.bindBaseline).toHaveBeenCalledWith({ type: 'USER', id: 'first-user' });
@@ -367,7 +386,7 @@ describe('AuthService', () => {
         firstUser: false,
       });
 
-      await service.register({ email: 'second@example.com', name: 'Second', password: 'Password123!' });
+      await service.register({ email: 'second@example.com', name: 'Second', password: 'Password123!' }, SESSION_CLIENT);
 
       expect(mockMembership.bindOwnerIfFirst).toHaveBeenCalledWith('second-user', false);
       expect(mockMembership.bindBaseline).toHaveBeenCalledWith({ type: 'USER', id: 'second-user' });
@@ -385,7 +404,7 @@ describe('AuthService', () => {
       );
 
       await expect(
-        service.register({ email: 'first@example.com', name: 'First', password: 'Password123!' }),
+        service.register({ email: 'first@example.com', name: 'First', password: 'Password123!' }, SESSION_CLIENT),
       ).rejects.toBeInstanceOf(NotFoundAppException);
 
       // The user row and its bindings are one transaction, so the failed binding takes the row with it
@@ -403,7 +422,7 @@ describe('AuthService', () => {
       mockAuthRepository.findAnyUser.mockResolvedValue(null);
       const hashSpy = vi.spyOn(bcrypt, 'hash');
 
-      await expect(service.register(dto)).rejects.toBeInstanceOf(ForbiddenAppException);
+      await expect(service.register(dto, SESSION_CLIENT)).rejects.toBeInstanceOf(ForbiddenAppException);
 
       // Refused before creating anything, and before paying for bcrypt.
       expect(mockAuthRepository.findAnyUserAndCreate).not.toHaveBeenCalled();
@@ -421,7 +440,7 @@ describe('AuthService', () => {
       });
 
       // The whitespace and casing are the DTO's, not the owner email's: both sides are canonicalised.
-      await service.register({ ...dto, email: ' Owner@Koda.test ' });
+      await service.register({ ...dto, email: ' Owner@Koda.test ' }, SESSION_CLIENT);
 
       expect(mockAuthRepository.findAnyUserAndCreate).toHaveBeenCalledWith(
         expect.objectContaining({ email: 'owner@koda.test' }),
@@ -440,7 +459,7 @@ describe('AuthService', () => {
         firstUser: false,
       });
 
-      await service.register(dto);
+      await service.register(dto, SESSION_CLIENT);
 
       expect(mockAuthRepository.findAnyUserAndCreate).toHaveBeenCalled();
       expect(mockMembership.bindBaseline).toHaveBeenCalledWith({ type: 'USER', id: 'late-user' });
@@ -454,7 +473,7 @@ describe('AuthService', () => {
         firstUser: true,
       });
 
-      await service.register(dto);
+      await service.register(dto, SESSION_CLIENT);
 
       expect(mockAuthRepository.findAnyUserAndCreate).toHaveBeenCalled();
       expect(mockMembership.bindOwnerIfFirst).toHaveBeenCalledWith('first-user', true);
@@ -468,7 +487,7 @@ describe('AuthService', () => {
       mockAuthRepository.findAnyUser.mockResolvedValueOnce({ id: 'existing' });
       const hashSpy = vi.spyOn(bcrypt, 'hash');
 
-      await expect(service.register(dto)).rejects.toBeInstanceOf(ForbiddenAppException);
+      await expect(service.register(dto, SESSION_CLIENT)).rejects.toBeInstanceOf(ForbiddenAppException);
       expect(mockAuthRepository.findAnyUserAndCreate).not.toHaveBeenCalled();
       expect(hashSpy).not.toHaveBeenCalled();
       hashSpy.mockRestore();
@@ -478,7 +497,7 @@ describe('AuthService', () => {
       mockAuthRepository.findAnyUser.mockResolvedValueOnce(null);
       mockAuthRepository.findAnyUserAndCreate.mockResolvedValueOnce(null);
 
-      await expect(service.register(dto)).rejects.toBeInstanceOf(ForbiddenAppException);
+      await expect(service.register(dto, SESSION_CLIENT)).rejects.toBeInstanceOf(ForbiddenAppException);
     });
 
     it('passes the flag to the repository', async () => {
@@ -487,7 +506,7 @@ describe('AuthService', () => {
       // findAnyUser call) is skipped entirely — that is part of the contract.
       mockAuthRepository.findAnyUserAndCreate.mockResolvedValueOnce({ user: mockUser, firstUser: false });
 
-      await service.register(dto);
+      await service.register(dto, SESSION_CLIENT);
 
       expect(mockAuthRepository.findAnyUserAndCreate).toHaveBeenCalledWith(
         expect.objectContaining({ email: dto.email }),
@@ -500,7 +519,7 @@ describe('AuthService', () => {
       mockAuthRepository.findUserByEmail.mockResolvedValueOnce(null);
       mockAuthRepository.findAnyUserAndCreate.mockResolvedValueOnce({ user: mockUser, firstUser: false });
 
-      await service.register({ ...dto, email: '  Mixed@Example.COM ' });
+      await service.register({ ...dto, email: '  Mixed@Example.COM ' }, SESSION_CLIENT);
 
       expect(mockAuthRepository.findUserByEmail).toHaveBeenCalledWith('mixed@example.com');
       expect(mockAuthRepository.findAnyUserAndCreate).toHaveBeenCalledWith(
@@ -513,7 +532,7 @@ describe('AuthService', () => {
       mockAuthConfig.registrationEnabled = true;
       mockAuthRepository.findUserByEmail.mockResolvedValueOnce({ id: 'existing' });
 
-      await expect(service.register({ ...dto, email: 'LATE@example.com' }))
+      await expect(service.register({ ...dto, email: 'LATE@example.com' }, SESSION_CLIENT))
         .rejects.toBeInstanceOf(ConflictAppException);
 
       expect(mockAuthRepository.findAnyUserAndCreate).not.toHaveBeenCalled();
@@ -528,7 +547,7 @@ describe('AuthService', () => {
         }),
       );
 
-      await expect(service.register(dto)).rejects.toBeInstanceOf(ConflictAppException);
+      await expect(service.register(dto, SESSION_CLIENT)).rejects.toBeInstanceOf(ConflictAppException);
     });
   });
 
@@ -550,6 +569,21 @@ describe('AuthService', () => {
   });
 
   describe('login', () => {
+    it('AC-9 (unit): hands the client the request presented to the session it starts', async () => {
+      const password = 'Password123!';
+      const hashedPassword = await bcrypt.hash(password, 4);
+      mockAuthRepository.findUserByEmail.mockResolvedValue({ ...mockUser, passwordHash: hashedPassword });
+      mockAuthRepository.lockUser.mockResolvedValue({ passwordHash: hashedPassword, disabled: false });
+
+      await service.login({ email: mockUser.email, password }, SESSION_CLIENT);
+
+      // The credential fence stays the second argument: the client did not displace it.
+      expect(mockAuthSessions.start).toHaveBeenCalledWith(
+        expect.objectContaining({ client: SESSION_CLIENT }),
+        expect.any(Function),
+      );
+    });
+
     it('should return tokens for valid credentials', async () => {
       const password = 'Password123!';
       const hashedPassword = await bcrypt.hash(password, 12);
@@ -562,7 +596,7 @@ describe('AuthService', () => {
       const result = await service.login({
         email: mockUser.email,
         password,
-      });
+      }, SESSION_CLIENT);
 
       expect(result).toHaveProperty('accessToken');
       expect(result).toHaveProperty('refreshToken');
@@ -578,7 +612,7 @@ describe('AuthService', () => {
       mockAuthRepository.findUserByEmail.mockResolvedValue({ ...mockUser, passwordHash: hashedPassword });
       mockAuthRepository.lockUser.mockResolvedValue({ passwordHash: hashedPassword, disabled: false });
 
-      await service.login({ email: mockUser.email, password });
+      await service.login({ email: mockUser.email, password }, SESSION_CLIENT);
 
       const fence = mockAuthSessions.start.mock.calls[0][1] as () => Promise<boolean>;
       expect(fence).toBeInstanceOf(Function);
@@ -596,7 +630,7 @@ describe('AuthService', () => {
       mockAuthRepository.findUserByEmail.mockResolvedValue({ ...mockUser, passwordHash: hashedPassword });
       mockAuthRepository.lockUser.mockResolvedValue(locked);
 
-      await service.login({ email: mockUser.email, password });
+      await service.login({ email: mockUser.email, password }, SESSION_CLIENT);
 
       const fence = mockAuthSessions.start.mock.calls[0][1] as () => Promise<boolean>;
       await expect(fence()).resolves.toBe(false);
@@ -609,7 +643,7 @@ describe('AuthService', () => {
       // The change committed while the request was hashing: `start` wrote no session.
       mockAuthSessions.start.mockResolvedValueOnce(false);
 
-      await expect(service.login({ email: mockUser.email, password })).rejects.toBeInstanceOf(AuthException);
+      await expect(service.login({ email: mockUser.email, password }, SESSION_CLIENT)).rejects.toBeInstanceOf(AuthException);
     });
 
     it('should throw 401 error for invalid password', async () => {
@@ -619,14 +653,14 @@ describe('AuthService', () => {
         service.login({
           email: mockUser.email,
           password: 'wrongpassword',
-        }),
+        }, SESSION_CLIENT),
       ).rejects.toThrow(AppException);
     });
 
     it('AC-5: unknown email rejects with the invalid-credentials prefix', async () => {
       mockAuthRepository.findUserByEmail.mockResolvedValue(null);
 
-      const error = await service.login({ email: 'nonexistent@example.com', password: 'Password123!' })
+      const error = await service.login({ email: 'nonexistent@example.com', password: 'Password123!' }, SESSION_CLIENT)
         .catch((reason: unknown) => reason);
       expect(error).toBeInstanceOf(AuthException);
       expect((error as AuthException).prefix).toBe('auth.invalidCredentials');
@@ -639,7 +673,7 @@ describe('AuthService', () => {
         service.login({
           email: 'nonexistent@example.com',
           password: 'Password123!',
-        }),
+        }, SESSION_CLIENT),
       ).rejects.toThrow(AppException);
     });
   });
@@ -877,7 +911,7 @@ describe('AuthService', () => {
       const passwordHash = await bcrypt.hash('Password123!', 4);
       mockAuthRepository.findUserByEmail.mockResolvedValueOnce({ ...mockUser, passwordHash, disabled: true });
 
-      await expect(service.login({ email: mockUser.email, password: 'Password123!' })).rejects.toBeInstanceOf(AuthException);
+      await expect(service.login({ email: mockUser.email, password: 'Password123!' }, SESSION_CLIENT)).rejects.toBeInstanceOf(AuthException);
     });
 
     it('refresh refuses to mint tokens for a disabled user', async () => {

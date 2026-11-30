@@ -64,6 +64,9 @@ function token(overrides: Partial<RefreshTokenDomain> = {}): RefreshTokenDomain 
 /** The client every case presents unless it overrides one; `uaHash` is what a recovery must match. */
 const CLIENT = { uaHash: 'ua-hash-1', ip: '198.51.100.9' };
 
+/** The client a sign-in records (auth-sessions US-001): the raw device facts, not their hash. */
+const SESSION_CLIENT = { userAgent: 'koda-spec/1.0', ip: '192.0.2.1' };
+
 const rotateInput = (overrides: Partial<Parameters<AuthSessionService['rotate']>[0]> = {}) => ({
   sessionId: 's1',
   presentedTokenId: 't1',
@@ -86,11 +89,35 @@ describe('AuthSessionService', () => {
     const { service, repository, txManager } = build();
     const expiresAt = at(7 * 24 * 60 * 60 * 1000);
 
-    await service.start({ userId: 'u1', sessionId: 's1', tokenId: 't1', expiresAt });
+    await service.start({ userId: 'u1', sessionId: 's1', tokenId: 't1', expiresAt, client: { userAgent: null, ip: null } });
 
     expect(txManager.run).toHaveBeenCalledTimes(1);
-    expect(repository.createSession).toHaveBeenCalledWith({ id: 's1', userId: 'u1', expiresAt });
+    expect(repository.createSession).toHaveBeenCalledWith({
+      id: 's1', userId: 'u1', expiresAt, userAgent: null, ip: null,
+    });
     expect(repository.createToken).toHaveBeenCalledWith({ id: 't1', sessionId: 's1' });
+  });
+
+  // auth-sessions US-001 AC-8: the session row carries the client the sign-in presented, so the account
+  // page can name the device instead of showing a hash it cannot render.
+  it('AC-8: records the presenting client on the session it creates', async () => {
+    const { service, repository } = build();
+
+    await service.start({
+      userId: 'u1',
+      sessionId: 's1',
+      tokenId: 't1',
+      expiresAt: at(7 * 24 * 60 * 60 * 1000),
+      client: SESSION_CLIENT,
+    });
+
+    expect(repository.createSession).toHaveBeenCalledWith({
+      id: 's1',
+      userId: 'u1',
+      expiresAt: at(7 * 24 * 60 * 60 * 1000),
+      userAgent: 'koda-spec/1.0',
+      ip: '192.0.2.1',
+    });
   });
 
   // Branch fix B1: login hands `start` the credentials it proved, read again under the user row lock the
@@ -101,7 +128,10 @@ describe('AuthSessionService', () => {
     const fence = vi.fn(async () => true);
 
     await expect(service.start(
-      { userId: 'u1', sessionId: 's1', tokenId: 't1', expiresAt: at(7 * 24 * 60 * 60 * 1000) },
+      {
+        userId: 'u1', sessionId: 's1', tokenId: 't1',
+        expiresAt: at(7 * 24 * 60 * 60 * 1000), client: SESSION_CLIENT,
+      },
       fence,
     )).resolves.toBe(true);
 
@@ -115,7 +145,10 @@ describe('AuthSessionService', () => {
     const { service, repository, txManager } = build();
 
     await expect(service.start(
-      { userId: 'u1', sessionId: 's1', tokenId: 't1', expiresAt: at(7 * 24 * 60 * 60 * 1000) },
+      {
+        userId: 'u1', sessionId: 's1', tokenId: 't1',
+        expiresAt: at(7 * 24 * 60 * 60 * 1000), client: { userAgent: null, ip: null },
+      },
       async () => false,
     )).resolves.toBe(false);
 
@@ -318,7 +351,10 @@ describe('AuthSessionService', () => {
     });
 
     await openAuditScope('POST /auth/login', async (scope) => {
-      await service.start({ userId: 'u1', sessionId: 's1', tokenId: 't1', expiresAt: at(1_000) });
+      await service.start({
+        userId: 'u1', sessionId: 's1', tokenId: 't1', expiresAt: at(1_000),
+        client: { userAgent: null, ip: null },
+      });
       expect(scope.writes).toEqual([]);
       expect(scope.entries).toBe(0);
     });

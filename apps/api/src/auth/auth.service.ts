@@ -22,7 +22,7 @@ import { MembershipService } from '../permissions/membership.service';
 import { ConflictAppException } from '../common/exceptions/conflict-app.exception';
 import { isUniqueViolation } from '../common/utils/prisma-errors';
 import { AuthSessionService } from './sessions/auth-session.service';
-import type { RefreshClient } from './sessions/refresh-client';
+import type { RefreshClient, SessionClient } from './sessions/refresh-client';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
 
 export interface JwtPayload {
@@ -55,7 +55,7 @@ export class AuthService {
     private readonly passwordResetTokens: PasswordResetTokenStore,
   ) {}
 
-  async register(registerDto: RegisterDto) {
+  async register(registerDto: RegisterDto, client: SessionClient) {
     const { password } = registerDto;
     // Emails are canonicalised to lower-case on write; lookups are
     // case-insensitive so rows created before normalization still resolve.
@@ -125,7 +125,7 @@ export class AuthService {
     // Owner binding creation can bump tokenVersion inside the transaction.
     const user = await this.authRepo.findUserById(created.id);
     if (!user || user.disabled) throw new AuthException({}, 'auth');
-    return this.issueSession(user);
+    return this.issueSession(user, client);
   }
 
   async registrationStatus(): Promise<{ open: boolean }> {
@@ -133,7 +133,7 @@ export class AuthService {
     return { open: (await this.authRepo.findAnyUser()) === null };
   }
 
-  async login(loginDto: LoginDto) {
+  async login(loginDto: LoginDto, client: SessionClient) {
     const { email, password } = loginDto;
 
     const user = await this.authRepo.findUserByEmail(email);
@@ -158,7 +158,7 @@ export class AuthService {
     // waits for the session, then revokes it. Without the fence the new session would refresh for good,
     // because a password change leaves `tokenVersion` alone.
     const verifiedHash = user.passwordHash;
-    return this.issueSession(user, async () => {
+    return this.issueSession(user, client, async () => {
       const locked = await this.authRepo.lockUser(user.id);
       return locked !== null && !locked.disabled && locked.passwordHash === verifiedHash;
     });
@@ -271,11 +271,15 @@ export class AuthService {
   /**
    * The session shape shared by register, login, refresh and invite acceptance.
    *
+   * `client` (auth-sessions US-001) is the device the sign-in presented: it is written on the session row
+   * so the account page can name it. It is a required argument, not a defaulted one, because a caller that
+   * forgot to read the request would store a session nobody can identify.
+   *
    * `fence` (branch fix B1) is a credential re-check that `AuthSessionService.start` runs inside the
    * session's own transaction, before the rows are written: a sign-in it refuses writes no session and
    * answers like a wrong password.
    */
-  async issueSession(user: UserDomain, fence?: () => Promise<boolean>): Promise<AuthResponseDto> {
+  async issueSession(user: UserDomain, client: SessionClient, fence?: () => Promise<boolean>): Promise<AuthResponseDto> {
     // Derive once so the JWT and response describe the same binding snapshot.
     const role = await this.roleClaim(user.id);
     const response = UserResponseDto.from(user, role);
@@ -288,6 +292,7 @@ export class AuthService {
       sessionId,
       tokenId,
       expiresAt: this.refreshExpiryOf(refreshToken),
+      client,
     }, fence);
     if (!started) throw new AuthException({}, 'auth');
     return { accessToken, refreshToken, user: response };
