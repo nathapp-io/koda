@@ -3,7 +3,7 @@
   "feature": "web-live-single-stream",
   "branchName": "feat/web-live-single-stream",
   "createdAt": "2026-11-30T08:09:22.427Z",
-  "updatedAt": "2026-11-30T08:21:13.867Z",
+  "updatedAt": "2026-11-30T08:23:52.363Z",
   "userStories": [
     {
       "id": "US-001",
@@ -84,14 +84,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "simple",
         "testStrategy": "tdd-simple",
-        "reasoning": "One pure module extension with deterministic encoding, validation order and fixed protocol constants; no credential handling."
+        "reasoning": "One pure module extension with deterministic encoding, validation order and fixed protocol constants; no credential handling.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/live-mux-contract.ts"
@@ -103,7 +106,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "8d21e3e5f7ca8e876e5daaf1b2577a40f03079cc"
     },
     {
       "id": "US-003",
