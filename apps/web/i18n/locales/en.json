@@ -78,7 +78,12 @@
         "signedIn": "Signed in {time}",
         "thisDevice": "This device",
         "loadFailed": "Failed to load sessions",
-        "revoke": "Sign out"
+        "revoke": "Sign out",
+        "revokeTitle": "Sign out this session?",
+        "revoked": "Session signed out",
+        "revokeOthers": "Sign out all other sessions",
+        "revokeOthersTitle": "Sign out all other sessions?",
+        "othersRevoked": "Signed out {count} other sessions"
       }
     },
     "login": {

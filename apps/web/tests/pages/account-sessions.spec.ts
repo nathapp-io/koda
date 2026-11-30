@@ -14,11 +14,17 @@ const chromeAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit
 const first: Session = { id: 'one', userAgent: chromeAgent, ip: '203.0.113.7', createdAt: '2025-01-02T03:04:05.000Z', lastActiveAt: '2025-02-03T04:05:06.000Z', current: true }
 const second: Session = { id: 'two', userAgent: null, ip: null, createdAt: '2024-01-02T03:04:05.000Z', lastActiveAt: '2024-02-03T04:05:06.000Z', current: false }
 const get = jest.fn<(...args: [string]) => Promise<Session[]>>()
+const del = jest.fn<(...args: [string]) => Promise<unknown>>()
+const post = jest.fn<(...args: [string]) => Promise<{ revoked: number }>>()
+const confirm = jest.fn<(options: { title: string; body?: string; confirmLabel?: string; destructive?: boolean }) => Promise<boolean>>()
+const success = jest.fn<(message: string) => void>()
+const error = jest.fn<(message: string) => void>()
 const t = jest.fn((key: string, _params?: Record<string, unknown>) => key)
 const dateTime = jest.fn((iso: string | null | undefined) => `date:${iso ?? ''}`)
 const accountSessionsStub = { template: '<div data-testid="account-sessions-stub" />' }
 const mountSessions = () => mountSfc(webFile('components', 'AccountSessions.vue'), {
-  globals: { useApi: () => ({ $api: { get } }), useI18n: () => ({ t }), useLocalDates: () => ({ dateTime }) },
+  globals: { useApi: () => ({ $api: { get, delete: del, post } }), useI18n: () => ({ t }), useLocalDates: () => ({ dateTime }), useAppToast: () => ({ success, error }), useConfirm: () => ({ confirm }) },
+  alias: { '~/lib/local-dates': { useLocalDates: () => ({ dateTime }) } },
   components: {
     Button: { template: '<button><slot /></button>' },
     Badge: { template: '<span><slot /></span>' },
@@ -39,6 +45,11 @@ beforeEach(() => {
   get.mockReset().mockResolvedValue([first, second])
   t.mockClear()
   dateTime.mockClear()
+  del.mockReset().mockResolvedValue({})
+  post.mockReset().mockResolvedValue({ revoked: 2 })
+  confirm.mockReset().mockResolvedValue(true)
+  success.mockClear()
+  error.mockClear()
 })
 
 test('AC-1 loads sessions from the sessions endpoint on mount', async () => {
@@ -121,6 +132,80 @@ test('AC-13 retrying a failed list makes another request', async () => {
   expect(get).toHaveBeenNthCalledWith(2, '/auth/sessions')
   m.unmount()
 })
+test('AC-14 keeps session action keys in both locales', async () => {
+  const en = await import('../../i18n/locales/en.json')
+  const zh = await import('../../i18n/locales/zh.json')
+  const enKeys = Object.keys(en.default.auth.account.sessions).sort()
+  const zhKeys = Object.keys(zh.default.auth.account.sessions).sort()
+  expect(enKeys).toEqual(zhKeys)
+  expect(enKeys).toEqual(expect.arrayContaining(['revokeTitle', 'revoked', 'revokeOthers', 'revokeOthersTitle', 'othersRevoked']))
+})
+
+test('AC-1, AC-2, AC-3 confirms the selected row with its device label and destructive action copy', async () => {
+  const m = mountSessions(); await settle()
+  const buttons = m.find('[data-testid="account-session-revoke"]')
+  fireClick(buttons[0]); await settle()
+  expect(confirm).toHaveBeenCalledWith({ title: 'auth.account.sessions.revokeTitle', body: 'auth.account.sessions.unknownDevice', confirmLabel: 'auth.account.sessions.revoke', destructive: true })
+  m.unmount()
+})
+test('AC-4, AC-5, AC-6 deletes the selected session, toasts success and reloads', async () => {
+  const m = mountSessions(); await settle()
+  fireClick(m.find('[data-testid="account-session-revoke"]')[0]); await settle()
+  expect(del).toHaveBeenCalledWith('/auth/sessions/two')
+  expect(success).toHaveBeenCalledWith('auth.account.sessions.revoked')
+  expect(get).toHaveBeenCalledTimes(2)
+  m.unmount()
+})
+test('AC-7 does not delete after canceling confirmation', async () => {
+  confirm.mockResolvedValue(false)
+  const m = mountSessions(); await settle()
+  fireClick(m.find('[data-testid="account-session-revoke"]')[0]); await settle()
+  expect(del).not.toHaveBeenCalled()
+  m.unmount()
+})
+test('AC-8 reports a failed single revoke and preserves its row', async () => {
+  del.mockRejectedValue(new Error('failed'))
+  const m = mountSessions(); await settle()
+  fireClick(m.find('[data-testid="account-session-revoke"]')[0]); await settle()
+  expect(del).toHaveBeenCalledWith('/auth/sessions/two')
+  expect(error).toHaveBeenCalledWith('failed')
+  expect(m.find('[data-testid="account-session-row"]')).toHaveLength(2)
+  expect(m.text()).toContain('auth.account.sessions.unknownDevice')
+  m.unmount()
+})
+test('AC-9 hides bulk revoke for only the current session but shows it when others are listed', async () => {
+  get.mockResolvedValue([first])
+  const currentOnly = mountSessions(); await settle()
+  expect(currentOnly.find('[data-testid="account-sessions-revoke-others"]')).toHaveLength(0)
+  currentOnly.unmount()
+
+  get.mockResolvedValue([first, second])
+  const withOther = mountSessions(); await settle()
+  expect(withOther.find('[data-testid="account-sessions-revoke-others"]')).toHaveLength(1)
+  withOther.unmount()
+})
+test('AC-10, AC-11, AC-12 confirms and revokes all others using actual response count, then reloads', async () => {
+  post.mockResolvedValue({ revoked: 2 })
+  const m = mountSessions(); await settle()
+  fireClick(m.find('[data-testid="account-sessions-revoke-others"]')[0]); await settle()
+  expect(confirm).toHaveBeenCalledWith({ title: 'auth.account.sessions.revokeOthersTitle', confirmLabel: 'auth.account.sessions.revokeOthers', destructive: true })
+  expect(post).toHaveBeenCalledWith('/auth/sessions/revoke-others')
+  expect(t).toHaveBeenCalledWith('auth.account.sessions.othersRevoked', { count: 2 })
+  expect(success).toHaveBeenCalledWith('auth.account.sessions.othersRevoked')
+  expect(get).toHaveBeenCalledTimes(2)
+  m.unmount()
+})
+test('AC-13, AC-15 reports a failed bulk revoke and preserves rendered session ids', async () => {
+  post.mockRejectedValue(new Error('failed'))
+  const m = mountSessions(); await settle()
+  const before = m.find('[data-testid="account-session-row"]').map(row => m.textOf(row))
+  fireClick(m.find('[data-testid="account-sessions-revoke-others"]')[0]); await settle()
+  expect(error).toHaveBeenCalledWith('failed')
+  expect(m.find('[data-testid="account-session-row"]').map(row => m.textOf(row))).toEqual(before)
+  expect(get).toHaveBeenCalledTimes(1)
+  m.unmount()
+})
+
 test('AC-14 places AccountSessions below the password form on the account page', () => {
   const m = mountSfc(webFile('pages', 'settings', 'account.vue'), {
     globals: { useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }), useHead: () => undefined, useAuth: () => ({ user: { value: null } }), useApi: () => ({ $api: { patch: jest.fn() } }) },

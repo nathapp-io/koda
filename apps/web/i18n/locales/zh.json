@@ -78,7 +78,12 @@
         "signedIn": "登录时间：{time}",
         "thisDevice": "此设备",
         "loadFailed": "加载会话失败",
-        "revoke": "退出登录"
+        "revoke": "退出登录",
+        "revokeTitle": "退出此会话？",
+        "revoked": "会话已退出",
+        "revokeOthers": "退出所有其他会话",
+        "revokeOthersTitle": "退出所有其他会话？",
+        "othersRevoked": "已退出 {count} 个其他会话"
       }
     },
     "login": {

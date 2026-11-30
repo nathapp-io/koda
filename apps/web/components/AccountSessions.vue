@@ -2,6 +2,8 @@
 import { onMounted, ref } from 'vue'
 import { useLocalDates } from '~/lib/local-dates'
 import { describeSessionDevice, sessionDeviceLabel } from '~/lib/session-device'
+import { apiPath } from '~/lib/api-path'
+import { extractApiError } from '~/composables/useApi'
 
 interface SessionDto {
   id: string
@@ -14,6 +16,8 @@ interface SessionDto {
 
 const { t, ...i18n } = useI18n()
 const { $api } = useApi()
+const toast = useAppToast()
+const { confirm } = useConfirm()
 const { dateTime } = useLocalDates(i18n)
 const sessions = ref<SessionDto[]>([])
 const loadFailed = ref(false)
@@ -30,6 +34,42 @@ async function loadSessions(): Promise<void> {
 
 function deviceLabel(userAgent: string | null): string {
   return sessionDeviceLabel(describeSessionDevice(userAgent), t)
+}
+
+async function revokeSession(session: SessionDto): Promise<void> {
+  const label = deviceLabel(session.userAgent)
+  const approved = await confirm({
+    title: t('auth.account.sessions.revokeTitle'),
+    body: label,
+    confirmLabel: t('auth.account.sessions.revoke'),
+    destructive: true,
+  })
+  if (!approved) return
+
+  try {
+    await $api.delete(apiPath`/auth/sessions/${session.id}`)
+    toast.success(t('auth.account.sessions.revoked'))
+    await loadSessions()
+  } catch (err: unknown) {
+    toast.error(extractApiError(err))
+  }
+}
+
+async function revokeOtherSessions(): Promise<void> {
+  const approved = await confirm({
+    title: t('auth.account.sessions.revokeOthersTitle'),
+    confirmLabel: t('auth.account.sessions.revokeOthers'),
+    destructive: true,
+  })
+  if (!approved) return
+
+  try {
+    const { revoked } = await $api.post<{ revoked: number }>('/auth/sessions/revoke-others')
+    toast.success(t('auth.account.sessions.othersRevoked', { count: revoked }))
+    await loadSessions()
+  } catch (err: unknown) {
+    toast.error(extractApiError(err))
+  }
 }
 
 onMounted(loadSessions)
@@ -53,8 +93,9 @@ onMounted(loadSessions)
           <p class="text-sm text-muted-foreground">{{ t('auth.account.sessions.lastActive', { time: dateTime(session.lastActiveAt) }) }}</p>
           <p class="text-sm text-muted-foreground">{{ t('auth.account.sessions.signedIn', { time: dateTime(session.createdAt) }) }}</p>
         </div>
-        <Button v-if="!session.current" data-testid="account-session-revoke" type="button">{{ t('auth.account.sessions.revoke') }}</Button>
+        <Button v-if="!session.current" data-testid="account-session-revoke" type="button" @click="revokeSession(session)">{{ t('auth.account.sessions.revoke') }}</Button>
       </li>
     </ul>
+    <Button v-if="sessions.some(session => !session.current)" data-testid="account-sessions-revoke-others" type="button" @click="revokeOtherSessions">{{ t('auth.account.sessions.revokeOthers') }}</Button>
   </section>
 </template>
