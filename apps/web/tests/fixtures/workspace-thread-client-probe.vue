@@ -15,6 +15,10 @@ const controller = useWorkspaceThread('t1')
 
 <template>
   <div data-testid="workspace-thread-client-probe">
+    <p v-if="controller.loadFailed.value" data-testid="thread-load-failed">Failed</p>
+    <button v-if="controller.loadFailed.value" data-testid="thread-retry" @click="controller.loadThread()">Retry</button>
+    <p v-if="controller.thread.value">{{ controller.thread.value.title }}</p>
+    <p v-if="controller.transcriptLoading.value" data-testid="transcript-loading">Loading</p>
     <p
       v-for="message in controller.messages.value"
       :key="message.id"

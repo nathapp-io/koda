@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { ApiError } from '../../composables/useApi'
 import type { EventSourceLike } from '~/lib/project-event-stream'
 import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
 
@@ -144,6 +145,67 @@ describe('useWorkspaceThread (US-004)', () => {
     expect(get).toHaveBeenCalledWith(THREAD_PATH)
     expect(get).toHaveBeenCalledWith(MESSAGES_PATH, { query: { afterSeq: '0', limit: '200' } })
 
+    app.unmount()
+  })
+
+  test('R3-58: the transcript reports loading until the first messages read settles, after the detail is shown', async () => {
+    let releaseMessages: (value: unknown) => void = () => undefined
+    const get = jest.fn((path: string) => {
+      if (path === THREAD_PATH) return Promise.resolve(thread())
+      if (path === MESSAGES_PATH) return new Promise((resolve) => { releaseMessages = resolve })
+      return Promise.reject(new Error(`unexpected path ${path}`))
+    })
+    g.EventSource = StubEventSource
+    g.useApi = () => ({ $api: { get, post: jest.fn(), patch: jest.fn() } })
+    g.useAuth = () => ({ refresh: jest.fn(async () => true), refreshSession: jest.fn(async () => 'ok') })
+
+    const app = mountSfc(webFile('tests', 'fixtures', 'workspace-thread-client-probe.vue'), {
+      globals: { useApi: g.useApi, useAuth: g.useAuth },
+    })
+    await settle()
+
+    expect(app.text()).toContain('Plan the rollout')
+    expect(app.one('[data-testid="transcript-loading"]')).toBeDefined()
+
+    releaseMessages({ items: [] })
+    await settle()
+
+    expect(app.one('[data-testid="transcript-loading"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('R3-58: a retry after a failed first load shows loading again until its messages read settles', async () => {
+    let detailCalls = 0
+    let releaseMessages: (value: unknown) => void = () => undefined
+    const get = jest.fn((path: string) => {
+      if (path === THREAD_PATH) {
+        detailCalls += 1
+        return detailCalls === 1 ? Promise.reject(new ApiError(404, 'Thread not found')) : Promise.resolve(thread())
+      }
+      if (path === MESSAGES_PATH) return new Promise((resolve) => { releaseMessages = resolve })
+      return Promise.reject(new Error(`unexpected path ${path}`))
+    })
+    g.EventSource = StubEventSource
+    g.useApi = () => ({ $api: { get, post: jest.fn(), patch: jest.fn() } })
+    g.useAuth = () => ({ refresh: jest.fn(async () => true), refreshSession: jest.fn(async () => 'ok') })
+
+    const app = mountSfc(webFile('tests', 'fixtures', 'workspace-thread-client-probe.vue'), {
+      globals: { useApi: g.useApi, useAuth: g.useAuth },
+    })
+    await settle()
+    expect(app.one('[data-testid="thread-load-failed"]')).toBeDefined()
+    expect(app.one('[data-testid="transcript-loading"]')).toBeUndefined()
+
+    const retry = app.one('[data-testid="thread-retry"]')
+    void (retry?.props.onClick as () => Promise<void>)()
+    await settle()
+
+    expect(app.text()).toContain('Plan the rollout')
+    expect(app.one('[data-testid="transcript-loading"]')).toBeDefined()
+
+    releaseMessages({ items: [] })
+    await settle()
+    expect(app.one('[data-testid="transcript-loading"]')).toBeUndefined()
     app.unmount()
   })
 })

@@ -231,6 +231,8 @@ function mountPage(over: {
   runners?: FleetRunnerSummary[]
   /** 'resolve' (default) | 'pending' | 'notFound' | 'notFoundOnce' (the retry then succeeds). */
   threadGet?: 'resolve' | 'pending' | 'notFound' | 'notFoundOnce'
+  /** R3-58: 'pending' keeps the first transcript read open. */
+  messagesGet?: 'resolve' | 'pending'
   /** The error `POST /threads/t1/messages` rejects with. */
   sendError?: unknown
   /** The body `POST /threads/t1/messages` answers instead of the created message (US-001: a pending approval). */
@@ -259,7 +261,10 @@ function mountPage(over: {
       }
       return thread
     }
-    if (path === '/threads/t1/messages') return { items: over.messages ?? [] }
+    if (path === '/threads/t1/messages') {
+      if (over.messagesGet === 'pending') return new Promise(() => undefined)
+      return { items: over.messages ?? [] }
+    }
     if (path === '/projects/acme/fleet/runners') return { records: over.runners ?? [], hasNext: false }
     if (path === '/me/permissions') {
       if (over.permissionGet === 'pending') return new Promise(() => undefined)
@@ -663,6 +668,16 @@ describe('US-006 AC-10, AC-12, AC-13: pages/threads/[id].vue — load failure, t
     expect(byStub(m.app, 'error-state')).toBeDefined()
     expect(byStub(m.app, 'loading-state')).toBeUndefined()
     expect(byTestId(m.app, 'page-thread-header')).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('R3-58: while the first transcript read is pending the page shows a loading state, not an empty timeline', async () => {
+    const m = mountPage({ messagesGet: 'pending' })
+    await m.settle()
+
+    expect(byTestId(m.app, 'page-thread-header')).toBeDefined()
+    expect(byStub(m.app, 'loading-state')).toBeDefined()
+    expect(byTestId(m.app, 'page-thread-timeline')).toBeUndefined()
     m.app.unmount()
   })
 

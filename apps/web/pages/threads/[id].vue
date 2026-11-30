@@ -108,7 +108,13 @@ const onArchive = (): Promise<void> => runAction(() => controller.archive())
       />
       <FleetThreadsThreadKodaToolsNotice :thread="controller.thread.value" />
       <FleetThreadsThreadQueuedNotice :thread="controller.thread.value" />
+      <!-- R3-58: the detail can arrive before the transcript; without this the thread reads as empty. -->
+      <LoadingState
+        v-if="controller.transcriptLoading.value && controller.messages.value.length === 0"
+        data-testid="thread-transcript-loading"
+      />
       <FleetThreadsThreadTimeline
+        v-else
         :thread="controller.thread.value"
         :messages="controller.messages.value"
         :is-creator="isCreator"
