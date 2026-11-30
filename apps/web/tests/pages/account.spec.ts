@@ -5,10 +5,12 @@ import { ApiError } from '~/composables/useApi'
 import { isCurrentPasswordWrong } from '~/composables/usePasswordActions'
 
 const changePassword = jest.fn<() => Promise<void>>()
+const profilePatch = jest.fn(async () => ({ name: 'Ann' }))
+const authUser = { value: { id: 'user-1', email: 'ann@example.com', name: 'Ann' } }
 const success = jest.fn()
 const error = jest.fn()
 const page = () => mountSfc('pages/settings/account.vue', {
-  globals: { useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success, error }), useHead: () => undefined },
+  globals: { useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success, error }), useHead: () => undefined, useAuth: () => ({ user: authUser }), useApi: () => ({ $api: { patch: profilePatch } }) },
   components: { Button: { template: '<button><slot /></button>' } },
   // Only the transport is stubbed: the page keeps the real wrong-password predicate,
   // so AC-8/AC-9 exercise the mapping from ApiError/HTTP status to the field error.
@@ -24,13 +26,13 @@ async function fill(m: ReturnType<typeof page>, confirm = 'new-password') {
   await nextTick()
 }
 async function submit(m: ReturnType<typeof page>) {
-  const form = m.one('form')
+  const form = m.one('[id="password-form"]')
   if (!form) throw new Error('Missing form')
   const onSubmit = form.props.onSubmit as (e: unknown) => void
   onSubmit({ preventDefault: () => undefined, stopPropagation: () => undefined })
   for (let i = 0; i < 10; i++) { await new Promise(resolve => setTimeout(resolve, 0)); await nextTick() }
 }
-beforeEach(() => { changePassword.mockReset(); changePassword.mockResolvedValue(); success.mockReset(); error.mockReset() })
+beforeEach(() => { changePassword.mockReset(); changePassword.mockResolvedValue(); profilePatch.mockReset().mockResolvedValue({ name: 'Ann' }); authUser.value.name = 'Ann'; success.mockReset(); error.mockReset() })
 test('AC-5 matching passwords submit only current and new', async () => {
   const m = page(); await fill(m); await submit(m)
   expect(changePassword).toHaveBeenCalledTimes(1)
@@ -44,7 +46,7 @@ test('AC-6 mismatch shows validation and prevents submission', async () => {
 test('AC-7 success toasts and clears fields', async () => {
   const m = page(); await fill(m); await submit(m)
   expect(success).toHaveBeenCalledWith('auth.account.success')
-  expect(m.find('input').map(n => n.props.value)).toEqual(['', '', '']); m.unmount()
+  expect(['currentPassword', 'newPassword', 'confirmNewPassword'].map(id => m.one(`[id="${id}"]`)?.props.value)).toEqual(['', '', '']); m.unmount()
 })
 test.each([{ status: 403 }, new ApiError(40003, 'wrong')])('AC-8 wrong password is shown on the current field %p', async (failure) => {
   changePassword.mockRejectedValue(failure)

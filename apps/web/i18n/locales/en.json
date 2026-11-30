@@ -40,6 +40,14 @@
       "loginNotice": "Your password has been changed. Please sign in."
     },
     "account": {
+      "pageTitle": "Account",
+      "profileTitle": "Profile",
+      "email": "Email",
+      "displayName": "Display name",
+      "nameRequired": "Display name is required",
+      "nameTooLong": "Display name must be at most 100 characters",
+      "saveProfile": "Save profile",
+      "profileUpdated": "Profile updated",
       "title": "Change password",
       "currentPassword": "Current password",
       "newPassword": "New password",

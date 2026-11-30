@@ -62,7 +62,7 @@ Principles:
 | 13 | Unslop audit follow-ups U01–U09 | **Verified** — `style/koda-unslop-page-audit`; accessible Dispatch, responsive Labels, guarded invitations, quieter interior/auth/status treatments and localized knowledge results; [resolution record](./UNSLOP-FIXES-2026-11-13.md) |
 | 14 | Account password navigation | **Implemented** — header and command palette expose account password settings (auth-passwords US-006) |
 | 15 | Thread conversation-first UX | **Implemented** — e2e-1121-thread-ux US-002 reorders project thread panels, hides archived cap editing and explains flow pre-approval caps |
-| 16 | Round 3 audit (koda-test `v0.5.4`, 2026-11-30) | **Open**: R3-1..R3-58 in [`AUDIT-2026-11.md`](./AUDIT-2026-11.md) (8 High: R3-1, R3-2, R3-5, R3-15, R3-36, R3-40, R3-41, R3-47; 9 Needs decision; R3-2, R3-4, R3-5, R3-13, R3-47 fixed in #551; R3-58 fixed in #553; R3-36, R3-40, R3-41 fixed in #555; R3-15, R3-16 fixed in #556; R3-9, R3-10, R3-11 fixed in #557; R3-26, R3-46 fixed in `fix/ux-round3-caps-settings`) |
+| 16 | Round 3 audit (koda-test `v0.5.4`, 2026-11-30) | **Open**: R3-1..R3-58 in [`AUDIT-2026-11.md`](./AUDIT-2026-11.md) (8 High: R3-1, R3-2, R3-5, R3-15, R3-36, R3-40, R3-41, R3-47; 9 Needs decision; R3-2, R3-4, R3-5, R3-13, R3-47 fixed in #551; R3-58 fixed in #553; R3-36, R3-40, R3-41 fixed in #555; R3-15, R3-16 fixed in #556; R3-9, R3-10, R3-11 fixed in #557; R3-26, R3-46 fixed in `fix/ux-round3-caps-settings`; R3-50 account-profile name edit implemented (US-003), sessions, 2FA and inline password rules remain open) |
 
 ## 4b. Effort estimate (2026-10-05, a guess from file sizes, not measured)
 
@@ -158,6 +158,7 @@ Update these in Slice 3 (or sooner if you touch the area):
 
 | Date | Decision | Why |
 |:-----|:---------|:----|
+| 2026-11-30 | R3-50 account-profile portion adds editable display name and read-only email to `/settings/account`; sessions, 2FA and password rules remain deferred | US-003 owns only profile name editing; do not mark the full account feature complete before its later slices |
 | 2026-11-14 | Add Account beside logout and to the command palette | Make personal password settings discoverable without changing the sidebar order. |
 | 2026-10-05 | Linear-style dense dev-tool look, indigo accent, system fonts | Fits a ticket + agent-fleet tool; no new font dependency or network load |
 | 2026-10-05 | Project nav first via CSS `order-first`, DOM order unchanged | Layout tests pin source order; UX wants project links on top |
