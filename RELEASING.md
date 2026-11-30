@@ -65,9 +65,10 @@ clean main pushes the existing local tag.
    minutes for one. Only push and manual CI runs count: a pull_request run tests the PR's merge ref, not this
    commit. A run cancelled by main's CI concurrency (a later merge) is not a result, so it keeps waiting for a
    re-run. It then works out the release channels below from the tags on `origin`.
-2. `cli`: publishes `@nathapp/koda-cli` with provenance. A version already on npm is skipped.
+2. `cli`: stages `@nathapp/koda-cli` with provenance (`npm stage publish`). A version already on npm is skipped.
    `runner` (in parallel): builds `@nathapp/koda-runner`, runs `bun run pack:smoke` (packs it, installs the tarball
-   from the registry, runs the installed `koda-runner`), then publishes it the same way.
+   from the registry, runs the installed `koda-runner`), then stages it the same way. Nothing reaches npm until a
+   maintainer approves the stages (see [Approve the npm stages](#approve-the-npm-stages)).
 3. `docker-build`: builds each image once per platform, each on its native runner (`ubuntu-latest` for amd64,
    `ubuntu-24.04-arm` for arm64; no QEMU), and pushes it by digest only. These jobs start only after the CLI and
    runner jobs succeeded. No layer cache is kept: Actions caches are scoped to the ref that wrote them, so a tag's cache could
@@ -93,6 +94,23 @@ time, `.source`), replacing the ones it would inherit from the bun base image. D
 
 A canary is the safe way to exercise the whole pipeline: it moves only `:canary` and npm `canary`. Before any publish job starts, `info` compares a requested canary with remote canary tags (base major, minor, patch, then canary sequence, numerically). A canary older than any remote canary is rejected, including on a full workflow re-dispatch; dispatch the newest canary instead. Stable tags do not affect this ordering. The check runs in `info`, so a full re-dispatch recomputes eligibility; re-running only a downstream job does not.
 
+## Approve the npm stages
+
+Once the `cli` and `runner` jobs are green, a maintainer logged in to npm (with 2FA) approves both stages. CI's OIDC
+token can stage but never approve, so this is the release's one human step on npm:
+
+```sh
+npm stage list @nathapp/koda-cli
+npm stage list @nathapp/koda-runner
+npm stage view <stage-id>       # optional: version, tag, provenance
+npm stage approve <stage-id>    # once per package
+```
+
+A stage is approvable after npm's scan of it finishes. Approving publishes the version under the dist-tag it was
+staged with (the channel table above). The Docker images and the GitHub Release do not wait for the approval, so
+approve soon after the run: until then `bun add -g @nathapp/koda-runner@<version>` and the cli install fail. To drop
+a bad stage instead, `npm stage reject <stage-id>`; npm versions are immutable, so the fix ships as a new version.
+
 ## When something fails
 
 - **CI gate: not on main.** The tag points at an unmerged commit. Delete the tag, merge, and tag main.
@@ -103,12 +121,14 @@ A canary is the safe way to exercise the whole pipeline: it moves only `:canary`
   group, so later merges do not cancel it), then re-dispatch.
 - **Any later job.** Re-run the failed jobs, or dispatch the workflow with the tag (Actions -> Release ->
   "Run workflow", or `gh workflow run release.yml -f tag=vX.Y.Z`). A re-publish builds the tag's commit, skips an
-  npm version that is already out and pushes the same Docker tags again.
+  npm version that is already out and pushes the same Docker tags again. Approve or reject a pending npm stage of
+  that version first: a stage is not "on npm", and the same version cannot be staged twice.
 
 ## Trusted publishing and secrets
 
-The CLI and the runner publish through npm trusted publishing (OIDC), with no token. The npm settings of
-`@nathapp/koda-cli` and `@nathapp/koda-runner` must each list this trusted publisher:
+The CLI and the runner are staged through npm trusted publishing (OIDC), with no token. The npm settings of
+`@nathapp/koda-cli` and `@nathapp/koda-runner` must each list this trusted publisher, allowed to stage only (no
+direct publish, no dist-tag changes):
 
 | Field | Value |
 |---|---|
@@ -117,11 +137,10 @@ The CLI and the runner publish through npm trusted publishing (OIDC), with no to
 | Workflow filename | `release.yml` |
 | Environment | `release` |
 
-npm attaches a trusted publisher only to a package that exists, so a new package is published once by hand first
-(the runner's first publish): a maintainer logged in to npm runs, on clean main,
-`cd apps/runner && bun run pack:smoke && npm publish --access public`, adds the trusted publisher above, and then
-tags the next release within 2 days (a new trusted-publisher configuration must see its first publish within 2 days,
-[npm docs](https://docs.npmjs.com/trusted-publishers)).
+npm attaches a trusted publisher only to a package that exists, so a new package is published once by hand first,
+as `@nathapp/koda-runner` 0.5.3 was (from clean main: `cd apps/runner && bun run pack:smoke && npm publish --access
+public`). After adding a trusted publisher, tag the next release within 2 days: a new trusted-publisher configuration
+must see its first publish within 2 days ([npm docs](https://docs.npmjs.com/trusted-publishers)).
 
 The `release` environment holds `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`,
 `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Its deployment policy allows `main` and `v*` tags.

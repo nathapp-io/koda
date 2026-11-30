@@ -355,7 +355,12 @@ jobs:
           echo "npm_tag=${npm_tag}" >> "$GITHUB_OUTPUT"
           echo "latest=${latest}" >> "$GITHUB_OUTPUT"
 
-  # ─── CLI: npm publish ─────────────────────────────────────────────────────────
+  # ─── CLI: npm stage publish ───────────────────────────────────────────────────
+
+  # Both npm packages are STAGED, never published directly: their trusted publishers allow staging only, and a
+  # maintainer approves each stage with 2FA (`npm stage approve`, RELEASING.md); OIDC cannot approve. A version is on
+  # npm only after that approval, so the "already on npm" checks do not see a pending stage: approve or reject it
+  # before re-dispatching the tag, or the re-dispatch fails to stage the same version again.
 
   cli:
     needs: info
@@ -409,15 +414,15 @@ jobs:
         if: steps.npm.outputs.published != 'true'
         run: bunx turbo run build --filter=@nathapp/koda-cli
 
-      - name: Publish to npm
+      - name: Stage on npm
         if: steps.npm.outputs.published != 'true'
         working-directory: apps/cli
         env:
           NPM_TAG: ${{ needs.info.outputs.npm_tag }}
           NPM_CONFIG_PROVENANCE: "true"
-        run: npm publish --access public --tag "$NPM_TAG" --provenance
+        run: npm stage publish --access public --tag "$NPM_TAG" --provenance
 
-  # ─── Runner: npm publish ──────────────────────────────────────────────────────
+  # ─── Runner: npm stage publish ────────────────────────────────────────────────
 
   # The runner ships as one bundled entry (fleet-protocol inlined, npm dependencies external). The pack smoke installs
   # the packed tarball from the registry and runs it before anything publishes (RELEASING.md).
@@ -469,13 +474,13 @@ jobs:
         working-directory: apps/runner
         run: bun run pack:smoke
 
-      - name: Publish runner to npm
+      - name: Stage runner on npm
         if: steps.npm.outputs.published != 'true'
         working-directory: apps/runner
         env:
           NPM_TAG: ${{ needs.info.outputs.npm_tag }}
           NPM_CONFIG_PROVENANCE: "true"
-        run: npm publish --access public --tag "$NPM_TAG" --provenance
+        run: npm stage publish --access public --tag "$NPM_TAG" --provenance
 
   # ─── Docker ───────────────────────────────────────────────────────────────────
 

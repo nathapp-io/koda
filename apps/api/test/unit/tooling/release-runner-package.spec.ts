@@ -62,12 +62,23 @@ describe('release workflow: runner job', () => {
     expect(stepBody(release, '- name: Check npm for this runner version')).toContain('npm view "@nathapp/koda-runner@${VERSION}" version');
   });
 
-  it('runs the pack smoke before publishing, then publishes from apps/runner under the channel tag', () => {
+  it('runs the pack smoke before staging, then stages from apps/runner under the channel tag', () => {
     const smoke = job.indexOf('bun run pack:smoke');
-    const publish = job.indexOf('npm publish --access public --tag "$NPM_TAG" --provenance');
+    const publish = job.indexOf('npm stage publish --access public --tag "$NPM_TAG" --provenance');
     expect(smoke).toBeGreaterThan(-1);
     expect(publish).toBeGreaterThan(smoke);
     expect(job).toContain('working-directory: apps/runner');
+  });
+});
+
+// npm staged publishing: CI stages each package and a maintainer approves it with 2FA (RELEASING.md). The trusted
+// publishers allow staging only, so a direct publish from CI would be refused.
+describe('release workflow: npm packages are staged, never published directly', () => {
+  it.each(['cli', 'runner'])('the %s job stages and never runs a direct npm publish', (name) => {
+    const job = jobBlock(release, name);
+    expect(job).toContain('npm stage publish --access public --tag "$NPM_TAG" --provenance');
+    expect(job).not.toMatch(/run: npm publish/);
+    expect(job).not.toMatch(/npm dist-tag/);
   });
 });
 
