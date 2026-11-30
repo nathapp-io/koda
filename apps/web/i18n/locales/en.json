@@ -54,6 +54,17 @@
       "confirmNewPassword": "Confirm new password",
       "currentRequired": "Enter your current password",
       "minimum": "Password must be at least 8 characters",
+      "rulesTitle": "Password rules",
+      "rulesUnmet": "Meet every password rule",
+      "ruleMet": "Met",
+      "ruleNotMet": "Not met",
+      "rules": {
+        "length": "At least 8 characters",
+        "lower": "A lowercase letter",
+        "upper": "An uppercase letter",
+        "digit": "A digit",
+        "symbol": "A symbol"
+      },
       "mismatch": "Passwords must match",
       "currentPasswordWrong": "Current password is incorrect",
       "success": "Password changed",

@@ -54,6 +54,17 @@
       "confirmNewPassword": "确认新密码",
       "currentRequired": "请输入当前密码",
       "minimum": "密码至少需要 8 个字符",
+      "rulesTitle": "密码规则",
+      "rulesUnmet": "请满足所有密码规则",
+      "ruleMet": "已满足",
+      "ruleNotMet": "未满足",
+      "rules": {
+        "length": "至少 8 个字符",
+        "lower": "包含一个小写字母",
+        "upper": "包含一个大写字母",
+        "digit": "包含一个数字",
+        "symbol": "包含一个符号"
+      },
       "mismatch": "两次输入的密码必须一致",
       "currentPasswordWrong": "当前密码不正确",
       "success": "密码已修改",

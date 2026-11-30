@@ -4,6 +4,7 @@ import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { isCurrentPasswordWrong, usePasswordActions } from '~/composables/usePasswordActions'
+import { passwordRuleChecks } from '~/lib/password-rules'
 
 const { t } = useI18n()
 const toast = useAppToast()
@@ -34,9 +35,16 @@ const onProfileSubmit = handleProfileSubmit(async values => {
     toast.error(extractApiError(err))
   }
 })
+const passwordRules = [
+  { key: 'length', label: 'auth.account.rules.length' },
+  { key: 'lower', label: 'auth.account.rules.lower' },
+  { key: 'upper', label: 'auth.account.rules.upper' },
+  { key: 'digit', label: 'auth.account.rules.digit' },
+  { key: 'symbol', label: 'auth.account.rules.symbol' },
+] as const
 const schema = toTypedSchema(z.object({
   currentPassword: z.string().min(1, t('auth.account.currentRequired')),
-  newPassword: z.string().min(8, t('auth.account.minimum')),
+  newPassword: z.string().refine(value => Object.values(passwordRuleChecks(value)).every(Boolean), t('auth.account.rulesUnmet')),
   confirmNewPassword: z.string(),
 }).refine(values => values.newPassword === values.confirmNewPassword, {
   path: ['confirmNewPassword'], message: t('auth.account.mismatch'),
@@ -47,6 +55,7 @@ const { defineField, errors, handleSubmit, resetForm, setFieldError, isSubmittin
 })
 const [currentPassword] = defineField('currentPassword')
 const [newPassword] = defineField('newPassword')
+const currentPasswordRules = computed(() => passwordRuleChecks(newPassword.value ?? ''))
 const [confirmNewPassword] = defineField('confirmNewPassword')
 const onSubmit = handleSubmit(async values => {
   try {
@@ -90,6 +99,14 @@ const onSubmit = handleSubmit(async values => {
         <label for="newPassword" class="text-sm font-medium">{{ t('auth.account.newPassword') }}</label>
         <input id="newPassword" :aria-invalid="errors.newPassword ? 'true' : undefined" :aria-describedby="errors.newPassword ? 'newPassword-error' : undefined" :value="newPassword" type="password" autocomplete="new-password" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="newPassword = ($event.target as HTMLInputElement).value">
         <p v-if="errors.newPassword" id="newPassword-error" class="text-sm text-status-rejected">{{ errors.newPassword }}</p>
+        <div class="space-y-1" :aria-label="t('auth.account.rulesTitle')">
+          <p class="text-sm font-medium">{{ t('auth.account.rulesTitle') }}</p>
+          <ul class="list-disc space-y-1 pl-5 text-sm">
+            <li v-for="rule in passwordRules" :key="rule.key">
+              {{ t(rule.label) }} <span>{{ t(currentPasswordRules[rule.key] ? 'auth.account.ruleMet' : 'auth.account.ruleNotMet') }}</span>
+            </li>
+          </ul>
+        </div>
       </div>
       <div class="space-y-2">
         <label for="confirmNewPassword" class="text-sm font-medium">{{ t('auth.account.confirmNewPassword') }}</label>
