@@ -323,9 +323,9 @@ describe('release workflow channels', () => {
     expect(result.status).toBe(0);
     expect(result.output.trim()).toBe('published=true');
     expect(result.calls).toEqual(['view @nathapp/koda-cli@0.5.0-canary.10 version']);
-    const publishStep = workflow.slice(workflow.indexOf('- name: Publish to npm'));
+    const publishStep = workflow.slice(workflow.indexOf('- name: Stage on npm'));
     expect(publishStep).toContain("if: steps.npm.outputs.published != 'true'");
-    expect(publishStep).toContain('run: npm publish --access public --tag "$NPM_TAG" --provenance');
+    expect(publishStep).toContain('run: npm stage publish --access public --tag "$NPM_TAG" --provenance');
   });
 
   it('AC-6: stable tags do not affect canary eligibility or outputs', () => {
