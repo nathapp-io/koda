@@ -62,6 +62,7 @@ Principles:
 | 13 | Unslop audit follow-ups U01–U09 | **Verified** — `style/koda-unslop-page-audit`; accessible Dispatch, responsive Labels, guarded invitations, quieter interior/auth/status treatments and localized knowledge results; [resolution record](./UNSLOP-FIXES-2026-11-13.md) |
 | 14 | Account password navigation | **Implemented** — header and command palette expose account password settings (auth-passwords US-006) |
 | 15 | Thread conversation-first UX | **Implemented** — e2e-1121-thread-ux US-002 reorders project thread panels, hides archived cap editing and explains flow pre-approval caps |
+| 16 | Round 3 audit (koda-test `v0.5.4`, 2026-11-30) | **Open**: R3-1..R3-57 in [`AUDIT-2026-11.md`](./AUDIT-2026-11.md) (8 High: R3-1, R3-2, R3-5, R3-15, R3-36, R3-40, R3-41, R3-47; 9 Needs decision) |
 
 ## 4b. Effort estimate (2026-10-05, a guess from file sizes, not measured)
 
