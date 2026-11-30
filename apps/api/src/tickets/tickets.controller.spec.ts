@@ -16,6 +16,7 @@ import { ProjectsService } from '../projects/projects.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { TransitionWithCommentDto } from './dto/transition-with-comment.dto';
 import { TicketStatus } from '../common/enums';
+import { TicketHistoryReader } from './ticket-history';
 
 describe('TicketsController', () => {
   let controller: TicketsController;
@@ -141,6 +142,8 @@ describe('TicketsController', () => {
         { provide: ApprovalRouteGate, useValue: mockRouteGate },
         { provide: TicketsService, useValue: mockTicketsService },
         { provide: TicketTransitionsService, useValue: mockTransitionsService },
+        // R3-16: the history route's reader; its behaviour is covered by the ticket-history integration spec.
+        { provide: TicketHistoryReader, useValue: { read: vi.fn(async () => []) } },
         { provide: ProjectsService, useValue: mockProjectsService },
         { provide: PermissionService, useValue: mockPermissions },
         // US-004: every route carries `@UseGuards(ProjectMembershipGuard, RequiresGuard)`, and Nest
@@ -582,6 +585,7 @@ describe('TicketsController', () => {
       ['create', ['ticket.create'], 'all'],
       ['findAll', ['ticket.read'], 'all'],
       ['findByRef', ['ticket.read'], 'all'],
+      ['findHistory', ['ticket.read'], 'all'],
       ['update', ['ticket.update'], 'all'],
       ['softDelete', ['ticket.delete'], 'all'],
       ['assign', ['ticket.assign'], 'all'],
@@ -616,7 +620,7 @@ describe('TicketsController', () => {
       // The set above is the whole surface: a route added without a key would otherwise slip through.
       expect(requiresCases.map(([handler]) => handler).sort()).toEqual(
         [
-          'assign', 'close', 'create', 'findAll', 'findByRef', 'fix',
+          'assign', 'close', 'create', 'findAll', 'findByRef', 'findHistory', 'fix',
           'reject', 'softDelete', 'start', 'update', 'verify', 'verifyFix',
         ].sort(),
       );
@@ -817,7 +821,7 @@ describe('ticket write HTTP approval wrappers (US-003)', () => {
     const findByRef = vi.fn();
     const gate = { run } as unknown as ApprovalRouteGate;
     const service = { findByRef } as unknown as TicketsService;
-    const controller = new TicketsController(service, {} as TicketTransitionsService, gate);
+    const controller = new TicketsController(service, {} as TicketTransitionsService, gate, {} as TicketHistoryReader);
     const project = { project: { id: 'project-1', slug: 'alpha' } };
     return { run, findByRef, controller, project };
   }
@@ -888,7 +892,7 @@ describe('softDelete HTTP approval wrapper', () => {
     const run = vi.fn();
     const gate = { run } as unknown as ApprovalRouteGate;
     const service = { softDelete: vi.fn(), delete: vi.fn(), removeFromTicket: vi.fn(), remove: vi.fn() };
-    const controller = new TicketsController(service as unknown as TicketsService, {} as TicketTransitionsService, gate);
+    const controller = new TicketsController(service as unknown as TicketsService, {} as TicketTransitionsService, gate, {} as TicketHistoryReader);
     const project = { project: { id: 'p1', slug: 'alpha' } };
     return { run, service, controller, invoke: () => controller.softDelete('alpha', 'AL-1', project) };
   }

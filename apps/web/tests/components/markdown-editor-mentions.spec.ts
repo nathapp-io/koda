@@ -118,7 +118,7 @@ describe('mention-slug wiring and chip rendering', () => {
     const thread = read('components', 'CommentThread.vue')
     // US-002: a comment body is rendered markdown now (a deliberate exception to the "no v-html for
     // agent-written text" rule), through the image-free renderer, into the comment body element.
-    expect(thread).toContain('renderMarkdownWithoutImages(withMentionChips(comment.body')
+    expect(thread).toContain('renderMarkdownWithoutImages(withMentionChips(item.comment.body')
     expect(thread).toContain('data-testid="comment-body"')
     expect(read('components', 'TicketActivity.vue')).toContain('renderMarkdownOrEscape(withMentionChips(')
   })

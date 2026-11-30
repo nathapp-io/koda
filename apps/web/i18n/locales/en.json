@@ -377,6 +377,16 @@
     }
   },
   "tickets": {
+    "feed": {
+      "created": "{who} created the ticket",
+      "status": "{who} changed the status from {from} to {to}",
+      "assigned": "{who} assigned {assignee}",
+      "unassigned": "{who} unassigned the ticket",
+      "prLinked": "PR #{number} linked",
+      "prMerged": "PR #{number} merged",
+      "prClosed": "PR #{number} closed without merging",
+      "formerMember": "a former member"
+    },
     "notFound": {
       "title": "Ticket not found",
       "body": "{ref} does not exist in this project, or it was deleted.",
@@ -438,6 +448,11 @@
       "properties": "Properties",
       "nextStep": "Next step",
       "nextHint": "Based on the current status",
+      "prHint": {
+        "mergedVerify": "PR #{number} is merged: close the ticket once the fix is checked.",
+        "merged": "PR #{number} is merged: submit the fix for verification.",
+        "closed": "PR #{number} was closed without merging."
+      },
       "linked": "Linked",
       "opened": "Opened {date}",
       "copyRef": "Copy ticket ref"

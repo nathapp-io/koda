@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TicketHistoryEntry } from '~/lib/ticket-feed'
 import { computed, reactive, ref as vueRef, onMounted, onBeforeUnmount, watch } from 'vue'
 import TicketHeader from '~/components/TicketHeader.vue'
 import TicketActivity from '~/components/TicketActivity.vue'
@@ -134,6 +135,24 @@ async function reloadLinksSilently() {
   }
 }
 
+// R3-16: the ticket's history for the Activity feed. Client-only and best effort: a failed read leaves the
+// feed with comments and PR links only, never an error on the page.
+const { data: ticketHistoryData } = useAsyncData<TicketHistoryEntry[]>(
+  `ticket-history-${slug}-${ref}`,
+  () => $api.get(apiPath`/projects/${slug}/tickets/${ref}/history`) as Promise<TicketHistoryEntry[]>,
+  { server: false, lazy: true, default: () => [] },
+)
+const ticketHistory = computed(() => ticketHistoryData.value ?? [])
+
+async function reloadHistorySilently() {
+  try {
+    ticketHistoryData.value = await ($api.get(apiPath`/projects/${slug}/tickets/${ref}/history`) as Promise<TicketHistoryEntry[]>)
+  }
+  catch {
+    // The next live event or a resync retries.
+  }
+}
+
 async function reloadLabelsSilently() {
   try {
     allLabelsData.value = await ($api.get(apiPath`/projects/${slug}/labels`) as Promise<Label[]>)
@@ -159,12 +178,14 @@ useProjectEvents(slug, {
     void reloadCommentsSilently()
     // C9 P5: fleet PR links arrive as TICKET_UPDATED.
     void reloadLinksSilently()
+    void reloadHistorySilently()
   },
   onResync: () => {
     if (ticketDeleted.value) return
     liveTicketReload.trigger()
     void reloadCommentsSilently()
     void reloadLinksSilently()
+    void reloadHistorySilently()
   },
 })
 
@@ -249,7 +270,8 @@ const dispatchHref = computed(() => {
 async function refetchAll() {
   // Silent reloads: refresh() would flip `pending` and swap the page for
   // LoadingState, unmounting the properties rail mid-interaction.
-  await Promise.all([reloadTicketSilently(), reloadLinksSilently(), reloadLabelsSilently()])
+  // R3-16: the caller's own transition or assignment shows in the feed even if the live stream lags.
+  await Promise.all([reloadTicketSilently(), reloadLinksSilently(), reloadLabelsSilently(), reloadHistorySilently()])
 }
 
 async function onTransition() {
@@ -342,6 +364,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           :ticket-ref="ref"
           :editing="editState.isEditing"
           :edit-description="editState.description"
+          :history="ticketHistory"
+          :links="ticketLinks"
           @update:edit-description="editState.description = $event"
         />
       </div>

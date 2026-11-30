@@ -7,6 +7,7 @@ import { extractApiError } from '~/composables/useApi'
 import { isHttpUrl, safeHref } from '~/lib/safe-url'
 import { apiPath } from '~/lib/api-path'
 import { useLocalDates } from '~/lib/local-dates'
+import { prNextHint } from '~/lib/ticket-feed'
 
 type TicketType = 'BUG' | 'ENHANCEMENT' | 'TASK' | 'QUESTION'
 type TicketPriority = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'
@@ -91,6 +92,12 @@ const emit = defineEmits<{
 const { $api } = useApi()
 const i18n = useI18n()
 const { t } = i18n
+
+/** R3-15: the linked PRs' state, as a hint above the actions; the status never changes by itself. */
+const prHint = computed(() => prNextHint(props.ticket.status, props.ticketLinks))
+const prHintText = computed(() => (prHint.value === null
+  ? ''
+  : t(`tickets.detail.prHint.${prHint.value.kind}`, { number: prHint.value.prNumber ?? '?' })))
 const dates = useLocalDates(i18n)
 const toast = useAppToast()
 
@@ -292,6 +299,11 @@ async function removeLink(linkId: string) {
       <h3 :class="panelHeadingClass">{{ t('tickets.detail.nextStep') }}</h3>
       <div :class="panelBodyClass">
         <p class="text-xs text-muted-foreground">{{ t('tickets.detail.nextHint') }}</p>
+        <p
+          v-if="prHint"
+          class="rounded-md border border-status-review/40 bg-muted px-2 py-1.5 text-xs"
+          data-testid="ticket-pr-hint"
+        >{{ prHintText }}</p>
         <TicketActionPanel
           :ticket="ticket"
           :project-slug="projectSlug"

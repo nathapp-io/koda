@@ -23,6 +23,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { TicketsService } from './tickets.service';
+import { TicketHistoryEntryDto, TicketHistoryReader } from './ticket-history';
 import { TicketTransitionsService } from './state-machine/ticket-transitions.service';
 import { transitionKeyFor } from './state-machine/transition-keys';
 import { CreateTicketDto } from './dto/create-ticket.dto';
@@ -66,6 +67,7 @@ export class TicketsController {
     private ticketsService: TicketsService,
     private transitionsService: TicketTransitionsService,
     private readonly routeGate: ApprovalRouteGate,
+    private readonly history: TicketHistoryReader,
   ) {}
 
   // Public methods for testing (called directly in tests)
@@ -209,6 +211,22 @@ export class TicketsController {
     const listFilters = titleContains ? { ...filters, titleContains } : filters;
     const page = await this.ticketsService.findAll(slug, resolveSelfAssignee(listFilters, principal), { current, size });
     return JsonResponse.Ok(toPageResult(page));
+  }
+
+  @Get(':ref/history')
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('ticket.read')
+  @ApiOperation({ summary: 'Get a ticket\'s history: created, status and assignment events, oldest first (R3-16)' })
+  @ApiResponse({ status: 200, type: [TicketHistoryEntryDto] })
+  @ApiResponse({ status: 403, description: 'ticket.read is missing' })
+  @ApiResponse({ status: 404, description: 'Ticket or project not found' })
+  async findHistory(
+    @Param('slug') slug: string,
+    @Param('ref') ref: string,
+    @CurrentProject() project: ProjectContext,
+  ) {
+    const ticket = await this.ticketsService.findByRef(slug, ref);
+    return JsonResponse.Ok(await this.history.read(project.project.id, ticket.id));
   }
 
   @Get(':ref')

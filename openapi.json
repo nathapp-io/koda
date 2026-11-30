@@ -3746,6 +3746,59 @@
         ]
       }
     },
+    "/api/projects/{slug}/tickets/{ref}/history": {
+      "get": {
+        "operationId": "TicketsController_findHistory",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TicketHistoryEntryDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ticket.read is missing"
+          },
+          "404": {
+            "description": "Ticket or project not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get a ticket's history: created, status and assignment events, oldest first (R3-16)",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
     "/api/projects/{slug}/tickets/{ref}": {
       "get": {
         "operationId": "TicketsController_findByRef",
@@ -19402,6 +19455,55 @@
           "updatedAt",
           "links",
           "labels"
+        ]
+      },
+      "TicketHistoryEntryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "created",
+              "status",
+              "assigned"
+            ]
+          },
+          "fromStatus": {
+            "type": "string",
+            "nullable": true
+          },
+          "toStatus": {
+            "type": "string",
+            "nullable": true
+          },
+          "assigneeName": {
+            "type": "string",
+            "nullable": true
+          },
+          "unassigned": {
+            "type": "boolean"
+          },
+          "actorName": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "fromStatus",
+          "toStatus",
+          "assigneeName",
+          "unassigned",
+          "actorName",
+          "createdAt"
         ]
       },
       "TicketDetailResponseDto": {

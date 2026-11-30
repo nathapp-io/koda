@@ -4,6 +4,7 @@ import { withMentionChips } from '~/lib/mentions'
 import MarkdownEditor from '~/components/MarkdownEditor.vue'
 import CommentThread from '~/components/CommentThread.vue'
 import { renderMarkdownOrEscape } from '~/lib/markdown'
+import { ticketFeedEvents, type FeedLink, type TicketHistoryEntry } from '~/lib/ticket-feed'
 
 interface Ticket {
   id: string
@@ -17,7 +18,12 @@ const props = defineProps<{
   ticketRef: string
   editing: boolean
   editDescription: string
+  /** R3-16: the ticket's history and links, shown in the Activity feed between the comments. */
+  history?: TicketHistoryEntry[]
+  links?: FeedLink[]
 }>()
+
+const feedEvents = computed(() => ticketFeedEvents(props.history ?? [], props.links ?? []))
 
 const emit = defineEmits<{
   (e: 'update:editDescription', value: string): void
@@ -61,6 +67,7 @@ const sectionHeadingClass = 'text-xs font-medium text-muted-foreground'
       <CommentThread
         :project-slug="projectSlug"
         :ticket-ref="ticketRef"
+        :events="feedEvents"
       />
     </section>
   </div>

@@ -16,6 +16,7 @@ import { EventsModule } from '../events/events.module';
 import { OutboxModule } from '../outbox/outbox.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { AuthModule } from '../auth/auth.module';
+import { TicketHistoryReader } from './ticket-history';
 
 @Module({
   imports: [ApprovalEngineModule, AuthRepositoryModule, AuthModule, RagModule, WebhookModule, VcsModule, TicketLinksModule, EventsModule, OutboxModule, ProjectsModule],
@@ -25,6 +26,7 @@ import { AuthModule } from '../auth/auth.module';
     PrismaTicketsRepository,
     { provide: TICKET_REPOSITORY, useExisting: PrismaTicketsRepository },
     TicketsService,
+    TicketHistoryReader,
     TicketTransitionsService,
     TicketPrLinkRetrySubscriber,
   ],

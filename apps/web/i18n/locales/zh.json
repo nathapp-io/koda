@@ -377,6 +377,16 @@
     }
   },
   "tickets": {
+    "feed": {
+      "created": "{who} 创建了工单",
+      "status": "{who} 将状态从 {from} 改为 {to}",
+      "assigned": "{who} 指派给 {assignee}",
+      "unassigned": "{who} 取消了指派",
+      "prLinked": "已关联 PR #{number}",
+      "prMerged": "PR #{number} 已合并",
+      "prClosed": "PR #{number} 未合并即已关闭",
+      "formerMember": "已离开的成员"
+    },
     "notFound": {
       "title": "工单不存在",
       "body": "此项目中不存在 {ref}，或它已被删除。",
@@ -438,6 +448,11 @@
       "properties": "属性",
       "nextStep": "下一步",
       "nextHint": "基于当前状态",
+      "prHint": {
+        "mergedVerify": "PR #{number} 已合并：确认修复后即可关闭工单。",
+        "merged": "PR #{number} 已合并：请提交修复以供验证。",
+        "closed": "PR #{number} 未合并即已关闭。"
+      },
       "linked": "关联",
       "opened": "创建于 {date}",
       "copyRef": "复制工单编号"

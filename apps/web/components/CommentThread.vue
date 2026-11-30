@@ -8,6 +8,7 @@ import { apiPath } from '~/lib/api-path'
 import { renderMarkdownWithoutImages } from '~/lib/markdown'
 import { withMentionChips } from '~/lib/mentions'
 import { useLocalDates } from '~/lib/local-dates'
+import { mergeTicketFeed, type FeedEvent } from '~/lib/ticket-feed'
 
 interface Comment {
   id: string
@@ -22,6 +23,8 @@ interface Comment {
 const props = defineProps<{
   projectSlug: string
   ticketRef: string
+  /** R3-16: the ticket's own events, interleaved with the comments by time. */
+  events?: FeedEvent[]
 }>()
 
 const emit = defineEmits<{
@@ -64,6 +67,23 @@ const { data, pending, error, refresh: refreshComments } = useAsyncData<Comment[
 )
 
 const comments = computed(() => data.value ?? [])
+const feed = computed(() => mergeTicketFeed(comments.value, props.events ?? []))
+
+/** R3-16: one event, worded; a missing name reads as the system. */
+function eventText(event: FeedEvent): string {
+  const who = 'actorName' in event ? event.actorName ?? t('comments.author.system') : ''
+  const status = (value: string | null) => (value ? t(`tickets.status.${value}`) : '')
+  switch (event.type) {
+    case 'created': return t('tickets.feed.created', { who })
+    case 'status': return t('tickets.feed.status', { who, from: status(event.fromStatus), to: status(event.toStatus) })
+    case 'assigned':
+      if (event.unassigned) return t('tickets.feed.unassigned', { who })
+      return t('tickets.feed.assigned', { who, assignee: event.assigneeName ?? t('tickets.feed.formerMember') })
+    case 'prLinked': return t('tickets.feed.prLinked', { number: event.prNumber ?? '?' })
+    case 'prMerged': return t('tickets.feed.prMerged', { number: event.prNumber ?? '?' })
+    case 'prClosed': return t('tickets.feed.prClosed', { number: event.prNumber ?? '?' })
+  }
+}
 
 const typePillClass: Record<Comment['type'], string> = {
   VERIFICATION: 'border-status-active/40 bg-muted text-foreground',
@@ -154,29 +174,41 @@ async function deleteComment(comment: Comment) {
     <div v-if="pending" class="text-muted-foreground text-sm">{{ t('common.loadingComments') }}</div>
     <div v-else-if="error" class="text-status-rejected text-sm">{{ t('common.failedLoadComments') }}</div>
     <div v-else class="space-y-4">
-      <div
-        v-for="comment in comments"
-        :key="comment.id"
-        class="border rounded-md p-4 space-y-2"
-      >
+      <template v-for="item in feed" :key="item.kind === 'comment' ? item.comment.id : item.event.id">
+        <!-- R3-16: a ticket event is one compact line between the comments, in time order. -->
+        <div
+          v-if="item.kind === 'event'"
+          class="flex flex-wrap items-center gap-2 px-1 text-xs text-muted-foreground"
+          data-testid="ticket-feed-event"
+          :data-feed-item="item.event.id"
+        >
+          <span class="h-1.5 w-1.5 rounded-full bg-muted-foreground" aria-hidden="true" />
+          <span>{{ eventText(item.event) }}</span>
+          <time :datetime="item.event.at">{{ dates.dateTime(item.event.at) }}</time>
+        </div>
+        <div
+          v-else
+          class="border rounded-md p-4 space-y-2"
+          :data-feed-item="item.comment.id"
+        >
         <div class="flex items-center gap-2">
-          <span v-if="commentAuthor(comment)" data-testid="comment-author">{{ commentAuthor(comment) }}</span>
-          <span v-if="comment.authorAgentId != null" data-testid="comment-author-agent" class="rounded-md border px-2 py-0.5 text-xs font-medium">
+          <span v-if="commentAuthor(item.comment)" data-testid="comment-author">{{ commentAuthor(item.comment) }}</span>
+          <span v-if="item.comment.authorAgentId != null" data-testid="comment-author-agent" class="rounded-md border px-2 py-0.5 text-xs font-medium">
             {{ t('comments.author.agentBadge') }}
           </span>
           <span
             class="rounded-md border px-2 py-0.5 text-xs font-medium"
-            :class="typePillClass[comment.type]"
+            :class="typePillClass[item.comment.type]"
           >
-            {{ t(`comments.types.${comment.type}`) }}
+            {{ t(`comments.types.${item.comment.type}`) }}
           </span>
-          <time class="text-xs text-muted-foreground" :datetime="comment.createdAt" data-testid="comment-time">{{ dates.dateTime(comment.createdAt) }}</time>
+          <time class="text-xs text-muted-foreground" :datetime="item.comment.createdAt" data-testid="comment-time">{{ dates.dateTime(item.comment.createdAt) }}</time>
         </div>
 
-        <div v-if="editingId === comment.id" class="space-y-2">
+        <div v-if="editingId === item.comment.id" class="space-y-2">
           <MarkdownEditor v-model="editDraft" :mention-slug="projectSlug" :aria-label="t('comments.label')" />
           <div class="flex gap-2">
-            <Button size="sm" @click="saveEdit(comment)">
+            <Button size="sm" @click="saveEdit(item.comment)">
               {{ t('common.save') }}
             </Button>
             <Button size="sm" variant="outline" @click="cancelEdit">
@@ -196,17 +228,18 @@ async function deleteComment(comment: Comment) {
           <div
             class="markdown-body text-sm"
             data-testid="comment-body"
-            v-html="renderMarkdownWithoutImages(withMentionChips(comment.body, id => memberNames.nameOf(id) ?? null), { breaks: true })"
+            v-html="renderMarkdownWithoutImages(withMentionChips(item.comment.body, id => memberNames.nameOf(id) ?? null), { breaks: true })"
           />
-          <Button v-if="comment.type === 'GENERAL'" size="sm" variant="ghost" @click="startEdit(comment)">
+          <Button v-if="item.comment.type === 'GENERAL'" size="sm" variant="ghost" @click="startEdit(item.comment)">
             {{ t('common.edit') }}
           </Button>
-          <Button size="sm" variant="ghost" class="text-status-rejected" @click="deleteComment(comment)">
+          <Button size="sm" variant="ghost" class="text-status-rejected" @click="deleteComment(item.comment)">
             {{ t('common.delete') }}
           </Button>
         </template>
       </div>
-      <p v-if="comments.length === 0" class="text-muted-foreground text-sm">{{ t('common.noCommentsYet') }}</p>
+      </template>
+      <p v-if="feed.length === 0" class="text-muted-foreground text-sm">{{ t('common.noCommentsYet') }}</p>
     </div>
 
     <!-- Add comment form -->
