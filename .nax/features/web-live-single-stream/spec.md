@@ -155,7 +155,7 @@ Changed. The baseline exists only to locate the code; implement the target.
 New symbols:
 
 ```ts
-// lib/live-mux-contract.ts (US-001)
+// lib/live-mux-contract.ts (US-001: muxChannelForUrl, upstreamPathForChannel; US-002: the rest)
 export const LIVE_MUX_PATH = '/api/live'
 export const MAX_MUX_CHANNELS = 6
 export const MUX_OPEN = '@open'
@@ -167,7 +167,7 @@ export function muxEventName(channel: string, type: string): string
 export type MuxChannelsResult = { kind: 'ok'; channels: string[] } | { kind: 'error'; status: 400; body: string }
 export function parseMuxChannels(query: string | string[] | undefined): MuxChannelsResult
 
-// server/utils/live-mux.ts (US-002)
+// server/utils/live-mux.ts (US-003)
 export interface LiveMuxRequest {
   channels: readonly string[]
   cookie: string | undefined
@@ -177,7 +177,7 @@ export interface LiveMuxRequest {
 }
 export function openLiveMux(req: LiveMuxRequest): ReadableStream<Uint8Array>
 
-// lib/live-mux.ts (US-003)
+// lib/live-mux.ts (US-005 to US-008)
 export interface LiveMuxDeps {
   createEventSource: (url: string) => EventSourceLike
   setTimer: (fn: () => void, ms: number) => unknown
@@ -186,11 +186,11 @@ export interface LiveMuxDeps {
 export interface LiveMux { createEventSource: (url: string) => EventSourceLike }
 export function createLiveMux(deps: LiveMuxDeps): LiveMux
 
-// composables/useLiveMux.ts (US-004)
+// composables/useLiveMux.ts (US-009)
 export function useLiveMux(): LiveMux
 ```
 
-Route `server/api/live.get.ts` (US-002), same shape as `server/api/me/events.get.ts`:
+Route `server/api/live.get.ts` (US-004), same shape as `server/api/me/events.get.ts`:
 
 ```ts
 export default defineEventHandler(async (event) => {
