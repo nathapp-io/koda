@@ -34,6 +34,8 @@ interface PhysicalSource {
   source: EventSourceLike
   /** The channels the physical connection carries, sorted. */
   readonly channels: readonly string[]
+  /** Channels whose open control frame has arrived on this connection. */
+  readonly openedChannels: Set<string>
   /** Wire event names already registered on the physical source, so each is registered once. */
   readonly events: Set<string>
 }
@@ -49,6 +51,7 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
   let sources: readonly VirtualSourceState[] = []
   let physical: PhysicalSource | null = null
   let timer: unknown = null
+  const lateJoinOwners = new Map<VirtualSourceState, readonly VirtualSourceState[]>()
 
   const closePhysical = (): void => {
     physical?.source.close()
@@ -72,6 +75,7 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
     for (const target of openSources(channel)) {
       // The state change comes first: a stream client reads readyState inside its onopen / onerror.
       if (type === MUX_OPEN) {
+        physical?.openedChannels.add(channel)
         target.readyState = 1
         target.onopen?.({})
       }
@@ -97,10 +101,18 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
 
   /** Closes the current connection and opens one carrying the channels that still have an open source. */
   const reconnect = (): void => {
+    // A late owner missed @open, so signal the existing owners before replacing the source.
+    const ownersToReset = new Set([...lateJoinOwners.values()].flat())
+    for (const owner of ownersToReset) {
+      if (owner.readyState === EVENT_SOURCE_CLOSED || !sources.includes(owner)) continue
+      owner.readyState = 0
+      owner.onerror?.({})
+    }
+    lateJoinOwners.clear()
     const channels = channelsInUse()
     closePhysical()
     if (channels.length === 0) return
-    physical = { source: deps.createEventSource(muxUrl(channels)), channels, events: new Set() }
+    physical = { source: deps.createEventSource(muxUrl(channels)), channels, openedChannels: new Set(), events: new Set() }
     for (const channel of physical.channels) {
       // The control frames drive every virtual source's state, whether or not it listens for them.
       listen(channel, MUX_OPEN)
@@ -116,7 +128,11 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
     if (timer !== null) return
     timer = deps.setTimer(() => {
       timer = null
-      reconnect()
+      const currentChannels = channelsInUse()
+      const connectedChannels = physical?.channels ?? []
+      const changed = currentChannels.length !== connectedChannels.length
+        || currentChannels.some((channel, index) => channel !== connectedChannels[index])
+      if (changed || lateJoinOwners.size > 0 || (!physical && currentChannels.length > 0)) reconnect()
     }, 0)
   }
 
@@ -134,8 +150,9 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
       close: () => {
         if (state.readyState === EVENT_SOURCE_CLOSED) return
         state.readyState = EVENT_SOURCE_CLOSED
+        lateJoinOwners.delete(state)
         sources = sources.filter((s) => s !== state)
-        schedule()
+        if (!openSources(channel).length) schedule()
       },
     }
     return state
@@ -146,9 +163,18 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
       const channel = muxChannelForUrl(url)
       // A URL with no channel is not a live stream: the caller gets a real EventSource, unchanged.
       if (channel === null) return deps.createEventSource(url)
+      const existingOwners = openSources(channel)
+      const alreadyConnected = physical?.channels.includes(channel) ?? false
+      const channelWasOpened = physical?.openedChannels.has(channel) ?? false
       const state = createVirtualSource(channel)
       sources = [...sources, state]
-      schedule()
+      if (alreadyConnected && channelWasOpened) {
+        lateJoinOwners.set(state, existingOwners)
+        schedule()
+      }
+      else if ((!alreadyConnected && existingOwners.length === 0) || !physical) {
+        schedule()
+      }
       return state
     },
   }
