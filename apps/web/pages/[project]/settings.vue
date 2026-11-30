@@ -2,6 +2,7 @@
 import { ApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import SettingsDangerZoneCard from '~/components/SettingsDangerZoneCard.vue'
+import { settingsTab } from '~/lib/settings-tabs'
 
 definePageMeta({ layout: 'default' })
 
@@ -15,7 +16,15 @@ interface VcsConnection {
 }
 
 const route = useRoute()
+const router = useRouter()
 const slug = route.params.project as string
+
+// R3-46: the open tab lives in the URL (`?tab=members`), so a tab can be linked and survives a reload.
+const activeTab = computed(() => settingsTab(route.query?.tab))
+function onTabChange(value: string | number): void {
+  const tab = settingsTab(value)
+  void router.replace({ query: { ...(route.query ?? {}), tab: tab === 'project' ? undefined : tab } })
+}
 const { $api } = useApi()
 const { t } = useI18n()
 const toast = useAppToast()
@@ -75,10 +84,19 @@ const { data: projectData, pending: loadingProject, error: projectError, refresh
     <PageHeader :title="t('projects.settings.title')" />
 
     <!-- Tabs Container -->
-    <Tabs default-value="project" class="w-full">
-      <TabsList class="grid w-full max-w-md grid-cols-4">
+    <Tabs :model-value="activeTab" class="w-full" @update:model-value="onTabChange">
+      <TabsList class="flex h-auto w-full flex-wrap justify-start">
         <TabsTrigger value="project">
           {{ t('projects.settings.tab') }}
+        </TabsTrigger>
+        <TabsTrigger value="members">
+          {{ t('projects.settings.tabs.members') }}
+        </TabsTrigger>
+        <TabsTrigger value="provider-keys">
+          {{ t('projects.settings.tabs.providerKeys') }}
+        </TabsTrigger>
+        <TabsTrigger value="memory">
+          {{ t('projects.settings.tabs.memory') }}
         </TabsTrigger>
         <TabsTrigger value="vcs">
           {{ t('vcs.tab') }}
@@ -108,19 +126,29 @@ const { data: projectData, pending: loadingProject, error: projectError, refresh
           />
         </div>
 
+        <SettingsDangerZoneCard v-if="projectData" :project="projectData" />
+      </TabsContent>
+
+      <!-- R3-46: members and invites -->
+      <TabsContent value="members" class="space-y-4">
+        <!-- The members panel needs the loaded project; its load state shows here as well as on General. -->
+        <LoadingState v-if="loadingProject" />
+        <ErrorState v-else-if="projectError" @retry="refreshProject()" />
         <!-- Permissions P1 US-013: the panel binds project roles, so it needs the project's id.
              Rendered only after the project loaded, so the id is never empty. -->
         <ProjectMembersPanel v-if="projectData" :slug="slug" :project-id="projectData.id" />
 
         <ProjectInvitesPanel :slug="slug" @member-added="refreshProject()" />
+      </TabsContent>
 
+      <TabsContent value="provider-keys" class="space-y-4">
         <SettingsProviderKeysCard :slug="slug" />
+      </TabsContent>
 
+      <TabsContent value="memory" class="space-y-4">
         <div class="rounded-md border border-border p-6 space-y-6">
           <SettingsMemoryCard :slug="slug" />
         </div>
-
-        <SettingsDangerZoneCard v-if="projectData" :project="projectData" />
       </TabsContent>
 
       <!-- VCS Integration Tab -->

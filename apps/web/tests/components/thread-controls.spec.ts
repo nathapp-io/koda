@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import { describe, expect, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
@@ -205,4 +207,10 @@ describe('US-007 AC8-AC11: ThreadControls', () => {
     expect(app.emitted('raiseCap')).toEqual([[8]])
     app.unmount()
   })
+})
+
+test('R3-26: the raise control and its dialog name the thread spending cap', () => {
+  const en = JSON.parse(readFileSync(join(__dirname, '../../i18n/locales/en.json'), 'utf8')) as { fleet: { threads: { controls: Record<string, string> } } }
+  expect(en.fleet.threads.controls.raiseCap).toBe('Raise spending cap')
+  expect(en.fleet.threads.controls.raiseCapTitle).toBe('Raise the thread spending cap')
 })

@@ -318,6 +318,7 @@
     "settings": {
       "title": "项目设置",
       "tab": "常规",
+      "tabs": {"members": "成员", "providerKeys": "提供商密钥", "memory": "记忆"},
       "detailsTitle": "项目详情",
       "dangerZone": {
         "title": "危险区域",
@@ -1077,14 +1078,13 @@
         }
       },
       "preapproval": {
-        "title": "线程预批准",
-        "cap": "费用上限",
+        "cap": "自动批准上限",
         "setAt": "设置时间",
         "set": "设置",
         "clear": "清除",
-        "none": "尚未设置预批准。",
         "validation": "请输入大于 0 且不超过 1000、最多 4 位小数的费用上限。",
-        "hint": "智能体从此线程发起的流程在成本低于此上限时无需你批准即可运行。此上限与线程自身的成本上限无关。"
+        "autoApprove": "以下金额内自动批准流程",
+        "hint": "智能体从此线程发起的流程在成本低于此上限时无需你批准即可运行。此上限与线程支出上限无关。"
       },
       "stop": {
         "button": "停止流程",
@@ -1300,10 +1300,11 @@
         "readOnly": "你可以阅读该线程，但只有创建者可以发送消息。",
         "pendingApproval": "消息等待审批：{id}"
       },
+      "costs": {"title": "费用", "spendingCap": "线程支出上限", "spent": "已花费 {amount}", "spendingCapHint": "此线程自身的运行在花费达到此金额后停止。线程创建者可以提高此上限。"},
       "controls": {
         "endSession": "结束会话",
-        "raiseCap": "提高上限",
-        "raiseCapTitle": "提高费用上限",
+        "raiseCap": "提高支出上限",
+        "raiseCapTitle": "提高线程支出上限",
         "capLabel": "新的上限（美元，0.0001 至 10000，最多 4 位小数）",
         "archive": "归档",
         "archiveTitle": "归档该线程？",

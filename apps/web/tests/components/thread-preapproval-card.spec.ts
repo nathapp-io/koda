@@ -53,21 +53,49 @@ describe('ThreadPreApprovalCard', () => {
     mounted.unmount()
   })
 
-  test('AC-3: renders nothing without the permission', async () => {
+  test('AC-3 (R3-26): without the permission there are no auto-approve controls, only the spending cap', async () => {
     const mounted = await mountCard(thread(), false)
-    expect(mounted.text()).toBe('')
+    expect(mounted.one('[data-testid="preapproval-cap-input"]')).toBeUndefined()
+    expect(mounted.one('[data-testid="thread-costs-auto-approve"]')).toBeUndefined()
+    expect(mounted.one('[data-testid="thread-costs-spending-cap"]')).toBeDefined()
     mounted.unmount()
   })
 
-  test('AC-4: renders nothing for an archived thread', async () => {
+  test('R3-26: one Costs panel names both caps, each with a one-line explanation', async () => {
+    const mounted = await mountCard(thread({ maxCostUsd: '5', costUsd: '1.25' }))
+    const text = mounted.text()
+    expect(text).toContain('Costs')
+    expect(text).toContain('Thread spending cap')
+    expect(text).toContain('$5')
+    expect(text).toContain('$1.25')
+    expect(text).toContain('Auto-approve flows under')
+    expect(text).not.toContain('Thread pre-approval')
+    expect(mounted.one('[data-testid="thread-costs-spending-cap-hint"]')).toBeDefined()
+    expect(mounted.one('[data-testid="thread-costs-auto-approve-hint"]')).toBeDefined()
+    // Review: the hint must not send a viewer to a raise button only the creator has.
+    expect(text).not.toContain('Raise it from the thread controls')
+    expect(text).toContain("thread's creator can raise it")
+    mounted.unmount()
+  })
+
+  test('R3-26: a set auto-approve limit reads inline after its heading', async () => {
+    const mounted = await mountCard(thread({ preApproval: { costCapUsd: '2.5', at: '2026-11-01T00:00:00.000Z' } } as Partial<ThreadDetailDto>))
+    expect(mounted.text()).toContain('Auto-approve flows under $2.5')
+    mounted.unmount()
+  })
+
+  // R3-26: every thread has a spending cap, so the Costs panel always shows it; auto-approve stays REPO-only and live.
+  test('AC-4 (R3-26): an archived thread shows its spending cap but no auto-approve controls', async () => {
     const mounted = await mountCard(thread({ archivedAt: '2026-11-09T06:36:35.837Z' }))
-    expect(mounted.text()).toBe('')
+    expect(mounted.one('[data-testid="thread-costs-auto-approve"]')).toBeUndefined()
+    expect(mounted.one('[data-testid="thread-costs-spending-cap"]')).toBeDefined()
     mounted.unmount()
   })
 
-  test('AC-5: renders nothing for a PROJECT thread', async () => {
+  test('AC-5 (R3-26): a PROJECT thread shows its spending cap but no auto-approve controls', async () => {
     const mounted = await mountCard(thread({ kind: 'PROJECT' }))
-    expect(mounted.text()).toBe('')
+    expect(mounted.one('[data-testid="thread-costs-auto-approve"]')).toBeUndefined()
+    expect(mounted.one('[data-testid="thread-costs-spending-cap"]')).toBeDefined()
     mounted.unmount()
   })
 

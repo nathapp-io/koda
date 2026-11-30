@@ -50,7 +50,7 @@ async function mountSettings(project: { loading: boolean; data: unknown }): Prom
     },
     alias: { '~/composables/useApi': apiModule },
     globals: {
-      useRoute: () => ({ params: { project: 'web' } }),
+      useRoute: () => ({ params: { project: 'web' } }), useRouter: () => ({ replace: async () => undefined }),
       useApi: () => ({ $api: { get: jest.fn(async () => ({})) } }),
       useI18n: () => enI18n(),
       useAppToast: () => toastRecorder(),
