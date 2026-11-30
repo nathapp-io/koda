@@ -22,6 +22,11 @@ import { createThreadEventStream } from '~/lib/thread-event-stream'
 export interface WorkspaceThreadController extends ThreadController {
   /** True while the last load attempt has failed; false again once one succeeds. */
   loadFailed: Ref<boolean>
+  /**
+   * True while a `loadThread` transcript read is pending (R3-58, same gap as R3-2 on the project page).
+   * The detail can arrive first, so the page needs this to tell "still loading" from "no messages".
+   */
+  transcriptLoading: Ref<boolean>
   /** Load the thread, recording a failure in `loadFailed` instead of rejecting (the page's retry). */
   loadThread: () => Promise<void>
 }
@@ -55,6 +60,7 @@ export function useWorkspaceThread(threadId: string): WorkspaceThreadController 
   })
 
   const loadFailed = ref(false)
+  const transcriptLoading = ref(true)
 
   /**
    * Load, recording the outcome: the mount load and the page's error-state retry both go through
@@ -62,11 +68,15 @@ export function useWorkspaceThread(threadId: string): WorkspaceThreadController 
    * escapes — it is the error state's business, not the stream's.
    */
   const loadThread = async (): Promise<void> => {
+    // A retry re-reads the transcript too; the page only shows the spinner while no message is loaded.
+    transcriptLoading.value = true
     try {
       await controller.load()
       loadFailed.value = false
     } catch {
       loadFailed.value = true
+    } finally {
+      transcriptLoading.value = false
     }
   }
 
@@ -87,5 +97,5 @@ export function useWorkspaceThread(threadId: string): WorkspaceThreadController 
     controller.stop()
   })
 
-  return { ...controller, loadFailed, loadThread }
+  return { ...controller, loadFailed, transcriptLoading, loadThread }
 }
