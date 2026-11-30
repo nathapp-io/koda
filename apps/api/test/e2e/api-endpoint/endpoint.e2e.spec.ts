@@ -321,6 +321,70 @@ describeIntegration('API Integration Tests', () => {
     });
   });
 
+  describe('Account sessions endpoints', () => {
+    const password = 'SessionLifecycle123!Aa';
+
+    beforeEach(() => resetThrottle(app));
+
+    it('GET /api/auth/sessions — returns an array for the suite user', async () => {
+      const response = await request(httpServer)
+        .get('/api/auth/sessions')
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .expect(200);
+
+      expect(body<unknown[]>(response)).toEqual(expect.any(Array));
+    });
+
+    it('GET /api/auth/sessions — 401 without Authorization', async () => {
+      await request(httpServer).get('/api/auth/sessions').expect(401);
+    });
+
+    it('DELETE /api/auth/sessions/:id — revokes a first session using the second session', async () => {
+      const email = 'session-revoke-lifecycle@koda.test';
+      const registered = body<{ accessToken: string }>(
+        await request(httpServer).post('/api/auth/register')
+          .send({ email, name: 'Session Revoke', password }).expect(201),
+      );
+      const originalSessions = body<Array<{ id: string }>>(
+        await request(httpServer).get('/api/auth/sessions')
+          .set('Authorization', `Bearer ${registered.accessToken}`).expect(200),
+      );
+      expect(originalSessions).toHaveLength(1);
+      const firstSessionId = originalSessions[0].id;
+      const secondLogin = body<{ accessToken: string }>(
+        await request(httpServer).post('/api/auth/login')
+          .send({ email, password }).expect(200),
+      );
+
+      const revoked = await request(httpServer).delete(`/api/auth/sessions/${firstSessionId}`)
+        .set('Authorization', `Bearer ${secondLogin.accessToken}`).expect(200);
+      expect(body(revoked)).toEqual({});
+    });
+
+    it('DELETE /api/auth/sessions/:id — 404 for an unknown session', async () => {
+      const registered = body<{ accessToken: string }>(
+        await request(httpServer).post('/api/auth/register')
+          .send({ email: 'session-revoke-unknown@koda.test', name: 'Session Revoke Unknown', password }).expect(201),
+      );
+      await request(httpServer).delete(`/api/auth/sessions/${randomUUID()}`)
+        .set('Authorization', `Bearer ${registered.accessToken}`).expect(404);
+    });
+
+    it('POST /api/auth/sessions/revoke-others — succeeds for a freshly registered user', async () => {
+      const registered = body<{ accessToken: string }>(
+        await request(httpServer).post('/api/auth/register')
+          .send({ email: 'session-revoke-others-lifecycle@koda.test', name: 'Session Revoke Others', password }).expect(201),
+      );
+      const response = await request(httpServer).post('/api/auth/sessions/revoke-others')
+        .set('Authorization', `Bearer ${registered.accessToken}`).expect(200);
+      expect(body<{ revoked: number }>(response)).toEqual({ revoked: 0 });
+    });
+
+    it('POST /api/auth/sessions/revoke-others — 401 without Authorization', async () => {
+      await request(httpServer).post('/api/auth/sessions/revoke-others').expect(401);
+    });
+  });
+
   describe('Password change endpoint', () => {
     const oldPassword = 'Original123!Aa';
     const newPassword = 'Replacement123!Aa';
