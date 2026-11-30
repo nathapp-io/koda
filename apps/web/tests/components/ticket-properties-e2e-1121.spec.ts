@@ -76,3 +76,14 @@ describe('TicketProperties US-004', () => {
     app.unmount()
   })
 })
+
+describe('R3-19: Delete Ticket is a quiet danger link, not a full-width red button', () => {
+  test('the delete control is not the destructive full-width variant', () => {
+    const { app } = mount()
+    const button = app.find('[data-stub="button"]').find((node) => app.textOf(node) === 'Delete Ticket')
+    expect(button).toBeDefined()
+    expect(button?.props.variant).not.toBe('destructive')
+    expect(String(button?.props.class ?? '')).not.toContain('w-full')
+    app.unmount()
+  })
+})

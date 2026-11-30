@@ -427,7 +427,7 @@
       "body": "此项目中不存在 {ref}，或它已被删除。",
       "back": "返回看板"
     },
-    "filter": { "search": "按编号或标题筛选…", "priority": "优先级", "clear": "清除筛选", "showing": "显示 {n} / {total}" },
+    "filter": { "search": "按编号或标题筛选…", "priority": "优先级", "assignee": "负责人", "type": "类型", "label": "标签", "any": "全部", "unassigned": "未指派", "clear": "清除筛选", "showing": "显示 {n} / {total}" },
     "newTicket": "新建工单",
     "loadMore": "加载更多",
     "board": {
@@ -483,6 +483,7 @@
       "properties": "属性",
       "nextStep": "下一步",
       "nextHint": "基于当前状态",
+      "jumpToActions": "跳转到下一步和属性",
       "prHint": {
         "mergedVerify": "PR #{number} 已合并：确认修复后即可关闭工单。",
         "merged": "PR #{number} 已合并：请提交修复以供验证。",
@@ -535,7 +536,7 @@
     },
     "assignee": {
       "change": "更改",
-      "searchPlaceholder": "搜索人员或代理",
+      "assignMe": "指派给我", "searchPlaceholder": "搜索人员或代理",
       "group": {
         "people": "人员",
         "agents": "代理"

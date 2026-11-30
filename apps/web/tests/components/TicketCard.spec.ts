@@ -307,3 +307,11 @@ describe('US-007 PR chip wording and closed state', () => {
     app.unmount()
   })
 })
+
+describe('R3-14: the assignee avatar names its person', () => {
+  test('the avatar carries the assignee name as its title and as screen-reader text', () => {
+    const source = readFileSync(join(__dirname, '../../components/TicketCard.vue'), 'utf-8')
+    expect(source).toMatch(/<Avatar v-if="ticket\.assignee"[^>]*:title="ticket\.assignee\.name"/)
+    expect(source).toMatch(/<span class="sr-only">\{\{ ticket\.assignee\.name \}\}<\/span>/)
+  })
+})

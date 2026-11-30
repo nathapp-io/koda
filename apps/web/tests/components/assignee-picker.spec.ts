@@ -21,7 +21,7 @@ describe('AssigneePicker and ticket assignment (US-007)', () => {
     const app = mountSfc(pickerFile, {
       props: { projectSlug: 'web' },
       components: uiStubs,
-      globals: { useApi: () => ({ $api: { get } }), useI18n: () => enI18n(), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }) },
+      globals: { useAuth: () => ({ user: ref(null) }), useApi: () => ({ $api: { get } }), useI18n: () => enI18n(), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }) },
     })
     const input = app.one('[data-testid="assignee-search"]')
     expect(input).toBeDefined()
@@ -51,7 +51,7 @@ describe('AssigneePicker and ticket assignment (US-007)', () => {
     const app = mountSfc(pickerFile, {
       props: { projectSlug: 'web' },
       components: uiStubs,
-      globals: { useApi: () => ({ $api: { get } }), useI18n: () => enI18n(), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }) },
+      globals: { useAuth: () => ({ user: ref(null) }), useApi: () => ({ $api: { get } }), useI18n: () => enI18n(), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }) },
     })
     const input = app.one('[data-testid="assignee-search"]')
     expect(input).toBeDefined()
@@ -75,7 +75,7 @@ describe('AssigneePicker and ticket assignment (US-007)', () => {
     const app = mountSfc(pickerFile, {
       props: { projectSlug: 'web' },
       components: uiStubs,
-      globals: { useApi: () => ({ $api: { get } }), useI18n: () => enI18n(), useAppToast: () => ({ success: jest.fn(), error: toastError }) },
+      globals: { useAuth: () => ({ user: ref(null) }), useApi: () => ({ $api: { get } }), useI18n: () => enI18n(), useAppToast: () => ({ success: jest.fn(), error: toastError }) },
     })
     await flush()
     // The failure is its own state: the "no matches" copy must not claim the
@@ -103,7 +103,7 @@ describe('AssigneePicker and ticket assignment (US-007)', () => {
     const app = mountSfc(pickerFile, {
       props: { projectSlug: 'web' },
       components: uiStubs,
-      globals: { useApi: () => ({ $api: { get } }), useI18n: () => enI18n(), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }) },
+      globals: { useAuth: () => ({ user: ref(null) }), useApi: () => ({ $api: { get } }), useI18n: () => enI18n(), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }) },
     })
     await flush()
     expect(pending).toHaveLength(1)
@@ -132,6 +132,7 @@ describe('AssigneePicker and ticket assignment (US-007)', () => {
       components: propertyStubs,
       alias: { '~/components/TicketActionPanel.vue': { default: { render: () => null } } },
       globals: {
+        useAuth: () => ({ user: ref(null) }),
         useApi: () => ({ $api: { post, get: jest.fn(async () => ({ items: [
           { type: 'user', id: 'u1', name: 'Alice', secondary: 'alice@example.test' },
           { type: 'agent', id: 'a1', name: 'Builder', secondary: 'builder', status: 'ACTIVE' },
@@ -167,6 +168,7 @@ describe('AssigneePicker and ticket assignment (US-007)', () => {
       components: propertyStubs,
       alias: { '~/components/TicketActionPanel.vue': { default: { render: () => null } } },
       globals: {
+        useAuth: () => ({ user: ref(null) }),
         useApi: () => ({ $api: { post, get: jest.fn(async () => ({ items: [
           { type: 'user', id: 'u1', name: 'Alice', secondary: 'alice@example.test' },
         ] })), delete: jest.fn(async () => undefined) } }),
@@ -196,7 +198,7 @@ describe('AssigneePicker and ticket assignment (US-007)', () => {
       },
       components: propertyStubs,
       alias: { '~/components/TicketActionPanel.vue': { default: { render: () => null } } },
-      globals: { useApi: () => ({ $api: { get: jest.fn(async () => ({})), post: jest.fn(async () => undefined), delete: jest.fn(async () => undefined) } }), useI18n: () => ({ ...i18n, locale: ref('en') }), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }) },
+      globals: { useAuth: () => ({ user: ref(null) }), useApi: () => ({ $api: { get: jest.fn(async () => ({})), post: jest.fn(async () => undefined), delete: jest.fn(async () => undefined) } }), useI18n: () => ({ ...i18n, locale: ref('en') }), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }) },
     })
     // The free-text field, if it existed, would render the translated
     // `tickets.assign.userIdPlaceholder` (en: "User ID"). Compare against the

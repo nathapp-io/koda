@@ -372,3 +372,26 @@ describe('US-007 board scroll hints', () => {
     app.unmount()
   })
 })
+
+describe('R3-14: the scroll cue follows the board width, not only the window', () => {
+  test('a resize of the scroller itself re-measures, and unmount disconnects the observer', async () => {
+    let observed: ((entries: unknown[]) => void) | undefined
+    const disconnect = jest.fn()
+    Object.defineProperty(globalThis, 'ResizeObserver', {
+      configurable: true,
+      value: class { constructor(callback: (entries: unknown[]) => void) { observed = callback } observe() {} disconnect() { disconnect() } },
+    })
+    const app = mountMeasuredBoard()
+    const container = layoutNode(app)
+    expect(observed).toBeDefined()
+    // The board width shrinks after mount (layout settles, sidebar opens): the window never resized.
+    container.clientWidth = 900
+    container.scrollWidth = 1800
+    observed?.([])
+    await nextTick()
+    expect(app.one('[data-testid="board-scroll-right"]')).toBeDefined()
+    app.unmount()
+    expect(disconnect).toHaveBeenCalled()
+    Reflect.deleteProperty(globalThis, 'ResizeObserver')
+  })
+})

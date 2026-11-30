@@ -69,11 +69,13 @@ describe('US-011 ruling comments', () => {
     app.unmount()
   })
 
-  test('AC-6: a viewer-authored RULING comment has no edit control', async () => {
+  // R3-20: the API refuses to delete any non-GENERAL comment (409 comments.workflowUndeletable), so a
+  // RULING offers neither Edit nor Delete.
+  test('AC-6 (R3-20): a viewer-authored RULING comment has no edit or delete control', async () => {
     const { app } = mountThread([ruling])
     await settle()
     expect(app.text()).not.toContain('Edit')
-    expect(app.text()).toContain('Delete')
+    expect(app.text()).not.toContain('Delete')
     app.unmount()
   })
 })
@@ -534,5 +536,23 @@ describe('US-001 AC6: template renders error text via v-else-if="error"', () => 
   test('template has a v-else-if="error" branch for the error state', () => {
     const source = readFileSync(componentPath, 'utf-8')
     expect(source).toMatch(/v-else-if="error"/)
+  })
+})
+
+describe('R3-20: system comments', () => {
+  test('a workflow comment (a Fix Report written by a user transition) shows no Delete control', async () => {
+    const report = { id: 'c9', body: 'Fix report', type: 'FIX_REPORT', createdAt: '2026-11-22T00:00:00.000Z', authorUserId: 'u1', authorAgentId: null }
+    const { app } = mountThread([report])
+    await settle()
+    expect(app.text()).not.toContain('Delete')
+    app.unmount()
+  })
+
+  test('a GENERAL comment with no author (a fleet system note) keeps its Delete control', async () => {
+    const note = { id: 'c8', body: 'Fleet note', type: 'GENERAL', createdAt: '2026-11-22T00:00:00.000Z', authorUserId: null, authorAgentId: null }
+    const { app } = mountThread([note])
+    await settle()
+    expect(app.text()).toContain('Delete')
+    app.unmount()
   })
 })

@@ -91,9 +91,11 @@ function prStateVariant(state: string): string {
             </Badge>
           </div>
         </div>
-        <Avatar v-if="ticket.assignee" class="h-7 w-7 shrink-0">
+        <!-- R3-14: initials alone do not say who; the name is the hover title and screen-reader text. -->
+        <Avatar v-if="ticket.assignee" class="h-7 w-7 shrink-0" :title="ticket.assignee.name">
           <AvatarFallback class="text-xs">
-            {{ assigneeInitials(ticket.assignee) }}
+            <span aria-hidden="true">{{ assigneeInitials(ticket.assignee) }}</span>
+            <span class="sr-only">{{ ticket.assignee.name }}</span>
           </AvatarFallback>
         </Avatar>
       </div>

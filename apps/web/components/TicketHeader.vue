@@ -62,6 +62,16 @@ async function copyRef() {
 onBeforeUnmount(() => {
   if (copiedTimer) clearTimeout(copiedTimer)
 })
+
+/** R3-18: a title is one line: Enter saves (Shift+Enter is ignored too), and pasted line breaks become spaces. */
+function onTitleKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Enter') return
+  event.preventDefault()
+  emit('save')
+}
+function onTitleInput(value: string | number): void {
+  emit('update:editTitle', String(value).replace(/\r?\n/g, ' '))
+}
 </script>
 
 <template>
@@ -86,13 +96,17 @@ onBeforeUnmount(() => {
       <h1 v-if="!editing" class="min-w-0 break-words text-2xl font-semibold leading-tight tracking-tight">
         {{ ticket.title }}
       </h1>
-      <Input
+      <!-- R3-18: a wrapping textarea, so a long title is fully visible while editing. -->
+      <Textarea
         v-else
+        data-testid="ticket-title-input"
         :model-value="editTitle"
-        class="text-2xl font-semibold"
+        rows="2"
+        class="min-h-0 resize-y text-2xl font-semibold"
+        @keydown="onTitleKeydown"
         :placeholder="t('tickets.form.titlePlaceholder')"
         :aria-label="t('tickets.form.titleLabel')"
-        @update:model-value="emit('update:editTitle', $event)"
+        @update:model-value="onTitleInput"
       />
       <div class="flex shrink-0 gap-2">
         <NuxtLink

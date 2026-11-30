@@ -43,3 +43,10 @@ test('AC-11: not-found state omits an unset body', () => {
   expect(mounted.one('[data-testid="not-found-body"]')).toBeUndefined()
   mounted.unmount()
 })
+
+test('R3-8: the back link is styled as a button, not bare text', () => {
+  const mounted = mountNotFound({ title: 'Gone', backTo: '/web', backLabel: 'Back' })
+  const classes = String(mounted.one('[data-testid="not-found-back"]')?.props.class ?? '').split(/\s+/)
+  expect(classes).toEqual(expect.arrayContaining(['inline-flex', 'rounded-md', 'border']))
+  mounted.unmount()
+})

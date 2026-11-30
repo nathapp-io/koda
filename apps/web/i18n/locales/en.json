@@ -427,7 +427,7 @@
       "body": "{ref} does not exist in this project, or it was deleted.",
       "back": "Back to board"
     },
-    "filter": { "search": "Filter by ref or title…", "priority": "Priority", "clear": "Clear filters", "showing": "Showing {n} of {total}" },
+    "filter": { "search": "Filter by ref or title…", "priority": "Priority", "assignee": "Assignee", "type": "Type", "label": "Label", "any": "Any", "unassigned": "Unassigned", "clear": "Clear filters", "showing": "Showing {n} of {total}" },
     "newTicket": "New Ticket",
     "loadMore": "Load more",
     "board": {
@@ -483,6 +483,7 @@
       "properties": "Properties",
       "nextStep": "Next step",
       "nextHint": "Based on the current status",
+      "jumpToActions": "Jump to next step and properties",
       "prHint": {
         "mergedVerify": "PR #{number} is merged: close the ticket once the fix is checked.",
         "merged": "PR #{number} is merged: submit the fix for verification.",
@@ -535,7 +536,7 @@
     },
     "assignee": {
       "change": "Change",
-      "searchPlaceholder": "Search people or agents",
+      "assignMe": "Assign to me", "searchPlaceholder": "Search people or agents",
       "group": {
         "people": "People",
         "agents": "Agents"

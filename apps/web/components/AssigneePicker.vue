@@ -14,7 +14,10 @@ interface AssigneeItem {
 const props = defineProps<{ projectSlug: string; disabled?: boolean }>()
 const emit = defineEmits<{
   (e: 'select', value: { type: 'user' | 'agent'; id: string }): void
+  (e: 'cancel'): void
 }>()
+const auth = useAuth()
+const root = vueRef<HTMLElement | null>(null)
 
 const { $api } = useApi()
 const { t } = useI18n()
@@ -30,7 +33,22 @@ const loading = vueRef(false)
 // itself failed.
 const loadError = vueRef(false)
 
-const userItems = computed(() => items.value.filter((item) => item.type === 'user'))
+/**
+ * R3-17: the signed-in user's own roster row, when they can be assigned here. Remembered from the first
+ * load that holds it, so "Assign to me" does not vanish while the user searches for someone else.
+ */
+const rememberedMe = vueRef<AssigneeItem | null>(null)
+const meItem = computed(() => {
+  const found = items.value.find((item) => item.type === 'user' && item.id === auth.user.value?.id)
+  if (found) rememberedMe.value = found
+  return found ?? rememberedMe.value
+})
+/** R3-17: the signed-in user first, then everyone else in the roster's order. */
+const userItems = computed(() => {
+  const users = items.value.filter((item) => item.type === 'user')
+  const me = meItem.value
+  return me ? [me, ...users.filter((item) => item.id !== me.id)] : users
+})
 const agentItems = computed(() => items.value.filter((item) => item.type === 'agent'))
 
 let requestSeq = 0
@@ -89,6 +107,13 @@ function onPick(item: AssigneeItem): void {
   emit('select', { type: item.type, id: item.id })
 }
 
+/** R3-17: Escape closes the picker without choosing anyone. */
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  event.stopPropagation?.()
+  emit('cancel')
+}
+
 function isPaused(item: AssigneeItem): boolean {
   return item.type === 'agent' && item.status === 'PAUSED'
 }
@@ -96,6 +121,9 @@ function isPaused(item: AssigneeItem): boolean {
 // Initial load: open the picker with the full roster immediately so the user
 // can pick without typing first.
 onMounted(() => {
+  // R3-17: the search takes focus so a keyboard user can type at once.
+  const input = root.value?.querySelector?.('input')
+  if (input && typeof input.focus === 'function') input.focus()
   fetchAssignees('')
 })
 
@@ -109,7 +137,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-2" data-testid="assignee-picker">
+  <div ref="root" class="space-y-2" data-testid="assignee-picker" @keydown="onKeydown">
+    <Button
+      v-if="meItem"
+      type="button"
+      size="sm"
+      variant="outline"
+      data-testid="assignee-assign-me"
+      :disabled="disabled"
+      @click="onPick(meItem)"
+    >{{ t('tickets.assignee.assignMe') }}</Button>
     <Input
       :model-value="search"
       data-testid="assignee-search"
