@@ -73,9 +73,9 @@ const onSubmit = handleSubmit(async values => {
 </script>
 
 <template>
-  <section class="max-w-md space-y-8">
+  <section class="max-w-3xl space-y-8">
     <h1 class="text-2xl font-semibold">{{ t('auth.account.pageTitle') }}</h1>
-    <div class="space-y-4">
+    <div class="max-w-md space-y-4">
       <h2 class="text-lg font-semibold">{{ t('auth.account.profileTitle') }}</h2>
       <p class="text-sm text-muted-foreground"><span class="font-medium text-foreground">{{ t('auth.account.email') }}:</span> {{ user?.email ?? '' }}</p>
       <form id="profile-form" class="space-y-4" @submit.prevent="onProfileSubmit">
@@ -87,7 +87,7 @@ const onSubmit = handleSubmit(async values => {
         <Button type="submit" :disabled="profileSaveDisabled">{{ t('auth.account.saveProfile') }}</Button>
       </form>
     </div>
-    <div class="space-y-4">
+    <div class="max-w-md space-y-4">
       <h2 class="text-lg font-semibold">{{ t('auth.account.title') }}</h2>
       <form id="password-form" class="space-y-4" @submit.prevent="onSubmit">
       <div class="space-y-2">
@@ -116,5 +116,6 @@ const onSubmit = handleSubmit(async values => {
       <Button type="submit" :disabled="isSubmitting">{{ t('auth.account.submit') }}</Button>
       </form>
     </div>
+    <AccountSessions />
   </section>
 </template>

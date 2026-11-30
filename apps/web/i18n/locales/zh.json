@@ -71,7 +71,14 @@
       "submit": "修改密码",
       "sessions": {
         "device": "{browser}（{os}）",
-        "unknownDevice": "未知设备"
+        "unknownDevice": "未知设备",
+        "title": "会话",
+        "unknownIp": "未知 IP",
+        "lastActive": "最近活动：{time}",
+        "signedIn": "登录时间：{time}",
+        "thisDevice": "此设备",
+        "loadFailed": "加载会话失败",
+        "revoke": "退出登录"
       }
     },
     "login": {

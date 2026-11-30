@@ -71,7 +71,14 @@
       "submit": "Change password",
       "sessions": {
         "device": "{browser} on {os}",
-        "unknownDevice": "Unknown device"
+        "unknownDevice": "Unknown device",
+        "title": "Sessions",
+        "unknownIp": "Unknown IP",
+        "lastActive": "Last active {time}",
+        "signedIn": "Signed in {time}",
+        "thisDevice": "This device",
+        "loadFailed": "Failed to load sessions",
+        "revoke": "Sign out"
       }
     },
     "login": {
