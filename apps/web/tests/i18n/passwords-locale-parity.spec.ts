@@ -4,7 +4,7 @@ import zh from '../../i18n/locales/zh.json'
 
 test('AC-11 account and navigation keys exist in both locales', () => {
   const locales = [en, zh] as unknown as Array<{ auth: { account: Record<string, string | Record<string, string>> }; nav: { account: string } }>
-  const keys = ['pageTitle', 'profileTitle', 'email', 'displayName', 'nameRequired', 'nameTooLong', 'saveProfile', 'profileUpdated', 'title', 'currentPassword', 'newPassword', 'confirmNewPassword', 'currentRequired', 'minimum', 'rulesTitle', 'rulesUnmet', 'ruleMet', 'ruleNotMet', 'rules', 'mismatch', 'currentPasswordWrong', 'success', 'submit']
+  const keys = ['pageTitle', 'profileTitle', 'email', 'displayName', 'nameRequired', 'nameTooLong', 'saveProfile', 'profileUpdated', 'title', 'currentPassword', 'newPassword', 'confirmNewPassword', 'currentRequired', 'minimum', 'rulesTitle', 'rulesUnmet', 'ruleMet', 'ruleNotMet', 'rules', 'mismatch', 'currentPasswordWrong', 'success', 'submit', 'sessions']
   for (const locale of locales) {
     expect(Object.keys(locale.auth.account).sort()).toEqual([...keys].sort())
     for (const key of keys.filter(key => key !== 'rules')) expect(locale.auth.account[key]).toBeTruthy()

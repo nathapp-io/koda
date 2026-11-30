@@ -68,7 +68,11 @@
       "mismatch": "两次输入的密码必须一致",
       "currentPasswordWrong": "当前密码不正确",
       "success": "密码已修改",
-      "submit": "修改密码"
+      "submit": "修改密码",
+      "sessions": {
+        "device": "{browser}（{os}）",
+        "unknownDevice": "未知设备"
+      }
     },
     "login": {
       "title": "Koda",

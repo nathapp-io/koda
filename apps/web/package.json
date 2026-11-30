@@ -38,6 +38,7 @@
     "vue": "^3.5.44",
     "vue-router": "^5.4.0",
     "vue-sonner": "^2.0.9",
+    "ua-parser-js": "~1.0.41",
     "zod": "^3.24.0"
   },
   "devDependencies": {
@@ -49,6 +50,7 @@
     "@playwright/test": "^1.51.0",
     "@types/jest": "^29.5.14",
     "@types/node": "^22.19.15",
+    "@types/ua-parser-js": "^0.7.39",
     "jest": "^29.7.0",
     "tar-stream": "^3.2.2",
     "ts-jest": "^29.2.5",

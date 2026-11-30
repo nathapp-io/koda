@@ -68,7 +68,11 @@
       "mismatch": "Passwords must match",
       "currentPasswordWrong": "Current password is incorrect",
       "success": "Password changed",
-      "submit": "Change password"
+      "submit": "Change password",
+      "sessions": {
+        "device": "{browser} on {os}",
+        "unknownDevice": "Unknown device"
+      }
     },
     "login": {
       "title": "Koda",
