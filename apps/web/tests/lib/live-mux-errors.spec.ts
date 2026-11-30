@@ -48,6 +48,9 @@ const streamDeps = (mux: ReturnType<typeof setup>['mux']) => ({
   clearTimer: () => {},
 })
 
+/** Lets the stream client's async recovery (auth refresh, then reopen) run to its end. */
+const flushPromises = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve) })
+
 describe('US-008 live mux transport errors', () => {
   test('AC-1, AC-2: transient error reaches only virtual sources that are not closed', () => {
     const s = setup()
@@ -174,5 +177,78 @@ describe('US-008 live mux transport errors', () => {
     expect(s.physicals[1]?.url).toBe('/api/live?channel=project%3Aweb')
     me.close()
     project.close()
+  })
+})
+
+/**
+ * Branch fix B1: a channel whose upstream is refused before its `@open` (`@closed` 429/502) stays in the
+ * connection's channel set, so the stream client's reopen joined a channel the physical source already
+ * carried without its `@open` ever coming — no branch of `createEventSource` scheduled a replacement
+ * connection and the channel stayed dead while the others kept streaming.
+ */
+describe('live mux recovery after a refused upstream', () => {
+  test('B1: a channel refused before @open reconnects when its stream client reopens a virtual source', async () => {
+    const s = setup()
+    const streamTimers: Array<() => void> = []
+    const onResync = jest.fn()
+    const stream = createProjectEventStream('/api/projects/web/events', { onResync }, {
+      createEventSource: s.mux.createEventSource,
+      refreshAuth: async () => 'ok' as const,
+      setTimer: (fn) => { streamTimers.push(fn); return fn },
+      clearTimer: () => {},
+    })
+    const me = s.mux.createEventSource('/api/me/events')
+    s.runTimers()
+    expect(s.physicals.map((source) => source.url)).toEqual(['/api/live?channel=me&channel=project%3Aweb'])
+
+    // The bell's channel is healthy; the project's upstream is refused before it ever opened.
+    const first = s.physicals[0]
+    if (!first) throw new Error('expected an initial physical source')
+    first.dispatch('me/@open')
+    first.dispatch('project:web/@closed', '{"status":429}')
+    expect(s.physicals).toHaveLength(1)
+
+    // The project stream client's terminal path: backoff, auth refresh, reopen of a virtual source.
+    const due = streamTimers.splice(0)
+    due.forEach((fn) => fn())
+    await flushPromises()
+    s.runTimers()
+
+    // The retry needs a replacement connection: the refused channel never got its @open on the old one.
+    expect(s.physicals.map((source) => source.url)).toEqual([
+      '/api/live?channel=me&channel=project%3Aweb',
+      '/api/live?channel=me&channel=project%3Aweb',
+    ])
+    expect(first.closed).toBe(true)
+    const replacement = s.physicals[1]
+    if (!replacement) throw new Error('expected a replacement physical source')
+
+    replacement.dispatch('project:web/@open')
+    expect(onResync).toHaveBeenCalledTimes(1)
+    // The healthy channel reconnected too and comes back live on its own @open.
+    replacement.dispatch('me/@open')
+    expect(me.readyState).toBe(1)
+    stream.close()
+  })
+
+  test('B1: a channel refused with 502 also recovers on the replacement connection', async () => {
+    const s = setup()
+    const streamTimers: Array<() => void> = []
+    const stream = createProjectEventStream('/api/projects/web/events', { onResync: jest.fn() }, {
+      createEventSource: s.mux.createEventSource,
+      refreshAuth: async () => 'ok' as const,
+      setTimer: (fn) => { streamTimers.push(fn); return fn },
+      clearTimer: () => {},
+    })
+    s.runTimers()
+    s.physicals[0]?.dispatch('project:web/@closed', '{"status":502}')
+
+    streamTimers.splice(0).forEach((fn) => fn())
+    await flushPromises()
+    s.runTimers()
+
+    expect(s.physicals).toHaveLength(2)
+    expect(s.physicals[1]?.closed).toBe(false)
+    stream.close()
   })
 })

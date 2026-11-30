@@ -36,6 +36,12 @@ interface PhysicalSource {
   readonly channels: readonly string[]
   /** Channels whose open control frame has arrived on this connection. */
   readonly openedChannels: Set<string>
+  /**
+   * Channels whose upstream was refused or ended (`@closed`) on this connection. Such a channel stays in
+   * `channels` for the rest of the connection's life but its `@open` never comes, so a virtual source that
+   * rejoins it needs a replacement connection (see `createEventSource`).
+   */
+  readonly closedChannels: Set<string>
   /** Wire event names already registered on the physical source, so each is registered once. */
   readonly events: Set<string>
 }
@@ -51,7 +57,12 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
   let sources: readonly VirtualSourceState[] = []
   let physical: PhysicalSource | null = null
   let timer: unknown = null
-  const lateJoinOwners = new Map<VirtualSourceState, readonly VirtualSourceState[]>()
+  /**
+   * Joins that need a replacement connection even though the channel set does not change: key is the joining
+   * virtual source, value the sources that must observe the reconnect first. Empty values are used when there is
+   * no source to reset — the channel's upstream was refused before its `@open`, so no owner ever opened.
+   */
+  const rejoinOwners = new Map<VirtualSourceState, readonly VirtualSourceState[]>()
 
   const closePhysical = (): void => {
     physical?.source.close()
@@ -72,10 +83,18 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
   }
 
   const dispatch = (channel: string, type: string, data: string): void => {
+    // The channel's control state belongs to the connection, not to one source, and it outlives the source
+    // that observed it: a source joining later is answered from it (see `createEventSource`).
+    if (type === MUX_OPEN) {
+      physical?.openedChannels.add(channel)
+      physical?.closedChannels.delete(channel)
+    }
+    else if (type === MUX_CLOSED) {
+      physical?.closedChannels.add(channel)
+    }
     for (const target of openSources(channel)) {
       // The state change comes first: a stream client reads readyState inside its onopen / onerror.
       if (type === MUX_OPEN) {
-        physical?.openedChannels.add(channel)
         target.readyState = 1
         target.onopen?.({})
       }
@@ -107,17 +126,23 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
     // added channel has no connection to recover, and closed virtual sources are excluded.
     const ownersToReset = new Set([
       ...sources.filter((source) => oldChannels.includes(source.channel) && channels.includes(source.channel)),
-      ...[...lateJoinOwners.values()].flat(),
+      ...[...rejoinOwners.values()].flat(),
     ])
     for (const owner of ownersToReset) {
       if (owner.readyState === EVENT_SOURCE_CLOSED || !sources.includes(owner)) continue
       owner.readyState = 0
       owner.onerror?.({})
     }
-    lateJoinOwners.clear()
+    rejoinOwners.clear()
     closePhysical()
     if (channels.length === 0) return
-    physical = { source: deps.createEventSource(muxUrl(channels)), channels, openedChannels: new Set(), events: new Set() }
+    physical = {
+      source: deps.createEventSource(muxUrl(channels)),
+      channels,
+      openedChannels: new Set(),
+      closedChannels: new Set(),
+      events: new Set(),
+    }
     for (const channel of physical.channels) {
       // The control frames drive every virtual source's state, whether or not it listens for them.
       listen(channel, MUX_OPEN)
@@ -150,7 +175,7 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
       const connectedChannels = physical?.channels ?? []
       const changed = currentChannels.length !== connectedChannels.length
         || currentChannels.some((channel, index) => channel !== connectedChannels[index])
-      if (changed || lateJoinOwners.size > 0 || (!physical && currentChannels.length > 0)) reconnect()
+      if (changed || rejoinOwners.size > 0 || (!physical && currentChannels.length > 0)) reconnect()
     }, 0)
   }
 
@@ -166,11 +191,15 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
         listen(channel, type)
       },
       close: () => {
-        if (state.readyState === EVENT_SOURCE_CLOSED) return
+        // A source can already be closed by its channel's `@closed` frame — the stream client's terminal
+        // path closes exactly the source it was handed — so releasing it must not depend on the state.
+        const wasOpen = state.readyState !== EVENT_SOURCE_CLOSED
         state.readyState = EVENT_SOURCE_CLOSED
-        lateJoinOwners.delete(state)
+        rejoinOwners.delete(state)
         sources = sources.filter((s) => s !== state)
-        if (!openSources(channel).length) schedule()
+        // Only a close that takes the channel's last open source changes the channel set; a channel whose
+        // upstream was refused has none left, and its reconnect is the stream client's own reopen.
+        if (wasOpen && !openSources(channel).length) schedule()
       },
     }
     return state
@@ -184,10 +213,19 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
       const existingOwners = openSources(channel)
       const alreadyConnected = physical?.channels.includes(channel) ?? false
       const channelWasOpened = physical?.openedChannels.has(channel) ?? false
+      // The channel's upstream was refused or ended, so its `@open` will never arrive on this connection:
+      // the retry a stream client makes after `@closed` needs a replacement, not the same dead channel.
+      const channelWasRefused = physical?.closedChannels.has(channel) ?? false
       const state = createVirtualSource(channel)
       sources = [...sources, state]
       if (alreadyConnected && channelWasOpened) {
-        lateJoinOwners.set(state, existingOwners)
+        // The join is after this channel's `@open`, so only a fresh connection can deliver its own.
+        rejoinOwners.set(state, existingOwners)
+        schedule()
+      }
+      else if (alreadyConnected && channelWasRefused) {
+        // Nothing to reset: every source of a refused channel is already closed.
+        rejoinOwners.set(state, [])
         schedule()
       }
       else if ((!alreadyConnected && existingOwners.length === 0) || !physical) {

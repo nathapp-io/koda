@@ -296,3 +296,29 @@ describe('US-005: a listener added before the connection opens', () => {
     expect(s.latest().listenerCount('project:web/ticket')).toBe(1)
   })
 })
+
+/**
+ * Branch fix B2: a source its channel's `@closed` frame already marked closed stays in the mux's source list,
+ * because `close()` returned early on that state. The stream client closes that very source in its terminal
+ * path, so nothing ever released it: the object and its listeners outlived the stream, and a physical failure
+ * could call its `onerror` again after the client had closed it.
+ */
+describe('US-005: a source the @closed frame already closed', () => {
+  test('B2: close() releases it, so a later physical failure cannot reach it again', () => {
+    const s = setup()
+    const { project } = s.openBoth()
+    const onProjectError = jest.fn()
+    project.onerror = onProjectError
+    s.latest().dispatch('project:web/@closed', '{"status":429}')
+    expect(project.readyState).toBe(EVENT_SOURCE_CLOSED)
+    expect(onProjectError).toHaveBeenCalledTimes(1)
+
+    // The stream client's terminal path closes the source it was handed; that close must release it.
+    project.close()
+
+    const physical = s.latest()
+    physical.readyState = EVENT_SOURCE_CLOSED
+    physical.onerror?.({})
+    expect(onProjectError).toHaveBeenCalledTimes(1)
+  })
+})
