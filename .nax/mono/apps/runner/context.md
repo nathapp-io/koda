@@ -15,7 +15,8 @@ It should not:
 
 - Bun-only ESM (`bun:sqlite`, `Bun.spawn`, `bun test`), TypeScript strict, commander 12
 - `@nathapp/fleet-protocol` for wire types (the API imports it with `import type` only)
-- compiled with `bun build --compile` (`bun run build:binary`; deliberately not a `build` script)
+- ships on npm as `@nathapp/koda-runner`, released with koda at the same version (it is in `scripts/lib/release-manifests.ts`): `bun run build` (`scripts/build-package.ts`) bundles `src/main.ts` into `dist/main.js` with a bun shebang, every package in `dependencies` external and workspace packages (`@nathapp/fleet-protocol`, a dev dependency) inlined. A new runtime import of a workspace package is bundled; a new npm import must be added to `dependencies`. `bun run pack:smoke` packs it, installs the tarball from the registry into an empty project and runs the installed `koda-runner` (`--version`, `--help`, `install-service --print`); CI's smoke job and the release's `runner` job run it. Hosts install with `bun add -g` (`docs/deployment/runner.md`)
+- `bun run build:binary` is the separate, unreleased compiled binary (`bun build --compile`)
 
 ## Architecture
 

@@ -29,7 +29,9 @@ export class ServiceError extends Error {
 }
 
 const USER_NAME = /^[a-z_][a-z0-9_-]{0,31}$/;
-const SAFE_PATH = /^\/[A-Za-z0-9._/+-]*$/;
+// `@` is allowed for npm scopes (node_modules/@nathapp/koda-runner): systemd treats it specially only as a command's
+// first character, which is always `/` here, and AppArmor only as `@{`, while `{` stays refused.
+const SAFE_PATH = /^\/[A-Za-z0-9._/+@-]*$/;
 
 export function assertUserName(user: string): void {
   if (!USER_NAME.test(user)) throw new ServiceError(`${JSON.stringify(user)} is not a valid user name (lowercase letters, digits, _ and -)`);
@@ -37,7 +39,7 @@ export function assertUserName(user: string): void {
 
 export function assertSafePath(what: string, path: string): void {
   if (!SAFE_PATH.test(path) || path.split('/').includes('..')) {
-    throw new ServiceError(`${what} ${JSON.stringify(path)} must be an absolute path of letters, digits and . _ / + - only (no spaces, quotes or ..)`);
+    throw new ServiceError(`${what} ${JSON.stringify(path)} must be an absolute path of letters, digits and . _ / + @ - only (no spaces, quotes or ..)`);
   }
 }
 

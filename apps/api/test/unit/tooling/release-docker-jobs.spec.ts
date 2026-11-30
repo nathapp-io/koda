@@ -16,7 +16,7 @@ describe('release docker jobs', () => {
   const merge = jobBlock(release, 'docker');
 
   it('builds every app on every platform, each on its native runner', () => {
-    expect(build).toContain('needs: [info, cli]');
+    expect(build).toContain('needs: [info, cli, runner]');
     expect(build).toContain('app: [api, web]');
     expect(build).toContain('arch: [amd64, arm64]');
     expect(build).toMatch(/- arch: amd64\n\s+runner: ubuntu-latest\n/);
@@ -50,7 +50,7 @@ describe('release docker jobs', () => {
     expect(merge).toContain('app: [api, web]');
     expect(merge).toContain("TAGS: ${{ matrix.app == 'api' && needs.info.outputs.docker_tags_api || needs.info.outputs.docker_tags_web }}");
     expect(merge).toContain('pattern: digests-${{ matrix.app }}-*');
-    expect(jobBlock(release, 'release')).toContain('needs: [info, cli, docker]');
+    expect(jobBlock(release, 'release')).toContain('needs: [info, cli, runner, docker]');
   });
 
   it('the Dockerfiles no longer read a turbo token', () => {

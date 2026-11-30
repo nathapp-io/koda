@@ -596,6 +596,10 @@ jobs:
       - name: Generate OPENAPI types
         run: bun run generate:cli
 
+      # The runner as npm users get it: build, npm pack, install the tarball, run koda-runner (RELEASING.md).
+      - name: Runner package smoke
+        run: cd apps/runner && bun run pack:smoke
+
       - name: Smoke test
         run: bash scripts/smoke-test-cli.sh
         env:

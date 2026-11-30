@@ -113,14 +113,17 @@
     },
     "apps/runner": {
       "name": "@nathapp/koda-runner",
-      "version": "0.1.0",
+      "version": "0.5.3",
+      "bin": {
+        "koda-runner": "./dist/main.js",
+      },
       "dependencies": {
-        "@nathapp/fleet-protocol": "workspace:*",
         "@nathapp/nax-agent": "0.94.5",
         "@nathapp/nax-agent-acp": "0.94.5",
         "commander": "^12.0.0",
       },
       "devDependencies": {
+        "@nathapp/fleet-protocol": "workspace:*",
         "@nathapp/typescript-config": "workspace:*",
         "@types/bun": "^1.4.2",
         "@types/node": "^22.0.0",

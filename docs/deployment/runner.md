@@ -6,6 +6,7 @@
 ## Requirements
 
 - macOS or Linux, arm64 or x64.
+- Bun 1.4.5 or newer for the service user (the runner is Bun-only).
 - git 2.30 or newer; `gh` (GitHub) or `glab` (GitLab) for the pull request nax opens.
 - nax **0.83.1 or newer** on the service user's PATH. The runner refuses to start with an older nax.
 - Linux: `bwrap` (bubblewrap) for the nax sandbox. The sandbox is required: RUN, REVIEW, FIX and AGENT jobs always
@@ -16,6 +17,20 @@
   `fixAllowUnprotected` override (`PATCH /fleet/repos/:id/fix-unprotected`, global `fleet.repo.fix.unprotected`,
   approval-gated and audited) skips that check; use it only on purpose.
   GitLab details: [gitlab.md](gitlab.md#fix-and-default-branch-protection).
+
+## Install the package
+
+`@nathapp/koda-runner` is on npm, released with koda at the same version. As the service user:
+
+```bash
+bun add -g @nathapp/koda-runner@<version>
+koda-runner --version
+```
+
+The service runs bun with the package's `dist/main.js` (`~/.bun/install/global/node_modules/@nathapp/koda-runner/`),
+so an upgrade is the same `bun add -g` followed by a service restart (see [Operate](#operate)). A host that runs the
+runner from a koda checkout instead (`bun apps/runner/src/main.ts`) needs `bun install` in that checkout on every
+update.
 
 ## Service user
 
@@ -67,14 +82,20 @@ The daemon refuses to start until this is done; `install-service --trust-workspa
 
 ## Install the service
 
-Look first, then install:
+Look first, then install. The service runs the bun and the entry file that run this command, and `sudo` resets
+`PATH` (Linux `secure_path`), so a bare `sudo koda-runner` either finds no bun or, run by an admin, records the
+admin's bun. Name the service user's bun and the installed entry explicitly:
 
 ```bash
-sudo koda-runner --home /Users/koda-runner/.koda-runner install-service --user koda-runner \
+R=/Users/koda-runner/.bun/install/global/node_modules/@nathapp/koda-runner/dist/main.js
+sudo /Users/koda-runner/.bun/bin/bun "$R" --home /Users/koda-runner/.koda-runner install-service --user koda-runner \
   --path /Users/koda-runner/.bun/bin:/usr/local/bin:/usr/bin:/bin --print
-sudo koda-runner --home /Users/koda-runner/.koda-runner install-service --user koda-runner \
+sudo /Users/koda-runner/.bun/bin/bun "$R" --home /Users/koda-runner/.koda-runner install-service --user koda-runner \
   --path /Users/koda-runner/.bun/bin:/usr/local/bin:/usr/bin:/bin
 ```
+
+Check that the printed `ExecStart` (or `ProgramArguments`) names that bun and that `dist/main.js`. A runner run from
+a koda checkout passes `apps/runner/src/main.ts` instead.
 
 It checks the user, the enrolled home (owned by that user), nax on `--path`, and workspace trust, then writes
 `/etc/systemd/system/koda-runner.service` (`systemctl enable --now`) or

@@ -91,8 +91,15 @@ describe('validateSpec (D105, Review focus 5)', () => {
   test('a clean spec passes unchanged', () => {
     expect(validateSpec(SPEC)).toEqual(SPEC);
   });
+  // npm install: the entry lives under a scoped package, node_modules/@nathapp/koda-runner/dist/main.js.
+  test('a runner installed from npm passes: @ is allowed in a path', () => {
+    const npm = { ...SPEC, command: ['/home/u/.bun/bin/bun', '/home/u/.bun/install/global/node_modules/@nathapp/koda-runner/dist/main.js'] };
+    expect(validateSpec(npm)).toEqual(npm);
+    expect(systemdUnit(npm)).toContain('ExecStart=/home/u/.bun/bin/bun /home/u/.bun/install/global/node_modules/@nathapp/koda-runner/dist/main.js --home');
+  });
   test.each([
     ['a user name with a capital', { user: 'Koda' }],
+    ['a binary with an AppArmor variable', { command: ['/usr/@{HOME}/bin/bwrap'] }],
     ['a user name with a space', { user: 'koda runner' }],
     ['a runner home with a space', { runnerHome: '/home/koda runner/.koda-runner' }],
     ['a runner home with ..', { runnerHome: '/home/koda-runner/../root' }],

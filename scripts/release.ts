@@ -4,7 +4,7 @@
  *
  * From the repo root:
  *   bun run release [--dry-run] <canary|promote|patch|minor|major|X.Y.Z|X.Y.Z-canary.N>
- *     Sets root, api, cli and web to one version, refreshes bun.lock and opens a PR from release/vX.Y.Z.
+ *     Sets root, api, cli, runner and web to one version, refreshes bun.lock and opens a PR from release/vX.Y.Z.
  *   bun run release [--dry-run] tag
  *     On clean main that matches origin/main, pushes vX.Y.Z; .github/workflows/release.yml then publishes the
  *     CLI to npm and the api and web images to Docker Hub.

@@ -282,7 +282,8 @@ describe('release workflow channels', () => {
     expect(result.status).not.toBe(0);
     expect(result.lines).toEqual([]);
     expect(workflow).toMatch(/cli:\n    needs: info/);
-    expect(workflow).toMatch(/docker-build:[\s\S]*?needs: \[info, cli\]/);
+    expect(workflow).toMatch(/runner:\n    needs: info/);
+    expect(workflow).toMatch(/docker-build:[\s\S]*?needs: \[info, cli, runner\]/);
     expect(workflow).toContain('if: steps.npm.outputs.published != \'true\'');
   });
 

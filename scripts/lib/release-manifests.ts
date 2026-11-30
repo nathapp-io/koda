@@ -1,8 +1,8 @@
 /**
  * release-manifests.ts - the manifests that share koda's release version (RELEASING.md).
  *
- * The runner (`apps/runner`) is versioned on its own and is deliberately not listed: its version is what
- * `koda-runner --version` and the sync `daemonVersion` report, so a repo-wide release must not change it.
+ * The runner (`apps/runner`) is listed too: it ships on npm with api, web and cli, so `koda-runner --version` and
+ * the sync `daemonVersion` name the koda release it came from.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,6 +11,7 @@ export const RELEASE_MANIFESTS = [
   'package.json',
   'apps/api/package.json',
   'apps/cli/package.json',
+  'apps/runner/package.json',
   'apps/web/package.json',
 ] as const;
 

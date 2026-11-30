@@ -7,7 +7,7 @@ import { jobBlock, readWorkflow, stepBody } from './helpers/workflow-steps';
 const release = readWorkflow('release.yml');
 const ci = readWorkflow('ci.yml');
 
-const MANIFESTS = ['package.json', 'apps/api/package.json', 'apps/cli/package.json', 'apps/web/package.json'];
+const MANIFESTS = ['package.json', 'apps/api/package.json', 'apps/cli/package.json', 'apps/runner/package.json', 'apps/web/package.json'];
 
 interface StepRun {
   status: number;
@@ -43,17 +43,18 @@ function withTempDir<T>(run: (dir: string) => T): T {
 }
 
 describe('release workflow: every published manifest matches the tag', () => {
-  function validate(versions: Record<string, string>, tag: string): StepRun {
+  function validate(versions: Record<string, string>, tag: string, privateRunner = false): StepRun {
     return withTempDir((dir) => {
       for (const manifest of MANIFESTS) {
         mkdirSync(join(dir, manifest, '..'), { recursive: true });
-        writeFileSync(join(dir, manifest), JSON.stringify({ name: manifest, version: versions[manifest] ?? '0.5.0' }));
+        const extra = privateRunner && manifest === 'apps/runner/package.json' ? { private: true } : {};
+        writeFileSync(join(dir, manifest), JSON.stringify({ name: manifest, version: versions[manifest] ?? '0.5.0', ...extra }));
       }
       return runStep(stepBody(release, '- name: Validate version'), dir, { TAG: tag });
     });
   }
 
-  it('passes when root, api, cli and web all carry the tag version', () => {
+  it('passes when root, api, cli, runner and web all carry the tag version', () => {
     const run = validate({}, 'v0.5.0');
     expect(run.status).toBe(0);
   });
@@ -64,8 +65,17 @@ describe('release workflow: every published manifest matches the tag', () => {
     expect(run.stdout).toContain('apps/web/package.json');
   });
 
-  it('does not require the separately versioned runner to match', () => {
-    expect(stepBody(release, '- name: Validate version')).not.toContain('apps/runner');
+  // A re-dispatch runs main's workflow against an old tag, where the runner was private and versioned on its own.
+  it('skips a runner that is still private at the tag', () => {
+    const run = validate({ 'apps/runner/package.json': '0.1.0' }, 'v0.5.0', true);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('apps/runner/package.json is private at this tag');
+  });
+
+  it('fails when the runner is behind the tag', () => {
+    const run = validate({ 'apps/runner/package.json': '0.1.0' }, 'v0.5.0');
+    expect(run.status).not.toBe(0);
+    expect(run.stdout).toContain('apps/runner/package.json');
   });
 });
 
@@ -206,6 +216,7 @@ describe('release workflow: CI must have passed on the release commit', () => {
     expect(info).toMatch(/permissions:\n\s+contents: read\n\s+actions: read/);
     expect(info).toContain('GH_TOKEN: ${{ github.token }}');
     expect(jobBlock(release, 'cli')).toContain('needs: info');
+    expect(jobBlock(release, 'runner')).toContain('needs: info');
   });
 
   it('lets a maintainer start CI by hand for a commit the push filter skipped', () => {
