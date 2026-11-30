@@ -3,7 +3,7 @@
   "feature": "web-live-single-stream",
   "branchName": "feat/web-live-single-stream",
   "createdAt": "2026-11-30T08:09:22.427Z",
-  "updatedAt": "2026-11-30T08:48:52.168Z",
+  "updatedAt": "2026-11-30T08:56:42.212Z",
   "userStories": [
     {
       "id": "US-001",
@@ -291,14 +291,17 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Extends the existing US-005 mux in one source module with specified reference ownership and late-join rules; fake sources and injected timers make the single-module change directly testable."
+        "reasoning": "Extends the existing US-005 mux in one source module with specified reference ownership and late-join rules; fake sources and injected timers make the single-module change directly testable.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/live-mux.ts",
@@ -316,7 +319,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "35582c0b21d20d07910e54affac99cca05bc80bd"
     },
     {
       "id": "US-007",
