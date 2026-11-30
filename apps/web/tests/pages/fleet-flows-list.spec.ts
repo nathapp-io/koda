@@ -49,3 +49,45 @@ describe('project fleet flows list', () => {
     expect(failed.toast.errors).toContain('read failed'); expect(failed.mounted.find('a')).toHaveLength(0); failed.mounted.unmount()
   })
 })
+
+describe('R3-28: flows list is a styled table with chips and a whole-row link', () => {
+  test('each state is a chip carrying its state code and a status dot', async () => {
+    const m = await mountList(page([flow('f1')]))
+    const chip = m.mounted.find('[data-testid="fleet-flow-state"]')
+    expect(chip).toHaveLength(1)
+    expect(chip[0].props['data-state']).toBe('RUNNING')
+    expect(String(chip[0].props.class)).toContain('rounded-md')
+    m.mounted.unmount()
+  })
+
+  test('the whole row is clickable: its first link stretches over the row, and the row has a hover state', async () => {
+    const m = await mountList(page([flow('f1')]))
+    const row = m.mounted.find('[data-testid="fleet-flow-row"]')[0]
+    expect(String(row.props.class)).toContain('relative')
+    expect(String(row.props.class)).toContain('hover:bg-muted')
+    const link = m.mounted.find('a')[0]
+    expect(String(link.props.class)).toContain('after:absolute')
+    expect(String(link.props.class)).toContain('after:inset-0')
+    m.mounted.unmount()
+  })
+
+  test('headers align with their cells: every header is left-aligned, none is centred', async () => {
+    const m = await mountList(page([flow('f1')]))
+    const headers = m.mounted.find('th')
+    expect(headers.length).toBeGreaterThan(0)
+    for (const header of headers) {
+      expect(String(header.props.class)).toContain('text-left')
+      expect(String(header.props.class)).not.toContain('text-center')
+    }
+    m.mounted.unmount()
+  })
+
+  test('pagination names the current page between Previous and Next', async () => {
+    const m = await mountList(page([flow('f1')], { hasNext: true }))
+    const nav = m.mounted.find('nav')[0]
+    expect(m.mounted.textOf(nav)).toContain('Page 1')
+    expect(String(m.mounted.find('button').find(b => b.props['data-testid'] === 'flows-next')?.props.class)).toContain('border')
+    m.mounted.unmount()
+  })
+})
+

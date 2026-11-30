@@ -629,6 +629,76 @@ describe('US-004 AC-3..AC-7: project thread create guidance', () => {
   })
 })
 
+describe('R3-27: pages/[project]/threads/new.vue explains its fields and takes a first message', () => {
+  test('the Feature hint says the thread works on the feat/<feature> branch', async () => {
+    const m = mountPage({ models: ['m1'], englishCopy: true })
+    await m.settle()
+    expect(m.app.text()).toContain('the branch feat/<feature>')
+    m.app.unmount()
+  })
+
+  test('the Mode field shows what each mode does', async () => {
+    const m = mountPage({ models: ['m1'], englishCopy: true })
+    await m.settle()
+    const hints = m.app.one('[data-testid="thread-mode-hints"]')
+    expect(hints).toBeDefined()
+    // Review: the copy matches the API's modes (Read drafts docs; Ask gates every action; Full needs no approval).
+    expect(m.app.textOf(hints as never)).toContain('Reads the code and drafts docs; it makes no code edits and runs no commands.')
+    m.app.unmount()
+  })
+
+  test('a first message is sent to the new thread after create, then the page navigates', async () => {
+    const post = jest.fn(async (path: string) => (path.endsWith('/messages') ? { message: {} } : { id: 'th9' }))
+    const m = mountPage({ models: ['m1'], post })
+    await m.settle()
+    const first = m.app.one('[data-testid="thread-new-first-message"]')
+    ;(first?.props['onUpdate:modelValue'] as (value: string) => void)('Fix the login redirect')
+    await fillAndSubmit(m.app)
+    await m.settle()
+    expect(post.mock.calls.map(call => call[0])).toEqual(['/projects/web/threads', '/projects/web/threads/th9/messages'])
+    expect(post.mock.calls[1][1]).toMatchObject({ text: 'Fix the login redirect' })
+    expect(m.nav).toHaveBeenCalledWith('/web/threads/th9')
+    m.app.unmount()
+  })
+
+  test('a create held for approval sends no first message and opens the approvals inbox at that request', async () => {
+    const post = jest.fn(async () => ({ id: 'req1', permissionKey: 'thread.create', status: 'pending' }))
+    const m = mountPage({ models: ['m1'], post })
+    await m.settle()
+    ;(m.app.one('[data-testid="thread-new-first-message"]')?.props['onUpdate:modelValue'] as (value: string) => void)('Hello')
+    await fillAndSubmit(m.app)
+    await m.settle()
+    expect(post.mock.calls.map(call => call[0])).toEqual(['/projects/web/threads'])
+    expect(m.nav).toHaveBeenCalledWith('/web/approvals?id=req1')
+    m.app.unmount()
+  })
+
+  test('a first message held for approval still opens the new thread', async () => {
+    const post = jest.fn(async (path: string) => (path.endsWith('/messages')
+      ? { id: 'req2', permissionKey: 'thread.message.send', status: 'pending' }
+      : { id: 'th9' }))
+    const m = mountPage({ models: ['m1'], post })
+    await m.settle()
+    ;(m.app.one('[data-testid="thread-new-first-message"]')?.props['onUpdate:modelValue'] as (value: string) => void)('Hello')
+    await fillAndSubmit(m.app)
+    await m.settle()
+    expect(m.nav).toHaveBeenCalledWith('/web/threads/th9')
+    // Review: a held message is reported as waiting, never as failed.
+    expect(m.app.text()).not.toContain('first message was not sent')
+    m.app.unmount()
+  })
+
+  test('a blank first message sends no second request', async () => {
+    const post = jest.fn(async () => ({ id: 'th9' }))
+    const m = mountPage({ models: ['m1'], post })
+    await m.settle()
+    await fillAndSubmit(m.app)
+    await m.settle()
+    expect(post.mock.calls.map(call => call[0])).toEqual(['/projects/web/threads'])
+    m.app.unmount()
+  })
+})
+
 describe('US-005 AC-9: pages/[project]/threads/new.vue repo chooser', () => {
   test('AC-9: a shared owner/name is labelled with its host', async () => {
     const m = mountPage({ models: ['m1'], repos: TWO_HOST_REPOS })

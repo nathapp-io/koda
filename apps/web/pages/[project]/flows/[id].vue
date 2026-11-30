@@ -4,13 +4,13 @@ import { ApiError, extractApiError } from '~/composables/useApi'
 import { useVisiblePolling } from '~/composables/useVisiblePolling'
 import { useFleetFlows } from '~/composables/useFleetFlows'
 import { useProjectMemberNames } from '~/composables/useProjectMemberNames'
-import { flowStateKey, flowStepKey, flowTitle, isLiveFlow, jobsByFeature } from '~/lib/fleet-flows'
-import { codeLabel } from '~/lib/fleet-i18n'
+import { flowStateKey, flowTitle, isLiveFlow, jobsByFeature } from '~/lib/fleet-flows'
 import { humanizeCode } from '~/lib/humanize-code'
 import { useLocalDates } from '~/lib/local-dates'
 import { useProjectPermissions } from '~/composables/usePermissions'
 import { formatUsd } from '~/lib/fleet-jobs'
 import FlowFeatureSection from '~/components/fleet/flows/FlowFeatureSection.vue'
+import FlowStepList from '~/components/fleet/flows/FlowStepList.vue'
 import type { FleetFlowDto, FleetFlowOverviewDto } from '~/lib/fleet-flows'
 
 definePageMeta({ layout: 'default' })
@@ -58,11 +58,6 @@ const groupedJobs = computed(() => jobsByFeature(overview.value?.jobs ?? [], flo
 const stopReasonLabel = (reason: string): string => {
   const key = `fleet.flows.stopReason.${reason}`
   return te(key) ? t(key) : humanizeCode(reason)
-}
-const flowJobStep = (step: string | null): string => {
-  if (step === null) return '—'
-  const key = flowStepKey(step)
-  return key ? t(key) : step
 }
 
 function isNotFound(error: unknown): boolean {
@@ -184,11 +179,24 @@ onBeforeUnmount(() => {
       <section class="space-y-2">
         <h2 class="text-sm font-medium">{{ t('fleet.flows.detail.overview') }}</h2>
         <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-          <div><dt class="text-muted-foreground">{{ t('fleet.flows.detail.id') }}</dt><dd class="break-all">{{ flow.id }}</dd></div>
+          <div><dt class="text-muted-foreground">{{ t('fleet.flows.detail.id') }}</dt><dd class="break-all font-mono text-xs text-muted-foreground">{{ flow.id }}</dd></div>
           <div><dt class="text-muted-foreground">{{ t('fleet.flows.detail.entry') }}</dt><dd>{{ t(`fleet.flows.detail.entryValue.${flow.entry}`) }}</dd></div>
           <div><dt class="text-muted-foreground">{{ t('fleet.flows.detail.branch') }}</dt><dd class="break-all">{{ flow.branch }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.flows.detail.reviewer') }}</dt><dd>{{ flow.roles.reviewer }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.flows.detail.supervisor') }}</dt><dd>{{ flow.roles.supervisor }}</dd></div>
+          <div data-testid="flow-role-reviewer">
+            <dt class="text-muted-foreground">{{ t('fleet.flows.detail.reviewer') }}</dt>
+            <dd>
+              <p>{{ t('fleet.flows.detail.roleDescription.reviewer') }}</p>
+              <p class="break-all font-mono text-xs text-muted-foreground" data-testid="flow-role-reviewer-model">{{ flow.roles.reviewer }}</p>
+            </dd>
+          </div>
+          <div data-testid="flow-role-supervisor">
+            <dt class="text-muted-foreground">{{ t('fleet.flows.detail.supervisor') }}</dt>
+            <dd>
+              <p>{{ t('fleet.flows.detail.roleDescription.supervisor') }}</p>
+              <p class="break-all font-mono text-xs text-muted-foreground" data-testid="flow-role-supervisor-model">{{ flow.roles.supervisor }}</p>
+            </dd>
+          </div>
+          <div v-if="flow.threadId"><dt class="text-muted-foreground">{{ t('fleet.flows.detail.sourceThread') }}</dt><dd><NuxtLink class="underline" :to="`/${slug}/threads/${flow.threadId}`">{{ t('fleet.flows.detail.openThread') }}</NuxtLink></dd></div>
           <div><dt class="text-muted-foreground">{{ t('fleet.flows.detail.createdAt') }}</dt><dd>{{ dates.dateTime(flow.createdAt) }}</dd></div>
           <div><dt class="text-muted-foreground">{{ t('fleet.flows.detail.spend') }}</dt><dd>{{ formatUsd(flow.spentUsd) }} / {{ formatUsd(flow.costCapUsd) }}</dd></div>
         </dl>
@@ -225,11 +233,7 @@ onBeforeUnmount(() => {
 
       <section v-if="groupedJobs.flowJobs.length" class="space-y-3">
         <h2 class="text-sm font-medium">{{ t('fleet.flows.detail.flowJobs') }}</h2>
-        <ul class="space-y-2">
-          <li v-for="job in groupedJobs.flowJobs" :key="job.id" class="text-sm">
-            <NuxtLink class="underline" :to="`/${slug}/fleet/jobs/${job.id}`">{{ flowJobStep(job.step) }} · {{ codeLabel(t, te, 'fleet.command', job.command) }} · {{ codeLabel(t, te, 'fleet.state', job.state) }} · {{ formatUsd(job.costUsd) }}</NuxtLink>
-          </li>
-        </ul>
+        <FlowStepList :slug="slug" :jobs="groupedJobs.flowJobs" />
       </section>
 
       <section v-if="flow.state === 'STOPPED'" class="space-y-2">

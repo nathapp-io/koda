@@ -41,7 +41,7 @@ test.describe('Fleet schedules (scripted runner)', () => {
     await page.getByTestId('fleet-schedule-repo').selectOption({ label: 'acme/e2e-app' });
     await page.getByTestId('fleet-schedule-feature').fill(feature);
     await page.getByTestId('fleet-schedule-cron').fill('0 3 1 1 *');
-    await page.getByTestId('fleet-schedule-timezone').fill('UTC');
+    await page.getByTestId('fleet-schedule-timezone').selectOption('UTC');
     await page.getByTestId('fleet-schedule-max-cost').fill('3');
     await page.getByTestId('fleet-schedule-placement').selectOption('pin');
     await page.getByTestId('fleet-schedule-pin').selectOption(runner.id);

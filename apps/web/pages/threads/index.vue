@@ -101,6 +101,7 @@ onMounted(() => {
     <ErrorState v-else-if="loadFailed" @retry="loadPage()" />
     <template v-else>
       <FleetThreadsThreadListTable :threads="threadsList.threads.value" :status="threadsList.status.value" :name-of="nameOf" base-path="/threads" />
+      <p v-if="threadsList.threads.value.length === 0" class="text-center text-sm text-muted-foreground" data-testid="workspace-threads-empty-hint">{{ t('fleet.threads.workspace.emptyHint') }}</p>
       <div v-if="threadsList.hasNext.value || loadMoreFailed" class="flex flex-col items-center gap-2">
         <p v-if="loadMoreFailed" class="text-sm text-muted-foreground" role="alert">{{ t('fleet.threads.list.loadMoreFailed') }}</p>
         <Button v-if="threadsList.hasNext.value" variant="outline" data-testid="threads-load-more" :disabled="threadsList.loadingMore.value" @click="loadMore">

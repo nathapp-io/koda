@@ -180,19 +180,27 @@ export function filterSuggestions(names: readonly string[], draft: string): stri
   return query ? names.filter(name => name.toLowerCase().includes(query)) : [...names]
 }
 
-/** Groups names by their non-empty first-hyphen prefix; unprefixed names are returned last. */
+/** The first-hyphen prefix of a name, or '' when there is no usable one (`-x`, `native-`, `plain`). */
+function namePrefix(name: string): string {
+  const separator = name.indexOf('-')
+  return separator > 0 && separator < name.length - 1 ? name.slice(0, separator) : ''
+}
+
+/**
+ * Groups names by first-hyphen prefix. A prefix shared by one name is not a group: that name joins the
+ * unprefixed group, returned last, so a long catalogue reads as a few groups plus Other. Input order holds.
+ */
 export function groupSuggestionsByPrefix(names: readonly string[]): Array<{ prefix: string; names: string[] }> {
+  const counts = new Map<string, number>()
+  for (const name of names) counts.set(namePrefix(name), (counts.get(namePrefix(name)) ?? 0) + 1)
+  const inGroup = (name: string): boolean => namePrefix(name) !== '' && (counts.get(namePrefix(name)) ?? 0) > 1
   const groups = new Map<string, string[]>()
-  for (const name of names) {
-    const separator = name.indexOf('-')
-    const prefix = separator > 0 && separator < name.length - 1 ? name.slice(0, separator) : ''
-    const group = groups.get(prefix)
-    if (group) group.push(name)
-    else groups.set(prefix, [name])
-  }
-  return [...groups.entries()]
-    .sort(([a], [b]) => a === '' ? 1 : b === '' ? -1 : a < b ? -1 : a > b ? 1 : 0)
+  for (const name of names.filter(inGroup)) groups.set(namePrefix(name), [...(groups.get(namePrefix(name)) ?? []), name])
+  const sorted = [...groups.entries()]
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([prefix, groupedNames]) => ({ prefix, names: groupedNames }))
+  const loose = names.filter(name => !inGroup(name))
+  return loose.length > 0 ? [...sorted, { prefix: '', names: loose }] : sorted
 }
 
 /** Adds a token to a chain once, trimmed; the list is never mutated. */

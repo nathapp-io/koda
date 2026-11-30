@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { buildThreadCreateSchema, eligibleModels, toCreateThreadBody } from '~/lib/thread-create'
+import { buildThreadCreateSchema, eligibleModels, firstMessageBody, toCreateThreadBody } from '~/lib/thread-create'
 import type { FleetRunnerSummary } from '~/lib/fleet-types'
 
 const t = (key: string): string => key
@@ -140,5 +140,29 @@ describe('eligibleModels (US-005 AC7-AC8)', () => {
     expect(eligibleModels([
       runner({ online: false, enabled: true, threadBackends: { native: ['m3'], acp: [] } }),
     ], 'REPO')).toEqual([])
+  })
+})
+
+describe('R3-27: the optional first message', () => {
+  test('a blank first message is accepted and means no message is sent', () => {
+    expect(issueKeys(valid({ firstMessage: '   ' }))).toEqual([])
+    expect(firstMessageBody('   ')).toBeNull()
+    expect(firstMessageBody('')).toBeNull()
+  })
+
+  test('a first message over 32768 bytes is rejected with the message key', () => {
+    expect(issueKeys(valid({ firstMessage: 'x'.repeat(32769) }))).toContain('fleet.threads.message.tooLong')
+  })
+
+  test('firstMessageBody trims the text and carries a client message id the API accepts', () => {
+    const body = firstMessageBody('  Fix the login redirect  ')
+    expect(body).not.toBeNull()
+    expect(body?.text).toBe('Fix the login redirect')
+    expect(body?.clientMessageId).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
+  })
+
+  test('the create body never carries the first message', () => {
+    const body = toCreateThreadBody(valid({ firstMessage: 'hello' }) as never)
+    expect(body).not.toHaveProperty('firstMessage')
   })
 })

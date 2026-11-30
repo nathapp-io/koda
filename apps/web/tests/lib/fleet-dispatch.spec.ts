@@ -146,11 +146,21 @@ describe('token suggestions', () => {
   })
 
   test('groups by prefix in sorted order and preserves names within groups', () => {
-    expect(groupSuggestionsByPrefix(['native-ds', 'codex-review', 'native-codex', 'fast'])).toEqual([
-      { prefix: 'codex', names: ['codex-review'] },
-      { prefix: 'native', names: ['native-ds', 'native-codex'] },
-      { prefix: '', names: ['fast'] },
+    expect(groupSuggestionsByPrefix(['native-ds', 'codex-review', 'native-codex', 'fast', 'native-x'])).toEqual([
+      { prefix: 'native', names: ['native-ds', 'native-codex', 'native-x'] },
+      { prefix: '', names: ['codex-review', 'fast'] },
     ])
+  })
+
+  test('collapses single-item prefix groups into Other, keeping input order', () => {
+    expect(groupSuggestionsByPrefix(['native-ds', 'codex-review', 'native-codex', 'fast'])).toEqual([
+      { prefix: 'native', names: ['native-ds', 'native-codex'] },
+      { prefix: '', names: ['codex-review', 'fast'] },
+    ])
+  })
+
+  test('keeps a prefix group of two or more names', () => {
+    expect(groupSuggestionsByPrefix(['cheap-a', 'cheap-b'])).toEqual([{ prefix: 'cheap', names: ['cheap-a', 'cheap-b'] }])
   })
 
   test('names with an empty side of the hyphen have no prefix', () => {

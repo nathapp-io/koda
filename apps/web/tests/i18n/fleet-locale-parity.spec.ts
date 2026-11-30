@@ -227,14 +227,15 @@ describe('Fleet locale parity (en and zh)', () => {
   // thread-agents-modes US-012: the thread page's mode control renders `fleet.threads.mode.<mode>` and the approval
   // card names its two decisions, all through dynamic or two-letter keys a source scan cannot pin. The mode labels must
   // cover exactly the three `ThreadMode` values, and the approval keys the card and its badge render. B3 adds the two
-  // wordings of a runner-refused decision.
+  // wordings of a runner-refused decision. R3-25 adds one explanation per mode (`<mode>Hint`).
   test('the thread page mode and approval keys cover exactly what the controls render (US-012)', () => {
     const modeKeys = ['read', 'ask', 'full']
+    const modeHintKeys = ['readHint', 'askHint', 'fullHint']
     const approvalKeys = ['unsandboxed', 'command', 'reason', 'approve', 'deny', 'awaiting', 'queued', 'retry', 'rejected', 'rejectedNoDetail', 'invisible']
     for (const locale of [en, zh]) {
       const modes = at(locale, 'fleet.threads.mode') as Tree | undefined
-      expect(Object.keys(modes ?? {}).sort()).toEqual(['label', 'noPermission', ...modeKeys].sort())
-      for (const key of ['label', 'noPermission', ...modeKeys]) {
+      expect(Object.keys(modes ?? {}).sort()).toEqual(['label', 'noPermission', ...modeKeys, ...modeHintKeys].sort())
+      for (const key of ['label', 'noPermission', ...modeKeys, ...modeHintKeys]) {
         expect(String(at(locale, `fleet.threads.mode.${key}`) ?? '').trim()).not.toBe('')
       }
       const approvals = at(locale, 'fleet.threads.approval') as Tree | undefined

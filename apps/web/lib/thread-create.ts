@@ -2,6 +2,7 @@ import * as z from 'zod'
 import type { FleetRunnerSummary } from '~/lib/fleet-types'
 import type { AcpProbeErrorCode, ChatThreadKind, ThreadAcpOffer, ThreadAgent, ThreadBackend, ThreadMode } from '~/lib/thread-types'
 import { FEATURE_RE } from '~/lib/fleet-dispatch'
+import { newClientMessageId } from '~/lib/thread-view'
 
 type Translate = (key: string) => string
 
@@ -238,6 +239,9 @@ export function buildThreadCreateSchema(t: Translate) {
     // Length caps keep a pasted value bounded; `backendFieldIssues` decides what each agent accepts.
     model: z.string().max(128).default(''),
     effort: z.string().max(32).default(''),
+    // R3-27: optional; sent as the thread's first message after create (firstMessageBody), never in the create body.
+    firstMessage: z.string().default('')
+      .refine(value => value.trim() === '' || new TextEncoder().encode(value.trim()).byteLength <= 32768, t('fleet.threads.message.tooLong')),
   }).superRefine((values, ctx) => {
     for (const issue of backendFieldIssues(values, t)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: [issue.path], message: issue.message })
@@ -272,6 +276,15 @@ export function buildThreadMessageSchema(t: Translate) {
     .trim()
     .min(1, t('fleet.threads.message.required'))
     .refine(value => new TextEncoder().encode(value).byteLength <= 32768, t('fleet.threads.message.tooLong'))
+}
+
+/**
+ * R3-27: the body of the first message a new thread gets after create, or null when the field is blank. The client
+ * message id is the composer's own (base-36, within the API's `^[A-Za-z0-9_-]{1,64}$`), so it needs no secure context.
+ */
+export function firstMessageBody(value: string): { text: string; clientMessageId: string } | null {
+  const text = value.trim()
+  return text === '' ? null : { text, clientMessageId: newClientMessageId() }
 }
 
 export function toCreateThreadBody(values: ThreadCreateValues): CreateThreadBody {

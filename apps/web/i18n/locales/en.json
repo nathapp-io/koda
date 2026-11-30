@@ -155,7 +155,7 @@
     "sectionFleet": "Fleet",
     "threads": "Threads",
     "flows": "Flows",
-    "myThreads": "My threads",
+    "myThreads": "My workspace threads",
     "approvals": "Approvals",
     "approvalPolicies": "Approval policies"
   },
@@ -1067,7 +1067,7 @@
         "human_stop": "Stopped by a person",
         "approval_rejected": "Approval rejected"
       },
-      "list": { "title": "Flows", "empty": "No flows yet", "state": "State", "features": "Features", "spend": "Spend / cap", "createdAt": "Created", "previous": "Previous", "next": "Next", "pagination": "Flow pages" },
+      "list": { "title": "Flows", "empty": "No flows yet", "state": "State", "rowLabel": "{state}: {features}", "features": "Features", "spend": "Spend / cap", "createdAt": "Created", "previous": "Previous", "next": "Next", "pagination": "Flow pages", "page": "Page {page}" },
       "panel": { "title": "Flows" },
       "start": {
         "title": "Start flow",
@@ -1130,6 +1130,12 @@
         "branch": "Branch",
         "reviewer": "Reviewer role",
         "supervisor": "Supervisor role",
+        "roleDescription": {
+          "reviewer": "Reviews the feature output before it is accepted.",
+          "supervisor": "Coordinates the feature steps and decides the next one."
+        },
+        "sourceThread": "Source thread",
+        "openThread": "Open the thread",
         "createdAt": "Created",
         "spend": "Spend / cap",
         "unknownCost": "Cap excludes {count} jobs with unknown cost",
@@ -1197,11 +1203,12 @@
         }
       },
       "workspace": {
-        "title": "My threads",
+        "title": "My workspace threads",
         "homeProject": "Home project",
         "homeAutomatic": "Automatic",
         "homeProjectAutoHint": "Automatic uses the oldest project you are a member of that has a repository",
-        "disabled": "Threads are disabled."
+        "disabled": "Threads are disabled.",
+        "emptyHint": "This list holds only your personal workspace threads. Threads you start inside a project are listed on that project's Threads page."
       },
       "list": {
         "title": "Threads",
@@ -1217,6 +1224,7 @@
         "session": "Session",
         "lastActivity": "Last activity",
         "cost": "Cost",
+        "costCap": "Cost / cap",
         "loadMore": "Load more",
         "loadMoreFailed": "Could not load more threads."
       },
@@ -1237,10 +1245,15 @@
         "repoPlaceholder": "Select a repository",
         "baseRef": "Base ref",
         "feature": "Feature",
-        "featureHint": "Names the branch and the nax feature, for example fix-login-redirect",
+        "featureHint": "Names the branch and the nax feature, for example fix-login-redirect. The thread works on the branch feat/<feature>.",
         "baseRefHint": "Leave empty to start from {branch}",
         "agentUnavailable": "The chosen agent is not available on an online runner. Choose another agent or try again later.",
         "threadTitle": "Title",
+        "firstMessage": "First message (optional)",
+        "firstMessageHint": "Sent to the thread once it is created. Leave it empty to write the first message later.",
+        "firstMessageFailed": "The thread was created, but its first message was not sent: {error}",
+        "firstMessageApproval": "The thread was created. Its first message is waiting for approval ({id}).",
+        "createApproval": "The thread is waiting for approval ({id}). It opens once the request is approved.",
         "maxCost": "Cost cap in USD",
         "backend": "Backend",
         "agent": {
@@ -1340,6 +1353,9 @@
         "read": "Read",
         "ask": "Ask",
         "full": "Full",
+        "readHint": "Reads the code and drafts docs; it makes no code edits and runs no commands.",
+        "askHint": "Edits code and runs commands after you approve each action.",
+        "fullHint": "Edits code and runs commands without asking for approval.",
         "noPermission": "You do not have permission to switch to this mode."
       },
       "approval": {
@@ -1358,7 +1374,9 @@
       "message": {
         "required": "Message cannot be empty.",
         "tooLong": "Message must be 32768 bytes or fewer.",
-        "system": "System note"
+        "system": "System note",
+        "you": "You",
+        "assistant": "Assistant"
       },
       "action": {
         "title": "The assistant asks to run {tool}",
@@ -1896,6 +1914,21 @@
         "cron": "Cron",
         "cronHint": "Five fields: minute, hour, day of month, month, day of week. For example 0 9 * * 1-5. Fires at least 15 minutes apart.",
         "timezone": "Timezone",
+        "cronPreset": {
+          "hourly": "Hourly",
+          "daily": "Daily 09:00",
+          "weekdays": "Weekdays 09:00",
+          "weekly": "Mondays 09:00"
+        },
+        "cronDescription": {
+          "hourly": "Runs every hour, on the hour.",
+          "daily": "Runs every day at 09:00.",
+          "weekdays": "Runs Monday to Friday at 09:00.",
+          "weekly": "Runs every Monday at 09:00.",
+          "custom": "Custom expression: the five fields are checked when you save."
+        },
+        "thisBrowser": "{zone} (this browser)",
+        "otherZone": "Other zone...",
         "timezoneHint": "The IANA zone the cron is read in, for example Asia/Singapore.",
         "ref": "Git ref",
         "refHintCreate": "Blank uses the repo default branch.",

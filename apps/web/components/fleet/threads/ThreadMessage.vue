@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { ChatMessageDto } from '~/lib/thread-types'
 import { renderThreadMarkdown } from '~/lib/thread-markdown'
+import { useLocalDates } from '~/lib/local-dates'
 import FleetThreadsThreadToolChip from '~/components/fleet/threads/ThreadToolChip.vue'
 
 /**
@@ -16,7 +18,13 @@ import FleetThreadsThreadToolChip from '~/components/fleet/threads/ThreadToolChi
 const TERMINAL_STATUSES: readonly string[] = ['errored', 'cancelled', 'timed_out', 'interrupted']
 
 const props = defineProps<{ message: ChatMessageDto; slug?: string }>()
-const { t } = useI18n()
+const i18n = useI18n()
+const { t } = i18n
+const dates = useLocalDates(i18n)
+
+/** R3-25: a user message sits right in a primary tint; an assistant message keeps the card tint on the left. */
+const isUser = computed(() => props.message.role === 'user')
+const bubbleClass = computed(() => (isUser.value ? 'ml-auto w-fit border-primary/30 bg-primary/10' : 'border-border bg-card'))
 </script>
 
 <template>
@@ -24,7 +32,11 @@ const { t } = useI18n()
     <div class="font-medium">{{ t('fleet.threads.message.system') }}</div>
     <div class="mt-1 whitespace-pre-wrap break-words">{{ props.message.content }}</div>
   </div>
-  <div v-else class="min-w-0 max-w-full rounded-md border border-border bg-card p-3 text-sm" data-testid="thread-message">
+  <div v-else class="min-w-0 max-w-full rounded-md border p-3 text-sm" :class="bubbleClass" data-testid="thread-message">
+    <div class="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <span class="font-medium text-foreground" data-testid="thread-message-author">{{ isUser ? t('fleet.threads.message.you') : t('fleet.threads.message.assistant') }}</span>
+      <time :datetime="props.message.createdAt">{{ dates.dateTime(props.message.createdAt) }}</time>
+    </div>
     <div
       v-if="props.message.role === 'assistant' && props.message.content"
       class="overflow-x-auto whitespace-pre-wrap break-words"

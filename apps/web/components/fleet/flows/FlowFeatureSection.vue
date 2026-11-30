@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { codeLabel } from '~/lib/fleet-i18n'
 import FlowAnswerForm from '~/components/fleet/flows/FlowAnswerForm.vue'
+import FlowStepList from '~/components/fleet/flows/FlowStepList.vue'
 import { featureBranch, featureStateKey, flowStepKey, openQuestions, prUrl } from '~/lib/fleet-flows'
 import type { FleetFlowDto, FleetFlowFeatureDto, FleetFlowJobDto, FlowRepo } from '~/lib/fleet-flows'
-import { formatUsd } from '~/lib/fleet-jobs'
 
 const props = defineProps<{
   slug: string
@@ -15,7 +14,7 @@ const props = defineProps<{
   canAnswer: boolean
 }>()
 const emit = defineEmits<{ answered: [pending?: boolean] }>()
-const { t, te } = useI18n()
+const { t } = useI18n()
 const stateLabel = computed(() => {
   const key = featureStateKey(props.feature.state)
   return key ? t(key) : props.feature.state
@@ -49,13 +48,9 @@ function onAnswered(pending?: boolean): void { emit('answered', pending) }
         <span v-else>#{{ feature.prNumber }}</span>
       </p>
     </div>
-    <ul v-if="jobs.length" class="space-y-2 border-t border-border pt-3">
-      <li v-for="job in jobs" :key="job.id" class="text-sm">
-        <NuxtLink class="underline" :to="`/${slug}/fleet/jobs/${job.id}`">
-          {{ job.step ? (flowStepKey(job.step) ? t(flowStepKey(job.step)!) : job.step) : '—' }} · {{ codeLabel(t, te, 'fleet.command', job.command) }} · {{ codeLabel(t, te, 'fleet.state', job.state) }} · {{ formatUsd(job.costUsd) }}
-        </NuxtLink>
-      </li>
-    </ul>
+    <div v-if="jobs.length" class="border-t border-border pt-3">
+      <FlowStepList :slug="slug" :jobs="jobs" />
+    </div>
     <FlowAnswerForm
       v-if="flow.state === 'WAITING_ANSWER' && canAnswer && questions.length && feature.questionsJobId"
       :key="answerRoundKey"

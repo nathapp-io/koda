@@ -155,7 +155,7 @@
     "sectionFleet": "机群",
     "threads": "线程",
     "flows": "流程",
-    "myThreads": "我的线程",
+    "myThreads": "我的工作区线程",
     "approvals": "审批",
     "approvalPolicies": "审批策略"
   },
@@ -1067,7 +1067,7 @@
         "human_stop": "由人员停止",
         "approval_rejected": "审批已拒绝"
       },
-      "list": { "title": "流程", "empty": "暂无流程", "state": "状态", "features": "功能", "spend": "花费 / 上限", "createdAt": "创建时间", "previous": "上一页", "next": "下一页", "pagination": "流程分页" },
+      "list": { "title": "流程", "empty": "暂无流程", "state": "状态", "rowLabel": "{state}：{features}", "features": "功能", "spend": "花费 / 上限", "createdAt": "创建时间", "previous": "上一页", "next": "下一页", "pagination": "流程分页", "page": "第 {page} 页" },
       "panel": { "title": "流程" },
       "start": {
         "title": "启动流程",
@@ -1130,6 +1130,12 @@
         "branch": "分支",
         "reviewer": "评审角色",
         "supervisor": "监督角色",
+        "roleDescription": {
+          "reviewer": "在接受功能输出前进行审阅。",
+          "supervisor": "协调功能的各个步骤并决定下一步。"
+        },
+        "sourceThread": "来源线程",
+        "openThread": "打开线程",
         "createdAt": "创建时间",
         "spend": "已花费 / 上限",
         "unknownCost": "上限未计入 {count} 个费用未知的任务",
@@ -1201,7 +1207,8 @@
         "homeProject": "归属项目",
         "homeAutomatic": "自动",
         "homeProjectAutoHint": "自动选择你所属且有代码库的最早项目",
-        "disabled": "线程功能已停用。"
+        "disabled": "线程功能已停用。",
+        "emptyHint": "此列表只包含您个人的工作区线程。在项目中发起的线程，请到该项目的线程页面查看。"
       },
       "list": {
         "title": "线程",
@@ -1217,6 +1224,7 @@
         "session": "会话",
         "lastActivity": "最近活动",
         "cost": "费用",
+        "costCap": "费用 / 上限",
         "loadMore": "加载更多",
         "loadMoreFailed": "无法加载更多线程。"
       },
@@ -1237,10 +1245,15 @@
         "repoPlaceholder": "选择代码库",
         "baseRef": "基础分支",
         "feature": "功能标识",
-        "featureHint": "用于分支名和 nax 功能名，例如 fix-login-redirect",
+        "featureHint": "用于分支名和 nax 功能名，例如 fix-login-redirect。线程在分支 feat/<feature> 上工作。",
         "baseRefHint": "留空则从 {branch} 开始",
         "agentUnavailable": "所选智能体在在线运行器上不可用。请选择其他智能体或稍后再试。",
         "threadTitle": "标题",
+        "firstMessage": "首条消息（可选）",
+        "firstMessageHint": "线程创建后发送。留空则稍后再写首条消息。",
+        "firstMessageFailed": "线程已创建，但首条消息未发送：{error}",
+        "firstMessageApproval": "线程已创建，第一条消息正在等待审批（{id}）。",
+        "createApproval": "线程正在等待审批（{id}），审批通过后即可打开。",
         "maxCost": "费用上限（美元）",
         "backend": "后端",
         "agent": {
@@ -1340,6 +1353,9 @@
         "read": "只读",
         "ask": "询问",
         "full": "完全",
+        "readHint": "阅读代码并起草文档；不修改代码，也不执行命令。",
+        "askHint": "每个操作经你批准后才编辑代码或执行命令。",
+        "fullHint": "无需批准，直接编辑代码并执行命令。",
         "noPermission": "你没有切换到该模式的权限。"
       },
       "approval": {
@@ -1358,7 +1374,9 @@
       "message": {
         "required": "消息不能为空。",
         "tooLong": "消息长度不能超过 32768 字节。",
-        "system": "系统消息"
+        "system": "系统消息",
+        "you": "你",
+        "assistant": "助手"
       },
       "action": {
         "title": "助手请求运行 {tool}",
@@ -1896,6 +1914,21 @@
         "cron": "Cron",
         "cronHint": "五个字段：分、时、日、月、星期。例如 0 9 * * 1-5。两次触发至少间隔 15 分钟。",
         "timezone": "时区",
+        "cronPreset": {
+          "hourly": "每小时",
+          "daily": "每天 09:00",
+          "weekdays": "工作日 09:00",
+          "weekly": "每周一 09:00"
+        },
+        "cronDescription": {
+          "hourly": "每小时整点运行。",
+          "daily": "每天 09:00 运行。",
+          "weekdays": "周一至周五 09:00 运行。",
+          "weekly": "每周一 09:00 运行。",
+          "custom": "自定义表达式：保存时检查五个字段。"
+        },
+        "thisBrowser": "{zone}（本浏览器）",
+        "otherZone": "其他时区...",
         "timezoneHint": "解读 cron 所用的 IANA 时区，例如 Asia/Singapore。",
         "ref": "Git 引用",
         "refHintCreate": "留空则使用仓库默认分支。",
