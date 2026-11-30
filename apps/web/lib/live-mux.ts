@@ -132,7 +132,7 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
       if (physical !== connection) return
       const terminal = connection.source.readyState === EVENT_SOURCE_CLOSED
       for (const state of sources) {
-        if (state.readyState === EVENT_SOURCE_CLOSED) continue
+        if (!terminal && state.readyState === EVENT_SOURCE_CLOSED) continue
         state.readyState = terminal ? EVENT_SOURCE_CLOSED : 0
         state.onerror?.({})
       }

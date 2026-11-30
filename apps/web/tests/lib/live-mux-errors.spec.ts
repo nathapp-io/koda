@@ -78,15 +78,23 @@ describe('US-008 live mux transport errors', () => {
     const s = setup()
     const me = s.mux.createEventSource('/api/me/events')
     const project = s.mux.createEventSource('/api/projects/web/events')
+    const closedProject = s.mux.createEventSource('/api/projects/other/events')
     s.runTimers()
     const meError = jest.fn()
     const projectError = jest.fn()
+    const closedProjectError = jest.fn()
     me.onerror = meError
     project.onerror = projectError
+    closedProject.onerror = closedProjectError
+    s.physicals[0]?.dispatch('project:other/@closed')
+    expect(closedProject.readyState).toBe(2)
+    expect(closedProjectError).toHaveBeenCalledTimes(1)
+
     s.physicals[0]?.terminalError()
-    expect([me.readyState, project.readyState]).toEqual([2, 2])
+    expect([me.readyState, project.readyState, closedProject.readyState]).toEqual([2, 2, 2])
     expect(meError).toHaveBeenCalledTimes(1)
     expect(projectError).toHaveBeenCalledTimes(1)
+    expect(closedProjectError).toHaveBeenCalledTimes(2)
     s.runTimers()
     expect(s.physicals).toHaveLength(1)
   })
