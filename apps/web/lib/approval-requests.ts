@@ -60,6 +60,10 @@ export interface ApprovalRequestSummary {
   decidedAt: string | null
   settledAt: string | null
   createdAt: string
+  /** R3-40: the requester's display name from the API; null or absent when it could not be resolved. */
+  actorName?: string | null
+  /** R3-40: the project's slug from the API; null for a global request or when it could not be resolved. */
+  projectSlug?: string | null
 }
 
 /** One row of `ApprovalRequestDto.decisions`. */
@@ -71,6 +75,36 @@ export interface ApprovalDecisionRecord {
   comment: string | null
   params: unknown
   decidedAt: string
+  /** R3-40: the decider's display name from the API; null or absent when it could not be resolved. */
+  deciderName?: string | null
+}
+
+/**
+ * R3-40: each status gets its own dot colour, so Rejected and Executed no longer look the same.
+ * Keep the class names whole: Tailwind scans this file for them.
+ */
+export const APPROVAL_STATUS_DOT: Record<RequestStatus, string> = {
+  pending: 'bg-status-review',
+  approved: 'bg-status-active',
+  executed: 'bg-status-done',
+  rejected: 'bg-status-rejected',
+  failed: 'bg-status-rejected',
+  expired: 'bg-muted-foreground',
+  cancelled: 'bg-muted-foreground',
+}
+
+/** One labelled line of a frozen input (R3-40): scalars as text, anything nested as compact JSON. */
+export interface InputField {
+  key: string
+  value: string
+}
+
+/** The top-level fields of a frozen input; a non-object input is one unnamed field. */
+export function inputFields(input: unknown): InputField[] {
+  const show = (value: unknown): string =>
+    value === null || typeof value !== 'object' ? String(value) : JSON.stringify(value)
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) return [{ key: '', value: show(input) }]
+  return Object.entries(input as Record<string, unknown>).map(([key, value]) => ({ key, value: show(value) }))
 }
 
 /** `ApprovalRequestDto`: the summary plus what only the open row needs. */

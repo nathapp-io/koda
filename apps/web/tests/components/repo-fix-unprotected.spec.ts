@@ -1,11 +1,14 @@
 import { describe, test, expect, jest } from '@jest/globals'
 import * as Vue from 'vue'
-import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { mountSfc, textOf, webFile } from '../helpers/mount-sfc'
 import { uiStubs } from '../helpers/fleet-harness'
 import { ref } from 'vue'
 import enLocale from '../../i18n/locales/en.json'
 import zhLocale from '../../i18n/locales/zh.json'
 import type { FleetRepo } from '../../lib/fleet-types'
+
+/** The element an assertion reads must exist; a missing one fails the test instead of reading nothing. */
+function fail(): never { throw new Error('expected element not found') }
 
 const repo = (over: Partial<FleetRepo> = {}): FleetRepo => ({
   id: 'r1', projectId: 'p', provider: 'github', owner: 'org', name: 'repo', defaultBranch: 'main',
@@ -38,7 +41,8 @@ describe('FleetRepoFixUnprotected', () => {
   test('renders checked state from repo and always shows hint', () => {
     const on = mounted({ current: repo({ fixAllowUnprotected: true }) })
     expect(on.app.one('[data-stub="switch"]')?.props.checked).toBe(true)
-    expect(on.app.one('[data-stub="switch"]')?.props['aria-label']).toBe('fleet.repos.fixUnprotected.toggle')
+    // R3-36: the switch's accessible name is its visible label.
+    expect(on.app.one('[data-stub="switch"]')?.props['aria-label']).toBe('fleet.repos.fixUnprotected.label')
     expect(on.app.text()).toContain('fleet.repos.fixUnprotected.hint')
     on.app.unmount()
     const off = mounted()
@@ -76,11 +80,20 @@ describe('FleetRepoFixUnprotected', () => {
 
   test('selects GitLab and GitHub provider-specific safety copy (AC-4)', () => {
     const github = mounted()
-    expect(github.app.text()).toBe('fleet.repos.fixUnprotected.hint')
+    expect(textOf(github.app.one('[data-testid="fleet-repo-fix-unprotected-hint"]') ?? fail())).toBe('fleet.repos.fixUnprotected.hint')
     github.app.unmount()
     const gitlab = mounted({ current: repo({ provider: 'gitlab', githubInstallationId: null, gitlab: { projectId: 42, readToken: { username: 'bot', expiresAt: null, status: 'ok' }, writeToken: { username: 'bot', expiresAt: null, status: 'ok', isBot: true }, warnings: [] } }) })
-    expect(gitlab.app.text()).toBe('fleet.repos.fixUnprotected.hintGitlab')
+    expect(textOf(gitlab.app.one('[data-testid="fleet-repo-fix-unprotected-hint"]') ?? fail())).toBe('fleet.repos.fixUnprotected.hintGitlab')
     gitlab.app.unmount()
+  })
+
+  test('R3-36: a short visible label names the switch; the long hint is its description, not visible text', () => {
+    const m = mounted()
+    expect(m.app.text()).toContain('fleet.repos.fixUnprotected.label')
+    const hint = m.app.one('[data-testid="fleet-repo-fix-unprotected-hint"]')
+    expect(hint?.props.class).toContain('sr-only')
+    expect(m.app.one('[data-stub="switch"]')?.props['aria-describedby']).toBe(hint?.props.id)
+    m.app.unmount()
   })
 
   test('fix-unprotected keys have exact provider safety text in English and Chinese (AC-5)', () => {

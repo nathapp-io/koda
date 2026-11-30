@@ -2433,6 +2433,17 @@
                 "all"
               ]
             }
+          },
+          {
+            "name": "excludePredicate",
+            "required": false,
+            "in": "query",
+            "description": "Hide rows with this predicate (1-64 characters)",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 64,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -18102,6 +18113,14 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "actorName": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectSlug": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -18122,7 +18141,9 @@
           "expiresAt",
           "decidedAt",
           "settledAt",
-          "createdAt"
+          "createdAt",
+          "actorName",
+          "projectSlug"
         ]
       },
       "CreateUserDto": {
@@ -22155,6 +22176,21 @@
           "warnings"
         ]
       },
+      "FleetRepoProjectDto": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ]
+      },
       "FleetRepoDto": {
         "type": "object",
         "properties": {
@@ -22245,6 +22281,16 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/GitLabCredentialDto"
+              }
+            ]
+          },
+          "project": {
+            "nullable": true,
+            "description": "The owning project, when the read included it (R3-36)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FleetRepoProjectDto"
               }
             ]
           }
@@ -28148,6 +28194,10 @@
           "decidedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "deciderName": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -28157,7 +28207,8 @@
           "decision",
           "comment",
           "params",
-          "decidedAt"
+          "decidedAt",
+          "deciderName"
         ]
       },
       "ApprovalRequestDto": {
@@ -28263,6 +28314,14 @@
             "type": "string",
             "format": "date-time"
           },
+          "actorName": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectSlug": {
+            "type": "string",
+            "nullable": true
+          },
           "details": {
             "type": "object",
             "additionalProperties": true,
@@ -28311,6 +28370,8 @@
           "decidedAt",
           "settledAt",
           "createdAt",
+          "actorName",
+          "projectSlug",
           "details",
           "input",
           "result",

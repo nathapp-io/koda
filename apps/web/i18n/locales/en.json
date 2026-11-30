@@ -574,12 +574,15 @@
       "kind": "Kind",
       "search": "Search",
       "status": "Status",
-      "all": "All"
+      "all": "All",
+      "showStatusMirrors": "Show ticket status mirrors"
     },
+    "status": { "active": "Active", "superseded": "Superseded", "rejected": "Rejected" },
+    "predicates": { "status": "Status", "assigned_to": "Assigned to", "related": "Related to" },
     "columns": {
-      "subject": "Subject",
-      "predicate": "Predicate",
-      "object": "Object",
+      "subject": "About",
+      "predicate": "Relation",
+      "object": "Value",
       "kind": "Kind",
       "confidence": "Confidence",
       "status": "Status"
@@ -2071,20 +2074,22 @@
         "repo": "Repository",
         "project": "Project",
         "provider": "Provider",
-        "gitlab": "GitLab",
+        "connection": "Connection",
         "branch": "Default branch",
         "reachability": "Reachability"
       },
       "autoReview": {
-        "heading": "Auto-review", "toggle": "Enable automatic reviews", "edit": "Edit", "title": "Auto-review settings", "profiles": "Profiles (comma-separated)", "maxCost": "Maximum cost (USD)", "save": "Save", "pending": "Approval is pending; the saved setting has not changed.", "profilesInvalid": "Use at most 8 profiles, each no longer than 64 characters.", "maxCostInvalid": "Enter a cost from 0.0001 to 10000 with at most 4 decimal places."
+        "heading": "Automation", "label": "Auto-review", "toggle": "Enable automatic reviews", "edit": "Edit", "title": "Auto-review settings", "profiles": "Profiles (comma-separated)", "maxCost": "Maximum cost (USD)", "save": "Save", "pending": "Approval is pending; the saved setting has not changed.", "profilesInvalid": "Use at most 8 profiles, each no longer than 64 characters.", "maxCostInvalid": "Enter a cost from 0.0001 to 10000 with at most 4 decimal places."
       },
       "fixUnprotected": {
+        "label": "Fix on unprotected branch",
         "toggle": "Allow fixes on an unprotected default branch",
         "pending": "Approval is pending; the saved setting has not changed.",
         "hint": "Override: FIX jobs may push even though the default branch has no protection rule. Leave off unless the repository cannot be protected.",
         "hintGitlab": "Override: FIX jobs may push even when the bot account can push to the default branch (it has no protection rule, or the rule lets the bot push). Leave off unless the repository cannot be protected."
       },
       "fixChecks": {
+        "label": "Trust detected checks",
         "toggle": "Trust detected checks for fixes",
         "pending": "Approval is pending; the saved setting has not changed.",
         "hint": "Allow FIX jobs to run checks detected from package scripts when no nax check configuration is present."
@@ -2109,6 +2114,11 @@
       "provider": {
         "github": "GitHub",
         "gitlab": "GitLab"
+      },
+      "hintToggle": "Show or hide the explanation",
+      "github": {
+        "installed": "GitHub App installed",
+        "notInstalled": "GitHub App not installed"
       },
       "toast": {
         "added": "Repo added",
@@ -2953,6 +2963,8 @@
     },
     "panel": {
       "input": "Frozen input",
+      "rawInput": "Raw JSON",
+      "decision": { "approve": "Approved", "reject": "Rejected" },
       "decisions": "Decision history",
       "comment": "Comment",
       "commentPlaceholder": "Optional comment or reason",
@@ -3037,10 +3049,10 @@
     },
     "inbox": {
       "title": "Approvals",
-      "subtitle": "Every request waiting on a decision.",
-      "subtitleProject": "Requests this project is waiting on.",
+      "subtitle": "Requests waiting on a decision, and the history of decided ones.",
+      "subtitleProject": "Requests this project is waiting on, and the history of decided ones.",
       "tabs": { "pending": "Pending", "all": "All" },
-      "row": { "requester": "Requester", "project": "Project", "expiresIn": "Time left" },
+      "row": { "requester": "Requester", "project": "Project", "expiresIn": "Time left", "requested": "Requested" },
       "status": {
         "pending": "Pending",
         "approved": "Approved",

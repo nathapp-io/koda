@@ -9,6 +9,7 @@ import type { MemoryItem } from './memory-item-repository';
 import { ListMemoryQuery } from './dto/list-memory.query';
 import { ExportMemoryQuery } from './dto/export-memory.query';
 import { parseQuery, toPageResult } from '../common/dto/koda-page.query';
+import { MemoryTicketRefReader, type MemoryListItem } from './memory-ticket-refs';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { ProjectMembershipGuard } from '../projects/project-membership.guard';
 import { Requires } from '../permissions/requires.decorator';
@@ -35,6 +36,7 @@ export class MemoryReadController {
     private readonly governance: MemoryGovernanceService,
     private readonly projectAccess: ProjectAccessService,
     private readonly writeModeService: MemoryWriteModeService,
+    private readonly ticketRefs: MemoryTicketRefReader,
   ) {}
 
   @Get('write-mode')
@@ -90,12 +92,14 @@ export class MemoryReadController {
     @Param('slug') slug: string,
     @Query() rawQuery: ListMemoryQuery,
     @Principal() principal: KodaPrincipal,
-  ): Promise<JsonResponse<IPageResult<MemoryItem>>> {
+  ): Promise<JsonResponse<IPageResult<MemoryListItem>>> {
     const projectId = await this.projectAccess.findProjectIdBySlug(slug);
 
     const { current, size, ...filters } = parseQuery(ListMemoryQuery, rawQuery);
     const owner = { ownerType: ownerTypeFor(principal), ownerId: principal.id };
     const page = await this.governance.getProjectMemory({ projectId, ...filters, owner }, { current, size });
-    return JsonResponse.Ok(toPageResult(page)) as JsonResponse<IPageResult<MemoryItem>>;
+    // R3-41: ticket subjects carry their ref, so the page never shows a raw ticket id.
+    const records = await this.ticketRefs.label(projectId, page.records);
+    return JsonResponse.Ok(toPageResult({ ...page, records })) as JsonResponse<IPageResult<MemoryListItem>>;
   }
 }

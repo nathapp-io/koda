@@ -38,13 +38,38 @@ describe('FleetRepoFixChecks', () => {
   test('renders checked state from repo and always shows hint (AC-3, AC-9)', () => {
     const on = mounted({ current: repo({ fixTrustDetectedChecks: true }) })
     expect(on.app.one('[data-stub="switch"]')?.props.checked).toBe(true)
-    expect(on.app.one('[data-stub="switch"]')?.props['aria-label']).toBe('fleet.repos.fixChecks.toggle')
+    // R3-36: the visible label is the switch's accessible name.
+    expect(on.app.one('[data-stub="switch"]')?.props['aria-label']).toBe('fleet.repos.fixChecks.label')
     expect(on.app.text()).toContain('fleet.repos.fixChecks.hint')
     on.app.unmount()
     const off = mounted()
     expect(off.app.one('[data-stub="switch"]')?.props.checked).toBe(false)
     expect(off.app.text()).toContain('fleet.repos.fixChecks.hint')
     off.app.unmount()
+  })
+
+  test('R3-36: a short visible label names the switch; the long hint is its description, not visible text', () => {
+    const m = mounted()
+    expect(m.app.text()).toContain('fleet.repos.fixChecks.label')
+    const hint = m.app.one('[data-testid="fleet-repo-fix-checks-hint"]')
+    expect(hint?.props.class).toContain('sr-only')
+    expect(hint?.props.id).toBe('fleet-repo-fix-checks-hint-r1')
+    expect(m.app.one('[data-stub="switch"]')?.props['aria-describedby']).toBe('fleet-repo-fix-checks-hint-r1')
+    m.app.unmount()
+  })
+
+  test('R3-36: the hint button shows the hint to sighted keyboard and touch users, and hides it again', async () => {
+    const m = mounted()
+    const button = m.app.one('[data-testid="fleet-repo-fix-checks-hint-toggle"]')
+    expect(button?.props['aria-expanded']).toBe(false)
+    expect(button?.props['aria-controls']).toBe('fleet-repo-fix-checks-hint-r1')
+    ;(button?.props.onClick as () => void)()
+    await Vue.nextTick()
+    expect(String(m.app.one('[data-testid="fleet-repo-fix-checks-hint"]')?.props.class)).not.toContain('sr-only')
+    ;(m.app.one('[data-testid="fleet-repo-fix-checks-hint-toggle"]')?.props.onClick as () => void)()
+    await Vue.nextTick()
+    expect(String(m.app.one('[data-testid="fleet-repo-fix-checks-hint"]')?.props.class)).toContain('sr-only')
+    m.app.unmount()
   })
 
   test('permission gate disables switch; saved toggle emits updated repo', async () => {

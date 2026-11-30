@@ -114,3 +114,20 @@ describe('FleetRepoDto host and GitLab connection (US-001)', () => {
     expect(expiring.gitlab?.writeToken.status).toBe('invalid');
   });
 });
+
+describe('FleetRepoDto project field (R3-36)', () => {
+  const record = (over: Partial<FleetRepoRecord> = {}): FleetRepoRecord => ({
+    id: 'r', projectId: 'p', provider: 'github', owner: 'o', name: 'n', defaultBranch: 'main',
+    githubInstallationId: null, createdById: 'u', createdAt: new Date(0), autoReview: false,
+    autoReviewProfiles: [], autoReviewMaxCostUsd: '1', autoReviewEnabledById: null,
+    autoReviewEnabledByType: null, autoReviewEnabledAt: null, ...over,
+  });
+
+  it('serializes the owning project slug and name, so a listing never falls back to the raw id', () => {
+    expect(FleetRepoDto.from(record({ project: { slug: 'sb', name: 'Sandbox' } })).project).toEqual({ slug: 'sb', name: 'Sandbox' });
+  });
+
+  it('serializes null when the record was read without the project', () => {
+    expect(FleetRepoDto.from(record()).project).toBeNull();
+  });
+});

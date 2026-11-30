@@ -57,6 +57,8 @@ export interface ProjectMemoryQuery {
   projectId: string;
   kind?: MemoryKind;
   subject?: string;
+  /** R3-41: rows with this predicate are left out. */
+  excludePredicate?: string;
   /**
    * memory-notes US-003: the search text. When `websearch_to_tsquery` finds lexemes in it, the page is ranked
    * full-text: `ts_rank` over subject, predicate, description and object, best match first (unless `orderBy`

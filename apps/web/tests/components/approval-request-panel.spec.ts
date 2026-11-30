@@ -34,9 +34,33 @@ describe('ApprovalRequestPanel', () => {
     const pre = app.one('[data-testid="approval-request-input"]')
     expect(required(pre).children[0]?.text).toContain('\n  "html"')
     expect(app.text()).toContain('u1')
-    expect(app.text()).toContain('reject')
+    // R3-40: the decision is worded, not the raw enum.
+    expect(app.text()).toContain('Rejected')
     expect(app.text()).toContain('<b>no</b>')
     expect(app.find('script')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('R3-40: the frozen input reads as labelled fields, with the raw JSON kept behind a disclosure', () => {
+    const app = mount(request({ input: { labelId: 'l1', force: true, meta: { a: 1 } } }))
+    const fields = required(app.one('[data-testid="approval-request-input-fields"]'))
+    const text = app.textOf(fields)
+    expect(text).toContain('labelId')
+    expect(text).toContain('l1')
+    expect(text).toContain('true')
+    expect(text).toContain('{"a":1}')
+    expect(app.find('details')).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('R3-40: decision history names the decider and words the decision', () => {
+    const app = mount(request({
+      decisions: [{ id: 'd1', deciderType: 'USER', deciderId: 'cmuser1', deciderName: 'Ann', decision: 'reject', comment: null, params: null, decidedAt: '2026-01-01T00:00:00Z' }],
+    }))
+    const text = app.textOf(required(app.one('[data-testid="approval-request-decisions"]')))
+    expect(text).toContain('Ann')
+    expect(text).not.toContain('cmuser1')
+    expect(text).toContain('Rejected')
     app.unmount()
   })
 

@@ -7,6 +7,7 @@ import { MemoryItem } from './memory-item-repository';
 import { MemoryReadController } from './memory-read.controller';
 import { ProjectAccessService } from '../projects/project-access.service';
 import type { MemoryWriteModeService } from './memory-write-mode.service';
+import type { MemoryTicketRefReader } from './memory-ticket-refs';
 
 const makeMemoryItem = (overrides: Partial<MemoryItem> = {}): MemoryItem => ({
   id: 'mem-1',
@@ -39,6 +40,8 @@ describe('MemoryReadController', () => {
     findProjectIdBySlug: vi.fn(),
   };
   const mockWriteModeService = { resolve: vi.fn() };
+  // R3-41: the ticket-ref labelling is covered by its integration spec; here it passes rows through.
+  const mockTicketRefs = { label: vi.fn(async (_projectId: string, items: unknown[]) => items) };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -46,6 +49,7 @@ describe('MemoryReadController', () => {
       mockGovernanceService as unknown as MemoryGovernanceService,
       mockProjectAccessService as unknown as ProjectAccessService,
       mockWriteModeService as unknown as MemoryWriteModeService,
+      mockTicketRefs as unknown as MemoryTicketRefReader,
     );
   });
 

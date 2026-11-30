@@ -143,9 +143,11 @@ describe('AC6/AC7: filter inputs populate the memory query', () => {
 
     const [, opts] = fetchMock.mock.calls[0]
     const query = (opts as { query?: Record<string, string> }).query
+    // R3-41: the ticket status mirrors are hidden by default.
     expect(query).toEqual({
       kind: 'FACT',
       status: 'active',
+      excludePredicate: 'status',
     })
   })
 
@@ -161,7 +163,8 @@ describe('AC6/AC7: filter inputs populate the memory query', () => {
 
     const [, opts] = fetchMock.mock.calls[0]
     const query = (opts as { query?: Record<string, string> }).query
-    expect(query).toEqual({})
+    // R3-41: the default hides the ticket status mirrors; no other filter is sent.
+    expect(query).toEqual({ excludePredicate: 'status' })
   })
 })
 
@@ -215,7 +218,7 @@ describe('AC8: page-number pagination', () => {
 
     const [, page2Opts] = fetchMock.mock.calls[1]
     const page2Query = (page2Opts as { query?: Record<string, string> }).query
-    expect(page2Query).toEqual({ current: '2' })
+    expect(page2Query).toEqual({ current: '2', excludePredicate: 'status' })
   })
 
   test('hasMore follows the server hasNext flag, not a length comparison', async () => {
@@ -259,7 +262,7 @@ describe('AC8: page-number pagination', () => {
 
     const [, page2Opts] = fetchMock.mock.calls[1]
     const page2Query = (page2Opts as { query?: Record<string, string> }).query
-    expect(page2Query).toEqual({ kind: 'FACT' })
+    expect(page2Query).toEqual({ kind: 'FACT', excludePredicate: 'status' })
     expect(page2Query?.current).toBeUndefined()
   })
 })
@@ -435,6 +438,13 @@ describe('US-008 memory notes and search', () => {
   test('text query is capped at the API 100-character limit', async () => {
     const { buildMemoryQuery } = await import(composablePath)
     expect(buildMemoryQuery({ text: 'x'.repeat(150) }).text).toBe('x'.repeat(100))
+  })
+
+  test('R3-41: hiding the status mirrors asks the API to exclude the status predicate', async () => {
+    const { buildMemoryQuery } = await import(composablePath)
+    expect(buildMemoryQuery({ hideStatusMirrors: true }).excludePredicate).toBe('status')
+    expect(buildMemoryQuery({ hideStatusMirrors: false }).excludePredicate).toBeUndefined()
+    expect(buildMemoryQuery({}).excludePredicate).toBeUndefined()
   })
 
   test('the cap never splits a surrogate pair into a lone half', async () => {

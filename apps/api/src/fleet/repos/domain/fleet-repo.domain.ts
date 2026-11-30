@@ -91,6 +91,17 @@ export interface FleetRepoRecord {
    * relation stays valid; absent means the repo has no credential record.
    */
   gitlabCredential?: GitLabCredentialView | null;
+  /**
+   * R3-36: the owning project's slug and name, so a listing names the project even when the caller
+   * cannot open it. Optional so a fixture written before the relation stays valid; absent means unknown.
+   */
+  project?: FleetRepoProjectView | null;
+}
+
+/** The owning project's label fields carried on a repo read (R3-36). */
+export interface FleetRepoProjectView {
+  slug: string;
+  name: string;
 }
 
 /**
@@ -111,7 +122,7 @@ export type AutoReviewPatch = Partial<Pick<FleetRepoRecord,
 export interface IFleetRepoRepository {
   findProject(slug: string): Promise<{ id: string; slug: string } | null>;
   /** Throws ConflictAppException(fleet.repos) on a duplicate (provider, owner, name). */
-  create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'ruleOverride' | 'gitlabCredential'>): Promise<FleetRepoRecord>;
+  create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord>;
   findById(id: string): Promise<FleetRepoRecord | null>;
   /**
    * The nax flow entry resolves a remote URL to its repo: the owner and name compare

@@ -1,6 +1,7 @@
 <template>
   <div class="flex items-center gap-2">
-    <Switch :checked="repo.autoReview" :disabled="!allowed || saving" :aria-label="t('fleet.repos.autoReview.toggle')" @update:checked="toggle" />
+    <Switch :checked="repo.autoReview" :disabled="!allowed || saving" :aria-label="t('fleet.repos.autoReview.label')" @update:checked="toggle" />
+    <span class="whitespace-nowrap text-xs" aria-hidden="true">{{ t('fleet.repos.autoReview.label') }}</span>
     <span v-if="repo.autoReview" class="text-xs text-muted-foreground">{{ repo.autoReviewProfiles.join(', ') }}</span>
     <Button v-if="repo.autoReview && allowed" size="sm" variant="outline" @click="openDialog(true)">{{ t('fleet.repos.autoReview.edit') }}</Button>
     <p v-if="notice" class="text-xs text-muted-foreground">{{ notice }}</p>

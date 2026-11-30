@@ -115,6 +115,12 @@ function toGitLabCredential(credential: GitLabCredentialView, now: Date): GitLab
   });
 }
 
+/** R3-36: the owning project's label fields. */
+export class FleetRepoProjectDto {
+  @ApiProperty() declare slug: string;
+  @ApiProperty() declare name: string;
+}
+
 export class FleetRepoDto {
   @ApiProperty() declare id: string;
   @ApiProperty() declare projectId: string;
@@ -140,6 +146,8 @@ export class FleetRepoDto {
   declare ruleOverride: RuleOverrideSummaryDto | null;
   @ApiPropertyOptional({ type: () => GitLabCredentialDto, nullable: true, description: 'The GitLab connection of the repo, when it has one' })
   declare gitlab: GitLabCredentialDto | null;
+  @ApiPropertyOptional({ type: () => FleetRepoProjectDto, nullable: true, description: 'The owning project, when the read included it (R3-36)' })
+  declare project: FleetRepoProjectDto | null;
 
   static from(r: FleetRepoRecord, now = new Date()): FleetRepoDto {
     return Object.assign(new FleetRepoDto(), {
@@ -160,6 +168,8 @@ export class FleetRepoDto {
         updatedAt: r.ruleOverride.updatedAt.toISOString(),
       }),
       gitlab: r.gitlabCredential === undefined || r.gitlabCredential === null ? null : toGitLabCredential(r.gitlabCredential, now),
+      project: r.project === undefined || r.project === null ? null
+        : Object.assign(new FleetRepoProjectDto(), { slug: r.project.slug, name: r.project.name }),
     });
   }
 }

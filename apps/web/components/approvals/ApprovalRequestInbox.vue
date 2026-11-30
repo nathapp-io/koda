@@ -49,11 +49,25 @@
               {{ requesterLabel(row) }}
             </span>
             <span class="text-xs text-muted-foreground" :title="t('approvals.inbox.row.project')" data-testid="approval-request-project">
-              {{ projectLabel(row.projectId) }}
+              {{ projectLabel(row) }}
             </span>
-            <Badge v-if="tab === 'all'" variant="secondary" data-testid="approval-request-status">
+            <time
+              class="text-xs text-muted-foreground"
+              :datetime="row.createdAt"
+              :title="t('approvals.inbox.row.requested')"
+              data-testid="approval-request-created"
+            >{{ dates.dateTime(row.createdAt) }}</time>
+            <!-- R3-40: a dot per status, so Rejected and Executed no longer look the same. -->
+            <span
+              v-if="tab === 'all'"
+              class="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-xs font-medium"
+              :class="`approval-status-${row.status}`"
+              :data-status="row.status"
+              data-testid="approval-request-status"
+            >
+              <span class="h-2 w-2 rounded-full" :class="APPROVAL_STATUS_DOT[row.status]" aria-hidden="true" />
               {{ t(`approvals.inbox.status.${row.status}`) }}
-            </Badge>
+            </span>
             <span
               v-if="secondsFor(row) !== null"
               class="font-mono text-xs"
@@ -116,7 +130,8 @@ import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
 import type { DecideRequestBody } from '~/lib/approval-requests'
 import { isForbidden } from '~/composables/useFleetBudgetPage'
-import { REQUEST_TABS, requestKeyLabel, sortPendingRequests } from '~/lib/approval-requests'
+import { APPROVAL_STATUS_DOT, REQUEST_TABS, requestKeyLabel, sortPendingRequests } from '~/lib/approval-requests'
+import { useLocalDates } from '~/lib/local-dates'
 import type { ApprovalRequestDetail, ApprovalRequestSummary, RequestTab } from '~/lib/approval-requests'
 import { createDebouncer } from '~/lib/debounce'
 import { countdownText, secondsLeft } from '~/lib/fleet-approvals'
@@ -135,7 +150,9 @@ const TABS = REQUEST_TABS
 /** A burst of `approval_request` events on the project stream is one reload. */
 const DEBOUNCE_MS = 300
 
-const { t, te } = useI18n()
+const i18n = useI18n()
+const { t, te } = i18n
+const dates = useLocalDates(i18n)
 const toast = useAppToast()
 const route = useRoute()
 const router = useRouter()
@@ -199,13 +216,15 @@ const isLinked = (row: ApprovalRequestSummary): boolean => linkedRow.value?.id =
 
 const keyLabel = (key: string): string => requestKeyLabel(t, te, key)
 
+/** R3-40: the API names the requester; the page's own lookup and then the id are fallbacks for an unresolved one. */
 const requesterLabel = (row: ApprovalRequestSummary): string =>
-  row.actorType === 'USER' ? (props.nameOf?.(row.actorId) ?? row.actorId) : row.actorId
+  row.actorName ?? (row.actorType === 'USER' ? props.nameOf?.(row.actorId) : null) ?? row.actorId
 
-/** A project-less request is the only one with no project to name. */
-const projectLabel = (id: string | null): string => {
-  if (id === null) return t('approvals.inbox.noProject')
-  return props.base.kind === 'project' ? props.base.slug : (props.projectName?.(id) ?? id)
+/** A project-less request is the only one with no project to name; the API's slug comes first (R3-40). */
+const projectLabel = (row: ApprovalRequestSummary): string => {
+  if (row.projectId === null) return t('approvals.inbox.noProject')
+  if (props.base.kind === 'project') return props.base.slug
+  return row.projectSlug ?? props.projectName?.(row.projectId) ?? row.projectId
 }
 
 /** The countdown of a pending row; a settled row has none to run. */

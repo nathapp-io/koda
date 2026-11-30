@@ -9,7 +9,7 @@ const rows = (kind: string, status = 'active') => [{ id: 'n1', subject: 'subject
 function mountMemory(items: ReturnType<typeof rows>, keys: string[] = []) {
   const memory = {
     items: ref(items), isLoading: ref(false), error: ref(null), hasMore: ref(false),
-    kindFilter: ref(''), statusFilter: ref(''), textFilter: ref(''),
+    kindFilter: ref(''), statusFilter: ref(''), showStatusMirrors: ref(false), textFilter: ref(''),
     loadMemory: async () => undefined, applyFilters: async () => undefined, loadMore: async () => undefined,
   }
   return mountSfc(page, {

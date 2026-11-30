@@ -108,4 +108,18 @@ import { canRunDbTests } from '../../helpers/test-environment';
     expect(await db.approvalRequest.findUnique({ where: { id: qId } })).not.toBeNull();
     expect(ids(await get('', { projectId: q }).expect(200))).toEqual([]);
   });
+  it('R3-40: list rows name the requester and the project, so the inbox shows no raw ids', async () => {
+    const stored = await db.agent.findUniqueOrThrow({ where: { id: agent.id } });
+    const rows = data<{ records: Array<{ id: string; actorName: string | null; projectSlug: string | null }> }>(await get().expect(200)).records;
+    expect(rows.find((row) => row.id === pId)).toMatchObject({ actorName: stored.name, projectSlug: `routes-${p}` });
+  });
+  it('R3-40: detail names the decider of each decision', async () => {
+    const root = await db.user.findUniqueOrThrow({ where: { id: world.ids.root } });
+    await db.approvalDecision.create({ data: { requestId: pId, deciderType: 'USER', deciderId: root.id, decision: 'reject', comment: null } });
+    const detail = data<{ actorName: string | null; decisions: Array<{ deciderName: string | null }> }>(await get(`/${pId}`).expect(200));
+    // The shared display-name rule: a name, else the email's local part, never a whole address.
+    expect(detail.decisions[0]?.deciderName).toBe(root.name?.trim() || root.email.split('@')[0]);
+    expect(detail.decisions[0]?.deciderName).not.toContain('@');
+    expect(detail.actorName).not.toBeNull();
+  });
 });

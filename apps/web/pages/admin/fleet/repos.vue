@@ -24,12 +24,19 @@ function isForbidden(err: unknown): boolean {
 }
 
 const projectLabel = computed(() => new Map(projects.value.map((p) => [p.id, p.slug])))
+const projectNames = computed(() => new Map(projects.value.map((p) => [p.id, p.name])))
+
+/** R3-36: the repo names its own project, so a project the admin cannot open still shows a name, never the raw id. */
+function projectName(repo: FleetRepo): string {
+  return repo.project?.name ?? projectNames.value.get(repo.projectId) ?? repo.projectId
+}
 
 function repoName(repo: FleetRepo): string {
   return `${repo.owner}/${repo.name}`
 }
 
 function dispatchHref(repo: FleetRepo): string | null {
+  // Only a project the admin can open gets a dispatch link: the repo's own label names it, never links it.
   const slug = projectLabel.value.get(repo.projectId)
   return slug ? `/${slug}/fleet/dispatch?repoId=${encodeURIComponent(repo.id)}` : null
 }
@@ -113,7 +120,7 @@ onMounted(() => reload())
             <TableHead>{{ t('fleet.repos.table.repo') }}</TableHead>
             <TableHead>{{ t('fleet.repos.table.project') }}</TableHead>
             <TableHead>{{ t('fleet.repos.table.provider') }}</TableHead>
-            <TableHead>{{ t('fleet.repos.table.gitlab') }}</TableHead>
+            <TableHead>{{ t('fleet.repos.table.connection') }}</TableHead>
             <TableHead>{{ t('fleet.repos.table.branch') }}</TableHead>
             <TableHead>{{ t('fleet.repos.table.reachability') }}</TableHead>
             <TableHead>{{ t('fleet.repos.autoReview.heading') }}</TableHead>
@@ -123,12 +130,17 @@ onMounted(() => reload())
         <TableBody>
           <TableRow v-for="repo in repos" :key="repo.id" :data-testid="`fleet-repo-${repo.owner}-${repo.name}`">
             <TableCell class="font-medium">{{ repoName(repo) }}</TableCell>
-            <TableCell>{{ projectLabel.get(repo.projectId) ?? repo.projectId }}</TableCell>
+            <TableCell>{{ projectName(repo) }}</TableCell>
             <TableCell>{{ t(`fleet.repos.provider.${repo.provider}`) }}</TableCell>
             <TableCell>
               <!-- Only GitLab rows carry a connection; a GitHub row leaves the cell empty and an
                    unconnected GitLab repo shows that, never a fabricated username or status. -->
-              <div v-if="repo.provider === 'gitlab'" class="space-y-1 text-xs">
+              <Badge
+                v-if="repo.provider === 'github'"
+                :variant="repo.githubInstallationId ? 'secondary' : 'outline'"
+                :data-testid="`fleet-repo-github-app-${repo.owner}-${repo.name}`"
+              >{{ t(repo.githubInstallationId ? 'fleet.repos.github.installed' : 'fleet.repos.github.notInstalled') }}</Badge>
+              <div v-else-if="repo.provider === 'gitlab'" class="space-y-1 text-xs">
                 <p>{{ repo.host }}</p>
                 <div v-if="repo.gitlab" class="flex flex-wrap items-center gap-1">
                   <Badge :variant="repo.gitlab.readToken.status === 'ok' ? 'secondary' : 'destructive'">
@@ -146,7 +158,7 @@ onMounted(() => reload())
             </TableCell>
             <TableCell>{{ repo.defaultBranch }}</TableCell>
             <TableCell><FleetRepoReachabilityBadge :state="checks[repo.id]" /></TableCell>
-            <TableCell>
+            <TableCell class="space-y-1">
               <FleetRepoAutoReview v-if="(repo.provider === 'github' && repo.githubInstallationId) || (repo.provider === 'gitlab' && repo.gitlab !== null)" :repo="repo" @saved="(updated: FleetRepo) => { const index = repos.findIndex(r => r.id === updated.id); if (index >= 0) repos[index] = updated }" />
               <FleetRepoFixChecks v-if="(repo.provider === 'github' && repo.githubInstallationId) || (repo.provider === 'gitlab' && repo.gitlab !== null)" :repo="repo" @saved="(updated: FleetRepo) => { const index = repos.findIndex(r => r.id === updated.id); if (index >= 0) repos[index] = updated }" />
               <FleetRepoFixUnprotected v-if="(repo.provider === 'github' && repo.githubInstallationId) || (repo.provider === 'gitlab' && repo.gitlab !== null)" :repo="repo" @saved="(updated: FleetRepo) => { const index = repos.findIndex(r => r.id === updated.id); if (index >= 0) repos[index] = updated }" />
