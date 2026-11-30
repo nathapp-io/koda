@@ -17,6 +17,7 @@ import { Page } from '@nathapp/nestjs-common';
 import { TicketsController } from '../tickets/tickets.controller';
 import { TicketsService } from '../tickets/tickets.service';
 import { TicketTransitionsService } from '../tickets/state-machine/ticket-transitions.service';
+import { TicketHistoryReader } from '../tickets/ticket-history';
 import { ProjectsController } from './projects.controller';
 import { ProjectsService } from './projects.service';
 import { ProjectAccessService, PROJECT_ACCESS_KEY } from './project-access.service';
@@ -191,6 +192,8 @@ describe('ProjectMembershipGuard on the project-scoped routes (US-001)', () => {
         { provide: ApprovalRouteGate, useValue: { run: vi.fn().mockResolvedValue({ status: 'executed', result: null }) } },
         { provide: TicketsService, useValue: ticketsService },
         { provide: TicketTransitionsService, useValue: transitionsService },
+        // R3-16: the ticket history route's reader; this spec only checks the membership guard.
+        { provide: TicketHistoryReader, useValue: { read: vi.fn().mockResolvedValue([]) } },
         { provide: ProjectsService, useValue: projectsService },
         { provide: ImpactAnalysisService, useValue: {} },
         { provide: AgentsService, useValue: {} },
