@@ -278,6 +278,10 @@ export class ThreadSessionFactory {
       transcriptStore: this.transcriptStore(thread.threadId, input.transcriptSignal),
       approvalTimeoutMs: approvalTimeoutMsFor(input.approvalTimeoutSec),
       turnTimeoutSeconds: 900,
+      // koda answers a thread ask with text only (`readAnswer` in thread-job-run.ts), never structured
+      // `answers`, so nax-agent leaves `askChoices` off the ask port: ACP asks a choice form one field at a
+      // time, native asks the rendered form once.
+      choiceAnswers: 'text',
       metadata: { threadId: thread.threadId, jobId: input.jobId },
     };
 
