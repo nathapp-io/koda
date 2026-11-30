@@ -3,7 +3,7 @@
   "feature": "web-live-single-stream",
   "branchName": "feat/web-live-single-stream",
   "createdAt": "2026-11-30T08:09:22.427Z",
-  "updatedAt": "2026-11-30T08:56:42.212Z",
+  "updatedAt": "2026-11-30T09:01:17.170Z",
   "userStories": [
     {
       "id": "US-001",
@@ -348,14 +348,17 @@
       "dependencies": [
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Completes the already introduced mux's prescribed zero-delay set reconciliation in one source module; deterministic injected timers expose reconnect ordering and cancellation without new integrations."
+        "reasoning": "Completes the already introduced mux's prescribed zero-delay set reconciliation in one source module; deterministic injected timers expose reconnect ordering and cancellation without new integrations.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/live-mux.ts",
@@ -369,7 +372,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "3b7de984769927914321e307f406e834899b344b"
     },
     {
       "id": "US-008",
