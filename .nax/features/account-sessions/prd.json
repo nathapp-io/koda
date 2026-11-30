@@ -3,7 +3,7 @@
   "feature": "account-sessions",
   "branchName": "feat/account-sessions",
   "createdAt": "2026-11-30T15:07:24.831Z",
-  "updatedAt": "2026-11-30T16:28:35.903Z",
+  "updatedAt": "2026-11-30T16:34:49.500Z",
   "userStories": [
     {
       "id": "US-001",
@@ -582,14 +582,17 @@
         "US-003",
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Standard Nuxt async component integration combines dates, locale and current-device behavior; session UI uses the strict security TDD override."
+        "reasoning": "Standard Nuxt async component integration combines dates, locale and current-device behavior; session UI uses the strict security TDD override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/settings/account.vue",
@@ -620,7 +623,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c9e3e666183c8be4b0bf6a5e5c84d132cde6a78d"
     },
     {
       "id": "US-008",
