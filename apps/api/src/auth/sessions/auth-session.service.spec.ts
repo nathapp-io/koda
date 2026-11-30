@@ -164,7 +164,7 @@ describe('AuthSessionService', () => {
     await expect(service.rotate(input)).resolves.toEqual({ kind: 'rotated' });
 
     expect(txManager.run).toHaveBeenCalledTimes(1);
-    expect(repository.slideExpiry).toHaveBeenCalledWith('s1', input.nextExpiresAt, input.now);
+    expect(repository.slideExpiry).toHaveBeenCalledWith('s1', input.nextExpiresAt, input.now, input.client.ip);
     // auth-passwords US-005: the first use records the client that presented the token.
     expect(repository.markUsed).toHaveBeenCalledWith('s1', 't1', input.now, input.client);
     expect(repository.createToken).toHaveBeenCalledWith({ id: 't2', sessionId: 's1', createdAt: input.now });

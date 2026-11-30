@@ -97,10 +97,10 @@ export class PrismaAuthSessionRepository extends AbstractPrismaRepository<AuthSe
    * Slides the expiry of a live session: one conditional update that writes nothing when the session is
    * missing, revoked or expired. Returns whether the row was live and is now slid.
    */
-  async slideExpiry(sessionId: string, expiresAt: Date, now: Date): Promise<boolean> {
+  async slideExpiry(sessionId: string, expiresAt: Date, now: Date, ip: string | null): Promise<boolean> {
     const { count } = await this.db.authSession.updateMany({
       where: { id: sessionId, revokedAt: null, expiresAt: { gt: now } },
-      data: { expiresAt },
+      data: { expiresAt, lastActiveAt: now, ...(ip === null ? {} : { ip }) },
     });
     return count > 0;
   }

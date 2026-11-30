@@ -135,7 +135,7 @@ export class AuthSessionService {
   }): Promise<RotateOutcome> {
     return await bookkeeping('auth.session-rotate', () =>
       this.txManager.run(async (): Promise<RotateOutcome> => {
-        const live = await this.sessions.slideExpiry(input.sessionId, input.nextExpiresAt, input.now);
+        const live = await this.sessions.slideExpiry(input.sessionId, input.nextExpiresAt, input.now, input.client.ip);
         if (!live) return { kind: 'invalid' };
 
         const marked = await this.sessions.markUsed(
