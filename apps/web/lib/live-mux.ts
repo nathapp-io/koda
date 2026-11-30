@@ -127,6 +127,19 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
       if (state.readyState === EVENT_SOURCE_CLOSED) continue
       for (const type of Object.keys(state.listeners)) listen(state.channel, type)
     }
+    const connection = physical
+    connection.source.onerror = () => {
+      if (physical !== connection) return
+      const terminal = connection.source.readyState === EVENT_SOURCE_CLOSED
+      for (const state of sources) {
+        if (state.readyState === EVENT_SOURCE_CLOSED) continue
+        state.readyState = terminal ? EVENT_SOURCE_CLOSED : 0
+        state.onerror?.({})
+      }
+      // A terminal transport cannot reconnect itself. Forget it so the next virtual source
+      // schedules a fresh connection, while leaving the current closed sources terminal.
+      if (terminal) physical = null
+    }
   }
 
   const schedule = (): void => {
