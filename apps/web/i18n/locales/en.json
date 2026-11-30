@@ -135,6 +135,7 @@
     "project": "Project",
     "ticket": "Ticket",
     "searching": "Searching tickets…",
+    "loadingProjects": "Loading projects…",
     "toggleTheme": "Toggle light/dark theme"
   },
   "admin": {
@@ -763,7 +764,8 @@
     "similarity": {
       "high": "High",
       "medium": "Medium",
-      "low": "Low"
+      "low": "Low",
+      "none": "No match"
     },
     "pageDescription": "Search and manage documents for the {project} project.",
     "verdict": {

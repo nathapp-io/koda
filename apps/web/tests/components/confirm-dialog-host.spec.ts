@@ -85,8 +85,10 @@ describe('ConfirmDialogHost', () => {
         NuxtLayout: { name: 'NuxtLayoutStub', setup: (_props: unknown, { slots }: { slots: { default?: () => unknown } }) => () => slots.default?.() },
         NuxtPage: { name: 'NuxtPageStub', setup: () => () => null },
         Toaster: { name: 'ToasterStub', setup: () => () => null },
+        ClientOnly: { name: 'ClientOnlyStub', template: '<div><slot /></div>' },
         ConfirmDialogHost: { name: 'ConfirmDialogHostStub', template: '<span data-testid="confirm-host-stub" />' },
       },
+      globals: { useColorMode: () => ({ value: 'light', preference: 'system' }) },
     })
     expect(app.find('[data-testid="confirm-host-stub"]')).toHaveLength(1)
     app.unmount()

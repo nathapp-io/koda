@@ -19,6 +19,7 @@ const controller = useThread('web', 'th1')
     <p v-if="controller.unavailable.value" data-testid="thread-unavailable">Unavailable</p>
     <button v-if="controller.loadFailed.value && !controller.unavailable.value" data-testid="thread-retry" @click="controller.loadThread()">Retry</button>
     <p v-if="controller.thread.value">{{ controller.thread.value.title }}</p>
+    <p v-if="controller.transcriptLoading.value" data-testid="transcript-loading">Loading</p>
     <p
       v-for="message in controller.messages.value"
       :key="message.id"

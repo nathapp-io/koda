@@ -135,6 +135,7 @@
     "project": "项目",
     "ticket": "工单",
     "searching": "正在搜索工单…",
+    "loadingProjects": "正在加载项目…",
     "toggleTheme": "切换浅色/深色主题"
   },
   "admin": {
@@ -763,7 +764,8 @@
     "similarity": {
       "high": "高",
       "medium": "中",
-      "low": "低"
+      "low": "低",
+      "none": "无匹配"
     },
     "pageDescription": "搜索并管理 {project} 项目的文档。",
     "verdict": {

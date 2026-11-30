@@ -637,6 +637,7 @@ function mountThreadDetail(project: readonly string[]): Mounted {
         isHandoffJob: () => false,
       }),
       useThread: () => ({
+        transcriptLoading: ref(false),
         thread: ref(THREAD),
         messages: ref([]),
         live: ref(true),

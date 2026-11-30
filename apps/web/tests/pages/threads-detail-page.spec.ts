@@ -188,6 +188,8 @@ function mountPage(over: {
   creatorId?: string
   viewerId?: string
   permissionPending?: boolean
+  /** R3-2: the first transcript read is still pending. */
+  transcriptLoading?: boolean
   /** Replaces the page's `useI18n` — the real translator when a test asserts rendered copy (B3). */
   i18n?: () => { t: (key: string, params?: Record<string, unknown>) => string }
 } = {}) {
@@ -265,6 +267,7 @@ function mountPage(over: {
       useRoute: () => ({ params: { project: 'web', id: 'th1' } }),
       useAuth: () => ({ user: ref({ id: over.viewerId ?? 'u1', email: 'owner@k.t', role: 'MEMBER' }) }),
       useThread: () => ({
+        transcriptLoading: ref(over.transcriptLoading ?? false),
         thread,
         messages,
         loadFailed,
@@ -521,6 +524,24 @@ describe('US-006 AC14-AC15: pages/[project]/threads/[id].vue', () => {
     await m.settle()
 
     expect(m.app.text()).toContain('Auth spec')
+    expect(renderedHtmlText(m.app)).toContain('Hi there')
+    m.app.unmount()
+  })
+
+  test('R3-2: while the first transcript read is pending the page shows a loading state, not an empty timeline', async () => {
+    const m = mountPage({ transcriptLoading: true })
+    await m.settle()
+
+    expect(m.app.text()).toContain('Auth spec')
+    expect(m.app.one('[data-testid="thread-transcript-loading"]')).toBeDefined()
+    m.app.unmount()
+  })
+
+  test('R3-2: once messages are present the timeline shows even if the first read has not settled', async () => {
+    const m = mountPage({ transcriptLoading: true, messages: [message({ content: 'Hi there' })] })
+    await m.settle()
+
+    expect(m.app.one('[data-testid="thread-transcript-loading"]')).toBeUndefined()
     expect(renderedHtmlText(m.app)).toContain('Hi there')
     m.app.unmount()
   })

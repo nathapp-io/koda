@@ -159,7 +159,13 @@ const onDiscard = (): Promise<void> => runAction(() => controller.discard())
         @run="onRun"
       />
       <FleetThreadsThreadQueuedNotice :thread="controller.thread.value" />
+      <!-- R3-2: the detail can arrive before the transcript; without this the thread reads as empty. -->
+      <LoadingState
+        v-if="controller.transcriptLoading.value && controller.messages.value.length === 0"
+        data-testid="thread-transcript-loading"
+      />
       <FleetThreadsThreadTimeline
+        v-else
         :thread="controller.thread.value"
         :messages="controller.messages.value"
         :is-creator="isCreator"

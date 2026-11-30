@@ -38,11 +38,11 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-function mountPalette(projectSlug: string | undefined, ticketGet?: Get): Mounted & { get: jest.Mock<Get>; navigated: string[]; toastError: jest.Mock<(message: string) => void> } {
+function mountPalette(projectSlug: string | undefined, ticketGet?: Get, projectsGet?: () => Promise<unknown>): Mounted & { get: jest.Mock<Get>; navigated: string[]; toastError: jest.Mock<(message: string) => void> } {
   const navigated: string[] = []
   const toastError = jest.fn<(message: string) => void>()
   const get = jest.fn<Get>(async (path: string, options?: unknown) => {
-    if (path === '/projects') return [{ id: 'p2', name: 'Web', slug: 'web', key: 'WEB' }]
+    if (path === '/projects') return projectsGet ? projectsGet() : [{ id: 'p2', name: 'Web', slug: 'web', key: 'WEB' }]
     if (path === '/projects/web/tickets') return ticketGet ? ticketGet(path, options) : ticketResponse
     return []
   })
@@ -229,6 +229,75 @@ describe('CommandPalette ticket title search', () => {
     app.setProps({ open: false }); await flush(app)
     pending.resolve(ticketResponse); await flush(app)
     expect(option(app, 'ticket-t1')).toBeUndefined()
+    app.unmount()
+  })
+})
+
+describe('R3-4: the palette does not claim "No matches" while its project list loads', () => {
+  test('a query typed before /projects answers shows Searching, then the match', async () => {
+    const projects = deferred<unknown>()
+    const app = mountPalette(undefined, undefined, () => projects.promise)
+    app.setProps({ open: true })
+    await flush(app)
+    await type(app, 'web')
+
+    expect(app.one('[data-testid="palette-searching"]')).toBeDefined()
+    expect(app.text()).not.toContain('No matches')
+
+    projects.resolve([{ id: 'p2', name: 'Web', slug: 'web', key: 'WEB' }])
+    await flush(app)
+    await flush(app)
+
+    expect(app.one('[data-testid="palette-searching"]')).toBeUndefined()
+    expect(app.text()).toContain('Web')
+    app.unmount()
+  })
+
+  test('a failed /projects read ends the loading state', async () => {
+    const app = mountPalette(undefined, undefined, async () => { throw new Error('down') })
+    await openPalette(app)
+    await flush(app)
+    await type(app, 'zzz-nothing')
+
+    expect(app.one('[data-testid="palette-searching"]')).toBeUndefined()
+    expect(app.text()).toContain('No matches')
+    app.unmount()
+  })
+
+  test('the loading row names the project list, not a ticket search', async () => {
+    const projects = deferred<unknown>()
+    const app = mountPalette(undefined, undefined, () => projects.promise)
+    await openPalette(app)
+    await type(app, 'web')
+    expect(app.text()).toContain('Loading projects')
+    expect(app.text()).not.toContain('Searching tickets')
+    projects.resolve([])
+    await flush(app)
+    app.unmount()
+  })
+
+  test('closing and reopening while the first read is in flight keeps the newer read in charge', async () => {
+    const reads: Array<ReturnType<typeof deferred<unknown>>> = []
+    const app = mountPalette(undefined, undefined, () => { const d = deferred<unknown>(); reads.push(d); return d.promise })
+    await openPalette(app)
+    app.setProps({ open: false })
+    await flush(app)
+    await openPalette(app)
+    await type(app, 'web')
+    expect(reads).toHaveLength(2)
+
+    // The stale first read answers last-but-not-least: it must not end the second read's loading state
+    // nor replace its result.
+    reads[0]?.resolve([])
+    await flush(app)
+    await flush(app)
+    expect(app.one('[data-testid="palette-searching"]')).toBeDefined()
+
+    reads[1]?.resolve([{ id: 'p2', name: 'Web', slug: 'web', key: 'WEB' }])
+    await flush(app)
+    await flush(app)
+    expect(app.one('[data-testid="palette-searching"]')).toBeUndefined()
+    expect(app.text()).toContain('Web')
     app.unmount()
   })
 })
