@@ -1197,4 +1197,56 @@ describe('AuthService', () => {
       expect(order(mockAuthSessions.revokeAllForUser)).toBeLessThan(order(mockPasswordResetTokens.discardUnusedFor));
     });
   });
+
+  describe('revokeOtherSessions (account-sessions US-005)', () => {
+    const principal = {
+      actorType: 'user' as const, id: mockUser.id, role: 'MEMBER' as const, email: mockUser.email,
+      name: 'U', blacklisted: false, revoked: false, authorities: [], sessionId: 's-caller',
+    };
+
+    // Branch fix M1: one lock per session, and sessions never wait on each other, so the evictions are
+    // independent. Both invalidations must be in flight before either one answers; awaiting them in turn
+    // would make a user with many sessions pay the sum of their round-trips.
+    it('M1: evicts every revoked session cache key concurrently', async () => {
+      mockAuthSessions.revokeAllForUser.mockResolvedValue(['s-a', 's-b']);
+      const started: string[] = [];
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      mockCacheManager.invalidate.mockImplementation(async (key: string[]) => {
+        started.push(String(key[1]));
+        await gate;
+      });
+
+      const pending = service.revokeOtherSessions(principal);
+      for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+      const startedBeforeRelease = [...started];
+      release();
+      await expect(pending).resolves.toBe(2);
+
+      expect(startedBeforeRelease).toEqual(['s-a', 's-b']);
+      expect(mockCacheManager.invalidate).toHaveBeenCalledWith(['auth-session', 's-a']);
+      expect(mockCacheManager.invalidate).toHaveBeenCalledWith(['auth-session', 's-b']);
+    });
+
+    it('records the count in one session.revoke entry and evicts nothing for other users sessions', async () => {
+      mockAuthSessions.revokeAllForUser.mockResolvedValue([]);
+
+      await expect(service.revokeOtherSessions(principal)).resolves.toBe(0);
+
+      expect(mockAuthSessions.revokeAllForUser).toHaveBeenCalledWith(mockUser.id, 'user-revoke', expect.any(Date), 's-caller');
+      const [, entriesOf] = mockAuditRecorder.audited.mock.calls[0];
+      expect(entriesOf([])).toEqual({
+        key: 'session.revoke', resourceType: 'user', resourceId: mockUser.id,
+        projectId: null, summary: 'other sessions revoked: 0',
+      });
+      expect(mockCacheManager.invalidate).not.toHaveBeenCalled();
+    });
+
+    it('refuses a principal without its own session before revoking anything', async () => {
+      await expect(service.revokeOtherSessions({ ...principal, actorType: 'agent' } as never))
+        .rejects.toBeInstanceOf(AuthException);
+
+      expect(mockAuthSessions.revokeAllForUser).not.toHaveBeenCalled();
+    });
+  });
 });

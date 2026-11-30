@@ -364,9 +364,10 @@ export class AuthService {
         summary: `other sessions revoked: ${ids.length}`,
       }),
     );
-    for (const id of revokedIds) {
-      await withAuthSessionCacheLock(id, () => this.cache.invalidate(authSessionCacheKey(id)));
-    }
+    // One lock per session, and sessions never wait on each other (see `withAuthSessionCacheLock`), so
+    // these evictions are independent: awaiting them one by one would make a user with many sessions
+    // pay the sum of their round-trips instead of the slowest one (branch fix M1).
+    await Promise.all(revokedIds.map(id => withAuthSessionCacheLock(id, () => this.cache.invalidate(authSessionCacheKey(id)))));
     return revokedIds.length;
   }
 

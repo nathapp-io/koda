@@ -57,11 +57,19 @@ const [currentPassword] = defineField('currentPassword')
 const [newPassword] = defineField('newPassword')
 const currentPasswordRules = computed(() => passwordRuleChecks(newPassword.value ?? ''))
 const [confirmNewPassword] = defineField('confirmNewPassword')
+/**
+ * A successful password change ends every other session server-side (`AuthService.changePassword`
+ * revokes them as `password-change`), so the Sessions section below would keep listing devices that
+ * are already signed out (B1). The handle it exposes reloads its list in place — no navigation, no
+ * page reload.
+ */
+const sessionsSection = ref<{ reload?: () => Promise<void> } | null>(null)
 const onSubmit = handleSubmit(async values => {
   try {
     await changePassword({ currentPassword: values.currentPassword, newPassword: values.newPassword })
     toast.success(t('auth.account.success'))
     resetForm()
+    await sessionsSection.value?.reload?.()
   } catch (err: unknown) {
     if (isCurrentPasswordWrong(err)) {
       setFieldError('currentPassword', t('auth.account.currentPasswordWrong'))
@@ -116,6 +124,6 @@ const onSubmit = handleSubmit(async values => {
       <Button type="submit" :disabled="isSubmitting">{{ t('auth.account.submit') }}</Button>
       </form>
     </div>
-    <AccountSessions />
+    <AccountSessions ref="sessionsSection" />
   </section>
 </template>

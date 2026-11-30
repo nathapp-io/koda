@@ -21,12 +21,23 @@ const { confirm } = useConfirm()
 const { dateTime } = useLocalDates(i18n)
 const sessions = ref<SessionDto[]>([])
 const loadFailed = ref(false)
+/**
+ * Bumped by every list load. Two loads overlap whenever two actions are confirmed in quick
+ * succession (or a retry is clicked while the first request is in flight), and the requests can
+ * answer out of order: without this counter the older answer — read before the later revoke — would
+ * repaint a signed-out device. Only the newest load may touch the rendered list.
+ */
+let loadGeneration = 0
 
 async function loadSessions(): Promise<void> {
+  const generation = ++loadGeneration
   loadFailed.value = false
   try {
-    sessions.value = await $api.get<SessionDto[]>('/auth/sessions')
+    const list = await $api.get<SessionDto[]>('/auth/sessions')
+    if (generation !== loadGeneration) return
+    sessions.value = list
   } catch {
+    if (generation !== loadGeneration) return
     sessions.value = []
     loadFailed.value = true
   }
@@ -73,6 +84,13 @@ async function revokeOtherSessions(): Promise<void> {
 }
 
 onMounted(loadSessions)
+
+/**
+ * The account page drives this after a successful password change: that request revokes every other
+ * session server-side, so the rows this component is showing are already gone (B1). Exposed rather
+ * than re-read through a store, because the list belongs to this component and nothing else renders it.
+ */
+defineExpose({ reload: loadSessions })
 </script>
 
 <template>
