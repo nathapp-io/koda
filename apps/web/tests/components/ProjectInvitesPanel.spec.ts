@@ -294,7 +294,7 @@ describe('ProjectInvitesPanel (US-007)', () => {
         },
       },
       globals: {
-        useRoute: () => ({ params: { project: 'my-project' } }),
+        useRoute: () => ({ params: { project: 'my-project' } }), useRouter: () => ({ replace: async () => undefined }),
         useApi: () => ({ $api: { get: jest.fn(async () => ({})) } }),
         useI18n: () => enI18n(),
         useAppToast: () => ({ error: jest.fn(), success: jest.fn() }),

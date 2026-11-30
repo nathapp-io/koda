@@ -18,6 +18,11 @@ const { set, clear } = useThreadPreApproval(props.slug)
 const cap = ref<number | string>('')
 const validationError = ref('')
 const writing = ref(false)
+/** R3-26: "Auto-approve flows under $X" once a limit is set; the bare heading names the input before that. */
+const autoApproveHeading = computed(() => {
+  const heading = t('fleet.flows.preapproval.autoApprove')
+  return props.thread.preApproval ? `${heading} ${usd(props.thread.preApproval.costCapUsd)}` : heading
+})
 
 async function write(action: () => ReturnType<typeof set> | ReturnType<typeof clear>): Promise<void> {
   if (writing.value) return
@@ -56,23 +61,33 @@ const visible = computed(() =>
 </script>
 
 <template>
-  <section v-if="visible" class="space-y-2" data-testid="thread-preapproval-card">
-    <h2 class="text-lg font-semibold">{{ t('fleet.flows.preapproval.title') }}</h2>
-    <template v-if="thread.preApproval">
-      <p>{{ t('fleet.flows.preapproval.cap') }}: {{ usd(thread.preApproval.costCapUsd) }}</p>
-      <p>{{ t('fleet.flows.preapproval.setAt') }}: {{ dates.dateTime(thread.preApproval.at) }}</p>
-      <Button type="button" variant="outline" data-testid="preapproval-clear" :disabled="writing" @click="onClear">
-        {{ t('fleet.flows.preapproval.clear') }}
-      </Button>
-    </template>
-    <template v-else>
-      <Label for="thread-preapproval-cap">{{ t('fleet.flows.preapproval.cap') }}</Label>
-      <Input id="thread-preapproval-cap" v-model="cap" type="number" :min="FLOW_COST_CAP_MIN_USD" :max="FLOW_COST_CAP_MAX_USD" :step="FLOW_COST_CAP_STEP_USD" data-testid="preapproval-cap-input" />
-      <p class="text-sm text-muted-foreground">{{ t('fleet.flows.preapproval.hint') }}</p>
-      <p v-if="validationError" role="alert">{{ validationError }}</p>
-      <Button type="button" data-testid="preapproval-set" :disabled="writing" @click="onSet">
-        {{ t('fleet.flows.preapproval.set') }}
-      </Button>
-    </template>
+  <!-- R3-26: one Costs panel names both caps, each with a one-line explanation (ruling 2026-11-30). -->
+  <section class="space-y-4 rounded-md border border-border p-4" data-testid="thread-costs">
+    <h2 class="text-lg font-semibold">{{ t('fleet.threads.costs.title') }}</h2>
+    <div class="space-y-1" data-testid="thread-costs-spending-cap">
+      <p class="text-sm">
+        <span class="font-medium">{{ t('fleet.threads.costs.spendingCap') }}:</span> {{ usd(thread.maxCostUsd) }}
+        <span class="text-muted-foreground">· {{ t('fleet.threads.costs.spent', { amount: usd(thread.costUsd) }) }}</span>
+      </p>
+      <p class="text-sm text-muted-foreground" data-testid="thread-costs-spending-cap-hint">{{ t('fleet.threads.costs.spendingCapHint') }}</p>
+    </div>
+    <div v-if="visible" class="space-y-2 border-t border-border pt-4" data-testid="thread-costs-auto-approve">
+      <p class="text-sm font-medium">{{ autoApproveHeading }}</p>
+      <p class="text-sm text-muted-foreground" data-testid="thread-costs-auto-approve-hint">{{ t('fleet.flows.preapproval.hint') }}</p>
+      <template v-if="thread.preApproval">
+        <p>{{ t('fleet.flows.preapproval.setAt') }}: {{ dates.dateTime(thread.preApproval.at) }}</p>
+        <Button type="button" variant="outline" data-testid="preapproval-clear" :disabled="writing" @click="onClear">
+          {{ t('fleet.flows.preapproval.clear') }}
+        </Button>
+      </template>
+      <template v-else>
+        <Label for="thread-preapproval-cap">{{ t('fleet.flows.preapproval.cap') }}</Label>
+        <Input id="thread-preapproval-cap" v-model="cap" type="number" :min="FLOW_COST_CAP_MIN_USD" :max="FLOW_COST_CAP_MAX_USD" :step="FLOW_COST_CAP_STEP_USD" data-testid="preapproval-cap-input" />
+        <p v-if="validationError" role="alert">{{ validationError }}</p>
+        <Button type="button" data-testid="preapproval-set" :disabled="writing" @click="onSet">
+          {{ t('fleet.flows.preapproval.set') }}
+        </Button>
+      </template>
+    </div>
   </section>
 </template>

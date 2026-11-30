@@ -301,7 +301,7 @@ describe('US-013 settings integration', () => {
       globals: {
         useApi: () => ({ $api: { get: async () => null } }),
         useI18n: () => i18nStub(), useAppToast: () => toastRecorder(),
-        useRoute: () => ({ params: { project: 'web' } }),
+        useRoute: () => ({ params: { project: 'web' } }), useRouter: () => ({ replace: async () => undefined }),
         useAsyncData: () => {
           asyncIndex += 1
           return asyncIndex === 1

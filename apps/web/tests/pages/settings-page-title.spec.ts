@@ -23,7 +23,7 @@ function mountPage() {
     globals: {
       useApi: () => ({ $api: { get: jest.fn(async () => project) } }),
       useI18n: () => i18nStub(), useAppToast: () => toastRecorder(),
-      useRoute: () => ({ params: { project: 'web' } }),
+      useRoute: () => ({ params: { project: 'web' } }), useRouter: () => ({ replace: async () => undefined }),
       useAsyncData: () => {
         count += 1
         return { data: ref(count === 1 ? null : project), pending: ref(false), error: ref(null), refresh: jest.fn(async () => undefined) }
@@ -53,19 +53,16 @@ describe('project settings page headings and danger zone', () => {
     app.unmount()
   })
 
-  test('AC-4: danger zone is the final project tab child after memory', () => {
+  // R3-46: memory moved to its own tab; the danger zone stays the last child of General.
+  test('AC-4 (R3-46): the danger zone is the final General tab child, and memory is not on General', () => {
     const app = mountPage()
     const content = app.find('[data-stub="tabs-content"]')[0]
     expect(content).toBeDefined()
     if (!content) return
-    const memory = app.find('[data-testid="settings-memory"]', content)[0]
     const danger = app.find('[data-testid="settings-danger-zone"]', content)[0]
-    expect(memory).toBeDefined()
     expect(danger).toBeDefined()
-    if (memory && danger) {
-      expect(content.children[content.children.length - 1]).toBe(danger)
-      expect(content.children.indexOf(danger)).toBeGreaterThan(content.children.indexOf(memory))
-    }
+    expect(app.find('[data-testid="settings-memory"]', content)).toHaveLength(0)
+    if (danger) expect(content.children[content.children.length - 1]).toBe(danger)
     app.unmount()
   })
 })

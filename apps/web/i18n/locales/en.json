@@ -318,6 +318,7 @@
     "settings": {
       "title": "Project Settings",
       "tab": "General",
+      "tabs": {"members": "Members", "providerKeys": "Provider keys", "memory": "Memory"},
       "detailsTitle": "Project details",
       "dangerZone": {
         "title": "Danger zone",
@@ -1077,14 +1078,13 @@
         }
       },
       "preapproval": {
-        "title": "Thread pre-approval",
-        "cap": "Cost cap",
+        "cap": "Auto-approve limit",
         "setAt": "Set at",
         "set": "Set",
         "clear": "Clear",
-        "none": "No pre-approval is set.",
         "validation": "Enter a cost cap greater than 0 and at most 1000, with up to 4 decimal places.",
-        "hint": "Flows the agent starts from this thread run without asking you while their cost stays under this cap. This is separate from the thread's own cost cap."
+        "autoApprove": "Auto-approve flows under",
+        "hint": "Flows the agent starts from this thread run without asking you while their cost stays under this limit. This is separate from the thread spending cap."
       },
       "stop": {
         "button": "Stop flow",
@@ -1300,10 +1300,11 @@
         "readOnly": "You can read this thread, but only the creator can send messages.",
         "pendingApproval": "Message pending approval: {id}"
       },
+      "costs": {"title": "Costs", "spendingCap": "Thread spending cap", "spent": "{amount} spent so far", "spendingCapHint": "This thread's own runs stop once they have spent this much. The thread's creator can raise it."},
       "controls": {
         "endSession": "End session",
-        "raiseCap": "Raise cap",
-        "raiseCapTitle": "Raise the cost cap",
+        "raiseCap": "Raise spending cap",
+        "raiseCapTitle": "Raise the thread spending cap",
         "capLabel": "New cap in USD (0.0001 to 10000, at most 4 decimals)",
         "archive": "Archive",
         "archiveTitle": "Archive this thread?",

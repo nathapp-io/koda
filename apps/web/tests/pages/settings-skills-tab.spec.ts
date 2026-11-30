@@ -71,7 +71,7 @@ function mountSettings() {
     alias: { '~/composables/useApi': apiModule },
     globals: {
       ref, computed, watch, nextTick,
-      useRoute: () => ({ params: { project: 'web' } }),
+      useRoute: () => ({ params: { project: 'web' } }), useRouter: () => ({ replace: async () => undefined }),
       useApi: () => ({ $api: { get: jest.fn(async () => ({})) } }),
       useI18n: () => enI18n(),
       useAppToast: () => toastRecorder(),
@@ -87,11 +87,11 @@ afterEach(() => {
 })
 
 describe('settings page skills tab (US-007)', () => {
-  test('US-007 AC1: renders four tab triggers, project, vcs, skills and knowledge, in that order', () => {
+  test('US-007 AC1 (R3-46): renders the tab triggers in order, General first and Skills before Knowledge', () => {
     const app = mountSettings()
 
     const triggers = app.find('[data-stub="tabs-trigger"]').map((t) => t.props.value)
-    expect(triggers).toEqual(['project', 'vcs', 'skills', 'knowledge'])
+    expect(triggers).toEqual(['project', 'members', 'provider-keys', 'memory', 'vcs', 'skills', 'knowledge'])
     app.unmount()
   })
 
