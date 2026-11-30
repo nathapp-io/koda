@@ -17,6 +17,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { AuthResponseDto, UserResponseDto } from './dto/auth-response.dto';
 import { RegistrationStatusDto } from './dto/registration-status.dto';
+import { SessionDto } from './dto/session.dto';
 import { Public, Principal, JwtRefreshGuard } from '@nathapp/nestjs-auth';
 import type { IPrincipal } from './types';
 import { Throttle } from '@nathapp/nestjs-throttler';
@@ -149,6 +150,26 @@ export class AuthController {
   async changePassword(@Principal() user: KodaPrincipal, @Body() dto: ChangePasswordDto) {
     await this.authService.changePassword(user, dto);
     return JsonResponse.Ok({});
+  }
+
+  @Get('sessions')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List the current user’s live sessions' })
+  @ApiResponse({ status: 200, type: SessionDto, isArray: true })
+  @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
+  @UseGuards(RequiresGuard)
+  @Requires('session.read')
+  async listSessions(@Principal() user: KodaPrincipal) {
+    const sessions = await this.authService.listSessions(user, new Date());
+    return JsonResponse.Ok(sessions.map((session) => ({
+      id: session.id,
+      userAgent: session.userAgent,
+      ip: session.ip,
+      createdAt: session.createdAt.toISOString(),
+      lastActiveAt: session.lastActiveAt.toISOString(),
+      current: isUserPrincipal(user) && session.id === user.sessionId,
+    })));
   }
 
   @Post('logout')

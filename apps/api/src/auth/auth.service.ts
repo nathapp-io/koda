@@ -307,6 +307,11 @@ export class AuthService {
     return new Date(claims.exp * 1000);
   }
 
+  async listSessions(principal: KodaPrincipal, now: Date) {
+    if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
+    return this.authSessions.listActive(principal.id, now);
+  }
+
   async updateProfile(principal: KodaPrincipal, dto: UpdateProfileDto): Promise<UserResponseDto> {
     if (!isUserPrincipal(principal)) throw new AuthException({}, 'auth');
     const user = await this.authRepo.findUserById(principal.id);

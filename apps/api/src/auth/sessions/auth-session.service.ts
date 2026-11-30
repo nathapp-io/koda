@@ -3,7 +3,7 @@ import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import type { RefreshClient, SessionClient } from './refresh-client';
 import { PrismaAuthSessionRepository } from './prisma-auth-session.repository';
-import type { SessionRevokeReason } from './auth-session.domain';
+import type { AuthSessionDomain, SessionRevokeReason } from './auth-session.domain';
 
 /**
  * auth-sessions US-001 — the session store's public face: start a session, rotate a refresh token.
@@ -212,6 +212,11 @@ export class AuthSessionService {
   /** The caller owns the transaction and audit record for this bulk revocation. */
   async revokeAllForUser(userId: string, reason: SessionRevokeReason, now: Date, exceptSessionId?: string): Promise<string[]> {
     return this.sessions.revokeActiveSessionsOfUser(userId, reason, now, exceptSessionId);
+  }
+
+  /** Lists this user's live sessions, ordered by recent activity with a stable id tie-breaker. */
+  async listActive(userId: string, now: Date): Promise<AuthSessionDomain[]> {
+    return this.sessions.listActiveSessionsOfUser(userId, now);
   }
 
   /** Whether a session is still live at `now` — the check `JwtAuthProvider` makes on every access token. */

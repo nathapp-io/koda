@@ -214,6 +214,15 @@ export class PrismaAuthSessionRepository extends AbstractPrismaRepository<AuthSe
     return rows.map((row) => row.id);
   }
 
+  /** Lists only this user's live sessions in stable last-active/id order. */
+  async listActiveSessionsOfUser(userId: string, now: Date): Promise<AuthSessionDomain[]> {
+    const rows = await this.db.authSession.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: now } },
+      orderBy: [{ lastActiveAt: 'desc' }, { id: 'asc' }],
+    });
+    return rows.map((row) => this.toDomain(row));
+  }
+
   /** Whether the session exists, has not been revoked and expires after `now`. A read; nothing written. */
   async isSessionActive(sessionId: string, now: Date): Promise<boolean> {
     const live = await this.db.authSession.findFirst({

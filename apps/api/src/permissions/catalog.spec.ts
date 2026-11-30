@@ -38,6 +38,11 @@ it('AC-14: password change is implicit', () => {
   expect(findCatalogEntry('session.password.change')?.access).toBe('implicit');
 });
 
+it('US-003 AC-13/14: session.read is an implicit any-scope permission', () => {
+  expect(IMPLICIT_KEYS.has('session.read')).toBe(true);
+  expect(findCatalogEntry('session.read')).toMatchObject({ key: 'session.read', access: 'implicit', scope: 'any' });
+});
+
 const PUBLIC_KEY_LIST = [
   'session.login',
   'session.refresh',
@@ -55,6 +60,7 @@ const PUBLIC_KEY_LIST = [
 const IMPLICIT_KEY_LIST = [
   'auth.me.read',
   'auth.me.update',
+  'session.read',
   'session.logout',
   'session.password.change',
   'approval.request.cancel',
@@ -100,6 +106,7 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'approval.decide': 'any',
   'approval.request.cancel': 'any',
   'auth.me.update': 'any',
+  'session.read': 'any',
   'approval.policy.read': 'project',
   'approval.policy.manage': 'any',
   'audit.read': 'global',
