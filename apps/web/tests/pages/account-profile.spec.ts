@@ -1,6 +1,6 @@
 import { jest, test, expect, beforeEach } from '@jest/globals'
 import { nextTick, ref } from 'vue'
-import { mountSfc } from '../helpers/mount-sfc'
+import { mountSfc, webFile } from '../helpers/mount-sfc'
 import en from '../../i18n/locales/en.json'
 import zh from '../../i18n/locales/zh.json'
 
@@ -9,7 +9,7 @@ const patch = jest.fn<(...args: [string, { name: string }]) => Promise<{ name: s
 const success = jest.fn()
 const error = jest.fn()
 let translate: (key: string) => string
-const page = () => mountSfc('pages/settings/account.vue', {
+const page = () => mountSfc(webFile('pages', 'settings', 'account.vue'), {
   globals: {
     useI18n: () => ({ t: translate }),
     useAppToast: () => ({ success, error }),

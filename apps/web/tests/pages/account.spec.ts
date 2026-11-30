@@ -1,6 +1,6 @@
 import { jest, test, expect, beforeEach } from '@jest/globals'
 import { nextTick } from 'vue'
-import { mountSfc } from '../helpers/mount-sfc'
+import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { ApiError } from '~/composables/useApi'
 import { isCurrentPasswordWrong } from '~/composables/usePasswordActions'
 
@@ -9,7 +9,7 @@ const profilePatch = jest.fn(async () => ({ name: 'Ann' }))
 const authUser = { value: { id: 'user-1', email: 'ann@example.com', name: 'Ann' } }
 const success = jest.fn()
 const error = jest.fn()
-const page = () => mountSfc('pages/settings/account.vue', {
+const page = () => mountSfc(webFile('pages', 'settings', 'account.vue'), {
   globals: { useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success, error }), useHead: () => undefined, useAuth: () => ({ user: authUser }), useApi: () => ({ $api: { patch: profilePatch } }) },
   components: { Button: { template: '<button><slot /></button>' } },
   // Only the transport is stubbed: the page keeps the real wrong-password predicate,
