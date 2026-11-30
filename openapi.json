@@ -301,6 +301,36 @@
         ]
       }
     },
+    "/api/auth/sessions/revoke-others": {
+      "post": {
+        "operationId": "AuthController_revokeOtherSessions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeOtherSessionsResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke all other live sessions of the current user",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/logout": {
       "post": {
         "operationId": "AuthController_logout",
@@ -17968,6 +17998,18 @@
           "createdAt",
           "lastActiveAt",
           "current"
+        ]
+      },
+      "RevokeOtherSessionsResponseDto": {
+        "type": "object",
+        "properties": {
+          "revoked": {
+            "type": "number",
+            "description": "Number of other live sessions revoked"
+          }
+        },
+        "required": [
+          "revoked"
         ]
       },
       "PasswordResetRequestDto": {

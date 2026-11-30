@@ -350,6 +350,26 @@ export class AuthService {
     await withAuthSessionCacheLock(sessionId, () => this.cache.invalidate(authSessionCacheKey(sessionId)));
   }
 
+  /** Revoke every other live session and evict its cached activity only after the audit transaction commits. */
+  async revokeOtherSessions(principal: KodaPrincipal): Promise<number> {
+    if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
+    const now = new Date();
+    const revokedIds = await this.audit.audited(
+      () => this.authSessions.revokeAllForUser(principal.id, 'user-revoke', now, principal.sessionId),
+      (ids) => ({
+        key: 'session.revoke',
+        resourceType: 'user',
+        resourceId: principal.id,
+        projectId: null,
+        summary: `other sessions revoked: ${ids.length}`,
+      }),
+    );
+    for (const id of revokedIds) {
+      await withAuthSessionCacheLock(id, () => this.cache.invalidate(authSessionCacheKey(id)));
+    }
+    return revokedIds.length;
+  }
+
   async updateProfile(principal: KodaPrincipal, dto: UpdateProfileDto): Promise<UserResponseDto> {
     if (!isUserPrincipal(principal)) throw new AuthException({}, 'auth');
     const user = await this.authRepo.findUserById(principal.id);

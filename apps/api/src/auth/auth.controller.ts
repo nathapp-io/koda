@@ -19,7 +19,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { AuthResponseDto, UserResponseDto } from './dto/auth-response.dto';
 import { RegistrationStatusDto } from './dto/registration-status.dto';
-import { SessionDto } from './dto/session.dto';
+import { RevokeOtherSessionsResponseDto, SessionDto } from './dto/session.dto';
 import { Public, Principal, JwtRefreshGuard } from '@nathapp/nestjs-auth';
 import type { IPrincipal } from './types';
 import { Throttle } from '@nathapp/nestjs-throttler';
@@ -192,6 +192,18 @@ export class AuthController {
   async revokeSession(@Principal() user: KodaPrincipal, @Param('id') id: string) {
     await this.authService.revokeSession(user, id);
     return JsonResponse.Ok({});
+  }
+
+  @Post('sessions/revoke-others')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Revoke all other live sessions of the current user' })
+  @ApiResponse({ status: 200, type: RevokeOtherSessionsResponseDto })
+  @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
+  @UseGuards(RequiresGuard)
+  @Requires('session.revoke')
+  async revokeOtherSessions(@Principal() user: KodaPrincipal) {
+    return JsonResponse.Ok({ revoked: await this.authService.revokeOtherSessions(user) });
   }
 
   @Post('logout')
