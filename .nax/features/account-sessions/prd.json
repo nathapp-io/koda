@@ -3,7 +3,7 @@
   "feature": "account-sessions",
   "branchName": "feat/account-sessions",
   "createdAt": "2026-11-30T15:07:24.831Z",
-  "updatedAt": "2026-11-30T16:34:49.500Z",
+  "updatedAt": "2026-11-30T16:41:29.153Z",
   "userStories": [
     {
       "id": "US-001",
@@ -660,14 +660,17 @@
         "US-005",
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Uses established confirmation/API/toast patterns in an existing component, but destructive session controls require strict security TDD."
+        "reasoning": "Uses established confirmation/API/toast patterns in an existing component, but destructive session controls require strict security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/AccountSessions.vue",
@@ -701,7 +704,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "985f81040d988f00e16f1f03bf364d3e4972c13d"
     },
     {
       "id": "US-009",
