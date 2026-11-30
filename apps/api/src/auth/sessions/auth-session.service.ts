@@ -214,6 +214,21 @@ export class AuthSessionService {
     return this.sessions.revokeActiveSessionsOfUser(userId, reason, now, exceptSessionId);
   }
 
+  /**
+   * Ends one *live* session the caller owns (auth-sessions US-004).
+   *
+   * No transaction of its own and no audit entry: the caller runs this inside the `audited(...)`
+   * transaction that records `session.revoke`, so the revoke and the entry commit or roll back
+   * together — a false answer is then a 404 that leaves no trace.
+   *
+   * False means nothing was written: an unknown id, another user's session, a row that already ended
+   * and one that has expired are indistinguishable on purpose, because the caller may only name a
+   * session of its own that is still live.
+   */
+  async revokeLive(sessionId: string, userId: string, reason: SessionRevokeReason, now: Date): Promise<boolean> {
+    return this.sessions.revokeOwnedLiveSession(sessionId, userId, reason, now);
+  }
+
   /** Lists this user's live sessions, ordered by recent activity with a stable id tie-breaker. */
   async listActive(userId: string, now: Date): Promise<AuthSessionDomain[]> {
     return this.sessions.listActiveSessionsOfUser(userId, now);

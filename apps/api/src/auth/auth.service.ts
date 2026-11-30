@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { JwtStrategyProvider, JwtRefreshStrategyProvider } from '@nathapp/nestjs-auth';
-import { AuthException, ForbiddenAppException } from '@nathapp/nestjs-common';
+import { AuthException, ForbiddenAppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { CacheManager } from '@nathapp/nestjs-cache';
 import * as bcrypt from 'bcrypt';
@@ -310,6 +310,44 @@ export class AuthService {
   async listSessions(principal: KodaPrincipal, now: Date) {
     if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
     return this.authSessions.listActive(principal.id, now);
+  }
+
+  /**
+   * Ends one other session of the caller (auth-sessions US-004).
+   *
+   * The refusals come first and write nothing: a principal with no session of its own (an agent API
+   * key, or a legacy access token without a `sid`) has no devices to manage, and its own session
+   * cannot be ended here — Sign out exists for that, and answering 400 keeps a user from throwing
+   * itself out with a stale page.
+   *
+   * The revoke is then the audited work: a target that is not one of the caller's live sessions
+   * answers 404 from *inside* the transaction, so the row and the `session.revoke` entry roll back
+   * together and a refused request leaves no trace. Afterwards the revoked session's cached activity
+   * is evicted under the same per-session lock the fill takes, so the device's access token stops
+   * working on its next request instead of when the 60 s TTL runs out.
+   */
+  async revokeSession(principal: KodaPrincipal, sessionId: string): Promise<void> {
+    if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
+    if (sessionId === principal.sessionId) throw new ValidationAppException({}, 'auth.sessionCurrent');
+    const now = new Date();
+
+    await this.audit.audited(
+      async () => {
+        const revoked = await this.authSessions.revokeLive(sessionId, principal.id, 'user-revoke', now);
+        if (!revoked) throw new NotFoundAppException({}, 'auth.sessionNotFound');
+      },
+      () => ({
+        key: 'session.revoke',
+        resourceType: 'user',
+        resourceId: principal.id,
+        projectId: null,
+        summary: 'session revoked',
+      }),
+    );
+
+    // Direct key, not a tag: the MEMORY strategy has no tag registry (see `logout`). The lock keeps a
+    // fill that read the store before this revoke from writing its stale answer after the eviction.
+    await withAuthSessionCacheLock(sessionId, () => this.cache.invalidate(authSessionCacheKey(sessionId)));
   }
 
   async updateProfile(principal: KodaPrincipal, dto: UpdateProfileDto): Promise<UserResponseDto> {

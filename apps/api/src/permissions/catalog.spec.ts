@@ -43,6 +43,18 @@ it('US-003 AC-13/14: session.read is an implicit any-scope permission', () => {
   expect(findCatalogEntry('session.read')).toMatchObject({ key: 'session.read', access: 'implicit', scope: 'any' });
 });
 
+it('US-004 AC-13/14: session.revoke is an implicit any-scope permission', () => {
+  expect(IMPLICIT_KEYS.has('session.revoke')).toBe(true);
+  expect(findCatalogEntry('session.revoke')).toMatchObject({
+    key: 'session.revoke',
+    access: 'implicit',
+    scope: 'any',
+    approval: { approvable: false, floor: 'none', default: 'none' },
+  });
+  // The audit entry the revoke records names the same key, so it must resolve in the catalog.
+  expect(findCatalogEntry('session.revoke')?.principals).toEqual(['user', 'agent']);
+});
+
 const PUBLIC_KEY_LIST = [
   'session.login',
   'session.refresh',
@@ -61,6 +73,7 @@ const IMPLICIT_KEY_LIST = [
   'auth.me.read',
   'auth.me.update',
   'session.read',
+  'session.revoke',
   'session.logout',
   'session.password.change',
   'approval.request.cancel',
@@ -107,6 +120,7 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'approval.request.cancel': 'any',
   'auth.me.update': 'any',
   'session.read': 'any',
+  'session.revoke': 'any',
   'approval.policy.read': 'project',
   'approval.policy.manage': 'any',
   'audit.read': 'global',

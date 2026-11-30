@@ -204,6 +204,28 @@ export class PrismaAuthSessionRepository extends AbstractPrismaRepository<AuthSe
     return count > 0;
   }
 
+  /**
+   * Revokes one session only when it belongs to `userId` and is still live at `now`. The affected
+   * count is the answer, so an unknown id, another user's session, an already revoked row and an
+   * expired one are all the same answer: nothing was written (auth-sessions US-004).
+   *
+   * `revokeOwnedSession` above is deliberately not reused: logout ends a session that is already
+   * expired too (there is nothing left to protect), while a revoke a user asks for only names a
+   * session that is still live, so an expired row is not found.
+   */
+  async revokeOwnedLiveSession(
+    sessionId: string,
+    userId: string,
+    reason: SessionRevokeReason,
+    now: Date,
+  ): Promise<boolean> {
+    const { count } = await this.db.authSession.updateMany({
+      where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: now } },
+      data: { revokedAt: now, revokedReason: reason },
+    });
+    return count > 0;
+  }
+
   /** Revoke only live sessions owned by the user, leaving the optional caller session intact. */
   async revokeActiveSessionsOfUser(userId: string, reason: SessionRevokeReason, now: Date, exceptSessionId?: string): Promise<string[]> {
     const rows = await this.db.authSession.updateManyAndReturn({

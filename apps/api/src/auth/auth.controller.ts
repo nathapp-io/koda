@@ -1,11 +1,13 @@
 import {
   Controller,
+  Delete,
   Post,
   Get,
   Patch,
   Body,
   HttpCode,
   HttpStatus,
+  Param,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -170,6 +172,26 @@ export class AuthController {
       lastActiveAt: session.lastActiveAt.toISOString(),
       current: isUserPrincipal(user) && session.id === user.sessionId,
     })));
+  }
+
+  /**
+   * auth-sessions US-004: ends one other device of the caller. `session.revoke` is an implicit key, so
+   * the guard admits any authenticated principal and the handler's own refusal is what answers an
+   * agent key or a session-less token with 401.
+   */
+  @Delete('sessions/:id')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Revoke one other session of the current user' })
+  @ApiResponse({ status: 200, description: 'Session revoked' })
+  @ApiResponse({ status: 400, description: 'Use Sign out to end the current session' })
+  @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
+  @ApiResponse({ status: 404, description: 'Session not found' })
+  @UseGuards(RequiresGuard)
+  @Requires('session.revoke')
+  async revokeSession(@Principal() user: KodaPrincipal, @Param('id') id: string) {
+    await this.authService.revokeSession(user, id);
+    return JsonResponse.Ok({});
   }
 
   @Post('logout')
