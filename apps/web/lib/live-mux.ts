@@ -101,15 +101,20 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
 
   /** Closes the current connection and opens one carrying the channels that still have an open source. */
   const reconnect = (): void => {
-    // A late owner missed @open, so signal the existing owners before replacing the source.
-    const ownersToReset = new Set([...lateJoinOwners.values()].flat())
+    const channels = channelsInUse()
+    const oldChannels = physical?.channels ?? []
+    // Existing channels must observe a reconnect before their old transport closes. A newly
+    // added channel has no connection to recover, and closed virtual sources are excluded.
+    const ownersToReset = new Set([
+      ...sources.filter((source) => oldChannels.includes(source.channel) && channels.includes(source.channel)),
+      ...[...lateJoinOwners.values()].flat(),
+    ])
     for (const owner of ownersToReset) {
       if (owner.readyState === EVENT_SOURCE_CLOSED || !sources.includes(owner)) continue
       owner.readyState = 0
       owner.onerror?.({})
     }
     lateJoinOwners.clear()
-    const channels = channelsInUse()
     closePhysical()
     if (channels.length === 0) return
     physical = { source: deps.createEventSource(muxUrl(channels)), channels, openedChannels: new Set(), events: new Set() }
