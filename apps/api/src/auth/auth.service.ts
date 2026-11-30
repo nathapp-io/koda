@@ -9,6 +9,7 @@ import { AuditRecorder } from '../audit/audit-recorder.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { isUserPrincipal, type KodaPrincipal } from './principal/koda-principal.types';
 import type { IPrincipal } from './types';
 import { AuthResponseDto, UserResponseDto } from './dto/auth-response.dto';
@@ -299,6 +300,24 @@ export class AuthService {
       throw new Error('Signed refresh token did not contain a valid exp claim');
     }
     return new Date(claims.exp * 1000);
+  }
+
+  async updateProfile(principal: KodaPrincipal, dto: UpdateProfileDto): Promise<UserResponseDto> {
+    if (!isUserPrincipal(principal)) throw new AuthException({}, 'auth');
+    const user = await this.authRepo.findUserById(principal.id);
+    if (!user || user.disabled) throw new AuthException({}, 'auth');
+
+    const updated = await this.audit.audited(
+      () => this.authRepo.updateUserName(user.id, dto.name),
+      () => ({
+        key: 'auth.me.update',
+        resourceType: 'user',
+        resourceId: user.id,
+        projectId: null,
+        summary: 'profile updated',
+      }),
+    );
+    return this.userResponse(updated);
   }
 
   async changePassword(principal: KodaPrincipal, dto: ChangePasswordDto): Promise<void> {

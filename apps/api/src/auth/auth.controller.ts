@@ -2,6 +2,7 @@ import {
   Controller,
   Post,
   Get,
+  Patch,
   Body,
   HttpCode,
   HttpStatus,
@@ -13,6 +14,7 @@ import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { AuthResponseDto, UserResponseDto } from './dto/auth-response.dto';
 import { RegistrationStatusDto } from './dto/registration-status.dto';
 import { Public, Principal, JwtRefreshGuard } from '@nathapp/nestjs-auth';
@@ -120,6 +122,19 @@ export class AuthController {
     // passwordHash — map through UserResponseDto (the same DTO login/register
     // use) so the hash is never serialized in the response.
     return JsonResponse.Ok(await this.authService.userResponse(validatedUser));
+  }
+
+  @Patch('me')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Update the current user display name' })
+  @ApiResponse({ status: 200, type: UserResponseDto })
+  @ApiResponse({ status: 400, description: 'Invalid profile name' })
+  @ApiResponse({ status: 401, description: 'Missing or invalid token' })
+  @UseGuards(RequiresGuard)
+  @Requires('auth.me.update')
+  async updateMe(@Principal() user: KodaPrincipal, @Body() dto: UpdateProfileDto) {
+    return JsonResponse.Ok(await this.authService.updateProfile(user, dto));
   }
 
   @Post('password')

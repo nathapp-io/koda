@@ -78,6 +78,11 @@ export class PrismaAuthRepository {
     return m ? this.toDomain(m) : null;
   }
 
+  async updateUserName(userId: string, name: string): Promise<UserDomain> {
+    const user = await this.db.user.update({ where: { id: userId }, data: { name } });
+    return this.toDomain(user);
+  }
+
   async updatePasswordHash(userId: string, passwordHash: string): Promise<void> {
     await this.db.user.update({ where: { id: userId }, data: { passwordHash } });
   }

@@ -25,6 +25,27 @@ describe('AuthService', () => {
   let authRepo: PrismaAuthRepository;
   let moduleRef: TestingModule;
 
+  it('US-002 AC-10: refuses a disabled profile without writing or auditing', async () => {
+    mockAuthRepository.findUserById.mockResolvedValue({ ...mockUser, disabled: true });
+    await expect(service.updateProfile(
+      { actorType: 'user', id: mockUser.id, role: 'MEMBER', email: mockUser.email, name: mockUser.name, blacklisted: false, revoked: false, authorities: [] },
+      { name: 'New Name' },
+    )).rejects.toBeInstanceOf(AuthException);
+    expect(mockAuthRepository.updateUserName).not.toHaveBeenCalled();
+    expect(mockAuditRecorder.audited).not.toHaveBeenCalled();
+  });
+
+  it('US-002 AC-11: updates a sessionless user profile', async () => {
+    const updated = { ...mockUser, name: 'New Name' };
+    mockAuthRepository.updateUserName.mockResolvedValue(updated);
+    const result = await service.updateProfile(
+      { actorType: 'user', id: mockUser.id, role: 'MEMBER', email: mockUser.email, name: mockUser.name, blacklisted: false, revoked: false, authorities: [] },
+      { name: 'New Name' },
+    );
+    expect(mockAuthRepository.updateUserName).toHaveBeenCalledWith(mockUser.id, 'New Name');
+    expect(result.name).toBe('New Name');
+  });
+
   it('AC-9: refuses a legacy user without a session before writes', async () => {
     const principal = { actorType: 'user' as const, id: 'u1', role: 'MEMBER' as const, email: 'u@example.test', name: 'U', blacklisted: false, revoked: false, authorities: [] };
     await expect(service.changePassword(principal, { currentPassword: 'old', newPassword: 'Newpass1!' })).rejects.toBeInstanceOf(AuthException);
@@ -56,6 +77,7 @@ describe('AuthService', () => {
     findUserById: vi.fn(),
     bumpTokenVersion: vi.fn(),
     updatePasswordHash: vi.fn(),
+    updateUserName: vi.fn(),
     lockUser: vi.fn(),
   };
 

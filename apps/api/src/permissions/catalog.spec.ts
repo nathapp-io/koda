@@ -54,6 +54,7 @@ const PUBLIC_KEY_LIST = [
 
 const IMPLICIT_KEY_LIST = [
   'auth.me.read',
+  'auth.me.update',
   'session.logout',
   'session.password.change',
   'approval.request.cancel',
@@ -98,6 +99,7 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'role.binding.owner': 'global',
   'approval.decide': 'any',
   'approval.request.cancel': 'any',
+  'auth.me.update': 'any',
   'approval.policy.read': 'project',
   'approval.policy.manage': 'any',
   'audit.read': 'global',

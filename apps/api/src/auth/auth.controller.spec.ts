@@ -40,6 +40,7 @@ const mockUser = {
     refresh: vi.fn(),
     validateUser: vi.fn(),
     userResponse: vi.fn(async () => mockUser),
+    updateProfile: vi.fn(async () => mockUser),
     generateAccessToken: vi.fn(),
     generateRefreshToken: vi.fn(),
     logout: vi.fn(),
@@ -76,6 +77,7 @@ const mockUser = {
       ['login', 'session.login'],
       ['refresh', 'session.refresh'],
       ['me', 'auth.me.read'],
+      ['updateMe', 'auth.me.update'],
       ['logout', 'session.logout'],
     ] as const)('%s declares @Requires(%s)', (handler, key) => {
       const fn = (AuthController.prototype as unknown as Record<string, object>)[handler];
