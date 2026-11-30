@@ -3,7 +3,7 @@
   "feature": "account-sessions",
   "branchName": "feat/account-sessions",
   "createdAt": "2026-11-30T15:07:24.831Z",
-  "updatedAt": "2026-11-30T15:07:24.831Z",
+  "updatedAt": "2026-11-30T15:41:27.934Z",
   "userStories": [
     {
       "id": "US-001",
@@ -34,14 +34,17 @@
         "migration"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Cross-module issuance signatures, persistence and migration affect credential fencing and session creation; security-critical session work requires strict isolated TDD."
+        "reasoning": "Cross-module issuance signatures, persistence and migration affect credential fencing and session creation; security-critical session work requires strict isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/auth/sessions/auth-session.service.ts",
@@ -122,7 +125,11 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "3dfc9cfaf806c895b36e441477edb28116ebbef8"
     },
     {
       "id": "US-002",
@@ -181,7 +188,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-003",
@@ -272,7 +282,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-004",
@@ -381,7 +394,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-005",
@@ -441,7 +457,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-006",
@@ -506,7 +525,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-007",
@@ -575,7 +597,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-008",
@@ -649,7 +674,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-009",
@@ -693,7 +721,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     }
   ],
   "analysis": "CONTEXT AND ARCHITECTURE\nThis is an enhancement of the existing account-profile feature (#559), the second of the three ordered R3-50 slices: account-profile, account-sessions, account-2fa. It does not replace authentication or introduce an administrative session console. The API owns session state, ownership checks, transactions, permissions and audit. The web consumes the API and parses User-Agent display labels. Contrary to the automatically detected Next.js metadata, apps/web is Nuxt 4/Vue: apps/web/package.json:6-15 contains nuxt/Jest commands and :32-40 declares Nuxt and Vue. The API uses NestJS/Fastify, Prisma and Vitest with Nathapp integrations (apps/api/package.json:8-34,44-70). Follow .nax/mono/apps/api/context.md and .nax/mono/apps/web/context.md, never generated AGENTS.md as an authoring source. Direct reads and text searches were used because codebase-memory MCP is unavailable in this session. The Nathapp capability catalog at .nax/rules/nathapp-packages.md:9-23 requires find_package -> get_usage -> get_example -> get_api when its documentation MCP is available; it was unavailable during drafting. Reuse existing Nathapp response, exception, transaction and caching patterns rather than inventing a second auth system. Every story receives three-session-tdd under the explicit session/security override, even display helpers and the binding endpoint-test story.\n\nSCHEMA AND CLIENT CAPTURE\napps/api/prisma/schema.prisma:450-461 defines AuthSession without client metadata. Its RefreshToken sibling at :468-478 separately stores usedUaHash and usedIp for lost-response recovery; these must not change. US-001 adds nullable userAgent/ip plus lastActiveAt default(now()), with the exact additive migration 20261220090000_auth_session_client. Add the columns and then update existing lastActiveAt to createdAt, not deployment time. Old raw client values remain null. Deploy the migration before code reading the new fields, regenerate the ignored Prisma client with bun run db:generate, and verify migration deployment/backfill independently of db-push tests. The spec's migrate-diff verification intent is no schema drift; translate its older command flags to installed Prisma 7 equivalents if necessary. No retention or destructive changes are needed.\napps/api/src/auth/sessions/refresh-client.ts:16-34 defines RefreshRequestLike and the existing hash-based refresh client. Add SessionClient and sessionClientFrom alongside it: first User-Agent array entry, slice(0,512) UTF-16 code units, empty/absent -> null, IP from getClientIp(req), not Fastify req.ip or untrusted forwarded headers. Keep refreshClientFrom/refreshClientOf and hash binding unchanged. apps/api/src/auth/sessions/auth-session.domain.ts:19-48 contains the affected domain/create shapes. apps/api/src/auth/sessions/prisma-auth-session.repository.ts:44-75 contains mappings/createSession; carry all three columns through toDomain and maintain the repository mapping contract while writing client fields on create.\n\nISSUANCE DEPENDENCIES AND REGRESSION SURFACE\napps/api/src/auth/auth.controller.ts:43-55,71-82 currently delegates register/login without request context; both gain @Req() and sessionClientFrom. apps/api/src/auth/auth.service.ts:57-128,136-165,278-295 contains register/login/issueSession; client becomes a required argument, before the optional issueSession fence. Preserve the credential fence at :155-164: it locks and rechecks the proved password hash before session creation. Dropping or mispositioning it could let a login survive a concurrent password change. apps/api/src/auth/sessions/auth-session.service.ts:74-87 creates session and first token within bookkeeping and one transaction; preserve fence ordering and atomicity. apps/api/src/projects/invites/public-invites.controller.ts:38-50 passes a third client argument to acceptance; apps/api/src/projects/invites/invite-acceptance.service.ts:65-109 must still issue the session only after the invite/account/binding transaction commits. Search found issueSession production callers in AuthService and InviteAcceptanceService.\nRequired-argument changes affect auth.service.spec.ts:204-229,257 onward; auth.controller.spec.ts:99-145; invite-acceptance.service.spec.ts; public-invites.controller.spec.ts; auth-session.service.spec.ts:89-124,321; test/integration/auth/auth-sessions.integration.spec.ts:88; and three starts in session-logout.integration.spec.ts:109,250,272. Update old argument lists and exact call expectations with named or null clients without weakening other assertions. Existing session-issuance.integration.spec.ts:25-59 proves JWT sid/jti and persisted expiry consistency and supplies issuance fixtures. New session-client unit/integration files cover extraction and all three HTTP entry points.\n\nREFRESH ACTIVITY\napps/api/src/auth/sessions/auth-session.service.ts:100-177 slides expiry before marking token use and branching into first use, 30-second grace, lost-response recovery or reuse. US-002 only adds input.client.ip to slideExpiry and extends persistence. apps/api/src/auth/sessions/prisma-auth-session.repository.ts:86-92 already conditionally updates revokedAt:null/expiresAt>now and returns affected count. Retain those filters and expiry update, set lastActiveAt:now, and include ip only when non-null. Null does not erase the previous IP. Grace and recovery also update activity because the slide happens first. Do not add ordinary-request writes or change token recovery semantics. Update the exact slideExpiry expectations in auth-session.service.spec.ts. Existing refresh-rotation.integration.spec.ts:64-101 provides login, refresh and trusted-proxy setup; retain its recovery, hash-binding and reuse regressions.\n\nLIST CONTRACT AND PERMISSIONS\nUS-003 adds GET /auth/sessions on the existing AuthController with RequiresGuard and the implicit session.read key. Controller patterns are at apps/api/src/auth/auth.controller.ts:119-152. Return JsonResponse.Ok containing an explicitly mapped SessionDto array with exactly six fields; never return userId, expiry, revocation data or token rows. Convert both dates to ISO strings and compare each id against principal.sessionId for current. Repository query is scoped to principal.id, excludes revoked and expired rows, and sorts lastActiveAt descending then id ascending. No pagination/cap is specified.\nUserPrincipal.sessionId is optional at apps/api/src/auth/principal/koda-principal.types.ts:8-16 and isUserPrincipal is at :41-42. All three management services must reject agents and legacy user tokens without sid with AuthException({}, 'auth') (401), like changePassword at auth.service.ts:320-322. Implicit permission alone does not establish a user/session principal. apps/api/src/permissions/requires.guard.ts:45-59 refuses unknown keys, so session.read joins IMPLICIT_KEYS and NEW_KEY_SCOPES ('any') in catalog.ts:76-90,124-132 in the same story as the route. It must allow a user with no role bindings. Update catalog.spec.ts mirrors at :55,:95 and role-matrix.spec.ts:224 count 254 -> 255, regenerating __snapshots__/role-matrix.json using its update mode (role-matrix.spec.ts:11-18). Regenerate root openapi.json with bun run api:export-spec. Follow supported generation workflow if CLI regeneration is invoked, but this feature commits only openapi.json, never edits generated CLI files or adds CLI UI. profile-update.integration.spec.ts:123-137,155-166 demonstrates agent authentication and role-less implicit access; project-role-permissions.integration.spec.ts supplies related permissions fixtures.\n\nREVOCATION, TRANSACTIONS AND CACHE SAFETY\nUS-004 adds a new revokeOwnedLiveSession rather than modifying logout's revokeOwnedSession at prisma-auth-session.repository.ts:175-187, which intentionally omits expiry. The new method uses one conditional update on id/userId/revokedAt:null/expiresAt>now and returns whether a row changed. AuthSessionService.revokeLive delegates without a separate transaction; AuthService owns the audited transaction. Reject the current id before writes with ValidationAppException({}, 'auth.sessionCurrent'). For false affected count, throw NotFoundAppException({}, 'auth.sessionNotFound') inside audited so no audit is committed. Add user-revoke to the local union and schema comment in US-004, not earlier.\napps/api/src/audit/audit-recorder.service.ts:40-55 records mutation/audit together and rejects an unregistered catalog key. session.revoke therefore lands with US-004's route/audit, including catalog mirrors, matrix count 255 -> 256 and regenerated snapshot. Success summaries must be exactly 'session revoked' or 'other sessions revoked: <n>', resourceType user, resourceId caller.id, projectId null. US-005 reuses AuthSessionService.revokeAllForUser at auth-session.service.ts:193-195 and revokeActiveSessionsOfUser at prisma-auth-session.repository.ts:191-198; the latter already filters live owned sessions and excludes exceptSessionId. Use returned ids for the response count and evictions. Audit bulk revocation even if zero ids are returned.\napps/api/src/auth/auth.service.ts:331-369,387-411 demonstrates audited mutations followed by cache eviction. apps/api/src/auth/jwt-auth.provider.ts:47-86 caches session activity for 60 seconds and maps sid to sessionId; it deliberately permits legacy access generally, but these new methods must refuse legacy tokens. Every successful revoked id must be evicted after commit using withAuthSessionCacheLock(id, () => cache.invalidate(authSessionCacheKey(id))). token-version.cache.ts:24-68 explains why the shared lock is essential: a pre-revoke fill must not repopulate active:true after eviction. Do not bump tokenVersion (would sign out the caller) or substitute MEMORY cache tag invalidation (does not match the direct key). Existing session-logout.integration.spec.ts:142-170 warms/pauses the activity cache and is the regression pattern; test immediate GET /auth/me 401 after a warm read plus revoked refresh refusal. Keep logout and refresh conditional-update semantics; no new refresh-versus-user-revoke race test is required. Add API error translations in src/i18n/{en,zh}/auth.json; invites.json:7-10 demonstrates ValidationAppException's -2/400 shape. Regenerate openapi.json for each new route.\n\nWEB INTEGRATION\napps/web/package.json:21-58 has no ua-parser-js yet. US-006 adds only MIT ~1.0.41 and compatible @types/ua-parser-js, updates root bun.lock via Bun install and uses the named { UAParser } import. Pure describeSessionDevice must explicitly return null/null for null/empty input rather than infer the viewer's browser. sessionDeviceLabel translates both-known/unknown labels and returns a sole known value unchanged. tests/i18n/passwords-locale-parity.spec.ts:7-12 pins 23 auth.account keys: append sessions, preserving all other assertions. Each story adds its first-used nested locale keys in both languages using targeted edits, not full-file reformatting; used-keys-exist.spec.ts checks literal translation calls.\napps/web/pages/settings/account.vue:75-120 contains profile/password inside max-w-md. US-007 widens only the outer section to max-w-3xl, leaves each form block max-w-md and appends AccountSessions after password-form. The child owns its h2, mount-time GET, API-order rows, parsed device label, IP/unknown fallback, timestamps, current badge and non-current buttons. useLocalDates at lib/local-dates.ts:9-29 is hydration-safe and reactively reads locale; use dateTime for both dates. apps/web/composables/useApi.ts:53-72 unwraps JsonResponse, so the child receives SessionDto[] and {revoked:number} directly; :82-106 provides extractApiError. List failure is an inline alert with Retry, not a mutation toast. Treat UA-derived labels and IP as text, not HTML.\nUS-008 extends the child with useConfirm().confirm from composables/useConfirm.ts:3-22, invoked only in client event handlers and never via native confirm. Single revoke uses the displayed device label as body, requires true before DELETE, toasts success and reloads; failures toast extractApiError and keep the row. Dynamic ids use apiPath (lib/api-path.ts:11-19 encodes each interpolated segment). Bulk action exists only with a non-current row, uses the API's revoked count in its success toast, and reloads after success. Use only success/error toast methods (composables/useAppToast.ts:8-26).\nMounted tests use tests/helpers/mount-sfc.ts:35-48,139-158, explicit Button/Badge stubs and globals for useApi/useAppToast/useConfirm/useI18n. It auto-registers only real fleet components; page tests must stub AccountSessions. Existing account-profile.spec.ts:12-21,49-53 has a patch-only API mock and pins profile/password heading order; preserve those regressions with a child stub, not accidental nested GET requests. New account-sessions.spec.ts mounts the actual child, flushes promises and asserts translation key AND params, including dateTime results and bulk count. US-008 updates docs/ux/redesign/AUDIT-2026-11.md:256 and MASTER-PLAN.md:5,65,161 Status/Decisions log to record sessions done while account-2fa remains; do not close the full R3-50 arc or claim unrelated deferred work was implemented.\n\nTESTING, ORDER AND RISKS\nThe binding US-009 is retained despite the generic no-test-only-story guidance. .nax/rules/api-testing.md:16-20 requires happy/error endpoint coverage in test/e2e/api-endpoint/endpoint.e2e.spec.ts. That suite's shared tokens at :223-319 are used by many later endpoints and must never be revoked by new cases. Mirror isolated registration and resetThrottle in its password-change lifecycle at :324-360. GET success can use the shared token; mutation cases register fresh users, and DELETE success logs in a second time to revoke the first sid using the second access token. Existing cases stay in the same file.\nAPI units use vi.*, generated Prisma imports and DB-free mocks; DB-backed cases use canRunDbTests(), fixtureDb, bootHttpApp and role-binding fixtures, not legacy membership tables. Normal API test excludes integration/e2e (package.json:12-21); run host testScoped with DB mode for new integration/e2e files, not only unit tests or sandbox-skipped runs. The shared DB gate skips only as documented with NAX_SANDBOXED=1; skipped tests are not verification. DB-mode runs reset a local test database, so serialize them or use private containers for another worktree. Reuse bootHttpApp's existing listener rather than listening twice. API generated acceptance runs with vitest.nax.config.ts, web acceptance with bun test; never move/edit generated acceptance files. Verify migration SQL/backfill separately from db-push-based behavior suites.\nRequired dependency order: US-001 and US-006 can start independently; US-002 and US-003 follow US-001; US-004 follows US-003; US-005 follows US-004; US-007 joins US-003/US-006; US-008 joins US-005/US-007; US-009 follows US-005. Retain prescribed workdirs even where root OpenAPI/lockfile/docs are incidental outputs. Principal risks are required-argument breakage, dropped credential fences, schema/generated-client drift, private or foreign session disclosure, incorrect agent 403 instead of 401, audits on failed revokes, stale activity caches, null-IP erasure, AGPL parser upgrades, broad locale changes and profile/password test regression. No application code or runtime validation was executed during PRD drafting.\n\nADVERSARIAL REFINE AUDIT\nCompared all 102 numbered specification criteria individually against the draft and retained them in their original stories and original order. Mapping from spec local AC number to PRD acceptanceCriteria position: US-001: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13. US-002: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8. US-003: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14. US-004: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14. US-005: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10. US-006: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9. US-007: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14. US-008: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14. US-009: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6. Preserved every qualifier, including revoked-row activity unchanged, already-revoked no-audit behavior, expiresAt-in-past with revokedAt null, warm-cache preconditions, role-less access and bidirectional locale parity. No deprecated grep/file/verbatim criteria occur.\nEvery story already has a negative-path criterion: US-001 missing/empty metadata (6/7), now also an explicit refusing-fence regression; US-002 revoked rows (6/7); US-003 agent/legacy refusal (10/11); US-004 current/foreign/revoked/expired/agent/legacy refusal (6-14); US-005 expired-only zero and agent/legacy refusal (7/9/10); US-006 unknown/null/empty UA (3-5); US-007 rejected GET and Retry (12/13); US-008 canceled DELETE confirmation and mutation errors (7/8/13); US-009 absent Authorization and unknown id (2/4/6). All eight failure-table rows have observable criteria. Refine adds explicit row retention on rejected bulk revoke, closing the broader web-revoke failure-table promise.\nCorrected an added DELETE criterion that ambiguously implied the untranslated auth.sessionNotFound key appeared on the HTTP wire; HTTP criteria assert 404 while the description retains the exact NotFoundAppException key for implementation. Replaced broad persisted-application-state assertions with snapshots of AuthSession/RefreshToken rows plus independent no-audit assertions. Added targeted regression criteria for the required-client start signature retaining fence refusal/no writes, slideExpiry retaining its original expiry update, logout's separate revokeOwnedSession retaining its expired-owned-row semantics, and account page profile/password payloads surviving the layout extension. The latter mirrors apps/web/tests/pages/account-profile.spec.ts:61-64 and account.spec.ts:36-40,96-107; use the existing changePassword spy/alias rather than invent a transport helper. Added account.spec.ts as the fifth US-007 context file without dropping any spec-recommended context. Additional canceled-bulk and encoded-id hardening checks remain suggestedCriteria rather than being presented as numbered spec ACs.\nAll spec-recommended context files are retained, all expectedFiles match the spec Creates lists, and no output appears in its own context list. Upstream-created fixture contexts are reachable through the unchanged binding dependencies. All nine IDs/workdirs/dependency arrays remain exactly bound. All 13 feature exclusions are retained verbatim in outOfScope; none was converted into an implementation requirement. No description contradicts the preserved ACs. Reduced US-003 complexity to medium because it uses established read/DTO/guard/catalog patterns, and US-009 to simple because it is a single-file additive suite change. Kept US-001 and US-004 complex for their cross-module issuance and audit/cache coordination, respectively. All test strategies remain three-session-tdd as required by the explicit session/security override, not by acceptance-criterion count.",
