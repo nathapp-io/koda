@@ -29,7 +29,7 @@ import { RequiresGuard } from '../permissions/requires.guard';
 import { AUTH_LOGIN_LIMIT, AUTH_LOGIN_TTL_MS } from './auth-throttle';
 import { KodaPrincipal, isUserPrincipal } from './principal/koda-principal.types';
 import { refreshClientFrom, sessionClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
-import { TwoFactorChallengeDto, TwoFactorLoginRequestDto } from './two-factor/dto/two-factor.dto';
+import { TwoFactorChallengeDto, TwoFactorEnrollmentRequestDto, TwoFactorEnrollmentResponseDto, TwoFactorEnrollmentSetupRequestDto, TwoFactorLoginRequestDto, TwoFactorSetupDto } from './two-factor/dto/two-factor.dto';
 import { TwoFactorChallengeGuard, TwoFactorChallengeKind, type TwoFactorChallengedRequest } from './two-factor/two-factor-challenge.guard';
 import { TwoFactorCodeGuard } from './two-factor/two-factor-code.guard';
 
@@ -120,6 +120,69 @@ export class AuthController {
     const challenge = req.twoFactorChallenge;
     if (challenge === undefined) throw new AuthException({}, 'auth.twoFactorChallengeInvalid');
     return JsonResponse.Ok(await this.authService.completeTwoFactorLogin(challenge, sessionClientFrom(req)));
+  }
+
+  /**
+   * @design account-2fa US-008: the first step of an enrollment the password step demanded, because the
+   * instance requires a second factor and this account has none. Public for the same reason the code step
+   * is — the challenge token is the only credential — and `TwoFactorChallengeKind('enrollment')` is what
+   * keeps an enrollment token off the code step and a sign-in token off this one. The guard claims an
+   * attempt here too, so repeated QR requests spend the same five tries the code step uses.
+   *
+   * The handler runs as the challenge's user (the guard sets `request.user` from it), which is what makes
+   * the pending secret a user action rather than an anonymous one. Nothing is audited until the
+   * enrollment completes: the secret a client has not proved yet is not a security event.
+   */
+  @Post('login/2fa/setup')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Start the two-factor enrollment a sign-in demanded' })
+  @ApiResponse({ status: 200, type: TwoFactorSetupDto })
+  @ApiResponse({ status: 401, description: 'Unknown, expired, spent or wrong-kind challenge' })
+  @ApiResponse({ status: 409, description: 'Two-factor authentication is already on' })
+  @ApiResponse({ status: 503, description: 'This server cannot offer two-factor authentication' })
+  @Public()
+  @TwoFactorChallengeKind('enrollment')
+  @UseGuards(RequiresGuard, TwoFactorChallengeGuard)
+  @Requires('session.login')
+  @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
+  async startTwoFactorEnrollment(
+    @Body() _dto: TwoFactorEnrollmentSetupRequestDto,
+    @Req() req: TwoFactorChallengedRequest,
+  ) {
+    const challenge = req.twoFactorChallenge;
+    if (challenge === undefined) throw new AuthException({}, 'auth.twoFactorChallengeInvalid');
+    return JsonResponse.Ok(await this.authService.startTwoFactorEnrollment(challenge));
+  }
+
+  /**
+   * @design account-2fa US-008: the enrollment's second step — the code for the secret the setup answered
+   * — which turns 2FA on, issues the recovery codes and completes the sign-in the password step started.
+   * The code is verified by the service against the pending secret, not by the library's force guard,
+   * because that guard ignores a setting that is not on yet. Both refusals the account route makes still
+   * apply: 409 when nothing is pending, 409 when 2FA is already on.
+   */
+  @Post('login/2fa/enroll')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Complete the two-factor enrollment a sign-in demanded and sign in' })
+  @ApiResponse({ status: 200, type: TwoFactorEnrollmentResponseDto, description: 'Session tokens and the new recovery codes' })
+  @ApiResponse({ status: 401, description: 'Unknown, expired, spent or wrong-kind challenge' })
+  @ApiResponse({ status: 403, description: 'Missing or wrong two-factor code' })
+  @ApiResponse({ status: 409, description: 'Nothing is pending, or two-factor authentication is already on' })
+  @ApiResponse({ status: 503, description: 'This server cannot offer two-factor authentication' })
+  @Public()
+  @TwoFactorChallengeKind('enrollment')
+  @UseGuards(RequiresGuard, TwoFactorChallengeGuard)
+  @Requires('session.login')
+  @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
+  async completeTwoFactorEnrollment(
+    @Body() dto: TwoFactorEnrollmentRequestDto,
+    @Req() req: TwoFactorChallengedRequest & RefreshRequestLike,
+  ) {
+    const challenge = req.twoFactorChallenge;
+    if (challenge === undefined) throw new AuthException({}, 'auth.twoFactorChallengeInvalid');
+    return JsonResponse.Ok(
+      await this.authService.completeTwoFactorEnrollment(challenge, dto['2fa'], sessionClientFrom(req)),
+    );
   }
 
   /**

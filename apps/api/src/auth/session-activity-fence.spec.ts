@@ -12,6 +12,8 @@ import { TwoFactorService } from './two-factor/two-factor.service';
 import { AuthSessionService } from './sessions/auth-session.service';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
 import { TwoFactorChallengeStore } from './two-factor/two-factor-challenge.store';
+import { InstanceSecurityService } from './two-factor/instance-security.service';
+import { TWO_FACTOR_CFG } from '../config/two-factor.config';
 import { JwtAuthProvider } from './jwt-auth.provider';
 
 /**
@@ -91,6 +93,10 @@ describe('session activity cache fence', () => {
         JwtAuthProvider,
         AuthService,
         { provide: TwoFactorService, useValue: { isEnabled: vi.fn(async () => false) } },
+        // account-2fa US-008: `login` asks the instance policy whether a second factor is required; this
+        // suite never signs in, so the answers only have to exist.
+        { provide: InstanceSecurityService, useValue: { requireTwoFactor: vi.fn(async () => false) } },
+        { provide: TWO_FACTOR_CFG, useValue: { encryptionKey: undefined } },
         { provide: PrismaAuthRepository, useValue: mockAuthRepository },
         { provide: CacheManager, useValue: cache },
         { provide: AuthSessionService, useValue: mockAuthSessions },

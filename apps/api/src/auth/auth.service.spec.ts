@@ -9,6 +9,8 @@ import { TwoFactorService } from './two-factor/two-factor.service';
 import { AuthSessionService } from './sessions/auth-session.service';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
 import { TwoFactorChallengeStore, passwordFingerprint } from './two-factor/two-factor-challenge.store';
+import { InstanceSecurityService } from './two-factor/instance-security.service';
+import { TWO_FACTOR_CFG } from '../config/two-factor.config';
 import { PrismaAuthRepository } from './prisma-auth.repository';
 import { ConfigService } from '@nestjs/config';
 import { AppException, AuthException, ForbiddenAppException, NotFoundAppException } from '@nathapp/nestjs-common';
@@ -172,6 +174,10 @@ describe('AuthService', () => {
       providers: [
         AuthService,
         { provide: TwoFactorService, useValue: { isEnabled: vi.fn(async () => false) } },
+        // account-2fa US-008: `login` asks the instance policy whether a second factor is required.
+        { provide: InstanceSecurityService, useValue: { requireTwoFactor: vi.fn(async () => false) } },
+        // The master key the enrollment branch reads; unset keeps these cases on the session path.
+        { provide: TWO_FACTOR_CFG, useValue: { encryptionKey: undefined } },
         { provide: AuditRecorder, useValue: mockAuditRecorder },
         { provide: PrismaAuthRepository, useValue: mockAuthRepository },
         { provide: ConfigService, useValue: mockConfigService },

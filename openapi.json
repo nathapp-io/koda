@@ -141,6 +141,91 @@
         ]
       }
     },
+    "/api/auth/login/2fa/setup": {
+      "post": {
+        "operationId": "AuthController_startTwoFactorEnrollment",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorEnrollmentSetupRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorSetupDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown, expired, spent or wrong-kind challenge"
+          },
+          "409": {
+            "description": "Two-factor authentication is already on"
+          },
+          "503": {
+            "description": "This server cannot offer two-factor authentication"
+          }
+        },
+        "summary": "Start the two-factor enrollment a sign-in demanded",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/login/2fa/enroll": {
+      "post": {
+        "operationId": "AuthController_completeTwoFactorEnrollment",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorEnrollmentRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session tokens and the new recovery codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorEnrollmentResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown, expired, spent or wrong-kind challenge"
+          },
+          "403": {
+            "description": "Missing or wrong two-factor code"
+          },
+          "409": {
+            "description": "Nothing is pending, or two-factor authentication is already on"
+          },
+          "503": {
+            "description": "This server cannot offer two-factor authentication"
+          }
+        },
+        "summary": "Complete the two-factor enrollment a sign-in demanded and sign in",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/refresh": {
       "post": {
         "operationId": "AuthController_refresh",
@@ -18326,6 +18411,77 @@
           }
         }
       },
+      "TwoFactorEnrollmentSetupRequestDto": {
+        "type": "object",
+        "properties": {
+          "challengeToken": {
+            "type": "string",
+            "description": "The enrollment challenge token the password step answered"
+          }
+        }
+      },
+      "TwoFactorSetupDto": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "The base32 TOTP secret, shown once during setup"
+          },
+          "otpauthUrl": {
+            "type": "string",
+            "description": "The otpauth:// URI an authenticator app scans"
+          },
+          "qrCodeDataUrl": {
+            "type": "string",
+            "description": "The QR code of that URI as a PNG data URL"
+          }
+        },
+        "required": [
+          "secret",
+          "otpauthUrl",
+          "qrCodeDataUrl"
+        ]
+      },
+      "TwoFactorEnrollmentRequestDto": {
+        "type": "object",
+        "properties": {
+          "challengeToken": {
+            "type": "string",
+            "description": "The enrollment challenge token the password step answered"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "The six-digit code the authenticator app shows for the secret the setup step answered"
+          }
+        }
+      },
+      "TwoFactorEnrollmentResponseDto": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserResponseDto"
+          },
+          "recoveryCodes": {
+            "description": "The new recovery codes, in the form XXXXX-XXXXX; they are stored hashed",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "user",
+          "recoveryCodes"
+        ]
+      },
       "UpdateProfileDto": {
         "type": "object",
         "properties": {
@@ -18439,28 +18595,6 @@
             "description": "The account password that confirms the change"
           }
         }
-      },
-      "TwoFactorSetupDto": {
-        "type": "object",
-        "properties": {
-          "secret": {
-            "type": "string",
-            "description": "The base32 TOTP secret, shown once during setup"
-          },
-          "otpauthUrl": {
-            "type": "string",
-            "description": "The otpauth:// URI an authenticator app scans"
-          },
-          "qrCodeDataUrl": {
-            "type": "string",
-            "description": "The QR code of that URI as a PNG data URL"
-          }
-        },
-        "required": [
-          "secret",
-          "otpauthUrl",
-          "qrCodeDataUrl"
-        ]
       },
       "TwoFactorEnableRequestDto": {
         "type": "object",

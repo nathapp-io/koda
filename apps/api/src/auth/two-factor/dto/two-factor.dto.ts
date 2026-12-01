@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsOptional, IsString } from 'class-validator';
+import { AuthResponseDto } from '../../dto/auth-response.dto';
 
 /**
  * account-2fa US-002 — the account 2FA request and response bodies.
@@ -129,6 +130,23 @@ export class TwoFactorRecoveryCodesRequestDto {
 }
 
 /**
+ * The answer an enrollment at sign-in gives (US-008): the session it just opened, and the recovery codes
+ * the enrollment issued.
+ *
+ * It extends the sign-in answer rather than wrapping it, because the client treats the enrollment as a
+ * completed sign-in: the tokens go straight into the session and the codes are shown once. The codes are
+ * part of the contract on purpose — the web enrollment step renders them, and a generated client that
+ * could not see them would have to guess at the field name.
+ */
+export class TwoFactorEnrollmentResponseDto extends AuthResponseDto {
+  @ApiProperty({
+    description: 'The new recovery codes, in the form XXXXX-XXXXX; they are stored hashed',
+    type: [String],
+  })
+  declare recoveryCodes: string[];
+}
+
+/**
  * The body a sign-in completes with: the challenge token its password step answered, and either factor.
  *
  * The token is the request's only credential — the route is public and the code step has no session — so
@@ -164,4 +182,48 @@ export class TwoFactorLoginRequestDto {
   @IsOptional()
   @IsString()
   recoveryCode?: string;
+}
+
+/**
+ * The body that starts an enrollment at sign-in (US-008): the enrollment challenge token, and nothing
+ * else. The route is public and the token is its only credential, so `TwoFactorChallengeGuard` reads it
+ * before the handler runs; the decorators keep it on the whitelisted body all the same.
+ */
+export class TwoFactorEnrollmentSetupRequestDto {
+  @ApiProperty({
+    description: 'The enrollment challenge token the password step answered',
+    required: false,
+    type: String,
+  })
+  @IsOptional()
+  @IsString()
+  challengeToken?: string;
+}
+
+/**
+ * The body that completes an enrollment at sign-in (US-008): the same challenge token, and the code the
+ * authenticator shows for the secret the setup step answered.
+ *
+ * `2fa` is the name the library's guard options read (`body['2fa']`), so one field name spans the account
+ * routes and both sign-in steps. Like the sign-in code step it carries no `@IsNotEmpty()`: a missing code
+ * must answer the 403 `TwoFactorInvalidException` a wrong one does, not a field validation 400.
+ */
+export class TwoFactorEnrollmentRequestDto {
+  @ApiProperty({
+    description: 'The enrollment challenge token the password step answered',
+    required: false,
+    type: String,
+  })
+  @IsOptional()
+  @IsString()
+  challengeToken?: string;
+
+  @ApiProperty({
+    description: 'The six-digit code the authenticator app shows for the secret the setup step answered',
+    required: false,
+    type: String,
+  })
+  @IsOptional()
+  @IsString()
+  '2fa'?: string;
 }
