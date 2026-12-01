@@ -1,5 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { TwoFactorService } from './two-factor/two-factor.service';
+import { TwoFactorChallengeDto } from './two-factor/dto/two-factor.dto';
 import { JwtStrategyProvider, JwtRefreshStrategyProvider } from '@nathapp/nestjs-auth';
 import { AuthException, ForbiddenAppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
@@ -60,6 +62,7 @@ export class AuthService {
     private readonly authSessions: AuthSessionService,
     private readonly passwordResetTokens: PasswordResetTokenStore,
     private readonly twoFactorChallenges: TwoFactorChallengeStore,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
   async register(registerDto: RegisterDto, client: SessionClient) {
@@ -140,7 +143,7 @@ export class AuthService {
     return { open: (await this.authRepo.findAnyUser()) === null };
   }
 
-  async login(loginDto: LoginDto, client: SessionClient) {
+  async login(loginDto: LoginDto, client: SessionClient): Promise<AuthResponseDto | TwoFactorChallengeDto> {
     const { email, password } = loginDto;
 
     const user = await this.authRepo.findUserByEmail(email);
@@ -156,6 +159,18 @@ export class AuthService {
     // A disabled account answers exactly like a wrong password (no enumeration).
     if (!isPasswordValid || user.disabled) {
       throw new AuthException({}, 'auth.invalidCredentials');
+    }
+
+    if (await this.twoFactor.isEnabled(user.id)) {
+      const challenge = await bookkeeping('auth.two-factor-challenge', () =>
+        this.twoFactorChallenges.create(user.id, user.passwordHash, false),
+      );
+      return {
+        twoFactorRequired: true,
+        enrollmentRequired: false,
+        challengeToken: challenge.token,
+        expiresAt: challenge.expiresAt.toISOString(),
+      };
     }
 
     // Branch fix B1: the hash proved above must still be the account's password at the moment the session
@@ -204,7 +219,7 @@ export class AuthService {
       return locked !== null
         && !locked.disabled
         && passwordFingerprint(locked.passwordHash) === fingerprint
-        && await this.twoFactorChallenges.lockEnabledFactor(challenge.userId);
+        && (challenge.enrollment || await this.twoFactorChallenges.lockEnabledFactor(challenge.userId));
     });
   }
 

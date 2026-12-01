@@ -81,7 +81,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthResponseDto"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthResponseDto"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TwoFactorChallengeDto"
+                    }
+                  ]
                 }
               }
             }
@@ -18159,6 +18166,37 @@
         },
         "required": [
           "open"
+        ]
+      },
+      "TwoFactorChallengeDto": {
+        "type": "object",
+        "properties": {
+          "twoFactorRequired": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "A second sign-in step is required"
+          },
+          "enrollmentRequired": {
+            "type": "boolean",
+            "description": "Whether enrollment is required before completing sign-in"
+          },
+          "challengeToken": {
+            "type": "string",
+            "description": "Single-use five-minute challenge token"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When this sign-in challenge expires"
+          }
+        },
+        "required": [
+          "twoFactorRequired",
+          "enrollmentRequired",
+          "challengeToken",
+          "expiresAt"
         ]
       },
       "LoginDto": {

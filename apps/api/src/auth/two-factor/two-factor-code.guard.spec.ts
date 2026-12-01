@@ -144,7 +144,7 @@ describe('TwoFactorCodeGuard', () => {
 
   it('admits a session-less principal that holds a claimed sign-in challenge, still checking its code', async () => {
     const request = {
-      user: { actorType: 'user', id: 'u1', email: 'u1@example.test' },
+      user: { id: 'u1' },
       body: { '2fa': '123456' },
       twoFactorChallenge: { id: 'challenge-1', userId: 'u1' },
     };

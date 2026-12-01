@@ -8,6 +8,7 @@ import { AuditRecorder } from '../audit/audit-recorder.service';
 import { MembershipService } from '../permissions/membership.service';
 import { PrismaAuthRepository } from './prisma-auth.repository';
 import { AuthService } from './auth.service';
+import { TwoFactorService } from './two-factor/two-factor.service';
 import { AuthSessionService } from './sessions/auth-session.service';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
 import { TwoFactorChallengeStore } from './two-factor/two-factor-challenge.store';
@@ -89,6 +90,7 @@ describe('session activity cache fence', () => {
       providers: [
         JwtAuthProvider,
         AuthService,
+        { provide: TwoFactorService, useValue: { isEnabled: vi.fn(async () => false) } },
         { provide: PrismaAuthRepository, useValue: mockAuthRepository },
         { provide: CacheManager, useValue: cache },
         { provide: AuthSessionService, useValue: mockAuthSessions },

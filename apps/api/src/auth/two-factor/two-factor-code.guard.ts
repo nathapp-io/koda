@@ -5,13 +5,14 @@ import { runWithActionContext } from '../../action-context/action-context';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { isUserPrincipal, type KodaPrincipal } from '../principal/koda-principal.types';
 import { RecoveryCodeService } from './recovery-code.service';
+import type { ClaimedChallenge } from './two-factor-challenge.store';
 
 /** The part of the request this guard reads: the principal the combined-auth guard set, and the body. */
 interface TwoFactorCodeRequest {
-  user?: KodaPrincipal;
+  user?: KodaPrincipal | { id: string };
   body?: unknown;
   /** Set by `TwoFactorChallengeGuard` on the sign-in route: the challenge this request holds. */
-  twoFactorChallenge?: unknown;
+  twoFactorChallenge?: ClaimedChallenge;
 }
 
 /** The body field that presents a recovery code instead of a TOTP code, the name `TwoFactorCodeDto` uses. */
@@ -49,8 +50,12 @@ export class TwoFactorCodeGuard implements CanActivate {
     // reach the code check, exactly as `/auth/me` and the session routes answer them. The sign-in route is
     // the one caller with no session to offer — a challenge is its credential instead (see
     // `TwoFactorChallengeGuard`), and it is the challenge the code is then checked against.
-    if (!isUserPrincipal(principal)) throw new AuthException({}, 'auth');
-    if (!principal.sessionId && req.twoFactorChallenge === undefined) throw new AuthException({}, 'auth');
+    if (!principal) throw new AuthException({}, 'auth');
+    if (req.twoFactorChallenge !== undefined) {
+      if (req.twoFactorChallenge.userId !== principal.id) throw new AuthException({}, 'auth');
+    } else if (!('actorType' in principal) || !isUserPrincipal(principal) || !principal.sessionId) {
+      throw new AuthException({}, 'auth');
+    }
 
     const recoveryCode = (req.body as Record<string, unknown> | undefined)?.[RECOVERY_CODE_FIELD];
 

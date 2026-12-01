@@ -19,6 +19,21 @@ export class TwoFactorSetupRequestDto {
   password?: string;
 }
 
+/** The password step succeeded; no session exists until the challenge is completed. */
+export class TwoFactorChallengeDto {
+  @ApiProperty({ type: Boolean, enum: [true], description: 'A second sign-in step is required' })
+  twoFactorRequired!: true;
+
+  @ApiProperty({ description: 'Whether enrollment is required before completing sign-in' })
+  enrollmentRequired!: boolean;
+
+  @ApiProperty({ description: 'Single-use five-minute challenge token' })
+  challengeToken!: string;
+
+  @ApiProperty({ type: String, format: 'date-time', description: 'When this sign-in challenge expires' })
+  expiresAt!: string;
+}
+
 /** Whether this account has 2FA, whether the server can offer it, and how many codes are left. */
 export class TwoFactorStatusDto {
   @ApiProperty({ description: 'Whether two-factor authentication is on for this account' })

@@ -11,7 +11,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiExtraModels, ApiOperation, ApiResponse, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -29,8 +29,8 @@ import { RequiresGuard } from '../permissions/requires.guard';
 import { AUTH_LOGIN_LIMIT, AUTH_LOGIN_TTL_MS } from './auth-throttle';
 import { KodaPrincipal, isUserPrincipal } from './principal/koda-principal.types';
 import { refreshClientFrom, sessionClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
-import { TwoFactorLoginRequestDto } from './two-factor/dto/two-factor.dto';
-import { TwoFactorChallengeGuard, type TwoFactorChallengedRequest } from './two-factor/two-factor-challenge.guard';
+import { TwoFactorChallengeDto, TwoFactorLoginRequestDto } from './two-factor/dto/two-factor.dto';
+import { TwoFactorChallengeGuard, TwoFactorChallengeKind, type TwoFactorChallengedRequest } from './two-factor/two-factor-challenge.guard';
 import { TwoFactorCodeGuard } from './two-factor/two-factor-code.guard';
 
 /**
@@ -77,7 +77,11 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Login with email and password' })
-  @ApiResponse({ status: 200, type: AuthResponseDto })
+  @ApiExtraModels(AuthResponseDto, TwoFactorChallengeDto)
+  @ApiResponse({ status: 200, schema: { oneOf: [
+    { $ref: getSchemaPath(AuthResponseDto) },
+    { $ref: getSchemaPath(TwoFactorChallengeDto) },
+  ] } })
   @ApiResponse({ status: 401, description: 'Invalid credentials' })
   @Public()
   @UseGuards(RequiresGuard)
@@ -103,6 +107,7 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'Unknown, expired, spent or unclaimed challenge' })
   @ApiResponse({ status: 403, description: 'Missing or wrong two-factor code' })
   @Public()
+  @TwoFactorChallengeKind('signIn')
   @UseGuards(RequiresGuard, TwoFactorChallengeGuard, TwoFactorCodeGuard)
   @Requires('session.login')
   @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })

@@ -31,7 +31,6 @@ import { createHmac, randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcrypt';
 import { authenticator } from 'otplib';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
-import { hashChallengeToken, passwordFingerprint } from '../../../src/auth/two-factor/two-factor-challenge.store';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { resetDb } from '../../helpers/reset-db';
@@ -7673,9 +7672,8 @@ describeIntegration('GLOBAL and PROJECT provider credential endpoints', () => {
 /**
  * account-2fa — `POST /api/auth/login/2fa`, the code step of a two-factor sign-in.
  *
- * The route's only credential is the challenge token the password step answers, so the cases seed the
- * challenge row the challenge store would have written (sha256 of the token, the fingerprint of the
- * account's stored hash) and present that token. US-010 adds the remaining 2FA routes to their own block.
+ * The route's only credential is the challenge token the real HTTP password step answers.
+ * US-010 adds the remaining 2FA routes to their own block.
  */
 describeIntegration('two-factor sign-in completion endpoint', () => {
   const KEY_VARIABLE = 'TWO_FACTOR_ENCRYPTION_KEY';
@@ -7689,17 +7687,16 @@ describeIntegration('two-factor sign-in completion endpoint', () => {
   let secret: string;
   const server = () => app.getHttpServer();
 
-  /** The challenge the password step answers for this account, as the challenge store writes it. */
+  /** Exercise the password endpoint rather than seeding a challenge that bypasses it. */
   const signInChallenge = async (): Promise<string> => {
-    const token = randomUUID();
-    const stored = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
-    await db.twoFactorChallenge.create({ data: {
-      userId,
-      tokenHash: hashChallengeToken(token),
-      passwordFingerprint: passwordFingerprint(stored.passwordHash),
-      expiresAt: new Date(Date.now() + 60_000),
-    } });
-    return token;
+    const stored = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
+    const response = await request(server()).post('/api/auth/login')
+      .send({ email: stored.email, password: PASSWORD }).expect(200);
+    const challenge = data<{ twoFactorRequired: boolean; challengeToken: string }>(response);
+    expect(challenge.twoFactorRequired).toBe(true);
+    expect(challenge).not.toHaveProperty('accessToken');
+    expect(await db.authSession.count({ where: { userId } })).toBe(0);
+    return challenge.challengeToken;
   };
 
   beforeAll(async () => {

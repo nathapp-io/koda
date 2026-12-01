@@ -5,6 +5,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { JwtStrategyProvider, JwtRefreshStrategyProvider } from '@nathapp/nestjs-auth';
 import { CacheManager } from '@nathapp/nestjs-cache';
 import { AuthService } from './auth.service';
+import { TwoFactorService } from './two-factor/two-factor.service';
 import { AuthSessionService } from './sessions/auth-session.service';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
 import { TwoFactorChallengeStore, passwordFingerprint } from './two-factor/two-factor-challenge.store';
@@ -170,6 +171,7 @@ describe('AuthService', () => {
     const module: TestingModule = moduleRef = await Test.createTestingModule({
       providers: [
         AuthService,
+        { provide: TwoFactorService, useValue: { isEnabled: vi.fn(async () => false) } },
         { provide: AuditRecorder, useValue: mockAuditRecorder },
         { provide: PrismaAuthRepository, useValue: mockAuthRepository },
         { provide: ConfigService, useValue: mockConfigService },
@@ -613,6 +615,7 @@ describe('AuthService', () => {
       expect(result).toHaveProperty('accessToken');
       expect(result).toHaveProperty('refreshToken');
       expect(result).toHaveProperty('user');
+      if (!('accessToken' in result)) throw new Error('Expected a session, not a 2FA challenge');
       expect(result.user.email).toBe(mockUser.email);
     });
 

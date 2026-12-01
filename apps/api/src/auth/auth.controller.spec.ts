@@ -15,6 +15,7 @@ import { TRUSTED_PROXIES } from '../common/trusted-proxies';
 import { TwoFactorForceGuard } from '@nathapp/nestjs-auth-2fa';
 import { RecoveryCodeService } from './two-factor/recovery-code.service';
 import { TwoFactorChallengeStore } from './two-factor/two-factor-challenge.store';
+import { AUTH_LOGIN_LIMIT, AUTH_LOGIN_TTL_MS } from './auth-throttle';
 
 describe('AuthController', () => {
   let controller: AuthController;
@@ -122,6 +123,16 @@ const mockUser = {
   });
 
   describe('POST /auth/login/2fa', () => {
+    it('AC-2: carries the configured login throttle limit and ttl', () => {
+      const handler = AuthController.prototype.completeTwoFactorLogin;
+      expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(AUTH_LOGIN_LIMIT);
+      expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(AUTH_LOGIN_TTL_MS);
+    });
+
+    it('declares the sign-in challenge kind in route metadata', () => {
+      expect(Reflect.getMetadata('koda:two-factor-challenge-kind', AuthController.prototype.completeTwoFactorLogin)).toBe('signIn');
+    });
+
     it('completes the sign-in for the challenge the guard claimed, with the presented client', async () => {
       const challenge = { id: 'challenge-1', userId: mockUser.id };
 
