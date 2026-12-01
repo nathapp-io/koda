@@ -3,7 +3,7 @@
   "feature": "account-2fa",
   "branchName": "feat/account-2fa",
   "createdAt": "2026-12-01T03:59:14.803Z",
-  "updatedAt": "2026-12-01T05:31:16.062Z",
+  "updatedAt": "2026-12-01T05:51:15.006Z",
   "userStories": [
     {
       "id": "US-001",
@@ -264,14 +264,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Replay-protected verification and compare-and-set enable must commit recovery hashes and audit atomically."
+        "reasoning": "Replay-protected verification and compare-and-set enable must commit recovery hashes and audit atomically.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/auth/two-factor/two-factor.controller.ts",
@@ -292,7 +295,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "440b0a0e21844030ab491ad38a68bfdb5bd360e5"
     },
     {
       "id": "US-004",
