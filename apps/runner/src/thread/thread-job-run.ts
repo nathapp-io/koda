@@ -18,13 +18,15 @@ import { ThreadLivePublish, publishInputMutex } from './thread-live-publish';
 import { runThreadAction, type ThreadDiscardInput, type ThreadDiscardResult } from './thread-action-run';
 import { isTerminalState } from '../supervisor/transitions';
 import { ensureSkills as defaultEnsureSkills, type EnsureSkillsOptions } from './skill-fetch';
-import type { OpenThreadSessionOptions, ThreadProviderKeys } from './session-factory';
+import type { OpenThreadSessionOptions, ThreadProviderKeys, ThreadWebInput } from './session-factory';
 import type { ThreadWorktreeLease, ThreadWorktreeOwners } from './thread-worktree-owners';
 import { ThreadEventWriter } from './thread-event-writer';
 import { prepareThreadWorktree as defaultPrepareThreadWorktree, type PrepareThreadWorktreeInput } from './thread-worktree';
 import { threadScratchDir } from './thread-paths';
 import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies';
 import { buildProjectThreadTools, buildThreadTools } from './tools';
+import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
+import { prepareThreadWeb } from './web/thread-web-run';
 
 /** The thread stream file, inside the job's own `.jobs/<jobId>` directory. */
 export const THREAD_EVENTS_FILE = 'thread-events.jsonl';
@@ -261,6 +263,8 @@ export class ThreadJobRun {
    * run ends, and the final release still needs the job it releases.
    */
   private providerKeyRow: JobRow | null = null;
+  /** US-010: the thread's stored exposure, over the runner's home; opened on the first web-aware open. */
+  private exposureStore: ThreadExposureStore | null = null;
   /** Cost is the sum of `usage.costUsd` over the whole job (a `turn_end.costUsd` repeats its turn's usage). */
   private spent = 0;
   private maxCostUsd = Number.POSITIVE_INFINITY;
@@ -386,6 +390,7 @@ export class ThreadJobRun {
     // Step 6: the session, on the prepared worktree. A cancel or halt that lands while it opens ends the run
     // as above, and the session `open` then resolved is closed rather than dropped.
     const providerKeys = await this.providerKeysFor(row);
+    const web = await this.threadWeb(thread, prepared.worktree);
     const opened = await this.deps.host.sessions.open({
       jobId: this.jobId,
       thread,
@@ -408,6 +413,7 @@ export class ThreadJobRun {
       ],
       approvalTimeoutSec: row.assign.approvalTimeoutSec,
       ...(providerKeys === undefined ? {} : { providerKeys }),
+      ...(web === undefined ? {} : { web }),
     });
     if (this.halted) {
       // There is no close of the run's own to await: the session `open` resolved is closed then, unawaited, so a
@@ -469,6 +475,9 @@ export class ThreadJobRun {
     // US-011: a PROJECT or WORKSPACE session gets the same provider keys a REPO one does — the key is the model's, and
     // neither kind has a checkout to serve it from.
     const providerKeys = await this.providerKeysFor(row);
+    // US-010: a PROJECT thread's web input (a WORKSPACE thread has none). It reads its hosts from `projectRepos`, so
+    // the scratch directory it opens on is never asked for git remotes.
+    const web = await this.threadWeb(thread, scratch);
     const opened = await this.deps.host.sessions.open({
       jobId: this.jobId,
       thread,
@@ -489,6 +498,7 @@ export class ThreadJobRun {
       ],
       approvalTimeoutSec: row.assign.approvalTimeoutSec,
       ...(providerKeys === undefined ? {} : { providerKeys }),
+      ...(web === undefined ? {} : { web }),
     });
     if (this.halted) {
       if (opened.ok) this.startSessionClose(opened.session);
@@ -627,6 +637,39 @@ export class ThreadJobRun {
   }
 
   /**
+   * US-010: the web input a native REPO or PROJECT open carries, or `undefined` when the thread has nothing to expose.
+   * A WORKSPACE (personal) thread has no web tools, so it opens exactly as it did before.
+   */
+  private async threadWeb(thread: ThreadAssign, worktree: string): Promise<ThreadWebInput | undefined> {
+    if (thread.kind === 'WORKSPACE') return undefined;
+    return prepareThreadWeb({
+      thread,
+      worktree,
+      git: this.deps.host.git,
+      store: this.exposureStoreFor(),
+      warn: (message) => this.warnOperator(message),
+    });
+  }
+
+  /** US-010: the thread's exposure, beside its transcript in the runner's home, on this run's injected clock. */
+  private exposureStoreFor(): ThreadExposureStore {
+    this.exposureStore ??= createThreadExposureStore(
+      this.deps.host.homeDir,
+      () => this.deps.now(),
+      (message) => this.warnOperator(message),
+    );
+    return this.exposureStore;
+  }
+
+  /**
+   * US-010: the runner's own line for this job — an operator log line, never a job-log line. Web exposure problems are
+   * the runner's observations about a checkout, not something the person in the thread has to read.
+   */
+  private warnOperator(message: string): void {
+    this.deps.log.warn(message, { jobId: this.jobId });
+  }
+
+  /**
    * US-011: what a session `open` needs to read this job epoch's provider keys — the socket a per-session exec helper
    * asks, and the credential provider's own lookup deciding whether koda holds a key for a provider (the same lookup
    * the socket answers, so the decision and the hand-out cannot disagree). A credential provider that serves no
@@ -646,10 +689,19 @@ export class ThreadJobRun {
     const credentials = this.deps.host.credentials;
     const serve = credentials.serveProviderKeys;
     const granted = credentials.providerKeyGranted;
+    const providerKey = credentials.providerKey;
     if (serve === undefined || granted === undefined) return undefined;
     try {
       const socket = await serve.call(credentials, row);
-      return { socket, granted: (providerId) => (this.halted ? Promise.resolve(false) : granted.call(credentials, row, providerId)) };
+      return {
+        socket,
+        granted: (providerId) => (this.halted ? Promise.resolve(false) : granted.call(credentials, row, providerId)),
+        // US-010: a search backend's key, asked once per search. A halted run serves none, and asks the broker nothing,
+        // so an abandoned job's search cannot leave a provider request behind (the receiver is the broker itself).
+        ...(providerKey === undefined ? {} : {
+          key: (providerId: string) => (this.halted ? Promise.resolve(undefined) : providerKey.call(credentials, row, providerId)),
+        }),
+      };
     } catch (error) {
       this.deps.log.warn('provider-key socket unavailable', { jobId: this.jobId, error: errorMessage(error) });
       return undefined;

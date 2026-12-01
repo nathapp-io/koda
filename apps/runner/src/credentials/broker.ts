@@ -14,6 +14,12 @@ export interface JobCredentials {
   readonly helper: string | null;
   /** `<jobDir>/bin` with the gh and glab shims, or null (D83). */
   readonly binDir: string | null;
+  /**
+   * US-010: the job's current provider key, when the credential source that handed these out serves one. The thread
+   * run reaches the same lookup through `CredentialProvider.providerKey`; declared here too so a caller holding only
+   * the acquired credentials can still ask for a key.
+   */
+  providerKey?(job: JobRow, providerId: string): Promise<string | undefined>;
 }
 
 export type AcquireResult = { ok: true; credentials: JobCredentials } | { ok: false; reason: string; cancelled?: true };
@@ -41,6 +47,12 @@ export interface CredentialProvider {
   serveProviderKeys?(job: JobRow): Promise<string>;
   /** US-008: true when the job holds a provider key for `providerId` (the same lookup the socket answers with). */
   providerKeyGranted?(job: JobRow, providerId: string): Promise<boolean>;
+  /**
+   * US-010: the job's current provider key for `providerId`, or `undefined` when koda holds none (no vault, no grant,
+   * a revocation or a lookup that ran out). A thread's search backend resolves it lazily, once per search, so a key
+   * revoked mid-session stops being handed out as soon as the cached grant's lease runs into the refresh margin.
+   */
+  providerKey?(job: JobRow, providerId: string): Promise<string | undefined>;
   releaseProviderKeys?(job: JobRow): Promise<void>;
 }
 
@@ -233,6 +245,17 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
   /** US-008: the same lookup the socket answers with, as a yes/no (`true` only on a grant). */
   async providerKeyGranted(job: JobRow, providerId: string): Promise<boolean> {
     return (await this.providerKeyReply(job, providerId)).ok;
+  }
+
+  /**
+   * US-010: the key itself, for a thread's search backend. It is the same lookup the provider-key socket answers with —
+   * a cached grant while its lease has more than the refresh margin left, else a fresh request through the sync loop —
+   * and anything but a grant (a decline, a revocation, a wait that ran out, no vault) is `undefined`, so a search with
+   * no key fails as that one tool call and nothing else.
+   */
+  async providerKey(job: JobRow, providerId: string): Promise<string | undefined> {
+    const reply = await this.providerKeyReply(job, providerId);
+    return reply.ok ? reply.key : undefined;
   }
 
   /**
