@@ -77,6 +77,10 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
 export const IMPLICIT_KEYS: ReadonlySet<string> = new Set([
   'auth.me.read',
   'auth.me.update',
+  // account-2fa US-002: a user's own second factor. `read` is the account page's status, `manage` the
+  // password-confirmed setup and (later) enable, regenerate and disable.
+  'auth.twoFactor.read',
+  'auth.twoFactor.manage',
   'session.read',
   'session.revoke',
   'session.logout',
@@ -131,6 +135,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'approval.decide': 'any',
   'approval.request.cancel': 'any',
   'auth.me.update': 'any',
+  'auth.twoFactor.read': 'any',
+  'auth.twoFactor.manage': 'any',
   'session.read': 'any',
   'session.revoke': 'any',
   'approval.policy.read': 'project',

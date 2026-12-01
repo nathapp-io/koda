@@ -38,6 +38,18 @@ it('AC-14: password change is implicit', () => {
   expect(findCatalogEntry('session.password.change')?.access).toBe('implicit');
 });
 
+it('AC-15 (account-2fa US-002): both account 2FA keys are implicit, any-scope permissions', () => {
+  for (const key of ['auth.twoFactor.read', 'auth.twoFactor.manage']) {
+    expect(IMPLICIT_KEYS.has(key)).toBe(true);
+    expect(findCatalogEntry(key)).toMatchObject({
+      key,
+      access: 'implicit',
+      scope: 'any',
+      approval: { approvable: false, floor: 'none', default: 'none' },
+    });
+  }
+});
+
 it('US-003 AC-13/14: session.read is an implicit any-scope permission', () => {
   expect(IMPLICIT_KEYS.has('session.read')).toBe(true);
   expect(findCatalogEntry('session.read')).toMatchObject({ key: 'session.read', access: 'implicit', scope: 'any' });
@@ -72,6 +84,8 @@ const PUBLIC_KEY_LIST = [
 const IMPLICIT_KEY_LIST = [
   'auth.me.read',
   'auth.me.update',
+  'auth.twoFactor.read',
+  'auth.twoFactor.manage',
   'session.read',
   'session.revoke',
   'session.logout',
@@ -119,6 +133,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'approval.decide': 'any',
   'approval.request.cancel': 'any',
   'auth.me.update': 'any',
+  'auth.twoFactor.read': 'any',
+  'auth.twoFactor.manage': 'any',
   'session.read': 'any',
   'session.revoke': 'any',
   'approval.policy.read': 'project',

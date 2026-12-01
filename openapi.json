@@ -354,6 +354,85 @@
         ]
       }
     },
+    "/api/auth/2fa": {
+      "get": {
+        "operationId": "TwoFactorController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorStatusDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get the two-factor status of the current account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/2fa/setup": {
+      "post": {
+        "operationId": "TwoFactorController_setup",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorSetupRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorSetupDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "403": {
+            "description": "The current password is incorrect"
+          },
+          "409": {
+            "description": "Two-factor authentication is already on"
+          },
+          "503": {
+            "description": "This server cannot offer two-factor authentication"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start a pending two-factor enrollment",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/password-reset": {
       "post": {
         "operationId": "PasswordResetController_requestReset",
@@ -18010,6 +18089,59 @@
         },
         "required": [
           "revoked"
+        ]
+      },
+      "TwoFactorStatusDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether two-factor authentication is on for this account"
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether this server can offer two-factor authentication"
+          },
+          "recoveryCodesRemaining": {
+            "type": "number",
+            "description": "How many unused recovery codes the account has"
+          }
+        },
+        "required": [
+          "enabled",
+          "available",
+          "recoveryCodesRemaining"
+        ]
+      },
+      "TwoFactorSetupRequestDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The account password that confirms the change"
+          }
+        }
+      },
+      "TwoFactorSetupDto": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "The base32 TOTP secret, shown once during setup"
+          },
+          "otpauthUrl": {
+            "type": "string",
+            "description": "The otpauth:// URI an authenticator app scans"
+          },
+          "qrCodeDataUrl": {
+            "type": "string",
+            "description": "The QR code of that URI as a PNG data URL"
+          }
+        },
+        "required": [
+          "secret",
+          "otpauthUrl",
+          "qrCodeDataUrl"
         ]
       },
       "PasswordResetRequestDto": {

@@ -89,4 +89,25 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
       select: { secretEncrypted: true, enabledAt: true },
     });
   }
+
+  /**
+   * Writes the pending enrollment of `userId`: the sealed secret, with `enabledAt` cleared.
+   *
+   * Account setup is one row per user, so a second setup replaces the secret a first one left behind
+   * instead of failing on the primary key. Clearing `enabledAt` is what makes the replacement a pending
+   * enrollment rather than a change of an enabled factor; US-002 refuses setup when 2FA is already on, so
+   * this only ever writes a row that was pending or absent.
+   */
+  async upsertPendingSetting(userId: string, secretEncrypted: string): Promise<void> {
+    await this.db.userTwoFactor.upsert({
+      where: { userId },
+      create: { userId, secretEncrypted, enabledAt: null },
+      update: { secretEncrypted, enabledAt: null },
+    });
+  }
+
+  /** How many recovery codes of `userId` are still unused. */
+  async countUnusedRecoveryCodes(userId: string): Promise<number> {
+    return await this.db.twoFactorRecoveryCode.count({ where: { userId, usedAt: null } });
+  }
 }

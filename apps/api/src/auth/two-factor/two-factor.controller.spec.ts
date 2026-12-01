@@ -1,0 +1,115 @@
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { Reflector } from '@nestjs/core';
+import { AuthException, JsonResponse } from '@nathapp/nestjs-common';
+import { IS_PUBLIC_KEY } from '@nathapp/nestjs-auth';
+import { TwoFactorController } from './two-factor.controller';
+import type { TwoFactorSetupDto, TwoFactorStatusDto } from './dto/two-factor.dto';
+import type { TwoFactorService } from './two-factor.service';
+import { CurrentPasswordGuard } from './current-password.guard';
+import { REQUIRES_METADATA } from '../../permissions/requires.decorator';
+import { RequiresGuard } from '../../permissions/requires.guard';
+import { AUTH_LOGIN_LIMIT, AUTH_LOGIN_TTL_MS } from '../auth-throttle';
+import type { KodaPrincipal } from '../principal/koda-principal.types';
+
+/**
+ * account-2fa US-002 — the account 2FA routes' contract.
+ *
+ * The controller has one dependency and no Nest lifecycle, so it is instantiated directly and the
+ * decorator metadata is read back the way `RequiresGuard`, the permission contract walker and
+ * `DefaultThrottlerGuard` read it (the same shape `password-reset.controller.spec.ts` uses).
+ */
+describe('TwoFactorController', () => {
+  const LIMIT_KEY = 'THROTTLER:LIMITdefault';
+  const TTL_KEY = 'THROTTLER:TTLdefault';
+  const reflector = new Reflector();
+
+  const user = { actorType: 'user', id: 'u1', email: 'u1@example.test', sessionId: 's1' } as KodaPrincipal;
+  const agent = { actorType: 'agent', id: 'a1', slug: 'a1', status: 'ACTIVE' } as KodaPrincipal;
+
+  let twoFactor: { status: ReturnType<typeof vi.fn>; setup: ReturnType<typeof vi.fn> };
+  let controller: TwoFactorController;
+
+  beforeEach(() => {
+    twoFactor = {
+      status: vi.fn(async (): Promise<TwoFactorStatusDto> => ({ enabled: false, available: true, recoveryCodesRemaining: 0 })),
+      setup: vi.fn(async (): Promise<TwoFactorSetupDto> => ({
+        secret: 'AVTXUTQZEFDAEY32D4FA4CTDIBNDSGZKDFRCGGSILRQSULJYGMZA',
+        otpauthUrl: 'otpauth://totp/Koda:u1%40example.test?secret=X',
+        qrCodeDataUrl: 'data:image/png;base64,AAAA',
+      })),
+    };
+    controller = new TwoFactorController(twoFactor as unknown as TwoFactorService);
+  });
+
+  it('AC-1 setup: GET /auth/2fa answers the Ok envelope around the service status', async () => {
+    const result = await controller.status(user);
+
+    expect(result).toBeInstanceOf(JsonResponse);
+    expect(result.data).toEqual({ enabled: false, available: true, recoveryCodesRemaining: 0 });
+    expect(twoFactor.status.mock.calls).toEqual([['u1']]);
+  });
+
+  it('AC-3 setup: POST /auth/2fa/setup answers the Ok envelope around the service setup', async () => {
+    const result = await controller.setup(user, { password: 'secret' });
+
+    expect(result).toBeInstanceOf(JsonResponse);
+    expect(result.data).toMatchObject({ secret: expect.any(String) });
+    expect(twoFactor.setup.mock.calls).toEqual([['u1', 'u1@example.test']]);
+  });
+
+  it('refuses an agent principal on both routes with the auth 401', async () => {
+    await expect(controller.status(agent)).rejects.toBeInstanceOf(AuthException);
+    await expect(controller.setup(agent, { password: 'secret' })).rejects.toBeInstanceOf(AuthException);
+    expect(twoFactor.status).not.toHaveBeenCalled();
+    expect(twoFactor.setup).not.toHaveBeenCalled();
+  });
+
+  it('refuses a user token without a session on both routes with the auth 401', async () => {
+    const sessionless = { actorType: 'user', id: 'u1', email: 'u1@example.test' } as KodaPrincipal;
+
+    await expect(controller.status(sessionless)).rejects.toBeInstanceOf(AuthException);
+    await expect(controller.setup(sessionless, { password: 'secret' })).rejects.toBeInstanceOf(AuthException);
+  });
+
+  it('declares the implicit read key on GET behind RequiresGuard', () => {
+    const handler = TwoFactorController.prototype.status as unknown as object;
+
+    expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({
+      keys: ['auth.twoFactor.read'], mode: 'all', enforcedBy: 'guard',
+    });
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toContain(RequiresGuard);
+    // An own-account key needs a principal: none of the routes is public.
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBeUndefined();
+  });
+
+  it('declares the implicit manage key on setup behind RequiresGuard and CurrentPasswordGuard', () => {
+    const handler = TwoFactorController.prototype.setup as unknown as object;
+
+    expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({
+      keys: ['auth.twoFactor.manage'], mode: 'all', enforcedBy: 'guard',
+    });
+    const guards = Reflect.getMetadata(GUARDS_METADATA, handler) as unknown[];
+    expect(guards).toContain(RequiresGuard);
+    expect(guards).toContain(CurrentPasswordGuard);
+    // The password guard owns the password check; the handler must not repeat it.
+    expect(guards.indexOf(RequiresGuard)).toBeLessThan(guards.indexOf(CurrentPasswordGuard));
+  });
+
+  it('AC-12: setup carries the login throttle limit and window', () => {
+    const handler = TwoFactorController.prototype.setup as unknown as object;
+
+    expect(Reflect.getMetadata(LIMIT_KEY, handler)).toBe(AUTH_LOGIN_LIMIT);
+    expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
+    // No class-level throttle: GET is a read and only the POST is limited.
+    expect(Reflect.getMetadata(LIMIT_KEY, TwoFactorController)).toBeUndefined();
+  });
+
+  it('answers 200 on both routes', () => {
+    for (const handler of [
+      TwoFactorController.prototype.status,
+      TwoFactorController.prototype.setup,
+    ] as unknown as object[]) {
+      expect(Reflect.getMetadata('__httpCode__', handler)).toBe(200);
+    }
+  });
+});
