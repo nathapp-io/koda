@@ -28,6 +28,10 @@ describe('readPendingApprovals (US-007)', () => {
     expect(readPendingApprovals([entry(1), entry(2)])).toEqual([entry(1), entry(2)]);
   });
 
+  it('US-005 AC-3: reads webExposure true from a stored pending approval', () => {
+    expect(readPendingApprovals([{ ...entry(1), webExposure: true }])).toEqual([{ ...entry(1), webExposure: true }]);
+  });
+
   it('drops an entry that is missing its tool, summary or expiresAt', () => {
     expect(readPendingApprovals([{ ...entry(1), tool: undefined }, { ...entry(2), expiresAt: 7 }, entry(3)])).toEqual([entry(3)]);
   });

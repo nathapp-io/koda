@@ -270,6 +270,18 @@ describe('parseThreadLine approval_requested fields (US-007)', () => {
   it('US-007 field rule: keeps unsandboxed only when it is exactly true', () => {
     expect(parseThreadLine(completeApproval({ unsandboxed: false }))).not.toHaveProperty('unsandboxed');
   });
+
+  it('US-005 AC-1: keeps webExposure true on a complete approval request', () => {
+    expect(parseThreadLine(completeApproval({ webExposure: true }))).toMatchObject({
+      type: 'approval_requested', tool: 'bash', summary: 'Run the test suite', expiresAt: EXPIRES_AT, webExposure: true,
+    });
+  });
+
+  it("US-005 AC-2: drops malformed webExposure while keeping the complete approval request", () => {
+    const parsed = parseThreadLine(completeApproval({ webExposure: 'yes' }));
+    expect(parsed).toMatchObject({ type: 'approval_requested', tool: 'bash' });
+    expect(parsed).not.toHaveProperty('webExposure');
+  });
 });
 
 describe('parseThreadLine session_started mode (US-007)', () => {

@@ -85,6 +85,7 @@ export interface ApprovalRequestedThreadLine {
   reason?: string;
   expiresAt?: string;
   unsandboxed?: true;
+  webExposure?: true;
   /** Absent on a minimal line; `false` marks a request the person cannot answer from the thread. */
   answerable?: boolean;
 }
@@ -243,6 +244,7 @@ function withApprovalFields(line: ApprovalRequestedThreadLine, value: Record<str
   if (isNonEmptyString(value.command, APPROVAL_COMMAND_MAX)) complete.command = value.command;
   if (isNonEmptyString(value.reason, APPROVAL_REASON_MAX)) complete.reason = value.reason;
   if (value.unsandboxed === true) complete.unsandboxed = true;
+  if (value.webExposure === true) complete.webExposure = true;
   return complete;
 }
 

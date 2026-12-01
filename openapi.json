@@ -26085,6 +26085,10 @@
             "type": "boolean",
             "description": "Set when the request would leave the session sandbox"
           },
+          "webExposure": {
+            "type": "boolean",
+            "description": "Set when the request is for a web-exposure guard action"
+          },
           "delivery": {
             "description": "The runner's outcome for the last decision sent for this request",
             "allOf": [

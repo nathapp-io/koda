@@ -32,6 +32,7 @@ export class ThreadPendingApprovalDto {
   @ApiProperty({ required: false, description: 'Why the runner is asking' }) reason?: string;
   @ApiProperty({ description: 'When the runner stops waiting for the decision' }) expiresAt: string;
   @ApiProperty({ required: false, description: 'Set when the request would leave the session sandbox' }) unsandboxed?: true;
+  @ApiProperty({ required: false, description: 'Set when the request is for a web-exposure guard action' }) webExposure?: true;
   @ApiProperty({ required: false, type: ThreadApprovalDeliveryDto, description: 'The runner\'s outcome for the last decision sent for this request' }) delivery?: ThreadApprovalDeliveryDto;
 }
 
