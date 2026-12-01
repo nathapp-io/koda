@@ -111,6 +111,8 @@ describeDb('account 2FA disable (PG)', () => {
     await request(server).get('/api/auth/me').set(auth()).expect(200);
   });
 
+  // This is only the cleanup prerequisite. Once US-006 lands, add the HTTP sequence: create a challenge via
+  // /auth/login, disable through this session, then submit that exact challenge to /auth/login/2fa and expect 401.
   it('AC-10 open prerequisite: disable removes unconsumed sign-in challenge rows pending the US-006 HTTP regression', async () => {
     const challenge = await db.twoFactorChallenge.create({ data: { userId, tokenHash: randomUUID(), passwordFingerprint: 'fingerprint', expiresAt: new Date(Date.now() + 60_000) } });
     await disable({ password: TEST_PASSWORD, '2fa': authenticator.generate(secret) }).expect(200);
