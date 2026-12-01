@@ -3,7 +3,7 @@
   "feature": "account-2fa",
   "branchName": "feat/account-2fa",
   "createdAt": "2026-12-01T03:59:14.803Z",
-  "updatedAt": "2026-12-01T10:16:49.922Z",
+  "updatedAt": "2026-12-01T10:23:37.600Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1180,14 +1180,17 @@
         "US-005",
         "US-012"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Reuses established panels/APIs but handles destructive factor changes and password/recovery credentials; security override applies."
+        "reasoning": "Reuses established panels/APIs but handles destructive factor changes and password/recovery credentials; security override applies.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/AccountTwoFactor.vue",
@@ -1208,7 +1211,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "7c99f3ef86044eef11e7b7f5d388b4236c2072cd"
     },
     {
       "id": "US-015",
