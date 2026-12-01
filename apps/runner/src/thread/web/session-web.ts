@@ -1,4 +1,4 @@
-import { createSearchBackend, type SearchBackend } from '@nathapp/nax-agent/web';
+import { createSearchBackend, createSessionWeb, type SearchBackend, type SessionWeb, type SessionWebOptions, type WebExposureSnapshot } from '@nathapp/nax-agent/web';
 import type { ThreadWebAssign } from '@nathapp/fleet-protocol';
 import type { ThreadProviderKeys } from '../session-factory';
 
@@ -13,6 +13,28 @@ export type ThreadSearchStatus = 'on' | 'no_key' | 'off';
 export interface SearchBackendSelection {
   search?: SearchBackend;
   status: ThreadSearchStatus;
+}
+
+export interface ThreadWebPieces extends SessionWeb {
+  searchStatus: ThreadSearchStatus;
+}
+
+/** Build the package-owned web tools, exposure guard and proxied sandbox for one native thread. */
+export function buildThreadWeb(
+  input: { remoteHosts: readonly string[]; snapshot?: WebExposureSnapshot },
+  selection: SearchBackendSelection,
+  web: ThreadWebAssign | undefined,
+  create: typeof createSessionWeb = createSessionWeb,
+): ThreadWebPieces {
+  const options: SessionWebOptions = {
+    ...(selection.search === undefined ? {} : { search: selection.search }),
+    ...(web?.search?.backend === 'searxng' ? { searchBaseUrl: web.search.baseUrl } : {}),
+    maxResults: THREAD_WEB_LIMITS.maxResults,
+    fetch: THREAD_WEB_LIMITS.fetch,
+    remoteHosts: input.remoteHosts,
+    ...(input.snapshot === undefined ? {} : { snapshot: input.snapshot }),
+  };
+  return { ...create(options), searchStatus: selection.status };
 }
 
 /** Selects a configured backend. Key material is resolved lazily, once for each search by nax-agent. */
