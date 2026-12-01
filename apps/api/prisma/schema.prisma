@@ -1776,6 +1776,7 @@ model DeliveryLog {
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@index([tenantId])
+  @@index([tenantId, createdAt])
   @@index([recipient, tenantId])
   @@index([tenantId, providerMessageId])
   @@map("delivery_logs")
