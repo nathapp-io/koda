@@ -6,13 +6,15 @@ import { NathApplication } from '@nathapp/nestjs-app';
 import { grantKeys, seedWaitPolicy } from '../../../src/approvals/test-helpers/approval-fixtures';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
+import { TwoFactorService } from '../../../src/auth/two-factor/two-factor.service';
 import { AUTH_CFG } from '../../../src/config/auth.config';
 import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
 import { AuthSessionService } from '../../../src/auth/sessions/auth-session.service';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { MembershipService } from '../../../src/permissions/membership.service';
 import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
-import { fixtureDb } from '../../helpers/action-context';
+import { fixtureDb, withTestActor } from '../../helpers/action-context';
+import { waitForBlockedWrite } from '../../helpers/wait-for-blocked-write';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -319,6 +321,56 @@ describeDb('admin two-factor reset (PG/HTTP)', () => {
       expect(enrollment.status).toBe(200);
       expect((await factor(enrolling.id))?.enabledAt).toBeInstanceOf(Date);
       await me(data<{ accessToken: string }>(enrollment).accessToken).expect(200);
+    }
+  });
+
+  /**
+   * Branch fix B5: a user regenerating their recovery codes while an admin resets the same account.
+   *
+   * The two only avoid each other if they take the same two locks in the same order. A reset holds the
+   * account row (`User ... FOR UPDATE`) and then clears the factor; a regeneration's recovery-code insert
+   * needs a key-share lock on that same account row. The gate below holds the reset where it has the
+   * account row and has not touched the factor yet — the interleaving that deadlocks the pair when the
+   * regeneration takes the factor row first — and pins that the regeneration waits there instead, then
+   * refuses because the factor is gone.
+   */
+  it('B5: a regeneration racing a reset takes the account row first and refuses instead of deadlocking', async () => {
+    const twoFactor = app.get(TwoFactorService, { strict: false });
+    const announcement: { open?: () => void } = {};
+    const opened = new Promise<void>((resolve) => { announcement.open = resolve; });
+    const release: { lift?: () => void } = {};
+    const gate = new Promise<void>((resolve) => { release.lift = resolve; });
+    const isEnabled = twoFactor.isEnabled.bind(twoFactor);
+    // The reset reads the factor's state between its account-row lock and its clear, so opening the gate
+    // there puts it exactly in the window the fix has to survive.
+    const spy = vi.spyOn(twoFactor, 'isEnabled').mockImplementationOnce(async (id: string) => {
+      announcement.open?.();
+      await gate;
+      return await isEnabled(id);
+    });
+
+    try {
+      const resetting = (async () => await reset())();
+      await opened;
+      const regenerating = withTestActor(
+        { type: 'USER', id: target.id },
+        () => twoFactor.regenerateRecoveryCodes(target.id),
+      );
+      // Wait for the regeneration to reach a lock rather than sleeping: under the fix it waits for the
+      // account row the reset holds, and without the fix it waits inside its recovery-code insert after
+      // taking the factor row — which is the deadlock this case pins.
+      await waitForBlockedWrite(db, regenerating, 'the regeneration');
+      release.lift?.();
+
+      expect((await resetting).status).toBe(200);
+      await expect(regenerating).rejects.toMatchObject({ httpStatus: 409 });
+      // The reset is what committed: no factor and no codes are left, and the refused replacement wrote none.
+      expect(await factor()).toBeNull();
+      expect(await db.twoFactorRecoveryCode.count({ where: { userId: target.id } })).toBe(0);
+    }
+    finally {
+      release.lift?.();
+      spy.mockRestore();
     }
   });
 });

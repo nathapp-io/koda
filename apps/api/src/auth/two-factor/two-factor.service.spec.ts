@@ -40,6 +40,7 @@ interface RepoStub {
   findSetting: ReturnType<typeof vi.fn>;
   enablePendingSetting: ReturnType<typeof vi.fn>;
   countUnusedRecoveryCodes: ReturnType<typeof vi.fn>;
+  lockUser: ReturnType<typeof vi.fn>;
   lockEnabledFactor: ReturnType<typeof vi.fn>;
 }
 
@@ -75,6 +76,7 @@ describe('TwoFactorService.enable', () => {
       findSetting: vi.fn(async () => PENDING_ROW),
       enablePendingSetting: vi.fn(async () => 1),
       countUnusedRecoveryCodes: vi.fn(async () => 0),
+      lockUser: vi.fn(async () => undefined),
       lockEnabledFactor: vi.fn(async () => true),
     };
     recoveryCodes = { replace: vi.fn(async () => ['AAAAA-BBBBB', 'CCCCC-DDDDD']) };
@@ -82,6 +84,21 @@ describe('TwoFactorService.enable', () => {
     provider = new OtpLibTwoFactorAuthProvider({ issuer: 'Koda', window: 1, replayProtection: false });
     config = { encryptionKey: MASTER_KEY };
     service = build();
+  });
+
+  it('B7: an activation locks the account row before it updates the factor', async () => {
+    await service.enable('u1', currentCode());
+
+    // Branch fix B7: the enrollment at sign-in holds this same user lock while it calls `enable`, and the
+    // account page's enable reaches the same method — both must take the user row before the factor row,
+    // or one holds the factor while its recovery-code insert waits for the user row the other holds.
+    expect(repo.lockUser.mock.calls).toEqual([['u1']]);
+    expect(repo.lockUser.mock.invocationCallOrder[0]).toBeLessThan(
+      repo.enablePendingSetting.mock.invocationCallOrder[0],
+    );
+    expect(repo.enablePendingSetting.mock.invocationCallOrder[0]).toBeLessThan(
+      recoveryCodes.replace.mock.invocationCallOrder[0],
+    );
   });
 
   it('AC-1: a valid code answers the codes `replace` produced', async () => {
@@ -194,10 +211,16 @@ describe('TwoFactorService.enable', () => {
     expect(recoveryCodes.replace).not.toHaveBeenCalled();
   });
 
-  it('B5: a regeneration locks the enabled factor before it replaces the codes', async () => {
+  it('B5: a regeneration locks the account row before the enabled factor, then replaces the codes', async () => {
     await service.regenerateRecoveryCodes('u1');
 
+    expect(repo.lockUser.mock.calls).toEqual([['u1']]);
     expect(repo.lockEnabledFactor.mock.calls).toEqual([['u1']]);
+    // User row, then factor row: the order a reset and the sign-in fence take, so the recovery-code
+    // insert's key-share lock on the user row cannot close a deadlock cycle (branch fix B5).
+    expect(repo.lockUser.mock.invocationCallOrder[0]).toBeLessThan(
+      repo.lockEnabledFactor.mock.invocationCallOrder[0],
+    );
     expect(repo.lockEnabledFactor.mock.invocationCallOrder[0]).toBeLessThan(
       recoveryCodes.replace.mock.invocationCallOrder[0],
     );

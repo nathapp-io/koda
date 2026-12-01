@@ -12,6 +12,7 @@ import { resetDb } from '../../helpers/reset-db';
 import { createTestPrismaClient } from '../../helpers/test-prisma';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { fixtureDb } from '../../helpers/action-context';
+import { waitForBlockedWrite as waitForBlockedWriteProbe } from '../../helpers/wait-for-blocked-write';
 
 /**
  * account-2fa US-002 — the account 2FA status and the password-confirmed setup, on real PostgreSQL.
@@ -32,9 +33,6 @@ const KEY_VARIABLE = 'TWO_FACTOR_ENCRYPTION_KEY';
 const ENABLED_SECRET = 'JBSWY3DPEHPK3PXP';
 
 type Pair = { accessToken: string; refreshToken: string };
-
-/** Waits `ms`, used only by `waitForBlockedWrite`'s poll. */
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Boots the API with `TWO_FACTOR_ENCRYPTION_KEY` holding `key` (or with it deleted), then restores it. */
 async function bootWith(encryptionKey: string | undefined): Promise<NathApplication> {
@@ -69,30 +67,12 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
   const row = () => db.userTwoFactor.findUnique({ where: { userId } });
 
   /**
-   * Resolves once a backend is waiting on a lock — that is, once the in-flight `setup` request has reached
-   * the write the transaction above blocks (M1).
-   *
-   * A fixed sleep cannot answer this: if the request is slow, it may still be before its write when the
-   * transaction commits, and it then reads the committed row and takes the early enabled-state check
-   * instead of the write the case is about. The request is also asserted not to have answered yet, so a
-   * case can never pass by racing itself.
+   * Resolves once some backend is waiting on a lock — that is, once the in-flight `setup` request has
+   * reached the write the transaction above blocks (M1). See `waitForBlockedWrite` for why a fixed sleep
+   * cannot answer this and why the request is also asserted not to have answered yet.
    */
-  const waitForBlockedWrite = async (response: Promise<unknown>): Promise<void> => {
-    let answered = false;
-    const settled = () => { answered = true; };
-    response.then(settled, settled);
-    const deadline = Date.now() + 10_000;
-    for (;;) {
-      const [waiting] = await db.$queryRaw<{ waiting: number }[]>`
-        SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted`;
-      if (waiting.waiting > 0) {
-        expect(answered).toBe(false);
-        return;
-      }
-      if (Date.now() > deadline) throw new Error('the setup request never blocked on a lock');
-      await sleep(10);
-    }
-  };
+  const waitForBlockedWrite = (pending: Promise<unknown>): Promise<void> =>
+    waitForBlockedWriteProbe(db, pending, 'the setup request');
 
   beforeAll(async () => {
     await resetDb();

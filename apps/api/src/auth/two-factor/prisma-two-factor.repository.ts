@@ -164,6 +164,27 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
   }
 
   /**
+   * Takes the account row lock every two-factor write must hold before it touches a factor row (branch
+   * fix B5/B7).
+   *
+   * Every row this repository writes carries a foreign key to `User`, so inserting one — the recovery
+   * codes an activation or a regeneration stores — needs a KEY SHARE lock on the parent row, and a
+   * concurrent `FOR UPDATE` hold on that row (an admin reset, the sign-in fence, a password write)
+   * blocks it. Locking the user first therefore puts these paths in the order all of those already use:
+   * user row, then the rows that hang off it. Factor row first would let an activation hold the factor
+   * while its recovery-code insert waits for the user, and a reset hold the user while it waits for the
+   * factor — the one pair Postgres answers by aborting a transaction.
+   *
+   * Nothing about the account is reported: the reads and conditional writes that follow answer whether
+   * it still exists, and a deleted account cascades its factor away, so this call's whole job is the
+   * lock. Called twice in one transaction (the enrollment path locks the user, then `enable` locks it
+   * again) it is free: a transaction already holding a row lock acquires it again without waiting.
+   */
+  async lockUser(userId: string): Promise<void> {
+    await this.db.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+  }
+
+  /**
    * Session-issuance fence, called inside the session transaction after locking the user. The factor
    * row lock is held through the session insert/commit: disable either deletes first (false here), or
    * waits for this session to commit. A plain read would let disable commit between the check and insert.
@@ -274,11 +295,13 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
    * spent disappearing with the set it belonged to. Only a *used* row is kept — a row that is still unused
    * is deleted like every other old code, so after a regeneration exactly the ten returned codes are usable.
    *
-   * The caller owns the transaction *and* the factor lock it takes first (branch fix B5): the delete only
-   * sees rows committed before its own statement, so two replacements that both deleted before either
-   * inserted would leave both sets usable, and a replacement running next to a disable could insert codes
-   * after the disable cleared them. Holding the `UserTwoFactor` row from the lock to the commit — as
-   * `disable`, `clearForDisable` and the enable's own update do — serializes all three.
+   * The caller owns the transaction *and* the locks it takes first — the user row, then the factor row
+   * (branch fix B5/B7): the delete only sees rows committed before its own statement, so two replacements
+   * that both deleted before either inserted would leave both sets usable, and a replacement running next
+   * to a disable could insert codes after the disable cleared them. Holding the `UserTwoFactor` row from
+   * the lock to the commit — as `disable`, `clearForDisable` and the enable's own update do — serializes
+   * all three, and the user row above it is the order a reset and the sign-in fence take, so this insert's
+   * own key-share lock on the user can never be the wait that closes a cycle.
    */
   async replaceRecoveryCodes(
     userId: string,

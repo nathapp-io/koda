@@ -4,6 +4,7 @@ import { authenticator } from 'otplib';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
+import { TwoFactorChallengeStore } from '../../../src/auth/two-factor/two-factor-challenge.store';
 import { PrismaTwoFactorRepository } from '../../../src/auth/two-factor/prisma-two-factor.repository';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
@@ -11,6 +12,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
+import { waitForBlockedWrite } from '../../helpers/wait-for-blocked-write';
 
 /**
  * account-2fa US-003 — completing an enrollment, on real PostgreSQL.
@@ -120,6 +122,9 @@ describeDb('account 2FA enable (PG)', () => {
   beforeEach(async () => {
     // Login and the two POSTs share two throttle counters; every case signs in again.
     resetThrottle(app);
+    // Enforcement belongs to the cases that stage a sign-in enrollment; every other case signs in with
+    // the password only, so the setting never leaks between cases.
+    await db.instanceSecuritySetting.deleteMany();
     email = `${randomUUID()}@example.test`;
     const user = await db.user.create({
       data: { email, name: 'Two Factor User', passwordHash: await bcrypt.hash(TEST_PASSWORD, 4) },
@@ -250,6 +255,65 @@ describeDb('account 2FA enable (PG)', () => {
     await enable(authenticator.generate(secret)).expect(200);
 
     await me(otherSession.accessToken).expect(200);
+  });
+
+  it('B7: an account-page enable racing an enrollment answers one 200 and one 409, never a database error', async () => {
+    const secret = await enrol();
+    // Two codes of adjacent steps: one activation claims one step, and the replay store refuses the other
+    // path a second use of the same step.
+    const [enableCode, enrollCode] = adjacentStepCodes(secret);
+
+    // The instance now requires a second factor, so the same account's password sign-in answers an
+    // enrollment challenge for the pending secret the account page just wrote.
+    await db.instanceSecuritySetting.upsert({
+      where: { id: 'default' }, create: { id: 'default', requireTwoFactor: true }, update: { requireTwoFactor: true },
+    });
+    resetThrottle(app);
+    const challenge = data<{ challengeToken: string; enrollmentRequired: boolean }>(
+      await request(server).post('/api/auth/login').send({ email, password: TEST_PASSWORD }).expect(200),
+    );
+    expect(challenge.enrollmentRequired).toBe(true);
+
+    // Hold the enrollment after it has taken the account row lock and before it activates anything: the
+    // interleaving in which an activation that locked the factor row first would hold it while its
+    // recovery-code insert waits for that row, and the enrollment waits for the factor — a deadlock
+    // Postgres answers by aborting one transaction (branch fix B7).
+    const challenges = app.get(TwoFactorChallengeStore, { strict: false });
+    const announcement: { open?: () => void } = {};
+    const opened = new Promise<void>((resolve) => { announcement.open = resolve; });
+    const release: { lift?: () => void } = {};
+    const gate = new Promise<void>((resolve) => { release.lift = resolve; });
+    const consume = challenges.consume.bind(challenges);
+    const spy = vi.spyOn(challenges, 'consume').mockImplementationOnce(async (id: string, now?: Date) => {
+      announcement.open?.();
+      await gate;
+      return await consume(id, now);
+    });
+
+    try {
+      const enrolling = (async () => await request(server).post('/api/auth/login/2fa/enroll')
+        .send({ challengeToken: challenge.challengeToken, '2fa': enrollCode }))();
+      await opened;
+      const enabling = (async () => await enable(enableCode))();
+      // Wait for the account page's activation to reach a lock rather than sleeping: under the fix it
+      // waits for the account row the enrollment holds, and without the fix it waits inside its
+      // recovery-code insert. Releasing only here is what stages the interleaving either way.
+      await waitForBlockedWrite(db, enabling, 'the account-page enable');
+      release.lift?.();
+
+      const [enrollment, activation] = await Promise.all([enrolling, enabling]);
+
+      // Both activate the same pending secret, so exactly one wins and the other is refused as a conflict:
+      // never a 500 from a deadlock, which is what the factor-row-first order produced.
+      expect([enrollment.status, activation.status].sort()).toEqual([200, 409]);
+      const winner = enrollment.status === 200 ? data<EnableBody>(enrollment) : data<EnableBody>(activation);
+      expect(await storedHashes()).toEqual(winner.recoveryCodes.map(hashRecoveryCode).sort());
+      expect((await row())?.enabledAt).toBeInstanceOf(Date);
+    }
+    finally {
+      release.lift?.();
+      spy.mockRestore();
+    }
   });
 
   it('B3: a pending secret replaced after verification is never activated', async () => {

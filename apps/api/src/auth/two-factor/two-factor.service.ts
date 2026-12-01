@@ -145,6 +145,11 @@ export class TwoFactorService {
 
     const recoveryCodes = await this.audit.audited(
       async () => {
+        // The account row first, then the factor row (branch fix B7): the recovery codes this activation
+        // stores need a key-share lock on the user row, and a reset — or the enrollment at sign-in, which
+        // activates through this same method while holding that lock — holds it before it waits for the
+        // factor. Factor row first would deadlock that pair.
+        await this.repo.lockUser(userId);
         if ((await this.repo.enablePendingSetting(userId, row.secretEncrypted)) === 0) {
           throw await this.activationRefusal(userId);
         }
@@ -209,18 +214,22 @@ export class TwoFactorService {
    * replacement, so the record that the code was spent outlives the set it belonged to. Every other old
    * code is deleted, because all of them stopped working the moment this set exists.
    *
-   * The replacement takes the enabled factor's row lock first and refuses when it no longer matches
-   * (branch fix B5). The guards ran outside this transaction, so a disable or an admin reset can commit
-   * between authorizing the request and replacing the codes; without the lock two regenerations could
-   * both delete the old set before either inserts — leaving both sets usable under READ COMMITTED — or a
-   * regeneration could insert codes after a disable cleared them. The lock order is the one `disable`
-   * and `clearForDisable` already take: the factor row before the recovery-code rows.
+   * The replacement takes the account row lock and then the enabled factor's row lock, refusing when the
+   * factor no longer matches (branch fix B5). The guards ran outside this transaction, so a disable or an
+   * admin reset can commit between authorizing the request and replacing the codes; without the locks two
+   * regenerations could both delete the old set before either inserts — leaving both sets usable under
+   * READ COMMITTED — or a regeneration could insert codes after a disable cleared them. The order is the
+   * one a reset, a disable and the sign-in fence already take (user row, then the factor row): the
+   * recovery-code insert needs a key-share lock on the user row, so taking the factor row first would let
+   * a concurrent reset hold the user row while it waits for that factor row — a deadlock Postgres answers
+   * by aborting one of the two (branch fix B5).
    */
   async regenerateRecoveryCodes(userId: string, recoveryCode?: string): Promise<TwoFactorEnableDto> {
     const preserved = recoveryCode === undefined ? undefined : hashRecoveryCode(recoveryCode);
 
     const recoveryCodes = await this.audit.audited(
       async () => {
+        await this.repo.lockUser(userId);
         if (!(await this.repo.lockEnabledFactor(userId))) throw twoFactorNotSetUp();
         return await this.recoveryCodes.replace(userId, preserved);
       },

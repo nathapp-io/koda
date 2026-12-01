@@ -287,6 +287,9 @@ function startChallenge(token: string, enrollmentRequired: boolean): void {
 async function loadEnrollmentSetup(): Promise<void> {
   enrollmentLoading.value = true
   enrollmentFailed.value = false
+  // The shared alert belongs to the attempt that is about to run, not to the one before it: a retry that
+  // succeeds would otherwise leave the previous failure announced over the panel it now shows (branch fix B6).
+  loginError.value = ''
   try {
     enrollmentSetup.value = await auth.startEnrollment(challengeToken.value)
   } catch (err: unknown) {

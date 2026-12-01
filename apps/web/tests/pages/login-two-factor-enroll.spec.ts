@@ -248,6 +248,8 @@ describe('login enforced enrollment (US-013)', () => {
     await submit(mounted, 'form')
     await settle()
     expect(mounted.find('[data-testid="login-2fa-enroll-failed"]')).toHaveLength(1)
+    const alert = mounted.one('[data-testid="login-error"]')
+    expect(alert ? mounted.textOf(alert) : '').not.toBe('')
 
     await click(mounted, 'login-2fa-enroll-retry')
 
@@ -255,6 +257,10 @@ describe('login enforced enrollment (US-013)', () => {
     expect(mounted.find('[data-testid="setup-panel"]')).toHaveLength(1)
     expect(mounted.text()).toContain(SETUP.secret)
     expect(startEnrollment).toHaveBeenCalledTimes(2)
+    // Branch fix B6: the retry that worked must not leave the first attempt's failure announced beside the
+    // QR code the user has to scan now.
+    const after = mounted.one('[data-testid="login-error"]')
+    expect(after ? mounted.textOf(after) : '').toBe('')
     mounted.unmount()
   })
 
