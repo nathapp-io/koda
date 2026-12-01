@@ -6,6 +6,7 @@ import { TwoFactorController } from './two-factor.controller';
 import type { TwoFactorEnableDto, TwoFactorSetupDto, TwoFactorStatusDto } from './dto/two-factor.dto';
 import type { TwoFactorService } from './two-factor.service';
 import { CurrentPasswordGuard } from './current-password.guard';
+import { TwoFactorCodeGuard } from './two-factor-code.guard';
 import { REQUIRES_METADATA } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { AUTH_LOGIN_LIMIT, AUTH_LOGIN_TTL_MS } from '../auth-throttle';
@@ -30,6 +31,7 @@ describe('TwoFactorController', () => {
     status: ReturnType<typeof vi.fn>;
     setup: ReturnType<typeof vi.fn>;
     enable: ReturnType<typeof vi.fn>;
+    regenerateRecoveryCodes: ReturnType<typeof vi.fn>;
   };
   let controller: TwoFactorController;
 
@@ -42,6 +44,7 @@ describe('TwoFactorController', () => {
         qrCodeDataUrl: 'data:image/png;base64,AAAA',
       })),
       enable: vi.fn(async (): Promise<TwoFactorEnableDto> => ({ recoveryCodes: ['AAAAA-BBBBB'] })),
+      regenerateRecoveryCodes: vi.fn(async (): Promise<TwoFactorEnableDto> => ({ recoveryCodes: ['CCCCC-DDDDD'] })),
     };
     controller = new TwoFactorController(twoFactor as unknown as TwoFactorService);
   });
@@ -153,5 +156,51 @@ describe('TwoFactorController', () => {
     ] as unknown as object[]) {
       expect(Reflect.getMetadata('__httpCode__', handler)).toBe(200);
     }
+  });
+
+  it('AC-14: POST /auth/2fa/recovery-codes carries the login throttle limit and window', () => {
+    const handler = TwoFactorController.prototype.regenerateRecoveryCodes as unknown as object;
+
+    expect(Reflect.getMetadata(LIMIT_KEY, handler)).toBe(AUTH_LOGIN_LIMIT);
+    expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
+  });
+
+  it('declares the manage key on recovery codes behind RequiresGuard, CurrentPasswordGuard and TwoFactorCodeGuard in that order', () => {
+    const handler = TwoFactorController.prototype.regenerateRecoveryCodes as unknown as object;
+
+    expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({
+      keys: ['auth.twoFactor.manage'], mode: 'all', enforcedBy: 'guard',
+    });
+    const guards = Reflect.getMetadata(GUARDS_METADATA, handler) as unknown[];
+    expect(guards).toContain(RequiresGuard);
+    expect(guards).toContain(CurrentPasswordGuard);
+    expect(guards).toContain(TwoFactorCodeGuard);
+    // The password is proved first, so a wrong one never reaches the code guard and never consumes a code.
+    expect(guards.indexOf(RequiresGuard)).toBeLessThan(guards.indexOf(CurrentPasswordGuard));
+    expect(guards.indexOf(CurrentPasswordGuard)).toBeLessThan(guards.indexOf(TwoFactorCodeGuard));
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBeUndefined();
+    expect(Reflect.getMetadata('__httpCode__', handler)).toBe(200);
+  });
+
+  it('recovery codes: POST /auth/2fa/recovery-codes answers the Ok envelope around the new codes', async () => {
+    const result = await controller.regenerateRecoveryCodes(user, { password: 'secret', '2fa': '123456' });
+
+    expect(result).toBeInstanceOf(JsonResponse);
+    expect(result.data).toEqual({ recoveryCodes: ['CCCCC-DDDDD'] });
+    expect(twoFactor.regenerateRecoveryCodes.mock.calls).toEqual([['u1', undefined]]);
+  });
+
+  it('recovery codes: passes the presented recovery code on, so its consumed row can be kept', async () => {
+    await controller.regenerateRecoveryCodes(user, { password: 'secret', recoveryCode: 'ABCDE-FGHIJ' });
+
+    expect(twoFactor.regenerateRecoveryCodes.mock.calls).toEqual([['u1', 'ABCDE-FGHIJ']]);
+  });
+
+  it('recovery codes: refuses an agent principal and a session-less token with the auth 401', async () => {
+    const sessionless = { actorType: 'user', id: 'u1', email: 'u1@example.test' } as KodaPrincipal;
+
+    await expect(controller.regenerateRecoveryCodes(agent, { password: 'secret' })).rejects.toBeInstanceOf(AuthException);
+    await expect(controller.regenerateRecoveryCodes(sessionless, { password: 'secret' })).rejects.toBeInstanceOf(AuthException);
+    expect(twoFactor.regenerateRecoveryCodes).not.toHaveBeenCalled();
   });
 });

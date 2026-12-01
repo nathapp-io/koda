@@ -4,6 +4,7 @@ import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import {
   OtpLibTwoFactorAuthProvider,
+  TwoFactorForceGuard,
   TWO_FACTOR_AUTH_MODULE_OPTIONS,
   TWO_FACTOR_AUTH_PROVIDER,
   TWO_FACTOR_PROVIDERS_MAP,
@@ -18,6 +19,7 @@ import { TwoFactorModule } from './two-factor.module';
 import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider';
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
+import { TwoFactorCodeGuard } from './two-factor-code.guard';
 
 /**
  * account-2fa US-001 — the DI contract of the 2FA registration, without a database.
@@ -108,5 +110,26 @@ describe('TwoFactorModule', () => {
     );
     const exported: unknown[] = Reflect.getMetadata('exports', TwoFactorModule) ?? [];
     expect(exported.some((entry) => entry === PrismaTwoFactorRepository)).toBe(false);
+  });
+
+  /**
+   * account-2fa US-004 — the library module provides no guards, so the two the code routes list are
+   * `TwoFactorModule`'s. The force guard's four tokens come from the dynamic module above; a missing
+   * provider would fail at request time, not at compile time, so the wiring is checked here (no database).
+   */
+  it('AC-4 DI: resolves the library TwoFactorForceGuard from the tokens the dynamic module exports', () => {
+    const guard = moduleRef.get(TwoFactorForceGuard, { strict: false });
+
+    expect(guard).toBeInstanceOf(TwoFactorForceGuard);
+    // The instance the code guard delegates to is the same one, so the guard options are the module's.
+    expect(guard).toBe(moduleRef.get(TwoFactorForceGuard));
+  });
+
+  it('AC-4 DI: resolves TwoFactorCodeGuard and exports both guards for the controller in AuthModule', () => {
+    expect(moduleRef.get(TwoFactorCodeGuard, { strict: false })).toBeInstanceOf(TwoFactorCodeGuard);
+
+    const exported: unknown[] = Reflect.getMetadata('exports', TwoFactorModule) ?? [];
+    expect(exported).toContain(TwoFactorForceGuard);
+    expect(exported).toContain(TwoFactorCodeGuard);
   });
 });

@@ -28,10 +28,24 @@ export class RecoveryCodeService {
    * The caller owns the transaction (and the audit entry that commits with it), so this method is the
    * generate-hash-store step and nothing else. A failed write propagates: a code the client never
    * receives is the only outcome that cannot leave an unusable printed set behind.
+   *
+   * `preserveCodeHash` is the regeneration path's (US-004): the row of the recovery code that authorized
+   * the request keeps its `usedAt`, so the record that a code was spent outlives the set it came from.
    */
-  async replace(userId: string): Promise<string[]> {
+  async replace(userId: string, preserveCodeHash?: string): Promise<string[]> {
     const codes = generateRecoveryCodes();
-    await this.repo.replaceRecoveryCodes(userId, codes.map(hashRecoveryCode));
+    await this.repo.replaceRecoveryCodes(userId, codes.map(hashRecoveryCode), preserveCodeHash);
     return codes;
+  }
+
+  /**
+   * Spends one recovery code of `userId`, answering whether this call is the one that spent it.
+   *
+   * Single use is decided by the update, not by a read before it (`consumeRecoveryCode`): true means the
+   * row was unused and this request marked it used, false means the code was already used, unknown, or
+   * another account's — three cases a caller must not tell apart.
+   */
+  async consume(userId: string, code: string): Promise<boolean> {
+    return await this.repo.consumeRecoveryCode(userId, hashRecoveryCode(code));
   }
 }

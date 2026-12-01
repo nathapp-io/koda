@@ -13,6 +13,7 @@ import type { TwoFactorEnableDto, TwoFactorSetupDto, TwoFactorStatusDto } from '
 import { twoFactorUnavailable } from './koda-two-factor-setting.provider';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { RecoveryCodeService } from './recovery-code.service';
+import { hashRecoveryCode } from './recovery-codes';
 
 /**
  * account-2fa US-002 — what the account page reads, and the pending enrollment it starts.
@@ -137,6 +138,36 @@ export class TwoFactorService {
         resourceId: userId,
         projectId: null,
         summary: 'two-factor enabled',
+      }),
+    );
+
+    return { recoveryCodes };
+  }
+
+  /**
+   * Replaces the account's recovery codes and answers the ten new ones in the clear (US-004).
+   *
+   * The route's guards have already decided the two things this method must not re-decide: the password
+   * (`CurrentPasswordGuard`) and the second factor (`TwoFactorCodeGuard`, which consumed a TOTP step or a
+   * recovery code before the handler ran). What is left is the one transaction the spec asks for — the
+   * replacement and its audit entry commit together, so a client never receives codes that a failed audit
+   * rolled back.
+   *
+   * `recoveryCode` is the code the caller authorized with, if any: its row keeps its `usedAt` across the
+   * replacement, so the record that the code was spent outlives the set it belonged to. Every other old
+   * code is deleted, because all of them stopped working the moment this set exists.
+   */
+  async regenerateRecoveryCodes(userId: string, recoveryCode?: string): Promise<TwoFactorEnableDto> {
+    const preserved = recoveryCode === undefined ? undefined : hashRecoveryCode(recoveryCode);
+
+    const recoveryCodes = await this.audit.audited(
+      async () => await this.recoveryCodes.replace(userId, preserved),
+      () => ({
+        key: 'auth.twoFactor.manage',
+        resourceType: 'user',
+        resourceId: userId,
+        projectId: null,
+        summary: 'recovery codes regenerated',
       }),
     );
 

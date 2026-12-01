@@ -19,10 +19,12 @@ import { CurrentPasswordGuard } from './current-password.guard';
 import {
   TwoFactorEnableRequestDto,
   TwoFactorEnableDto,
+  TwoFactorRecoveryCodesRequestDto,
   TwoFactorSetupRequestDto,
   TwoFactorSetupDto,
   TwoFactorStatusDto,
 } from './dto/two-factor.dto';
+import { TwoFactorCodeGuard } from './two-factor-code.guard';
 import { TwoFactorService } from './two-factor.service';
 
 /**
@@ -34,7 +36,9 @@ import { TwoFactorService } from './two-factor.service';
  * use. Setup additionally proves the account password with `CurrentPasswordGuard`, and carries the login
  * throttle because it is a password-guessing surface like `POST /auth/login`.
  *
- * US-004..US-005 add recovery-code regeneration and disable here.
+ * US-004 adds recovery-code regeneration. It is the first route with a step-up chain: the password
+ * (`CurrentPasswordGuard`) and then the second factor (`TwoFactorCodeGuard`), in that order, so a wrong
+ * password never consumes a code. US-005 adds disable here.
  */
 @ApiTags('auth')
 @ApiBearerAuth()
@@ -85,6 +89,23 @@ export class TwoFactorController {
     const user = ownUser(principal);
     return JsonResponse.Ok(await this.twoFactor.enable(user.id, dto['2fa']));
   }
+
+  @Post('recovery-codes')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Replace the recovery codes of the current account' })
+  @ApiResponse({ status: 200, type: TwoFactorEnableDto })
+  @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
+  @ApiResponse({ status: 403, description: 'The current password or the two-factor code is incorrect' })
+  @UseGuards(RequiresGuard, CurrentPasswordGuard, TwoFactorCodeGuard)
+  @Requires('auth.twoFactor.manage')
+  @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
+  async regenerateRecoveryCodes(
+    @Principal() principal: KodaPrincipal,
+    @Body() dto: TwoFactorRecoveryCodesRequestDto,
+  ) {
+    const user = ownUser(principal);
+    return JsonResponse.Ok(await this.twoFactor.regenerateRecoveryCodes(user.id, dto.recoveryCode));
+  }
 }
 
 /**
@@ -93,7 +114,8 @@ export class TwoFactorController {
  *
  * Setup proves the account password (`CurrentPasswordGuard`) because it hands out the secret; enable only
  * presents the code of the pending secret it completes, and carries the login throttle because it is a
- * code-guessing surface (US-003). US-004..US-005 add regeneration and disable here.
+ * code-guessing surface (US-003). Regeneration (US-004) proves the password and then a factor, and disable
+ * (US-005) does the same.
  */
 function ownUser(principal: KodaPrincipal): UserPrincipal {
   if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');

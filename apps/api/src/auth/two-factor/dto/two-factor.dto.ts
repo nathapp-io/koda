@@ -71,3 +71,41 @@ export class TwoFactorEnableDto {
   })
   recoveryCodes!: string[];
 }
+
+/**
+ * The body of a recovery-code regeneration (US-004): the account password, and either factor code.
+ *
+ * `password` and `recoveryCode` are read by guards, which run before the validation pipe; the decorators
+ * only keep them on the whitelisted body the handler receives and describe the contract. Neither is
+ * `@IsNotEmpty()`: a missing password is `CurrentPasswordGuard`'s 403 and a missing code is
+ * `TwoFactorCodeGuard`'s 403/40005, and a field validation 400 would answer first.
+ */
+export class TwoFactorRecoveryCodesRequestDto {
+  @ApiProperty({
+    description: 'The account password that confirms the change',
+    required: false,
+    type: String,
+  })
+  @IsOptional()
+  @IsString()
+  password?: string;
+
+  @ApiProperty({
+    description: 'The six-digit code the authenticator app shows',
+    required: false,
+    type: String,
+  })
+  @IsOptional()
+  @IsString()
+  '2fa'?: string;
+
+  @ApiProperty({
+    description:
+      'A recovery code the account printed earlier, instead of the authenticator code; a consumed one is spent and cannot be reused',
+    required: false,
+    type: String,
+  })
+  @IsOptional()
+  @IsString()
+  recoveryCode?: string;
+}

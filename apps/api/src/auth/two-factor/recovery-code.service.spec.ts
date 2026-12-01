@@ -13,6 +13,7 @@ import { hashRecoveryCode } from './recovery-codes';
 describe('RecoveryCodeService.replace', () => {
   let repo: {
     replaceRecoveryCodes: ReturnType<typeof vi.fn>;
+    consumeRecoveryCode: ReturnType<typeof vi.fn>;
     countUnusedRecoveryCodes: ReturnType<typeof vi.fn>;
   };
   let service: RecoveryCodeService;
@@ -20,6 +21,7 @@ describe('RecoveryCodeService.replace', () => {
   beforeEach(() => {
     repo = {
       replaceRecoveryCodes: vi.fn(async () => undefined),
+      consumeRecoveryCode: vi.fn(async () => true),
       countUnusedRecoveryCodes: vi.fn(async () => 0),
     };
     service = new RecoveryCodeService(repo as unknown as PrismaTwoFactorRepository);
@@ -31,7 +33,8 @@ describe('RecoveryCodeService.replace', () => {
     expect(codes).toHaveLength(10);
     expect(new Set(codes).size).toBe(10);
     for (const code of codes) expect(code).toMatch(/^[A-Z2-7]{5}-[A-Z2-7]{5}$/);
-    expect(repo.replaceRecoveryCodes.mock.calls).toEqual([['u1', codes.map(hashRecoveryCode)]]);
+    // Nothing is preserved on the enable path (US-003): the replacement is blanket.
+    expect(repo.replaceRecoveryCodes.mock.calls).toEqual([['u1', codes.map(hashRecoveryCode), undefined]]);
   });
 
   it('never hands the repository a plaintext code', async () => {
@@ -52,5 +55,68 @@ describe('RecoveryCodeService.replace', () => {
     const second = await service.replace('u1');
 
     expect(second).not.toEqual(first);
+  });
+
+  it('AC-7 regenerate: hands the authorizing code’s hash to the repository so its consumed row survives', async () => {
+    const authorizing = 'ABCDE-FGHIJ';
+
+    const codes = await service.replace('u1', hashRecoveryCode(authorizing));
+
+    expect(codes).toHaveLength(10);
+    expect(repo.replaceRecoveryCodes.mock.calls).toEqual([
+      ['u1', codes.map(hashRecoveryCode), hashRecoveryCode(authorizing)],
+    ]);
+  });
+});
+
+/**
+ * account-2fa US-004 — consuming a recovery code.
+ *
+ * The consumption is one conditional statement in the repository (`{ userId, codeHash, usedAt: null }`),
+ * so the service's whole job is the hash and the answer: the plaintext never leaves it, and only a changed
+ * row means the code was still unused.
+ */
+describe('RecoveryCodeService.consume', () => {
+  let repo: {
+    replaceRecoveryCodes: ReturnType<typeof vi.fn>;
+    consumeRecoveryCode: ReturnType<typeof vi.fn>;
+    countUnusedRecoveryCodes: ReturnType<typeof vi.fn>;
+  };
+  let service: RecoveryCodeService;
+
+  beforeEach(() => {
+    repo = {
+      replaceRecoveryCodes: vi.fn(async () => undefined),
+      consumeRecoveryCode: vi.fn(async () => true),
+      countUnusedRecoveryCodes: vi.fn(async () => 0),
+    };
+    service = new RecoveryCodeService(repo as unknown as PrismaTwoFactorRepository);
+  });
+
+  it('AC-2 guard: marks the code used through its stored hash, for the user it was given', async () => {
+    const accepted = await service.consume('u1', 'abcde fghij');
+
+    expect(accepted).toBe(true);
+    expect(repo.consumeRecoveryCode.mock.calls).toEqual([['u1', hashRecoveryCode('ABCDE-FGHIJ')]]);
+  });
+
+  it('never hands the repository a plaintext code', async () => {
+    await service.consume('u1', 'ABCDE-FGHIJ');
+
+    const [, stored] = repo.consumeRecoveryCode.mock.calls[0] as [string, string];
+    expect(stored).not.toBe('ABCDE-FGHIJ');
+    expect(stored).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('answers false when the code was already used, unknown, or another user’s', async () => {
+    repo.consumeRecoveryCode.mockResolvedValueOnce(false);
+
+    await expect(service.consume('u1', 'ABCDE-FGHIJ')).resolves.toBe(false);
+  });
+
+  it('propagates a failed write instead of reporting a consumed code', async () => {
+    repo.consumeRecoveryCode.mockRejectedValueOnce(new Error('dead connection'));
+
+    await expect(service.consume('u1', 'ABCDE-FGHIJ')).rejects.toThrow('dead connection');
   });
 });

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import {
   TwoFactorAuthModule,
+  TwoFactorForceGuard,
   TwoFactorType,
   type TwoFactorAuthModuleOptionsWithoutProvider,
 } from '@nathapp/nestjs-auth-2fa';
@@ -9,6 +10,7 @@ import { CurrentPasswordGuard } from './current-password.guard';
 import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider';
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { RecoveryCodeService } from './recovery-code.service';
+import { TwoFactorCodeGuard } from './two-factor-code.guard';
 import { TwoFactorStoreModule } from './two-factor-store.module';
 import { TwoFactorService } from './two-factor.service';
 
@@ -29,6 +31,11 @@ import { TwoFactorService } from './two-factor.service';
  * controller lists after `RequiresGuard`). They are exported because the controller lives in `AuthModule`.
  * `AuthRepositoryModule` is the guard's one dependency — the same module `AuthModule` already imports, so
  * this adds no layer between auth and its repository.
+ *
+ * US-004 adds the two library-shaped guards the code routes list. The library module provides its guards
+ * nowhere, so `TwoFactorForceGuard` is a provider here — its four tokens come from the dynamic module
+ * above, which exports them — and `TwoFactorCodeGuard` wraps it with recovery-code consumption. Both are
+ * exported for the same reason the others are: the controller that applies them lives in `AuthModule`.
  */
 @Module({
   imports: [
@@ -49,7 +56,14 @@ import { TwoFactorService } from './two-factor.service';
       twoFactorSettingProvider: { useExisting: KodaTwoFactorSettingProvider },
     }),
   ],
-  providers: [TwoFactorService, RecoveryCodeService, CurrentPasswordGuard],
-  exports: [TwoFactorAuthModule, TwoFactorService, RecoveryCodeService, CurrentPasswordGuard],
+  providers: [TwoFactorService, RecoveryCodeService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorCodeGuard],
+  exports: [
+    TwoFactorAuthModule,
+    TwoFactorService,
+    RecoveryCodeService,
+    CurrentPasswordGuard,
+    TwoFactorForceGuard,
+    TwoFactorCodeGuard,
+  ],
 })
 export class TwoFactorModule {}

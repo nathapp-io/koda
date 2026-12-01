@@ -482,6 +482,49 @@
         ]
       }
     },
+    "/api/auth/2fa/recovery-codes": {
+      "post": {
+        "operationId": "TwoFactorController_regenerateRecoveryCodes",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorRecoveryCodesRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorEnableDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "403": {
+            "description": "The current password or the two-factor code is incorrect"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace the recovery codes of the current account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/password-reset": {
       "post": {
         "operationId": "PasswordResetController_requestReset",
@@ -18216,6 +18259,23 @@
         "required": [
           "recoveryCodes"
         ]
+      },
+      "TwoFactorRecoveryCodesRequestDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The account password that confirms the change"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "The six-digit code the authenticator app shows"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "A recovery code the account printed earlier, instead of the authenticator code; a consumed one is spent and cannot be reused"
+          }
+        }
       },
       "PasswordResetRequestDto": {
         "type": "object",

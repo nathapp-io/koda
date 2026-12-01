@@ -161,11 +161,40 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
    * must stop working the moment the new set exists, and the unique `(userId, codeHash)` constraint would
    * refuse a reissued hash that an old row still holds. `createMany` is a single statement, so the whole
    * set lands or none of it does.
+   *
+   * `preserveCodeHash` is the regeneration path's one exception (US-004): the row of the recovery code that
+   * authorized the request is kept, so its `usedAt` stays on record instead of the evidence a code was
+   * spent disappearing with the set it belonged to. Only a *used* row is kept — a row that is still unused
+   * is deleted like every other old code, so after a regeneration exactly the ten returned codes are usable.
    */
-  async replaceRecoveryCodes(userId: string, codeHashes: readonly string[]): Promise<void> {
-    await this.db.twoFactorRecoveryCode.deleteMany({ where: { userId } });
+  async replaceRecoveryCodes(
+    userId: string,
+    codeHashes: readonly string[],
+    preserveCodeHash?: string,
+  ): Promise<void> {
+    const keep = preserveCodeHash === undefined ? undefined : { codeHash: preserveCodeHash, usedAt: { not: null } };
+    await this.db.twoFactorRecoveryCode.deleteMany({
+      where: keep === undefined ? { userId } : { userId, NOT: keep },
+    });
     await this.db.twoFactorRecoveryCode.createMany({
       data: codeHashes.map((codeHash) => ({ userId, codeHash })),
     });
+  }
+
+  /**
+   * Marks the unused recovery code `codeHash` of `userId` used, answering whether this caller was the one
+   * that changed it.
+   *
+   * One conditional statement is the whole single-use guarantee (US-004): two concurrent requests
+   * presenting the same code both match `usedAt IS NULL` only if neither has committed yet, and Postgres
+   * makes the second wait for the first and then re-evaluate its condition against the committed row. Only
+   * the caller whose statement counted a row may go on, so exactly one of them consumes the code.
+   */
+  async consumeRecoveryCode(userId: string, codeHash: string): Promise<boolean> {
+    const { count } = await this.db.twoFactorRecoveryCode.updateMany({
+      where: { userId, codeHash, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    return count > 0;
   }
 }
