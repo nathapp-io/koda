@@ -2,6 +2,7 @@
 import { ApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import SettingsDangerZoneCard from '~/components/SettingsDangerZoneCard.vue'
+import SettingsWebCard from '~/components/SettingsWebCard.vue'
 import { settingsTab } from '~/lib/settings-tabs'
 
 definePageMeta({ layout: 'default' })
@@ -35,6 +36,9 @@ interface ProjectDetails {
   slug: string
   key: string
   description?: string | null
+  webEnabled: boolean
+  webSearchBackend: string | null
+  webSearchBaseUrl: string | null
 }
 
 // Fetch existing VCS connection
@@ -126,6 +130,11 @@ const { data: projectData, pending: loadingProject, error: projectError, refresh
           />
         </div>
 
+        <SettingsWebCard
+          v-if="projectData"
+          :project="projectData"
+          @saved="refreshProject()"
+        />
         <SettingsDangerZoneCard v-if="projectData" :project="projectData" />
       </TabsContent>
 
