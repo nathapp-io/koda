@@ -3,7 +3,7 @@
   "feature": "thread-web-tools",
   "branchName": "feat/thread-web-tools",
   "createdAt": "2026-12-01T14:54:35.261Z",
-  "updatedAt": "2026-12-01T17:22:38.858Z",
+  "updatedAt": "2026-12-01T17:31:06.712Z",
   "userStories": [
     {
       "id": "US-001",
@@ -539,14 +539,17 @@
       "dependencies": [
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Bounded backend-selection branching and additive types fit the existing injectable factory; lazy secret access and native session credentials require strict security TDD."
+        "reasoning": "Bounded backend-selection branching and additive types fit the existing injectable factory; lazy secret access and native session credentials require strict security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/thread/session-factory.ts",
@@ -568,7 +571,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "d45957686e7d2bafaff30d73ca0c8226dca3b11b"
     },
     {
       "id": "US-009",
