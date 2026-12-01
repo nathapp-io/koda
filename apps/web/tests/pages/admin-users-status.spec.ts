@@ -3,8 +3,8 @@ import { computed, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 
 const users = [
-  { id: 'u-active', name: 'Ada', email: 'ada@example.test', disabled: false },
-  { id: 'u-disabled', name: 'Lin', email: 'lin@example.test', disabled: true },
+  { id: 'u-active', name: 'Ada', email: 'ada@example.test', disabled: false, twoFactorEnabled: true },
+  { id: 'u-disabled', name: 'Lin', email: 'lin@example.test', disabled: true, twoFactorEnabled: false },
 ]
 
 function mountUsers() {

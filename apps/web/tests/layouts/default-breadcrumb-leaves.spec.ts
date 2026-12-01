@@ -78,6 +78,7 @@ describe('default layout project breadcrumb leaves', () => {
     ['/threads', 'nav.myThreads', 'nav.sectionWorkspace'],
     ['/settings/account', 'nav.account', 'nav.sectionWorkspace'],
     ['/admin/users', 'nav.users', 'nav.sectionAdmin'],
+    ['/admin/security', 'nav.security', 'nav.sectionAdmin'],
     ['/admin/audit', 'nav.audit', 'nav.sectionAdmin'],
     ['/admin/fleet', 'nav.fleetOverview', 'nav.sectionAdmin'],
     ['/admin/fleet/analytics', 'nav.fleetAnalytics', 'nav.sectionAdmin'],
@@ -85,6 +86,14 @@ describe('default layout project breadcrumb leaves', () => {
   ])('R3-12: %s shows a section crumb instead of no breadcrumb bar', (path, leaf, section) => {
     expect(breadcrumbItemsFor(path, {})).toEqual([
       { label: 'Koda', to: '/' }, { label: section }, { label: leaf },
+    ])
+  })
+
+  test('US-015 AC-8: /admin/security reads Admin then Security', () => {
+    expect(breadcrumbItemsFor('/admin/security', {})).toEqual([
+      { label: 'Koda', to: '/' },
+      { label: 'nav.sectionAdmin' },
+      { label: 'nav.security' },
     ])
   })
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, ChevronDown } from 'lucide-vue-next'
+import { LayoutDashboard, Kanban, Bot, Tag, BookOpen, Clock, Brain, Code2, Activity, Users, Server, FolderGit2, Rocket, Wallet, Inbox, BarChart3, Gauge, Settings, Search, Menu, Sparkles, MessagesSquare, ShieldCheck, ScrollText, Send, CalendarClock, KeyRound, Lock, ChevronDown } from 'lucide-vue-next'
 import { defaultNavGroupOpen } from '~/lib/nav-groups'
 
 const { t } = useI18n()
@@ -55,6 +55,8 @@ watch(sidebarOpen, (open) => {
 // test context without the binding renders that link hidden; the section label follows the links.
 const { permissions: globalPermissions } = useGlobalPermissions()
 const canReadUsers = computed(() => globalPermissions.value.has('user.read'))
+// account-2fa US-015: the instance security page follows the key `GET /admin/security` needs.
+const canReadSecurity = computed(() => globalPermissions.value.has('instance.security.read'))
 const canReadRoles = computed(() => globalPermissions.value.has('role.read'))
 // US-007: the audit log is a global-admin destination, so its link follows the key `GET /audit` needs.
 const canReadAudit = computed(() => globalPermissions.value.has('audit.read'))
@@ -74,6 +76,7 @@ const canManageApprovalPolicies = computed(() => globalPermissions.value.has('ap
 const canReadFleetCredentials = computed(() => globalPermissions.value.has('fleet.credential.read'))
 const showAdminNav = computed(() =>
   canReadUsers.value
+  || canReadSecurity.value
   || canReadRoles.value
   || canManageApprovalPolicies.value
   || canReadAudit.value
@@ -120,6 +123,7 @@ function fleetLeaf(project: string, path: string): string {
 /** Admin pages (`/admin/*`) keyed by the path after `/admin/`. */
 const adminCrumbLeaves: Record<string, string> = {
   users: 'nav.users',
+  security: 'nav.security',
   roles: 'nav.roles',
   audit: 'nav.audit',
   slos: 'nav.slos',
@@ -326,6 +330,8 @@ const backTo = computed(() => {
         <details v-if="showAdminNav" class="group flex flex-col" data-testid="nav-group-admin" :open="navGroupOpen.admin" @toggle="onNavGroupToggle('admin', $event)">
         <summary :class="groupSummaryClass">{{ t('nav.sectionAdmin') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
         <NuxtLink v-if="canReadUsers" to="/admin/users" :class="navLinkClass" :active-class="activeClass"><Users class="h-4 w-4 shrink-0" />{{ t('nav.users') }}</NuxtLink>
+
+        <NuxtLink v-if="canReadSecurity" to="/admin/security" :class="navLinkClass" :active-class="activeClass"><Lock class="h-4 w-4 shrink-0" />{{ t('nav.security') }}</NuxtLink>
 
         <NuxtLink v-if="canReadRoles" to="/admin/roles" :class="navLinkClass" :active-class="activeClass"><ShieldCheck class="h-4 w-4 shrink-0" />{{ t('nav.roles') }}</NuxtLink>
 

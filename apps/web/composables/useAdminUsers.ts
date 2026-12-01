@@ -1,5 +1,7 @@
 import { ref } from 'vue'
 import { apiPath } from '~/lib/api-path'
+import { pendingApproval } from '~/lib/approval-requests'
+import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 
 /** A row of `GET /admin/users`. Permissions P1 US-011: the legacy `role` enum is not in the response. */
 export interface AdminUser {
@@ -7,6 +9,8 @@ export interface AdminUser {
   email: string
   name: string | null
   disabled: boolean
+  /** account-2fa US-009/US-015: whether an enabled `UserTwoFactor` row exists. */
+  twoFactorEnabled: boolean
   createdAt: string
 }
 
@@ -66,5 +70,16 @@ export function useAdminUsers() {
     replace(await $api.patch<AdminUser>(apiPath`/admin/users/${id}`, { disabled }))
   }
 
-  return { users, total, page, hasNext, pending, load, createUser, setDisabled }
+  /**
+   * account-2fa US-015: an admin clears another user's second factor. The route is approval-gated, so
+   * a 202 answers with an `ApprovalRequestSummary` (the `permissionKey` marker) instead of the row —
+   * that is a queued request, not a changed user, so it never replaces the listed row.
+   */
+  async function resetTwoFactor(id: string): Promise<AdminUser | ApprovalRequestSummary> {
+    const data = await $api.post<AdminUser | ApprovalRequestSummary>(apiPath`/admin/users/${id}/2fa/reset`)
+    if (!pendingApproval(data, 'user.update')) replace(data)
+    return data
+  }
+
+  return { users, total, page, hasNext, pending, load, createUser, setDisabled, resetTwoFactor }
 }

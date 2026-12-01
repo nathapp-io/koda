@@ -23,6 +23,8 @@ const layoutTemplate = layoutSource.match(/<template>([\s\S]*)<\/template>/)?.[1
 /** Every admin link the gate table lists, with the global key it needs. */
 const ADMIN_LINKS: ReadonlyArray<readonly [href: string, key: string]> = [
   ['/admin/users', 'user.read'],
+  // account-2fa US-015: the instance security page follows the key `GET /admin/security` needs.
+  ['/admin/security', 'instance.security.read'],
   ['/admin/roles', 'role.read'],
   // P3b US-006: the approval engine's global policy page.
   ['/admin/approval-policies', 'approval.policy.manage'],
@@ -391,6 +393,56 @@ describe('US-006: /admin/outbox follows the global outbox.read key', () => {
 
     expect(hasLink(nav, '/admin/users')).toBe(true)
     expect(hasLink(nav, '/admin/outbox')).toBe(false)
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// US-015 AC-6/AC-7 — the instance security page follows its two global keys
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('account-2fa US-015: /admin/security follows the global instance.security.read key', () => {
+  test('AC-6: instance.security.read alone renders the admin group with a link to /admin/security', async () => {
+    const nav = primaryNav(await renderLayout({ keys: ['instance.security.read'] }))
+
+    expect(nav).toContain('nav.sectionAdmin')
+    expect(hasLink(nav, '/admin/security')).toBe(true)
+  })
+
+  test('AC-6: the link is labelled with the nav.security key', async () => {
+    const nav = primaryNav(await renderLayout({ keys: ['instance.security.read'] }))
+
+    const link = /<a href="\/admin\/security"[^>]*>([\s\S]*?)<\/a>/.exec(nav)?.[0]
+    expect(link).toBeDefined()
+    expect(link).toContain('nav.security')
+  })
+
+  test('AC-7: without instance.security.read the link is absent, whatever else is held', async () => {
+    const withKey = primaryNav(await renderLayout({ keys: ['instance.security.read'] }))
+    expect(hasLink(withKey, '/admin/security')).toBe(true)
+
+    const nav = primaryNav(await renderLayout({ keys: ALL_ADMIN_KEYS.filter((key) => key !== 'instance.security.read') }))
+
+    expect(hasLink(nav, '/admin/security')).toBe(false)
+    expect(hasLink(nav, '/admin/users')).toBe(true)
+  })
+
+  test('AC-7: the update key alone gates the page for nobody — the read key is what shows the link', async () => {
+    const nav = primaryNav(await renderLayout({ keys: ['instance.security.update'] }))
+
+    expect(hasLink(nav, '/admin/security')).toBe(false)
+  })
+
+  test('the Security link sits immediately after Users', async () => {
+    const nav = primaryNav(await renderLayout({ keys: ALL_ADMIN_KEYS }))
+
+    expect(nav.indexOf('href="/admin/users"')).toBeLessThan(nav.indexOf('href="/admin/security"'))
+    expect(nav.indexOf('href="/admin/security"')).toBeLessThan(nav.indexOf('href="/admin/roles"'))
+    // Immediately after: the next admin link in the markup is Roles, with nothing in between.
+    const between = nav.slice(nav.indexOf('href="/admin/security"'), nav.indexOf('href="/admin/roles"'))
+    for (const [href] of ADMIN_LINKS) {
+      if (href === '/admin/security' || href === '/admin/roles') continue
+      expect(between).not.toContain(`href="${href}"`)
+    }
   })
 })
 

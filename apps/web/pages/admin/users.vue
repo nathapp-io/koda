@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Pencil, UserPlus } from 'lucide-vue-next'
+import { KeyRound, Pencil, UserPlus } from 'lucide-vue-next'
 import type { Ref } from 'vue'
 import PrincipalRolesDialog from '~/components/PrincipalRolesDialog.vue'
 import { ApiError, extractApiError } from '~/composables/useApi'
@@ -12,8 +12,9 @@ definePageMeta({ layout: 'default' })
 
 const { t } = useI18n()
 const toast = useAppToast()
+const { confirm } = useConfirm()
 const { user: currentUser } = useAuth()
-const { users, page, hasNext, pending, load, setDisabled } = useAdminUsers()
+const { users, page, hasNext, pending, load, setDisabled, resetTwoFactor } = useAdminUsers()
 const { permissions } = useGlobalPermissions()
 const { roles, load: loadRoles } = useRoles()
 const { bindings, listGlobal } = useRoleBindings()
@@ -22,6 +23,10 @@ const { bindings, listGlobal } = useRoleBindings()
 // need. A gate only hides a control; the API still refuses a write and the refusal is toasted.
 const canManageRoles = computed(() =>
   permissions.value.has('role.read') && permissions.value.has('role.binding.global'))
+
+// account-2fa US-015: resetting another user's second factor is `user.update` on the API, and it is
+// only ever offered for a row that has one — resetting a user without 2FA is a 409.
+const canResetTwoFactor = computed(() => permissions.value.has('user.update'))
 
 const emailFilter = ref('')
 const createOpen = ref(false)
@@ -47,6 +52,11 @@ function isSelf(user: AdminUser): boolean {
 
 function canEditRoles(user: AdminUser): boolean {
   return canManageRoles.value && !isSelf(user)
+}
+
+/** The Reset 2FA control: another user who actually has a second factor. */
+function canResetTwoFactorFor(user: AdminUser): boolean {
+  return canResetTwoFactor.value && user.twoFactorEnabled && !isSelf(user)
 }
 
 /** One user's project-less bindings: what the dialog edits and what the column's chips show. */
@@ -158,6 +168,26 @@ async function toggleDisabled(user: AdminUser): Promise<void> {
   }
 }
 
+/**
+ * account-2fa US-015: confirm, then clear the user's second factor. The API also revokes their
+ * sessions, so the confirmation says so; the reset is destructive and cannot be undone from here.
+ */
+async function confirmResetTwoFactor(user: AdminUser): Promise<void> {
+  const ok = await confirm({
+    title: t('admin.users.resetTwoFactorTitle'),
+    body: t('admin.users.resetTwoFactorBody'),
+    confirmLabel: t('admin.users.resetTwoFactor'),
+    destructive: true,
+  })
+  if (!ok) return
+  try {
+    await resetTwoFactor(user.id)
+    toast.success(t('admin.users.toast.twoFactorReset'))
+  } catch (err: unknown) {
+    toast.error(extractApiError(err))
+  }
+}
+
 onMounted(() => { void reload() })
 </script>
 
@@ -187,6 +217,7 @@ onMounted(() => { void reload() })
             <TableHead>{{ t('admin.users.table.name') }}</TableHead>
             <TableHead v-if="canManageRoles">{{ t('admin.users.table.role') }}</TableHead>
             <TableHead>{{ t('admin.users.table.status') }}</TableHead>
+            <TableHead>{{ t('admin.users.table.twoFactor') }}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
@@ -230,6 +261,10 @@ onMounted(() => { void reload() })
                 {{ user.disabled ? t('admin.users.status.disabled') : t('admin.users.status.active') }}
               </Badge>
             </TableCell>
+            <TableCell data-testid="user-two-factor" :data-two-factor="user.twoFactorEnabled ? 'on' : 'off'">
+              <span v-if="user.twoFactorEnabled">{{ t('admin.users.twoFactorOn') }}</span>
+              <span v-else class="text-xs text-muted-foreground">{{ t('admin.users.twoFactorOff') }}</span>
+            </TableCell>
             <TableCell>
               <div data-testid="user-actions" class="flex items-center justify-end gap-2">
               <Button
@@ -240,6 +275,15 @@ onMounted(() => { void reload() })
                 @click="openRoles(user)"
               >
                 <Pencil class="mr-1 h-3.5 w-3.5" />{{ t('admin.users.editRoles') }}
+              </Button>
+              <Button
+                v-if="canResetTwoFactorFor(user)"
+                size="sm"
+                variant="outline"
+                data-testid="user-reset-2fa"
+                @click="confirmResetTwoFactor(user)"
+              >
+                <KeyRound class="mr-1 h-3.5 w-3.5" />{{ t('admin.users.resetTwoFactor') }}
               </Button>
               <Button size="sm" variant="outline" data-testid="user-toggle-disabled" :disabled="isSelf(user)" @click="toggleDisabled(user)">
                 {{ user.disabled ? t('admin.users.enable') : t('admin.users.disable') }}

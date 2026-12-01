@@ -64,6 +64,8 @@ export function fakeAsyncData<T>(
 /** Every admin nav entry's global key, in sidebar order. */
 export const ADMIN_NAV_KEYS = [
   'user.read',
+  // account-2fa US-015: the instance security page, immediately after Users.
+  'instance.security.read',
   'role.read',
   // P3b US-006: the global approval policy page (after Roles).
   'approval.policy.manage',
@@ -112,6 +114,8 @@ export function adminNavFlags(keys: readonly string[]): Record<string, boolean> 
   const held = permissionSet(keys)
   const flags = {
     canReadUsers: held.has('user.read'),
+    // account-2fa US-015: the instance security page follows the key its routes read.
+    canReadSecurity: held.has('instance.security.read'),
     canReadRoles: held.has('role.read'),
     // P3b US-006: the global approval policy page follows the key its routes need.
     canManageApprovalPolicies: held.has('approval.policy.manage'),

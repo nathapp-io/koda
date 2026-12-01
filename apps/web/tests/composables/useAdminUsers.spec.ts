@@ -54,4 +54,43 @@ describe('useAdminUsers', () => {
     expect(before[1].disabled).toBe(false)
   })
 
+  // account-2fa US-015: the admin's Reset 2FA action posts through apiPath, so the id stays one
+  // path segment, and the row it answers with replaces the listed one (the 2FA column flips).
+  test('resetTwoFactor posts to the user 2fa reset route and replaces the row', async () => {
+    const get = jest.fn(async () => ({
+      records: [u('a', { twoFactorEnabled: true }), u('b', { twoFactorEnabled: true })],
+      total: 2, current: 1, size: 20, hasNext: false, hasPrev: false,
+    }))
+    const post = jest.fn(async () => u('b', { twoFactorEnabled: false }))
+    withApi({ get, post })
+    const { useAdminUsers } = await import(composablePath)
+    const users = useAdminUsers()
+    await users.load()
+    const before = users.users.value
+
+    await users.resetTwoFactor('b')
+
+    expect(post).toHaveBeenCalledWith('/admin/users/b/2fa/reset')
+    expect(users.users.value[1].twoFactorEnabled).toBe(false)
+    expect(before[1].twoFactorEnabled).toBe(true)
+  })
+
+  test('resetTwoFactor escapes the id and never turns an approval request into a row', async () => {
+    const get = jest.fn(async () => ({
+      records: [u('a', { twoFactorEnabled: true })], total: 1, current: 1, size: 20, hasNext: false, hasPrev: false,
+    }))
+    const approval = { id: 'apr-1', permissionKey: 'user.update', status: 'pending' }
+    const post = jest.fn(async () => approval)
+    withApi({ get, post })
+    const { useAdminUsers } = await import(composablePath)
+    const users = useAdminUsers()
+    await users.load()
+
+    await users.resetTwoFactor('a/b')
+
+    expect(post).toHaveBeenCalledWith('/admin/users/a%2Fb/2fa/reset')
+    // The pending request is not a user: the listed row keeps its 2FA state.
+    expect(users.users.value[0].twoFactorEnabled).toBe(true)
+    expect(users.users.value[0].id).toBe('a')
+  })
 })
