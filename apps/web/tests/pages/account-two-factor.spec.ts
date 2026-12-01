@@ -6,11 +6,13 @@ interface Setup { secret: string; otpauthUrl: string; qrCodeDataUrl: string }
 const get = jest.fn<(...args: [string]) => Promise<Status>>()
 const post = jest.fn<(...args: [string, Record<string, string>]) => Promise<unknown>>()
 const error = jest.fn<(message: string) => void>()
+const success = jest.fn<(message: string) => void>()
+const confirm = jest.fn<(options: { title: string; destructive?: boolean }) => Promise<boolean>>()
 const t = jest.fn((key: string, _params?: Record<string, unknown>) => key)
 const toastError = (err: unknown): string => err instanceof Error ? err.message : 'unknown error'
 const setupResponse: Setup = { secret: 'SECRET123', otpauthUrl: 'otpauth://totp/Koda', qrCodeDataUrl: 'data:image/png;base64,qr' }
 const codes = Array.from({ length: 10 }, (_, index) => `CODE-${index}`)
-const globals = () => ({ useApi: () => ({ $api: { get, post } }), useI18n: () => ({ t }), useAppToast: () => ({ error }), useRouter: () => ({}), useConfirm: () => ({ confirm: jest.fn() }) })
+const globals = () => ({ useApi: () => ({ $api: { get, post } }), useI18n: () => ({ t }), useAppToast: () => ({ error, success }), useRouter: () => ({}), useConfirm: () => ({ confirm }) })
 const components = () => ({
   Button: { template: '<button><slot /></button>' },
   Input: { template: '<input />' },
@@ -42,7 +44,7 @@ function byText(m: ReturnType<typeof mountSfc>, selector: string, value: string)
 beforeEach(() => {
   get.mockReset().mockResolvedValue({ enabled: false, available: true, recoveryCodesRemaining: 0 })
   post.mockReset().mockResolvedValue(setupResponse)
-  error.mockClear(); t.mockClear()
+  error.mockClear(); success.mockClear(); confirm.mockReset().mockResolvedValue(true); t.mockClear()
 })
 
 test('AC-1 loads account 2FA status on mount', async () => {
@@ -61,6 +63,9 @@ test('AC-3 shows enabled status and remaining recovery count', async () => {
   const m = mountAccount(); await settle()
   expect(m.text()).toContain('auth.twoFactor.statusOn')
   expect(t).toHaveBeenCalledWith('auth.twoFactor.codesRemaining', { count: 7 })
+  expect(m.one('[data-testid="account-2fa-disable"]')).toBeDefined()
+  expect(m.one('[data-testid="account-2fa-regenerate"]')).toBeDefined()
+  expect(m.one('[data-testid="account-2fa-setup"]')).toBeUndefined()
   m.unmount()
 })
 test('AC-4 shows unavailable with no setup action', async () => {
@@ -153,6 +158,79 @@ test('AC-12 renders a retryable status load alert', async () => {
   expect(get).toHaveBeenCalledTimes(2)
   expect(get).toHaveBeenLastCalledWith('/auth/2fa')
   m.unmount()
+})
+test('US-014 AC-1/2 confirms disable destructively and posts the TOTP body', async () => {
+  get.mockResolvedValue({ enabled: true, available: true, recoveryCodesRemaining: 7 })
+  const m = mountAccount(); await settle()
+  fire(m.one('[data-testid="account-2fa-disable"]')); await settle()
+  typeInto(m, 'account-2fa-action-password', 'Current123!'); typeInto(m, 'account-2fa-action-code', '654321')
+  fire(m.one('[data-testid="account-2fa-disable-form"]'), 'onSubmit', { preventDefault: () => undefined, stopPropagation: () => undefined }); await settle()
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'auth.twoFactor.disableTitle', destructive: true }))
+  expect(post).toHaveBeenCalledWith('/auth/2fa/disable', { password: 'Current123!', '2fa': '654321' })
+  m.unmount()
+})
+test('US-014 AC-3 cancellation does not post', async () => {
+  get.mockResolvedValue({ enabled: true, available: true, recoveryCodesRemaining: 7 }); confirm.mockResolvedValue(false)
+  const m = mountAccount(); await settle(); fire(m.one('[data-testid="account-2fa-disable"]')); await settle()
+  typeInto(m, 'account-2fa-action-password', 'Current123!'); typeInto(m, 'account-2fa-action-code', '654321')
+  fire(m.one('[data-testid="account-2fa-disable-form"]'), 'onSubmit', { preventDefault: () => undefined, stopPropagation: () => undefined }); await settle()
+  expect(post).not.toHaveBeenCalled()
+  m.unmount()
+})
+test('US-014 AC-4 successful disable toasts and reloads status', async () => {
+  get.mockResolvedValue({ enabled: true, available: true, recoveryCodesRemaining: 7 }); post.mockResolvedValue({})
+  const m = mountAccount(); await settle(); fire(m.one('[data-testid="account-2fa-disable"]')); await settle()
+  typeInto(m, 'account-2fa-action-password', 'pw'); typeInto(m, 'account-2fa-action-code', '123456')
+  fire(m.one('[data-testid="account-2fa-disable-form"]'), 'onSubmit', { preventDefault: () => undefined, stopPropagation: () => undefined }); await settle()
+  expect(success).toHaveBeenCalledWith('auth.twoFactor.disabled'); expect(get).toHaveBeenCalledTimes(2)
+  m.unmount()
+})
+test('US-014 AC-5 recovery mode posts recoveryCode without 2fa', async () => {
+  get.mockResolvedValue({ enabled: true, available: true, recoveryCodesRemaining: 7 })
+  const m = mountAccount(); await settle(); fire(m.one('[data-testid="account-2fa-disable"]')); await settle()
+  const toggle = m.one('[data-testid="account-2fa-recovery-toggle"]'); fire(toggle, 'onChange', { target: { checked: true } }); await settle()
+  typeInto(m, 'account-2fa-action-password', 'pw'); typeInto(m, 'account-2fa-action-recovery', 'ABCDE-FGHIJ')
+  fire(m.one('[data-testid="account-2fa-disable-form"]'), 'onSubmit', { preventDefault: () => undefined, stopPropagation: () => undefined }); await settle()
+  expect(post).toHaveBeenCalledWith('/auth/2fa/disable', { password: 'pw', recoveryCode: 'ABCDE-FGHIJ' })
+  m.unmount()
+})
+test('US-014 AC-6 disable errors use extractApiError', async () => {
+  get.mockResolvedValue({ enabled: true, available: true, recoveryCodesRemaining: 7 }); post.mockRejectedValue(new Error('invalid factor'))
+  const m = mountAccount(); await settle(); fire(m.one('[data-testid="account-2fa-disable"]')); await settle()
+  typeInto(m, 'account-2fa-action-password', 'pw'); typeInto(m, 'account-2fa-action-code', '123456')
+  fire(m.one('[data-testid="account-2fa-disable-form"]'), 'onSubmit', { preventDefault: () => undefined, stopPropagation: () => undefined }); await settle(); await settle()
+  expect(error).toHaveBeenCalledWith('invalid factor')
+  m.unmount()
+})
+test('US-014 AC-7/8 regeneration posts TOTP and reveals returned codes', async () => {
+  get.mockResolvedValue({ enabled: true, available: true, recoveryCodesRemaining: 7 }); post.mockResolvedValue({ recoveryCodes: codes })
+  const m = mountAccount(); await settle(); fire(m.one('[data-testid="account-2fa-regenerate"]')); await settle()
+  typeInto(m, 'account-2fa-action-password', 'pw'); typeInto(m, 'account-2fa-action-code', '123456')
+  fire(m.one('[data-testid="account-2fa-regenerate-form"]'), 'onSubmit', { preventDefault: () => undefined, stopPropagation: () => undefined }); await settle()
+  expect(post).toHaveBeenCalledWith('/auth/2fa/recovery-codes', { password: 'pw', '2fa': '123456' })
+  expect(m.find('[data-testid="recovery-code"]')).toHaveLength(codes.length)
+  m.unmount()
+})
+test('US-014 AC-9 regeneration errors toast and reveal no codes', async () => {
+  get.mockResolvedValue({ enabled: true, available: true, recoveryCodesRemaining: 7 }); post.mockRejectedValue(new Error('invalid factor'))
+  const m = mountAccount(); await settle(); fire(m.one('[data-testid="account-2fa-regenerate"]')); await settle()
+  typeInto(m, 'account-2fa-action-password', 'pw'); typeInto(m, 'account-2fa-action-code', '123456')
+  fire(m.one('[data-testid="account-2fa-regenerate-form"]'), 'onSubmit', { preventDefault: () => undefined, stopPropagation: () => undefined }); await settle(); await settle()
+  expect(error).toHaveBeenCalledWith('invalid factor'); expect(m.find('[data-testid="recovery-code"]')).toHaveLength(0)
+  m.unmount()
+})
+test('US-014 AC-10 gates setup and action buttons on the enabled status', async () => {
+  const off = mountAccount(); await settle()
+  expect(off.one('[data-testid="account-2fa-setup"]')).toBeDefined()
+  expect(off.one('[data-testid="account-2fa-disable"]')).toBeUndefined()
+  expect(off.one('[data-testid="account-2fa-regenerate"]')).toBeUndefined()
+  off.unmount()
+  get.mockResolvedValue({ enabled: true, available: true, recoveryCodesRemaining: 7 })
+  const on = mountAccount(); await settle()
+  expect(on.one('[data-testid="account-2fa-setup"]')).toBeUndefined()
+  expect(on.one('[data-testid="account-2fa-disable"]')).toBeDefined()
+  expect(on.one('[data-testid="account-2fa-regenerate"]')).toBeDefined()
+  on.unmount()
 })
 test('AC-13 places AccountTwoFactor after password form and before sessions', () => {
   const page = mountSfc(webFile('pages', 'settings', 'account.vue'), {
