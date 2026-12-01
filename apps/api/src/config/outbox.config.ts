@@ -9,6 +9,14 @@ export interface OutboxRelayConfig {
   pollIntervalMs: number;
   batchSize: number;
   leaseMs: number;
+  /**
+   * Upper bound on one publish (nestjs-outbox 4.8; 4.5 had none). A timed-out publish is marked for
+   * retry while its handlers keep running, so a handler slower than this can run twice (handlers must
+   * stay idempotent). The relay also starts another record in a cycle only while
+   * `elapsed + publishTimeoutMs <= leaseMs`, so the bound is kept well under the lease: 10 s leaves a
+   * 20 s budget per 30 s claim.
+   */
+  publishTimeoutMs: number;
   maxAttempts: number;
   backoffBaseMs: number;
   backoffCapMs: number;
@@ -63,6 +71,7 @@ export const outboxConfig = registerAs(OUTBOX_CFG, (): IOutboxConfig => {
       pollIntervalMs: 1000,
       batchSize: 20,
       leaseMs: 30000,
+      publishTimeoutMs: 10000,
       maxAttempts: 8,
       backoffBaseMs: 2000,
       backoffCapMs: 300000,

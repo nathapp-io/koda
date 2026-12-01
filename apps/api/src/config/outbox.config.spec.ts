@@ -31,6 +31,14 @@ describe('outboxConfig', () => {
     });
   });
 
+  // nestjs-outbox 4.8 bounds each publish and stops a cycle once elapsed + publishTimeoutMs would
+  // pass leaseMs, so the bound must leave most of the lease as per-cycle budget.
+  it('bounds a publish at 10 s and leaves a 20 s cycle budget under the lease', () => {
+    const { relay } = outboxConfig();
+    expect(relay.publishTimeoutMs).toBe(10000);
+    expect(relay.leaseMs - relay.publishTimeoutMs).toBeGreaterThanOrEqual(20000);
+  });
+
   it('enables the relay outside tests', () => {
     process.env['NODE_ENV'] = 'production';
     delete process.env['OUTBOX_RELAY_ENABLED'];
