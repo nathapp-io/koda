@@ -1,0 +1,886 @@
+{
+  "project": "koda",
+  "feature": "thread-web-tools",
+  "branchName": "feat/thread-web-tools",
+  "createdAt": "2026-12-01T14:54:35.261Z",
+  "updatedAt": "2026-12-01T14:54:35.261Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Protocol web block, backend mirror and threadWeb capability",
+      "description": "**Goal** — Add the optional thread web wire contract and strictly validated runner capability without changing existing consumers.\n\n**Motivation** — A native koda thread cannot look up a library's docs or an error message today.\n\n**Approach** — `ThreadAssign` (`packages/fleet-protocol/src/threads.ts`).\n- Baseline: no `web` field.\n- Target: `web?: ThreadWebAssign`, with:\n  - `export type ThreadWebSearchBackend = 'tavily' | 'brave' | 'exa' | 'searxng'`;\n  - `export interface ThreadWebAssign { search?: { backend: ThreadWebSearchBackend; baseUrl?: string } }`;\n  - `export const THREAD_WEB_SEARCH_BACKENDS: readonly ThreadWebSearchBackend[] = ['tavily', 'brave', 'exa', 'searxng']`.\n`RunnerCapabilities` (`packages/fleet-protocol/src/index.ts`).\n- Target: adds `threadWeb?: true`.\n`apps/api/src/fleet/common/thread-jobs.ts`.\n- Target: adds a mirror `THREAD_WEB_SEARCH_BACKENDS`. The production API image does not ship workspace packages, and `thread-jobs.spec.ts` pins mirrors equal, as for `PROJECT_CODE_LIMITS`.\n`parseCapabilitiesCore(raw)` (`apps/api/src/fleet/common/capabilities-core.ts`).\n- Target: `threadWeb` is strict like `kodaTools`: absent, or exactly `true`. Any other value fails with `fail('threadWeb')`.\n\n**Scope** — In: shared protocol exports, API runtime mirror and capability parsing with unit regression tests in thread-jobs.spec.ts and capabilities-thread.spec.ts. Out: project persistence (US-002), placement enrichment (US-004), runner parsing and advertisement (US-006).\n\n**Interface** —\n```typescript\nexport type ThreadWebSearchBackend = 'tavily' | 'brave' | 'exa' | 'searxng';\nexport interface ThreadWebAssign { search?: { backend: ThreadWebSearchBackend; baseUrl?: string } }\nexport const THREAD_WEB_SEARCH_BACKENDS: readonly ThreadWebSearchBackend[] = ['tavily', 'brave', 'exa', 'searxng'];\n```\nThreadAssign gains `web?: ThreadWebAssign`; RunnerCapabilities gains `threadWeb?: true`. Verification: run root `bun run type-check` to compile all ThreadAssign and RunnerCapabilities consumers.",
+      "acceptanceCriteria": [
+        "[unit] The API's THREAD_WEB_SEARCH_BACKENDS deep-equals the THREAD_WEB_SEARCH_BACKENDS exported by @nathapp/fleet-protocol.",
+        "[unit] The API's THREAD_WEB_SEARCH_BACKENDS equals ['tavily', 'brave', 'exa', 'searxng'].",
+        "[unit] parseCapabilitiesCore given an otherwise valid report with threadWeb: true returns capabilities whose threadWeb is true.",
+        "[unit] parseCapabilitiesCore given a valid report without threadWeb returns capabilities with no threadWeb property.",
+        "[unit] parseCapabilitiesCore given threadWeb: 'yes' throws CapabilityValidationError naming threadWeb."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "api",
+        "protocol",
+        "security"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Additive shared types and standard capability parsing; the strict untrusted capability flag controls access to session web tools."
+      },
+      "contextFiles": [
+        "packages/fleet-protocol/src/threads.ts",
+        "apps/api/src/fleet/common/capabilities-core.ts",
+        "apps/api/src/fleet/common/thread-jobs.spec.ts",
+        "apps/api/src/fleet/common/capabilities-thread.spec.ts",
+        "apps/api/src/fleet/jobs/placement.service.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "packages/fleet-protocol/src/threads.ts",
+          "reason": "adds ThreadWebSearchBackend, ThreadWebAssign, THREAD_WEB_SEARCH_BACKENDS and the optional ThreadAssign.web field."
+        },
+        {
+          "path": "packages/fleet-protocol/src/index.ts",
+          "reason": "adds the optional RunnerCapabilities.threadWeb flag."
+        },
+        {
+          "path": "apps/api/src/fleet/common/thread-jobs.ts",
+          "reason": "adds the THREAD_WEB_SEARCH_BACKENDS mirror."
+        },
+        {
+          "path": "apps/api/src/fleet/common/capabilities-core.ts",
+          "reason": "validates threadWeb strictly and keeps it on the parsed capabilities."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Project web settings",
+      "description": "**Goal** — Persist project-level web settings and expose validated updates through the existing project API.\n\n**Motivation** — Native is the backend with the OS sandbox, real cost tracking and koda's key vault.\n\n**Approach** — `Project` (Prisma model, `apps/api/prisma/schema.prisma`).\n- Target: adds `webEnabled Boolean @default(false)`, `webSearchBackend String?` and `webSearchBaseUrl String?`, in migration `20261221120000_project_web_settings`.\n`ProjectDomain` (`apps/api/src/projects/domain/project.domain.ts`).\n- Target: adds `webEnabled?: boolean`, `webSearchBackend?: string | null` and `webSearchBaseUrl?: string | null`. They are optional, as `brief` is, so existing typed literals stay valid.\n- `ProjectResponseDto.from` maps them with `?? false` / `?? null`.\n`UpdateProjectDto`, `PrismaProjectRepository` and `ProjectsService.update` (`apps/api/src/projects/`).\n- Target: carry the three fields, with the validation in \"API: project web settings\".\n\n`PATCH /projects/:slug` (the existing route, `project.update`, approval-gated as today) accepts:\n- `webEnabled`: a boolean;\n- `webSearchBackend`: `'tavily' | 'brave' | 'exa' | 'searxng'`, or `null`;\n- `webSearchBaseUrl`: a string, or `null`.\n\nThe DTO messages are `common.validation.isBoolean`, `common.validation.isIn` and `common.validation.isUrl`.\n`webSearchBaseUrl` must be an `http` or `https` URL of at most 2048 characters. The TLD is not required, so a private host such as `http://searx.lan:8080` is allowed.\nCross-field rules in `ProjectsService.update`, applied only when the patch carries `webSearchBackend` or `webSearchBaseUrl`:\n- A non-null `webSearchBaseUrl` whose effective backend (the patch's, else the stored one) is not `searxng` answers 400 with message key `projects.webSearchBaseUrlNeedsSearxng` (en + zh).\n- A patch that sets `webSearchBackend` to a value other than `searxng` (including `null`) also stores `webSearchBaseUrl` null.\n\nAn unrelated patch leaves all three columns unchanged; a webEnabled-only patch changes only webEnabled, as required by the settings switch. Validate conflicting backend/URL input before clearing the stored URL.\n`GET /projects/:slug` and the PATCH response carry the three fields.\n\n**Scope** — In: schema and additive migration, domain/repository/service/update/response DTO mappings, en/zh projects.webSearchBaseUrlNeedsSearxng, unit and existing project HTTP integration coverage, and regenerated openapi.json. Out: key-status route (US-003), placement (US-004), settings UI (US-013/014), project-configurable limits or sandbox lists.\n- Restricting which origin a project admin may set as the searxng base URL. A `project.update` holder is trusted to choose the one origin that nax-agent exempts from the fetch address check, including a private host.\n- Redacting userinfo in a stored `webSearchBaseUrl`. The admin chooses the URL, and it is shown back as stored.\n- A CLI command for project web settings. Only `openapi.json` is regenerated, because the generated CLI client is gitignored and CI's `generate:cli` rebuilds it.\n\n**Interface** — `webEnabled?: boolean`, `webSearchBackend?: string | null`, `webSearchBaseUrl?: string | null` on ProjectDomain; the PATCH wire fields are webEnabled:boolean, webSearchBackend:backend|null and webSearchBaseUrl:string|null when present. Run `bun run generate` from the repo root. Verification: migration-to-schema `prisma migrate diff` shows no change for these columns; root generation keeps openapi.json synchronized; API `bun run type-check:spec` passes without editing existing ProjectDomain literals.",
+      "acceptanceCriteria": [
+        "[integration] A project created through POST /api/projects answers GET /api/projects/:slug with webEnabled false, webSearchBackend null and webSearchBaseUrl null.",
+        "[integration] PATCH /api/projects/:slug with { webEnabled: true, webSearchBackend: 'tavily' } by a holder of project.update answers 200 with webEnabled true and webSearchBackend 'tavily'.",
+        "[integration] PATCH /api/projects/:slug with { webSearchBackend: 'searxng', webSearchBaseUrl: 'http://searx.lan:8080' } answers 200 with webSearchBaseUrl 'http://searx.lan:8080'.",
+        "[integration] PATCH /api/projects/:slug with webSearchBackend: 'google' answers 400.",
+        "[integration] PATCH /api/projects/:slug with { webSearchBackend: 'searxng', webSearchBaseUrl: 'ftp://searx.lan' } answers 400.",
+        "[integration] PATCH /api/projects/:slug with webSearchBackend: 'searxng' and a 2049-character https webSearchBaseUrl answers 400.",
+        "[integration] PATCH /api/projects/:slug with only { webSearchBaseUrl: 'https://search.example.com' } on a project whose stored backend is 'tavily' answers 400 with message key projects.webSearchBaseUrlNeedsSearxng.",
+        "[integration] PATCH /api/projects/:slug with { webSearchBackend: 'brave' } on a project storing searxng and a base URL answers 200 with webSearchBaseUrl null.",
+        "[integration] PATCH /api/projects/:slug with { webSearchBackend: null } answers 200 with webSearchBackend null.",
+        "[integration] PATCH /api/projects/:slug with { name: 'Renamed' } on a project storing searxng and a base URL leaves webSearchBaseUrl unchanged.",
+        "[integration] PATCH /api/projects/:slug with { webEnabled: 'yes' } answers 400.",
+        "[integration] PATCH /api/projects/:slug with { webEnabled: true } by a project member without project.update answers 403.",
+        "[integration] PATCH /api/projects/:slug with { webSearchBackend: 'tavily', webSearchBaseUrl: 'https://search.example.com' } answers 400 with message key projects.webSearchBaseUrlNeedsSearxng."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "api",
+        "prisma",
+        "project-settings",
+        "security"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Cross-layer additive persistence and nullable patch semantics on a permission- and approval-gated security setting."
+      },
+      "contextFiles": [
+        "apps/api/src/projects/projects.service.ts",
+        "apps/api/src/projects/projects.controller.ts",
+        "apps/api/src/projects/projects.service.spec.ts",
+        "apps/api/src/i18n/en/common.json",
+        "apps/api/test/integration/projects/project-membership-gate.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20261221120000_project_web_settings/migration.sql"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "adds webEnabled, webSearchBackend and webSearchBaseUrl to model Project."
+        },
+        {
+          "path": "apps/api/src/projects/domain/project.domain.ts",
+          "reason": "adds the three fields as optional, as brief is, so existing typed literals stay valid."
+        },
+        {
+          "path": "apps/api/src/projects/prisma-project.repository.ts",
+          "reason": "maps and updates the three fields."
+        },
+        {
+          "path": "apps/api/src/projects/dto/update-project.dto.ts",
+          "reason": "adds the three optional, validated fields."
+        },
+        {
+          "path": "apps/api/src/projects/dto/project-response.dto.ts",
+          "reason": "adds the three fields to the response, mapped in from() with false or null defaults."
+        },
+        {
+          "path": "apps/api/src/projects/projects.service.ts",
+          "reason": "passes the fields to updateBySlug and applies the cross-field rules."
+        },
+        {
+          "path": "apps/api/src/i18n/en/projects.json",
+          "reason": "adds webSearchBaseUrlNeedsSearxng."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/projects.json",
+          "reason": "adds webSearchBaseUrlNeedsSearxng."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the three project fields."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Search key status route",
+      "description": "**Goal** — Add a project-permission-gated, status-only read for search backend vault credentials.\n\n**Motivation** — Native is the backend with the OS sandbox, real cost tracking and koda's key vault.\n\n**Approach** — `GET /projects/:slug/provider-credentials/status/:providerId` lives on `ProjectProviderCredentialsController`, with `ProjectMembershipGuard` + `RequiresGuard` and `@Requires('project.credential.read')`. A `providerId` failing `PROVIDER_ID_PATTERN` answers 400.\n\nIt answers `{ status: 'available' | 'missing' | 'vault_off' }`, through a new `ProviderCredentialsService.keyStatus(projectId, providerId)`:\n- `vault_off` when `isEnabled()` is false;\n- `available` when `resolve({ projectId, repoId: null, providerId })` returns a credential;\n- `missing` otherwise.\n\nIt reads the PROJECT then GLOBAL chain only, so a REPO-scoped key does not count. A REPO thread can still use one at run time. The body carries no id, name, fingerprint or key.\n\n`ProviderCredentialsService.resolve({ projectId, repoId, providerId })` and `isEnabled()` (`apps/api/src/fleet/provider-credentials/provider-credentials.service.ts`). `PROVIDER_ID_PATTERN` = `/^[a-z0-9][a-z0-9._-]{0,47}$/`.\n\n**Scope** — In: keyStatus, the existing controller's GET route, new ProviderKeyStatusDto, exact one-property response in the existing JSON envelope, service-unit and real HTTP/PG integration tests, and generated openapi.json. Out: credential management changes, runtime grants (already supported), settings card (US-013), and the following status-scope extension.\n- Showing REPO-scoped search keys in the settings key status. The status reads the PROJECT and GLOBAL chain only.\n\n**Interface** — `ProviderCredentialsService.keyStatus(projectId, providerId)` answers `'available' | 'missing' | 'vault_off'`; `ProviderKeyStatusDto` carries `status`. Use resolve's scope chain rather than reimplementing key lookup. Run `bun run generate` from the repo root.",
+      "acceptanceCriteria": [
+        "[integration] GET /api/projects/:slug/provider-credentials/status/tavily with an active PROJECT key for tavily answers 200 with status 'available'.",
+        "[integration] GET /api/projects/:slug/provider-credentials/status/tavily with only an active GLOBAL tavily key answers status 'available'.",
+        "[integration] GET /api/projects/:slug/provider-credentials/status/tavily with no tavily key answers status 'missing'.",
+        "[integration] GET /api/projects/:slug/provider-credentials/status/tavily with only a disabled PROJECT tavily key answers status 'missing'.",
+        "[integration] GET /api/projects/:slug/provider-credentials/status/tavily with only a REPO-scoped tavily key on one of the project's repos answers status 'missing'.",
+        "[unit] ProviderCredentialsService.keyStatus answers 'vault_off' when isEnabled() is false, without calling resolve.",
+        "[integration] GET /api/projects/:slug/provider-credentials/status/Bad%20Id answers 400.",
+        "[integration] GET /api/projects/:slug/provider-credentials/status/tavily answers 403 for a project member without project.credential.read.",
+        "[integration] The 200 body's data object has exactly one property, status."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "api",
+        "credentials",
+        "security"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard controller/service extension, but access control and prevention of credential metadata leakage require isolated security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/provider-credentials/project-provider-credentials.controller.ts",
+        "apps/api/src/fleet/provider-credentials/provider-credentials.service.ts",
+        "apps/api/src/fleet/provider-credentials/provider-credential.domain.ts",
+        "apps/api/src/fleet/provider-credentials/dto/provider-credential.dto.ts",
+        "apps/api/test/integration/fleet-provider-credentials-create.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/provider-credentials/dto/provider-key-status.dto.ts",
+        "apps/api/test/integration/fleet-provider-credentials-status.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/provider-credentials/project-provider-credentials.controller.ts",
+          "reason": "adds the status route."
+        },
+        {
+          "path": "apps/api/src/fleet/provider-credentials/provider-credentials.service.ts",
+          "reason": "adds keyStatus over isEnabled and resolve."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the status route."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Placement attaches the web block",
+      "description": "**Goal** — Attach a secret-free web block only to eligible native project thread assignments on capable runners.\n\n**Motivation** — ACP threads already bring their own agent's web tools, so this is native-only.\n\n**Approach** — `withThreadWeb(thread, capabilities, projectWeb)` returns the thread unchanged unless all of these hold:\n- `thread.action === 'SESSION'`;\n- `thread.backend.kind === 'native'`;\n- `thread.kind` is `REPO`, `PROJECT` or absent (absent means REPO);\n- `capabilities.threadWeb === true`;\n- `projectWeb?.webEnabled === true`.\n\nWhen they hold, it returns the thread with:\n- `web: { search: { backend } }` for `tavily`, `brave` or `exa`;\n- `web: { search: { backend: 'searxng', baseUrl } }` for `searxng` with a stored base URL;\n- `web: {}` for `searxng` with no stored base URL, a null backend, or a stored backend not in `THREAD_WEB_SEARCH_BACKENDS`.\n\nA stored base URL is sent only with `searxng`. `findProjectWeb(job.projectId)` is read only after the cheap checks pass. No key, credential id or account is ever placed in the block.\n\n`PlacementService.assign` (`apps/api/src/fleet/jobs/placement.service.ts`). It builds the ASSIGN with `withKodaTools`, then `attachProjectRepos`.\n- Target: the thread block also passes through `withThreadWeb` (new file, `apps/api/src/fleet/jobs/thread-web-assign.ts`).\n- The project's web settings come from the new repository method `findProjectWeb(projectId): Promise<ProjectWebSettings | null>`, with `ProjectWebSettings = { webEnabled: boolean; webSearchBackend: string | null; webSearchBaseUrl: string | null }`. A missing project answers `null`, which `withThreadWeb` treats as web off.\n\n**Scope** — In: pure helper/type, IFleetJobRepository method and Prisma implementation, eligible-only settings read and assignment enrichment, unit coverage and an existing placement integration suite extension. Out: project updates (US-002), runner parser (US-006), runtime web construction (US-008/009), search key grants.\n\n**Interface** —\n```typescript\nfindProjectWeb(projectId): Promise<ProjectWebSettings | null>\n```\n`ProjectWebSettings = { webEnabled: boolean; webSearchBackend: string | null; webSearchBaseUrl: string | null }`; `withThreadWeb(thread, capabilities, projectWeb)`.\nThe integration AC enters at `PlacementService.placeJob` for a queued native THREAD job. The fixture has a web-enabled project and a runner whose stored capabilities carry `threadWeb: true`. The AC asserts the ASSIGN command payload's `thread.web`, proving `withThreadWeb` and `findProjectWeb` are wired.",
+      "acceptanceCriteria": [
+        "[unit] withThreadWeb for a native SESSION REPO thread, capabilities { threadWeb: true } and project web { webEnabled: true, webSearchBackend: 'tavily', webSearchBaseUrl: null } returns the thread with web { search: { backend: 'tavily' } }.",
+        "[unit] withThreadWeb for a native SESSION PROJECT thread with the same inputs returns web { search: { backend: 'tavily' } }.",
+        "[unit] withThreadWeb with webSearchBackend: null returns web {}.",
+        "[unit] withThreadWeb with webSearchBackend: 'searxng' and webSearchBaseUrl: 'http://searx.lan:8080' returns web { search: { backend: 'searxng', baseUrl: 'http://searx.lan:8080' } }.",
+        "[unit] withThreadWeb with webSearchBackend: 'searxng' and webSearchBaseUrl: null returns web {}.",
+        "[unit] withThreadWeb with webSearchBackend: 'exa' and a stored webSearchBaseUrl returns web { search: { backend: 'exa' } }.",
+        "[unit] withThreadWeb with a stored webSearchBackend: 'google' returns web {}.",
+        "[unit] withThreadWeb returns the thread without web when capabilities lack threadWeb.",
+        "[unit] withThreadWeb returns the thread without web when webEnabled is false.",
+        "[unit] withThreadWeb returns the thread without web when the project web settings are null.",
+        "[unit] withThreadWeb returns the thread without web for an acp backend.",
+        "[unit] withThreadWeb returns the thread without web for kind WORKSPACE.",
+        "[unit] withThreadWeb returns the thread without web for action PUBLISH.",
+        "[integration] PlacementService.placeJob for a queued native REPO THREAD SESSION job in a project with webEnabled true and backend tavily, on a runner whose capabilities carry threadWeb: true, writes an ASSIGN command whose payload thread.web deep-equals { search: { backend: 'tavily' } }.",
+        "[unit] PlacementService does not call findProjectWeb when placing an acp THREAD SESSION job on a runner with threadWeb: true."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "api",
+        "placement",
+        "security"
+      ],
+      "dependencies": [
+        "US-001",
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A small pure enrichment helper, one repository read and existing placement wiring follow established project-repos patterns; session-tool eligibility still requires security-isolated TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/placement.service.ts",
+        "apps/api/src/fleet/jobs/project-repos-assign.ts",
+        "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+        "packages/fleet-protocol/src/threads.ts",
+        "apps/api/test/integration/fleet/fleet-project-thread-placement.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/jobs/thread-web-assign.ts",
+        "apps/api/src/fleet/jobs/thread-web-assign.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/jobs/placement.service.ts",
+          "reason": "chains withThreadWeb into the ASSIGN build in assign()."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+          "reason": "adds findProjectWeb."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+          "reason": "declares findProjectWeb on the repository interface beside findThreadAssign."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Carry webExposure through thread approvals",
+      "description": "**Goal** — Preserve the guard's literal webExposure flag from approval line ingest to pending-approval API responses.\n\n**Motivation** — nax 0.95.0 moved the host-neutral web wiring into the public `@nathapp/nax-agent/web` entry (approach B of the design, user ruling 2026-12-01), so the sandbox, exposed-allowlist and searxng rules live in one copy that `nax chat` and koda both call.\n\n**Approach** — nax-agent session events: an `approval_requested` event carries `webExposure?: true` when the guard raised it (`agent-session-types.ts`), next to the existing `unsandboxed?: true`.\nApproval line ingest: `apps/api/src/fleet/threads/ingest/thread-line.ts` `withApprovalFields`, `prisma-thread-ingest.repository.ts`, `domain/pending-approvals.ts` `readPendingApprovals` and `dto/thread.dto.ts` `ThreadPendingApprovalDto`.\n- Target: `webExposure?: true` is handled exactly like `unsandboxed?: true`. The pending approvals live in a JSON column, so there is no migration.\n\nThis story carries `webExposure?: true` from the runner's `approval_requested` line through ingest, `readPendingApprovals` and `ThreadPendingApprovalDto`, exactly like `unsandboxed`. It then runs `bun run generate` from the repo root.\n\n**Scope** — In: approval line/interface parsing, JSON storage fold, pending-approval domain reader and DTO, existing unit suites plus the existing PG pending-approval integration suite, and regenerated openapi.json. Out: guard generation and session wiring (US-009), runner tracking (US-011), web badge (US-012), changes to approval authorization or decision delivery.\n\n**Interface** — `webExposure?: true` on parsed approval_requested lines, stored/read pending approvals and ThreadPendingApprovalDto. Only literal true survives; malformed optional values are dropped while the valid line survives. Preserve existing unsandboxed, answerability, delivery, replay and list bounds. Verification: `bun run generate` from the repo root leaves `openapi.json` in sync.",
+      "acceptanceCriteria": [
+        "[unit] Parsing an approval_requested thread line with valid tool, summary, expiresAt and webExposure: true yields a line with webExposure true.",
+        "[unit] Parsing the same line with webExposure: 'yes' yields a line that keeps tool and has no webExposure property.",
+        "[unit] readPendingApprovals maps a stored JSON array whose entry has webExposure: true to an approval with webExposure true.",
+        "[integration] After the ingest repository stores an approval_requested line with webExposure: true, the thread's pending approval read back through the repository carries webExposure true.",
+        "[integration] An approval_requested line without webExposure is read back with no webExposure property."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "api",
+        "approvals",
+        "security"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Additive approval metadata across an existing parser/storage/DTO pipeline; it carries security-relevant guard provenance."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/ingest/thread-line.spec.ts",
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.spec.ts",
+        "apps/api/src/fleet/threads/domain/pending-approvals.ts",
+        "apps/api/src/fleet/threads/dto/thread.dto.ts",
+        "apps/api/test/integration/fleet/thread-pending-approvals.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-line.ts",
+          "reason": "keeps webExposure true on an approval_requested line, as it keeps unsandboxed."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+          "reason": "stores webExposure on the pending approval."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/pending-approvals.ts",
+          "reason": "reads webExposure back in readPendingApprovals."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/dto/thread.dto.ts",
+          "reason": "adds webExposure to ThreadPendingApprovalDto."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for ThreadPendingApprovalDto.webExposure."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Upgrade runner and validate web assignments",
+      "description": "**Goal** — Upgrade both nax-agent packages, strictly parse optional web blocks, and advertise runner support.\n\n**Motivation** — nax 0.95.0 moved the host-neutral web wiring into the public `@nathapp/nax-agent/web` entry (approach B of the design, user ruling 2026-12-01), so the sandbox, exposed-allowlist and searxng rules live in one copy that `nax chat` and koda both call.\n\n**Approach** — `cleanThreadWeb(raw, ctx)`, where `ctx = { kind, backendKind, action }`, returns a `ThreadWebAssign` or `null`. `parseAssign` answers `{ ok: false, detail: 'web' }` on `null`.\n\nIt refuses:\n- a `web` on a WORKSPACE thread, an `acp` backend or a non-SESSION action;\n- a `web` that is not an object;\n- an unknown key in `web` or `search`;\n- a backend outside `THREAD_WEB_SEARCH_BACKENDS`;\n- a `searxng` search with no `baseUrl`;\n- a `baseUrl` on a backend other than `searxng`;\n- a `baseUrl` that is not an `http:` or `https:` URL, or is longer than 2048 characters.\n\n`parseAssign` (`apps/runner/src/supervisor/assign-parser.ts`, 453 lines).\n- Target: validates an optional `thread.web` through a new `cleanThreadWeb` in `apps/runner/src/supervisor/assign-web.ts`.\n`NaxCapabilityProbe` (`apps/runner/src/capabilities/nax-probe.ts`).\n- Target: the report adds `threadWeb: true` beside `kodaTools: true` and `projectCode: true`.\n\nThis story:\n- pins `@nathapp/nax-agent` and `@nathapp/nax-agent-acp` to exactly `0.95.0` and runs `bun install`;\n- adds `cleanThreadWeb` in `assign-web.ts` and calls it from `parseAssign`;\n- advertises `threadWeb: true` from `NaxCapabilityProbe`.\n\nAny call site 0.95.0 breaks is fixed here.\n`apps/runner/src/capabilities/nax-probe.spec.ts` — its two deep-equal capability expectations (the blocks listing kodaTools true and projectCode true) gain threadWeb true; every other key stays.\n\n**Scope** — In: package pins and root bun.lock, isolated parser, copying cleaned thread.web, capability advertisement and regressions. Out: exposure storage (US-007), search selection (US-008), native web option construction (US-009), deployment and maintainer context updates.\n- Updating `.nax/mono/apps/runner/context.md` for the 0.95.0 pin. `.nax/` is read-only to the run, so the maintainer updates it and runs `nax generate` after merge.\n- Deploying the runner (`bun install` and a kickstart on the host) and the live check on koda-test.\n\n**Interface** — `cleanThreadWeb(raw, ctx)` with `ctx = { kind, backendKind, action }` returns `ThreadWebAssign | null`; parser failure detail is exactly `'web'`. Absent kind means REPO, and absence of web must not become an empty block. Verification: runner `bun run type-check` and `bun run test` on 0.95.0, including test/unit and the fake-ACP-agent real-process spec; preserve existing text-only choice answers and process hooks.",
+      "acceptanceCriteria": [
+        "[unit] NaxCapabilityProbe's report for a machine that passes today's probe carries threadWeb: true.",
+        "[unit] parseAssign for a native SESSION REPO thread with web: {} yields a parsed thread.web that deep-equals {}.",
+        "[unit] parseAssign for a native SESSION PROJECT thread with web: { search: { backend: 'searxng', baseUrl: 'http://searx.lan:8080' } } yields a parsed thread.web that deep-equals that block.",
+        "[unit] parseAssign answers { ok: false, detail: 'web' } for web: { search: { backend: 'google' } }.",
+        "[unit] parseAssign answers { ok: false, detail: 'web' } for web: { search: { backend: 'searxng' } }.",
+        "[unit] parseAssign answers { ok: false, detail: 'web' } for web: { search: { backend: 'tavily', baseUrl: 'https://x.example' } }.",
+        "[unit] parseAssign answers { ok: false, detail: 'web' } for a searxng baseUrl of 'file:///etc/passwd'.",
+        "[unit] parseAssign answers { ok: false, detail: 'web' } for a searxng baseUrl of 2049 characters.",
+        "[unit] parseAssign answers { ok: false, detail: 'web' } for web: {} on a WORKSPACE thread.",
+        "[unit] parseAssign answers { ok: false, detail: 'web' } for web: {} on an acp backend.",
+        "[unit] parseAssign answers { ok: false, detail: 'web' } for web: {} on a PUBLISH action.",
+        "[unit] parseAssign answers { ok: false, detail: 'web' } for web: { search: { backend: 'tavily' }, apiKey: 'k' }.",
+        "[unit] parseAssign for a thread without web yields a thread with no web property."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "runner",
+        "protocol",
+        "dependencies",
+        "security"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Dependency upgrade plus strict trust-boundary validation of session tool configuration and capability reporting."
+      },
+      "contextFiles": [
+        "apps/runner/src/supervisor/assign-parser.ts",
+        "apps/runner/src/supervisor/assign-parser.spec.ts",
+        "apps/runner/src/capabilities/nax-probe.ts",
+        "apps/runner/src/capabilities/nax-probe.spec.ts",
+        "packages/fleet-protocol/src/threads.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/supervisor/assign-web.ts",
+        "apps/runner/src/supervisor/assign-web.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/package.json",
+          "reason": "pins @nathapp/nax-agent and @nathapp/nax-agent-acp to exactly 0.95.0."
+        },
+        {
+          "path": "bun.lock",
+          "reason": "lockfile update from bun install for that pin."
+        },
+        {
+          "path": "apps/runner/src/supervisor/assign-parser.ts",
+          "reason": "calls cleanThreadWeb and copies thread.web onto the parsed ThreadAssign."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.ts",
+          "reason": "advertises threadWeb true."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.spec.ts",
+          "reason": "its two deep-equal capability expectations (the blocks listing kodaTools true and projectCode true) gain threadWeb true; every other key stays."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Exposure store and remote hosts",
+      "description": "**Goal** — Add ordered, private, fail-closed exposure persistence and thread-kind-aware remote-host discovery.\n\n**Motivation** — nax 0.95.0 moved the host-neutral web wiring into the public `@nathapp/nax-agent/web` entry (approach B of the design, user ruling 2026-12-01), so the sandbox, exposed-allowlist and searxng rules live in one copy that `nax chat` and koda both call.\n\n**Approach** — New modules in `apps/runner/src/thread/web/`:\n\n`remote-hosts.ts`: `remoteHostsForThread(thread: ThreadAssign, worktree: string, git: Git, onWarn: (message: string) => void): Promise<readonly string[]>`.\n- REPO: `git.ok(['remote', '-v'], { cwd: worktree })`, parsed with `gitRemoteHostsOf`. When git rejects, it calls `onWarn` once and answers `[]`, so the default exposed list still applies.\n- PROJECT: `remoteUrlHost` of each `projectRepos[].cloneUrl`, with nulls dropped, deduped, in first-seen order.\n- WORKSPACE: `[]` with no git call.\n\n`exposure-store.ts`: `createThreadExposureStore(homeDir: string, now: () => Date, onWarn: (message: string) => void): ThreadExposureStore`, with:\n- `load(threadId): Promise<WebExposureSnapshot | undefined>`;\n- `persist(threadId, exposure: WebExposure): ExposurePersistence`, where `ExposurePersistence = { flush(): Promise<void>; stop(): Promise<void> }`.\n\nHow it reads and writes:\n- The file is `join(threadTranscriptDir(homeDir, threadId), 'web-exposure.json')`.\n- Each exposure change queues a write of the latest snapshot. Writes run one at a time in change order, so a later snapshot never lands before an earlier one.\n- Each write first creates the directory (`recursive`, mode `0o700`), then writes a temp file in the same directory with mode `0o600`, then renames it over the file. A change before nax-agent's first transcript save is therefore persisted.\n- `flush()` resolves once every queued write has settled.\n- `stop()` unsubscribes, then flushes.\n- A failed write calls `onWarn` and is not thrown. The next change writes the latest snapshot again.\n- No file: `undefined` (a fresh exposure).\n- An unreadable, unparsable or wrong-shaped file: `{ exposedAt: now().toISOString(), seenUrls: [], searches: 0 }`. That is exposed, failing closed.\n- The module exports no delete.\n\nPublic nax-agent contracts: `WebExposure`, with `isExposed`, `markExposed`, `recordUrls`, `hasSeen`, `snapshot`, and `onChange(listener)` returning the unsubscribe; `WebExposureSnapshot` = `{ exposedAt: string | null; seenUrls: readonly string[]; searches: number }`. Use nax-agent's URL/host parsers, not new parsing rules.\n\n**Scope** — In: the two new modules and real-filesystem/injected-git unit tests. Out: call-site wiring and operator logger connection (US-010), subscription lifecycle tracking (US-011), the following deferred persistence work.\n- US-007 only: a test of the rewrite after a failed exposure write. The queue writes the latest snapshot on the next change.\n- US-007 only: a crash between the temp-file write and the rename. The previous file stays, which is the atomic-write guarantee this story relies on.\n- Pruning `web-exposure.json` files of deleted threads. They go with the thread's transcript directory.\n\n**Interface** —\n```typescript\nremoteHostsForThread(thread: ThreadAssign, worktree: string, git: Git, onWarn: (message: string) => void): Promise<readonly string[]>\ncreateThreadExposureStore(homeDir: string, now: () => Date, onWarn: (message: string) => void): ThreadExposureStore\n```\n`load(threadId): Promise<WebExposureSnapshot | undefined>`; `persist(threadId, exposure: WebExposure): ExposurePersistence`; `ExposurePersistence = { flush(): Promise<void>; stop(): Promise<void> }`.",
+      "acceptanceCriteria": [
+        "[unit] createThreadExposureStore(home, now, warn).load('t1') resolves undefined when no web-exposure.json exists for t1.",
+        "[unit] After persist('t1', exposure), exposure.markExposed(at) and an awaited flush(), load('t1') resolves a snapshot whose exposedAt equals at.toISOString().",
+        "[unit] After persist('t1', exposure), exposure.recordUrls(['https://example.com/a']) and an awaited flush(), load('t1') resolves a snapshot whose seenUrls contains 'https://example.com/a'.",
+        "[unit] With no transcript directory yet for t1, an exposure change followed by flush() creates web-exposure.json under threadTranscriptDir(home, 't1').",
+        "[unit] Two exposure changes in a row, markExposed then recordUrls(['https://example.com/b']), followed by flush(), leave a file whose snapshot's seenUrls contains 'https://example.com/b'.",
+        "[unit] load('t1') resolves { exposedAt: now().toISOString(), seenUrls: [], searches: 0 } when the file's exact contents are `{\"exposedAt\":`.",
+        "[unit] load('t1') on a file holding valid JSON with seenUrls: 'x' resolves { exposedAt: now().toISOString(), seenUrls: [], searches: 0 }.",
+        "[unit] load('t1') when web-exposure.json is a directory (unreadable as a file) resolves { exposedAt: now().toISOString(), seenUrls: [], searches: 0 }.",
+        "[unit] The file persist writes has mode 0o600.",
+        "[unit] After an awaited stop(), a further exposure change leaves the stored file unchanged.",
+        "[unit] When the path of the thread's transcript directory is taken by a regular file, an exposure change followed by flush() calls warn once and flush() resolves undefined rather than rejecting.",
+        "[unit] remoteHostsForThread for a REPO thread whose git.ok(['remote', '-v'], ...) answers an origin\tgit@github.com:o/r.git (fetch) line resolves ['github.com'].",
+        "[unit] remoteHostsForThread for a REPO thread whose git.ok rejects resolves [] and calls onWarn once.",
+        "[unit] remoteHostsForThread for a PROJECT thread with projectRepos clone URLs https://github.com/o/a.git, https://gitlab.example.com/o/b.git and https://github.com/o/c.git resolves ['github.com', 'gitlab.example.com'].",
+        "[unit] remoteHostsForThread for a WORKSPACE thread does not call git."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "runner",
+        "persistence",
+        "security"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Concurrent ordered atomic persistence of a security guard snapshot, fail-closed corruption semantics and injected host discovery."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-paths.ts",
+        "apps/runner/src/executor/git.ts",
+        "packages/fleet-protocol/src/threads.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/web/exposure-store.ts",
+        "apps/runner/src/thread/web/exposure-store.spec.ts",
+        "apps/runner/src/thread/web/remote-hosts.ts",
+        "apps/runner/src/thread/web/remote-hosts.spec.ts"
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Select search backends with per-search vault keys",
+      "description": "**Goal** — Add native-session search selection and lazy per-search vault key functions with graceful fetch-only fallback.\n\n**Motivation** — Native is the backend with the OS sandbox, real cost tracking and koda's key vault.\n\n**Approach** — New module `apps/runner/src/thread/web/session-web.ts`. It holds:\n- `THREAD_WEB_LIMITS = { maxResults: 8, fetch: { maxBytes: 200000, timeoutMs: 15000 } }`;\n- `selectSearchBackend(...)` (US-008);\n- `buildThreadWeb(...)` (US-009).\n\n`ThreadSessionFactory.open` builds web pieces for a native thread when `input.web` is present, after `credentialSource`. The job run passes `input.web` whenever the thread has `web`, or its stored exposure is exposed (US-010).\n\n1. Search (US-008), from `thread.web?.search`:\n   - `tavily`, `brave` or `exa`:\n     - if `providerKeys?.granted(backend)` resolves true: `createSearchBackend({ id: backend, apiKey: () => providerKeys.key?.(backend) ?? Promise.resolve(undefined) })`, and `search: 'on'`;\n     - if it resolves false or rejects, or there are no `providerKeys`: no backend, and `search: 'no_key'`.\n   - `searxng`: `createSearchBackend({ id: 'searxng', baseUrl })` and `search: 'on'`. `granted` is not consulted.\n   - No `search` block, or no `thread.web` at all: no backend, and `search: 'off'`.\n   - A `createSearchBackend` that throws: no backend, and `search: 'off'`. The open goes on.\n\nPublic library contract: `createSearchBackend({ id, apiKey?: SearchKey, baseUrl? })`. For `searxng` it throws when `baseUrl` is absent or blank (`backends/searxng.ts`). `SearchKey = string | (() => Promise<string | undefined>)`. The function form is called once per search and never cached.\n\n`ThreadProviderKeys` (`apps/runner/src/thread/session-factory.ts`).\n- Baseline: `{ socket: string; granted(providerId): Promise<boolean> }`.\n- Target: adds optional `key?(providerId: string): Promise<string | undefined>`.\n`OpenThreadSessionOptions` / `OpenThreadSessionResult` (same file).\n- Target: options add `web?: ThreadWebInput`, with `ThreadWebInput = { remoteHosts: readonly string[]; snapshot?: WebExposureSnapshot }`.\n- The ok result adds `web?: { exposure: WebExposure; search: 'on' | 'no_key' | 'off' }`.\n`AgentSessionFactory` (same file, the injectable factory set).\n- Target: adds optional `createSessionWeb?` and `createSearchBackend?`. When absent, the real ones from `@nathapp/nax-agent/web` are used.\n\nA revoked key stops working when the runner's cached grant for the job expires (the grant lease is 10 minutes). The late apiKey function must ask providerKeys.key on every invocation, not retain key bytes from open. If the cached grant then refuses, the function returns undefined; nax-agent owns the tool error and the session/fetch continue. No keys enter ASSIGN, runner config/environment, transcripts or logs.\n\n**Scope** — In: THREAD_WEB_LIMITS, selectSearchBackend, optional type/injection extensions and selection through ThreadSessionFactory.open with web.search results. Out: full createSessionWeb/native option wiring and web.exposure population (US-009), broker adapter and job-open plumbing (US-010), missing-key lifecycle log (US-011), the following revocation and library-owned tool-error work.\n- Revoking a search key faster than the runner's cached grant lease (10 minutes). Model keys behave the same.\n- US-008 only: testing nax-agent's own tool-error answer for a key function that answers `undefined`. nax-agent 0.95.0 owns and tests that; this story asserts that koda passes the function.\n\n**Interface** — `selectSearchBackend(...)`; `THREAD_WEB_LIMITS = { maxResults: 8, fetch: { maxBytes: 200000, timeoutMs: 15000 } }`; `key?(providerId: string): Promise<string | undefined>`; `ThreadWebInput = { remoteHosts: readonly string[]; snapshot?: WebExposureSnapshot }`. Final successful result shape is `web?: { exposure: WebExposure; search: 'on' | 'no_key' | 'off' }`, completed by US-009. ACs spy the injected createSearchBackend and enter ThreadSessionFactory.open, not just the helper. Selection must independently expose web.search in this story; do not postpone that result until US-009. US-009 completes the final exposure-required result shape and guard wiring. Isolate search-selection call-count fixtures with an unnamespaced model id: credentialSource still independently resolves a namespaced model's provider before search selection, including for searxng. Include the existing model-key exec-source regression with providerKeys lacking the new optional key method.",
+      "acceptanceCriteria": [
+        "[unit] ThreadSessionFactory.open for a native thread with web: { search: { backend: 'tavily' } }, input.web { remoteHosts: [] } and providerKeys.granted('tavily') resolving true calls the injected createSearchBackend once with id 'tavily'.",
+        "[unit] In that open, the apiKey the spied createSearchBackend received is a function.",
+        "[unit] In that open, providerKeys.key is not called before the open resolves.",
+        "[unit] For a tavily web thread opened with a grant, calling the apiKey function the spied createSearchBackend received resolves the value providerKeys.key('tavily') answers.",
+        "[unit] That open resolves web.search 'on'.",
+        "[unit] With providerKeys.granted('tavily') resolving false, createSearchBackend is not called.",
+        "[unit] With providerKeys.granted('tavily') resolving false, the open resolves web.search 'no_key'.",
+        "[unit] With providerKeys.granted rejecting, the open resolves { ok: true } with web.search 'no_key'.",
+        "[unit] With no providerKeys, a tavily web thread resolves web.search 'no_key'.",
+        "[unit] For web: { search: { backend: 'searxng', baseUrl: 'http://searx.lan:8080' } }, createSearchBackend is called with { id: 'searxng', baseUrl: 'http://searx.lan:8080' }.",
+        "[unit] For that searxng thread opened with an unnamespaced native model id (so credentialSource has no model provider to resolve), providerKeys.granted is not called.",
+        "[unit] For web: {}, createSearchBackend is not called and the open resolves web.search 'off'.",
+        "[unit] When the injected createSearchBackend throws, the open resolves { ok: true } with web.search 'off'.",
+        "[unit] Given a native model 'openrouter/qwen3', no input.web and providerKeys containing only socket and granted with the openrouter grant true, ThreadSessionFactory.open passes native options with credentials { kind: 'exec', command: [...selfCommand, 'provider-cred', '--socket', providerKeys.socket], timeoutMs: 60000 }, preserving the existing model-key exec source."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "runner",
+        "credentials",
+        "sessions",
+        "security"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Bounded backend-selection branching and additive types fit the existing injectable factory; lazy secret access and native session credentials require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/session-factory.ts",
+        "apps/runner/test/unit/thread-session-factory.spec.ts",
+        "apps/runner/test/unit/thread-provider-credentials.spec.ts",
+        "packages/fleet-protocol/src/threads.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/web/session-web.ts",
+        "apps/runner/test/unit/thread-session-factory-search.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/session-factory.ts",
+          "reason": "extends ThreadProviderKeys, OpenThreadSessionOptions, OpenThreadSessionResult and AgentSessionFactory, and selects the search backend in the native open."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "Wire native session web tools, guard and sandbox",
+      "description": "**Goal** — Construct the public session web pieces and apply the guard even when web tools have been disabled for an exposed thread.\n\n**Motivation** — nax 0.95.0 moved the host-neutral web wiring into the public `@nathapp/nax-agent/web` entry (approach B of the design, user ruling 2026-12-01), so the sandbox, exposed-allowlist and searxng rules live in one copy that `nax chat` and koda both call.\n\n**Approach** — Extend `apps/runner/src/thread/web/session-web.ts` with `buildThreadWeb(...)`. `ThreadSessionFactory.open` builds web pieces for a native thread when `input.web` is present, after `credentialSource`. The job run passes `input.web` whenever the thread has `web`, or its stored exposure is exposed (US-010). Use US-008's selectSearchBackend result.\n\n2. Pieces (US-009): `createSessionWeb({ search?, searchBaseUrl? (searxng only), maxResults: 8, fetch: { maxBytes: 200000, timeoutMs: 15000 }, remoteHosts: input.web.remoteHosts, snapshot: input.web.snapshot })`.\n   - `sandbox` and `exposedAllowedDomains` stay unset, so nax-agent's defaults apply. koda configures no sandbox list today, and an absent list already means an unrestricted network.\n3. Native backend options (US-009):\n   - `sandbox: web.sandbox`;\n   - `hostPorts` gains `webExposure: web.guard` beside the existing `protectedPaths`;\n   - `toolProviders: [web.provider]` only when `thread.web` is present. An exposed thread without `web` gets the guard and the sandbox, and no tools.\n4. The ok result carries `web: { exposure: web.exposure, search }`.\n\nAn ACP thread keeps today's ACP backend path and never builds web pieces. A native open without `input.web` builds the native options exactly as today.\n\nPublic 0.95.0 API:\n- `createSessionWeb(opts: SessionWebOptions): SessionWeb`.\n  - `SessionWebOptions` = `{ search?: SearchBackend; searchBaseUrl?: string; maxResults: number; fetch: { maxBytes: number; timeoutMs: number }; exposedAllowedDomains?: readonly string[]; remoteHosts: readonly string[]; sandbox?: SandboxConfig; snapshot?: WebExposureSnapshot }`.\n  - `SessionWeb` = `{ provider: ToolProvider; guard: WebExposureGuard; exposure: WebExposure; sandbox: SandboxConfig }`.\n- `WebExposureSnapshot` = `{ exposedAt: string | null; seenUrls: readonly string[]; searches: number }`.\n\nOwner decisions:\n- The guard's asks apply in `full` mode too. A `full` thread that has read the web starts asking before push, unsandboxed commands, full network and unseen URLs. This cost is accepted.\n- Fail closed on exposure. A native thread whose stored exposure is exposed always opens with the guard and the proxied sandbox, even when its ASSIGN carries no `web` block (the project turned the web off). It gets no web tools in that case.\n\n**Scope** — In: buildThreadWeb, createSessionWeb injection/default, preserving existing protected paths/model credential/native options and attaching successful web.exposure/search. Out: search-selection algorithm (US-008), loading stored snapshots and remote hosts (US-010), persistence subscriptions (US-011), the following sandbox-policy extensions.\n- A koda sandbox allowlist setting. koda configures none today, and web only adds the narrowing after exposure.\n- Relaxing the exposure guard's asks for `full` mode.\n\n**Interface** — `createSessionWeb(opts: SessionWebOptions): SessionWeb`; `buildThreadWeb(...)`; successful result `web?: { exposure: WebExposure; search: 'on' | 'no_key' | 'off' }`. Factory ACs enter ThreadSessionFactory.open and spy createSessionWeb/native options. Preserve resume/create fallback, text-only choice answers and worktree-lease wrapping.",
+      "acceptanceCriteria": [
+        "[unit] ThreadSessionFactory.open for a native thread with web: {} and input.web { remoteHosts: ['github.com'] } passes native backend options whose toolProviders has length 1.",
+        "[unit] In that open, the native backend options carry a sandbox whose network.allowedDomains is ['*'].",
+        "[unit] In that open, the native backend options' hostPorts.webExposure has an assess function.",
+        "[unit] In that open, the native backend options' hostPorts.protectedPaths.credentialDir is still naxHome.",
+        "[unit] In that open, the injected createSessionWeb receives maxResults 8.",
+        "[unit] In that open, createSessionWeb receives fetch { maxBytes: 200000, timeoutMs: 15000 }.",
+        "[unit] In that open, createSessionWeb receives remoteHosts ['github.com'].",
+        "[unit] For an open whose input.web.snapshot has exposedAt '2026-12-01T00:00:00.000Z', the resolved web.exposure.isExposed() is true.",
+        "[unit] For a searxng thread with base URL http://searx.lan:8080, createSessionWeb receives searchBaseUrl 'http://searx.lan:8080'.",
+        "[unit] For a native thread without web but with input.web carrying an exposed snapshot, the native backend options carry hostPorts.webExposure.",
+        "[unit] For that exposed thread without web, the native backend options have no toolProviders property.",
+        "[unit] For a native thread with no input.web, the native backend options have no toolProviders, no sandbox and no hostPorts.webExposure.",
+        "[unit] For a native thread with no input.web, the open result has no web property.",
+        "[unit] For an acp thread carrying web: {} and input.web, createSessionWeb is not called."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "runner",
+        "sessions",
+        "sandbox",
+        "security"
+      ],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Two runtime files compose the public web factory into existing backend options without inventing a sandbox; fail-closed session guards nevertheless require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/web/session-web.ts",
+        "apps/runner/src/thread/session-factory.ts",
+        "apps/runner/test/unit/thread-session-factory-approval.spec.ts",
+        "apps/runner/test/unit/thread-session-factory.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/test/unit/thread-session-factory-web.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/session-factory.ts",
+          "reason": "calls buildThreadWeb in the native open and spreads its sandbox, tool provider and guard into the native backend options."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "Prepare web session input and broker key lookup",
+      "description": "**Goal** — Supply both native project thread open paths with persisted exposure, remote hosts and halt-aware per-search broker access.\n\n**Motivation** — Native is the backend with the OS sandbox, real cost tracking and koda's key vault.\n\n**Approach** — New module `apps/runner/src/thread/web/thread-web-run.ts` holds the helpers. `ThreadJobRun` only calls them.\n\nUS-010, keys and open input:\n- `providerKeysFor` adds `key: (providerId) => this.halted ? Promise.resolve(undefined) : credentials.providerKey(row, providerId)` when `credentials.providerKey` exists.\n- For a native REPO or PROJECT thread, before each `sessions.open`, `prepareThreadWeb(...)`:\n  - loads `store.load(thread.threadId)`;\n  - resolves `remoteHostsForThread`, with its warning going to `this.deps.log.warn` (an operator log line, not a job-log line);\n  - answers `{ remoteHosts, snapshot }` when `thread.web` is present or the snapshot is exposed, and `undefined` otherwise.\n- The answer is passed as `web` to `sessions.open`.\n- The store is `createThreadExposureStore(this.deps.host.homeDir, () => this.deps.now(), warn)`, where `warn` writes to `this.deps.log.warn`.\n\n`JobCredentials` and `CredentialBroker` (`apps/runner/src/credentials/broker.ts`).\n- Target: `providerKey?(job: JobRow, providerId: string): Promise<string | undefined>` on the interface. The broker implements it as `providerKeyReply`, answering the key on `ok` and `undefined` otherwise.\n\nRepository clarification: the actual deps.host.credentials broker-facing interface is CredentialProvider; propagate the optional method there as well as the named target interface so callers can reach it. Bind the broker receiver when forwarding methods.\n\n`CredentialBroker.providerKeyReply(job, providerId): Promise<ProviderReply>` (`apps/runner/src/credentials/broker.ts`), where `ProviderReply` is `{ ok: true; key; expiresAt; account } | { ok: false; reason }`. It serves a cached grant while more than the refresh margin of its lease is left.\nThe API's provider-key sync (`SyncService`, `apps/api/src/fleet/sync/sync.service.ts`) resolves ANY provider id for a job's scope with a 10-minute lease and records the issue. No API change is needed for a search key grant.\n\nA native thread whose stored exposure is exposed always opens with the guard and the proxied sandbox, even when its ASSIGN carries no web block; this story must load the file before deciding input.web is absent. The new code is call sites only in the large ThreadJobRun; web algorithms stay in thread/web/.\n\n**Scope** — In: optional providerKey broker contract/adapter, key closure, prepareThreadWeb, store creation with operator warnings and both REPO/PROJECT sessions.open inputs. Out: selection/guard construction (US-008/009), exposure subscription, typed URLs and lifecycle warning (US-011), new API grants, WORKSPACE/ACP web tools and faster-than-10-minute revocation.\n\n**Interface** — `providerKey?(job: JobRow, providerId: string): Promise<string | undefined>`; `prepareThreadWeb(...)` returns `{ remoteHosts, snapshot }` or undefined; input `web?: ThreadWebInput` with `ThreadWebInput = { remoteHosts: readonly string[]; snapshot?: WebExposureSnapshot }`.\nACs enter ThreadJobRun.start with an ASSIGN carrying thread.web and assert sessions.open input plus broker calls through providerKeys.key, proving US-007's modules are reached. Fresh no-web sessions omit the web property rather than setting it to undefined.",
+      "acceptanceCriteria": [
+        "[unit] CredentialBroker.providerKey(job, 'tavily') resolves 'k1' when providerKeyReply answers { ok: true, key: 'k1', expiresAt, account }.",
+        "[unit] CredentialBroker.providerKey(job, 'tavily') resolves undefined when providerKeyReply answers { ok: false, reason: 'revoked' }.",
+        "[unit] ThreadJobRun.start for a REPO THREAD SESSION ASSIGN with web: {} calls sessions.open with web.remoteHosts equal to the hosts of the worktree's git remote -v.",
+        "[unit] ThreadJobRun.start for a PROJECT THREAD SESSION ASSIGN with web: {} and projectRepos on github.com calls sessions.open with web.remoteHosts ['github.com'].",
+        "[unit] When the thread's web-exposure.json holds exposedAt '2026-12-01T00:00:00.000Z', sessions.open receives web.snapshot.exposedAt '2026-12-01T00:00:00.000Z'.",
+        "[unit] ThreadJobRun.start for a native ASSIGN without web and no web-exposure.json calls sessions.open with no web property.",
+        "[unit] ThreadJobRun.start for a native ASSIGN without web whose web-exposure.json is exposed calls sessions.open with a web input.",
+        "[unit] The providerKeys.key function passed to sessions.open calls the broker's providerKey with the job row and 'tavily'.",
+        "[unit] After the run is halted, that key function resolves undefined.",
+        "[unit] After the run is halted, calling that key function does not call the broker's providerKey.",
+        "[unit] For a REPO thread whose git remote -v fails, the run calls deps.log.warn once.",
+        "[unit] For a REPO thread whose git remote -v fails, the run calls sessions.open with web.remoteHosts []."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "runner",
+        "credentials",
+        "sessions",
+        "security"
+      ],
+      "dependencies": [
+        "US-007",
+        "US-009"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Integrates persisted security state and job-scoped secret access across two session-opening paths, with halt and epoch behavior preserved."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/web/exposure-store.ts",
+        "apps/runner/src/thread/web/remote-hosts.ts",
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/test/unit/thread-job-run-project.spec.ts",
+        "apps/runner/test/unit/thread-provider-credentials.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/web/thread-web-run.ts",
+        "apps/runner/test/unit/thread-job-run-web-open.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/credentials/broker.ts",
+          "reason": "adds providerKey to JobCredentials and CredentialBroker."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "adds key to providerKeysFor and the prepareThreadWeb result as web on both sessions.open calls."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-011",
+      "title": "Track exposure, message URLs and missing-key warnings",
+      "description": "**Goal** — Persist each open session's exposure, record only message-text URLs before sends, and log the one missing-search-key warning.\n\n**Motivation** — A native koda thread cannot look up a library's docs or an error message today.\n\n**Approach** — New module `apps/runner/src/thread/web/thread-web-run.ts` holds the helpers. `ThreadJobRun` only calls them. This story adds `trackThreadWeb` to `thread-web-run.ts` and calls it after an ok open. It also records URLs in `runTurn` and writes the missing-key warning.\n\nUS-011, after an ok open with `web`:\n- `trackThreadWeb(...)` keeps the exposure, calls `store.persist(threadId, exposure)`, and awaits its `stop()` when the session closes.\n- When `search === 'no_key'`, it writes one job-log warning through `this.events.lifecycle('warn', ...)`: `web search off: add a \"<backend>\" key to the koda vault for this project`.\n- Before `session.send(text)` in `runTurn`, when the run holds an exposure: `exposure.recordUrls(extractWebUrls(text))`.\n  - Both `runTurn` callers carry message text from the thread: the initial message (start) and `THREAD_INPUT` (`applyInput`).\n  - Model output and tool results never reach `recordUrls`.\n\n`WebExposure`, with `isExposed`, `markExposed`, `recordUrls`, `hasSeen`, `snapshot`, and `onChange(listener)` returning the unsubscribe. `extractWebUrls(text)` comes from `@nathapp/nax-agent/web`.\n\n**Scope** — In: tracking helper, retained exposure, per-session persistence teardown/flush, one lifecycle warning and recording on the shared runTurn send path. Out: web-input and broker setup (US-010), backend selection (US-008), URLs from model output or tool results, and the following deferred notice/input work. Keep existing bounded close/halt/abandon lifecycle intact.\n- A new thread-stream line type or a thread-page banner for the missing-key notice. It is a job-log warning only.\n- Recording URLs from a person's answer to a pending question (`THREAD_ANSWER`) as seen. Only message text is recorded, so fetching a URL first typed in an answer asks; this fails safe.\n- Separating koda's assistant-action delivery notes from the person's text in an initial message. URLs in those notes, which are outcomes of actions the person approved, are recorded as seen along with the person's own.\n\n**Interface** — `trackThreadWeb(...)`; exposure persistence `stop(): Promise<void>` is awaited on session close. Warning text is exactly `web search off: add a \"<backend>\" key to the koda vault for this project`.\nACs enter ThreadJobRun.start for the initial message and the THREAD_INPUT command handler for subsequent messages; assert stored files and hasSeen before session.send. Do not prove this only with helper-level tests.",
+      "acceptanceCriteria": [
+        "[unit] An exposure change after a web session opened through ThreadJobRun.start writes web-exposure.json under threadTranscriptDir(homeDir, threadId).",
+        "[unit] For an initial message 'see https://example.com/a', the opened exposure's hasSeen('https://example.com/a') is true when session.send is called.",
+        "[unit] For a THREAD_INPUT command with text 'read https://example.com/b', hasSeen('https://example.com/b') is true when session.send is called for it.",
+        "[unit] For a session opened without web, runTurn calls session.send and records no URL anywhere.",
+        "[unit] When sessions.open resolves web.search 'no_key' for backend tavily, the run calls events.lifecycle('warn', ...) exactly once with 'web search off: add a \"tavily\" key to the koda vault for this project'.",
+        "[unit] When sessions.open resolves web.search 'on', the run writes no lifecycle warning starting with 'web search off'.",
+        "[unit] When sessions.open resolves web.search 'off', the run writes no lifecycle warning starting with 'web search off'.",
+        "[unit] After the session closes, an exposure change no longer writes web-exposure.json."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "runner",
+        "sessions",
+        "persistence",
+        "security"
+      ],
+      "dependencies": [
+        "US-010"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Security exposure provenance and persistent subscription lifetime must be correct across initial/input turns and bounded session close."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/web/thread-web-run.ts",
+        "apps/runner/src/thread/web/exposure-store.ts",
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/test/unit/thread-job-run-turns.spec.ts",
+        "apps/runner/test/unit/thread-job-run-commands.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/test/unit/thread-job-run-web-track.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "calls trackThreadWeb after an ok open, stops it at session close, and records typed URLs in runTurn."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-012",
+      "title": "Web exposure tag on approval cards",
+      "description": "**Goal** — Show the API's web-exposure marker on thread approval cards in both supported locales.\n\n**Motivation** — Native is the backend with the OS sandbox, real cost tracking and koda's key vault.\n\n**Approach** — US-012, `ThreadApprovalCard.vue`:\n- It shows a Badge with `data-testid=\"thread-approval-web-exposure\"` and `t('fleet.threads.approval.webExposure')` when `approval.webExposure` is true.\n- The text is en `web exposure`, zh `网页暴露`.\n- It uses the variant the `unsandboxed` Badge uses.\n\n`ThreadPendingApprovalDto` (`apps/web/lib/thread-types.ts`) and `ThreadApprovalCard.vue`.\n- Target: `webExposure?: true`, and a Badge like the `unsandboxed` one.\n\n**Scope** — In: the handwritten web DTO field, an outline badge beside the existing unsandboxed badge, en/zh locale keys and existing component tests. Out: approval ingest/API contract (US-005), runtime exposure guard (US-009), settings card/page (US-013/014), changes to decision permissions, queuing, retries or rendering untrusted text.\n\n**Interface** — `webExposure?: true` on ThreadPendingApprovalDto; translation key `fleet.threads.approval.webExposure`. Component seam is the approval prop, with both badges allowed simultaneously.",
+      "acceptanceCriteria": [
+        "[unit] ThreadApprovalCard with an approval carrying webExposure: true renders data-testid=\"thread-approval-web-exposure\" with the text of fleet.threads.approval.webExposure.",
+        "[unit] ThreadApprovalCard with an approval without webExposure renders no thread-approval-web-exposure element.",
+        "[unit] ThreadApprovalCard with unsandboxed: true and webExposure: true renders both badges.",
+        "[unit] The en locale file defines fleet.threads.approval.webExposure as 'web exposure'.",
+        "[unit] The zh locale file defines fleet.threads.approval.webExposure as '网页暴露'."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "web",
+        "approvals",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "The existing SFC only gains a display flag, a second outline badge and two locale values; no session, credential or approval-authorization code changes."
+      },
+      "contextFiles": [
+        "apps/web/lib/thread-types.ts",
+        "apps/web/components/fleet/threads/ThreadApprovalCard.vue",
+        "apps/web/tests/components/thread-approval-card.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/thread-types.ts",
+          "reason": "adds webExposure to ThreadPendingApprovalDto."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadApprovalCard.vue",
+          "reason": "adds the web exposure Badge."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds fleet.threads.approval.webExposure."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds fleet.threads.approval.webExposure."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-013",
+      "title": "Project settings web card",
+      "description": "**Goal** — Add a permission-gated project web settings card with changed-field patches and status-only search-key guidance.\n\n**Motivation** — A native koda thread cannot look up a library's docs or an error message today.\n\n**Approach** — US-013, `SettingsWebCard.vue`:\n- It takes `project` (`slug`, `webEnabled`, `webSearchBackend`, `webSearchBaseUrl`) and emits `saved`.\n- Its controls are disabled unless local `can('project.update')` is true; define `can(key)` from `useProjectPermissions(slug).permissions.value.has(key)`, as the existing settings cards do.\n- Every change calls `$api.patch(apiPath`/projects/${slug}`, body)` with only the changed fields:\n  - a switch saves `webEnabled`;\n  - a backend select (None, Tavily, Brave, Exa, SearXNG) saves `webSearchBackend`, with None saved as `null`;\n  - a base URL form shows only for SearXNG. It is validated with vee-validate and zod (an http or https URL), with the i18n message `projects.settings.web.baseUrlInvalid`.\n- For tavily, brave or exa, and only when `can('project.credential.read')`, it calls `$api.get(apiPath`/projects/${slug}/provider-credentials/status/${backend}`)` and shows:\n  - `available`: `projects.settings.web.keyAvailable`;\n  - `missing`: `projects.settings.web.keyMissing`, with a link to `?tab=provider-keys`;\n  - `vault_off`: `projects.settings.web.vaultOff`.\n- A failed PATCH shows an error toast and puts the control back to its previous value.\n- Its copy says web applies to native threads only, and that a thread that has read the web asks before push, unsandboxed commands and unseen URLs.\n\nRepository adaptation for the permission shorthand above: useProjectPermissions returns a computed PermissionSet, not a can method. As existing settings cards do, define local `can(key)` from `permissions.value.has(key)`; preserve the exact required permission gates. The base URL permits private HTTP(S) hosts; the admin is trusted to select the searxng origin, so do not introduce an origin restriction. No key bytes or credential metadata are requested. Choosing a backend other than searxng clears the stored base URL on the API; do not submit unchanged URL state with a backend-only patch.\n\n**Scope** — In: new SettingsWebCard, projects.settings.web.* en/zh copy, vee-validate/zod form, exact API paths/bodies, key-status permission gates, rollback/toasts and component tests. Out: API persistence/status (US-002/003), page rendering (US-014), key creation/rotation UI, per-project limits or sandbox-list settings, and the following status/URL policy extensions.\n- Showing REPO-scoped search keys in the settings key status. The status reads the PROJECT and GLOBAL chain only.\n- Restricting which origin a project admin may set as the searxng base URL. A `project.update` holder is trusted to choose the one origin that nax-agent exempts from the fetch address check, including a private host.\n- Redacting userinfo in a stored `webSearchBaseUrl`. The admin chooses the URL, and it is shown back as stored.\n\n**Interface** — project prop `{ slug, webEnabled, webSearchBackend, webSearchBaseUrl }`, emits `saved`; PATCH `/projects/:slug` with only `{ webEnabled }`, `{ webSearchBackend }` or `{ webSearchBaseUrl }` as changed; GET `/projects/:slug/provider-credentials/status/:providerId` returns `{ status: 'available' | 'missing' | 'vault_off' }`.\nTests stub $api and assert exact paths and bodies via the real mounted SFC, following existing settings-project-card and provider-keys card patterns.",
+      "acceptanceCriteria": [
+        "[unit] Turning on the SettingsWebCard switch calls $api.patch on /projects/<slug> with body { webEnabled: true }.",
+        "[unit] Choosing Tavily in the backend select calls $api.patch with body { webSearchBackend: 'tavily' }.",
+        "[unit] Choosing None calls $api.patch with body { webSearchBackend: null }.",
+        "[unit] The base URL input renders only while the selected backend is SearXNG.",
+        "[unit] Saving base URL ftp://searx.lan shows the text of projects.settings.web.baseUrlInvalid.",
+        "[unit] Saving base URL ftp://searx.lan makes no $api.patch call.",
+        "[unit] Saving base URL http://searx.lan:8080 with SearXNG selected calls $api.patch with body { webSearchBaseUrl: 'http://searx.lan:8080' }.",
+        "[unit] With backend tavily and project.credential.read held, the card calls $api.get on /projects/<slug>/provider-credentials/status/tavily.",
+        "[unit] A status available renders the text of projects.settings.web.keyAvailable.",
+        "[unit] A status missing renders a link whose target carries tab=provider-keys.",
+        "[unit] A status vault_off renders the text of projects.settings.web.vaultOff.",
+        "[unit] Without project.credential.read, the card makes no status call.",
+        "[unit] With backend searxng, the card makes no status call.",
+        "[unit] Without project.update, the switch is disabled.",
+        "[unit] A $api.patch that rejects with 403 returns the switch to its previous value."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "web",
+        "project-settings",
+        "credentials",
+        "security",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-002",
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "One settings SFC plus locale entries uses existing API, permission and form patterns; privileged updates and credential-status access require security-isolated tests."
+      },
+      "contextFiles": [
+        "apps/web/components/SettingsProviderKeysCard.vue",
+        "apps/web/components/SettingsProjectCard.vue",
+        "apps/web/composables/usePermissions.ts",
+        "apps/web/lib/settings-tabs.ts",
+        "apps/web/tests/components/settings-project-card.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/SettingsWebCard.vue",
+        "apps/web/tests/components/settings-web-card.spec.ts"
+      ],
+      "suggestedCriteria": [],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds the projects.settings.web keys."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the projects.settings.web keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-014",
+      "title": "Render the web card on project settings",
+      "description": "**Goal** — Place the new web settings card in the loaded project's General tab and refresh its server-owned settings after saves.\n\n**Motivation** — A native koda thread cannot look up a library's docs or an error message today.\n\n**Approach** — US-014, page wiring: `[project]/settings.vue` renders `SettingsWebCard` on the `project` tab, after the details card and before `SettingsDangerZoneCard`, once the project has loaded. It widens `ProjectDetails` with the three web fields and refreshes the project on `saved`.\n\nThis story renders `SettingsWebCard` on the `project` tab of `[project]/settings.vue`, widens `ProjectDetails`, and refreshes the project on `saved`.\n\n**Scope** — In: page-local ProjectDetails additions, loaded-project prop forwarding, insertion between the existing cards, saved-to-refreshProject wiring, page tests (including initial-load failure) and projects.settings.web locale parity. Out: card internals and locale authoring (US-013), API changes (US-002/003), approval tag (US-012), a new tab or unrelated layout/navigation redesign.\n\n**Interface** — ProjectDetails gains webEnabled, webSearchBackend and webSearchBaseUrl; SettingsWebCard receives `project` and emits `saved`; the handler re-fetches `GET /projects/<slug>` using the existing project useAsyncData refresh. Web tests stub $api and assert exact fetches and forwarded values while preserving existing settings-tab URL behavior.",
+      "acceptanceCriteria": [
+        "[unit] The [project]/settings page renders SettingsWebCard on the project tab once the project has loaded.",
+        "[unit] The page passes the loaded project's webEnabled, webSearchBackend and webSearchBaseUrl to SettingsWebCard.",
+        "[unit] A saved event from SettingsWebCard makes the page fetch GET /projects/<slug> again.",
+        "[unit] Every projects.settings.web key in the en locale file exists in the zh locale file.",
+        "[unit] When the initial GET /projects/<slug> rejects and no project has loaded, the settings page renders no SettingsWebCard."
+      ],
+      "tags": [
+        "thread-web-tools",
+        "web",
+        "project-settings",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-013"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Standard page composition, additive local typing and refresh wiring; all privilege and credential gates remain inside the existing API and US-013 card."
+      },
+      "contextFiles": [
+        "apps/web/components/SettingsWebCard.vue",
+        "apps/web/pages/[project]/settings.vue",
+        "apps/web/tests/pages/settings-tabs.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/settings-web-tab.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/settings.vue",
+          "reason": "renders SettingsWebCard on the project tab and widens ProjectDetails with the three web fields."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "Repository discovery: the codebase-memory MCP and nathapp-nestjs-docs MCP are not exposed in this session, so navigation used the supplied symbol paths, direct source reads, targeted text search and file-existence checks. No implementation or test execution is claimed by this planning run. The actual web app is Nuxt 4/Vue, NOT Next.js as the detected stack table suggests (.nax/mono/apps/web/context.md:17; apps/web/pages/[project]/settings.vue:1). The API is NestJS on Fastify with Prisma 7 and Vitest; runner is Bun ESM with bun:test; web uses Jest and the existing SFC harness. Read each app's context before implementation; API implementers must consult the Nathapp capability catalog and package docs when those tools are available.\n\nArchitecture and done: add native-only, project-opt-in web__search and web__fetch using the public @nathapp/nax-agent/web 0.95.0 implementation, not a local copy of nax chat's network or exposure rules. Keep API-owned project settings, permission checks and placement separate from runner-owned execution, vault-grant lookup and filesystem persistence, and keep web a thin client. The project setting permits fetch-only or tavily/brave/exa/searxng search. No web for ACP, WORKSPACE, PUBLISH/DISCARD or nax run. Persist exposure independently of the latest assignment: disabling web removes tools, not the guard on an already exposed native thread. Guard asks also apply to full mode. Search limits remain 8 results, 200000 bytes and 15000 ms. API and web i18n are independent English/Chinese catalogs.\n\nUS-001 protocol and capability impact: packages/fleet-protocol/src/threads.ts:23 defines REPO/PROJECT/WORKSPACE, :109 defines ThreadAssign, and :84 shows the existing mirrored PROJECT_CODE_LIMITS precedent. packages/fleet-protocol/src/index.ts:13 re-exports threads and :66 defines RunnerCapabilities, with kodaTools at :88 and projectCode at :90. Add optional fields so older producers and typed fixtures remain compatible. apps/api/src/fleet/common/capabilities-core.ts:182 is the framework-free validator imported by the runner live merge gate; :207-210 strictly checks kodaTools/projectCode and the return object must preserve threadWeb only when exactly true. Invalid flags must throw CapabilityValidationError('threadWeb'), not silently disappear. Production API imports of fleet-protocol are type-only; mirror the runtime backend array in thread-jobs.ts and pin equality using the existing runtime-import-in-spec precedent (apps/api/src/fleet/common/thread-jobs.spec.ts:1, :81). Consumers include API placement, runner parsing/probing, thread session construction, protocol fixtures and the CLI's generated contract consumers. No protocol-version increase is specified.\n\nUS-002 persistence and update path: Project currently has no web fields (apps/api/prisma/schema.prisma:199-213). ProjectDomain's brief is optional expressly for fixture compatibility (apps/api/src/projects/domain/project.domain.ts:16-24); do the same for all three new fields instead of editing existing literals. PrismaProjectRepository.toDomain explicitly enumerates fields (:15-32), while updateBySlug accepts Partial<ProjectDomain> (:67-73), so both mapping and service forwarding are necessary. ProjectResponseDto.from also enumerates fields (apps/api/src/projects/dto/project-response.dto.ts:92-109); missing optional domain values must map to false/null/null. UpdateProjectDto uses raw common.validation.* keys, class-validator and Swagger decorators (apps/api/src/projects/dto/update-project.dto.ts:1-2, :71-87); the new URL rule must allow private HTTP(S) hosts, require no TLD and cap length at 2048. Do not reuse gitRemoteUrl's default URL validator without changing its options. ProjectsService.update reads the current project (:126), validates before its audited update, and enumerates forwarded patch fields (:177-192). Preserve soft-delete, audit and approval behavior. PATCH is already guarded by ProjectMembershipGuard, RequiresGuard, project.update and ApprovalGated (apps/api/src/projects/projects.controller.ts:122-150); use this route rather than a parallel settings endpoint. Validate a non-null URL against the effective backend before clearing it, so a patch containing tavily plus URL is rejected, not silently accepted. An explicit null backend is not an omitted backend; use presence-aware logic. Choosing any non-searxng backend, including null, clears the URL; unrelated patches leave settings untouched. The prose sentence about carrying neither backend nor URL leaving all three columns unchanged is interpreted in light of the switch AC: a webEnabled-only patch updates that boolean, while leaving backend/URL untouched. Ship additive migration 20261221120000_project_web_settings; existing rows default to web disabled, no backfill of enabled behavior. Regenerate Prisma and compare migration history/schema, not only db push, since the test environment builds schemas with db push. Extend projects.service.spec.ts and the existing project membership HTTP integration suite for updates/defaults/permissions.\n\nUS-003 vault status: ProjectProviderCredentialsController is already project-scoped with membership and RequiresGuard (apps/api/src/fleet/provider-credentials/project-provider-credentials.controller.ts:32-43) and uses JsonResponse.Ok (:49). Add a static status/:providerId GET, not a credential metadata response. PROVIDER_ID_PATTERN is /^[a-z0-9][a-z0-9._-]{0,47}$/ (provider-credential.domain.ts:21). ProviderCredentialsService.isEnabled and resolve exist at provider-credentials.service.ts:77-95. resolve chooses REPO/PROJECT/GLOBAL only when repoId is supplied; repoId:null deliberately excludes REPO. keyStatus must short-circuit vault_off without resolve and must expose only the status enum, never credential id/name/fingerprint/key or decryption output. Integration fixtures should mirror fleet-provider-credentials-create.integration.spec.ts:1-25 (encrypted-vault config, real HTTP envelope, seeded keys and permissions). Unit coverage can extend provider-credentials.service.spec.ts. The new status DTO and new integration spec are outputs of this story.\n\nUS-004 placement: all placement paths converge on PlacementService.assign (apps/api/src/fleet/jobs/placement.service.ts:304). It uses casAssign, reads the assigned row, builds the payload with withKodaTools then attachProjectRepos (:313-323), writes ASSIGN and records transitions inside bookkeeping/transaction boundaries. attachProjectRepos at :336 and project-repos-assign.ts:30 show the cheap-capability-check/pure-enrichment pattern to follow. Add findProjectWeb on IFleetJobRepository (fleet-job.domain.ts:403, with findThreadAssign at :480) and the transaction-aware PrismaFleetJobRepository. Read settings only for a native SESSION REPO/default-REPO or PROJECT thread on a threadWeb runner. Do not change placement eligibility or reject old runners; simply omit the web block. Update affected repository test doubles when necessary. Preserve koda tools, project repos, locking, casAssign, event ordering and after-commit publication. The real wiring test must enter placeJob with a queued native THREAD job and inspect the persisted command payload, not merely call the helper. The existing fleet-project-thread-placement.integration.spec.ts:1-13 documents both placement entry points; :30-36 defines thread capabilities and :100-105 inspects ASSIGNs. Never put a key, account or credential id into the assignment.\n\nUS-005 approval path: ApprovalRequestedThreadLine presently has unsandboxed?:true (apps/api/src/fleet/threads/ingest/thread-line.ts:74-89). withApprovalFields only keeps complete answerable fields and accepts unsandboxed when literally true (:238-246); webExposure must follow that exact tolerance for malformed optional values. PrismaThreadIngestRepository appends pending approvals at :450-465. The stored domain type and toEntry reader also need the flag (apps/api/src/fleet/threads/domain/pending-approvals.ts:39-52, :73-87), otherwise ingest could store it and DTO reads would lose it. Existing pending approvals are JSON; no migration. Preserve ordering, cap 20, replay deduplication and delivery fields. thread-line.spec.ts and prisma-thread-ingest.repository.spec.ts already exercise the fold; the latter uses a fake client (:34), so extend the existing test/integration/fleet/thread-pending-approvals.integration.spec.ts for true PG round-trips instead of calling the fake a DB integration test. DTO changes flow to openapi.json and web's handwritten thread-types.ts via US-012.\n\nUS-006 dependency upgrade and parser: apps/runner/package.json:39-40 pins both nax-agent packages at 0.94.5; bump both to exactly 0.95.0 and update root bun.lock using bun install. The public web exports in the specification are target library contracts, not locally verified installed 0.95.0 code in this drafting run. Fix any 0.95.0 call-site typing/API breakages without patching either package or regressing text-only choice answers and process ownership hooks. parseAssign currently validates/copies the thread near assign-parser.ts:389-453; add a strict isolated assign-web helper rather than enlarging that 453-line file with validation logic. Absence must remain absence; an empty object means fetch-only. Unknown keys at both levels must be refused so a purported apiKey never enters the parsed assignment. Permit only HTTP(S) searxng URLs <=2048 and no URL for other backends. NaxCapabilityProbe currently emits kodaTools/projectCode at nax-probe.ts:226-227; add threadWeb alongside them and retain every other expected report field in the two deep-equal tests.\n\nUS-007 filesystem and trust boundary: threadTranscriptDir derives a safe-segment path home/threads/<threadId>/transcript (apps/runner/src/thread/thread-paths.ts:4-18); use it, not string concatenation. Git.ok has the required injected signature (apps/runner/src/executor/git.ts:42-45). REPO host discovery calls git remote -v in the prepared worktree and parses using nax-agent; PROJECT derives hosts from projectRepos clone URLs with first-seen deduplication; WORKSPACE does no git. Git failure warns once then uses [] without failing the thread. Exposure persistence requires mkdir before transcript creation, ordered writes, restrictive permissions, same-directory temp plus atomic rename, subscriber teardown and drainable flush/stop. A rejected write must settle the queue and warn, not poison future changes. Only ENOENT is fresh; directories, invalid JSON, wrong snapshot shape and other unreadable states are exposed on load. The security consequence of corrupt state is stricter behavior, never silent loss of the guard. No delete operation or cleanup of deleted threads in this feature. Use real temp files for permissions, early mkdir and queue ordering tests. Crash-between-write-and-rename and testing recovery on the next change after failure are explicitly deferred.\n\nUS-008/009 session construction: apps/runner/src/thread/session-factory.ts:23-30 defines injectable factories, :54-76 provider/open contracts and :78-80 result union. ThreadSessionFactory.open takes the ACP early return at :162-165; native validates model/effort/id and only then obtains credentialSource (:181-184). Native options include full-mode raw bash approval, protectedPaths.credentialDir=naxHome, carryHistoryAcrossModels and credentials (:185-205). Keep all existing options and merge hostPorts rather than replacing protectedPaths. start at :263-308 owns profile/mode, worktree lease, transcript signal, resume/create fallbacks, metadata and choiceAnswers:'text'; do not duplicate or bypass these paths when attaching the successful web result. credentialSource at :222-240 is model-key behavior and must remain independent of search-key selection. Add optional factory injection for createSearchBackend/createSessionWeb and default to the real public exports. US-008 owns backend selection and type contracts; US-009 owns final web construction, native guard/sandbox/tool-provider wiring and exposure result. Search grants are checked at open, but key bytes are acquired only by a function passed to the backend, once per search; never capture a string key at open. A denied/rejecting grant gives no_key and still opens fetch-only. A throwing backend constructor gives off, not session_error. searxng search selection never consults granted and receives both its backend baseUrl and createSessionWeb searchBaseUrl; the separate model credentialSource lookup remains unchanged. Do not supply sandbox/exposedAllowedDomains overrides: nax owns default unrestricted network before exposure and narrowing thereafter. An exposed snapshot with no thread.web builds guard plus sandbox with no toolProviders property. ACP and input.web-absent paths stay byte-for-byte equivalent in their option shapes. Tests should enter open and capture injected calls/options, using thread-session-factory.spec.ts, thread-session-factory-approval.spec.ts and thread-provider-credentials.spec.ts as precedents. Do not test nax-agent's own tool-error rendering.\n\nUS-010 credentials and run open: actual code distinguishes JobCredentials (the acquired git helper/binDir value, broker.ts:12-17) from CredentialProvider (the injected host broker contract, :27-43). The spec names JobCredentials for the optional providerKey method, but ThreadJobRun actually calls deps.host.credentials typed through CredentialProvider; propagate the additive method through that caller-facing contract as well so the seam compiles, rather than placing it only on an unused returned git-credential object. CredentialBroker implements CredentialProvider at :95; providerKeyGranted at :230 uses providerKeyReply, which already fences the epoch, uses cached grants while lease margin remains and queues sync refresh (:243-270). Implement providerKey as an adapter over this existing path. No new API grant implementation is needed: SyncService already uses any provider id and PROVIDER_KEY_LEASE_MS=10*60_000 (apps/api/src/fleet/sync/sync.service.ts:38, :258-269). ThreadJobRun.providerKeysFor currently retains the row, checks halted, serves the socket, and returns a halt-aware granted closure (thread-job-run.ts:643-657); add an optional halt-aware key closure bound to the broker instance, with no persistence or logging of the result. REPO open occurs at :388 and PROJECT/WORKSPACE open at :471. Add helper call sites on the two paths only, loading exposure before deciding whether web is off; only native REPO/PROJECT are eligible. Route remote/store warnings to deps.log.warn, not events.lifecycle. An exposed resume without an ASSIGN web block must still get the web input. Keep absent web property truly absent for fresh no-web sessions. Existing thread-provider-credentials.spec.ts:69-110 captures native/model lookup behavior, and thread-job-run-project.spec.ts:36-79 uses real journal and injected session/git seams.\n\nUS-011 tracking and lifecycle risk: session is retained after successful open at thread-job-run.ts:430 and :506, and initial message runs through startInitialTurn (:891-898). runTurn at :906-930 is shared by that initial message and THREAD_INPUT (applyInput :1206-1211); record extracted URLs immediately before send on this shared path, never from consume(event) model output/tool results (:946). Preserve message-consumption semantics. Lifecycle warnings go to events.lifecycle and existing log shipping, never introduce a stream-line type. Keep one exposure persistence subscription per opened web session, flush/unsubscribe on close, and do not write after close. closeHeldSession at :756 and halt/startSessionClose at :1280-1310 share bounded close promises; late opens after halt and cancellation already close through this path. Integrate tracking without bypassing the existing single-close ownership, close deadline, transcript revocation, epoch fences or abandonment behavior. The missing-key warning names only the backend, exactly once after no_key, with no key material. Keep web logic in thread/web/thread-web-run.ts instead of expanding the 1358-line run with algorithms.\n\nUS-012/013/014 UI: ThreadApprovalCard renders the current outline unsandboxed badge at apps/web/components/fleet/threads/ThreadApprovalCard.vue:105-113; add another outline badge without changing decision queuing/retry/access behavior or rendering untrusted HTML. ThreadPendingApprovalDto is handwritten at apps/web/lib/thread-types.ts:97-110. SettingsWebCard should follow thin API and toast patterns in SettingsProjectCard.vue:45-69 and provider-permission/status patterns in SettingsProviderKeysCard.vue:15-27, :78-84. The spec's shorthand useProjectPermissions(slug).can is NOT a method exposed by the real composable: it returns permissions:ComputedRef<PermissionSet> (apps/web/composables/usePermissions.ts:32-42, :109-111); define local can(key) using permissions.value.has(key), as SettingsProviderKeysCard does. Fail closed while permissions load. Credential-read status permission is distinct from project.update; disabled controls must not cause status reads for unauthorized users or searxng/none. Use apiPath for encoded paths, $api's unwrapped status, vee-validate/zod for HTTP(S) private-host URL validation, and rollback rejected patches with an error toast. Only changed fields are patched, especially when backend changes clear URLs on the server. Consider stale status responses during backend switches as a suggested hardening case, not an extra required AC. The loaded ProjectDetails type is local to settings.vue:32-38; the fetch/refresh is :76-79 and the project tab details/danger ordering is :112-131. Render the card between those existing cards only after project load; saved calls refreshProject, without changing settings-tab routing or adding a new tab. Existing settings-tabs.spec.ts:29-38 source checks only exclude moved panels and can be updated for the intentional extra card; use the actual mountSfc harness for new behavioral page/card tests (tests/components/settings-project-card.spec.ts:1-38). No app-wide layout/navigation redesign is needed.\n\nMigration/generation/release path: apply the additive project migration before deploying code that selects the new columns; regenerate Prisma, export OpenAPI and run bun run generate after US-002, US-003 and US-005. Root package.json:20-24 defines api:export-spec, generate:cli and generate. Only openapi.json is a committed contract artifact for this feature; never manually edit the gitignored generated CLI client or create a web generated client. Regenerate cumulatively if independent API stories share the OpenAPI file. Upgrade both runner packages/lock together; old runners omit threadWeb and therefore receive no web block, preserving rolling compatibility. Existing exposed files remain on runner home across assignment changes. Settings are disabled by default, so deployment does not unexpectedly grant new web access. Maintainer-owned context regeneration, host runner deployment/kickstart and koda-test live check remain outside implementation scope.\n\nVerification and sequencing: keep the exact 14-story dependency graph and workdirs specified even where US-001 touches shared protocol or API stories regenerate root files. First deliver the independent API contracts/settings/status/approval changes; runner parsing upgrade depends on protocol; store and search selection can then proceed independently; complete native pieces before job-open integration, then tracking. Web badge depends on approval DTO, web card on settings/status, and page wiring on the card. Every security-critical path (capability trust, privileged settings, credentials, exposure persistence/guard, sessions and permission-gated UI) uses three-session-tdd. API units use vi.*, real DB specs belong in test/integration and must run with KODA_DB_TESTS=1 outside NAX_SANDBOXED=1. Host RunCommand testScoped, when available, is the required real PG verification; skipped sandbox suites do not verify DB behavior. DB runs reset the database and must not run concurrently against one DB. Runner unit seams use real filesystem/SQLite and injected git/session/backends, without external search calls or real secrets; host-only real-process fake-ACP regression is part of the 0.95.0 upgrade verification. Web tests stub $api and assert exact paths/bodies and i18n parity. Run the project's declared test/lint/type-check gates and generated acceptance commands without moving or editing generated acceptance files. Verification notes (migration diff, OpenAPI sync, root consumer type-check, API type-check:spec and runner suite) belong to implementation verification, not behavioral ACs.\n\nFailure-table traceability: no grant and rejecting lookup map to US-008 fetch-only/no_key plus US-011's one warning; constructor failure maps to US-008 off; revocation maps to US-008's late key function and the existing broker lease (nax owns the tool error); halted key closure maps to US-010; git failure maps to US-007 and US-010 warn/[]; missing/corrupt/unreadable exposure files map to US-007 fresh/fail-closed snapshots; failed write maps to US-007 warn/nonthrowing settlement, without adding the explicitly deferred rewrite-after-failure test; early changes map to US-007 mkdir; project off after exposure maps to US-009 guard-only and US-010 exposed input; malformed ASSIGN maps to US-006; old runners, missing searxng URL and unknown stored backend map to US-004; wrong-backend URL maps to US-002; vault off maps to US-003 status and US-008's denied-grant path. No failure row authorizes a new feature or an out-of-scope test.\n\nRefine-pass self-audit: re-read the full checked-in feature spec, all story AC arrays, and the actual factory, broker contract, placement and settings/permission seams. All 146 numbered spec ACs remain in their assigned stories. Exhaustive index mapping (spec number -> PRD AC number within the same story): US-001 1->1, 2->2, 3->3, 4->4, 5->5; US-002 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13; US-003 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9; US-004 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14, 15->15; US-005 1->1, 2->2, 3->3, 4->4, 5->5; US-006 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13; US-007 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14, 15->15; US-008 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12+13, 13->14; US-009 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14; US-010 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12; US-011 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8; US-012 1->1, 2->2, 3->3, 4->4, 5->5; US-013 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14, 15->15; US-014 1->1, 2->2, 3->3, 4->4. Regression qualifiers remain attached, especially US-002.10 unchanged sparse-patch URL, US-005.2 keeping tool while dropping malformed metadata, US-006.1 today's probe, US-007.8 unreadable-as-file, US-009.4 still naxHome, US-010's no-web property omission, and US-011.3 before send for that input. No deprecated grep/file/verbatim AC tags occur.\n\nMandatory additions beyond the numbered ACs are narrowly traceable: US-007 AC16/17 cover the failure table's warning/nonthrowing write; US-008 AC15 covers the failure table's noncached late key callback; this refine request adds US-008 AC16 for the existing model-key exec-source signature regression and US-014 AC5/6 for initial-load failure and unchanged URL-driven tab selection. Suggested stale-status hardening remains suggested, not mandatory. Negative-path anchors now exist for every story: US-001 AC5; US-002 AC4; US-003 AC3/6/7/8; US-004 AC8-13; US-005 AC2; US-006 AC4-12; US-007 AC6-8/11/13; US-008 AC6-9/14; US-009 AC11-14; US-010 AC2/9-12; US-011 AC5; US-012 AC2; US-013 AC5/6/12-15; US-014 AC5. Assertions are observable through returned objects, exceptions, captured calls, log events, mounted props/text or files; exposure write failure now asserts flush's settled return directly.\n\nImportant semantic correction from re-reading session-factory.ts:184,222-240: searxng search selection must not ask for a search grant, but credentialSource may still ask for a namespaced model's provider. The searxng no-granted-call AC therefore explicitly uses an unnamespaced model fixture, retaining the spec's no-call assertion without removing the existing model-key path. The description explicitly separates these lookups. ACP keeps its ACP early-return path, rather than literally building native options. Settings controls use the real computed PermissionSet interface, not an invented useProjectPermissions.can method. JobCredentials and CredentialProvider remain distinguished, with the optional broker method also exposed on the actual host-facing interface.\n\nContext reconciliation: every spec-recommended context file now appears within its story's five-file limit. Restored placement.service.ts for US-001, i18n/en/common.json for US-002, and shared protocol threads.ts for US-004 by removing lower-priority supplementary entries; their implementation targets remain described. Context files are existing or upstream dependency outputs, never the story's own new files. Exactly 14 story ids, their workdirs and the binding dependencies remain unchanged; no dangling dependency ids. Lowered US-004/008/009/013 to medium because they use bounded helpers and existing injection/form patterns, while retaining mandatory security-isolated TDD for session/credential/permission code. US-012 is display-only and uses tdd-simple; its badge does not alter session or authorization behavior.\n\nOut-of-scope reconciliation: all 21 feature-level bullets preceding Stories are retained verbatim at top level, including the three explicitly US-007/008-qualified deferrals located in that feature-level section. No story-local deferral was hoisted. Closest descriptions additionally echo the vault-status scope, origin/userinfo policy, no CLI command, maintainer context/deployment ownership, persistence-test deferrals, library-owned tool error, full-mode guard policy and message-vs-answer URL boundaries. Description scopes still include local dependency installation, generated OpenAPI, required tests and all newly added regression/failure assertions; host deployment and a new CLI command remain excluded. This is a read/criteria audit, not a claim that implementation tests or JSON parsing commands were executed.",
+  "outOfScope": [
+    "Web tools for ACP threads. Their agents bring their own.",
+    "Web tools for WORKSPACE (personal) threads.",
+    "Web tools for `nax run`, story, bot or subagent sessions. nax keeps its chat-only rule.",
+    "Images (G2b), MCP (G2c) and steer (G2d) for native threads.",
+    "Project settings for search limits (results per search, fetch size or timeout). nax chat's defaults apply.",
+    "A koda sandbox allowlist setting. koda configures none today, and web only adds the narrowing after exposure.",
+    "Revoking a search key faster than the runner's cached grant lease (10 minutes). Model keys behave the same.",
+    "Restricting which origin a project admin may set as the searxng base URL. A `project.update` holder is trusted to choose the one origin that nax-agent exempts from the fetch address check, including a private host.",
+    "Separating koda's assistant-action delivery notes from the person's text in an initial message. URLs in those notes, which are outcomes of actions the person approved, are recorded as seen along with the person's own.",
+    "Recording URLs from a person's answer to a pending question (`THREAD_ANSWER`) as seen. Only message text is recorded, so fetching a URL first typed in an answer asks; this fails safe.",
+    "US-007 only: a test of the rewrite after a failed exposure write. The queue writes the latest snapshot on the next change.",
+    "A new thread-stream line type or a thread-page banner for the missing-key notice. It is a job-log warning only.",
+    "Relaxing the exposure guard's asks for `full` mode.",
+    "Showing REPO-scoped search keys in the settings key status. The status reads the PROJECT and GLOBAL chain only.",
+    "Redacting userinfo in a stored `webSearchBaseUrl`. The admin chooses the URL, and it is shown back as stored.",
+    "A CLI command for project web settings. Only `openapi.json` is regenerated, because the generated CLI client is gitignored and CI's `generate:cli` rebuilds it.",
+    "Updating `.nax/mono/apps/runner/context.md` for the 0.95.0 pin. `.nax/` is read-only to the run, so the maintainer updates it and runs `nax generate` after merge.",
+    "Deploying the runner (`bun install` and a kickstart on the host) and the live check on koda-test.",
+    "Pruning `web-exposure.json` files of deleted threads. They go with the thread's transcript directory.",
+    "US-008 only: testing nax-agent's own tool-error answer for a key function that answers `undefined`. nax-agent 0.95.0 owns and tests that; this story asserts that koda passes the function.",
+    "US-007 only: a crash between the temp-file write and the rename. The previous file stays, which is the atomic-write guarantee this story relies on."
+  ],
+  "routingProfile": "native-codex-ds"
+}
