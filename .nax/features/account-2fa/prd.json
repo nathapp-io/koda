@@ -1,0 +1,1242 @@
+{
+  "project": "koda",
+  "feature": "account-2fa",
+  "branchName": "feat/account-2fa",
+  "createdAt": "2026-12-01T03:59:14.803Z",
+  "updatedAt": "2026-12-01T03:59:14.803Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "2FA foundation: dependencies, tables, key config, modules and replay store",
+      "description": "**Goal** — Add encrypted TOTP storage, key configuration and replay-protected library registration.\n\n**Motivation** — A stolen password is enough to take over any account, including global admins, who can run fleet jobs and manage provider keys.\n\n**Approach** — This story adds:\n- the packages: `@nathapp/nestjs-auth-2fa ~4.8.0`, `otplib ^12.0.1` and `qrcode ^1.5.4` (dependencies), and `@types/qrcode` (devDependency);\n- the four tables and migration `20261221100000_two_factor`;\n- the `TWO_FACTOR_ENCRYPTION_KEY` config, with its validation, bridge and stub;\n- `TwoFactorStoreModule` (the repository, `PrismaTotpReplayStore` and `KodaTwoFactorSettingProvider`);\n- `TwoFactorModule`, which registers `TwoFactorAuthModule`;\n- the `exception.json` messages for 40005 and 40006;\n- the bookkeeping reason `auth.two-factor-verify`.\n\n**Config.** New `apps/api/src/config/two-factor.config.ts`, the same shape as `providerCredentialsConfig`:\n- `TWO_FACTOR_CFG = 'twoFactor'` and `ITwoFactorConfig { encryptionKey: string | undefined }`, read from `TWO_FACTOR_ENCRYPTION_KEY`.\n- Loaded through `APP_CONFIG_LOAD`.\n- Provided as the `TWO_FACTOR_CFG` token by `ConfigBridgeModule` (`src/config/config-bridge.module.ts`, as `PROVIDER_CREDENTIALS_CFG` is).\n- Validated in `env.validation.ts` with `TWO_FACTOR_ENCRYPTION_KEY: Joi.string().hex().length(64).optional()`.\n- Documented in `apps/api/.env.example`.\n\n**Data access.** All Prisma access for the four tables goes through `PrismaTwoFactorRepository`, which is module-private.\n\n**`TwoFactorStoreModule`** (new leaf, `apps/api/src/auth/two-factor/two-factor-store.module.ts`):\n- Provides and exports `PrismaTwoFactorRepository`, `PrismaTotpReplayStore` and `KodaTwoFactorSettingProvider`.\n- Imports only `PrismaModule` and `ConfigBridgeModule`.\n- It is a leaf because `TwoFactorAuthModule.registerAsync` must import it for its factory and setting provider. This is the same pattern as `AuthSessionsModule`.\n\n**`TwoFactorModule`** (`two-factor.module.ts`):\n- Imports `TwoFactorStoreModule`.\n- Imports the library module with this call, or the equivalent `createClassTypeOrAsyncOptionsProvider` form that resolves the store module's instance:\n```ts\nTwoFactorAuthModule.registerAsync({\n  imports: [TwoFactorStoreModule],\n  inject: [PrismaTotpReplayStore],\n  useFactory: (replayStore) => ({\n    enabled: true,\n    type: TwoFactorType.TOTP,\n    issuer: 'Koda',\n    window: 1,\n    replayProtection: true,\n    replayStore,\n    guardOptions: { from: 'body', field: '2fa' },\n  }),\n  twoFactorSettingProvider: { useExisting: KodaTwoFactorSettingProvider },\n})\n```\n- Re-exports `TwoFactorAuthModule`.\nLater stories add service/guard/controller exports: US-002 TwoFactorService, RecoveryCodeService, CurrentPasswordGuard; US-004 TwoFactorForceGuard and TwoFactorCodeGuard; US-006 TwoFactorChallengeStore and TwoFactorChallengeGuard; US-007 InstanceSecurityService/controller/commands with ApprovalEngineModule and AuthRepositoryModule; US-009 clearForReset. AuthModule imports TwoFactorModule now; UsersModule adds its import with reset in US-009. Do not expose the repository as a consumer business interface.\n\n**`PrismaTotpReplayStore extends TotpReplayStore`.** `consume(key, ttlMs)`:\n1. Deletes the row for `key` when its `expiresAt` is not after now.\n2. Inserts `{ key, expiresAt: now + ttlMs }`.\n3. A unique violation on `key` returns false; any other error propagates.\n\n**`KodaTwoFactorSettingProvider.getTwoFactorSettings(user)`:**\n- No `UserTwoFactor` row: `[]`.\n- A row: `[{ type: TwoFactorType.TOTP, isSet: enabledAt !== null, context: { secret: decryptToken(secretEncrypted, key) } }]`.\n- Key unset while a row exists: throws the 503 `auth.twoFactorUnavailable` exception.\n\n**Interface** —\n```prisma\nmodel UserTwoFactor {\n  userId          String    @id\n  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)\n  secretEncrypted String\n  enabledAt       DateTime?\n  createdAt       DateTime  @default(now())\n  updatedAt       DateTime  @updatedAt\n}\n\nmodel TwoFactorRecoveryCode {\n  id        String    @id @default(cuid())\n  userId    String\n  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)\n  codeHash  String\n  usedAt    DateTime?\n  createdAt DateTime  @default(now())\n\n  @@unique([userId, codeHash])\n  @@index([userId])\n}\n\nmodel TwoFactorChallenge {\n  id                  String    @id @default(cuid())\n  userId              String\n  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)\n  tokenHash           String    @unique\n  passwordFingerprint String\n  enrollment          Boolean   @default(false)\n  attempts            Int       @default(0)\n  expiresAt           DateTime\n  consumedAt          DateTime?\n  createdAt           DateTime  @default(now())\n\n  @@index([userId])\n}\n\nmodel TotpReplayClaim {\n  key       String   @id\n  expiresAt DateTime\n}\n```\n- `User` gains `twoFactor UserTwoFactor?`, `twoFactorRecoveryCodes TwoFactorRecoveryCode[]` and `twoFactorChallenges TwoFactorChallenge[]`.\n- A `UserTwoFactor` row with `enabledAt` null is a pending setup. 2FA is on only when `enabledAt` is set.\n- The migration inserts no rows.\n`TwoFactorSettingProvider.getTwoFactorSettings(user): Promise<TwoFactorSetting[] | null>`; `TotpReplayStore.consume(key, ttlMs): boolean | Promise<boolean>`.\n\nLibrary contract: registerAsync factory/setting provider see only that call's imports. The module provides options, TWO_FACTOR_PROVIDERS_MAP, TWO_FACTOR_AUTH_PROVIDER and TwoFactorSettingProvider, but not guards. TWO_FACTOR_AUTH_PROVIDER resolves to OtpLibTwoFactorAuthProvider with generateSecret(), toKeyUri(secret, account), toDataUrl(secret, account): Promise<string>, verify(token, { secret }): boolean | Promise<boolean>. Always await verify. Replay protection claims sha256(secret):step, once per secret/30-second step using Date.now(). Add API exception.json messages in en/zh: 40005 `Enter your two-factor code` / `请输入两步验证码`; 40006 `The two-factor code is incorrect` / `两步验证码不正确`. Exceptions are HTTP 403 and carry no i18n key, so code-based translations are required.\n\n**Scope** — In: foundation, config/stubs, installation lockfile, module wiring, replay/settings providers, auth.two-factor-verify sentence and EXPECTED_REASON_IDS update preserving assertions. Out: account endpoints/services (US-002+), challenge logic (US-006), instance setting (US-007), reset (US-009), web. Rotating the encryption key for stored TOTP secrets. Retention of consumed or expired `TwoFactorChallenge` rows and expired `TotpReplayClaim` rows. They are small and keyed by hash, and an expired replay key is replaced on its next use.\n\nVerification: compile module/DI with mocked external Prisma/config and no DB. Run storage integration against real PG. From apps/api, prisma migrate diff from migrations to schema must show no change for the four tables, using a temporary --config with datasource shadowDatabaseUrl.",
+      "acceptanceCriteria": [
+        "[unit] twoFactorConfig() with TWO_FACTOR_ENCRYPTION_KEY unset returns encryptionKey undefined.",
+        "[unit] twoFactorConfig() with TWO_FACTOR_ENCRYPTION_KEY set to 64 hex characters returns that value as encryptionKey.",
+        "[unit] The API env validation schema refuses a TWO_FACTOR_ENCRYPTION_KEY of 63 hex characters.",
+        "[unit] Compiling ConfigBridgeModule with the app config loaded resolves the TWO_FACTOR_CFG token to an object with an encryptionKey property.",
+        "[unit] Compiling TwoFactorModule (with PrismaService and the config mocked) resolves TWO_FACTOR_AUTH_PROVIDER to an instance of OtpLibTwoFactorAuthProvider.",
+        "[unit] Compiling TwoFactorModule resolves TwoFactorSettingProvider to an instance of KodaTwoFactorSettingProvider.",
+        "[unit] Compiling TwoFactorModule resolves TWO_FACTOR_AUTH_MODULE_OPTIONS with enabled true, issuer 'Koda', guardOptions { from: 'body', field: '2fa' } and a replayStore that is an instance of PrismaTotpReplayStore.",
+        "[unit] PrismaTotpReplayStore.consume rejects with the original error when the repository insert fails with an error that is not a unique violation.",
+        "[integration] PrismaTotpReplayStore.consume('k1', 60000) resolves true the first time.",
+        "[integration] A second PrismaTotpReplayStore.consume('k1', 60000) within 60 seconds resolves false.",
+        "[integration] PrismaTotpReplayStore.consume('k2', 60000) resolves true when the stored k2 row's expiresAt is in the past.",
+        "[integration] Two concurrent PrismaTotpReplayStore.consume('k3', 60000) calls resolve exactly one true.",
+        "[integration] KodaTwoFactorSettingProvider.getTwoFactorSettings({ id }) for a user with no UserTwoFactor row resolves [].",
+        "[integration] getTwoFactorSettings for a user whose row has enabledAt set and secretEncrypted = encryptToken('JBSWY3DPEHPK3PXP', key) resolves [{ type: 'TOTP', isSet: true, context: { secret: 'JBSWY3DPEHPK3PXP' } }].",
+        "[integration] getTwoFactorSettings for a user with a row while the encryption key is unset rejects with HTTP status 503 and message key auth.twoFactorUnavailable."
+      ],
+      "tags": [
+        "account-2fa",
+        "api",
+        "security",
+        "prisma",
+        "configuration"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Several new storage/config providers and a prescribed dynamic-module integration require concurrency and DI tests; cryptographic credentials require the security strategy."
+      },
+      "contextFiles": [
+        "apps/api/src/config/provider-credentials.config.ts",
+        "apps/api/src/config/config-bridge.module.ts",
+        "apps/api/src/auth/sessions/auth-sessions.module.ts",
+        "apps/api/src/action-context/audit-coverage.reasons.ts",
+        "apps/api/src/common/utils/encryption.util.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20261221100000_two_factor/migration.sql",
+        "apps/api/src/config/two-factor.config.ts",
+        "apps/api/src/config/two-factor.config.spec.ts",
+        "apps/api/src/auth/two-factor/two-factor-store.module.ts",
+        "apps/api/src/auth/two-factor/two-factor.module.ts",
+        "apps/api/src/auth/two-factor/two-factor.module.spec.ts",
+        "apps/api/src/auth/two-factor/prisma-two-factor.repository.ts",
+        "apps/api/src/auth/two-factor/prisma-totp-replay.store.ts",
+        "apps/api/src/auth/two-factor/prisma-totp-replay.store.spec.ts",
+        "apps/api/src/auth/two-factor/koda-two-factor-setting.provider.ts",
+        "apps/api/test/integration/auth/two-factor-store.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/package.json",
+          "reason": "adds @nathapp/nestjs-auth-2fa ~4.8.0, otplib ^12.0.1 and qrcode ^1.5.4 to dependencies and @types/qrcode to devDependencies."
+        },
+        {
+          "path": "bun.lock",
+          "reason": "lockfile update from bun install for those packages."
+        },
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "adds UserTwoFactor, TwoFactorRecoveryCode, TwoFactorChallenge, TotpReplayClaim and the three User relations."
+        },
+        {
+          "path": "apps/api/src/config/env.validation.ts",
+          "reason": "adds TWO_FACTOR_ENCRYPTION_KEY (64 hex, optional)."
+        },
+        {
+          "path": "apps/api/src/config/app-config.module.ts",
+          "reason": "adds twoFactorConfig to APP_CONFIG_LOAD."
+        },
+        {
+          "path": "apps/api/src/config/config-bridge.module.ts",
+          "reason": "provides the TWO_FACTOR_CFG token, as it provides PROVIDER_CREDENTIALS_CFG."
+        },
+        {
+          "path": "apps/api/src/common/test-helpers/global-stubs.module.ts",
+          "reason": "provides a twoFactor config stub for module-compile tests, the way mockProviderCredentialsConfig is provided."
+        },
+        {
+          "path": "apps/api/.env.example",
+          "reason": "documents TWO_FACTOR_ENCRYPTION_KEY."
+        },
+        {
+          "path": "apps/api/src/auth/auth.module.ts",
+          "reason": "imports TwoFactorModule."
+        },
+        {
+          "path": "apps/api/src/action-context/audit-coverage.reasons.ts",
+          "reason": "adds the reason auth.two-factor-verify with its sentence."
+        },
+        {
+          "path": "apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts",
+          "reason": "EXPECTED_REASON_IDS pins the catalogue exactly; it gains auth.two-factor-verify, and every assertion stays."
+        },
+        {
+          "path": "apps/api/src/i18n/en/exception.json",
+          "reason": "adds 40005 and 40006."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/exception.json",
+          "reason": "adds 40005 and 40006."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Account 2FA status and password-confirmed setup",
+      "description": "**Goal** — Add session-authenticated own-account status and pending TOTP setup after password confirmation.\n\n**Motivation** — The account page has profile, password and sessions, but no second factor.\n\n**Approach** — This story adds:\n- `TwoFactorController` with `GET /auth/2fa` and `POST /auth/2fa/setup`;\n- the implicit keys `auth.twoFactor.read` and `auth.twoFactor.manage`;\n- `CurrentPasswordGuard`;\n- `recovery-codes.ts` and `RecoveryCodeService.remaining`;\n- `TwoFactorService` (`isEnabled`, `status`, `setup`);\n- the bookkeeping reason `auth.two-factor-setup`;\n- the `auth.json` keys `twoFactorUnavailable`, `twoFactorAlreadyEnabled` and `twoFactorNotSetUp`.\n\nNew `TwoFactorController` (`@Controller('auth/2fa')`):\n- Every route declares `@UseGuards(RequiresGuard, ...)`.\n- Every route refuses with `AuthException({}, 'auth')` (401) when the principal is not a user principal or has no `sessionId`.\n- Keys are implicit own-data keys with scope `any`: `auth.twoFactor.read` and `auth.twoFactor.manage`.\n- Every POST carries the login `@Throttle`.\nGET uses read with no additional guard. POST setup uses manage followed by CurrentPasswordGuard and body { password }, returning 200 TwoFactorSetupDto. Register the controller in AuthModule; TwoFactorModule provides/exports the service, recovery service and password guard.\n\n**`CurrentPasswordGuard`** (new):\n- Refuses a principal that is not a user principal or has no `sessionId` with `AuthException({}, 'auth')` (401).\n- Loads the user of `request.user.id` and compares `body.password` (a string) with bcrypt.\n- A missing or wrong password throws `ForbiddenAppException({}, 'auth.currentPasswordWrong')`.\n- It only reads, and it runs before `TwoFactorCodeGuard`, so a wrong password never consumes a code.\n\n**Setup:**\n- 503 `auth.twoFactorUnavailable` when the key is unset.\n- 409 `auth.twoFactorAlreadyEnabled` when 2FA is on.\n- Otherwise it upserts the `UserTwoFactor` row with `secretEncrypted: encryptToken(secret, key)` and `enabledAt: null`. A second setup replaces a pending secret.\nBoth setup routes run the upsert in `bookkeeping('auth.two-factor-setup', ...)`. This story owns account setup; US-008 reuses it for public enrollment. Add the reason sentence and EXPECTED_REASON_IDS entry while retaining every assertion.\n\n`apps/api/src/auth/two-factor/recovery-codes.ts`:\n- `generateRecoveryCodes(): string[]` returns 10 distinct codes. Each is 10 characters from the RFC 4648 base32 alphabet (`A-Z2-7`), drawn from `crypto.randomBytes` and formatted `XXXXX-XXXXX`.\n- `normalizeRecoveryCode(input: string): string` upper-cases the input and removes spaces and `-`.\n- `hashRecoveryCode(code: string): string` is the sha256 hex of `normalizeRecoveryCode(code)`.\n`RecoveryCodeService.remaining(userId): Promise<number>` counts unused codes.\n\n**Interface** — `TwoFactorStatusDto`: `{ enabled: boolean; available: boolean; recoveryCodesRemaining: number }`. `available` is whether `TWO_FACTOR_ENCRYPTION_KEY` is set. US-007 later adds required from the instance setting; this story must not depend on that service. `TwoFactorSetupDto`: `{ secret: string; otpauthUrl: string; qrCodeDataUrl: string }`, from `generateSecret()`, `toKeyUri(secret, email)` and `toDataUrl(secret, email)`.\n\nAPI auth.json en/zh: twoFactorUnavailable {503: `Two-factor authentication is not available on this server`} / {503: `此服务器未启用两步验证`}; twoFactorAlreadyEnabled {409: `Two-factor authentication is already on`} / {409: `两步验证已开启`}; twoFactorNotSetUp {409: `Start two-factor setup first`} / {409: `请先开始设置两步验证`}. Store these as status-keyed JSON messages, not flat strings. Add permissions to IMPLICIT_KEYS/NEW_KEY_SCOPES and mirrored catalog expectations; role matrix cells become 258 from 256, regenerated with the existing snapshot update mode. Export root openapi.json for new routes/DTOs.\n\n**Scope** — In: status/setup, password guard, recovery-code pure helpers/count, permissions/mirrors/snapshot, config-aware errors, bookkeeping and OpenAPI. Out: enabling/replacement (US-003), force/recovery guard and regeneration (US-004), disable (US-005), login challenges (US-006), required field (US-007), account UI (US-012). Agents and API keys. 2FA applies to human users only, and agent principals keep answering 401 on the account routes.\n\nIntegration tests use separate apps for key-set/unset behavior, shared DB gate/action-context fixtures and resetThrottle. Unit tests pin helper formats/hash normalization and route throttle metadata as auth.controller.spec.ts does.",
+      "acceptanceCriteria": [
+        "[integration] GET /api/auth/2fa for a user without 2FA answers enabled false, available true and recoveryCodesRemaining 0 when the encryption key is set.",
+        "[integration] GET /api/auth/2fa answers available false when the app was booted with the encryption key unset.",
+        "[integration] POST /api/auth/2fa/setup with the right password answers 200 with a secret of base32 characters and an otpauthUrl starting with otpauth://totp/Koda: followed by the URL-encoded user email.",
+        "[integration] POST /api/auth/2fa/setup answers a qrCodeDataUrl starting data:image/png;base64,.",
+        "[integration] After POST /api/auth/2fa/setup, the user's UserTwoFactor row has enabledAt null and a secretEncrypted that decryptToken with the key turns into the returned secret.",
+        "[integration] A second POST /api/auth/2fa/setup before enabling answers a different secret and replaces the stored one.",
+        "[integration] POST /api/auth/2fa/setup with a wrong or missing password answers 403 auth.currentPasswordWrong and writes no UserTwoFactor row.",
+        "[integration] POST /api/auth/2fa/setup with the encryption key unset answers 503 and writes no row.",
+        "[integration] POST /api/auth/2fa/setup for a user whose row has enabledAt set answers 409 and leaves the stored secret unchanged.",
+        "[integration] GET /api/auth/2fa and POST /api/auth/2fa/setup with an agent API key both answer 401.",
+        "[integration] POST /api/auth/2fa/setup with a user access token signed without a sid claim answers 401.",
+        "[unit] The POST /auth/2fa/setup handler carries throttler metadata with limit AUTH_LOGIN_LIMIT and ttl AUTH_LOGIN_TTL_MS, read the way auth.controller.spec.ts reads the login route's.",
+        "[unit] generateRecoveryCodes() returns 10 distinct codes, each matching ^[A-Z2-7]{5}-[A-Z2-7]{5}$.",
+        "[unit] hashRecoveryCode('abcde-fghij') equals hashRecoveryCode('ABCDEFGHIJ').",
+        "[unit] PERMISSION_CATALOG has entries auth.twoFactor.read and auth.twoFactor.manage with scope any, and IMPLICIT_KEYS contains both."
+      ],
+      "tags": [
+        "account-2fa",
+        "api",
+        "security",
+        "permissions"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Encrypted pending-secret setup and password reauthentication cross guards, permissions and persistence; security override applies."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/auth.controller.ts",
+        "apps/api/src/permissions/catalog.ts",
+        "apps/api/test/integration/auth/profile-update.integration.spec.ts",
+        "apps/api/src/auth/two-factor/two-factor.module.ts",
+        "apps/api/src/auth/two-factor/prisma-two-factor.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/auth/two-factor/two-factor.controller.ts",
+        "apps/api/src/auth/two-factor/two-factor.service.ts",
+        "apps/api/src/auth/two-factor/current-password.guard.ts",
+        "apps/api/src/auth/two-factor/recovery-codes.ts",
+        "apps/api/src/auth/two-factor/recovery-codes.spec.ts",
+        "apps/api/src/auth/two-factor/recovery-code.service.ts",
+        "apps/api/src/auth/two-factor/dto/two-factor.dto.ts",
+        "apps/api/src/auth/two-factor/two-factor.controller.spec.ts",
+        "apps/api/test/integration/auth/two-factor-setup.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/auth.module.ts",
+          "reason": "registers TwoFactorController."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.ts",
+          "reason": "auth.twoFactor.read and auth.twoFactor.manage join IMPLICIT_KEYS and NEW_KEY_SCOPES as 'any'."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its IMPLICIT_KEY_LIST and NEW_KEY_SCOPES mirrors pin the old catalog; both gain the two keys."
+        },
+        {
+          "path": "apps/api/src/permissions/role-matrix.spec.ts",
+          "reason": "the AC-2 per-row cell count pins 256; it becomes 258."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the matrix snapshot gains the two columns; regenerate it with the role-matrix spec's update mode."
+        },
+        {
+          "path": "apps/api/src/action-context/audit-coverage.reasons.ts",
+          "reason": "adds the reason auth.two-factor-setup with its sentence."
+        },
+        {
+          "path": "apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts",
+          "reason": "EXPECTED_REASON_IDS gains auth.two-factor-setup."
+        },
+        {
+          "path": "apps/api/src/i18n/en/auth.json",
+          "reason": "adds twoFactorUnavailable, twoFactorAlreadyEnabled and twoFactorNotSetUp."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/auth.json",
+          "reason": "adds the same three keys."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for the new routes and DTOs."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Enable account 2FA and reveal ten recovery codes",
+      "description": "**Goal** — Confirm the pending TOTP secret and atomically enable it with ten one-time recovery codes.\n\n**Motivation** — A stolen password is enough to take over any account, including global admins, who can run fleet jobs and manage provider keys.\n\n**Approach** — This story adds `POST /auth/2fa/enable`, `TwoFactorService.enable` with the conditional `enabledAt` write, `RecoveryCodeService.replace`, and the audit entry.\n\n**Enable:**\n1. 409 `auth.twoFactorNotSetUp` when there is no pending row.\n2. 409 `auth.twoFactorAlreadyEnabled` when 2FA is on.\n3. `await provider.verify(body[\"2fa\"], { secret })` false gives `TwoFactorInvalidException`. If verify throws (for example a replay-store failure), the error propagates as 5xx.\n4. True runs one transaction that does three things:\n   - Sets `enabledAt` with a conditional update on `{ userId, enabledAt: null }`. Zero rows changed means a concurrent enable won: 409 `auth.twoFactorAlreadyEnabled`.\n   - Calls `RecoveryCodeService.replace`.\n   - Audits `{ key: 'auth.twoFactor.manage', resourceType: 'user', resourceId, projectId: null, summary: 'two-factor enabled' }`.\n\n`RecoveryCodeService`:\n- `replace(userId): Promise<string[]>` (US-003) deletes the user's codes, stores 10 new hashes in the caller's transaction, and returns the plaintext codes.\nThat deletion algorithm applies to enable here; regeneration's consumed-row observation in US-004 AC7 is authoritative for that later path.\n\nCodes use the upstream randomBytes/base32 helpers: ten distinct ten-character codes formatted XXXXX-XXXXX; persist only normalized sha256 hashes. Verify pending settings directly, not with the force guard which requires isSet. Always await provider.verify. Every account route declares RequiresGuard and refuses non-user or session-less principals with AuthException({}, 'auth')/401. Enable uses auth.twoFactor.manage, no further guard, and login throttle. Turning 2FA on or off does not end other sessions.\n\n**Interface** — `POST /auth/2fa/enable`, body `{ \"2fa\": string }`, 200 `{ recoveryCodes: string[] }`; `RecoveryCodeService.replace(userId): Promise<string[]>`; `TwoFactorService.enable` owns pending-secret confirmation and mutation.\n\n**Scope** — In: enable endpoint/service, conditional enabledAt mutation, atomic code replacement/audit, concurrency refusal, regenerated openapi.json. Out: guard delegation/regeneration (US-004), disable (US-005), sign-in challenge (US-006), web setup panels (US-012). Notifications (email or in-app) when 2FA is turned on, off or reset.\n\nTest through HTTP with otplib-generated codes and real PG. Concurrent requests use valid adjacent-step codes and must leave only the winning response's hashes. Use Date-only fake timers for advancing a step; restore timers and reset throttle. Preserve existing setup fixtures and assertions.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/auth/2fa/enable with { '2fa': <authenticator.generate(secret)> } after setup answers 200 with 10 recoveryCodes, each matching ^[A-Z2-7]{5}-[A-Z2-7]{5}$.",
+        "[integration] After a successful enable, the row's enabledAt is set.",
+        "[integration] After a successful enable, the user has 10 TwoFactorRecoveryCode rows whose codeHash values equal hashRecoveryCode of the returned codes.",
+        "[integration] After a successful enable, GET /api/auth/2fa answers enabled true and recoveryCodesRemaining 10.",
+        "[integration] POST /api/auth/2fa/enable with a wrong code answers 403 with code 40006 and message The two-factor code is incorrect, and enabledAt stays null.",
+        "[integration] POST /api/auth/2fa/enable with no prior setup answers 409.",
+        "[integration] POST /api/auth/2fa/enable for a user with 2FA already on answers 409 and leaves the recovery codes unchanged.",
+        "[integration] Two concurrent POST /api/auth/2fa/enable calls carrying valid codes from two adjacent time steps answer one 200 and one 409.",
+        "[integration] After those concurrent calls, the stored recovery-code hashes equal hashRecoveryCode of the codes the 200 response returned.",
+        "[integration] A successful enable writes one audit entry with key auth.twoFactor.manage, resourceType 'user' and summary 'two-factor enabled'.",
+        "[unit] The POST /auth/2fa/enable handler carries throttler metadata with limit AUTH_LOGIN_LIMIT and ttl AUTH_LOGIN_TTL_MS.",
+        "[integration] After successful POST /api/auth/2fa/enable, GET /api/auth/me with an access token from another pre-existing session of the user still answers 200."
+      ],
+      "tags": [
+        "account-2fa",
+        "api",
+        "security",
+        "audit",
+        "concurrency"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Replay-protected verification and compare-and-set enable must commit recovery hashes and audit atomically."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/two-factor/two-factor.controller.ts",
+        "apps/api/src/auth/two-factor/two-factor.service.ts",
+        "apps/api/src/auth/two-factor/recovery-code.service.ts",
+        "apps/api/test/integration/auth/two-factor-setup.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/auth/two-factor-enable.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for the new route."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Recovery-aware code guard and recovery-code regeneration",
+      "description": "**Goal** — Wrap the library force guard for recovery codes and expose password-plus-code regeneration.\n\n**Motivation** — A stolen password is enough to take over any account, including global admins, who can run fleet jobs and manage provider keys.\n\n**Approach** — This story adds:\n- `TwoFactorCodeGuard`: it takes a recovery code, or else defers to the library `TwoFactorForceGuard`, inside its own action context;\n- `RecoveryCodeService.consume`;\n- `POST /auth/2fa/recovery-codes`.\n\n**`TwoFactorCodeGuard`** (new, US-004):\n- When `body.recoveryCode` is a non-empty string, it calls `RecoveryCodeService.consume(request.user.id, recoveryCode)`. True allows the request; false throws `TwoFactorInvalidException`.\n- Otherwise it returns `TwoFactorForceGuard.canActivate(context)`. The library guard reads `body[\"2fa\"]`.\n- Both branches run inside the context described under \"Action context and audit coverage\".\n\n`TwoFactorCodeGuard` runs its recovery-code consume and its delegated `TwoFactorForceGuard.canActivate` call inside `runWithActionContext({ actor: { type: 'USER', id: request.user.id }, origin: 'rest' }, () => bookkeeping('auth.two-factor-verify', ...))`.\n`ActionContextInterceptor` runs after guards. A Prisma write outside an action context throws `ContextlessWriteError` in test and dev (`contextless-write.ts`). A write inside a request's audit scope that records no audit entry fails the scope check (`audit-coverage.ts`). The exception is a write run inside `bookkeeping(reason, fn)` with a catalogued reason (`audit-coverage.reasons.ts`).\n\nLibrary `TwoFactorForceGuard`:\n- It injects `TWO_FACTOR_AUTH_MODULE_OPTIONS`, `TWO_FACTOR_PROVIDERS_MAP`, `TWO_FACTOR_AUTH_PROVIDER`, `TwoFactorSettingProvider` and `Reflector`.\n- It reads `request.user`, then the token from `guardOptions.field`.\n- No user, or no enabled setting: `TwoFactorRequiredException`.\n- Wrong code, or a provider `verify` that throws: `TwoFactorInvalidException`. The guard catches provider errors.\nThe library module does not provide guards: TwoFactorModule explicitly provides/exports TwoFactorForceGuard and TwoFactorCodeGuard.\n\n`RecoveryCodeService`:\n- `consume(userId, code): Promise<boolean>` (US-004) sets `usedAt` on the row `{ userId, codeHash: hashRecoveryCode(code), usedAt: null }` in one conditional update. It returns true only when one row changed.\n**Regenerate:** `RecoveryCodeService.replace`, plus an audit entry with summary `'recovery codes regenerated'`.\nAC-authoritative qualification: AC7 requires the authorizing recovery-code row's usedAt to remain observable after regeneration. On this path preserve that consumed-row evidence instead of applying blanket deletion that erases it; all old codes remain unusable and exactly ten new codes are returned. Do not weaken AC7 to assert row absence.\n\n**Interface** — `POST /auth/2fa/recovery-codes`, body `{ password, \"2fa\"?, recoveryCode? }`, 200 `{ recoveryCodes: string[] }`; `consume(userId, code): Promise<boolean>`; `replace(userId): Promise<string[]>`. Route uses auth.twoFactor.manage and guards RequiresGuard, CurrentPasswordGuard, TwoFactorCodeGuard in that order. Every account route refuses non-user or session-less principals with 401; POST carries `@Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })`. Wrong/missing password is 403 auth.currentPasswordWrong before any code consume. No factor code is 403/40005 `Enter your two-factor code`; wrong, used or unknown code/replayed TOTP is 403/40006 `The two-factor code is incorrect`. Regeneration audit key auth.twoFactor.manage/resourceType user/resourceId userId/projectId null.\n\n**Scope** — In: delegation/context guard, conditional recovery consume, regeneration mutation/audit, explicit library guard DI and root OpenAPI export. Out: disable (US-005), challenge-token adaptation/attempt budget (US-006), web controls (US-014). US-004 only: auditing a recovery-code use at sign-in or step-up. Only enable, disable, regenerate and reset are audited. A per-user attempt budget across challenges or across step-up routes (core issue #156). Attempts are capped at 5 per challenge, and every code or password route keeps the per-IP login throttle.\n\nUnit tests stub the force guard and assert delegation with the same execution context and active USER action context. Integration tests enter actual HTTP routes with contextless-write/audit-coverage enabled, prove single-winner recovery consumption, no consume on wrong password and TOTP replay refusal. Reset throttle between repeated calls.",
+      "acceptanceCriteria": [
+        "[unit] TwoFactorCodeGuard.canActivate with a body that has no recoveryCode calls the library TwoFactorForceGuard.canActivate with the same execution context and returns its result.",
+        "[unit] TwoFactorCodeGuard.canActivate with recoveryCode 'ABCDE-FGHIJ' calls RecoveryCodeService.consume with the request user's id and 'ABCDE-FGHIJ', and does not call TwoFactorForceGuard.canActivate.",
+        "[unit] TwoFactorCodeGuard.canActivate throws TwoFactorInvalidException when RecoveryCodeService.consume resolves false.",
+        "[unit] While TwoFactorCodeGuard runs TwoFactorForceGuard.canActivate, currentContext() reports actor { type: 'USER', id: <request user id> }.",
+        "[integration] POST /api/auth/2fa/recovery-codes for a user with 2FA on, with the right password and a current TOTP, answers 200 with 10 new codes.",
+        "[integration] After a regeneration, POST /api/auth/2fa/recovery-codes refuses a recovery code from before it with 403 and code 40006.",
+        "[integration] POST /api/auth/2fa/recovery-codes with the right password and an unused recovery code answers 200, and that code's row has usedAt set.",
+        "[integration] After POST /api/auth/2fa/recovery-codes with a recovery code and a wrong password answers 403, that recovery code's row still has usedAt null.",
+        "[integration] POST /api/auth/2fa/recovery-codes with the right password and neither 2fa nor recoveryCode answers 403 with code 40005 and message Enter your two-factor code.",
+        "[integration] Of two requests to POST /api/auth/2fa/recovery-codes with the same TOTP code, the second answers 403 with code 40006.",
+        "[integration] POST /api/auth/2fa/recovery-codes for a user without 2FA, with the right password and any 6-digit code, answers 403 with code 40005.",
+        "[integration] A successful regeneration writes one audit entry with key auth.twoFactor.manage and summary 'recovery codes regenerated'.",
+        "[integration] RecoveryCodeService.consume called twice concurrently with the same unused code resolves true exactly once.",
+        "[unit] The POST /auth/2fa/recovery-codes handler carries throttler metadata with limit AUTH_LOGIN_LIMIT and ttl AUTH_LOGIN_TTL_MS.",
+        "[integration] POST /api/auth/2fa/recovery-codes with a missing password answers 403 auth.currentPasswordWrong without consuming the supplied recovery code."
+      ],
+      "tags": [
+        "account-2fa",
+        "api",
+        "security",
+        "guards",
+        "audit"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A new wrapper guard integrates the library force guard with existing action-context bookkeeping and conditional recovery consumption; security override requires strict isolation."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/two-factor/two-factor.controller.ts",
+        "apps/api/src/auth/two-factor/recovery-code.service.ts",
+        "apps/api/src/auth/two-factor/two-factor.module.ts",
+        "apps/api/src/action-context/action-context.ts",
+        "apps/api/test/integration/auth/two-factor-enable.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/auth/two-factor/two-factor-code.guard.ts",
+        "apps/api/src/auth/two-factor/two-factor-code.guard.spec.ts",
+        "apps/api/test/integration/auth/two-factor-recovery-codes.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for the new route."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Turn off account 2FA without ending sessions",
+      "description": "**Goal** — Allow a session-authenticated user to disable 2FA after password and factor verification.\n\n**Motivation** — The account page has profile, password and sessions, but no second factor.\n\n**Approach** — This story adds `POST /auth/2fa/disable` with `CurrentPasswordGuard` and `TwoFactorCodeGuard`, the deletion, and its audit entry.\n\n**Disable:** deletes the `UserTwoFactor` row, every recovery code and the user's unconsumed challenges in one transaction. Audit summary `'two-factor disabled'`.\nTurning 2FA on or off does not end other sessions.\n\nEvery route declares `@UseGuards(RequiresGuard, ...)`. Every route refuses with `AuthException({}, 'auth')` (401) when the principal is not a user principal or has no `sessionId`. Disable uses auth.twoFactor.manage with RequiresGuard, CurrentPasswordGuard, TwoFactorCodeGuard in that order, and login `@Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })`. Missing/wrong password gives 403 auth.currentPasswordWrong before code consumption. Wrong TOTP gives 403/40006. The guard's recovery consume/delegated verification remains inside USER/rest runWithActionContext plus auth.two-factor-verify bookkeeping. Use the transaction manager and audit `{ key: 'auth.twoFactor.manage', resourceType: 'user', resourceId, projectId: null, summary: 'two-factor disabled' }`.\n\n**Interface** — `POST /auth/2fa/disable`, body `{ password, \"2fa\"?, recoveryCode? }`, 200 `{}`; `TwoFactorService.disable` performs transactional deletion.\n\n**Scope** — In: disable controller/service, factor/code/unconsumed-challenge removal, audit and regenerated openapi.json. Out: challenge issuance/completion implementation (US-006), admin reset/revocation (US-009), confirmation UI (US-014). Notifications (email or in-app) when 2FA is turned on, off or reset. Do not revoke sessions on personal disable. The final old-challenge HTTP regression belongs here even though its public completion seam lands in sibling US-006; preserve the binding dependencies and do not duplicate the login implementation.\n\nIntegration tests enter HTTP with action-context/audit checks, cover TOTP and recovery authorization and refusals preserving factor state, and verify /auth/me still accepts the caller. Once challenged-login exists, verify a challenge created before disable returns 401. Use shared PG gate, resetThrottle and fresh user fixtures.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/auth/2fa/disable with the right password and a current TOTP answers 200.",
+        "[integration] After a successful disable, the user has no UserTwoFactor row and no TwoFactorRecoveryCode rows.",
+        "[integration] After a successful disable, GET /api/auth/2fa answers enabled false.",
+        "[integration] POST /api/auth/2fa/disable with the right password and an unused recovery code answers 200.",
+        "[integration] POST /api/auth/2fa/disable with a wrong password answers 403 and leaves the UserTwoFactor row in place.",
+        "[integration] POST /api/auth/2fa/disable with a wrong TOTP answers 403 with code 40006 and leaves the row in place.",
+        "[integration] A successful disable writes one audit entry with key auth.twoFactor.manage and summary 'two-factor disabled'.",
+        "[integration] After a successful disable, GET /api/auth/me with the caller's access token answers 200.",
+        "[unit] The POST /auth/2fa/disable handler carries throttler metadata with limit AUTH_LOGIN_LIMIT and ttl AUTH_LOGIN_TTL_MS.",
+        "[integration] After a successful disable, POST /api/auth/login/2fa answers 401 for a sign-in challenge created before it.",
+        "[integration] POST /api/auth/2fa/disable with a missing password answers 403 auth.currentPasswordWrong without consuming the supplied recovery code."
+      ],
+      "tags": [
+        "account-2fa",
+        "api",
+        "security",
+        "audit"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Existing guard patterns are reused, but destructive credential/challenge deletion and session preservation require security isolation."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/two-factor/two-factor.controller.ts",
+        "apps/api/src/auth/two-factor/two-factor.service.ts",
+        "apps/api/src/auth/two-factor/two-factor-code.guard.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/auth/two-factor-disable.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for the new route."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Two-step sign-in with bounded single-use challenges",
+      "description": "**Goal** — Return a five-minute single-use challenge instead of a session for enabled-2FA users and complete sign-in only after factor verification.\n\n**Motivation** — A stolen password is enough to take over any account, including global admins, who can run fleet jobs and manage provider keys.\n\n**Approach** — `login` answers a sign-in challenge for a user with 2FA on. This story adds:\n- `TwoFactorChallengeStore` and `TwoFactorChallengeGuard`;\n- `POST /auth/login/2fa`;\n- `completeTwoFactorLogin` with the fence;\n- `TwoFactorChallengeDto`;\n- the bookkeeping reason `auth.two-factor-challenge`;\n- the `auth.json` key `twoFactorChallengeInvalid`.\nAfter password and disabled checks, login asks TwoFactorService.isEnabled(user.id). Enabled returns a sign-in challenge; otherwise it issues a session as today, preserving the existing password fence and timing defenses. US-008 adds the enforcement branch later.\n\n**`TwoFactorChallengeStore`** (data access through `PrismaTwoFactorRepository`):\n- `create(userId, passwordHash, enrollment): Promise<{ token: string; expiresAt: Date }>`.\n  - The token is 32 random bytes, base64url.\n  - It stores `tokenHash` (sha256 hex), `passwordFingerprint` (sha256 hex of `passwordHash`), `enrollment`, and `expiresAt = now + 5 minutes`.\n- `claimAttempt(token, enrollment, now): Promise<TwoFactorChallenge | null>` runs one conditional update, `attempts = attempts + 1`, on `{ tokenHash, enrollment, consumedAt: null, expiresAt > now, attempts < 5 }`. It returns the row when one row changed, else null.\n- `consume(id, now): Promise<boolean>` sets `consumedAt` where `consumedAt` is null. It returns true only when one row changed.\n\n**`TwoFactorChallengeGuard`** (new):\n- The challenge kind comes from route metadata `@TwoFactorChallengeKind('signIn' | 'enrollment')`.\n- It reads `body.challengeToken` (a string) and calls `claimAttempt`.\n- Null throws `AuthException({}, 'auth.twoFactorChallengeInvalid')` (401).\n- Otherwise it sets `request.user = { id: challenge.userId }` and `request.twoFactorChallenge = challenge`.\n- Every call to an enrollment route counts as an attempt, including the setup call. Setup and enroll therefore share one challenge's 5-attempt budget.\n\n**Completing a sign-in** (`AuthService.completeTwoFactorLogin(challenge, client)`):\n1. `consume(challenge.id)`. False gives 401 `auth.twoFactorChallengeInvalid`.\n2. `issueSession(user, client, fence)`. The fence takes `lockUser` and requires all of:\n   - `!locked.disabled`;\n   - `sha256(locked.passwordHash) === challenge.passwordFingerprint`;\n   - for a sign-in (non-enrollment) challenge, the user still has 2FA on.\nA password change, a disable or an admin reset between the two steps therefore refuses the session.\n\n**Action context:** `TwoFactorChallengeGuard` runs `claimAttempt` inside `runWithActionContext({ actor: { type: 'SYSTEM', id: 'anonymous' }, origin: 'rest' }, () => bookkeeping('auth.two-factor-verify', ...))`. That is the actor the interceptor gives a public route. At guard time no audit scope is open yet; the explicit context is what prevents `ContextlessWriteError`.\n`TwoFactorCodeGuard` runs its recovery-code consume and its delegated `TwoFactorForceGuard.canActivate` call inside `runWithActionContext({ actor: { type: 'USER', id: request.user.id }, origin: 'rest' }, () => bookkeeping('auth.two-factor-verify', ...))`.\nHandlers already run inside a context: the challenge create (in `login`) and `consume` run in `bookkeeping('auth.two-factor-challenge', ...)`. The session start already uses `auth.session-start`. On the challenge routes the guard sets `request.user = { id: challenge.userId }` before the interceptor reads it, so the handler runs as actor `{ type: 'USER', id }`. That object has no `actorType`, so handlers on these routes must not call `isUserPrincipal` on it.\n\n**Interface** — `login(dto, client)` returns `AuthResponseDto | TwoFactorChallengeDto`. `TwoFactorChallengeDto`: `{ twoFactorRequired: true; enrollmentRequired: boolean; challengeToken: string; expiresAt: string }`. `POST /auth/login/2fa` has @Public(), @Requires('session.login'), login @Throttle and guards RequiresGuard, TwoFactorChallengeGuard(signIn), TwoFactorCodeGuard; body `{ challengeToken, \"2fa\"?, recoveryCode? }`; success 200 AuthResponseDto. Use sessionClientFrom(req) on completion for userAgent/IP. Store signatures are as above; consume is single-use even across concurrent valid requests.\n\nAdd API auth.json twoFactorChallengeInvalid under code 40000: en `Your sign-in step has expired; sign in again`, zh `登录步骤已过期，请重新登录`. Unknown, expired, consumed, wrong-kind or exhausted token answers 401; wrong code is 403/40006. Add auth.two-factor-challenge sentence and EXPECTED_REASON_IDS. TwoFactorModule provides/exports challenge store/guard; keep metadata with that guard file unless necessary to avoid an extra abstraction.\n\n**Scope** — In: challenge store/guard/metadata, login union and Swagger challenge documentation, public verification route, credential-fenced session completion, bookkeeping/i18n/module wiring and root OpenAPI export. Out: instance setting/enforcement enrollment (US-007/US-008), BFF/code UI (US-011), administrator reset implementation (US-009). US-006 only: a distinct \"too many attempts\" error. The sixth attempt answers the same 401 as an expired challenge. A per-user attempt budget across challenges or across step-up routes (core issue #156). Attempts are capped at 5 per challenge, and every code or password route keeps the per-IP login throttle. \"Remember this device\", or trusted browsers that skip the code step.\n\nUpdate auth.service.spec.ts and session-activity-fence.spec.ts explicit provider lists with TwoFactorService.isEnabled=false and TwoFactorChallengeStore stubs; narrow login union with accessToken in result before existing user assertions. Add new guard stubs to auth.controller.spec.ts, preserving every assertion. Integration enters HTTP with real PG/TOTP and active context guards; resetThrottle before each repeated attempt, advance only Date for next-step codes and restore timers.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/auth/login with the right password for a user with 2FA on answers 200 with twoFactorRequired true, enrollmentRequired false, a challengeToken, an expiresAt 300 seconds (plus or minus 2) after the request and no accessToken, and creates no AuthSession row.",
+        "[unit] The POST /auth/login/2fa handler carries throttler metadata with limit AUTH_LOGIN_LIMIT and ttl AUTH_LOGIN_TTL_MS.",
+        "[integration] POST /api/auth/login with the right password for a user whose UserTwoFactor row has enabledAt null, or who has no row while enforcement is off, answers with an accessToken.",
+        "[integration] POST /api/auth/login/2fa with the challenge token and a current TOTP answers 200 with accessToken and refreshToken.",
+        "[integration] POST /api/auth/login/2fa with header user-agent: koda-2fa-test/1.0 creates an AuthSession row whose userAgent is 'koda-2fa-test/1.0'.",
+        "[integration] POST /api/auth/login/2fa with the challenge token and an unused recovery code answers 200 and sets that code's usedAt.",
+        "[integration] A second POST /api/auth/login/2fa with a challenge token that already completed a sign-in answers 401.",
+        "[integration] After five POST /api/auth/login/2fa attempts with wrong codes, with resetThrottle(app) before each request, a sixth with a current TOTP answers 401.",
+        "[integration] POST /api/auth/login/2fa with a challenge whose expiresAt is in the past answers 401.",
+        "[integration] POST /api/auth/login/2fa with an unknown challenge token answers 401 with message Your sign-in step has expired; sign in again.",
+        "[integration] POST /api/auth/login/2fa with a wrong TOTP answers 403 with code 40006.",
+        "[integration] When the user's password changes between POST /api/auth/login and POST /api/auth/login/2fa, the second answers 401 and creates no AuthSession row.",
+        "[integration] When the user is disabled between the two steps, POST /api/auth/login/2fa answers 401.",
+        "[integration] When the user's UserTwoFactor row is deleted between the two steps, POST /api/auth/login/2fa with a current recovery code answers 401 and creates no AuthSession row.",
+        "[integration] POST /api/auth/login/2fa with an enrollment challenge token created through TwoFactorChallengeStore.create(userId, passwordHash, true) answers 401."
+      ],
+      "tags": [
+        "account-2fa",
+        "api",
+        "security",
+        "authentication",
+        "sessions",
+        "concurrency"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "expert",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Single-use bounded bearer challenges change session issuance and require pre-interceptor writes and race-resistant credential fences."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/auth.service.ts",
+        "apps/api/test/integration/auth/session-issuance.integration.spec.ts",
+        "apps/api/src/auth/two-factor/two-factor-code.guard.ts",
+        "apps/api/src/auth/two-factor/two-factor.module.ts",
+        "apps/api/src/auth/two-factor/dto/two-factor.dto.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/auth/two-factor/two-factor-challenge.store.ts",
+        "apps/api/src/auth/two-factor/two-factor-challenge.guard.ts",
+        "apps/api/test/integration/auth/two-factor-login.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/auth.service.ts",
+          "reason": "login answers a challenge for a user with 2FA on; adds completeTwoFactorLogin."
+        },
+        {
+          "path": "apps/api/src/auth/auth.controller.ts",
+          "reason": "adds the sign-in code route under auth/login/2fa; the login route also documents the challenge response."
+        },
+        {
+          "path": "apps/api/src/auth/auth.service.spec.ts",
+          "reason": "its module builds AuthService without the new collaborators; it gains stubs (TwoFactorService.isEnabled resolving false, TwoFactorChallengeStore), and the login success test narrows the union result (accessToken in result) before reading result.user; every assertion stays."
+        },
+        {
+          "path": "apps/api/src/auth/session-activity-fence.spec.ts",
+          "reason": "it builds the real AuthService from an explicit provider list; it gains the same stubs, and every assertion stays."
+        },
+        {
+          "path": "apps/api/src/auth/auth.controller.spec.ts",
+          "reason": "its controller module lacks the guards the new route uses; it gains stub providers for TwoFactorChallengeGuard and TwoFactorCodeGuard, and every assertion stays."
+        },
+        {
+          "path": "apps/api/src/action-context/audit-coverage.reasons.ts",
+          "reason": "adds the reason auth.two-factor-challenge with its sentence."
+        },
+        {
+          "path": "apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts",
+          "reason": "EXPECTED_REASON_IDS gains auth.two-factor-challenge."
+        },
+        {
+          "path": "apps/api/src/i18n/en/auth.json",
+          "reason": "adds twoFactorChallengeInvalid."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/auth.json",
+          "reason": "adds twoFactorChallengeInvalid."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for the new route and DTO."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Approval-gated instance security setting",
+      "description": "**Goal** — Add one auditable global requireTwoFactor setting with permission- and approval-gated updates.\n\n**Motivation** — An operator cannot require a second factor for everyone.\n\n**Approach** — This story adds:\n- `InstanceSecuritySetting` and migration `20261221110000_instance_security_setting`;\n- the global keys `instance.security.read` and `instance.security.update`;\n- `InstanceSecurityController`, with GET and a gated PATCH that refuses `true` when the key is unset;\n- `InstanceSecurityRouteCommands` and `InstanceSecurityService`;\n- `TwoFactorStatusDto.required`.\nIt raises the gated-operation count from 150 to 151.\n\n**New global keys** in `NEW_KEY_SCOPES`: `instance.security.read` and `instance.security.update` (scope `global`). `update` is approvable at the default medium risk.\n\n**New `InstanceSecurityController`** (`@Controller('admin/security')`):\n- `GET` (`instance.security.read`) returns `{ requireTwoFactor: boolean }`.\n- `PATCH` (`instance.security.update`), body `{ requireTwoFactor: boolean }`, returns the updated setting.\n  - `@ApprovalGated()`, with variant `'rest:admin-security.update'` registered by `InstanceSecurityRouteCommands`.\n  - Refuses `true` with 503 `auth.twoFactorUnavailable` when `TWO_FACTOR_ENCRYPTION_KEY` is unset.\n  - Audits `{ key: 'instance.security.update', resourceType: 'instance', resourceId: 'default', projectId: null, summary: 'requireTwoFactor: <value>' }`.\n\n**`InstanceSecurityService.requireTwoFactor(): Promise<boolean>`** reads the row; a missing row is false.\n\n**Interface** —\n```prisma\nmodel InstanceSecuritySetting {\n  id               String   @id @default(\"default\")\n  requireTwoFactor Boolean  @default(false)\n  updatedAt        DateTime @updatedAt\n}\n```\nNeither migration inserts a row. A missing InstanceSecuritySetting row reads as requireTwoFactor:false. `TwoFactorStatusDto`: `{ enabled: boolean; available: boolean; required: boolean; recoveryCodesRemaining: number }`. `available` is whether TWO_FACTOR_ENCRYPTION_KEY is set; required is the instance setting.\n\nTwoFactorModule adds InstanceSecurityService/controller/route commands and imports ApprovalEngineModule for ApprovalRouteGate/command registry and AuthRepositoryModule for ActorPrincipalLoader. Follow `@ApprovalGated()`, `ApprovalRouteGate.run({ key, variant, projectId, input })`, `ApprovalPending`, `routeCommand(...)`, `parseRouteInput`, `parseBody`. A pending approval answers 202 with no setting mutation. Validate requireTwoFactor as a boolean. A global admin holds every key through expandEntries(['*'], ...), so new global keys need no role change.\n\n**Scope** — In: setting schema/migration, scoped catalog/mirrors, role matrix 258 to 260 and regenerated snapshot, service/controller/command/module wiring, required status, gated operation list/count 150 to 151 in approval-openapi.contract.spec.ts and permission-contract.integration.spec.ts, regenerated openapi.json. Out: sign-in enforcement (US-008), reset route/count 152 (US-009), Security UI (US-015). Enforcing 2FA on sessions that already exist when an admin turns on \"Require two-factor authentication\". They keep working until they end. The admin can end them by disabling the user or resetting 2FA. A separate per-user \"must use 2FA\" flag. Enforcement is instance-wide only.\n\nReal HTTP/PG integration tests cover global binding refusals, status persistence, audit, strict boolean validation, key-unset refusal and wait-policy 202. Preserve exact catalog/count/list assertions; regenerate only intended role-matrix columns.",
+      "acceptanceCriteria": [
+        "[integration] GET /api/admin/security as a global admin answers 200 with { requireTwoFactor: false } when no setting row exists.",
+        "[integration] PATCH /api/admin/security with { requireTwoFactor: true } as a global admin, with the encryption key set, answers 200 with { requireTwoFactor: true }.",
+        "[integration] After that PATCH, GET /api/admin/security answers { requireTwoFactor: true }.",
+        "[integration] PATCH /api/admin/security writes one audit entry with key instance.security.update and summary 'requireTwoFactor: true'.",
+        "[integration] PATCH /api/admin/security with { requireTwoFactor: true } while the encryption key is unset answers 503 and leaves the setting false.",
+        "[integration] GET /api/admin/security as a user without a global binding answers 403.",
+        "[integration] PATCH /api/admin/security as a user without a global binding answers 403 and leaves the setting unchanged.",
+        "[integration] PATCH /api/admin/security with { requireTwoFactor: 'yes' } answers 400.",
+        "[integration] With a global approval policy requiring approval for instance.security.update, PATCH /api/admin/security answers 202 and leaves the setting unchanged.",
+        "[integration] GET /api/auth/2fa answers required true after the setting is turned on.",
+        "[unit] PERMISSION_CATALOG has entries instance.security.read and instance.security.update with scope global, and the instance.security.update entry has approval.approvable true.",
+        "[integration] GET /api/auth/2fa for a user without a factor when no setting row exists still returns enabled false, available true and recoveryCodesRemaining 0 with the encryption key set, alongside required false."
+      ],
+      "tags": [
+        "account-2fa",
+        "api",
+        "security",
+        "permissions",
+        "approvals",
+        "audit"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Global security policy crosses permission scope, deferred approval execution, config availability and transactional audit."
+      },
+      "contextFiles": [
+        "apps/api/src/users/user-route.commands.ts",
+        "apps/api/src/permissions/catalog.ts",
+        "apps/api/src/auth/two-factor/two-factor.service.ts",
+        "apps/api/src/auth/two-factor/two-factor.module.ts",
+        "apps/api/src/auth/two-factor/dto/two-factor.dto.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20261221110000_instance_security_setting/migration.sql",
+        "apps/api/src/auth/two-factor/instance-security.controller.ts",
+        "apps/api/src/auth/two-factor/instance-security.service.ts",
+        "apps/api/src/auth/two-factor/instance-security-route.commands.ts",
+        "apps/api/test/integration/auth/instance-security.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "adds InstanceSecuritySetting."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.ts",
+          "reason": "instance.security.read and instance.security.update join NEW_KEY_SCOPES as 'global'."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its NEW_KEY_SCOPES mirror gains the two keys."
+        },
+        {
+          "path": "apps/api/src/permissions/role-matrix.spec.ts",
+          "reason": "the AC-2 per-row cell count pins 258; it becomes 260."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the matrix snapshot gains the two columns; regenerate it with the role-matrix spec's update mode."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "the AC-5 gated-operation list and count pin 150; the security PATCH joins the list and the count becomes 151."
+        },
+        {
+          "path": "apps/api/test/integration/permissions/permission-contract.integration.spec.ts",
+          "reason": "the AC-12 gated route count pins 150; it becomes 151."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for the new routes."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Enrollment at sign-in when instance enforcement is enabled",
+      "description": "**Goal** — Require a user without 2FA to enroll before session issuance when instance policy and encryption configuration allow it.\n\n**Motivation** — An operator cannot require a second factor for everyone.\n\n**Approach** — When `requireTwoFactor` is true, `login` answers an enrollment challenge for a user without 2FA. This story adds `POST /auth/login/2fa/setup` and `POST /auth/login/2fa/enroll`.\n\nAfter the password and disabled checks it asks `TwoFactorService.isEnabled(user.id)`:\n- enabled: a sign-in challenge (US-006);\n- not enabled, `requireTwoFactor` true and `TWO_FACTOR_ENCRYPTION_KEY` set: an enrollment challenge (US-008). With the key unset, enforcement is skipped (logged as a warning), so a removed key cannot lock every user out;\n- otherwise: the session, as today.\n\nRoutes on AuthController each have @Public(), @Requires('session.login') and the login @Throttle:\n- POST /auth/login/2fa/setup: RequiresGuard, TwoFactorChallengeGuard(enrollment), body { challengeToken }, 200 TwoFactorSetupDto.\n- POST /auth/login/2fa/enroll: RequiresGuard, TwoFactorChallengeGuard(enrollment), body { challengeToken, '2fa' }, 200 AuthResponseDto & { recoveryCodes: string[] }.\n\n**Enrollment completion:**\n1. Verifies the code against the pending secret with `await provider.verify(...)`. The library guard would refuse here, because the setting is not set yet.\n2. Inside the user's action context, enables 2FA, replaces the recovery codes and audits `'two-factor enabled'`.\n3. Completes the sign-in the same way.\n\n**Completing a sign-in** (`AuthService.completeTwoFactorLogin(challenge, client)`):\n1. `consume(challenge.id)`. False gives 401 `auth.twoFactorChallengeInvalid`.\n2. `issueSession(user, client, fence)`. The fence takes `lockUser` and requires all of:\n   - `!locked.disabled`;\n   - `sha256(locked.passwordHash) === challenge.passwordFingerprint`;\n   - for a sign-in (non-enrollment) challenge, the user still has 2FA on.\nA password change, a disable or an admin reset between the two steps therefore refuses the session.\n\nChallenge kind comes from `@TwoFactorChallengeKind('signIn' | 'enrollment')`. Every call to an enrollment route counts as an attempt, including the setup call. Setup and enroll therefore share one challenge's 5-attempt budget. Unknown, expired, consumed, wrong-kind or exhausted challenges give 401 auth.twoFactorChallengeInvalid. Direct verification false gives 403/40006; before setup gives 409; already enabled gives 409. Reuse conditional enabledAt and recovery/audit transaction, not library force guard for pending enrollment.\n\nAction context: `TwoFactorChallengeGuard` runs `claimAttempt` inside `runWithActionContext({ actor: { type: 'SYSTEM', id: 'anonymous' }, origin: 'rest' }, () => bookkeeping('auth.two-factor-verify', ...))`. On the challenge routes the guard sets `request.user = { id: challenge.userId }` before the interceptor reads it, so the handler, and the enrollment audit entry, run as actor `{ type: 'USER', id }`. That object has no `actorType`, so handlers on these routes must not call `isUserPrincipal` on it. Both setup routes run the upsert in `bookkeeping('auth.two-factor-setup', ...)`. The challenge create (in login) and consume run in auth.two-factor-challenge bookkeeping; session start uses auth.session-start. Audit enrollment with key auth.twoFactor.manage, resourceType user, resourceId userId, projectId null, summary two-factor enabled.\n\n**Interface** — `TwoFactorChallengeDto`: `{ twoFactorRequired: true; enrollmentRequired: boolean; challengeToken: string; expiresAt: string }`; `TwoFactorSetupDto`: `{ secret: string; otpauthUrl: string; qrCodeDataUrl: string }`; `InstanceSecurityService.requireTwoFactor(): Promise<boolean>`; AuthService.completeTwoFactorEnrollment returns AuthResponseDto & { recoveryCodes: string[] }. TwoFactorService.setup/enable accept the challenge's user id without requiring a session principal.\n\n**Scope** — In: policy-dependent login branch, two enrollment routes, shared attempt budget, user-attributed enable audit, fenced session completion and regenerated openapi.json. Out: setting management (US-007), web enrollment (US-013), account setup UI (US-012). Enforcing 2FA on the session that `POST /auth/register` or `POST /api/invites/<token>/accept` issues. A user created that way enrolls at the next sign-in when enforcement is on. Enforcing 2FA on `POST /auth/refresh`. Refresh keeps the session the sign-in issued. US-008 only: a separate attempt budget for the enrollment setup call. Setup and enroll share one challenge's 5 attempts, so repeated QR requests use up the code tries.\n\nAdd InstanceSecurityService.requireTwoFactor=false stubs to auth.service.spec.ts and session-activity-fence.spec.ts without losing existing assertions. Integration pins login response shape, setup/enroll isolation, five setup calls exhausting enrollment, password-change refusal, USER audit actor and key-unset fallback using a separately booted app. Restore env/settings/timers and reset throttle for repeated calls.",
+      "acceptanceCriteria": [
+        "[integration] With requireTwoFactor true, POST /api/auth/login for a user without 2FA answers twoFactorRequired true and enrollmentRequired true, and no accessToken.",
+        "[integration] With requireTwoFactor false, POST /api/auth/login for a user without 2FA answers with an accessToken.",
+        "[integration] With requireTwoFactor true, POST /api/auth/login for a user with 2FA on answers enrollmentRequired false.",
+        "[integration] POST /api/auth/login/2fa/setup with an enrollment challenge answers 200 with secret, otpauthUrl and qrCodeDataUrl.",
+        "[integration] POST /api/auth/login/2fa/enroll with the enrollment challenge and a TOTP for the setup's secret answers 200 with accessToken, refreshToken and 10 recoveryCodes.",
+        "[integration] After that enroll, the user's UserTwoFactor row has enabledAt set.",
+        "[integration] POST /api/auth/login/2fa/enroll with a wrong code answers 403 with code 40006 and leaves enabledAt null.",
+        "[integration] POST /api/auth/login/2fa/enroll before /setup answers 409.",
+        "[integration] POST /api/auth/login/2fa/setup with a sign-in (non-enrollment) challenge answers 401.",
+        "[integration] A second POST /api/auth/login/2fa/enroll with a challenge that already completed answers 401.",
+        "[integration] When the user's password changes between POST /api/auth/login and POST /api/auth/login/2fa/enroll, the enroll answers 401 and creates no AuthSession row.",
+        "[integration] A successful enroll writes one audit entry with key auth.twoFactor.manage, summary 'two-factor enabled', and an actor that is the enrolling user (actorType user, actorId the user's id).",
+        "[integration] After five calls to /auth/login/2fa/setup with one enrollment challenge, /auth/login/2fa/enroll with that challenge and a valid code answers 401.",
+        "[integration] With requireTwoFactor true and the app booted with the encryption key unset, POST /api/auth/login for a user without 2FA answers with an accessToken.",
+        "[unit] The POST /auth/login/2fa/setup and POST /auth/login/2fa/enroll handlers each carry throttler metadata with limit AUTH_LOGIN_LIMIT and ttl AUTH_LOGIN_TTL_MS."
+      ],
+      "tags": [
+        "account-2fa",
+        "api",
+        "security",
+        "authentication",
+        "enrollment",
+        "audit"
+      ],
+      "dependencies": [
+        "US-006",
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Enrollment reuses the upstream challenge store, setup/enable service and session fence, adding policy-dependent orchestration; authentication still requires strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/auth.service.ts",
+        "apps/api/src/auth/two-factor/two-factor-challenge.guard.ts",
+        "apps/api/src/auth/two-factor/instance-security.service.ts",
+        "apps/api/src/auth/two-factor/two-factor.service.ts",
+        "apps/api/test/integration/auth/two-factor-login.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/auth/two-factor-enrollment-login.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/auth.service.ts",
+          "reason": "login answers an enrollment challenge when 2FA is required and the user has none; adds completeTwoFactorEnrollment."
+        },
+        {
+          "path": "apps/api/src/auth/auth.controller.ts",
+          "reason": "adds the two enrollment routes under auth/login/2fa (setup and enroll)."
+        },
+        {
+          "path": "apps/api/src/auth/auth.service.spec.ts",
+          "reason": "its module gains an InstanceSecurityService stub resolving false, and every assertion stays."
+        },
+        {
+          "path": "apps/api/src/auth/session-activity-fence.spec.ts",
+          "reason": "its provider list gains the InstanceSecurityService stub, and every assertion stays."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for the new routes."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "Admin reset of another user's 2FA and sessions",
+      "description": "**Goal** — Add an audited, approval-gated administrator factor reset that revokes the target's sessions and exposes enabled state on admin user DTOs.\n\n**Motivation** — The only way to help a user who lost their authenticator is to edit the database.\n\n**Approach** — This story adds:\n- `POST /admin/users/:id/2fa/reset` (gated, `user.update`);\n- `UsersAdminService.resetTwoFactor`;\n- the `two-factor-reset` revoke reason;\n- `twoFactorEnabled` on the admin user record and DTO;\n- the `users.json` key `twoFactorNotEnabled`.\nIt raises the gated-operation count from 151 to 152.\n\n**`POST /admin/users/:id/2fa/reset`** on `AdminUsersController`: `@ApprovalGated()`, `@Requires('user.update')`, variant `USER_ROUTE_VARIANTS.resetTwoFactor`. `UsersAdminService.resetTwoFactor(actor, userId)`:\n- Refusals:\n  - actor = target: 403 `users.self`;\n  - unknown user: 404 `users`;\n  - target holds the owner binding and the actor does not: 403 `users.owner` (the disable rule);\n  - no `UserTwoFactor` row with `enabledAt` set: 409 `users.twoFactorNotEnabled`.\n- Otherwise, one transaction that first takes `lockUser(userId)`, then:\n  - calls `TwoFactorService.clearForReset(userId)` (new, exported by `TwoFactorModule`, running in the caller's transaction through `PrismaTwoFactorRepository`), which deletes the `UserTwoFactor` row, the recovery codes and the user's unconsumed challenges;\n  - calls `revokeAllForUser(userId, 'two-factor-reset', now)`;\n  - audits `{ key: 'user.update', resourceType: 'user', resourceId: userId, projectId: null, summary: 'two-factor reset' }`.\n- After commit, each revoked session's cache entry is evicted, deferred the way `UsersAdminService.update` does it (`if (!this.afterCommit.defer(evict)) await evict()`), so the approval-execution path never caches pre-commit state.\n- Answers `UserAdminDto` with `twoFactorEnabled: false`.\n\n**Interface** — UserAdminRecord and UserAdminDto add `twoFactorEnabled: boolean`. Repository user reads include whether an enabled UserTwoFactor row exists. `USER_ROUTE_VARIANTS` adds `resetTwoFactor: 'rest:admin-users.reset-2fa'`, with routeCommand registration key user.update. `SessionRevokeReason` adds `'two-factor-reset'` to `'logout' | 'reuse' | 'password-change' | 'password-reset' | 'user-revoke'`. `revokeAllForUser(userId, reason, now, exceptSessionId?): Promise<string[]>`; `UsersAdminService.resetTwoFactor(actor, userId)` returns UserAdminDto; clearForReset(userId) runs in the caller's transaction.\n\nUse ApprovalRouteGate.run/ApprovalPending and parseRouteInput/routeCommand/ActorPrincipalLoader so immediate and deferred execution preserve authorization and refusals. Use withAuthSessionCacheLock/authSessionCacheKey for each revoked session after the outer transaction commits. Mirror existing owner-binding protection from disable. UsersModule imports TwoFactorModule and AuthSessionsModule; no external raw factor-table writes. Map enabled state on list/create/update, not list alone. Add revokedReason schema comment and API users.json status-keyed twoFactorNotEnabled translations: en `This user has no two-factor authentication`, zh `该用户未开启两步验证`, under 409.\n\n**Scope** — In: reset endpoint/service/variant, self/owner rules, clear/revoke/audit transaction, after-commit cache eviction, enabled-factor mapping/DTO, reason/i18n, gated list/count 151 to 152 in both contract specs and regenerated openapi.json. Out: personal disable (US-005), challenge issuance (US-006), enforcement policy (US-007/US-008), admin UI (US-015). Notifications (email or in-app) when 2FA is turned on, off or reset. Reset removes existing challenges through repository operations without depending on sibling US-006 classes.\n\nExtend users-admin.service.spec.ts positional constructor fixtures with TwoFactorService/AuthSessionService collaborators and all six-field fixture/DTO expectations with twoFactorEnabled; preserve every assertion. Extend user-route.commands.spec.ts exact variant assertions. Real PG/HTTP cases verify /auth/me before/after reset, revokedReason, audit, refusals and wait-policy 202 retaining factor state. The old-challenge completion assertion remains here, verified once US-006's public seam is available, without changing binding dependencies.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/admin/users/<id>/2fa/reset as a global admin, for a user with 2FA on, answers 200 with twoFactorEnabled false.",
+        "[integration] After that reset, the target has no UserTwoFactor row and no TwoFactorRecoveryCode rows.",
+        "[integration] GET /api/auth/me with the target's access token answers 200 before the reset, and 401 after it.",
+        "[integration] After the reset, the target's sessions have revokedReason 'two-factor-reset'.",
+        "[integration] The reset writes one audit entry with key user.update, resourceId the target's id and summary 'two-factor reset'.",
+        "[integration] POST /api/admin/users/<own id>/2fa/reset answers 403 and leaves the caller's 2FA in place.",
+        "[integration] POST /api/admin/users/<id>/2fa/reset for a user without 2FA answers 409.",
+        "[integration] POST /api/admin/users/<unknown id>/2fa/reset answers 404.",
+        "[integration] POST /api/admin/users/<owner id>/2fa/reset by a global admin who is not the owner answers 403.",
+        "[integration] POST /api/admin/users/<id>/2fa/reset by a user without user.update answers 403.",
+        "[integration] With a global approval policy requiring approval for user.update, the reset answers 202 and leaves the target's 2FA in place.",
+        "[integration] GET /api/admin/users returns twoFactorEnabled true for a user with 2FA on and false for one without.",
+        "[integration] A sign-in challenge created for the target before the reset is answered 401 by POST /api/auth/login/2fa after the reset.",
+        "[integration] GET /api/admin/users still returns each user's id, email, name, disabled, createdAt and updatedAt values unchanged when twoFactorEnabled is added."
+      ],
+      "tags": [
+        "account-2fa",
+        "api",
+        "security",
+        "sessions",
+        "permissions",
+        "approvals",
+        "audit"
+      ],
+      "dependencies": [
+        "US-003",
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "expert",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Privileged credential destruction must preserve owner invariants and revoke sessions with cache invalidation after outer approval commits."
+      },
+      "contextFiles": [
+        "apps/api/src/users/users-admin.service.ts",
+        "apps/api/src/users/user-route.commands.ts",
+        "apps/api/src/auth/sessions/auth-session.service.ts",
+        "apps/api/src/auth/prisma-auth.repository.ts",
+        "apps/api/src/auth/two-factor/two-factor.service.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/users/admin-two-factor-reset.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/sessions/auth-session.domain.ts",
+          "reason": "SessionRevokeReason gains 'two-factor-reset'."
+        },
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "the AuthSession.revokedReason comment lists two-factor-reset."
+        },
+        {
+          "path": "apps/api/src/users/user-route.commands.ts",
+          "reason": "adds USER_ROUTE_VARIANTS.resetTwoFactor and its route command."
+        },
+        {
+          "path": "apps/api/src/users/user-route.commands.spec.ts",
+          "reason": "its registration assertions pin two variants; they gain rest:admin-users.reset-2fa."
+        },
+        {
+          "path": "apps/api/src/users/admin-users.controller.ts",
+          "reason": "adds the gated reset route under admin/users/:id/2fa."
+        },
+        {
+          "path": "apps/api/src/users/users-admin.service.ts",
+          "reason": "adds resetTwoFactor; list, create and update fill twoFactorEnabled."
+        },
+        {
+          "path": "apps/api/src/users/users-admin.service.spec.ts",
+          "reason": "it constructs UsersAdminService with positional arguments, and its user() fixture and UserAdminDto expectations pin six fields; the constructor calls gain the new collaborators (TwoFactorService, AuthSessionService), and the fixture and expectations gain twoFactorEnabled."
+        },
+        {
+          "path": "apps/api/src/users/prisma-users.repository.ts",
+          "reason": "user reads include whether an enabled UserTwoFactor row exists, and toRecord maps it."
+        },
+        {
+          "path": "apps/api/src/users/domain/user-admin.domain.ts",
+          "reason": "UserAdminRecord gains twoFactorEnabled."
+        },
+        {
+          "path": "apps/api/src/users/dto/user-admin.dto.ts",
+          "reason": "adds twoFactorEnabled."
+        },
+        {
+          "path": "apps/api/src/users/users.module.ts",
+          "reason": "imports TwoFactorModule and the auth sessions module."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "the gated-operation list and count pin 151; the reset POST joins the list and the count becomes 152."
+        },
+        {
+          "path": "apps/api/test/integration/permissions/permission-contract.integration.spec.ts",
+          "reason": "the gated route count pins 151; it becomes 152."
+        },
+        {
+          "path": "apps/api/src/i18n/en/users.json",
+          "reason": "adds twoFactorNotEnabled."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/users.json",
+          "reason": "adds twoFactorNotEnabled."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for the new route and DTO field."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "Endpoint e2e coverage for the 2FA routes",
+      "description": "**Goal** — Extend the existing endpoint suite with isolated real-HTTP 2FA lifecycle and error cases.\n\n**Motivation** — A stolen password is enough to take over any account, including global admins, who can run fleet jobs and manage provider keys.\n\n**Approach** — This story adds a happy path and one error case for each new route in `test/e2e/api-endpoint/endpoint.e2e.spec.ts`, as the api-testing rule requires for endpoint changes. The cases live in their own `describeIntegration` block, which boots an app with `TWO_FACTOR_ENCRYPTION_KEY` set. Cases that change 2FA state run as freshly registered users.\n\nIntegration and e2e specs compute codes with `otplib`'s `authenticator.generate(secret)` (or `authenticator.clone({ epoch }).generate(secret)`). Replay protection accepts a code once per secret and 30-second step. A test that needs a second accepted code advances the clock 30 seconds with `vi.useFakeTimers({ toFake: ['Date'] })` and `vi.setSystemTime(...)`, then restores real timers. Specs that need the encryption key set `TWO_FACTOR_ENCRYPTION_KEY` before `bootHttpApp(...)` and restore it afterwards. The provider-credential block in `test/e2e/api-endpoint/endpoint.e2e.spec.ts` follows this pattern. `AUTH_LOGIN_LIMIT` is 5 per minute per handler, and the throttler is a global guard. Integration specs call `resetThrottle(app)` (`test/helpers/http-app.ts`) in `beforeEach`, and between requests when one case makes more than five calls to one throttled route.\n\n**Interface** — GET /auth/2fa; POST /auth/2fa/setup, /enable, /recovery-codes, /disable; POST /auth/login, /auth/login/2fa, /auth/login/2fa/setup, /auth/login/2fa/enroll; GET/PATCH /admin/security; POST /admin/users/:id/2fa/reset. HTTP paths in tests have /api prefix and success data remains wrapped in JsonResponse. Code body is '2fa', not 'code'.\n\n**Scope** — In: append isolated key-configured describeIntegration block with fresh-user fixtures, happy/refusal contracts and cleanup; existing cases stay. Out: endpoint implementation (US-002..US-009), web unit suites (US-011..US-015), moving/replacing existing endpoint cases. This is the explicitly binding test-only story and must not be merged into other stories.\n\nUse canRunDbTests and the existing bootHttpApp listener; no second listen call. Restore environment and Date timers in cleanup and turn requireTwoFactor off after enforced enrollment so old cases retain ordinary login assumptions. Run PG-backed testScoped on the host outside NAX_SANDBOXED; skipped cases are not verification, and reset-based DB runs cannot share a database concurrently.",
+      "acceptanceCriteria": [
+        "[integration] In the 2FA endpoint e2e block, booted with the encryption key set, GET /api/auth/2fa with a fresh user's token answers 200, and without Authorization answers 401.",
+        "[integration] In that block, the fresh user's POST /api/auth/2fa/setup with the right password answers 200, and with a wrong one answers 403.",
+        "[integration] In that block, the fresh user's POST /api/auth/2fa/enable with a TOTP from the setup secret answers 200, and a repeat enable answers 409.",
+        "[integration] In that block, the enrolled user's POST /api/auth/login answers a challenge, and POST /api/auth/login/2fa with a TOTP from the next time step answers 200. An unknown challenge token answers 401.",
+        "[integration] In that block, the enrolled user's POST /api/auth/2fa/recovery-codes with password and a recovery code answers 200, and without any code answers 403.",
+        "[integration] In that block, the enrolled user's POST /api/auth/2fa/disable with password and a recovery code answers 200, and with a wrong password answers 403.",
+        "[integration] In that block, GET /api/admin/security as the admin answers 200, and as a non-admin answers 403.",
+        "[integration] In that block, PATCH /api/admin/security with { requireTwoFactor: false } as the admin answers 200, and with { requireTwoFactor: 'yes' } answers 400.",
+        "[integration] In that block, POST /api/admin/users/<id>/2fa/reset as the admin for an enrolled user answers 200, and for an unknown id answers 404.",
+        "[integration] In that block, with requireTwoFactor turned on by the admin, a fresh user's POST /api/auth/login/2fa/setup with the enrollment challenge answers 200, and /enroll with a TOTP answers 200. The block turns the setting off afterwards."
+      ],
+      "tags": [
+        "account-2fa",
+        "api",
+        "security",
+        "e2e"
+      ],
+      "dependencies": [
+        "US-005",
+        "US-006",
+        "US-008",
+        "US-009"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Extends one existing endpoint suite using established HTTP/PG fixtures and deterministic clock patterns, without new application abstractions; auth coverage requires security isolation."
+      },
+      "contextFiles": [
+        "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+        "apps/api/src/auth/two-factor/two-factor.controller.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "adds a describeIntegration block for the 2FA routes; existing cases stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-011",
+      "title": "Web sign-in code step and challenge-safe BFF",
+      "description": "**Goal** — Add the login code/recovery step while deferring user state and session cookies until factor verification succeeds.\n\n**Motivation** — A stolen password is enough to take over any account, including global admins, who can run fleet jobs and manage provider keys.\n\n**Approach** — This story adds:\n- `useAuth().login` returning `LoginOutcome`, and `verifyTwoFactor`;\n- the BFF `login.post.ts` passing a challenge through without cookies, with the `UnwrappedAuth` type extended;\n- the new BFF route `server/api/auth/login/2fa.post.ts`;\n- the code form on `pages/login.vue`, with the recovery-code toggle.\n\n**Code step:** on `twoFactor` with `enrollmentRequired` false, the page swaps the password form for a code form (`data-testid=\"login-2fa-form\"`). The form has:\n- an input `id=\"login-2fa-code\"` (`inputmode=\"numeric\"`, `autocomplete=\"one-time-code\"`);\n- a \"Use a recovery code\" toggle (`data-testid=\"login-2fa-recovery-toggle\"`) that switches the input to a recovery code (`id=\"login-2fa-recovery\"`);\n- a Back link to the password form.\nSubmit calls `useAuth().verifyTwoFactor(challengeToken, { code } | { recoveryCode })`. That posts to the new BFF route `server/api/auth/login/2fa.post.ts`, which forwards to `/auth/login/2fa`, sets the cookies and returns `{ user }`. The page then redirects as a normal sign-in does.\n\n**Errors:**\n- A 401 from either step returns to the password form, with `t('auth.twoFactor.challengeExpired')` in the existing `login-error` line.\n- A 403 shows the API message (`extractApiError`) in `login-error` and keeps the step.\n\nBFF login.post.ts: when the unwrapped data has `twoFactorRequired: true`, it sets no cookie and returns `{ twoFactorRequired: true, enrollmentRequired, challengeToken, expiresAt }`. UnwrappedAuth in server/utils/api.ts gains those optional fields. Ordinary login still sets secure httpOnly cookies and returns only user. Verification BFF preserves API refusal status and never sets cookies on error. forwardToApi returns { status, body }, not the data object directly; unwrapAuth consumes body and yields the challenge/tokens/user fields. Extend AuthEnvelope.data and UnwrappedAuth typings together for challenge fields; US-013 extends the enrollment recoveryCodes type. Keep the successful flat-body compatibility of unwrapAuth as well as JsonResponse data.\n\n**Interface** — `login(credentials): Promise<LoginOutcome>`, where `LoginOutcome = { status: 'signedIn' } | { status: 'twoFactor'; challengeToken: string; enrollmentRequired: boolean }`. It sets `user` only for `signedIn`. `verifyTwoFactor(challengeToken, { code } | { recoveryCode })` maps code to request body field '2fa'. BFF challenge payload has twoFactorRequired, enrollmentRequired, challengeToken and expiresAt, with no access/refresh tokens.\n\n**Forms and gating.** The code, recovery-code and password forms use vee-validate with a zod schema, as `pages/login.vue` does (`.nax/rules/web.md` Forms). Pages call composables, never raw $fetch. Preserve safeRedirectPath and existing success/error, registration/reset notice and accessibility behavior. Add code-step auth.twoFactor keys via targeted en/zh inserts without reformatting locales; leave auth.account parity list untouched.\n\n**Scope** — In: LoginOutcome/useAuth verification, BFF challenge passthrough, code BFF, schema-backed code/recovery/back form, 401/403 transitions, additive legacy mock updates and locales. Out: enforced enrollment UI/composables/BFF (US-013), account panels (US-012), admin controls (US-015). A CLI flow for 2FA. The CLI uses API keys. Only `openapi.json` is regenerated, because the generated CLI client is gitignored and CI's `generate:cli` rebuilds it.\n\nUpdate login.spec.ts, login-redirect.spec.ts and login-accessibility.spec.ts login mocks from undefined to { status:'signedIn' }, retaining every assertion. Jest stubs forwardToApi/$fetch and mounts the login page, pinning exact client '/api/auth/login/2fa' and upstream '/auth/login/2fa' paths, '2fa'/recoveryCode bodies and cookie behavior.",
+      "acceptanceCriteria": [
+        "[unit] The BFF login.post.ts handler, when forwardToApi resolves { status: 200, body: { ret: 0, data: { twoFactorRequired: true, enrollmentRequired: false, challengeToken: 'ch-1', expiresAt: '2026-12-01T00:05:00.000Z' } } }, returns those four challenge fields and does not call setAuthCookies.",
+        "[unit] The BFF login.post.ts handler, when forwardToApi resolves a status 200 body containing tokens and a user in its JsonResponse data, calls setAuthCookies and returns { user }.",
+        "[unit] The BFF login/2fa.post.ts handler forwards the read body to '/auth/login/2fa' with method POST.",
+        "[unit] The BFF login/2fa.post.ts handler, on a 200 with tokens, calls setAuthCookies with them and returns { user }.",
+        "[unit] The BFF login/2fa.post.ts handler, on a 401 from the API, throws a 401 error and does not call setAuthCookies.",
+        "[unit] When the BFF answers a challenge, useAuth().login resolves { status: 'twoFactor', challengeToken: 'ch-1', enrollmentRequired: false } and leaves user null.",
+        "[unit] useAuth().verifyTwoFactor('ch-1', { code: '123456' }) posts { challengeToken: 'ch-1', '2fa': '123456' } to '/api/auth/login/2fa' and sets user from the answer.",
+        "[unit] useAuth().verifyTwoFactor('ch-1', { recoveryCode: 'ABCDE-FGHIJ' }) posts { challengeToken: 'ch-1', recoveryCode: 'ABCDE-FGHIJ' }.",
+        "[unit] When login resolves a sign-in challenge, pages/login.vue renders login-2fa-form and no password input.",
+        "[unit] The code input login-2fa-code has autocomplete=\"one-time-code\" and inputmode=\"numeric\".",
+        "[unit] Clicking login-2fa-recovery-toggle replaces login-2fa-code with login-2fa-recovery.",
+        "[unit] Submitting the code form with 123456 calls verifyTwoFactor with the challenge token and { code: '123456' }, then navigates as a password sign-in does by calling navigateTo(safeRedirectPath(route.query.redirect)).",
+        "[unit] When verifyTwoFactor rejects with status 401, the page shows the password form again and login-error shows auth.twoFactor.challengeExpired.",
+        "[unit] When verifyTwoFactor rejects with status 403, login-error shows the extractApiError text and the code form stays.",
+        "[unit] When ordinary BFF login returns { user }, useAuth().login returns { status: 'signedIn' }, preserving hydration of user and resetting sessionUnavailable to false."
+      ],
+      "tags": [
+        "account-2fa",
+        "web",
+        "security",
+        "authentication",
+        "bff"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Authentication user state and secure cookie issuance cross client composable, BFF and multi-step schema-backed forms."
+      },
+      "contextFiles": [
+        "apps/web/pages/login.vue",
+        "apps/web/composables/useAuth.ts",
+        "apps/web/server/api/auth/login.post.ts",
+        "apps/web/tests/server/invite-accept-route.spec.ts",
+        "apps/web/tests/pages/login.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/server/api/auth/login/2fa.post.ts",
+        "apps/web/tests/server/login-two-factor-route.spec.ts",
+        "apps/web/tests/pages/login-two-factor.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/composables/useAuth.ts",
+          "reason": "login returns LoginOutcome; adds verifyTwoFactor."
+        },
+        {
+          "path": "apps/web/server/api/auth/login.post.ts",
+          "reason": "passes a challenge through without setting cookies."
+        },
+        {
+          "path": "apps/web/server/utils/api.ts",
+          "reason": "the UnwrappedAuth type gains the optional challenge fields."
+        },
+        {
+          "path": "apps/web/pages/login.vue",
+          "reason": "adds the code step."
+        },
+        {
+          "path": "apps/web/tests/pages/login.spec.ts",
+          "reason": "its stubbed login is a bare jest.fn() resolving undefined; it resolves { status: 'signedIn' }, and every assertion stays."
+        },
+        {
+          "path": "apps/web/tests/pages/login-redirect.spec.ts",
+          "reason": "its stubbed login resolves undefined; it resolves { status: 'signedIn' }, and every assertion stays."
+        },
+        {
+          "path": "apps/web/tests/pages/login-accessibility.spec.ts",
+          "reason": "its stubbed login implementation resolves undefined; it resolves { status: 'signedIn' }, and every assertion stays."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds the code-step keys under auth.twoFactor (targeted insert, file not reformatted)."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the same keys in Chinese (targeted insert, file not reformatted)."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-012",
+      "title": "Account 2FA status, setup and one-time recovery-code display",
+      "description": "**Goal** — Add the account 2FA section and reusable QR/setup and recovery-code panels.\n\n**Motivation** — The account page has profile, password and sessions, but no second factor.\n\n**Approach** — This story adds `AccountTwoFactor.vue` (status, unavailable, set up), `TwoFactorSetupPanel.vue` and `RecoveryCodesPanel.vue`, rendered on `/settings/account`.\n\n**Account** (`components/AccountTwoFactor.vue`, US-012 and US-014). `pages/settings/account.vue` renders it after Change password and before `AccountSessions`.\n- It loads `GET /auth/2fa`:\n  - `available: false`: `t('auth.twoFactor.unavailable')` and no actions.\n  - Off: status `t('auth.twoFactor.statusOff')` and a Set up button.\n  - On: status `t('auth.twoFactor.statusOn')`, `t('auth.twoFactor.codesRemaining', { count })`. US-014 adds Regenerate recovery codes and Turn off buttons.\n- **Set up:**\n  1. A password field, then `POST /auth/2fa/setup`.\n  2. `TwoFactorSetupPanel`: a QR `<img>` with `alt=t('auth.twoFactor.qrAlt')`, the secret in a `<code>`, and a code input.\n  3. `POST /auth/2fa/enable`.\n  4. `RecoveryCodesPanel`: the 10 codes in a list, a Copy button (`navigator.clipboard.writeText` with the codes joined by newlines), and a Done button that reloads the status.\nCodes are kept only in component state.\n\nA status load failure renders an inline alert with Retry. Enable failure uses toast.error(extractApiError(err)) and keeps setup visible. Done hides/clears codes and reloads status. Keep QR/secret/recovery text ephemeral, without localStorage or persisted shared state. Shared panels must be reusable for login enrollment (US-013) and regeneration (US-014).\n\n**Interface** — Status `{ enabled: boolean; available: boolean; recoveryCodesRemaining: number }` at this dependency point; US-007 adds required. `POST /auth/2fa/setup` body `{ password }` returns `{ secret: string; otpauthUrl: string; qrCodeDataUrl: string }`. `POST /auth/2fa/enable` body `{ '2fa': code }` returns `{ recoveryCodes: string[] }`. Use $api from useApi; no raw component fetch. Code/password forms use vee-validate/zod and localized validation messages.\n\n**Scope** — In: account status/setup/enable, shared setup and recovery display/copy/done panels, error/retry, account insertion and targeted en/zh status/setup keys. Out: disable/regenerate actions (US-014), login enrollment orchestration (US-013), administrator controls (US-015). SMS, email OTP and passkey factors. Only TOTP plus recovery codes.\n\nExtend account-profile.spec.ts and account.spec.ts page mounts with AccountTwoFactor stubs without removing assertions. New account-two-factor.spec.ts uses mount-sfc/$api/clipboard mocks to pin routes/bodies and account section order. Preserve existing password-change-triggered AccountSessions.reload. Do not modify the closed auth.account parity-key list or reformat locale files.",
+      "acceptanceCriteria": [
+        "[unit] Mounting AccountTwoFactor calls $api.get with '/auth/2fa'.",
+        "[unit] With status { enabled: false, available: true }, it renders auth.twoFactor.statusOff and a Set up button (data-testid=\"account-2fa-setup\").",
+        "[unit] With status { enabled: true, available: true, recoveryCodesRemaining: 7 }, it renders auth.twoFactor.statusOn and calls t with 'auth.twoFactor.codesRemaining' and { count: 7 }.",
+        "[unit] With status available false, it renders auth.twoFactor.unavailable and no account-2fa-setup button.",
+        "[unit] Clicking Set up, entering a password and submitting calls $api.post with '/auth/2fa/setup' and { password }.",
+        "[unit] After setup resolves, TwoFactorSetupPanel renders the secret text and an img whose src is the qrCodeDataUrl and whose alt is auth.twoFactor.qrAlt.",
+        "[unit] Submitting the panel's code 654321 calls $api.post with '/auth/2fa/enable' and { '2fa': '654321' }.",
+        "[unit] After enable resolves 10 codes, RecoveryCodesPanel renders 10 list items with the codes.",
+        "[unit] Clicking the panel's Copy button calls navigator.clipboard.writeText with the 10 codes joined by '\n'.",
+        "[unit] Clicking Done hides the codes and calls $api.get('/auth/2fa') again.",
+        "[unit] When enable rejects, toast.error is called with the extractApiError text and the setup panel stays.",
+        "[unit] When the status load rejects, the component renders auth.twoFactor.loadFailed with role=\"alert\", and clicking common.retry calls $api.get('/auth/2fa') again.",
+        "[unit] Mounting the /settings/account page renders AccountTwoFactor after the password-form form and before AccountSessions."
+      ],
+      "tags": [
+        "account-2fa",
+        "web",
+        "security",
+        "account",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Three UI components and one account-page insertion follow existing form/API patterns; handling passwords, TOTP secrets and recovery codes mandates the security strategy."
+      },
+      "contextFiles": [
+        "apps/web/pages/settings/account.vue",
+        "apps/web/components/AccountSessions.vue",
+        "apps/web/tests/pages/account-sessions.spec.ts",
+        "apps/web/tests/helpers/mount-sfc.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/AccountTwoFactor.vue",
+        "apps/web/components/TwoFactorSetupPanel.vue",
+        "apps/web/components/RecoveryCodesPanel.vue",
+        "apps/web/tests/pages/account-two-factor.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/settings/account.vue",
+          "reason": "renders AccountTwoFactor after the Change password block and before AccountSessions."
+        },
+        {
+          "path": "apps/web/tests/pages/account-profile.spec.ts",
+          "reason": "its page mount stubs the account sections; it gains an AccountTwoFactor stub, and every assertion stays."
+        },
+        {
+          "path": "apps/web/tests/pages/account.spec.ts",
+          "reason": "its page mount stubs the account sections; it gains an AccountTwoFactor stub, and every assertion stays."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds the status and setup keys under auth.twoFactor (targeted insert)."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the same keys in Chinese (targeted insert)."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-013",
+      "title": "Web enforced-enrollment sign-in step",
+      "description": "**Goal** — Complete enforced enrollment in the login page and show recovery codes before redirecting.\n\n**Motivation** — An operator cannot require a second factor for everyone.\n\n**Approach** — This story adds:\n- the enrollment step on `pages/login.vue`, reusing `TwoFactorSetupPanel` and `RecoveryCodesPanel`;\n- `useAuth().startEnrollment` and `useAuth().enrollTwoFactor`;\n- the BFF route `server/api/auth/login/2fa/enroll.post.ts`.\n\n**Enrollment step:** on `twoFactor` with `enrollmentRequired` true, the page shows the enrollment step (`data-testid=\"login-2fa-enroll\"`):\n1. the explanation `t('auth.twoFactor.enrollRequired')`;\n2. `TwoFactorSetupPanel`, fed by `useAuth().startEnrollment(challengeToken)`, which posts `{ challengeToken }` to `/api/auth/login/2fa/setup` through the generic `/api/**` proxy. Pages call composables, never raw `$fetch` (`.nax/rules/web.md`);\n3. the code, which calls `useAuth().enrollTwoFactor(challengeToken, code)`. That goes to the BFF route `server/api/auth/login/2fa/enroll.post.ts`, which sets the cookies and returns `{ user, recoveryCodes }`;\n4. `RecoveryCodesPanel`, with a Continue button that redirects.\n\n**Errors:**\n- A 401 from either step returns to the password form, with `t('auth.twoFactor.challengeExpired')` in the existing `login-error` line.\n- A 403 shows the API message (`extractApiError`) in `login-error` and keeps the step.\n\n**Interface** — `useAuth().startEnrollment(challengeToken)` posts `{ challengeToken }` to '/api/auth/login/2fa/setup' and resolves `{ secret: string; otpauthUrl: string; qrCodeDataUrl: string }`. `useAuth().enrollTwoFactor(challengeToken, code)` posts `{ challengeToken, '2fa': code }` to '/api/auth/login/2fa/enroll', sets user and resolves recoveryCodes. BFF forwards the body with POST to '/auth/login/2fa/enroll', uses setAuthCookies for tokens and returns only `{ user, recoveryCodes }`. Reuse verification BFF upstream-status/error conventions. Setup needs no new BFF route because the generic proxy suffices.\n\nUse shared vee-validate/zod code form, not an unvalidated alternative. Keep recovery codes in component state; successful enroll must not navigate before Continue. Continue follows the existing safeRedirectPath flow. Add targeted en/zh enrollment keys under auth.twoFactor without modifying auth.account parity.\n\n**Scope** — In: enrollment login branch, composable setup/enroll helpers, enrollment BFF, shared panels, recovery Continue and 401/403 transitions. Out: account panels themselves (US-012), sign-in code step (US-011), backend challenge/enrollment logic (US-008), personal disable/regenerate (US-014). US-008 only: a separate attempt budget for the enrollment setup call. Setup and enroll share one challenge's 5 attempts, so repeated QR requests use up the code tries.\n\nJest cases stub $fetch/useAuth/forwardToApi and pin exact paths and '2fa' bodies, cookies on successful session completion only, user hydration, codes before navigation and error state retention.",
+      "acceptanceCriteria": [
+        "[unit] The BFF login/2fa/enroll.post.ts handler forwards the body to '/auth/login/2fa/enroll', calls setAuthCookies with the tokens and returns { user, recoveryCodes }.",
+        "[unit] useAuth().enrollTwoFactor('ch-2', '111222') posts { challengeToken: 'ch-2', '2fa': '111222' } to '/api/auth/login/2fa/enroll', sets user and resolves the recoveryCodes.",
+        "[unit] When login resolves { status: 'twoFactor', enrollmentRequired: true, challengeToken: 'ch-2' }, pages/login.vue renders login-2fa-enroll with auth.twoFactor.enrollRequired.",
+        "[unit] useAuth().startEnrollment('ch-2') posts { challengeToken: 'ch-2' } to '/api/auth/login/2fa/setup', and the enrollment step renders TwoFactorSetupPanel with what it resolves.",
+        "[unit] Submitting the panel's code calls enrollTwoFactor with 'ch-2' and the code.",
+        "[unit] After enrollTwoFactor resolves, the page renders RecoveryCodesPanel with the codes and does not navigate yet.",
+        "[unit] Clicking the panel's Continue button navigates as a password sign-in does by calling navigateTo(safeRedirectPath(route.query.redirect)).",
+        "[unit] When enrollTwoFactor rejects with status 401, the page shows the password form with auth.twoFactor.challengeExpired.",
+        "[unit] When enrollTwoFactor rejects with status 403, login-error shows the extractApiError text and the setup panel stays.",
+        "[unit] When login resolves a twoFactor outcome with enrollmentRequired false, pages/login.vue still renders login-2fa-form and does not render login-2fa-enroll."
+      ],
+      "tags": [
+        "account-2fa",
+        "web",
+        "security",
+        "authentication",
+        "enrollment",
+        "bff"
+      ],
+      "dependencies": [
+        "US-008",
+        "US-011",
+        "US-012"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Reuses upstream login states, setup/recovery panels and BFF conventions across three source files; session-cookie and challenge handling require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/web/pages/login.vue",
+        "apps/web/components/TwoFactorSetupPanel.vue",
+        "apps/web/components/RecoveryCodesPanel.vue",
+        "apps/web/server/api/auth/login/2fa.post.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/server/api/auth/login/2fa/enroll.post.ts",
+        "apps/web/tests/pages/login-two-factor-enroll.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/login.vue",
+          "reason": "adds the enrollment step."
+        },
+        {
+          "path": "apps/web/composables/useAuth.ts",
+          "reason": "adds startEnrollment and enrollTwoFactor."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds the enrollment keys under auth.twoFactor (targeted insert)."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the same keys in Chinese (targeted insert)."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-014",
+      "title": "Account turn-off and recovery regeneration controls",
+      "description": "**Goal** — Add password-plus-factor turn-off and recovery-code regeneration to AccountTwoFactor.\n\n**Motivation** — The account page has profile, password and sessions, but no second factor.\n\n**Approach** — This story adds Turn off (with confirmation) and Regenerate recovery codes to `AccountTwoFactor.vue`. Both take the password plus a code or a recovery code.\n\n**Turn off and Regenerate:** a form with password and code, plus the recovery-code toggle. Turn off confirms through `useConfirm` (destructive) before posting.\nOn: status `t('auth.twoFactor.statusOn')`, `t('auth.twoFactor.codesRemaining', { count })`, and Regenerate recovery codes and Turn off buttons. Codes are kept only in component state.\n\n**Forms and gating.** The code, recovery-code and password forms use vee-validate with a zod schema, as `pages/login.vue` does (`.nax/rules/web.md` Forms).\n\n**Interface** — POST /auth/2fa/disable body `{ password, \"2fa\"?, recoveryCode? }`, 200 `{}`; POST /auth/2fa/recovery-codes same body, 200 `{ recoveryCodes: string[] }`. Use $api.post from useApi. TOTP mode sends '2fa'; recovery mode sends recoveryCode and no '2fa'. `useConfirm().confirm({ title, body?, confirmLabel?, destructive? })` resolves true/false. Disable confirmation uses title t('auth.twoFactor.disableTitle') and destructive:true before posting. Native confirm is forbidden. Successful disable toasts auth.twoFactor.disabled and reloads status; successful regeneration renders RecoveryCodesPanel with new codes. Failures toast extractApiError; regeneration failure shows no codes.\n\n**Scope** — In: two buttons/forms, schema-backed recovery toggle, destructive confirmation/cancellation, status/toast/recovery state, targeted en/zh action keys. Out: setup/status implementation (US-012), login enrollment (US-013), admin reset (US-015), backend guard changes (US-004/US-005). Step-up 2FA on other sensitive routes: password change, provider keys, fleet dispatch. Personal disable does not revoke sessions; do not sign out the caller.\n\nExtend account-two-factor.spec.ts without removing setup/status assertions. Mock useConfirm true/false and assert no POST on cancel, exact body exclusivity, status reload on disable and recovery reveal only on success. Reuse shared recovery panel/copy behavior.",
+      "acceptanceCriteria": [
+        "[unit] With 2FA on, clicking Turn off (data-testid=\"account-2fa-disable\") and submitting password and code calls useConfirm().confirm with destructive true and title auth.twoFactor.disableTitle.",
+        "[unit] When that confirm resolves true, the component calls $api.post with '/auth/2fa/disable' and { password, '2fa': code }.",
+        "[unit] When that confirm resolves false, $api.post is not called.",
+        "[unit] After disable resolves, toast.success is called with auth.twoFactor.disabled and the status is reloaded.",
+        "[unit] With the recovery-code toggle on, the disable body carries recoveryCode and no 2fa field.",
+        "[unit] When disable rejects, toast.error is called with the extractApiError text.",
+        "[unit] Clicking Regenerate (data-testid=\"account-2fa-regenerate\") and submitting password and code calls $api.post with '/auth/2fa/recovery-codes' and { password, '2fa': code }.",
+        "[unit] After regenerate resolves, RecoveryCodesPanel renders the new codes.",
+        "[unit] When regenerate rejects, toast.error is called with the extractApiError text and no codes render.",
+        "[unit] With status enabled false and available true, the existing account-2fa-setup action remains visible while account-2fa-disable and account-2fa-regenerate are absent."
+      ],
+      "tags": [
+        "account-2fa",
+        "web",
+        "security",
+        "account"
+      ],
+      "dependencies": [
+        "US-004",
+        "US-005",
+        "US-012"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Reuses established panels/APIs but handles destructive factor changes and password/recovery credentials; security override applies."
+      },
+      "contextFiles": [
+        "apps/web/components/AccountTwoFactor.vue",
+        "apps/web/tests/pages/account-two-factor.spec.ts",
+        "apps/web/composables/useConfirm.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds the action keys under auth.twoFactor (targeted insert)."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the same keys in Chinese (targeted insert)."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-015",
+      "title": "Admin Security page, 2FA user state and reset action",
+      "description": "**Goal** — Expose instance enforcement and protected Reset 2FA controls in the admin UI and close the R3-50 account-page arc.\n\n**Motivation** — An operator cannot require a second factor for everyone. The only way to help a user who lost their authenticator is to edit the database.\n\n**Approach** — This story adds:\n- `pages/admin/security.vue` with the toggle, its nav link, crumb and palette entry;\n- the 2FA column and Reset 2FA action on `pages/admin/users.vue`.\nIt also records R3-50 as done in the audit doc and the master plan.\n\n**Admin** (US-015):\n- New `pages/admin/security.vue`:\n  - A switch bound to `requireTwoFactor` from `GET /admin/security`. Changing it calls `PATCH /admin/security`.\n  - A 202 answer (approval pending) shows `t('admin.security.pending')` and keeps the old value.\n  - The nav link and crumb, as described under Integration (`layouts/default.vue`).\n  - An entry in `components/CommandPalette.vue`.\n- `pages/admin/users.vue`:\n  - A 2FA column showing `admin.users.twoFactorOn` / `admin.users.twoFactorOff` from `twoFactorEnabled`.\n  - For rows with `twoFactorEnabled` that are not the caller, a Reset 2FA button (`data-testid=\"user-reset-2fa\"`). It confirms with `title: t('admin.users.resetTwoFactorTitle')` (destructive), posts through apiPath, then toasts `t('admin.users.toast.twoFactorReset')`.\n```ts\napiPath`/admin/users/${id}/2fa/reset`\n```\n\n**Forms and gating.**\n- The palette entry is gated on global `instance.security.read`, like its admin siblings.\n- The Security switch is disabled without global `instance.security.update`.\n- The Reset 2FA button renders only with global `user.update`.\n\nLayout integration:\n- adds `canReadSecurity` (global `instance.security.read`) and includes it in `showAdminNav`;\n- adds the Security link after Users;\n- adds `security: 'nav.security'` to `adminCrumbLeaves`.\n\n**Interface** — GET /admin/security returns `{ requireTwoFactor: boolean }`; PATCH /admin/security body `{ requireTwoFactor: boolean }` returns updated setting or 202 pending. `useAdminUsers.resetTwoFactor(id)` posts through apiPath to /admin/users/${id}/2fa/reset; `AdminUser` gains `twoFactorEnabled: boolean`. Use $api/useAdminUsers, not raw component fetch. Security 200 calls toast.success(t('admin.security.saved')); rejection calls toast.error(extractApiError(err)) and restores the old value. Codebase seam: $api.patch returns unwrapped response data, not { status, body }, and has no raw-status accessor (apps/web/composables/useApi.ts:295-360). Recognize the 202 ApprovalRequestSummary by its permissionKey marker, following the existing pattern in apps/web/composables/useProviderCredentials.ts:56-58,103-115; isPendingAnswer there is private, so do not import it as a public helper or invent a $api.patchRaw API. Use the existing ApprovalRequestSummary type from lib/approval-requests. Tests must return that actual unwrapped pending payload rather than a fabricated status wrapper. Likewise, do not replace an AdminUser row with an approval summary from the gated reset route. Reset rejection also uses extractApiError. Use useConfirm, never native confirm; gate on keys rather than roles.\n\nWeb i18n: add admin.security.*, admin.users.twoFactorOn, twoFactorOff, resetTwoFactor, resetTwoFactorTitle, toast.twoFactorReset and nav.security via targeted en/zh inserts. Every literal key must exist in both locales. Preserve huge locale file formatting and unrelated keys.\n\n**Scope** — In: Security page with 200/202/error state handling, read/update gates, nav/crumb/palette, users column/reset/composable typing, additive fixtures/tests and R3-50 docs closure. Out: API policy/reset implementation (US-007/US-009), personal account actions (US-012/US-014), enrollment login (US-013). Enforcing 2FA on sessions that already exist when an admin turns on \"Require two-factor authentication\". They keep working until they end. The admin can end them by disabling the user or resetting 2FA. A separate per-user \"must use 2FA\" flag. Enforcement is instance-wide only.\n\nExtend default-permission-nav.spec.ts ADMIN_LINKS with Security/instance.security.read and admin-users.spec.ts fixtures with twoFactorEnabled, preserving every assertion. Test read-only switch, reset user.update gating, self/off exclusion, confirmation and errors. Keep layout links inline and sibling source order; insert Security immediately after Users. Read MASTER-PLAN.md before navigation changes, update its Status table and Decisions log, and mark AUDIT-2026-11.md R3-50 fixed alongside feature delivery.",
+      "acceptanceCriteria": [
+        "[unit] Mounting pages/admin/security.vue calls $api.get with '/admin/security' and shows the switch checked when requireTwoFactor is true.",
+        "[unit] Turning the switch on calls $api.patch with '/admin/security' and { requireTwoFactor: true }.",
+        "[unit] After that patch resolves 200, toast.success is called with admin.security.saved.",
+        "[unit] When that patch answers 202 (exposed by $api.patch as the unwrapped ApprovalRequestSummary carrying permissionKey), the page shows admin.security.pending and the switch returns to off.",
+        "[unit] When that patch rejects, toast.error is called with the extractApiError text and the switch returns to off.",
+        "[unit] When the caller holds only the global key instance.security.read, the default layout renders the admin group with a link to /admin/security.",
+        "[unit] The default layout renders no /admin/security link when the caller lacks instance.security.read.",
+        "[unit] On the route /admin/security, the default layout's breadcrumb shows nav.sectionAdmin followed by nav.security.",
+        "[unit] The command palette lists an entry that navigates to /admin/security only when the caller holds global instance.security.read.",
+        "[unit] pages/admin/users.vue renders admin.users.twoFactorOn for a row with twoFactorEnabled true and admin.users.twoFactorOff for one with false.",
+        "[unit] A row with twoFactorEnabled true and another user's id renders a user-reset-2fa button when the caller holds global user.update, and none when the caller lacks it. The caller's own row and rows with twoFactorEnabled false render none.",
+        "[unit] Clicking user-reset-2fa calls useConfirm().confirm with destructive true and title admin.users.resetTwoFactorTitle.",
+        "[unit] When that confirm resolves true, the page calls $api.post with '/admin/users/<id>/2fa/reset' and then toast.success with admin.users.toast.twoFactorReset.",
+        "[unit] When the reset rejects, toast.error is called with the extractApiError text.",
+        "[unit] The Security switch is disabled when the caller lacks global instance.security.update."
+      ],
+      "tags": [
+        "account-2fa",
+        "web",
+        "security",
+        "admin",
+        "permissions",
+        "approvals",
+        "navigation"
+      ],
+      "dependencies": [
+        "US-007",
+        "US-009"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Global enforcement and destructive admin reset span permission gates, approval-aware state, composables and navigation."
+      },
+      "contextFiles": [
+        "apps/web/pages/admin/users.vue",
+        "apps/web/composables/useAdminUsers.ts",
+        "apps/web/layouts/default.vue",
+        "apps/web/components/CommandPalette.vue",
+        "apps/web/tests/pages/admin-users.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/pages/admin/security.vue",
+        "apps/web/tests/pages/admin-security.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a reset request returns an approval-request summary instead of a completed UserAdminDto, the listed user's twoFactorEnabled value remains unchanged."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/admin/users.vue",
+          "reason": "adds the 2FA column and the Reset 2FA action."
+        },
+        {
+          "path": "apps/web/composables/useAdminUsers.ts",
+          "reason": "adds resetTwoFactor(id) and the twoFactorEnabled field on AdminUser."
+        },
+        {
+          "path": "apps/web/layouts/default.vue",
+          "reason": "adds canReadSecurity, includes it in showAdminNav, adds the Security link after Users and the security crumb leaf."
+        },
+        {
+          "path": "apps/web/components/CommandPalette.vue",
+          "reason": "adds the Security entry."
+        },
+        {
+          "path": "apps/web/tests/layouts/default-permission-nav.spec.ts",
+          "reason": "its ADMIN_LINKS gate table lists every admin link with its key; it gains the security page with instance.security.read, and every assertion stays."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-users.spec.ts",
+          "reason": "its row fixtures lack twoFactorEnabled; they gain it, and every assertion stays."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds admin.security, the admin.users two-factor keys and nav.security (targeted insert)."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the same keys in Chinese (targeted insert)."
+        },
+        {
+          "path": "docs/ux/redesign/AUDIT-2026-11.md",
+          "reason": "the R3-50 row records account-2fa as done and the row as fixed."
+        },
+        {
+          "path": "docs/ux/redesign/MASTER-PLAN.md",
+          "reason": "the R3-50 entry records the account page arc as complete."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "FEATURE AND BASELINE. Complete the account-profile/account-sessions arc for R3-50 with personal TOTP, ten one-time recovery codes, two-step sign-in, instance-wide enrollment at next sign-in, and audited administrator reset. This is an enhancement to an established Bun/Turborepo monorepo, not greenfield. The API owns persistence, auth, workflow and permission rules; the web remains a thin client. The actual web framework is Nuxt 4/Vue SSR, not the supplied autodetected Next.js (apps/web/pages/login.vue:69; .nax/mono/apps/web/context.md:20). Read the matching .nax/mono/apps/{api,web}/context.md before implementation. Codebase-memory and nathapp documentation MCP tools are not exposed in this drafting host, so discovery used direct reads/text search rather than graph queries. The platform capability catalog identifies @nathapp/nestjs-auth-2fa for TOTP (.nax/rules/nathapp-packages.md:39); implementation should verify installed ~4.8 exports with available documentation tools, not hand-roll a TOTP verifier. No application changes or runtime validation were performed while drafting this PRD.\n\nAUTH SEAMS AND DEPENDENTS. AuthService.login already performs bcrypt verification, timing equalization for unknown accounts, disabled-account refusal and a password-hash fence under lockUser before creating a session (apps/api/src/auth/auth.service.ts:137-166). Preserve these defenses. issueSession creates JWT material but returns it only after AuthSessionService.start accepts its transactional fence (apps/api/src/auth/auth.service.ts:270-299). Reuse that seam for second-step completion; do not create a parallel token issuer. Login becomes AuthResponseDto | TwoFactorChallengeDto; pending enabledAt=null is not enabled. A challenge response creates no session and exposes no access/refresh token. Completion must consume the challenge exactly once and fence disabled/password-fingerprint/enabled-factor state under the same user lock used by password writes. sessionClientFrom captures the completing request's user-agent and trusted-proxy client IP, never Fastify req.ip. AuthController already returns JsonResponse.Ok and declares @Public, RequiresGuard/session.login, and AUTH_LOGIN_LIMIT/AUTH_LOGIN_TTL_MS (apps/api/src/auth/auth.controller.ts:72-86). Mirror these conventions for challenge routes. AuthModule's dynamic auth module sees only its own imports, which explains its repository/session leaf modules (apps/api/src/auth/auth.module.ts:102-154). The 2FA dynamic module must import the new TwoFactorStoreModule internally as well as at the outer module level. Keep the store leaf limited to PrismaModule and ConfigBridgeModule to avoid auth/users/approvals dependency cycles. The repository export from this internal leaf is a DI seam, not a public business interface; TwoFactorModule exposes services/guards/library tokens, not repository access to consumers.\n\nCONFIG AND MIGRATION. Mirror providerCredentialsConfig's optional encryption key shape (apps/api/src/config/provider-credentials.config.ts:5-30), ConfigBridgeModule's typed factory/export (apps/api/src/config/config-bridge.module.ts:78-93), and APP_CONFIG_LOAD registration (apps/api/src/config/app-config.module.ts:26-42). Add TWO_FACTOR_ENCRYPTION_KEY as optional 64-hex Joi input, a global module-test stub and .env.example documentation. It is separate from VCS/provider keys. Never supply an implicit fallback or log secrets, codes or raw challenges. Add @nathapp/nestjs-auth-2fa ~4.8.0 and otplib/qrcode peers plus qrcode types, updating bun.lock via installation. Four tables and User relations land in 20261221100000_two_factor; InstanceSecuritySetting lands in 20261221110000_instance_security_setting. Neither migration seeds rows. Missing setting means false, so existing accounts and sessions remain unchanged. All four auth-table accesses go through PrismaTwoFactorRepository; use generated Prisma client imports from src/generated/prisma/client. Verify migration-to-schema consistency using a temporary Prisma config with shadowDatabaseUrl and regenerate the Prisma client. Deploy migrations before code/config activation. Removing the key refuses enrollment and enforcement-on writes; existing factors fail closed. Only enforcement for users without an enabled factor is skipped with a warning when the key is absent, preventing an instance-wide lockout.\n\nGUARDS, ACTION CONTEXT AND AUDIT. ActionContextInterceptor runs after guards and supplies anonymous SYSTEM/rest or principal context to handlers (apps/api/src/action-context/action-context.interceptor.ts:13-50). Guard writes therefore need explicit runWithActionContext plus catalogued bookkeeping or ContextlessWriteError occurs in dev/test. TwoFactorCodeGuard wraps both recovery consumption and delegated library force verification in USER/request.user.id context and auth.two-factor-verify. TwoFactorChallengeGuard wraps claimAttempt in SYSTEM/anonymous context and the same bookkeeping reason before populating request.user={id: challenge.userId}. This deliberately minimal challenge user has no actorType/sessionId: challenge handlers must not call isUserPrincipal, whereas every own-account route must explicitly require a user principal with sessionId, returning 401 to agents or session-less tokens. Handlers use auth.two-factor-challenge for challenge create/consume and auth.two-factor-setup for pending-secret upserts. Session start already uses auth.session-start (apps/api/src/action-context/audit-coverage.reasons.ts:38). Extend EXPECTED_REASON_IDS without dropping assertions. Business writes enable/disable/regenerate/reset/security setting must use transactional audit, not a bookkeeping escape. Enrollment audit actor is the enrolling USER because the challenge guard sets request.user before interception. Direct pending-secret verification must await provider.verify; false gives 40006, thrown errors propagate, unlike the library force guard which catches provider verification errors.\n\nCONCURRENCY AND SECURITY. Replay claims are database-backed, unique by sha256(secret):step, accepting a code once per secret/30-second step. Delete an expired matching replay claim then insert; only isUniqueViolation(error, 'key') becomes false, all other errors propagate. Recovery consumption is one conditional usedAt update, not read-check-write. Password guard precedes factor guard so a wrong password never spends a code. Enable uses an enabledAt=null conditional update with recovery replacement and audit in one transaction, so a losing concurrent enable gets 409 and cannot overwrite the winning codes. Challenges use 32 random bytes/base64url, hash-only storage, a five-minute lifetime, kind binding, five atomically claimed attempts total and one successful consume. Enrollment setup shares the same budget with enroll. Disable/reset remove unconsumed challenges; completion also rechecks password fingerprint, disabled state and enabled factor under lock. Enable/disable retain existing sessions; reset ends them. SPEC CONFLICT: US-004 AC7 explicitly requires the recovery-code row used to authorize regeneration to have observable usedAt after regeneration, while blanket replacement prose deletes all old rows. Preserve the AC as authoritative: do not replace its observation with row absence. The regeneration implementation must retain that consumed-row evidence while invalidating old codes and returning exactly ten new codes. The descriptions qualify blanket deletion on this path. The replay-store non-unique failure HTTP status is deliberately unspecified; do not pin a status the library does not promise.\n\nPERMISSIONS, APPROVALS AND ADMIN RESET. Add auth.twoFactor.read/manage as implicit own-data any keys and instance.security.read/update as global keys, update approvable at default medium risk (catalog seams apps/api/src/permissions/catalog.ts:77,126). Global admin wildcard already expands to new keys; no role mutation is needed. The role-matrix cell count is currently 256 (apps/api/src/permissions/role-matrix.spec.ts:224), becoming 258 then 260 with intentional snapshot regeneration. AdminUsersController already uses @ApprovalGated, ApprovalRouteGate.run and ApprovalPending (apps/api/src/users/admin-users.controller.ts:48-79). UserRouteCommands registers create/update and loads execution principals (apps/api/src/users/user-route.commands.ts:11-61); add resetTwoFactor and a matching security-update command with parsed inputs, preserving execution-time authorization. Pending 202 must not mutate anything. Gated-operation count starts at 150 (apps/api/src/approvals/approval-openapi.contract.spec.ts:202,296-298), becomes 151 then 152; update exact operation lists and the permission-contract.integration.spec.ts count pins. UsersAdminService provides existing self/owner protection and safe afterCommit.defer(evict) behavior (apps/api/src/users/users-admin.service.ts:101-160). Reset must reject self, unknown, protected owner and no enabled factor; then lock the user and clear/revoke/audit in one transaction. Add SessionRevokeReason 'two-factor-reset' (baseline apps/api/src/auth/sessions/auth-session.domain.ts:16). Evict each revoked session under its cache lock only after the outer approval transaction commits, not merely the user auth-state key. PrismaUsersRepository currently maps six fields across list/get/create/update (apps/api/src/users/prisma-users.repository.ts:19-46,65-74); include enabled factor relation consistently so every UserAdminRecord/Dto has correct twoFactorEnabled. Update positional service constructor fixtures, DTO expectations and variant registration tests without removing old assertions.\n\nWEB AUTH AND COOKIE CONTRACT. useAuth.login currently returns Promise<void>, always setting shared koda_user and clearing sessionUnavailable (apps/web/composables/useAuth.ts:57-72). It must return LoginOutcome and only set user for signedIn; verify/enroll hydrate user after BFF success. Preserve register/invite/refresh behavior. Login page uses vee-validate/zod, login-error role=alert, extractApiError and safeRedirectPath (apps/web/pages/login.vue:50,69-115); maintain safe redirects, reset notice, registration visibility and existing accessibility while adding password/code/enrollment/recovery states. Challenge 401 resets to password with localized expiry; 403 retains the current step and API error. Existing login mocks resolving undefined in login.spec.ts/login-redirect.spec.ts/login-accessibility.spec.ts must resolve {status:'signedIn'}. BFF login currently always sets cookies (apps/web/server/api/auth/login.post.ts:18-22). Detect challenge before any cookie call; pass only its four fields. server/utils/api.ts unwraps wrapped/flat responses, forwards trusted IP and user-agent and writes secure httpOnly cookies (apps/web/server/utils/api.ts:3-16,46-78,94-136); extend auth response typing without weakening status/cookie protections. New BFF routes handle verification and enrollment; setup uses the generic proxy via useAuth.startEnrollment. Pages/components call composables/useApi, never raw $fetch (.nax/rules/web.md:18-27). The client body is always '2fa' for a TOTP; recoveryCode is exclusive in recovery mode.\n\nACCOUNT/ADMIN UI AND I18N. Account page renders profile/password and refreshes AccountSessions after password changes (apps/web/pages/settings/account.vue:58-78,82-128). Insert AccountTwoFactor after password and before AccountSessions without breaking that refresh. Share TwoFactorSetupPanel and RecoveryCodesPanel between account and enrollment. QR is a data URL, secret is interpolated code text, passwords/OTPs use schema-backed forms. Plaintext codes live only in ephemeral component state and Copy joins them with newline; no persistent browser state. Status errors show inline alert+Retry; unavailable hides actions. Turn-off uses destructive useConfirm, not native confirm. Admin users already loads independent role data and key-gates controls (apps/web/pages/admin/users.vue:15-31,92-142,183-248); retain this behavior. Extend AdminUser and useAdminUsers with resetTwoFactor, following its dynamic apiPath and replace patterns (apps/web/composables/useAdminUsers.ts:5-11,37-70). Reset visibility requires user.update, enabled factor and another user's row. Security page switch requires instance.security.update and must restore its previous value on failure or 202, showing pending rather than success. Add canReadSecurity to layout's admin-read OR and security crumb, with Security link immediately after Users (apps/web/layouts/default.vue:57,75,121,326-328). Palette uses global permissions and go() commands (apps/web/components/CommandPalette.vue:19-29,45,79-110); add a read-gated Security destination. Keep inline layout links and pinned source order. All new literal keys need targeted en/zh inserts under auth.twoFactor/admin.security/admin.users/nav.security; do not reformat locale files or alter the closed auth.account parity group. Extend nav gate tables, page section stubs and row fixtures additively. US-015 updates master-plan Status and Decisions and closes audit R3-50 alongside UI delivery (docs/ux/redesign/MASTER-PLAN.md:46-70; docs/ux/redesign/AUDIT-2026-11.md:256).\n\nTEST AND DELIVERY PLAN. Preserve exactly US-001..US-015 and the binding workdirs/dependencies, including the explicit endpoint-e2e-only US-010 exception. All stories touch auth/credentials/access control and use three-session-tdd. Module/DI compilation tests are DB-free src/**/*.spec.ts unit specs with mocked external collaborators, never integration specs. DB-backed behavior uses actual PG, HTTP guard chains, shared canRunDbTests gate and fixtureDb/action context; existing profile integration is a fixture model (apps/api/test/integration/auth/profile-update.integration.spec.ts:13-46). Append an isolated key-configured describeIntegration block to the existing endpoint e2e suite, retaining all prior cases (apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts:1-68). Generate TOTP using otplib authenticator.generate or clone({epoch}); use vi.useFakeTimers({toFake:['Date']}) and advance Date 30 seconds for another accepted code, restoring real timers. Set/delete encryption env before bootHttpApp and restore it after; key-unset cases use their own app. ResetThrottle before each integration case and between repeated throttled calls so 429 does not mask five-attempt behavior. Use fresh users for state-changing journeys and restore enforcement after enrollment tests. DB-mode checks require KODA_DB_TESTS=1 outside NAX_SANDBOXED=1; skipped suites are not verification. Use host testScoped and avoid parallel reset-based runs against the same database. Web Jest uses mount-sfc and mocked $api/$fetch/forwardToApi to pin exact routes, bodies, cookie non-setting, gates and transitions. Preserve all existing assertions while adding explicit provider/guard stubs and union narrowing. Regenerate root openapi.json after each API contract change; do not manually edit generated CLI code or AGENTS.md. US-005 and US-009 have final invalidated-challenge HTTP ACs whose completion seam lands in sibling US-006; retain AC ownership and binding dependencies rather than duplicating login implementation or introducing cycles. Shared module/schema/OpenAPI/count files require additive merge care across sibling stories. Done means all supplied ACs and failure-table rows are delivered while non-2FA login and existing register/invite/refresh/session behavior remain intact.\n\nREFINE SELF-AUDIT. Re-read spec.md:976-1210 and checked every one of its 189 acceptance criteria against the same story's acceptanceCriteria. Preservation map (spec ordinal -> draft ordinal): US-001 1..15 -> 1..15; US-002 1..15 -> 1..15; US-003 1..11 -> 1..11; US-004 1..14 -> 1..14; US-005 1..10 -> 1..10; US-006 1..15 -> 1..15; US-007 1..11 -> 1..11; US-008 1..15 -> 1..15; US-009 1..13 -> 1..13; US-010 1..10 -> 1..10; US-011 1..14 -> 1..14; US-012 1..13 -> 1..13; US-013 1..9 -> 1..9; US-014 1..9 -> 1..9; US-015 1..15 -> 1..15. All returned values, exact error text, route/body identifiers and trailing regression qualifiers survive, including same execution context, already completed, unchanged secrets/codes/settings, no sessions, next time step and deferred navigation. No deprecated file/grep/verbatim AC tags occur. The supplied composite endpoint assertions remain intact rather than losing one half during simplification. Clarified US-011 AC1/2 so forwardToApi's actual {status,body} result contains the specified payload; this is not a different BFF response. Clarified the existing redirect assertions using navigateTo(safeRedirectPath(route.query.redirect)), retaining their as-a-password-sign-in qualifier.\n\nAll 15 stories already had negative paths: US-001 invalid key/storage failure/key-unset provider; US-002 wrong password/key/agent/session-less token; US-003 wrong code/no setup/already enabled/concurrent loser; US-004 invalid code/missing code/password/replay; US-005 wrong password/code and invalidated challenge; US-006 exhausted/expired/unknown/consumed/wrong-kind and credential fence; US-007 unauthorized/invalid boolean/key-unset/approval pending; US-008 wrong code/no setup/wrong-kind/exhausted/credential fence; US-009 self/off/unknown/owner/unauthorized/pending; US-010 endpoint refusals; US-011 upstream 401 and page 401/403; US-012 load/enable errors; US-013 401/403; US-014 cancellation and mutation errors; US-015 pending/errors/missing keys. No failure path was removed. Failure-table row map: setup key unset -> US-002 AC8; existing factor key unset -> US-001 AC15; enforcement-on key unset -> US-007 AC5; replay-store failure -> US-001 AC8; TOTP reuse -> US-004 AC10; wrong/missing password -> US-002 AC7/16, US-004 AC8/15, US-005 AC5/11; missing factor -> US-004 AC9; invalid factor -> US-003 AC5, US-004 AC3/6/10, US-006 AC11; enable/setup conflicts -> US-002 AC9, US-003 AC6/7/8; challenge validity/budget -> US-006 AC7/8/9/10/15, US-008 AC9/10/13; changed credentials/reset/disable -> US-005 AC10, US-006 AC12/13/14 and US-009 AC13; unavailable enforcement fallback -> US-008 AC14; admin reset refusals -> US-009 AC6/7/8/9; web 401 -> US-011 AC13; web load retry -> US-012 AC12; security 202 -> US-015 AC4.\n\nRetained the three missing-password criteria derived from the failure table. Added ten concrete design/regression criteria: existing provider config resolution (US-001), other-session survival after enable (US-003), no-factor ordinary login (US-006), original status fields with required false (US-007), original user DTO values (US-009), ordinary useAuth hydration (US-011), non-enrollment login branch (US-013), off-state setup controls (US-014), user.update reset gating and existing Users nav (US-015). These are preservation of spec behavior or current code, not new feature scope. New pending-reset hardening remains suggestedCriteria rather than masquerading as a supplied spec AC. Each assertion is observable through response, exception, metadata, state, DOM or a collaborator call.\n\nCodebase-fit correction: useApi's request returns unwrap<T>(response) rather than HTTP status (apps/web/composables/useApi.ts:295-360). Therefore a page cannot inspect a fictitious status property on the security PATCH result. Existing approval-aware clients distinguish ApprovalRequestSummary by permissionKey (apps/web/composables/useProviderCredentials.ts:56-58,103-115; apps/web/composables/useAdminOutbox.ts:6-8,45-47). US-015 now names this data seam and uses realistic pending-response fixtures; no invented patchRaw API, public isPendingAnswer helper or new dependency is required. BFF forwardToApi remains a separate {status,body} interface (apps/web/server/utils/api.ts:94-136). Preserve both AuthEnvelope.data and UnwrappedAuth typings for new response fields. US-004's contradictory recovery-row deletion prose is still qualified in favor of its unchanged AC7, not hidden or deleted.\n\nAll contextFiles match the spec's explicit Context Files lists exactly, within the five-file cap. Every entry is an existing file or an upstream dependency output, never that story's own new output. expectedFiles still matches the declared Creates lists. All 15 ids, workdirs and dependencies remain exactly binding; none was optimized away. Reduced complexity for prescribed integration/reuse where evidence supports it: US-001/US-004/US-008 are complex rather than expert; US-010/US-012/US-013 are medium rather than complex. US-006 and US-009 retain expert classification for session-fencing and privilege/cache/transaction risk. Every story retains three-session-tdd under the mandatory security override, with specific reasoning. Rechecked all 16 feature-level Out of Scope bullets in spec.md:499-516 verbatim against top-level outOfScope; none was dropped or hoisted from a story-local AC block. Repeated close-boundary exclusions in relevant Scope Out clauses. No title/scope excludes its own tests, outputs or implementations. This is a document self-audit, not a claim that application tests have run.",
+  "outOfScope": [
+    "SMS, email OTP and passkey factors. Only TOTP plus recovery codes.",
+    "\"Remember this device\", or trusted browsers that skip the code step.",
+    "Enforcing 2FA on sessions that already exist when an admin turns on \"Require two-factor authentication\". They keep working until they end. The admin can end them by disabling the user or resetting 2FA.",
+    "Enforcing 2FA on the session that `POST /auth/register` or `POST /api/invites/<token>/accept` issues. A user created that way enrolls at the next sign-in when enforcement is on.",
+    "Enforcing 2FA on `POST /auth/refresh`. Refresh keeps the session the sign-in issued.",
+    "Step-up 2FA on other sensitive routes: password change, provider keys, fleet dispatch.",
+    "A per-user attempt budget across challenges or across step-up routes (core issue #156). Attempts are capped at 5 per challenge, and every code or password route keeps the per-IP login throttle.",
+    "Agents and API keys. 2FA applies to human users only, and agent principals keep answering 401 on the account routes.",
+    "Notifications (email or in-app) when 2FA is turned on, off or reset.",
+    "Rotating the encryption key for stored TOTP secrets.",
+    "A CLI flow for 2FA. The CLI uses API keys. Only `openapi.json` is regenerated, because the generated CLI client is gitignored and CI's `generate:cli` rebuilds it.",
+    "Retention of consumed or expired `TwoFactorChallenge` rows and expired `TotpReplayClaim` rows. They are small and keyed by hash, and an expired replay key is replaced on its next use.",
+    "A separate per-user \"must use 2FA\" flag. Enforcement is instance-wide only.",
+    "US-006 only: a distinct \"too many attempts\" error. The sixth attempt answers the same 401 as an expired challenge.",
+    "US-004 only: auditing a recovery-code use at sign-in or step-up. Only enable, disable, regenerate and reset are audited.",
+    "US-008 only: a separate attempt budget for the enrollment setup call. Setup and enroll share one challenge's 5 attempts, so repeated QR requests use up the code tries."
+  ],
+  "routingProfile": "native-codex-ds"
+}
