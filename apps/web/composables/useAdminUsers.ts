@@ -29,6 +29,15 @@ export interface NewUser {
   password: string
 }
 
+/**
+ * What the approval-gated reset answered: the updated user row, or the approval request that will
+ * perform the reset once it is decided. `kind` is the discriminator so no caller can mistake a queued
+ * request for a completed one.
+ */
+export type ResetTwoFactorOutcome =
+  | { kind: 'saved'; user: AdminUser }
+  | { kind: 'pending'; request: ApprovalRequestSummary }
+
 export function buildUserQuery(filters: { email?: string; page?: number }): Record<string, string> {
   const query: Record<string, string> = {}
   const email = filters.email?.trim()
@@ -74,11 +83,16 @@ export function useAdminUsers() {
    * account-2fa US-015: an admin clears another user's second factor. The route is approval-gated, so
    * a 202 answers with an `ApprovalRequestSummary` (the `permissionKey` marker) instead of the row —
    * that is a queued request, not a changed user, so it never replaces the listed row.
+   *
+   * The two answers are told apart here, once, and handed back as a discriminated result (the shape
+   * `useProviderCredentials` uses for its gated writes): a caller that reported "reset" for a queued
+   * request would be claiming a change nothing has made yet.
    */
-  async function resetTwoFactor(id: string): Promise<AdminUser | ApprovalRequestSummary> {
+  async function resetTwoFactor(id: string): Promise<ResetTwoFactorOutcome> {
     const data = await $api.post<AdminUser | ApprovalRequestSummary>(apiPath`/admin/users/${id}/2fa/reset`)
-    if (!pendingApproval(data, 'user.update')) replace(data)
-    return data
+    if (pendingApproval(data, 'user.update')) return { kind: 'pending', request: data }
+    replace(data)
+    return { kind: 'saved', user: data }
   }
 
   return { users, total, page, hasNext, pending, load, createUser, setDisabled, resetTwoFactor }

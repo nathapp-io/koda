@@ -68,9 +68,10 @@ describe('useAdminUsers', () => {
     await users.load()
     const before = users.users.value
 
-    await users.resetTwoFactor('b')
+    const outcome = await users.resetTwoFactor('b')
 
     expect(post).toHaveBeenCalledWith('/admin/users/b/2fa/reset')
+    expect(outcome.kind).toBe('saved')
     expect(users.users.value[1].twoFactorEnabled).toBe(false)
     expect(before[1].twoFactorEnabled).toBe(true)
   })
@@ -86,10 +87,11 @@ describe('useAdminUsers', () => {
     const users = useAdminUsers()
     await users.load()
 
-    await users.resetTwoFactor('a/b')
+    const outcome = await users.resetTwoFactor('a/b')
 
     expect(post).toHaveBeenCalledWith('/admin/users/a%2Fb/2fa/reset')
-    // The pending request is not a user: the listed row keeps its 2FA state.
+    // The queued request is reported as such, and it is not a user: the listed row keeps its 2FA state.
+    expect(outcome).toEqual({ kind: 'pending', request: approval })
     expect(users.users.value[0].twoFactorEnabled).toBe(true)
     expect(users.users.value[0].id).toBe('a')
   })

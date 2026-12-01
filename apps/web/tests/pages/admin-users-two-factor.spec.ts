@@ -200,6 +200,75 @@ describe('US-015 AC-13: a confirmed reset posts and is toasted', () => {
   })
 })
 
+describe('Fix round 1 (F1): a queued reset is not reported as a completed one', () => {
+  /** The unwrapped 202 body `$api.post` resolves with: the approval request, not the user. */
+  const pendingAnswer = {
+    id: 'apr-2',
+    permissionKey: 'user.update',
+    projectId: null,
+    actorType: 'AGENT',
+    actorId: 'a1',
+    onBehalfOfType: null,
+    onBehalfOfId: null,
+    origin: 'rest',
+    redeem: false,
+    requiredMode: 'human',
+    status: 'pending',
+    satisfiedBy: null,
+    approverType: null,
+    approverId: null,
+    expiresAt: '2026-12-31T00:00:00.000Z',
+    decidedAt: null,
+    settledAt: null,
+    createdAt: '2026-12-01T00:00:00.000Z',
+  }
+
+  test('F1: an approval-pending answer shows the pending notice and no success toast', async () => {
+    post.mockResolvedValue(pendingAnswer)
+    const page = mountUsers()
+    await settle()
+
+    click(resetButtonIn(page, OTHER_ON.id))
+    await settle()
+
+    const notice = page.app.one('[data-testid="user-reset-2fa-pending"]')
+    expect(notice).toBeDefined()
+    expect(page.app.textOf(notice as FakeNode)).toBe('admin.users.twoFactorResetPending')
+    expect(toast.success).not.toHaveBeenCalled()
+    page.app.unmount()
+  })
+
+  test('F1: a queued reset leaves the row\'s 2FA state untouched', async () => {
+    post.mockResolvedValue(pendingAnswer)
+    const page = mountUsers()
+    await settle()
+
+    click(resetButtonIn(page, OTHER_ON.id))
+    await settle()
+
+    expect(page.app.textOf(twoFactorCell(page, OTHER_ON.id))).toBe('admin.users.twoFactorOn')
+    expect(resetButtonIn(page, OTHER_ON.id)).toBeDefined()
+    page.app.unmount()
+  })
+
+  test('F1: a later completed reset clears the pending notice and toasts the success', async () => {
+    post.mockResolvedValueOnce(pendingAnswer).mockResolvedValueOnce({ ...OTHER_ON, twoFactorEnabled: false })
+    const page = mountUsers()
+    await settle()
+
+    click(resetButtonIn(page, OTHER_ON.id))
+    await settle()
+    expect(page.app.one('[data-testid="user-reset-2fa-pending"]')).toBeDefined()
+
+    click(resetButtonIn(page, OTHER_ON.id))
+    await settle()
+
+    expect(page.app.one('[data-testid="user-reset-2fa-pending"]')).toBeUndefined()
+    expect(toast.success).toHaveBeenCalledWith('admin.users.toast.twoFactorReset')
+    page.app.unmount()
+  })
+})
+
 describe('US-015 AC-14: a refused reset is reported', () => {
   test('AC-14: a rejection toasts the extractApiError text', async () => {
     post.mockRejectedValue(new Error('two-factor authentication is not enabled'))

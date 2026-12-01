@@ -349,6 +349,7 @@
       "resetTwoFactor": "Reset 2FA",
       "resetTwoFactorTitle": "Reset this user's two-factor authentication?",
       "resetTwoFactorBody": "Their authenticator app and recovery codes stop working, and they are signed out everywhere. They set it up again at their next sign-in.",
+      "twoFactorResetPending": "Reset 2FA for {name} is waiting for approval. Nothing has changed yet.",
       "roles": { "MEMBER": "Member", "ADMIN": "Admin" },
       "toast": { "created": "User created", "disabled": "User disabled", "enabled": "User enabled", "roleChanged": "Role updated", "twoFactorReset": "Two-factor authentication reset" },
       "form": {

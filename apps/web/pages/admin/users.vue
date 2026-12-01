@@ -35,6 +35,8 @@ const rolesError = ref('')
 const bindingsError = ref('')
 const rolesDialogOpen = ref(false)
 const editing = ref<AdminUser | null>(null)
+/** Set when the API queued a 2FA reset for approval instead of performing it. */
+const resetPending = ref('')
 
 /** The column shows one load error, whichever of the two listings failed. */
 const roleColumnError = computed(() => rolesError.value || bindingsError.value)
@@ -86,6 +88,8 @@ const editingBindings = computed(() => (editing.value ? globalBindingsFor(editin
 
 async function reload(targetPage = 1): Promise<void> {
   adminOnly.value = false
+  // A fresh listing is a fresh snapshot: the queued-reset notice belongs to the rows it was raised on.
+  resetPending.value = ''
   try {
     await load({ email: emailFilter.value, page: targetPage })
   } catch (err: unknown) {
@@ -171,6 +175,10 @@ async function toggleDisabled(user: AdminUser): Promise<void> {
 /**
  * account-2fa US-015: confirm, then clear the user's second factor. The API also revokes their
  * sessions, so the confirmation says so; the reset is destructive and cannot be undone from here.
+ *
+ * The route is approval-gated: a 202 comes back as `{ kind: 'pending' }` and nothing has changed yet,
+ * so it is announced as queued — the success toast belongs to the answer that actually carries the
+ * updated user.
  */
 async function confirmResetTwoFactor(user: AdminUser): Promise<void> {
   const ok = await confirm({
@@ -180,8 +188,13 @@ async function confirmResetTwoFactor(user: AdminUser): Promise<void> {
     destructive: true,
   })
   if (!ok) return
+  resetPending.value = ''
   try {
-    await resetTwoFactor(user.id)
+    const outcome = await resetTwoFactor(user.id)
+    if (outcome.kind === 'pending') {
+      resetPending.value = t('admin.users.twoFactorResetPending', { name: user.name || user.email })
+      return
+    }
     toast.success(t('admin.users.toast.twoFactorReset'))
   } catch (err: unknown) {
     toast.error(extractApiError(err))
@@ -293,6 +306,10 @@ onMounted(() => { void reload() })
           </TableRow>
         </TableBody>
       </Table>
+
+      <p v-if="resetPending" class="text-xs text-muted-foreground" role="status" data-testid="user-reset-2fa-pending">
+        {{ resetPending }}
+      </p>
 
       <div class="flex gap-2">
         <Button variant="outline" size="sm" :disabled="page <= 1" @click="reload(page - 1)">{{ t('admin.users.prev') }}</Button>

@@ -349,6 +349,7 @@
       "resetTwoFactor": "重置双重认证",
       "resetTwoFactorTitle": "重置该用户的双重认证？",
       "resetTwoFactorBody": "该用户身份验证器应用和恢复码将立即失效，并在所有设备上退出登录。下次登录时需要重新设置。",
+      "twoFactorResetPending": "{name} 的双重认证重置正在等待审批，目前尚未生效。",
       "roles": { "MEMBER": "成员", "ADMIN": "管理员" },
       "toast": { "created": "用户已创建", "disabled": "用户已停用", "enabled": "用户已启用", "roleChanged": "角色已更新", "twoFactorReset": "双重认证已重置" },
       "form": {
