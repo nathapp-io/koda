@@ -14,7 +14,7 @@ import { PrismaClient } from '../../../src/generated/prisma/client';
 import { MembershipService } from '../../../src/permissions/membership.service';
 import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
-import { waitForBlockedWrite } from '../../helpers/wait-for-blocked-write';
+import { backendPid, waitForBlockedWrite } from '../../helpers/wait-for-blocked-write';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -341,9 +341,11 @@ describeDb('admin two-factor reset (PG/HTTP)', () => {
     const release: { lift?: () => void } = {};
     const gate = new Promise<void>((resolve) => { release.lift = resolve; });
     const isEnabled = twoFactor.isEnabled.bind(twoFactor);
+    let holdingPid!: number;
     // The reset reads the factor's state between its account-row lock and its clear, so opening the gate
     // there puts it exactly in the window the fix has to survive.
     const spy = vi.spyOn(twoFactor, 'isEnabled').mockImplementationOnce(async (id: string) => {
+      holdingPid = await backendPid(db);
       announcement.open?.();
       await gate;
       return await isEnabled(id);
@@ -359,7 +361,7 @@ describeDb('admin two-factor reset (PG/HTTP)', () => {
       // Wait for the regeneration to reach a lock rather than sleeping: under the fix it waits for the
       // account row the reset holds, and without the fix it waits inside its recovery-code insert after
       // taking the factor row — which is the deadlock this case pins.
-      await waitForBlockedWrite(db, regenerating, 'the regeneration');
+      await waitForBlockedWrite(db, holdingPid, regenerating, 'the regeneration');
       release.lift?.();
 
       expect((await resetting).status).toBe(200);

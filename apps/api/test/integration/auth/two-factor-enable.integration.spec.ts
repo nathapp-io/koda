@@ -6,13 +6,14 @@ import { NathApplication } from '@nathapp/nestjs-app';
 import { hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
 import { TwoFactorChallengeStore } from '../../../src/auth/two-factor/two-factor-challenge.store';
 import { PrismaTwoFactorRepository } from '../../../src/auth/two-factor/prisma-two-factor.repository';
+import { PrismaAuthRepository } from '../../../src/auth/prisma-auth.repository';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
-import { waitForBlockedWrite } from '../../helpers/wait-for-blocked-write';
+import { backendPid, waitForBlockedWrite } from '../../helpers/wait-for-blocked-write';
 
 /**
  * account-2fa US-003 — completing an enrollment, on real PostgreSQL.
@@ -257,6 +258,41 @@ describeDb('account 2FA enable (PG)', () => {
     await me(otherSession.accessToken).expect(200);
   });
 
+  it('D-5: a password login that loses the user lock to enable requires a code and writes no session', async () => {
+    const secret = await enrol();
+    const repo = app.get(PrismaAuthRepository, { strict: false });
+    const lockUser = repo.lockUser.bind(repo);
+    let announce!: () => void;
+    let release!: () => void;
+    const reachedLock = new Promise<void>((resolve) => { announce = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    // Stop login immediately before its user lock. Enable commits first, so login must re-read
+    // the factor under that lock, not carry a pre-activation decision into session creation.
+    const spy = vi.spyOn(repo, 'lockUser').mockImplementationOnce(async (id) => {
+      announce();
+      await gate;
+      return await lockUser(id);
+    });
+    const before = await db.authSession.count({ where: { userId } });
+    const signingIn = (async () => await request(server).post('/api/auth/login')
+      .send({ email, password: TEST_PASSWORD }))();
+    try {
+      await reachedLock;
+      await enable(authenticator.generate(secret)).expect(200);
+      release();
+      const response = await signingIn;
+      expect(response.status).toBe(200);
+      expect(data(response)).toMatchObject({ twoFactorRequired: true, enrollmentRequired: false });
+      expect(data(response)).not.toHaveProperty('accessToken');
+      expect(await db.authSession.count({ where: { userId } })).toBe(before);
+      await me(pair.accessToken).expect(200);
+    } finally {
+      release();
+      await signingIn;
+      spy.mockRestore();
+    }
+  });
+
   it('B7: an account-page enable racing an enrollment answers one 200 and one 409, never a database error', async () => {
     const secret = await enrol();
     // Two codes of adjacent steps: one activation claims one step, and the replay store refuses the other
@@ -284,7 +320,9 @@ describeDb('account 2FA enable (PG)', () => {
     const release: { lift?: () => void } = {};
     const gate = new Promise<void>((resolve) => { release.lift = resolve; });
     const consume = challenges.consume.bind(challenges);
+    let holdingPid!: number;
     const spy = vi.spyOn(challenges, 'consume').mockImplementationOnce(async (id: string, now?: Date) => {
+      holdingPid = await backendPid(db);
       announcement.open?.();
       await gate;
       return await consume(id, now);
@@ -298,7 +336,7 @@ describeDb('account 2FA enable (PG)', () => {
       // Wait for the account page's activation to reach a lock rather than sleeping: under the fix it
       // waits for the account row the enrollment holds, and without the fix it waits inside its
       // recovery-code insert. Releasing only here is what stages the interleaving either way.
-      await waitForBlockedWrite(db, enabling, 'the account-page enable');
+      await waitForBlockedWrite(db, holdingPid, enabling, 'the account-page enable');
       release.lift?.();
 
       const [enrollment, activation] = await Promise.all([enrolling, enabling]);
@@ -317,27 +355,45 @@ describeDb('account 2FA enable (PG)', () => {
   });
 
   it('B3: a pending secret replaced after verification is never activated', async () => {
-    const first = await enrol();
-    // The sealed secret the presented code would be verified against, read before the second setup.
-    const verified = (await row())?.secretEncrypted;
-    expect(verified).toEqual(expect.any(String));
-    const second = await enrol();
-    expect(second).not.toBe(first);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now());
+    try {
+      const first = await enrol();
+      // The sealed secret the presented code would be verified against, read before the second setup.
+      const verified = (await row())?.secretEncrypted;
+      expect(verified).toEqual(expect.any(String));
+      const staleCode = authenticator.generate(first);
+      let second = '';
+      let acceptedCodes: string[] = [];
+      // Distinct secrets may still share a six-digit code. Keep the clock fixed and select a
+      // replacement whose entire accepted window excludes the stale code before testing refusal.
+      for (let attempt = 0; attempt < 10; attempt++) {
+        resetThrottle(app);
+        second = await enrol();
+        acceptedCodes = [-1, 0, 1].map((step) =>
+          authenticator.clone({ epoch: Date.now() + step * TOTP_STEP_MS }).generate(second));
+        if (!acceptedCodes.includes(staleCode)) break;
+      }
+      expect(acceptedCodes).not.toContain(staleCode);
+      expect(second).not.toBe(first);
 
-    // The activation carries the secret the code proved; the row now holds another one, so it matches
-    // nothing and leaves the replacement pending (branch fix B3).
-    const repo = app.get(PrismaTwoFactorRepository, { strict: false });
-    const changed = await withTestActor({ type: 'USER', id: userId },
-      () => repo.enablePendingSetting(userId, verified as string));
+      // The activation carries the secret the code proved; the row now holds another one, so it matches
+      // nothing and leaves the replacement pending (branch fix B3).
+      const repo = app.get(PrismaTwoFactorRepository, { strict: false });
+      const changed = await withTestActor({ type: 'USER', id: userId },
+        () => repo.enablePendingSetting(userId, verified as string));
 
-    expect(changed).toBe(0);
-    expect((await row())?.enabledAt).toBeNull();
-    expect(await recoveryCodes()).toEqual([]);
-    // The route refuses the stale authenticator instead of enabling it: the code is not a code of the
-    // secret that is pending now.
-    const response = await enable(authenticator.generate(first)).expect(403);
-    expect(response.body).toMatchObject({ ret: 40006 });
-    expect((await row())?.enabledAt).toBeNull();
-    expect(await recoveryCodes()).toEqual([]);
+      expect(changed).toBe(0);
+      expect((await row())?.enabledAt).toBeNull();
+      expect(await recoveryCodes()).toEqual([]);
+      // The route refuses the stale authenticator instead of enabling it: the code is not a code of the
+      // secret that is pending now.
+      const response = await enable(staleCode).expect(403);
+      expect(response.body).toMatchObject({ ret: 40006 });
+      expect((await row())?.enabledAt).toBeNull();
+      expect(await recoveryCodes()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -165,42 +165,48 @@ export class AuthService {
       throw new AuthException({}, 'auth.invalidCredentials');
     }
 
-    if (await this.twoFactor.isEnabled(user.id)) {
-      const challenge = await bookkeeping('auth.two-factor-challenge', () =>
-        this.twoFactorChallenges.create(user.id, user.passwordHash, false),
-      );
-      return {
-        twoFactorRequired: true,
-        enrollmentRequired: false,
-        challengeToken: challenge.token,
-        expiresAt: challenge.expiresAt.toISOString(),
-      };
-    }
+    // Activation takes this same user lock. Decide whether a factor is required only after
+    // acquiring it, and retain it through challenge/session creation (nested run joins this tx).
+    // A session that commits first remains valid; a login that loses to enable must prove 2FA.
+    return this.txManager.run(async () => {
+      await this.authRepo.lockUser(user.id);
+      if (await this.twoFactor.isEnabled(user.id)) {
+        const challenge = await bookkeeping('auth.two-factor-challenge', () =>
+          this.twoFactorChallenges.create(user.id, user.passwordHash, false),
+        );
+        return {
+          twoFactorRequired: true,
+          enrollmentRequired: false,
+          challengeToken: challenge.token,
+          expiresAt: challenge.expiresAt.toISOString(),
+        };
+      }
 
-    // account-2fa US-008: an instance that requires a second factor refuses the session to an account
-    // that has none, and answers an enrollment challenge instead — the two routes below are the only way
-    // to complete it. The policy is read only after the account's own factor is ruled out, so a user who
-    // already has 2FA keeps the sign-in step US-006 pins.
-    //
-    // A missing master key drops the requirement instead of enforcing it: the enrollment routes cannot
-    // seal a secret without it (503), so enforcing would lock every account out of the instance — and a
-    // deployment that lost the key could not be signed into to turn the setting off again. The warning is
-    // the only trace, because the sign-in still succeeds.
-    if (await this.instanceSecurity.requireTwoFactor()) {
-      const enrollment = await this.enrollmentChallenge(user);
-      if (enrollment !== null) return enrollment;
-    }
+      // account-2fa US-008: an instance that requires a second factor refuses the session to an account
+      // that has none, and answers an enrollment challenge instead — the two routes below are the only way
+      // to complete it. The policy is read only after the account's own factor is ruled out, so a user who
+      // already has 2FA keeps the sign-in step US-006 pins.
+      //
+      // A missing master key drops the requirement instead of enforcing it: the enrollment routes cannot
+      // seal a secret without it (503), so enforcing would lock every account out of the instance — and a
+      // deployment that lost the key could not be signed into to turn the setting off again. The warning is
+      // the only trace, because the sign-in still succeeds.
+      if (await this.instanceSecurity.requireTwoFactor()) {
+        const enrollment = await this.enrollmentChallenge(user);
+        if (enrollment !== null) return enrollment;
+      }
 
-    // Branch fix B1: the hash proved above must still be the account's password at the moment the session
-    // is written, read under the user row lock every password write takes. A change that commits while
-    // this request is hashing therefore refuses this sign-in — 401, like a wrong password — instead of
-    // handing out a session its bulk revocation has already run past; and a change that arrives later
-    // waits for the session, then revokes it. Without the fence the new session would refresh for good,
-    // because a password change leaves `tokenVersion` alone.
-    const verifiedHash = user.passwordHash;
-    return this.issueSession(user, client, async () => {
-      const locked = await this.authRepo.lockUser(user.id);
-      return locked !== null && !locked.disabled && locked.passwordHash === verifiedHash;
+      // Branch fix B1: the hash proved above must still be the account's password at the moment the session
+      // is written, read under the user row lock every password write takes. A change that commits while
+      // this request is hashing therefore refuses this sign-in — 401, like a wrong password — instead of
+      // handing out a session its bulk revocation has already run past; and a change that arrives later
+      // waits for the session, then revokes it. Without the fence the new session would refresh for good,
+      // because a password change leaves `tokenVersion` alone.
+      const verifiedHash = user.passwordHash;
+      return this.issueSession(user, client, async () => {
+        const locked = await this.authRepo.lockUser(user.id);
+        return locked !== null && !locked.disabled && locked.passwordHash === verifiedHash;
+      });
     });
   }
 

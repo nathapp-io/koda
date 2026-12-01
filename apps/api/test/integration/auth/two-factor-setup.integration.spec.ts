@@ -12,7 +12,7 @@ import { resetDb } from '../../helpers/reset-db';
 import { createTestPrismaClient } from '../../helpers/test-prisma';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { fixtureDb } from '../../helpers/action-context';
-import { waitForBlockedWrite as waitForBlockedWriteProbe } from '../../helpers/wait-for-blocked-write';
+import { backendPid, waitForBlockedWrite as waitForBlockedWriteProbe } from '../../helpers/wait-for-blocked-write';
 
 /**
  * account-2fa US-002 — the account 2FA status and the password-confirmed setup, on real PostgreSQL.
@@ -67,12 +67,12 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
   const row = () => db.userTwoFactor.findUnique({ where: { userId } });
 
   /**
-   * Resolves once some backend is waiting on a lock — that is, once the in-flight `setup` request has
+   * Resolves once a backend is blocked by the holding transaction — that is, once the in-flight `setup` request has
    * reached the write the transaction above blocks (M1). See `waitForBlockedWrite` for why a fixed sleep
    * cannot answer this and why the request is also asserted not to have answered yet.
    */
-  const waitForBlockedWrite = (pending: Promise<unknown>): Promise<void> =>
-    waitForBlockedWriteProbe(db, pending, 'the setup request');
+  const waitForBlockedWrite = (holdingPid: number, pending: Promise<unknown>): Promise<void> =>
+    waitForBlockedWriteProbe(db, holdingPid, pending, 'the setup request');
 
   beforeAll(async () => {
     await resetDb();
@@ -175,11 +175,13 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
     const enabler = createTestPrismaClient();
     let updated!: () => void;
     let release!: () => void;
+    let holdingPid!: number;
     const updateDone = new Promise<void>((resolve) => { updated = resolve; });
     const holdLock = new Promise<void>((resolve) => { release = resolve; });
 
     const enabling = enabler.$transaction(async (tx) => {
       await tx.$executeRaw`UPDATE "UserTwoFactor" SET "enabledAt" = now() WHERE "userId" = ${userId}`;
+      holdingPid = await backendPid(tx);
       updated();
       await holdLock;
     });
@@ -189,7 +191,7 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
       // The request now reads the pending row (the enable is uncommitted) and blocks on its own write.
       const raced = setup({ password: TEST_PASSWORD });
       raced.catch(() => undefined);
-      await waitForBlockedWrite(raced);
+      await waitForBlockedWrite(holdingPid, raced);
       release();
       await enabling;
 
@@ -214,6 +216,7 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
     const enroller = createTestPrismaClient();
     let inserted!: () => void;
     let release!: () => void;
+    let holdingPid!: number;
     const insertDone = new Promise<void>((resolve) => { inserted = resolve; });
     const holdLock = new Promise<void>((resolve) => { release = resolve; });
 
@@ -221,6 +224,7 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
       await tx.$executeRaw`
         INSERT INTO "UserTwoFactor" ("userId", "secretEncrypted", "enabledAt", "createdAt", "updatedAt")
         VALUES (${userId}, ${'concurrent'}, NULL, now(), now())`;
+      holdingPid = await backendPid(tx);
       inserted();
       await holdLock;
     });
@@ -230,7 +234,7 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
       // The request finds no row, and its insert now waits on the uncommitted one above.
       const raced = setup({ password: TEST_PASSWORD });
       raced.catch(() => undefined);
-      await waitForBlockedWrite(raced);
+      await waitForBlockedWrite(holdingPid, raced);
       release();
       await enrolling;
 

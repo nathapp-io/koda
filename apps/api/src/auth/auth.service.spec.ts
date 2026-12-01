@@ -225,6 +225,37 @@ describe('AuthService', () => {
     vi.clearAllMocks();
   });
 
+  it('D-5: re-reads the factor after acquiring the login user lock, before issuing a session', async () => {
+    const passwordHash = await bcrypt.hash('Password123!', 4);
+    mockAuthRepository.findUserByEmail.mockResolvedValue({ ...mockUser, passwordHash });
+    let enabled = false;
+    mockTwoFactorService.isEnabled.mockImplementation(async () => enabled);
+    mockTwoFactorChallenges.create.mockResolvedValue({ token: 'challenge', expiresAt: new Date() });
+    let announce!: () => void;
+    let release!: () => void;
+    const reachedLock = new Promise<void>((resolve) => { announce = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mockAuthRepository.lockUser.mockImplementation(async () => {
+      announce();
+      await gate;
+      return { passwordHash, disabled: false };
+    });
+    // Exercise the real session service's fence contract, not just token signing.
+    mockAuthSessions.start.mockImplementation(async (_input, fence) => await fence());
+    const signingIn = service.login({ email: mockUser.email, password: 'Password123!' }, SESSION_CLIENT);
+    try {
+      await reachedLock;
+      enabled = true; // Activation committed while login was waiting for the shared user lock.
+      release();
+      await expect(signingIn).resolves.toMatchObject({ twoFactorRequired: true, enrollmentRequired: false });
+      expect(mockAuthSessions.start).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await signingIn;
+      mockTwoFactorService.isEnabled.mockImplementation(async () => false);
+    }
+  });
+
   describe('binding-derived sessions', () => {
     it.each([[true, 'ADMIN'], [false, 'MEMBER']] as const)('AC-9/10: global admin %s yields %s', async (admin, role) => {
       mockMembership.isGlobalAdmin.mockResolvedValue(admin);
