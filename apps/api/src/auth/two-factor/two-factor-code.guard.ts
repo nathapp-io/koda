@@ -55,11 +55,7 @@ export class TwoFactorCodeGuard implements CanActivate {
   }
 
   /** The step-up itself: a presented recovery code, else the library guard's TOTP verification. */
-  private async verify(
-    ctx: ExecutionContext,
-    userId: string,
-    recoveryCode: unknown,
-  ): Promise<boolean> {
+  private async verify(ctx: ExecutionContext, userId: string, recoveryCode: unknown): Promise<boolean> {
     if (typeof recoveryCode === 'string' && recoveryCode.length > 0) {
       // True means this request won the single use: a used, unknown or malformed code is one refusal, so
       // a client that guesses cannot tell a code it already spent from one that never existed.
