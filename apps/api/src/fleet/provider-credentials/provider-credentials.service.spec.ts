@@ -91,8 +91,10 @@ describe('ProviderCredentialsService', () => {
 
   it('US-003 AC-6: keyStatus returns vault_off without resolving when disabled', async () => {
     const { service, repository } = setup(false);
+    const resolve = vi.spyOn(service, 'resolve');
 
     await expect(service.keyStatus('p1', 'tavily')).resolves.toBe('vault_off');
+    expect(resolve).not.toHaveBeenCalled();
     expect(repository.findActiveCandidates).not.toHaveBeenCalled();
   });
 
