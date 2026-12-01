@@ -3,7 +3,7 @@
   "feature": "account-2fa",
   "branchName": "feat/account-2fa",
   "createdAt": "2026-12-01T03:59:14.803Z",
-  "updatedAt": "2026-12-01T09:57:52.300Z",
+  "updatedAt": "2026-12-01T10:08:18.506Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1024,14 +1024,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Three UI components and one account-page insertion follow existing form/API patterns; handling passwords, TOTP secrets and recovery codes mandates the security strategy."
+        "reasoning": "Three UI components and one account-page insertion follow existing form/API patterns; handling passwords, TOTP secrets and recovery codes mandates the security strategy.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/settings/account.vue",
@@ -1071,7 +1074,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c2375943cce8534deacaf4fff25625885ffe0e9e"
     },
     {
       "id": "US-013",
