@@ -110,7 +110,21 @@
       "useCode": "使用验证器验证码",
       "submit": "验证",
       "back": "返回",
-      "challengeExpired": "本次登录步骤已过期，请重新登录。"
+      "challengeExpired": "本次登录步骤已过期，请重新登录。",
+      "statusOff": "两步验证已关闭",
+      "statusOn": "两步验证已开启",
+      "codesRemaining": "剩余 {count} 个恢复码",
+      "unavailable": "两步验证暂不可用",
+      "loadFailed": "无法加载两步验证状态",
+      "setup": "设置两步验证",
+      "password": "当前密码",
+      "passwordRequired": "请输入当前密码",
+      "continue": "继续",
+      "secret": "密钥：",
+      "qrAlt": "验证器应用的二维码",
+      "verify": "验证并启用",
+      "recoveryCodesWarning": "请将这些恢复码保存在安全的位置。每个恢复码只能使用一次。",
+      "copyCodes": "复制恢复码"
     },
     "register": {
       "title": "Koda",

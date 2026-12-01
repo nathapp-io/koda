@@ -110,7 +110,21 @@
       "useCode": "Use an authenticator code",
       "submit": "Verify",
       "back": "Back",
-      "challengeExpired": "Your sign-in step has expired. Sign in again."
+      "challengeExpired": "Your sign-in step has expired. Sign in again.",
+      "statusOff": "Two-factor authentication is off",
+      "statusOn": "Two-factor authentication is on",
+      "codesRemaining": "{count} recovery codes remaining",
+      "unavailable": "Two-factor authentication is unavailable",
+      "loadFailed": "Could not load two-factor authentication status",
+      "setup": "Set up two-factor authentication",
+      "password": "Current password",
+      "passwordRequired": "Enter your current password",
+      "continue": "Continue",
+      "secret": "Secret:",
+      "qrAlt": "QR code for your authenticator app",
+      "verify": "Verify and enable",
+      "recoveryCodesWarning": "Save these recovery codes somewhere safe. Each code can be used once.",
+      "copyCodes": "Copy codes"
     },
     "register": {
       "title": "Koda",

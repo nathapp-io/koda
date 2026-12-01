@@ -124,6 +124,7 @@ const onSubmit = handleSubmit(async values => {
       <Button type="submit" :disabled="isSubmitting">{{ t('auth.account.submit') }}</Button>
       </form>
     </div>
+    <AccountTwoFactor />
     <AccountSessions ref="sessionsSection" />
   </section>
 </template>

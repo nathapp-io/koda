@@ -257,6 +257,7 @@ function mountAccountPage(): ReturnType<typeof mountSfc> {
     components: {
       Button: { template: '<button><slot /></button>' },
       Badge: { template: '<span><slot /></span>' },
+      AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' },
       AccountSessions,
     },
     alias: {
@@ -301,7 +302,7 @@ test('B1 reloads the session list after a successful password change and keeps o
 test('AC-14 places AccountSessions below the password form on the account page', () => {
   const m = mountSfc(webFile('pages', 'settings', 'account.vue'), {
     globals: { useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }), useHead: () => undefined, useAuth: () => ({ user: { value: null } }), useApi: () => ({ $api: { patch: jest.fn() } }) },
-    components: { Button: { template: '<button><slot /></button>' }, AccountSessions: accountSessionsStub },
+    components: { Button: { template: '<button><slot /></button>' }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountSessions: accountSessionsStub },
     alias: { '~/composables/usePasswordActions': { usePasswordActions: () => ({ changePassword: jest.fn() }), isCurrentPasswordWrong: () => false } },
   })
   const password = m.one('[id="password-form"]')
