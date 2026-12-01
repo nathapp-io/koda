@@ -7,6 +7,7 @@ import { CacheManager } from '@nathapp/nestjs-cache';
 import { AuthService } from './auth.service';
 import { AuthSessionService } from './sessions/auth-session.service';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
+import { TwoFactorChallengeStore, passwordFingerprint } from './two-factor/two-factor-challenge.store';
 import { PrismaAuthRepository } from './prisma-auth.repository';
 import { ConfigService } from '@nestjs/config';
 import { AppException, AuthException, ForbiddenAppException, NotFoundAppException } from '@nathapp/nestjs-common';
@@ -130,6 +131,13 @@ describe('AuthService', () => {
     discardUnusedFor: vi.fn(),
   };
 
+  /** account-2fa: `completeTwoFactorLogin` spends the claimed challenge before it issues anything. */
+  const mockTwoFactorChallenges = {
+    create: vi.fn(),
+    claimAttempt: vi.fn(),
+    consume: vi.fn(),
+  };
+
   /** auth-passwords US-005: the client facts every refresh presents. */
   const REFRESH_CLIENT = { uaHash: 'ua-hash-1', ip: '198.51.100.9' };
 
@@ -154,6 +162,7 @@ describe('AuthService', () => {
     mockAuthSessions.isActive.mockReset();
     mockAuthSessions.revokeAllForUser.mockReset();
     mockPasswordResetTokens.discardUnusedFor.mockReset();
+    Object.values(mockTwoFactorChallenges).forEach((m) => m.mockReset());
     Object.values(mockMembership).forEach((m) => m.mockReset());
 
     const module: TestingModule = moduleRef = await Test.createTestingModule({
@@ -170,6 +179,7 @@ describe('AuthService', () => {
         { provide: CacheManager, useValue: mockCacheManager },
         { provide: AuthSessionService, useValue: mockAuthSessions },
         { provide: PasswordResetTokenStore, useValue: mockPasswordResetTokens },
+        { provide: TwoFactorChallengeStore, useValue: mockTwoFactorChallenges },
       ],
     }).compile();
 
@@ -1247,6 +1257,87 @@ describe('AuthService', () => {
         .rejects.toBeInstanceOf(AuthException);
 
       expect(mockAuthSessions.revokeAllForUser).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * account-2fa: the code step of a two-factor sign-in. The challenge guard has already claimed the
+   * attempt; the completion spends the challenge and issues the session behind the password fence.
+   */
+  describe('completeTwoFactorLogin', () => {
+    const challenge = {
+      id: 'challenge-1',
+      userId: mockUser.id,
+      passwordFingerprint: 'fingerprint-of-stored-hash',
+      enrollment: false,
+      attempts: 1,
+      expiresAt: new Date('2030-01-01T00:00:00.000Z'),
+    };
+
+    it('spends the challenge and issues a session for its user', async () => {
+      mockTwoFactorChallenges.consume.mockResolvedValueOnce(true);
+
+      const response = await service.completeTwoFactorLogin(challenge, SESSION_CLIENT);
+
+      expect(Object.keys(response).sort()).toEqual(['accessToken', 'refreshToken', 'user']);
+      expect(mockTwoFactorChallenges.consume).toHaveBeenCalledExactlyOnceWith(challenge.id);
+      expect(mockAuthSessions.start).toHaveBeenCalledWith(expect.objectContaining({ userId: mockUser.id, client: SESSION_CLIENT }), expect.any(Function));
+    });
+
+    it('refuses a challenge another request already spent, issuing nothing', async () => {
+      mockTwoFactorChallenges.consume.mockResolvedValueOnce(false);
+
+      await expect(service.completeTwoFactorLogin(challenge, SESSION_CLIENT)).rejects.toBeInstanceOf(AuthException);
+      expect(mockAuthSessions.start).not.toHaveBeenCalled();
+      expect(mockAuthRepository.findUserById).not.toHaveBeenCalled();
+    });
+
+    it('refuses a user disabled between the password step and the code step', async () => {
+      mockTwoFactorChallenges.consume.mockResolvedValueOnce(true);
+      mockAuthRepository.findUserById.mockResolvedValue({ ...mockUser, disabled: true });
+
+      await expect(service.completeTwoFactorLogin(challenge, SESSION_CLIENT)).rejects.toBeInstanceOf(AuthException);
+      expect(mockAuthSessions.start).not.toHaveBeenCalled();
+    });
+
+    it('fences the session on the password hash the challenge was minted against', async () => {
+      mockTwoFactorChallenges.consume.mockResolvedValueOnce(true);
+      mockAuthRepository.lockUser.mockResolvedValue({ passwordHash: mockUser.passwordHash, disabled: false });
+
+      await service.completeTwoFactorLogin(challenge, SESSION_CLIENT);
+
+      const fence = mockAuthSessions.start.mock.calls[0][1] as () => Promise<boolean>;
+      // The stored hash is unchanged since the password step, so its fingerprint is the one the challenge
+      // carries — the value the password step itself wrote.
+      expect(passwordFingerprint(mockUser.passwordHash)).not.toBe(challenge.passwordFingerprint);
+      await expect(fence()).resolves.toBe(false);
+    });
+
+    it('lets the fence through when the stored hash is the one the challenge was minted against', async () => {
+      mockTwoFactorChallenges.consume.mockResolvedValueOnce(true);
+      mockAuthRepository.lockUser.mockResolvedValue({ passwordHash: mockUser.passwordHash, disabled: false });
+
+      await service.completeTwoFactorLogin(
+        { ...challenge, passwordFingerprint: passwordFingerprint(mockUser.passwordHash) },
+        SESSION_CLIENT,
+      );
+
+      const fence = mockAuthSessions.start.mock.calls[0][1] as () => Promise<boolean>;
+      await expect(fence()).resolves.toBe(true);
+      expect(mockAuthRepository.lockUser).toHaveBeenCalledWith(mockUser.id);
+    });
+
+    it('refuses under the lock when the password changed and the account is gone', async () => {
+      mockTwoFactorChallenges.consume.mockResolvedValueOnce(true);
+      mockAuthRepository.lockUser.mockResolvedValue(null);
+
+      await service.completeTwoFactorLogin(
+        { ...challenge, passwordFingerprint: passwordFingerprint(mockUser.passwordHash) },
+        SESSION_CLIENT,
+      );
+
+      const fence = mockAuthSessions.start.mock.calls[0][1] as () => Promise<boolean>;
+      await expect(fence()).resolves.toBe(false);
     });
   });
 });

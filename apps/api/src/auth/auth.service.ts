@@ -6,6 +6,7 @@ import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { CacheManager } from '@nathapp/nestjs-cache';
 import * as bcrypt from 'bcrypt';
 import { AuditRecorder } from '../audit/audit-recorder.service';
+import { bookkeeping } from '../action-context/audit-coverage';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -24,6 +25,11 @@ import { isUniqueViolation } from '../common/utils/prisma-errors';
 import { AuthSessionService } from './sessions/auth-session.service';
 import type { RefreshClient, SessionClient } from './sessions/refresh-client';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
+import {
+  TwoFactorChallengeStore,
+  passwordFingerprint,
+  type ClaimedChallenge,
+} from './two-factor/two-factor-challenge.store';
 
 export interface JwtPayload {
   sub: string;
@@ -53,6 +59,7 @@ export class AuthService {
     private readonly audit: AuditRecorder,
     private readonly authSessions: AuthSessionService,
     private readonly passwordResetTokens: PasswordResetTokenStore,
+    private readonly twoFactorChallenges: TwoFactorChallengeStore,
   ) {}
 
   async register(registerDto: RegisterDto, client: SessionClient) {
@@ -161,6 +168,42 @@ export class AuthService {
     return this.issueSession(user, client, async () => {
       const locked = await this.authRepo.lockUser(user.id);
       return locked !== null && !locked.disabled && locked.passwordHash === verifiedHash;
+    });
+  }
+
+  /**
+   * Completes a sign-in whose challenge a guard has already claimed (US-005's device of the challenge is
+   * the disable route's deletion; the completion itself is the seam US-006's sign-in route calls).
+   *
+   * The order is the point. `consume` spends the challenge first, so two requests presenting one token
+   * cannot both answer a session — the second reads `consumedAt` and is refused before anything is read.
+   * The fence then re-proves under the user row lock what the password step proved before the challenge
+   * existed: the account is still enabled and still has the very password hash the challenge was minted
+   * against. A password changed in between therefore answers 401 and issues nothing, exactly like a wrong
+   * password, instead of handing out a session the account's new owner never authorized.
+   *
+   * A 2FA row is not re-read here: turning the factor off deletes the user's unconsumed challenges in the
+   * same transaction (US-005, `clearForDisable`), so a challenge that still exists cannot outlive the
+   * factor it authenticates.
+   */
+  async completeTwoFactorLogin(challenge: ClaimedChallenge, client: SessionClient): Promise<AuthResponseDto> {
+    // The spend is bookkeeping, not an audited action: a challenge row's lifecycle is not something an
+    // operator reads the audit log for, and the session this may go on to issue has its own reason.
+    const consumed = await bookkeeping(
+      'auth.two-factor-challenge',
+      () => this.twoFactorChallenges.consume(challenge.id),
+    );
+    if (!consumed) throw new AuthException({}, 'auth.twoFactorChallengeInvalid');
+
+    const user = await this.authRepo.findUserById(challenge.userId);
+    if (!user || user.disabled) throw new AuthException({}, 'auth');
+
+    const fingerprint = challenge.passwordFingerprint;
+    return this.issueSession(user, client, async () => {
+      const locked = await this.authRepo.lockUser(challenge.userId);
+      return locked !== null
+        && !locked.disabled
+        && passwordFingerprint(locked.passwordHash) === fingerprint;
     });
   }
 

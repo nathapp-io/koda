@@ -10,6 +10,8 @@ import { RecoveryCodeService } from './recovery-code.service';
 interface TwoFactorCodeRequest {
   user?: KodaPrincipal;
   body?: unknown;
+  /** Set by `TwoFactorChallengeGuard` on the sign-in route: the challenge this request holds. */
+  twoFactorChallenge?: unknown;
 }
 
 /** The body field that presents a recovery code instead of a TOTP code, the name `TwoFactorCodeDto` uses. */
@@ -44,8 +46,11 @@ export class TwoFactorCodeGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest<TwoFactorCodeRequest>();
     const principal = req.user;
     // A 2FA step-up is a user's own account action: an agent key and a token without a session never
-    // reach the code check, exactly as `/auth/me` and the session routes answer them.
-    if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
+    // reach the code check, exactly as `/auth/me` and the session routes answer them. The sign-in route is
+    // the one caller with no session to offer — a challenge is its credential instead (see
+    // `TwoFactorChallengeGuard`), and it is the challenge the code is then checked against.
+    if (!isUserPrincipal(principal)) throw new AuthException({}, 'auth');
+    if (!principal.sessionId && req.twoFactorChallenge === undefined) throw new AuthException({}, 'auth');
 
     const recoveryCode = (req.body as Record<string, unknown> | undefined)?.[RECOVERY_CODE_FIELD];
 

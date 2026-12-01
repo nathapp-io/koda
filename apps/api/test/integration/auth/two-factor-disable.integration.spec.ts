@@ -5,6 +5,7 @@ import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
+import { hashChallengeToken, passwordFingerprint } from '../../../src/auth/two-factor/two-factor-challenge.store';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -111,12 +112,56 @@ describeDb('account 2FA disable (PG)', () => {
     await request(server).get('/api/auth/me').set(auth()).expect(200);
   });
 
-  // This is only the cleanup prerequisite. Once US-006 lands, add the HTTP sequence: create a challenge via
-  // /auth/login, disable through this session, then submit that exact challenge to /auth/login/2fa and expect 401.
-  it('AC-10 open prerequisite: disable removes unconsumed sign-in challenge rows pending the US-006 HTTP regression', async () => {
-    const challenge = await db.twoFactorChallenge.create({ data: { userId, tokenHash: randomUUID(), passwordFingerprint: 'fingerprint', expiresAt: new Date(Date.now() + 60_000) } });
+  /**
+   * The sign-in challenge the password step answers for a user with 2FA on: the row `POST /auth/2fa`
+   * deletion has to remove, minted exactly as the challenge store mints it (sha256 of the token, the
+   * fingerprint of the account's stored password hash, five minutes of life).
+   */
+  const signInChallenge = async (token: string) => {
+    const stored = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
+    return await db.twoFactorChallenge.create({
+      data: {
+        userId,
+        tokenHash: hashChallengeToken(token),
+        passwordFingerprint: passwordFingerprint(stored.passwordHash),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+  };
+
+  it('AC-10: a sign-in challenge created before the disable answers 401 on the completion route', async () => {
+    const token = randomUUID();
+    const challenge = await signInChallenge(token);
+
     await disable({ password: TEST_PASSWORD, '2fa': authenticator.generate(secret) }).expect(200);
+
+    // The route is the real one: the challenge the server still held for this account is gone, so the
+    // token cannot complete a sign-in any more. 401 `auth.twoFactorChallengeInvalid`, never a session.
+    const response = await request(server)
+      .post('/api/auth/login/2fa')
+      .send({ challengeToken: token, '2fa': authenticator.generate(secret) })
+      .expect(401);
+    expect(response.body.message).toBe('Your sign-in step has expired; sign in again');
+    expect(response.body).not.toHaveProperty('accessToken');
     expect(await db.twoFactorChallenge.findUnique({ where: { id: challenge.id } })).toBeNull();
+  });
+
+  it('AC-10 control: the same challenge does complete a sign-in before the disable, and only once', async () => {
+    const token = randomUUID();
+    await signInChallenge(token);
+    const code = authenticator.generate(secret);
+
+    const completed = await request(server)
+      .post('/api/auth/login/2fa')
+      .send({ challengeToken: token, '2fa': code })
+      .expect(200);
+    expect(data<Pair>(completed)).toMatchObject({ accessToken: expect.any(String), refreshToken: expect.any(String) });
+
+    // One challenge, one session: replaying the spent token is the same 401 the AC-10 case asserts.
+    await request(server)
+      .post('/api/auth/login/2fa')
+      .send({ challengeToken: token, '2fa': code })
+      .expect(401);
   });
 
   it('AC-11: missing password answers 403 without consuming the recovery code', async () => {

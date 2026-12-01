@@ -96,6 +96,44 @@
         ]
       }
     },
+    "/api/auth/login/2fa": {
+      "post": {
+        "operationId": "AuthController_completeTwoFactorLogin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorLoginRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown, expired, spent or unclaimed challenge"
+          },
+          "403": {
+            "description": "Missing or wrong two-factor code"
+          }
+        },
+        "summary": "Complete a two-factor sign-in with the challenge token and a code",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/refresh": {
       "post": {
         "operationId": "AuthController_refresh",
@@ -18140,6 +18178,23 @@
           "email",
           "password"
         ]
+      },
+      "TwoFactorLoginRequestDto": {
+        "type": "object",
+        "properties": {
+          "challengeToken": {
+            "type": "string",
+            "description": "The challenge token the password step answered for an account with two-factor on"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "The six-digit code the authenticator app shows"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "A recovery code the account printed earlier, instead of the authenticator code"
+          }
+        }
       },
       "UpdateProfileDto": {
         "type": "object",

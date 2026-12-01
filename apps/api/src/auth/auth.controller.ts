@@ -29,6 +29,9 @@ import { RequiresGuard } from '../permissions/requires.guard';
 import { AUTH_LOGIN_LIMIT, AUTH_LOGIN_TTL_MS } from './auth-throttle';
 import { KodaPrincipal, isUserPrincipal } from './principal/koda-principal.types';
 import { refreshClientFrom, sessionClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
+import { TwoFactorLoginRequestDto } from './two-factor/dto/two-factor.dto';
+import { TwoFactorChallengeGuard, type TwoFactorChallengedRequest } from './two-factor/two-factor-challenge.guard';
+import { TwoFactorCodeGuard } from './two-factor/two-factor-code.guard';
 
 /**
  * Permissions P1 (US-010): every auth route states its catalog key. The four session-starting routes
@@ -83,6 +86,35 @@ export class AuthController {
   async login(@Body() loginDto: LoginDto, @Req() req: RefreshRequestLike) {
     const data = await this.authService.login(loginDto, sessionClientFrom(req));
     return JsonResponse.Ok(data);
+  }
+
+  /**
+   * @design The code step of a two-factor sign-in: public like `login`, because its only credential is the
+   * challenge token the password step answered. The guards run in order — `TwoFactorChallengeGuard` claims
+   * one attempt and names the user, `TwoFactorCodeGuard` then checks the TOTP code or consumes a recovery
+   * code against that user — and the handler spends the challenge and issues the session. A challenge
+   * created before the factor was turned off no longer exists (US-005 deletes it with the factor), so the
+   * first guard answers 401 `auth.twoFactorChallengeInvalid` and no session is written.
+   */
+  @Post('login/2fa')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Complete a two-factor sign-in with the challenge token and a code' })
+  @ApiResponse({ status: 200, type: AuthResponseDto })
+  @ApiResponse({ status: 401, description: 'Unknown, expired, spent or unclaimed challenge' })
+  @ApiResponse({ status: 403, description: 'Missing or wrong two-factor code' })
+  @Public()
+  @UseGuards(RequiresGuard, TwoFactorChallengeGuard, TwoFactorCodeGuard)
+  @Requires('session.login')
+  @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
+  async completeTwoFactorLogin(
+    @Body() dto: TwoFactorLoginRequestDto,
+    @Req() req: TwoFactorChallengedRequest & RefreshRequestLike,
+  ) {
+    // The guards have already refused a request with no challenge; this keeps the handler honest if a
+    // later refactor drops one of them from the chain.
+    const challenge = req.twoFactorChallenge;
+    if (challenge === undefined) throw new AuthException({}, 'auth.twoFactorChallengeInvalid');
+    return JsonResponse.Ok(await this.authService.completeTwoFactorLogin(challenge, sessionClientFrom(req)));
   }
 
   /**

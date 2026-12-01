@@ -10,6 +10,7 @@ import { PrismaAuthRepository } from './prisma-auth.repository';
 import { AuthService } from './auth.service';
 import { AuthSessionService } from './sessions/auth-session.service';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
+import { TwoFactorChallengeStore } from './two-factor/two-factor-challenge.store';
 import { JwtAuthProvider } from './jwt-auth.provider';
 
 /**
@@ -93,6 +94,8 @@ describe('session activity cache fence', () => {
         { provide: AuthSessionService, useValue: mockAuthSessions },
         // auth-passwords US-003: `changePassword` takes the reset-token store; this suite never uses it.
         { provide: PasswordResetTokenStore, useValue: { discardUnusedFor: vi.fn(async () => 0) } },
+        // account-2fa: the challenge store `completeTwoFactorLogin` spends; this suite never signs in.
+        { provide: TwoFactorChallengeStore, useValue: { create: vi.fn(), claimAttempt: vi.fn(), consume: vi.fn() } },
         { provide: AuditRecorder, useValue: mockAuditRecorder },
         { provide: MembershipService, useValue: mockMembership },
         { provide: AUTH_CFG, useValue: mockAuthConfig },

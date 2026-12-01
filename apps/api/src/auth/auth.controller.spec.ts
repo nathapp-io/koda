@@ -12,6 +12,9 @@ import { PermissionService } from '../permissions/permission.service';
 import { REQUIRES_METADATA } from '../permissions/requires.decorator';
 import { refreshClientOf, sessionClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
 import { TRUSTED_PROXIES } from '../common/trusted-proxies';
+import { TwoFactorForceGuard } from '@nathapp/nestjs-auth-2fa';
+import { RecoveryCodeService } from './two-factor/recovery-code.service';
+import { TwoFactorChallengeStore } from './two-factor/two-factor-challenge.store';
 
 describe('AuthController', () => {
   let controller: AuthController;
@@ -54,6 +57,7 @@ const mockUser = {
     generateRefreshToken: vi.fn(),
     logout: vi.fn(),
     registrationStatus: vi.fn(),
+    completeTwoFactorLogin: vi.fn(async () => mockTokenResponse),
   };
 
   beforeEach(async () => {
@@ -67,6 +71,12 @@ const mockUser = {
           provide: PermissionService,
           useValue: { can: vi.fn(async () => ({ allowed: true, reason: 'granted' })) },
         },
+        // account-2fa: the sign-in completion route lists `TwoFactorChallengeGuard` and
+        // `TwoFactorCodeGuard`, so the module context instantiates both and their dependencies have to
+        // resolve here. This suite asserts the controller's metadata and handlers, never a 2FA decision.
+        { provide: TwoFactorChallengeStore, useValue: { create: vi.fn(), claimAttempt: vi.fn(), consume: vi.fn() } },
+        { provide: RecoveryCodeService, useValue: { consume: vi.fn(async () => true), replace: vi.fn(), remaining: vi.fn() } },
+        { provide: TwoFactorForceGuard, useValue: { canActivate: vi.fn(async () => true) } },
       ],
     }).compile();
 
@@ -88,6 +98,7 @@ const mockUser = {
       ['me', 'auth.me.read'],
       ['updateMe', 'auth.me.update'],
       ['logout', 'session.logout'],
+      ['completeTwoFactorLogin', 'session.login'],
     ] as const)('%s declares @Requires(%s)', (handler, key) => {
       const fn = (AuthController.prototype as unknown as Record<string, object>)[handler];
       expect(Reflect.getMetadata(REQUIRES_METADATA, fn)).toEqual({
@@ -98,10 +109,35 @@ const mockUser = {
     });
 
     it('keeps @Public() on the four session-starting routes', () => {
-      const proto = AuthController.prototype as unknown as Record<string, object>;
+      const proto = AuthController.prototype as unknown as Record<string, unknown>;
       for (const handler of ['register', 'registrationStatus', 'login', 'refresh']) {
         expect(Reflect.getMetadata(IS_PUBLIC_KEY, proto[handler])).toBe(true);
       }
+    });
+
+    it('keeps @Public() on the two-factor code step, whose only credential is the challenge token', () => {
+      const proto = AuthController.prototype as unknown as Record<string, unknown>;
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, proto['completeTwoFactorLogin'])).toBe(true);
+    });
+  });
+
+  describe('POST /auth/login/2fa', () => {
+    it('completes the sign-in for the challenge the guard claimed, with the presented client', async () => {
+      const challenge = { id: 'challenge-1', userId: mockUser.id };
+
+      const result = await controller.completeTwoFactorLogin(
+        { challengeToken: 'tok-1', '2fa': '123456' },
+        { ...REQUEST, twoFactorChallenge: challenge } as never,
+      );
+
+      expect(result).toBeInstanceOf(JsonResponse);
+      expect(result.data).toEqual(mockTokenResponse);
+      expect(authService.completeTwoFactorLogin).toHaveBeenCalledWith(challenge, sessionClientFrom(REQUEST));
+    });
+
+    it('refuses a request that reaches the handler without a claimed challenge', async () => {
+      await expect(controller.completeTwoFactorLogin({ challengeToken: 'tok-1' }, REQUEST as never))
+        .rejects.toBeInstanceOf(AuthException);
     });
   });
 
@@ -405,6 +441,13 @@ const mockUser = {
     it('does not throttle refresh beyond the global default', () => {
       const proto = AuthController.prototype as unknown as Record<string, unknown>;
       expect(Reflect.getMetadata(LIMIT_KEY, proto['refresh'] as object)).toBeUndefined();
+    });
+
+    it('throttles the two-factor code step at the login limit', () => {
+      const proto = AuthController.prototype as unknown as Record<string, unknown>;
+      const handlerFn = proto['completeTwoFactorLogin'] as object;
+      expect(Reflect.getMetadata(LIMIT_KEY, handlerFn)).toBe(5);
+      expect(Reflect.getMetadata(TTL_KEY, handlerFn)).toBe(60000);
     });
 
     it('throttles the anonymous registration probe at 30/min', () => {

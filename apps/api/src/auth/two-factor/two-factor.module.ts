@@ -11,6 +11,8 @@ import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { RecoveryCodeService } from './recovery-code.service';
 import { TwoFactorCodeGuard } from './two-factor-code.guard';
+import { TwoFactorChallengeGuard } from './two-factor-challenge.guard';
+import { TwoFactorChallengeStore } from './two-factor-challenge.store';
 import { TwoFactorStoreModule } from './two-factor-store.module';
 import { TwoFactorService } from './two-factor.service';
 
@@ -36,6 +38,11 @@ import { TwoFactorService } from './two-factor.service';
  * nowhere, so `TwoFactorForceGuard` is a provider here — its four tokens come from the dynamic module
  * above, which exports them — and `TwoFactorCodeGuard` wraps it with recovery-code consumption. Both are
  * exported for the same reason the others are: the controller that applies them lives in `AuthModule`.
+ *
+ * US-005 adds the sign-in challenge the disable route deletes: `TwoFactorChallengeStore` (its writes) and
+ * `TwoFactorChallengeGuard` (the claim a sign-in route makes before checking a code). They live here, not
+ * in `AuthModule`, because they are two-factor data access like the rest; US-006 completes the sign-in
+ * that reads them.
  */
 @Module({
   imports: [
@@ -56,7 +63,7 @@ import { TwoFactorService } from './two-factor.service';
       twoFactorSettingProvider: { useExisting: KodaTwoFactorSettingProvider },
     }),
   ],
-  providers: [TwoFactorService, RecoveryCodeService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorCodeGuard],
+  providers: [TwoFactorService, RecoveryCodeService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorCodeGuard, TwoFactorChallengeStore, TwoFactorChallengeGuard],
   exports: [
     TwoFactorAuthModule,
     TwoFactorService,
@@ -64,6 +71,8 @@ import { TwoFactorService } from './two-factor.service';
     CurrentPasswordGuard,
     TwoFactorForceGuard,
     TwoFactorCodeGuard,
+    TwoFactorChallengeStore,
+    TwoFactorChallengeGuard,
   ],
 })
 export class TwoFactorModule {}

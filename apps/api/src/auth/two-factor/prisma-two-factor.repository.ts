@@ -21,6 +21,28 @@ export interface TwoFactorSettingRow {
 }
 
 /**
+ * A claimed sign-in (or enrollment) challenge: the row every authenticated step after the password reads.
+ * The token itself is never stored — `tokenHash` is what a presented token is looked up by.
+ */
+export interface TwoFactorChallengeRow {
+  id: string;
+  userId: string;
+  passwordFingerprint: string;
+  enrollment: boolean;
+  attempts: number;
+  expiresAt: Date;
+}
+
+/** The columns a challenge insert names; `attempts`, `consumedAt` and `createdAt` keep their defaults. */
+export interface TwoFactorChallengeInsert {
+  userId: string;
+  tokenHash: string;
+  passwordFingerprint: string;
+  enrollment: boolean;
+  expiresAt: Date;
+}
+
+/**
  * The outcome of a pending-setup write: `'written'` when the new secret is the stored pending one, and
  * `'enabled'` when 2FA is on for the account, so nothing was written.
  */
@@ -138,6 +160,55 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
     await this.db.twoFactorChallenge.deleteMany({ where: { userId, consumedAt: null } });
     await this.db.twoFactorRecoveryCode.deleteMany({ where: { userId } });
     await this.db.userTwoFactor.deleteMany({ where: { userId } });
+  }
+
+  /** Stores one challenge row. The caller has already hashed the token; the plaintext never reaches here. */
+  async createChallenge(input: TwoFactorChallengeInsert): Promise<void> {
+    await this.db.twoFactorChallenge.create({ data: input });
+  }
+
+  /**
+   * Counts one attempt against the challenge `tokenHash` and answers the row it belongs to, or null when
+   * there was nothing to count an attempt on.
+   *
+   * The condition is the whole decision (spec §"TwoFactorChallengeStore"): one conditional update matches
+   * only an unconsumed, unexpired challenge of this kind that still has attempts left, so two requests
+   * presenting the same token cannot both be the fifth attempt, and a token of the other kind (an
+   * enrollment challenge on a sign-in route) matches nothing. Postgres makes the second statement wait for
+   * the first and re-evaluate its condition against the committed row, so the count is exact.
+   */
+  async claimChallengeAttempt(
+    tokenHash: string,
+    enrollment: boolean,
+    now: Date,
+    maxAttempts: number,
+  ): Promise<TwoFactorChallengeRow | null> {
+    const { count } = await this.db.twoFactorChallenge.updateMany({
+      where: { tokenHash, enrollment, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: maxAttempts } },
+      data: { attempts: { increment: 1 } },
+    });
+    if (count === 0) return null;
+
+    const row = await this.db.twoFactorChallenge.findUnique({
+      where: { tokenHash },
+      select: {
+        id: true, userId: true, passwordFingerprint: true, enrollment: true, attempts: true, expiresAt: true,
+      },
+    });
+    return row;
+  }
+
+  /**
+   * Marks the challenge `id` consumed, answering whether this caller was the one that changed it. The
+   * single conditional statement is the single-use guarantee: a second request presenting the same token
+   * finds `consumedAt` already set and may not go on to issue a session.
+   */
+  async consumeChallenge(id: string, now: Date): Promise<boolean> {
+    const { count } = await this.db.twoFactorChallenge.updateMany({
+      where: { id, consumedAt: null },
+      data: { consumedAt: now },
+    });
+    return count > 0;
   }
 
   /** How many recovery codes of `userId` are still unused. */

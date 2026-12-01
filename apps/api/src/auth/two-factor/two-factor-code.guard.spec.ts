@@ -141,4 +141,19 @@ describe('TwoFactorCodeGuard', () => {
     expect(consume).not.toHaveBeenCalled();
     expect(canActivate).not.toHaveBeenCalled();
   });
+
+  it('admits a session-less principal that holds a claimed sign-in challenge, still checking its code', async () => {
+    const request = {
+      user: { actorType: 'user', id: 'u1', email: 'u1@example.test' },
+      body: { '2fa': '123456' },
+      twoFactorChallenge: { id: 'challenge-1', userId: 'u1' },
+    };
+    const ctx = { switchToHttp: () => ({ getRequest: () => request }) } as unknown as ExecutionContext;
+
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+
+    // The challenge is the credential the missing session would have been, and the code is still checked.
+    expect(canActivate.mock.calls).toEqual([[ctx]]);
+    expect(consume).not.toHaveBeenCalled();
+  });
 });

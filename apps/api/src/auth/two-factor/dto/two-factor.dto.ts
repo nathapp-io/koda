@@ -109,3 +109,41 @@ export class TwoFactorRecoveryCodesRequestDto {
   @IsString()
   recoveryCode?: string;
 }
+
+/**
+ * The body a sign-in completes with: the challenge token its password step answered, and either factor.
+ *
+ * The token is the request's only credential — the route is public and the code step has no session — so
+ * `TwoFactorChallengeGuard` reads it before anything else runs. `2fa` and `recoveryCode` keep the names
+ * and the optional-not-`@IsNotEmpty()` treatment the account routes use: a missing code must answer the
+ * guard's 403/40005, not a field validation 400, and an unknown or spent token answers 401 from the
+ * challenge guard either way.
+ */
+export class TwoFactorLoginRequestDto {
+  @ApiProperty({
+    description: 'The challenge token the password step answered for an account with two-factor on',
+    required: false,
+    type: String,
+  })
+  @IsOptional()
+  @IsString()
+  challengeToken?: string;
+
+  @ApiProperty({
+    description: 'The six-digit code the authenticator app shows',
+    required: false,
+    type: String,
+  })
+  @IsOptional()
+  @IsString()
+  '2fa'?: string;
+
+  @ApiProperty({
+    description: 'A recovery code the account printed earlier, instead of the authenticator code',
+    required: false,
+    type: String,
+  })
+  @IsOptional()
+  @IsString()
+  recoveryCode?: string;
+}

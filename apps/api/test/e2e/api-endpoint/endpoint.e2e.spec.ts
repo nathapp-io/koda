@@ -28,6 +28,10 @@ import { PrismaClient } from '../../../src/generated/prisma/client';
 import { CombinedAuthGuard } from '../../../src/auth/guards/combined-auth.guard';
 import { SKILL_RESOLVER, SkillResolver } from '../../../src/skills/skill-resolver';
 import { createHmac, randomUUID } from 'node:crypto';
+import * as bcrypt from 'bcrypt';
+import { authenticator } from 'otplib';
+import { encryptToken } from '../../../src/common/utils/encryption.util';
+import { hashChallengeToken, passwordFingerprint } from '../../../src/auth/two-factor/two-factor-challenge.store';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { resetDb } from '../../helpers/reset-db';
@@ -7663,5 +7667,92 @@ describeIntegration('GLOBAL and PROJECT provider credential endpoints', () => {
     );
     refusal(await request(server()).patch(`${PROJECT}/${foreign.id}`).set(projectAdmin()).send({ name: 'hijacked' }).expect(404), 'fleet.providerCredentials.notFound.404');
     refusal(await request(server()).delete(`${PROJECT}/${foreign.id}`).set(projectAdmin()).expect(404), 'fleet.providerCredentials.notFound.404');
+  });
+});
+
+/**
+ * account-2fa — `POST /api/auth/login/2fa`, the code step of a two-factor sign-in.
+ *
+ * The route's only credential is the challenge token the password step answers, so the cases seed the
+ * challenge row the challenge store would have written (sha256 of the token, the fingerprint of the
+ * account's stored hash) and present that token. US-010 adds the remaining 2FA routes to their own block.
+ */
+describeIntegration('two-factor sign-in completion endpoint', () => {
+  const KEY_VARIABLE = 'TWO_FACTOR_ENCRYPTION_KEY';
+  const MASTER_KEY = '0123456789abcdef'.repeat(4);
+  const LOGIN_2FA = '/api/auth/login/2fa';
+  const PASSWORD = 'Password123!';
+  let app: NathApplication;
+  let db: PrismaClient;
+  let previousKey: string | undefined;
+  let userId: string;
+  let secret: string;
+  const server = () => app.getHttpServer();
+
+  /** The challenge the password step answers for this account, as the challenge store writes it. */
+  const signInChallenge = async (): Promise<string> => {
+    const token = randomUUID();
+    const stored = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
+    await db.twoFactorChallenge.create({ data: {
+      userId,
+      tokenHash: hashChallengeToken(token),
+      passwordFingerprint: passwordFingerprint(stored.passwordHash),
+      expiresAt: new Date(Date.now() + 60_000),
+    } });
+    return token;
+  };
+
+  beforeAll(async () => {
+    previousKey = process.env[KEY_VARIABLE];
+    process.env[KEY_VARIABLE] = MASTER_KEY;
+    try {
+      await resetDb();
+      app = await bootHttpApp({ registrationEnabled: false });
+    } finally {
+      if (previousKey === undefined) delete process.env[KEY_VARIABLE];
+      else process.env[KEY_VARIABLE] = previousKey;
+    }
+    db = fixtureDb(app);
+  }, 90_000);
+
+  afterAll(async () => { await app?.close(); });
+
+  beforeEach(async () => {
+    resetThrottle(app);
+    secret = authenticator.generateSecret();
+    const user = await db.user.create({ data: {
+      email: `${randomUUID()}@example.test`, name: 'E2E Two Factor', passwordHash: await bcrypt.hash(PASSWORD, 4),
+    } });
+    userId = user.id;
+    await grantBaseline(db, { type: 'USER', id: userId });
+    await db.userTwoFactor.create({ data: {
+      userId, secretEncrypted: encryptToken(secret, MASTER_KEY), enabledAt: new Date(),
+    } });
+  });
+
+  it('completes a two-factor sign-in with a challenge and a code (happy path)', async () => {
+    const token = await signInChallenge();
+
+    const signedIn = body<{ accessToken: string; refreshToken: string }>(
+      await request(server()).post(LOGIN_2FA)
+        .send({ challengeToken: token, '2fa': authenticator.generate(secret) })
+        .expect(200),
+    );
+
+    expect(signedIn.accessToken).toEqual(expect.any(String));
+    expect(signedIn.refreshToken).toEqual(expect.any(String));
+    // The challenge is single use: the same token cannot mint a second session.
+    refusal(await request(server()).post(LOGIN_2FA)
+      .send({ challengeToken: token, '2fa': authenticator.generate(secret) })
+      .expect(401), 'auth.twoFactorChallengeInvalid.40000');
+  });
+
+  it('refuses an unknown challenge token with 401 (error case)', async () => {
+    const response = await request(server()).post(LOGIN_2FA)
+      .send({ challengeToken: 'not-a-token', '2fa': authenticator.generate(secret) })
+      .expect(401);
+
+    refusal(response, 'auth.twoFactorChallengeInvalid.40000');
+    expect(response.body).not.toHaveProperty('data');
   });
 });
