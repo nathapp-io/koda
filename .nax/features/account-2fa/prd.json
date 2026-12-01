@@ -3,7 +3,7 @@
   "feature": "account-2fa",
   "branchName": "feat/account-2fa",
   "createdAt": "2026-12-01T03:59:14.803Z",
-  "updatedAt": "2026-12-01T03:59:14.803Z",
+  "updatedAt": "2026-12-01T04:51:00.718Z",
   "userStories": [
     {
       "id": "US-001",
@@ -34,14 +34,17 @@
         "configuration"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Several new storage/config providers and a prescribed dynamic-module integration require concurrency and DI tests; cryptographic credentials require the security strategy."
+        "reasoning": "Several new storage/config providers and a prescribed dynamic-module integration require concurrency and DI tests; cryptographic credentials require the security strategy.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/config/provider-credentials.config.ts",
@@ -118,7 +121,11 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "9fc9e583e8915bfbe87c2bc00d50eeefc86a6599"
     },
     {
       "id": "US-002",
@@ -220,7 +227,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-003",
@@ -275,7 +285,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-004",
@@ -336,7 +349,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-005",
@@ -388,7 +404,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-006",
@@ -486,7 +505,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-007",
@@ -575,7 +597,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-008",
@@ -652,7 +677,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-009",
@@ -773,7 +801,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-010",
@@ -823,7 +854,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-011",
@@ -916,7 +950,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-012",
@@ -991,7 +1028,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-013",
@@ -1060,7 +1100,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-014",
@@ -1114,7 +1157,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-015",
@@ -1216,7 +1262,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     }
   ],
   "analysis": "FEATURE AND BASELINE. Complete the account-profile/account-sessions arc for R3-50 with personal TOTP, ten one-time recovery codes, two-step sign-in, instance-wide enrollment at next sign-in, and audited administrator reset. This is an enhancement to an established Bun/Turborepo monorepo, not greenfield. The API owns persistence, auth, workflow and permission rules; the web remains a thin client. The actual web framework is Nuxt 4/Vue SSR, not the supplied autodetected Next.js (apps/web/pages/login.vue:69; .nax/mono/apps/web/context.md:20). Read the matching .nax/mono/apps/{api,web}/context.md before implementation. Codebase-memory and nathapp documentation MCP tools are not exposed in this drafting host, so discovery used direct reads/text search rather than graph queries. The platform capability catalog identifies @nathapp/nestjs-auth-2fa for TOTP (.nax/rules/nathapp-packages.md:39); implementation should verify installed ~4.8 exports with available documentation tools, not hand-roll a TOTP verifier. No application changes or runtime validation were performed while drafting this PRD.\n\nAUTH SEAMS AND DEPENDENTS. AuthService.login already performs bcrypt verification, timing equalization for unknown accounts, disabled-account refusal and a password-hash fence under lockUser before creating a session (apps/api/src/auth/auth.service.ts:137-166). Preserve these defenses. issueSession creates JWT material but returns it only after AuthSessionService.start accepts its transactional fence (apps/api/src/auth/auth.service.ts:270-299). Reuse that seam for second-step completion; do not create a parallel token issuer. Login becomes AuthResponseDto | TwoFactorChallengeDto; pending enabledAt=null is not enabled. A challenge response creates no session and exposes no access/refresh token. Completion must consume the challenge exactly once and fence disabled/password-fingerprint/enabled-factor state under the same user lock used by password writes. sessionClientFrom captures the completing request's user-agent and trusted-proxy client IP, never Fastify req.ip. AuthController already returns JsonResponse.Ok and declares @Public, RequiresGuard/session.login, and AUTH_LOGIN_LIMIT/AUTH_LOGIN_TTL_MS (apps/api/src/auth/auth.controller.ts:72-86). Mirror these conventions for challenge routes. AuthModule's dynamic auth module sees only its own imports, which explains its repository/session leaf modules (apps/api/src/auth/auth.module.ts:102-154). The 2FA dynamic module must import the new TwoFactorStoreModule internally as well as at the outer module level. Keep the store leaf limited to PrismaModule and ConfigBridgeModule to avoid auth/users/approvals dependency cycles. The repository export from this internal leaf is a DI seam, not a public business interface; TwoFactorModule exposes services/guards/library tokens, not repository access to consumers.\n\nCONFIG AND MIGRATION. Mirror providerCredentialsConfig's optional encryption key shape (apps/api/src/config/provider-credentials.config.ts:5-30), ConfigBridgeModule's typed factory/export (apps/api/src/config/config-bridge.module.ts:78-93), and APP_CONFIG_LOAD registration (apps/api/src/config/app-config.module.ts:26-42). Add TWO_FACTOR_ENCRYPTION_KEY as optional 64-hex Joi input, a global module-test stub and .env.example documentation. It is separate from VCS/provider keys. Never supply an implicit fallback or log secrets, codes or raw challenges. Add @nathapp/nestjs-auth-2fa ~4.8.0 and otplib/qrcode peers plus qrcode types, updating bun.lock via installation. Four tables and User relations land in 20261221100000_two_factor; InstanceSecuritySetting lands in 20261221110000_instance_security_setting. Neither migration seeds rows. Missing setting means false, so existing accounts and sessions remain unchanged. All four auth-table accesses go through PrismaTwoFactorRepository; use generated Prisma client imports from src/generated/prisma/client. Verify migration-to-schema consistency using a temporary Prisma config with shadowDatabaseUrl and regenerate the Prisma client. Deploy migrations before code/config activation. Removing the key refuses enrollment and enforcement-on writes; existing factors fail closed. Only enforcement for users without an enabled factor is skipped with a warning when the key is absent, preventing an instance-wide lockout.\n\nGUARDS, ACTION CONTEXT AND AUDIT. ActionContextInterceptor runs after guards and supplies anonymous SYSTEM/rest or principal context to handlers (apps/api/src/action-context/action-context.interceptor.ts:13-50). Guard writes therefore need explicit runWithActionContext plus catalogued bookkeeping or ContextlessWriteError occurs in dev/test. TwoFactorCodeGuard wraps both recovery consumption and delegated library force verification in USER/request.user.id context and auth.two-factor-verify. TwoFactorChallengeGuard wraps claimAttempt in SYSTEM/anonymous context and the same bookkeeping reason before populating request.user={id: challenge.userId}. This deliberately minimal challenge user has no actorType/sessionId: challenge handlers must not call isUserPrincipal, whereas every own-account route must explicitly require a user principal with sessionId, returning 401 to agents or session-less tokens. Handlers use auth.two-factor-challenge for challenge create/consume and auth.two-factor-setup for pending-secret upserts. Session start already uses auth.session-start (apps/api/src/action-context/audit-coverage.reasons.ts:38). Extend EXPECTED_REASON_IDS without dropping assertions. Business writes enable/disable/regenerate/reset/security setting must use transactional audit, not a bookkeeping escape. Enrollment audit actor is the enrolling USER because the challenge guard sets request.user before interception. Direct pending-secret verification must await provider.verify; false gives 40006, thrown errors propagate, unlike the library force guard which catches provider verification errors.\n\nCONCURRENCY AND SECURITY. Replay claims are database-backed, unique by sha256(secret):step, accepting a code once per secret/30-second step. Delete an expired matching replay claim then insert; only isUniqueViolation(error, 'key') becomes false, all other errors propagate. Recovery consumption is one conditional usedAt update, not read-check-write. Password guard precedes factor guard so a wrong password never spends a code. Enable uses an enabledAt=null conditional update with recovery replacement and audit in one transaction, so a losing concurrent enable gets 409 and cannot overwrite the winning codes. Challenges use 32 random bytes/base64url, hash-only storage, a five-minute lifetime, kind binding, five atomically claimed attempts total and one successful consume. Enrollment setup shares the same budget with enroll. Disable/reset remove unconsumed challenges; completion also rechecks password fingerprint, disabled state and enabled factor under lock. Enable/disable retain existing sessions; reset ends them. SPEC CONFLICT: US-004 AC7 explicitly requires the recovery-code row used to authorize regeneration to have observable usedAt after regeneration, while blanket replacement prose deletes all old rows. Preserve the AC as authoritative: do not replace its observation with row absence. The regeneration implementation must retain that consumed-row evidence while invalidating old codes and returning exactly ten new codes. The descriptions qualify blanket deletion on this path. The replay-store non-unique failure HTTP status is deliberately unspecified; do not pin a status the library does not promise.\n\nPERMISSIONS, APPROVALS AND ADMIN RESET. Add auth.twoFactor.read/manage as implicit own-data any keys and instance.security.read/update as global keys, update approvable at default medium risk (catalog seams apps/api/src/permissions/catalog.ts:77,126). Global admin wildcard already expands to new keys; no role mutation is needed. The role-matrix cell count is currently 256 (apps/api/src/permissions/role-matrix.spec.ts:224), becoming 258 then 260 with intentional snapshot regeneration. AdminUsersController already uses @ApprovalGated, ApprovalRouteGate.run and ApprovalPending (apps/api/src/users/admin-users.controller.ts:48-79). UserRouteCommands registers create/update and loads execution principals (apps/api/src/users/user-route.commands.ts:11-61); add resetTwoFactor and a matching security-update command with parsed inputs, preserving execution-time authorization. Pending 202 must not mutate anything. Gated-operation count starts at 150 (apps/api/src/approvals/approval-openapi.contract.spec.ts:202,296-298), becomes 151 then 152; update exact operation lists and the permission-contract.integration.spec.ts count pins. UsersAdminService provides existing self/owner protection and safe afterCommit.defer(evict) behavior (apps/api/src/users/users-admin.service.ts:101-160). Reset must reject self, unknown, protected owner and no enabled factor; then lock the user and clear/revoke/audit in one transaction. Add SessionRevokeReason 'two-factor-reset' (baseline apps/api/src/auth/sessions/auth-session.domain.ts:16). Evict each revoked session under its cache lock only after the outer approval transaction commits, not merely the user auth-state key. PrismaUsersRepository currently maps six fields across list/get/create/update (apps/api/src/users/prisma-users.repository.ts:19-46,65-74); include enabled factor relation consistently so every UserAdminRecord/Dto has correct twoFactorEnabled. Update positional service constructor fixtures, DTO expectations and variant registration tests without removing old assertions.\n\nWEB AUTH AND COOKIE CONTRACT. useAuth.login currently returns Promise<void>, always setting shared koda_user and clearing sessionUnavailable (apps/web/composables/useAuth.ts:57-72). It must return LoginOutcome and only set user for signedIn; verify/enroll hydrate user after BFF success. Preserve register/invite/refresh behavior. Login page uses vee-validate/zod, login-error role=alert, extractApiError and safeRedirectPath (apps/web/pages/login.vue:50,69-115); maintain safe redirects, reset notice, registration visibility and existing accessibility while adding password/code/enrollment/recovery states. Challenge 401 resets to password with localized expiry; 403 retains the current step and API error. Existing login mocks resolving undefined in login.spec.ts/login-redirect.spec.ts/login-accessibility.spec.ts must resolve {status:'signedIn'}. BFF login currently always sets cookies (apps/web/server/api/auth/login.post.ts:18-22). Detect challenge before any cookie call; pass only its four fields. server/utils/api.ts unwraps wrapped/flat responses, forwards trusted IP and user-agent and writes secure httpOnly cookies (apps/web/server/utils/api.ts:3-16,46-78,94-136); extend auth response typing without weakening status/cookie protections. New BFF routes handle verification and enrollment; setup uses the generic proxy via useAuth.startEnrollment. Pages/components call composables/useApi, never raw $fetch (.nax/rules/web.md:18-27). The client body is always '2fa' for a TOTP; recoveryCode is exclusive in recovery mode.\n\nACCOUNT/ADMIN UI AND I18N. Account page renders profile/password and refreshes AccountSessions after password changes (apps/web/pages/settings/account.vue:58-78,82-128). Insert AccountTwoFactor after password and before AccountSessions without breaking that refresh. Share TwoFactorSetupPanel and RecoveryCodesPanel between account and enrollment. QR is a data URL, secret is interpolated code text, passwords/OTPs use schema-backed forms. Plaintext codes live only in ephemeral component state and Copy joins them with newline; no persistent browser state. Status errors show inline alert+Retry; unavailable hides actions. Turn-off uses destructive useConfirm, not native confirm. Admin users already loads independent role data and key-gates controls (apps/web/pages/admin/users.vue:15-31,92-142,183-248); retain this behavior. Extend AdminUser and useAdminUsers with resetTwoFactor, following its dynamic apiPath and replace patterns (apps/web/composables/useAdminUsers.ts:5-11,37-70). Reset visibility requires user.update, enabled factor and another user's row. Security page switch requires instance.security.update and must restore its previous value on failure or 202, showing pending rather than success. Add canReadSecurity to layout's admin-read OR and security crumb, with Security link immediately after Users (apps/web/layouts/default.vue:57,75,121,326-328). Palette uses global permissions and go() commands (apps/web/components/CommandPalette.vue:19-29,45,79-110); add a read-gated Security destination. Keep inline layout links and pinned source order. All new literal keys need targeted en/zh inserts under auth.twoFactor/admin.security/admin.users/nav.security; do not reformat locale files or alter the closed auth.account parity group. Extend nav gate tables, page section stubs and row fixtures additively. US-015 updates master-plan Status and Decisions and closes audit R3-50 alongside UI delivery (docs/ux/redesign/MASTER-PLAN.md:46-70; docs/ux/redesign/AUDIT-2026-11.md:256).\n\nTEST AND DELIVERY PLAN. Preserve exactly US-001..US-015 and the binding workdirs/dependencies, including the explicit endpoint-e2e-only US-010 exception. All stories touch auth/credentials/access control and use three-session-tdd. Module/DI compilation tests are DB-free src/**/*.spec.ts unit specs with mocked external collaborators, never integration specs. DB-backed behavior uses actual PG, HTTP guard chains, shared canRunDbTests gate and fixtureDb/action context; existing profile integration is a fixture model (apps/api/test/integration/auth/profile-update.integration.spec.ts:13-46). Append an isolated key-configured describeIntegration block to the existing endpoint e2e suite, retaining all prior cases (apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts:1-68). Generate TOTP using otplib authenticator.generate or clone({epoch}); use vi.useFakeTimers({toFake:['Date']}) and advance Date 30 seconds for another accepted code, restoring real timers. Set/delete encryption env before bootHttpApp and restore it after; key-unset cases use their own app. ResetThrottle before each integration case and between repeated throttled calls so 429 does not mask five-attempt behavior. Use fresh users for state-changing journeys and restore enforcement after enrollment tests. DB-mode checks require KODA_DB_TESTS=1 outside NAX_SANDBOXED=1; skipped suites are not verification. Use host testScoped and avoid parallel reset-based runs against the same database. Web Jest uses mount-sfc and mocked $api/$fetch/forwardToApi to pin exact routes, bodies, cookie non-setting, gates and transitions. Preserve all existing assertions while adding explicit provider/guard stubs and union narrowing. Regenerate root openapi.json after each API contract change; do not manually edit generated CLI code or AGENTS.md. US-005 and US-009 have final invalidated-challenge HTTP ACs whose completion seam lands in sibling US-006; retain AC ownership and binding dependencies rather than duplicating login implementation or introducing cycles. Shared module/schema/OpenAPI/count files require additive merge care across sibling stories. Done means all supplied ACs and failure-table rows are delivered while non-2FA login and existing register/invite/refresh/session behavior remain intact.\n\nREFINE SELF-AUDIT. Re-read spec.md:976-1210 and checked every one of its 189 acceptance criteria against the same story's acceptanceCriteria. Preservation map (spec ordinal -> draft ordinal): US-001 1..15 -> 1..15; US-002 1..15 -> 1..15; US-003 1..11 -> 1..11; US-004 1..14 -> 1..14; US-005 1..10 -> 1..10; US-006 1..15 -> 1..15; US-007 1..11 -> 1..11; US-008 1..15 -> 1..15; US-009 1..13 -> 1..13; US-010 1..10 -> 1..10; US-011 1..14 -> 1..14; US-012 1..13 -> 1..13; US-013 1..9 -> 1..9; US-014 1..9 -> 1..9; US-015 1..15 -> 1..15. All returned values, exact error text, route/body identifiers and trailing regression qualifiers survive, including same execution context, already completed, unchanged secrets/codes/settings, no sessions, next time step and deferred navigation. No deprecated file/grep/verbatim AC tags occur. The supplied composite endpoint assertions remain intact rather than losing one half during simplification. Clarified US-011 AC1/2 so forwardToApi's actual {status,body} result contains the specified payload; this is not a different BFF response. Clarified the existing redirect assertions using navigateTo(safeRedirectPath(route.query.redirect)), retaining their as-a-password-sign-in qualifier.\n\nAll 15 stories already had negative paths: US-001 invalid key/storage failure/key-unset provider; US-002 wrong password/key/agent/session-less token; US-003 wrong code/no setup/already enabled/concurrent loser; US-004 invalid code/missing code/password/replay; US-005 wrong password/code and invalidated challenge; US-006 exhausted/expired/unknown/consumed/wrong-kind and credential fence; US-007 unauthorized/invalid boolean/key-unset/approval pending; US-008 wrong code/no setup/wrong-kind/exhausted/credential fence; US-009 self/off/unknown/owner/unauthorized/pending; US-010 endpoint refusals; US-011 upstream 401 and page 401/403; US-012 load/enable errors; US-013 401/403; US-014 cancellation and mutation errors; US-015 pending/errors/missing keys. No failure path was removed. Failure-table row map: setup key unset -> US-002 AC8; existing factor key unset -> US-001 AC15; enforcement-on key unset -> US-007 AC5; replay-store failure -> US-001 AC8; TOTP reuse -> US-004 AC10; wrong/missing password -> US-002 AC7/16, US-004 AC8/15, US-005 AC5/11; missing factor -> US-004 AC9; invalid factor -> US-003 AC5, US-004 AC3/6/10, US-006 AC11; enable/setup conflicts -> US-002 AC9, US-003 AC6/7/8; challenge validity/budget -> US-006 AC7/8/9/10/15, US-008 AC9/10/13; changed credentials/reset/disable -> US-005 AC10, US-006 AC12/13/14 and US-009 AC13; unavailable enforcement fallback -> US-008 AC14; admin reset refusals -> US-009 AC6/7/8/9; web 401 -> US-011 AC13; web load retry -> US-012 AC12; security 202 -> US-015 AC4.\n\nRetained the three missing-password criteria derived from the failure table. Added ten concrete design/regression criteria: existing provider config resolution (US-001), other-session survival after enable (US-003), no-factor ordinary login (US-006), original status fields with required false (US-007), original user DTO values (US-009), ordinary useAuth hydration (US-011), non-enrollment login branch (US-013), off-state setup controls (US-014), user.update reset gating and existing Users nav (US-015). These are preservation of spec behavior or current code, not new feature scope. New pending-reset hardening remains suggestedCriteria rather than masquerading as a supplied spec AC. Each assertion is observable through response, exception, metadata, state, DOM or a collaborator call.\n\nCodebase-fit correction: useApi's request returns unwrap<T>(response) rather than HTTP status (apps/web/composables/useApi.ts:295-360). Therefore a page cannot inspect a fictitious status property on the security PATCH result. Existing approval-aware clients distinguish ApprovalRequestSummary by permissionKey (apps/web/composables/useProviderCredentials.ts:56-58,103-115; apps/web/composables/useAdminOutbox.ts:6-8,45-47). US-015 now names this data seam and uses realistic pending-response fixtures; no invented patchRaw API, public isPendingAnswer helper or new dependency is required. BFF forwardToApi remains a separate {status,body} interface (apps/web/server/utils/api.ts:94-136). Preserve both AuthEnvelope.data and UnwrappedAuth typings for new response fields. US-004's contradictory recovery-row deletion prose is still qualified in favor of its unchanged AC7, not hidden or deleted.\n\nAll contextFiles match the spec's explicit Context Files lists exactly, within the five-file cap. Every entry is an existing file or an upstream dependency output, never that story's own new output. expectedFiles still matches the declared Creates lists. All 15 ids, workdirs and dependencies remain exactly binding; none was optimized away. Reduced complexity for prescribed integration/reuse where evidence supports it: US-001/US-004/US-008 are complex rather than expert; US-010/US-012/US-013 are medium rather than complex. US-006 and US-009 retain expert classification for session-fencing and privilege/cache/transaction risk. Every story retains three-session-tdd under the mandatory security override, with specific reasoning. Rechecked all 16 feature-level Out of Scope bullets in spec.md:499-516 verbatim against top-level outOfScope; none was dropped or hoisted from a story-local AC block. Repeated close-boundary exclusions in relevant Scope Out clauses. No title/scope excludes its own tests, outputs or implementations. This is a document self-audit, not a claim that application tests have run.",
