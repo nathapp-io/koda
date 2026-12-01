@@ -89,6 +89,13 @@ describe('ProviderCredentialsService', () => {
     await expect(service.resolve({ projectId: 'p1', repoId: null, providerId: 'openrouter' })).resolves.toBeNull();
   });
 
+  it('US-003 AC-6: keyStatus returns vault_off without resolving when disabled', async () => {
+    const { service, repository } = setup(false);
+
+    await expect(service.keyStatus('p1', 'tavily')).resolves.toBe('vault_off');
+    expect(repository.findActiveCandidates).not.toHaveBeenCalled();
+  });
+
   it('AC-7: resolve returns null and avoids repository access when disabled', async () => {
     const { service, repository } = setup(false);
     await expect(service.resolve({ projectId: 'p1', repoId: 'r1', providerId: 'openrouter' })).resolves.toBeNull();

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { JsonResponse } from '@nathapp/nestjs-common';
+import { JsonResponse, ValidationAppException } from '@nathapp/nestjs-common';
 import { ApprovalGated } from '../../approvals/route/approval-gated.decorator';
 import { ApprovalPending } from '../../approvals/route/approval-pending';
 import { ApprovalRedeemHeader } from '../../approvals/route/approval-redeem-header.decorator';
@@ -17,6 +17,8 @@ import {
   ProviderCredentialDto,
   UpdateProviderCredentialDto,
 } from './dto/provider-credential.dto';
+import { ProviderKeyStatusDto } from './dto/provider-key-status.dto';
+import { PROVIDER_ID_PATTERN } from './provider-credential.domain';
 import { PROJECT_PROVIDER_CREDENTIAL_ROUTE_VARIANTS } from './provider-credential-route.commands';
 import { ProviderCredentialsService } from './provider-credentials.service';
 
@@ -39,6 +41,23 @@ export class ProjectProviderCredentialsController {
     private readonly credentials: ProviderCredentialsService,
     private readonly routeGate: ApprovalRouteGate,
   ) {}
+
+  @Get('status/:providerId')
+  @Requires('project.credential.read')
+  @ApiOperation({ summary: 'Read whether a search provider key is available to this project' })
+  @ApiParam({ name: 'providerId', required: true, schema: { type: 'string', pattern: PROVIDER_ID_PATTERN.source } })
+  @ApiResponse({ status: 200, type: ProviderKeyStatusDto })
+  @ApiResponse({ status: 400, description: 'Invalid providerId' })
+  @ApiResponse({ status: 403, description: 'project.credential.read is missing in this project' })
+  async keyStatus(@Param('providerId') providerId: string, @CurrentProject() project: ProjectContext) {
+    if (!PROVIDER_ID_PATTERN.test(providerId)) {
+      throw new ValidationAppException({ providerId: 'invalid', property: 'providerId' }, 'fleet.providerCredentials.validation');
+    }
+    const dto = Object.assign(new ProviderKeyStatusDto(), {
+      status: await this.credentials.keyStatus(project.project.id, providerId),
+    });
+    return JsonResponse.Ok(dto);
+  }
 
   @Get()
   @Requires('project.credential.read')

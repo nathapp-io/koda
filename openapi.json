@@ -8840,6 +8840,57 @@
         ]
       }
     },
+    "/api/projects/{slug}/provider-credentials/status/{providerId}": {
+      "get": {
+        "operationId": "ProjectProviderCredentialsController_keyStatus",
+        "parameters": [
+          {
+            "name": "providerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyStatusDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid providerId"
+          },
+          "403": {
+            "description": "project.credential.read is missing in this project"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read whether a search provider key is available to this project",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/provider-credentials": {
       "get": {
         "operationId": "ProjectProviderCredentialsController_list",
@@ -22688,6 +22739,22 @@
             "description": "Whether the credential is disabled"
           }
         }
+      },
+      "ProviderKeyStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "available",
+              "missing",
+              "vault_off"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ]
       },
       "CreateProjectProviderCredentialDto": {
         "type": "object",
