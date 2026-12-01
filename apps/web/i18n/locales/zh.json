@@ -113,6 +113,7 @@
       "challengeExpired": "本次登录步骤已过期，请重新登录。",
       "enrollRequired": "组织要求启用两步验证。请完成设置以继续登录。",
       "loadingSetup": "正在准备验证器设置…",
+      "setupFailed": "无法准备您的验证器设置。",
       "statusOff": "两步验证已关闭",
       "statusOn": "两步验证已开启",
       "codesRemaining": "剩余 {count} 个恢复码",

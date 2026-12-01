@@ -119,6 +119,10 @@ export class TwoFactorService {
    * valid code from adjacent steps, and only the one whose update matched an `enabledAt IS NULL` row may
    * replace the recovery codes. The loser rolls back and answers 409, so the codes a client holds are
    * always the ones the winner stored.
+   *
+   * That update also carries the secret this code was verified against (branch fix B3): a second setup
+   * that replaced the pending secret in between makes the update match nothing, and the activation is
+   * refused instead of enabling an authenticator the presented code never proved.
    */
   async enable(userId: string, code: string | undefined): Promise<TwoFactorEnableDto> {
     const row = await this.repo.findSetting(userId);
@@ -141,7 +145,9 @@ export class TwoFactorService {
 
     const recoveryCodes = await this.audit.audited(
       async () => {
-        if ((await this.repo.enablePendingSetting(userId)) === 0) throw twoFactorAlreadyEnabled();
+        if ((await this.repo.enablePendingSetting(userId, row.secretEncrypted)) === 0) {
+          throw await this.activationRefusal(userId);
+        }
         return await this.recoveryCodes.replace(userId);
       },
       () => ({
@@ -154,6 +160,20 @@ export class TwoFactorService {
     );
 
     return { recoveryCodes };
+  }
+
+  /**
+   * Why a conditional activation changed no row (branch fix B3).
+   *
+   * Two things can make the update match nothing, and they answer differently. A row that is enabled now
+   * means a concurrent enable won the race: 409 `twoFactorAlreadyEnabled`. Anything else — no row, or a
+   * pending row holding a different secret than the one verified — means the enrollment this request
+   * proved is no longer the pending one, so the client has to start setup again: 409 `twoFactorNotSetUp`.
+   * Neither answer issues recovery codes, and the row the update did not match is left untouched.
+   */
+  private async activationRefusal(userId: string): Promise<ConflictAppException> {
+    const row = await this.repo.findSetting(userId);
+    return row !== null && row.enabledAt !== null ? twoFactorAlreadyEnabled() : twoFactorNotSetUp();
   }
 
   /**
@@ -188,12 +208,22 @@ export class TwoFactorService {
    * `recoveryCode` is the code the caller authorized with, if any: its row keeps its `usedAt` across the
    * replacement, so the record that the code was spent outlives the set it belonged to. Every other old
    * code is deleted, because all of them stopped working the moment this set exists.
+   *
+   * The replacement takes the enabled factor's row lock first and refuses when it no longer matches
+   * (branch fix B5). The guards ran outside this transaction, so a disable or an admin reset can commit
+   * between authorizing the request and replacing the codes; without the lock two regenerations could
+   * both delete the old set before either inserts — leaving both sets usable under READ COMMITTED — or a
+   * regeneration could insert codes after a disable cleared them. The lock order is the one `disable`
+   * and `clearForDisable` already take: the factor row before the recovery-code rows.
    */
   async regenerateRecoveryCodes(userId: string, recoveryCode?: string): Promise<TwoFactorEnableDto> {
     const preserved = recoveryCode === undefined ? undefined : hashRecoveryCode(recoveryCode);
 
     const recoveryCodes = await this.audit.audited(
-      async () => await this.recoveryCodes.replace(userId, preserved),
+      async () => {
+        if (!(await this.repo.lockEnabledFactor(userId))) throw twoFactorNotSetUp();
+        return await this.recoveryCodes.replace(userId, preserved);
+      },
       () => ({
         key: 'auth.twoFactor.manage',
         resourceType: 'user',

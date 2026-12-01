@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globa
 import * as Vue from 'vue'
 import { h } from 'vue'
 import { join } from 'path'
-import { mountSfc, webFile, type Mounted } from '../helpers/mount-sfc'
+import { mountSfc, loadSfc, webFile, type Mounted } from '../helpers/mount-sfc'
 import { enI18n } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
 
@@ -15,9 +15,19 @@ const t = enI18n().t
 
 const attrStub = (tag: string) => ({ inheritAttrs: false, setup(_p: unknown, { attrs, slots }: { attrs: Record<string, unknown>; slots: Record<string, (() => unknown) | undefined> }) { return () => h(tag, attrs, slots.default?.() as never) } })
 
-function mountLogin(options: { loginResult?: unknown; startImpl?: () => Promise<unknown>; enrollImpl?: () => Promise<unknown> } = {}) {
+function mountLogin(options: {
+  loginResult?: unknown
+  startImpl?: () => Promise<unknown>
+  enrollImpl?: () => Promise<unknown>
+  /** The composable the page uses: the stubs by default, or a real `useAuth()` for an envelope test. */
+  auth?: unknown
+  /** Mount the real `TwoFactorSetupPanel` so its QR `<img>` and secret `<code>` can be asserted. */
+  realSetupPanel?: boolean
+} = {}) {
   const login = jest.fn(async () => options.loginResult ?? { status: 'signedIn' })
-  const startEnrollment = jest.fn(options.startImpl ?? (async () => ({ secret: 'secret', otpauthUrl: 'otpauth://test', qrCodeDataUrl: 'data:image/png;base64,qr' })))
+  const startEnrollment = options.startImpl === undefined
+    ? jest.fn(async () => ({ secret: 'secret', otpauthUrl: 'otpauth://test', qrCodeDataUrl: 'data:image/png;base64,qr' }))
+    : jest.fn(options.startImpl)
   const enrollTwoFactor = jest.fn(options.enrollImpl ?? (async () => ({ id: 'u1' })))
   const navigateTo = jest.fn()
   const toastError = jest.fn()
@@ -26,13 +36,15 @@ function mountLogin(options: { loginResult?: unknown; startImpl?: () => Promise<
   const mounted = mountSfc(pagePath, {
     globals: {
       useRoute: () => ({ query: { redirect: '/demo/fleet' } }), useRegistrationStatus: () => ({ open: false, load: jest.fn() }), useHead: jest.fn(),
-      useAuth: () => ({ login, startEnrollment, enrollTwoFactor }), useAppToast: () => ({ success: jest.fn(), error: toastError }), useI18n: () => enI18n(), navigateTo,
+      useAuth: () => options.auth ?? { login, startEnrollment, enrollTwoFactor }, useAppToast: () => ({ success: jest.fn(), error: toastError }), useI18n: () => enI18n(), navigateTo,
       onMounted: (fn: () => void) => fn(), ref: Vue.ref,
     }, alias,
     components: {
       FormField: { template: '<div><slot :componentField="{}" /></div>' }, FormItem: { template: '<div><slot /></div>' }, FormLabel: attrStub('label'), FormControl: { template: '<div><slot /></div>' }, FormMessage: { template: '<div />' },
       Input: attrStub('input'), Button: attrStub('button'), NuxtLink: attrStub('a'),
-      TwoFactorSetupPanel: { props: ['setup'], emits: ['submit-code'], template: '<div data-testid="setup-panel"><span>{{ setup.secret }}</span><button type="button" data-testid="setup-submit" @click="$emit(\'submit-code\', \'654321\')">submit-code</button></div>' },
+      TwoFactorSetupPanel: options.realSetupPanel === true
+        ? loadSfc(webFile('components', 'TwoFactorSetupPanel.vue'), { useI18n: () => enI18n() })
+        : { props: ['setup'], emits: ['submit-code'], template: '<div data-testid="setup-panel"><span>{{ setup.secret }}</span><button type="button" data-testid="setup-submit" @click="$emit(\'submit-code\', \'654321\')">submit-code</button></div>' },
       RecoveryCodesPanel: { props: ['codes'], emits: ['done'], template: '<div data-testid="recovery-panel"><span v-for="code in codes">{{ code }}</span><button type="button" data-testid="recovery-continue" @click="$emit(\'done\')">Continue</button></div>' },
     },
   })
@@ -100,7 +112,9 @@ describe('login enforced enrollment (US-013)', () => {
     await settle()
     expect(startEnrollment).toHaveBeenCalledWith('ch-2')
     const auth = await loadAuth()
-    await auth.startEnrollment('ch-2')
+    // The proxy answers the API's envelope; the composable is what turns it into the setup DTO (B1).
+    composableEnv.fetch.mockResolvedValueOnce({ ret: 0, data: { secret: 'secret', otpauthUrl: 'otpauth://test', qrCodeDataUrl: 'data:image/png;base64,qr' } })
+    await expect(auth.startEnrollment('ch-2')).resolves.toEqual({ secret: 'secret', otpauthUrl: 'otpauth://test', qrCodeDataUrl: 'data:image/png;base64,qr' })
     expect(composableEnv.fetch).toHaveBeenCalledWith('/api/auth/login/2fa/setup', { method: 'POST', body: { challengeToken: 'ch-2' } })
     expect(mounted.text()).toContain('secret')
     mounted.unmount()
@@ -153,6 +167,112 @@ describe('login enforced enrollment (US-013)', () => {
     await submit(mounted, 'form')
     expect(mounted.find('[data-testid="login-2fa-form"]')).toHaveLength(1)
     expect(mounted.find('[data-testid="login-2fa-enroll"]')).toHaveLength(0)
+    mounted.unmount()
+  })
+
+  /**
+   * Branch fix B1: the setup call goes through the generic `/api/**` proxy, so the browser receives the
+   * API's `JsonResponse`, not the setup DTO. These cases pin the unwrapping at the composable boundary and
+   * what the real panel renders from it.
+   */
+  const SETUP = {
+    secret: 'JBSWY3DPEHPK3PXP',
+    otpauthUrl: 'otpauth://totp/Koda:user%40example.test?secret=JBSWY3DPEHPK3PXP',
+    qrCodeDataUrl: 'data:image/png;base64,QR-OF-SETUP',
+  }
+
+  test('B1: startEnrollment resolves the setup DTO out of the API envelope', async () => {
+    composableEnv.fetch.mockResolvedValueOnce({ ret: 0, data: SETUP })
+    const auth = await loadAuth()
+
+    await expect(auth.startEnrollment('ch-2')).resolves.toEqual(SETUP)
+    expect(composableEnv.fetch).toHaveBeenCalledWith('/api/auth/login/2fa/setup', { method: 'POST', body: { challengeToken: 'ch-2' } })
+  })
+
+  test('B1: startEnrollment refuses an answer that is not a setup instead of returning it', async () => {
+    composableEnv.fetch.mockResolvedValueOnce({ ret: 0, data: { secret: 'only-the-secret' } })
+    const auth = await loadAuth()
+
+    await expect(auth.startEnrollment('ch-2')).rejects.toBeInstanceOf(apiModule.ApiError)
+  })
+
+  test('B1: the enrollment step renders the QR source and the manual secret from the envelope', async () => {
+    composableEnv.fetch.mockResolvedValueOnce({ ret: 0, data: SETUP })
+    const realAuth = await loadAuth()
+    // Only `startEnrollment` is real here: the page selects the step from `login`, which the stub answers.
+    const auth = { ...realAuth, login: jest.fn(async () => ({ status: 'twoFactor', enrollmentRequired: true, challengeToken: 'ch-2' })) }
+    const { mounted } = mountLogin({ auth, realSetupPanel: true })
+
+    await submit(mounted, 'form')
+    await settle()
+
+    const image = mounted.one('img')
+    expect(image?.props.src).toBe(SETUP.qrCodeDataUrl)
+    expect(image?.props.alt).toBe(t('auth.twoFactor.qrAlt'))
+    expect(mounted.text()).toContain(SETUP.secret)
+    mounted.unmount()
+  })
+
+  /**
+   * Branch fix B6: a setup that fails for any reason other than an expired challenge must not strand the
+   * user on a step with nothing to render.
+   */
+  test('B6: a failed setup offers Retry and Back instead of a blank step', async () => {
+    const startEnrollment = jest.fn(async () => {
+      throw Object.assign(new Error('Setup is temporarily unavailable'), { statusCode: 503, message: 'Setup is temporarily unavailable' })
+    })
+    const { mounted } = mountLogin({
+      loginResult: { status: 'twoFactor', enrollmentRequired: true, challengeToken: 'ch-2' },
+      startImpl: startEnrollment as unknown as () => Promise<unknown>,
+    })
+
+    await submit(mounted, 'form')
+    await settle()
+
+    expect(mounted.find('[data-testid="login-2fa-enroll"]')).toHaveLength(1)
+    expect(mounted.find('[data-testid="login-2fa-enroll-failed"]')).toHaveLength(1)
+    expect(mounted.find('[data-testid="setup-panel"]')).toHaveLength(0)
+    expect(mounted.find('[data-testid="login-2fa-enroll-retry"]')).toHaveLength(1)
+    expect(mounted.find('[data-testid="login-2fa-enroll-back"]')).toHaveLength(1)
+    expect(mounted.text()).toContain('Setup is temporarily unavailable')
+    mounted.unmount()
+  })
+
+  test('B6: Retry after a failed setup renders the panel it could not load the first time', async () => {
+    const startEnrollment = jest.fn(async () => ({ secret: SETUP.secret, otpauthUrl: SETUP.otpauthUrl, qrCodeDataUrl: SETUP.qrCodeDataUrl }))
+    startEnrollment.mockRejectedValueOnce(Object.assign(new Error('network drop'), { statusCode: 502 }))
+    const { mounted } = mountLogin({
+      loginResult: { status: 'twoFactor', enrollmentRequired: true, challengeToken: 'ch-2' },
+      startImpl: startEnrollment as unknown as () => Promise<unknown>,
+    })
+    await submit(mounted, 'form')
+    await settle()
+    expect(mounted.find('[data-testid="login-2fa-enroll-failed"]')).toHaveLength(1)
+
+    await click(mounted, 'login-2fa-enroll-retry')
+
+    expect(mounted.find('[data-testid="login-2fa-enroll-failed"]')).toHaveLength(0)
+    expect(mounted.find('[data-testid="setup-panel"]')).toHaveLength(1)
+    expect(mounted.text()).toContain(SETUP.secret)
+    expect(startEnrollment).toHaveBeenCalledTimes(2)
+    mounted.unmount()
+  })
+
+  test('B6: Back after a failed setup returns to the password form and drops the challenge', async () => {
+    const startEnrollment = jest.fn(async () => {
+      throw Object.assign(new Error('boom'), { statusCode: 500 })
+    })
+    const { mounted } = mountLogin({
+      loginResult: { status: 'twoFactor', enrollmentRequired: true, challengeToken: 'ch-2' },
+      startImpl: startEnrollment as unknown as () => Promise<unknown>,
+    })
+    await submit(mounted, 'form')
+    await settle()
+
+    await click(mounted, 'login-2fa-enroll-back')
+
+    expect(mounted.find('[data-testid="login-2fa-enroll"]')).toHaveLength(0)
+    expect(mounted.find('[type="password"]')).toHaveLength(1)
     mounted.unmount()
   })
 })

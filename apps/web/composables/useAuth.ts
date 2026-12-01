@@ -1,4 +1,5 @@
 import { apiPath } from '~/lib/api-path'
+import { ApiError } from '~/composables/useApi'
 
 interface LoginCredentials {
   email: string
@@ -59,6 +60,54 @@ interface LoginResponse {
   enrollmentRequired?: boolean
   challengeToken?: string
   expiresAt?: string
+}
+
+/**
+ * account-2fa US-013: the pending-secret answer the enrollment step renders (a `TwoFactorSetupDto`).
+ *
+ * The step needs all three fields — the `<img>` is the QR code, the `<code>` is the secret a user types
+ * into an authenticator that cannot scan — so a payload missing one is not a setup the page can show.
+ */
+export interface EnrollmentSetup {
+  secret: string
+  otpauthUrl: string
+  qrCodeDataUrl: string
+}
+
+/**
+ * The API's `JsonResponse` around an answer the generic `/api/**` proxy passes through unchanged.
+ *
+ * The enrollment setup has no dedicated BFF route (unlike `/api/auth/login/2fa/enroll`), so the proxy
+ * hands the browser the envelope itself: `{ ret: 0, data: { …setup } }` on success, and for a refused
+ * request an error `$fetch` throws before this runs.
+ */
+interface SetupEnvelope {
+  ret?: unknown
+  data?: unknown
+  message?: unknown
+}
+
+/**
+ * Unwrap and validate the setup answer at the composable boundary (branch fix B1).
+ *
+ * Without this the page received `{ ret, data }` where it expected the setup DTO and rendered a panel
+ * with an `undefined` QR source and an empty secret — the enrollment step could not be completed at all.
+ * A non-zero `ret` and an incomplete payload both throw the same `ApiError` shape the rest of the app
+ * presents, so a caller's `extractApiError` path keeps working; the message is the API's own, and a
+ * payload that is simply not a setup carries none (the page falls back to its own copy for that).
+ */
+function enrollmentSetupFrom(response: unknown): EnrollmentSetup {
+  if (response === null || typeof response !== 'object') throw new ApiError(-1, '')
+  const envelope = response as SetupEnvelope
+  if (typeof envelope.ret === 'number' && envelope.ret !== 0) {
+    throw new ApiError(envelope.ret, typeof envelope.message === 'string' ? envelope.message : '')
+  }
+  const payload = (envelope.data ?? response) as Partial<Record<keyof EnrollmentSetup, unknown>>
+  const { secret, otpauthUrl, qrCodeDataUrl } = payload
+  if (typeof secret !== 'string' || typeof otpauthUrl !== 'string' || typeof qrCodeDataUrl !== 'string') {
+    throw new ApiError(-1, '')
+  }
+  return { secret, otpauthUrl, qrCodeDataUrl }
 }
 
 /**
@@ -133,12 +182,19 @@ export function useAuth() {
     sessionUnavailable.value = false
   }
 
-  /** Start the enforced sign-in enrollment by requesting its pending TOTP secret. */
-  async function startEnrollment(challengeToken: string): Promise<{ secret: string; otpauthUrl: string; qrCodeDataUrl: string }> {
-    return await $fetch('/api/auth/login/2fa/setup', {
+  /**
+   * Start the enforced sign-in enrollment by requesting its pending TOTP secret.
+   *
+   * This is the one place the composable unwraps the API's envelope itself (branch fix B1): the call goes
+   * through the generic `/api/**` proxy, which passes the `JsonResponse` through untouched, so the answer
+   * has to be read out of it here before the enrollment panel can show the QR code and the secret.
+   */
+  async function startEnrollment(challengeToken: string): Promise<EnrollmentSetup> {
+    const response = await $fetch('/api/auth/login/2fa/setup', {
       method: 'POST',
       body: { challengeToken },
     })
+    return enrollmentSetupFrom(response)
   }
 
   /** Complete enforced enrollment, establish the session and return one-time recovery codes. */

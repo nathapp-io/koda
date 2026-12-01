@@ -40,6 +40,7 @@ interface RepoStub {
   findSetting: ReturnType<typeof vi.fn>;
   enablePendingSetting: ReturnType<typeof vi.fn>;
   countUnusedRecoveryCodes: ReturnType<typeof vi.fn>;
+  lockEnabledFactor: ReturnType<typeof vi.fn>;
 }
 
 describe('TwoFactorService.enable', () => {
@@ -74,6 +75,7 @@ describe('TwoFactorService.enable', () => {
       findSetting: vi.fn(async () => PENDING_ROW),
       enablePendingSetting: vi.fn(async () => 1),
       countUnusedRecoveryCodes: vi.fn(async () => 0),
+      lockEnabledFactor: vi.fn(async () => true),
     };
     recoveryCodes = { replace: vi.fn(async () => ['AAAAA-BBBBB', 'CCCCC-DDDDD']) };
     storage = { record: vi.fn(async () => undefined) };
@@ -86,7 +88,8 @@ describe('TwoFactorService.enable', () => {
     const result = await service.enable('u1', currentCode());
 
     expect(result).toEqual({ recoveryCodes: ['AAAAA-BBBBB', 'CCCCC-DDDDD'] });
-    expect(repo.enablePendingSetting.mock.calls).toEqual([['u1']]);
+    // The verified secret travels with the activation, so a replaced pending secret cannot be enabled (B3).
+    expect(repo.enablePendingSetting.mock.calls).toEqual([['u1', PENDING_ROW.secretEncrypted]]);
     expect(recoveryCodes.replace.mock.calls).toEqual([['u1']]);
   });
 
@@ -157,6 +160,57 @@ describe('TwoFactorService.enable', () => {
     repo.enablePendingSetting.mockResolvedValueOnce(0);
 
     await expect(service.enable('u1', currentCode())).rejects.toBeInstanceOf(ConflictAppException);
+    expect(recoveryCodes.replace).not.toHaveBeenCalled();
+    expect(storage.record).not.toHaveBeenCalled();
+  });
+
+  it('B3: a pending secret replaced after verification is not activated and issues no codes', async () => {
+    // The code was verified against the secret this row held; a second setup has since replaced it.
+    repo.findSetting
+      .mockResolvedValueOnce(PENDING_ROW)
+      .mockResolvedValueOnce({ ...PENDING_ROW, secretEncrypted: encryptToken(authenticator.generateSecret(), MASTER_KEY) });
+    repo.enablePendingSetting.mockResolvedValueOnce(0);
+
+    await expect(service.enable('u1', currentCode())).rejects.toMatchObject({
+      httpStatus: 409,
+      prefix: 'auth.twoFactorNotSetUp',
+    });
+    // The activation carries the very secret the code proved, which is why it matched no row.
+    expect(repo.enablePendingSetting.mock.calls).toEqual([['u1', PENDING_ROW.secretEncrypted]]);
+    expect(recoveryCodes.replace).not.toHaveBeenCalled();
+    expect(storage.record).not.toHaveBeenCalled();
+  });
+
+  it('B3: a concurrent enable that won answers 409 twoFactorAlreadyEnabled without codes', async () => {
+    repo.findSetting
+      .mockResolvedValueOnce(PENDING_ROW)
+      .mockResolvedValueOnce({ ...PENDING_ROW, enabledAt: new Date() });
+    repo.enablePendingSetting.mockResolvedValueOnce(0);
+
+    await expect(service.enable('u1', currentCode())).rejects.toMatchObject({
+      httpStatus: 409,
+      prefix: 'auth.twoFactorAlreadyEnabled',
+    });
+    expect(recoveryCodes.replace).not.toHaveBeenCalled();
+  });
+
+  it('B5: a regeneration locks the enabled factor before it replaces the codes', async () => {
+    await service.regenerateRecoveryCodes('u1');
+
+    expect(repo.lockEnabledFactor.mock.calls).toEqual([['u1']]);
+    expect(repo.lockEnabledFactor.mock.invocationCallOrder[0]).toBeLessThan(
+      recoveryCodes.replace.mock.invocationCallOrder[0],
+    );
+    expect(recoveryCodes.replace).toHaveBeenCalledWith('u1', undefined);
+  });
+
+  it('B5: a regeneration whose factor is gone replaces nothing', async () => {
+    repo.lockEnabledFactor.mockResolvedValueOnce(false);
+
+    await expect(service.regenerateRecoveryCodes('u1')).rejects.toMatchObject({
+      httpStatus: 409,
+      prefix: 'auth.twoFactorNotSetUp',
+    });
     expect(recoveryCodes.replace).not.toHaveBeenCalled();
     expect(storage.record).not.toHaveBeenCalled();
   });

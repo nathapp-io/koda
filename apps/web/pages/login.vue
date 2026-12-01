@@ -110,8 +110,25 @@
     <section v-else-if="step === 'enroll'" data-testid="login-2fa-enroll" class="space-y-4">
       <p class="text-sm text-muted-foreground">{{ t('auth.twoFactor.enrollRequired') }}</p>
       <p v-if="enrollmentLoading" role="status">{{ t('auth.twoFactor.loadingSetup') }}</p>
-      <TwoFactorSetupPanel v-else-if="!recoveryCodes && enrollmentSetup" :setup="enrollmentSetup" @submit-code="completeEnrollment" />
+      <!--
+        A failed setup cannot be retried from the panel: there is no secret or QR code to show. The step
+        keeps the challenge and offers both ways forward — ask for the setup again (a transient failure
+        is worth one more call, and the challenge still has attempts left), or go back to the password
+        form. The message itself is in `login-error`, which every step shares.
+      -->
+      <div v-else-if="enrollmentFailed" class="space-y-3" data-testid="login-2fa-enroll-failed">
+        <p class="text-sm text-muted-foreground">{{ t('auth.twoFactor.setupFailed') }}</p>
+        <div class="flex items-center justify-between text-sm">
+          <Button type="button" data-testid="login-2fa-enroll-retry" @click="loadEnrollmentSetup">
+            {{ t('common.retry') }}
+          </Button>
+          <button type="button" class="text-link hover:underline" data-testid="login-2fa-enroll-back" @click="backToPassword">
+            {{ t('auth.twoFactor.back') }}
+          </button>
+        </div>
+      </div>
       <RecoveryCodesPanel v-else-if="recoveryCodes" :codes="recoveryCodes" @done="continueAfterEnrollment" />
+      <TwoFactorSetupPanel v-else-if="enrollmentSetup" :setup="enrollmentSetup" @submit-code="completeEnrollment" />
     </section>
 
     <p v-if="step === 'password'" class="text-center text-sm"><NuxtLink to="/forgot-password" class="text-link hover:underline">{{ t('auth.forgot.link') }}</NuxtLink></p>
@@ -177,6 +194,8 @@ const recoveryMode = ref(false)
 const challengeToken = ref('')
 const enrollmentSetup = ref<{ secret: string; otpauthUrl: string; qrCodeDataUrl: string } | null>(null)
 const enrollmentLoading = ref(false)
+/** The setup call failed and there is nothing to render: the step offers Retry and Back instead. */
+const enrollmentFailed = ref(false)
 const recoveryCodes = ref<string[] | null>(null)
 
 /**
@@ -259,6 +278,7 @@ function startChallenge(token: string, enrollmentRequired: boolean): void {
   challengeToken.value = token
   recoveryMode.value = false
   enrollmentSetup.value = null
+  enrollmentFailed.value = false
   recoveryCodes.value = null
   step.value = enrollmentRequired ? 'enroll' : 'code'
   if (enrollmentRequired) void loadEnrollmentSetup()
@@ -266,15 +286,21 @@ function startChallenge(token: string, enrollmentRequired: boolean): void {
 
 async function loadEnrollmentSetup(): Promise<void> {
   enrollmentLoading.value = true
+  enrollmentFailed.value = false
   try {
     enrollmentSetup.value = await auth.startEnrollment(challengeToken.value)
   } catch (err: unknown) {
+    // An expired or spent challenge cannot be retried, so the password form is the only way forward.
     if (extractErrorStatus(err) === 401) {
       backToPassword()
       showError(t('auth.twoFactor.challengeExpired'))
       return
     }
-    showError(extractApiError(err))
+    // Anything else leaves the challenge usable: the step shows Retry and Back instead of a blank
+    // enrollment panel nobody could complete (branch fix B6). The message falls back to the step's own
+    // copy when the answer carried none (an unwrapped payload that was not a setup).
+    enrollmentFailed.value = true
+    showError(extractApiError(err) || t('auth.twoFactor.setupFailed'))
   } finally {
     enrollmentLoading.value = false
   }
@@ -304,6 +330,7 @@ function backToPassword(): void {
   step.value = 'password'
   enrollmentSetup.value = null
   enrollmentLoading.value = false
+  enrollmentFailed.value = false
   recoveryCodes.value = null
   challengeToken.value = ''
   recoveryMode.value = false

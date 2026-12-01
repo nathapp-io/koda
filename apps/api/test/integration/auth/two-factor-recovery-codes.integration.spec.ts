@@ -6,6 +6,7 @@ import { NathApplication } from '@nathapp/nestjs-app';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
 import { RecoveryCodeService } from '../../../src/auth/two-factor/recovery-code.service';
+import { TwoFactorService } from '../../../src/auth/two-factor/two-factor.service';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -256,5 +257,37 @@ describeDb('account 2FA recovery-code regeneration (PG)', () => {
 
     expect(response.body).toMatchObject({ ret: 40003, message: 'The current password is incorrect' });
     expect((await codeRow(before[0]))?.usedAt).toBeNull();
+  });
+
+  it('B5: two concurrent replacements leave only the last ten codes usable', async () => {
+    await enrol();
+    await seedRecoveryCodes();
+    const service = app.get(TwoFactorService, { strict: false });
+    const actor = { type: 'USER' as const, id: userId };
+
+    // Both calls open their own transaction; the second waits on the enabled factor's row lock, so its
+    // delete runs after the first commit and takes the first set with it (branch fix B5). Without the
+    // lock both delete before either inserts, and both sets stay usable.
+    const [first, second] = await Promise.all([
+      withTestActor(actor, () => service.regenerateRecoveryCodes(userId)),
+      withTestActor(actor, () => service.regenerateRecoveryCodes(userId)),
+    ]);
+
+    const rows = await codeRows();
+    const usable = rows.filter(({ usedAt }) => usedAt === null).map(({ codeHash }) => codeHash).sort();
+    expect(usable).toHaveLength(10);
+    // Exactly one of the two answered sets is the usable one — never a mix of the two.
+    const candidates = [first.recoveryCodes.map(hashRecoveryCode).sort(), second.recoveryCodes.map(hashRecoveryCode).sort()];
+    expect(candidates).toContainEqual(usable);
+  });
+
+  it('B5: a replacement whose factor is gone writes no codes', async () => {
+    const service = app.get(TwoFactorService, { strict: false });
+
+    const answer = await withTestActor({ type: 'USER' as const, id: userId },
+      () => service.regenerateRecoveryCodes(userId).then(() => 'resolved', (error: unknown) => error));
+
+    expect(answer).toMatchObject({ httpStatus: 409 });
+    expect(await codeRows()).toEqual([]);
   });
 });

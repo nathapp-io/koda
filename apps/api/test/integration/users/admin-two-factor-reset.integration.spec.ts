@@ -8,6 +8,7 @@ import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
 import { AUTH_CFG } from '../../../src/config/auth.config';
 import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
+import { AuthSessionService } from '../../../src/auth/sessions/auth-session.service';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { MembershipService } from '../../../src/permissions/membership.service';
 import { grantBaseline, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
@@ -63,11 +64,44 @@ describeDb('admin two-factor reset (PG/HTTP)', () => {
   beforeEach(async () => {
     resetThrottle(app);
     await db.approvalPolicy.deleteMany();
+    // Enforcement belongs to the cases that stage a sign-in enrollment; keep every other case on the
+    // password-only path (and a password sign-in must not answer an enrollment challenge by surprise).
+    await db.instanceSecuritySetting.deleteMany();
     admin = await account('admin');
     target = await account();
     secret = await enrol(target.id);
     await app.get(MembershipService).invalidatePermissions();
   });
+
+  /**
+   * A fresh account without 2FA whose password sign-in answers an enrollment challenge, with the pending
+   * setup already answered — the state `POST /auth/login/2fa/enroll` completes (branch fix B4).
+   */
+  const startSignInEnrollment = async (): Promise<{ id: string; challengeToken: string; secret: string }> => {
+    await db.instanceSecuritySetting.upsert({
+      where: { id: 'default' },
+      create: { id: 'default', requireTwoFactor: true },
+      update: { requireTwoFactor: true },
+    });
+    const email = `${randomUUID()}@reset.test`;
+    const user = await db.user.create({
+      data: { email, name: 'Enrolling User', passwordHash: await bcrypt.hash(TEST_PASSWORD, 4) },
+    });
+    await grantBaseline(db, { type: 'USER', id: user.id });
+    resetThrottle(app);
+    const challenge = data<{ challengeToken: string; enrollmentRequired: boolean }>(
+      await request(server).post('/api/auth/login').send({ email, password: TEST_PASSWORD }).expect(200),
+    );
+    expect(challenge.enrollmentRequired).toBe(true);
+    const setup = data<{ secret: string }>(
+      await request(server).post('/api/auth/login/2fa/setup').send({ challengeToken: challenge.challengeToken }).expect(200),
+    );
+    return { id: user.id, challengeToken: challenge.challengeToken, secret: setup.secret };
+  };
+  const enrollAtSignIn = (enrolling: { challengeToken: string; secret: string }) =>
+    request(server).post('/api/auth/login/2fa/enroll')
+      .send({ challengeToken: enrolling.challengeToken, '2fa': authenticator.generate(enrolling.secret) });
+  const me = (token: string) => request(server).get('/api/auth/me').set({ Authorization: `Bearer ${token}` });
 
   it('AC-1: global admin resets an enabled user and receives twoFactorEnabled false', async () => {
     expect(data<AdminUser>(await reset().expect(200))).toMatchObject({ id: target.id, twoFactorEnabled: false });
@@ -213,5 +247,78 @@ describeDb('admin two-factor reset (PG/HTTP)', () => {
       id: stored.id, email: stored.email, name: stored.name, disabled: stored.disabled,
       createdAt: stored.createdAt.toISOString(), updatedAt: stored.updatedAt.toISOString(), twoFactorEnabled: true,
     }]);
+  });
+
+  /**
+   * Branch fix B4: the enrollment at sign-in activates a factor and opens a session, so it has to be
+   * serialized with the reset that clears exactly that factor and revokes exactly those sessions. Both
+   * commit orders are pinned here, plus the race that could order them either way.
+   */
+  it('B4: a reset that commits before the enrollment refuses and lets the sign-in complete', async () => {
+    const enrolling = await startSignInEnrollment();
+
+    // The account has a pending enrollment, not an enabled factor, so the reset clears nothing: 409, and
+    // the enrollment that follows is the one that commits.
+    await reset(enrolling.id).expect(409);
+    expect((await factor(enrolling.id))?.enabledAt ?? null).toBeNull();
+
+    const enrolled = data<{ accessToken: string }>(await enrollAtSignIn(enrolling).expect(200));
+    await me(enrolled.accessToken).expect(200);
+    expect((await factor(enrolling.id))?.enabledAt).toBeInstanceOf(Date);
+  });
+
+  it('B4: a reset that commits after the enrollment ends the session it issued and clears the factor', async () => {
+    const enrolling = await startSignInEnrollment();
+    const enrolled = data<{ accessToken: string }>(await enrollAtSignIn(enrolling).expect(200));
+    await me(enrolled.accessToken).expect(200);
+
+    await reset(enrolling.id).expect(200);
+
+    expect(await factor(enrolling.id)).toBeNull();
+    expect(await db.twoFactorRecoveryCode.count({ where: { userId: enrolling.id } })).toBe(0);
+    await me(enrolled.accessToken).expect(401);
+  });
+
+  it('B4: a session that cannot be written leaves the enrollment unactivated', async () => {
+    const enrolling = await startSignInEnrollment();
+    const spy = vi.spyOn(app.get(AuthSessionService, { strict: false }), 'start')
+      .mockRejectedValueOnce(new Error('session store unavailable'));
+
+    try {
+      await enrollAtSignIn(enrolling).expect(500);
+    }
+    finally {
+      spy.mockRestore();
+    }
+
+    // The factor and its recovery codes commit with the session, never before it (branch fix B4): a failed
+    // sign-in must not leave the account enrolled with codes nobody received.
+    expect((await factor(enrolling.id))?.enabledAt ?? null).toBeNull();
+    expect(await db.twoFactorRecoveryCode.count({ where: { userId: enrolling.id } })).toBe(0);
+    expect(await db.authSession.count({ where: { userId: enrolling.id } })).toBe(0);
+  });
+
+  it('B4: an enrollment racing a reset never leaves a live session without a factor', async () => {
+    const enrolling = await startSignInEnrollment();
+
+    // One request, two transactions: whichever takes the user row lock first decides the order, and both
+    // orders must end in the same place — no live session on an account whose factor is gone.
+    const [enrollment, resetResponse] = await Promise.all([enrollAtSignIn(enrolling), reset(enrolling.id)]);
+
+    expect([200, 401]).toContain(enrollment.status);
+    expect([200, 409]).toContain(resetResponse.status);
+    if (resetResponse.status === 200) {
+      // The reset ran second; it must have seen the session the enrollment committed, not a snapshot
+      // taken before it.
+      expect(enrollment.status).toBe(200);
+      expect(await factor(enrolling.id)).toBeNull();
+      await me(data<{ accessToken: string }>(enrollment).accessToken).expect(401);
+    }
+    else {
+      // The reset ran first and found nothing enabled; the enrollment is what commits afterwards.
+      expect(enrollment.status).toBe(200);
+      expect((await factor(enrolling.id))?.enabledAt).toBeInstanceOf(Date);
+      await me(data<{ accessToken: string }>(enrollment).accessToken).expect(200);
+    }
   });
 });

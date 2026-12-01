@@ -4,12 +4,13 @@ import { authenticator } from 'otplib';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
+import { PrismaTwoFactorRepository } from '../../../src/auth/two-factor/prisma-two-factor.repository';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
-import { fixtureDb } from '../../helpers/action-context';
+import { fixtureDb, withTestActor } from '../../helpers/action-context';
 
 /**
  * account-2fa US-003 — completing an enrollment, on real PostgreSQL.
@@ -168,7 +169,8 @@ describeDb('account 2FA enable (PG)', () => {
 
     const response = await status().expect(200);
 
-    expect(data(response)).toEqual({ enabled: true, available: true, recoveryCodesRemaining: 10 });
+    // `required` is US-007's instance setting; this app never turned it on.
+    expect(data(response)).toEqual({ enabled: true, available: true, required: false, recoveryCodesRemaining: 10 });
   });
 
   it('AC-5: a code outside the window answers 403 40006 and leaves the enrollment pending', async () => {
@@ -248,5 +250,30 @@ describeDb('account 2FA enable (PG)', () => {
     await enable(authenticator.generate(secret)).expect(200);
 
     await me(otherSession.accessToken).expect(200);
+  });
+
+  it('B3: a pending secret replaced after verification is never activated', async () => {
+    const first = await enrol();
+    // The sealed secret the presented code would be verified against, read before the second setup.
+    const verified = (await row())?.secretEncrypted;
+    expect(verified).toEqual(expect.any(String));
+    const second = await enrol();
+    expect(second).not.toBe(first);
+
+    // The activation carries the secret the code proved; the row now holds another one, so it matches
+    // nothing and leaves the replacement pending (branch fix B3).
+    const repo = app.get(PrismaTwoFactorRepository, { strict: false });
+    const changed = await withTestActor({ type: 'USER', id: userId },
+      () => repo.enablePendingSetting(userId, verified as string));
+
+    expect(changed).toBe(0);
+    expect((await row())?.enabledAt).toBeNull();
+    expect(await recoveryCodes()).toEqual([]);
+    // The route refuses the stale authenticator instead of enabling it: the code is not a code of the
+    // secret that is pending now.
+    const response = await enable(authenticator.generate(first)).expect(403);
+    expect(response.body).toMatchObject({ ret: 40006 });
+    expect((await row())?.enabledAt).toBeNull();
+    expect(await recoveryCodes()).toEqual([]);
   });
 });

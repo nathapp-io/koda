@@ -33,7 +33,7 @@ const ENABLED_SECRET = 'JBSWY3DPEHPK3PXP';
 
 type Pair = { accessToken: string; refreshToken: string };
 
-/** Waits `ms`: the forced interleaving below needs the in-flight request to reach its write. */
+/** Waits `ms`, used only by `waitForBlockedWrite`'s poll. */
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Boots the API with `TWO_FACTOR_ENCRYPTION_KEY` holding `key` (or with it deleted), then restores it. */
@@ -67,6 +67,32 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
 
   type SetupBody = { secret: string; otpauthUrl: string; qrCodeDataUrl: string };
   const row = () => db.userTwoFactor.findUnique({ where: { userId } });
+
+  /**
+   * Resolves once a backend is waiting on a lock — that is, once the in-flight `setup` request has reached
+   * the write the transaction above blocks (M1).
+   *
+   * A fixed sleep cannot answer this: if the request is slow, it may still be before its write when the
+   * transaction commits, and it then reads the committed row and takes the early enabled-state check
+   * instead of the write the case is about. The request is also asserted not to have answered yet, so a
+   * case can never pass by racing itself.
+   */
+  const waitForBlockedWrite = async (response: Promise<unknown>): Promise<void> => {
+    let answered = false;
+    const settled = () => { answered = true; };
+    response.then(settled, settled);
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const [waiting] = await db.$queryRaw<{ waiting: number }[]>`
+        SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted`;
+      if (waiting.waiting > 0) {
+        expect(answered).toBe(false);
+        return;
+      }
+      if (Date.now() > deadline) throw new Error('the setup request never blocked on a lock');
+      await sleep(10);
+    }
+  };
 
   beforeAll(async () => {
     await resetDb();
@@ -183,7 +209,7 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
       // The request now reads the pending row (the enable is uncommitted) and blocks on its own write.
       const raced = setup({ password: TEST_PASSWORD });
       raced.catch(() => undefined);
-      await sleep(300);
+      await waitForBlockedWrite(raced);
       release();
       await enabling;
 
@@ -224,7 +250,7 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
       // The request finds no row, and its insert now waits on the uncommitted one above.
       const raced = setup({ password: TEST_PASSWORD });
       raced.catch(() => undefined);
-      await sleep(300);
+      await waitForBlockedWrite(raced);
       release();
       await enrolling;
 

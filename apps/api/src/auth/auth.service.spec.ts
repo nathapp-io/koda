@@ -142,6 +142,13 @@ describe('AuthService', () => {
     lockEnabledFactor: vi.fn(),
   };
 
+  /** account-2fa: the sign-in branch asks whether the account has a factor; enrollment turns one on. */
+  const mockTwoFactorService = {
+    isEnabled: vi.fn(async () => false),
+    enable: vi.fn(),
+    setup: vi.fn(),
+  };
+
   /** auth-passwords US-005: the client facts every refresh presents. */
   const REFRESH_CLIENT = { uaHash: 'ua-hash-1', ip: '198.51.100.9' };
 
@@ -168,12 +175,14 @@ describe('AuthService', () => {
     mockPasswordResetTokens.discardUnusedFor.mockReset();
     Object.values(mockTwoFactorChallenges).forEach((m) => m.mockReset());
     mockTwoFactorChallenges.lockEnabledFactor.mockResolvedValue(true);
+    mockTwoFactorService.enable.mockReset();
+    mockTwoFactorService.setup.mockReset();
     Object.values(mockMembership).forEach((m) => m.mockReset());
 
     const module: TestingModule = moduleRef = await Test.createTestingModule({
       providers: [
         AuthService,
-        { provide: TwoFactorService, useValue: { isEnabled: vi.fn(async () => false) } },
+        { provide: TwoFactorService, useValue: mockTwoFactorService },
         // account-2fa US-008: `login` asks the instance policy whether a second factor is required.
         { provide: InstanceSecurityService, useValue: { requireTwoFactor: vi.fn(async () => false) } },
         // The master key the enrollment branch reads; unset keeps these cases on the session path.
@@ -1365,6 +1374,72 @@ describe('AuthService', () => {
 
       const fence = mockAuthSessions.start.mock.calls[0][1] as () => Promise<boolean>;
       await expect(fence()).resolves.toBe(false);
+    });
+  });
+
+  /**
+   * account-2fa US-008: the enrollment step (branch fix B2/B4). It turns a factor on, so unlike the code
+   * step it has state of its own to protect: the challenge's password proof must be re-checked before any
+   * of that state is written, and the session must commit with it rather than after it.
+   */
+  describe('completeTwoFactorEnrollment', () => {
+    const enrollment = {
+      id: 'challenge-2',
+      userId: mockUser.id,
+      passwordFingerprint: passwordFingerprint(mockUser.passwordHash),
+      enrollment: true,
+      attempts: 1,
+      expiresAt: new Date('2030-01-01T00:00:00.000Z'),
+    };
+
+    it('enables the factor and starts the session inside one transaction, after the lock proves the challenge', async () => {
+      mockAuthRepository.lockUser.mockResolvedValue({ passwordHash: mockUser.passwordHash, disabled: false });
+      mockTwoFactorChallenges.consume.mockResolvedValueOnce(true);
+      mockTwoFactorService.enable.mockResolvedValueOnce({ recoveryCodes: ['AAAAA-BBBBB'] });
+
+      const response = await service.completeTwoFactorEnrollment(enrollment, '123456', SESSION_CLIENT);
+
+      expect(response.recoveryCodes).toEqual(['AAAAA-BBBBB']);
+      expect(response.accessToken).toEqual('mock-token');
+      expect(mockTwoFactorService.enable).toHaveBeenCalledWith(mockUser.id, '123456');
+      const order = (mock: Mock) => mock.mock.invocationCallOrder[0];
+      expect(order(mockTxManager.run as unknown as Mock)).toBeLessThan(order(mockAuthRepository.lockUser));
+      expect(order(mockAuthRepository.lockUser)).toBeLessThan(order(mockTwoFactorChallenges.consume));
+      expect(order(mockTwoFactorChallenges.consume)).toBeLessThan(order(mockTwoFactorService.enable as unknown as Mock));
+      expect(order(mockTwoFactorService.enable as unknown as Mock)).toBeLessThan(order(mockAuthSessions.start));
+    });
+
+    it('refuses a stale challenge before it enables anything or issues a session', async () => {
+      // A password reset between the two steps leaves the challenge minted against the old hash.
+      mockAuthRepository.lockUser.mockResolvedValue({ passwordHash: 'another-hash', disabled: false });
+
+      await expect(service.completeTwoFactorEnrollment(enrollment, '123456', SESSION_CLIENT))
+        .rejects.toBeInstanceOf(AuthException);
+
+      expect(mockTwoFactorChallenges.consume).not.toHaveBeenCalled();
+      expect(mockTwoFactorService.enable).not.toHaveBeenCalled();
+      expect(mockAuthSessions.start).not.toHaveBeenCalled();
+    });
+
+    it('refuses a disabled account before it enables anything', async () => {
+      mockAuthRepository.lockUser.mockResolvedValue({ passwordHash: mockUser.passwordHash, disabled: true });
+
+      await expect(service.completeTwoFactorEnrollment(enrollment, '123456', SESSION_CLIENT))
+        .rejects.toBeInstanceOf(AuthException);
+
+      expect(mockTwoFactorService.enable).not.toHaveBeenCalled();
+      expect(mockAuthSessions.start).not.toHaveBeenCalled();
+    });
+
+    it('refuses a challenge that another request already spent', async () => {
+      mockAuthRepository.lockUser.mockResolvedValue({ passwordHash: mockUser.passwordHash, disabled: false });
+      mockTwoFactorChallenges.consume.mockResolvedValueOnce(false);
+
+      await expect(service.completeTwoFactorEnrollment(enrollment, '123456', SESSION_CLIENT))
+        .rejects.toBeInstanceOf(AuthException);
+
+      expect(mockTwoFactorService.enable).not.toHaveBeenCalled();
+      expect(mockAuthSessions.start).not.toHaveBeenCalled();
     });
   });
 });

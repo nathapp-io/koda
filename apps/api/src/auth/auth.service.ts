@@ -217,10 +217,11 @@ export class AuthService {
    *
    * The fence also locks and re-checks the enabled factor until the session commits. Disable retains
    * consumed challenges, so it may have completed after the spend above. In that case the missing factor
-   * refuses this session; if this fence wins first, disable waits for the session's commit.
-   *
-   * US-008's enrollment step completes its sign-in through the same path (`completeChallenge`), so both
-   * steps share the spend and the fence rather than growing a second copy of them.
+   * refuses this session; if this fence wins first, disable waits for the session's commit. The check is
+   * unconditional: only the code step comes through here, and a claim of an enrollment challenge is
+   * refused by the guard before the handler (US-006 AC-15). US-008's enrollment does not come through this
+   * path at all — it writes its factor and its session in one transaction under the same user lock — so
+   * nothing here has to special-case it (branch fix B4).
    */
   async completeTwoFactorLogin(challenge: ClaimedChallenge, client: SessionClient): Promise<AuthResponseDto> {
     return await this.completeChallenge(challenge, client);
@@ -244,25 +245,52 @@ export class AuthService {
   /**
    * account-2fa US-008 — completes the enrollment and signs the user in.
    *
-   * The order is the enrollment's own (spec §"Enrollment completion"), and it differs from the code step
-   * on purpose. The library's force guard cannot check this code: it only reads settings whose `isSet` is
-   * true, and a pending enrollment is exactly the one it ignores. `TwoFactorService.enable` therefore
-   * verifies against the pending secret directly, and in one transaction turns 2FA on, replaces the
-   * recovery codes and audits `'two-factor enabled'` — the handler runs as the challenge's user, so that
-   * entry is attributed to them.
+   * The code is verified by `TwoFactorService.enable`, not by the library's force guard: that guard only
+   * reads settings whose `isSet` is true, and a pending enrollment is exactly the one it ignores. What is
+   * left for this method is the order of the writes, and it is one transaction (branch fix B2/B4):
    *
-   * Only then is the sign-in completed, through the same spend-then-fence path the code step uses. A
-   * password changed between the two sign-in steps therefore answers 401 and writes no session; the
-   * enrollment it already committed stays, because it is the account's own second factor.
+   * 1. the user row lock every password write and the admin reset take, then the challenge's own proof —
+   *    the account is still enabled and still has the password hash the challenge was minted against. A
+   *    password reset between the two sign-in steps therefore refuses the enrollment *before* any of it is
+   *    written: no factor is turned on and no recovery code is issued to the account's former owner;
+   * 2. the challenge is spent, so one token cannot complete two enrollments;
+   * 3. `enable` activates the pending factor under the lock it verified, replaces the recovery codes, and
+   *    audits `'two-factor enabled'` — the handler runs as the challenge's user, so the entry names them;
+   * 4. the session is written inside the same transaction, while the user row (and the factor row `enable`
+   *    just updated) are still locked. An admin reset therefore cannot slip between the enrollment and its
+   *    session: it either commits first — the pending factor is gone and `enable` answers 409 with nothing
+   *    written — or it waits, then deletes the factor and revokes the session this commits. Neither order
+   *    leaves a live session on an account with no factor. It is also why `issueSession` needs no fence
+   *    here: the checks step 1 makes are re-proved under that lock and hold until this commit.
    */
   async completeTwoFactorEnrollment(
     challenge: ClaimedChallenge,
     code: string | undefined,
     client: SessionClient,
   ): Promise<AuthResponseDto & { recoveryCodes: string[] }> {
-    const user = await this.accountOf(challenge);
-    const { recoveryCodes } = await this.twoFactor.enable(user.id, code);
-    return { ...(await this.completeChallenge(challenge, client)), recoveryCodes };
+    return await this.txManager.run(async () => {
+      const locked = await this.authRepo.lockUser(challenge.userId);
+      if (
+        locked === null
+        || locked.disabled
+        || passwordFingerprint(locked.passwordHash) !== challenge.passwordFingerprint
+      ) {
+        throw new AuthException({}, 'auth');
+      }
+
+      const user = await this.accountOf(challenge);
+
+      // The spend is bookkeeping, not an audited action, for the same reason `completeChallenge` gives.
+      const consumed = await bookkeeping(
+        'auth.two-factor-challenge',
+        () => this.twoFactorChallenges.consume(challenge.id),
+      );
+      if (!consumed) throw new AuthException({}, 'auth.twoFactorChallengeInvalid');
+
+      const { recoveryCodes } = await this.twoFactor.enable(user.id, code);
+      const session = await this.issueSession(user, client);
+      return { ...session, recoveryCodes };
+    });
   }
 
   /**
@@ -306,8 +334,9 @@ export class AuthService {
   }
 
   /**
-   * The sign-in both challenge routes complete: spend the challenge, then issue the session behind the
-   * fence. Shared so the code step and the enrollment step cannot drift apart on either guarantee.
+   * The code step's completion: spend the challenge, then issue the session behind the fence. US-008's
+   * enrollment writes its own transaction instead (see `completeTwoFactorEnrollment`), because it has to
+   * activate a factor before the session exists and must not commit one without the other.
    */
   private async completeChallenge(challenge: ClaimedChallenge, client: SessionClient): Promise<AuthResponseDto> {
     // The spend is bookkeeping, not an audited action: a challenge row's lifecycle is not something an
@@ -326,7 +355,7 @@ export class AuthService {
       return locked !== null
         && !locked.disabled
         && passwordFingerprint(locked.passwordHash) === fingerprint
-        && (challenge.enrollment || await this.twoFactorChallenges.lockEnabledFactor(challenge.userId));
+        && await this.twoFactorChallenges.lockEnabledFactor(challenge.userId);
     });
   }
 

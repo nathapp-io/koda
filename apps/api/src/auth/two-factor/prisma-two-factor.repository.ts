@@ -245,10 +245,17 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
    * pending row may both present a valid code, and only the caller whose update matched an
    * `enabledAt IS NULL` row may go on to issue recovery codes. Zero means another enable won and this
    * one must answer 409 without touching what the winner wrote.
+   *
+   * `secretEncrypted` is the secret the caller verified the presented code against, so the activation is
+   * conditional on that enrollment still being the pending one (branch fix B3). A second setup may replace
+   * the pending secret between the read that verified the code and this write; without the condition the
+   * update would activate an authenticator different from the one the code proved, and hand out recovery
+   * codes for an enrollment the account never completed. Zero rows then means the enrollment it verified
+   * is gone, and the caller must refuse without touching the row that replaced it.
    */
-  async enablePendingSetting(userId: string): Promise<number> {
+  async enablePendingSetting(userId: string, secretEncrypted: string): Promise<number> {
     const { count } = await this.db.userTwoFactor.updateMany({
-      where: { userId, enabledAt: null },
+      where: { userId, enabledAt: null, secretEncrypted },
       data: { enabledAt: new Date() },
     });
     return count;
@@ -266,6 +273,12 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
    * authorized the request is kept, so its `usedAt` stays on record instead of the evidence a code was
    * spent disappearing with the set it belonged to. Only a *used* row is kept — a row that is still unused
    * is deleted like every other old code, so after a regeneration exactly the ten returned codes are usable.
+   *
+   * The caller owns the transaction *and* the factor lock it takes first (branch fix B5): the delete only
+   * sees rows committed before its own statement, so two replacements that both deleted before either
+   * inserted would leave both sets usable, and a replacement running next to a disable could insert codes
+   * after the disable cleared them. Holding the `UserTwoFactor` row from the lock to the commit — as
+   * `disable`, `clearForDisable` and the enable's own update do — serializes all three.
    */
   async replaceRecoveryCodes(
     userId: string,

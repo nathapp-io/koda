@@ -256,6 +256,13 @@ describeDb('enrollment at sign-in with the encryption key set (PG)', () => {
     await enroll({ challengeToken, '2fa': authenticator.generate(secret) }).expect(401);
 
     expect(await sessions()).toBe(0);
+    // Branch fix B2: the stale challenge must not change the account's factor state either. The pending
+    // enrollment stays pending, no recovery code is issued, and the challenge is not spent by the refusal.
+    const row = await factor();
+    expect(row).not.toBeNull();
+    expect(row?.enabledAt).toBeNull();
+    expect(await db.twoFactorRecoveryCode.count({ where: { userId } })).toBe(0);
+    expect(await db.twoFactorChallenge.count({ where: { userId, consumedAt: { not: null } } })).toBe(0);
   });
 
   it('AC-12: the enrollment audits one two-factor enabled entry attributed to the user', async () => {
