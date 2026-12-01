@@ -49,4 +49,17 @@ describe('SettingsWebCard acceptance', () => {
   test('AC-13: SearXNG does not request key status', async () => { mountCard({webSearchBackend:'searxng'}); await nextTick(); expect(get).not.toHaveBeenCalled() })
   test('AC-14: without project.update switch is disabled', () => { held=new Set(); const a=mountCard(); expect(a.one('[data-testid="web-enabled"]')?.props.disabled).toBe(true); a.unmount() })
   test('AC-15: rejected update restores switch and reports error', async () => { patch.mockRejectedValue(new Error('forbidden')); const a=mountCard(); const n=a.one('[data-testid="web-enabled"]'); (n?.props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } }); await nextTick(); await Promise.resolve(); await nextTick(); expect(a.one('[data-testid="web-enabled"]')?.props.checked).toBe(false); expect(patch).toHaveBeenCalledTimes(1); a.unmount() })
+  test('AC-15: rejected base URL update restores the saved URL', async () => { patch.mockRejectedValue(new Error('forbidden')); const a=mountCard({webSearchBackend:'searxng', webSearchBaseUrl:'http://saved.lan'}); await inputUrl(a,'http://changed.lan'); await saveUrl(a); await Promise.resolve(); await nextTick(); expect(a.one('[data-testid="web-base-url"]')?.props.value).toBe('http://saved.lan'); expect(patch).toHaveBeenCalledWith('/projects/web',{webSearchBaseUrl:'http://changed.lan'}); a.unmount() })
+  test('AC-8: stale provider status response does not replace the selected provider status', async () => {
+    let resolveTavily!: (value: unknown) => void
+    let resolveBrave!: (value: unknown) => void
+    get.mockImplementation((path: unknown) => new Promise(resolve => { if (String(path).endsWith('/tavily')) resolveTavily = resolve; else resolveBrave = resolve }))
+    const a=mountCard({webSearchBackend:'tavily'}); await nextTick()
+    await selectBackend(a,'brave'); await nextTick()
+    resolveBrave({status:'available'}); await Promise.resolve(); await nextTick()
+    resolveTavily({status:'missing'}); await Promise.resolve(); await nextTick()
+    expect(a.text()).toContain('projects.settings.web.keyAvailable')
+    expect(a.text()).not.toContain('projects.settings.web.keyMissing')
+    a.unmount()
+  })
 })

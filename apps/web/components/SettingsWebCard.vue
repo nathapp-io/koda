@@ -22,11 +22,17 @@ const schema = computed(() => toTypedSchema(z.object({ baseUrl: z.string().url(t
 const { defineField, errors, handleSubmit, isSubmitting, setFieldValue } = useForm({ validationSchema: schema, initialValues: { baseUrl: props.project.webSearchBaseUrl ?? '' } })
 const [baseUrl] = defineField('baseUrl')
 watch(() => props.project, project => { enabled.value = project.webEnabled; backend.value = project.webSearchBackend; setFieldValue('baseUrl', project.webSearchBaseUrl ?? '') })
+let statusRequestGeneration = 0
 watch([statusBackend, () => can('project.credential.read')], async ([provider, allowed]) => {
+  const generation = ++statusRequestGeneration
   status.value = null
   if (!provider || !allowed) return
-  try { const result = await $api.get<{ status: string }>(apiPath`/projects/${props.project.slug}/provider-credentials/status/${provider}`); status.value = result.status }
-  catch { status.value = null }
+  try {
+    const result = await $api.get<{ status: string }>(apiPath`/projects/${props.project.slug}/provider-credentials/status/${provider}`)
+    if (generation === statusRequestGeneration) status.value = result.status
+  } catch {
+    if (generation === statusRequestGeneration) status.value = null
+  }
 }, { immediate: true })
 async function update(field: 'webEnabled' | 'webSearchBackend', value: boolean | string | null) {
   const previous = field === 'webEnabled' ? enabled.value : backend.value
@@ -39,8 +45,9 @@ async function update(field: 'webEnabled' | 'webSearchBackend', value: boolean |
 }
 const saveBaseUrl = handleSubmit(async ({ baseUrl: value }) => {
   if (value === (props.project.webSearchBaseUrl ?? '')) return
+  const savedValue = props.project.webSearchBaseUrl ?? ''
   try { await $api.patch(apiPath`/projects/${props.project.slug}`, { webSearchBaseUrl: value }); emit('saved') }
-  catch (err) { toast.error(extractApiError(err)) }
+  catch (err) { setFieldValue('baseUrl', savedValue); toast.error(extractApiError(err)) }
 })
 </script>
 
