@@ -29,7 +29,6 @@ const mountSessions = () => mountSfc(webFile('components', 'AccountSessions.vue'
     Button: { template: '<button><slot /></button>' },
     Badge: { template: '<span><slot /></span>' },
   },
-  alias: { '~/lib/local-dates': { useLocalDates: () => ({ dateTime }) } },
 })
 
 async function settle(): Promise<void> {
