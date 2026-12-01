@@ -106,6 +106,24 @@ export class TwoFactorController {
     const user = ownUser(principal);
     return JsonResponse.Ok(await this.twoFactor.regenerateRecoveryCodes(user.id, dto.recoveryCode));
   }
+
+  @Post('disable')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Turn off two-factor authentication for the current account' })
+  @ApiResponse({ status: 200, description: 'Two-factor authentication disabled' })
+  @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
+  @ApiResponse({ status: 403, description: 'The current password or the two-factor code is incorrect' })
+  @UseGuards(RequiresGuard, CurrentPasswordGuard, TwoFactorCodeGuard)
+  @Requires('auth.twoFactor.manage')
+  @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
+  async disable(
+    @Principal() principal: KodaPrincipal,
+    @Body() _dto: TwoFactorRecoveryCodesRequestDto,
+  ) {
+    const user = ownUser(principal);
+    await this.twoFactor.disable(user.id);
+    return JsonResponse.Ok({});
+  }
 }
 
 /**

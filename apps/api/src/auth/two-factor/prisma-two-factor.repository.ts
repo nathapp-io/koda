@@ -133,6 +133,13 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
     }
   }
 
+  /** Deletes the user's factor, every recovery code, and pending sign-in challenges as one unit of work. */
+  async clearForDisable(userId: string): Promise<void> {
+    await this.db.twoFactorChallenge.deleteMany({ where: { userId, consumedAt: null } });
+    await this.db.twoFactorRecoveryCode.deleteMany({ where: { userId } });
+    await this.db.userTwoFactor.deleteMany({ where: { userId } });
+  }
+
   /** How many recovery codes of `userId` are still unused. */
   async countUnusedRecoveryCodes(userId: string): Promise<number> {
     return await this.db.twoFactorRecoveryCode.count({ where: { userId, usedAt: null } });

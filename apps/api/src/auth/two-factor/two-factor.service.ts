@@ -145,6 +145,26 @@ export class TwoFactorService {
   }
 
   /**
+   * Turns off 2FA without revoking any existing session (US-005).
+   *
+   * The controller's ordered password and factor guards have authorized this operation. Clearing the
+   * factor, recovery codes, and unconsumed sign-in challenges, then recording the audit entry, all happen
+   * in the same transaction so a failed audit cannot leave an account partially disabled.
+   */
+  async disable(userId: string): Promise<void> {
+    await this.audit.audited(
+      async () => await this.repo.clearForDisable(userId),
+      () => ({
+        key: 'auth.twoFactor.manage',
+        resourceType: 'user',
+        resourceId: userId,
+        projectId: null,
+        summary: 'two-factor disabled',
+      }),
+    );
+  }
+
+  /**
    * Replaces the account's recovery codes and answers the ten new ones in the clear (US-004).
    *
    * The route's guards have already decided the two things this method must not re-decide: the password

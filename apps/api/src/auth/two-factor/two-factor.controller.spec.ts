@@ -32,6 +32,7 @@ describe('TwoFactorController', () => {
     setup: ReturnType<typeof vi.fn>;
     enable: ReturnType<typeof vi.fn>;
     regenerateRecoveryCodes: ReturnType<typeof vi.fn>;
+    disable: ReturnType<typeof vi.fn>;
   };
   let controller: TwoFactorController;
 
@@ -45,6 +46,7 @@ describe('TwoFactorController', () => {
       })),
       enable: vi.fn(async (): Promise<TwoFactorEnableDto> => ({ recoveryCodes: ['AAAAA-BBBBB'] })),
       regenerateRecoveryCodes: vi.fn(async (): Promise<TwoFactorEnableDto> => ({ recoveryCodes: ['CCCCC-DDDDD'] })),
+      disable: vi.fn(async () => undefined),
     };
     controller = new TwoFactorController(twoFactor as unknown as TwoFactorService);
   });
@@ -146,6 +148,26 @@ describe('TwoFactorController', () => {
     expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
     // No class-level throttle: GET is a read and only the POST is limited.
     expect(Reflect.getMetadata(LIMIT_KEY, TwoFactorController)).toBeUndefined();
+  });
+
+  it('AC-9: disable carries the login throttle limit and window', () => {
+    const handler = TwoFactorController.prototype.disable as unknown as object;
+
+    expect(Reflect.getMetadata(LIMIT_KEY, handler)).toBe(AUTH_LOGIN_LIMIT);
+    expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
+  });
+
+  it('disable: carries the manage key, ordered password and factor guards, and returns an empty envelope', async () => {
+    const handler = TwoFactorController.prototype.disable as unknown as object;
+    expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({ keys: ['auth.twoFactor.manage'], mode: 'all', enforcedBy: 'guard' });
+    const guards = Reflect.getMetadata(GUARDS_METADATA, handler) as unknown[];
+    expect(guards).toEqual([RequiresGuard, CurrentPasswordGuard, TwoFactorCodeGuard]);
+    expect(Reflect.getMetadata('__httpCode__', handler)).toBe(200);
+
+    const result = await controller.disable(user, { password: 'secret', '2fa': '123456' });
+    expect(result).toBeInstanceOf(JsonResponse);
+    expect(result.data).toEqual({});
+    expect(twoFactor.disable).toHaveBeenCalledExactlyOnceWith('u1');
   });
 
   it('answers 200 on both routes', () => {

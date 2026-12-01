@@ -525,6 +525,42 @@
         ]
       }
     },
+    "/api/auth/2fa/disable": {
+      "post": {
+        "operationId": "TwoFactorController_disable",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorRecoveryCodesRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Two-factor authentication disabled"
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "403": {
+            "description": "The current password or the two-factor code is incorrect"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Turn off two-factor authentication for the current account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/password-reset": {
       "post": {
         "operationId": "PasswordResetController_requestReset",
