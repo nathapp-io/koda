@@ -3,7 +3,7 @@
   "feature": "thread-web-tools",
   "branchName": "feat/thread-web-tools",
   "createdAt": "2026-12-01T14:54:35.261Z",
-  "updatedAt": "2026-12-01T16:26:01.727Z",
+  "updatedAt": "2026-12-01T16:43:45.686Z",
   "userStories": [
     {
       "id": "US-001",
@@ -320,14 +320,17 @@
         "security"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Additive approval metadata across an existing parser/storage/DTO pipeline; it carries security-relevant guard provenance."
+        "reasoning": "Additive approval metadata across an existing parser/storage/DTO pipeline; it carries security-relevant guard provenance.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/ingest/thread-line.spec.ts",
@@ -362,7 +365,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "51f5e4c1599500c7323e7eb365b9efbf59537adb"
     },
     {
       "id": "US-006",
