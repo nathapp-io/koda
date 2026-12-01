@@ -21,6 +21,12 @@ export interface TwoFactorSettingRow {
 }
 
 /**
+ * The outcome of a pending-setup write: `'written'` when the new secret is the stored pending one, and
+ * `'enabled'` when 2FA is on for the account, so nothing was written.
+ */
+export type PendingSettingWrite = 'written' | 'enabled';
+
+/**
  * account-2fa US-001 — the only place that touches the four two-factor tables.
  *
  * The base model is the replay claim, so `create` (through the transaction manager's client) is the
@@ -91,19 +97,40 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
   }
 
   /**
-   * Writes the pending enrollment of `userId`: the sealed secret, with `enabledAt` cleared.
+   * Writes the pending enrollment of `userId`, answering whether it was written.
    *
-   * Account setup is one row per user, so a second setup replaces the secret a first one left behind
-   * instead of failing on the primary key. Clearing `enabledAt` is what makes the replacement a pending
-   * enrollment rather than a change of an enabled factor; US-002 refuses setup when 2FA is already on, so
-   * this only ever writes a row that was pending or absent.
+   * The enabled-state decision and the write are one step, because two statements would leave a window in
+   * which a concurrent enable completes and this write then clears `enabledAt` and replaces the secret the
+   * user's authenticator is already enrolled with. The replacement is therefore a conditional update on
+   * `enabledAt IS NULL`: a row an enable completed in the meantime matches nothing and is left untouched,
+   * and `'enabled'` is the answer.
+   *
+   * A row is created only when no pending row matched. If a row appears between the update and the create
+   * (a racing setup, or an enable that just completed), the failed insert is read back rather than retried
+   * blindly: an enabled row answers `'enabled'`, a pending one is replaced like any second setup, and any
+   * other insert failure (a deleted user, a dead connection) propagates.
    */
-  async upsertPendingSetting(userId: string, secretEncrypted: string): Promise<void> {
-    await this.db.userTwoFactor.upsert({
-      where: { userId },
-      create: { userId, secretEncrypted, enabledAt: null },
-      update: { secretEncrypted, enabledAt: null },
+  async writePendingSetting(userId: string, secretEncrypted: string): Promise<PendingSettingWrite> {
+    const replaced = await this.db.userTwoFactor.updateMany({
+      where: { userId, enabledAt: null },
+      data: { secretEncrypted },
     });
+    if (replaced.count > 0) return 'written';
+
+    try {
+      await this.db.userTwoFactor.create({ data: { userId, secretEncrypted, enabledAt: null } });
+      return 'written';
+    } catch (error) {
+      const row = await this.findSetting(userId);
+      if (row === null) throw error;
+      if (row.enabledAt !== null) return 'enabled';
+
+      const retried = await this.db.userTwoFactor.updateMany({
+        where: { userId, enabledAt: null },
+        data: { secretEncrypted },
+      });
+      return retried.count > 0 ? 'written' : 'enabled';
+    }
   }
 
   /** How many recovery codes of `userId` are still unused. */

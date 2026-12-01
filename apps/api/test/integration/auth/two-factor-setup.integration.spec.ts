@@ -9,6 +9,7 @@ import { decryptToken, encryptToken } from '../../../src/common/utils/encryption
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { resetDb } from '../../helpers/reset-db';
+import { createTestPrismaClient } from '../../helpers/test-prisma';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { fixtureDb } from '../../helpers/action-context';
 
@@ -31,6 +32,9 @@ const KEY_VARIABLE = 'TWO_FACTOR_ENCRYPTION_KEY';
 const ENABLED_SECRET = 'JBSWY3DPEHPK3PXP';
 
 type Pair = { accessToken: string; refreshToken: string };
+
+/** Waits `ms`: the forced interleaving below needs the in-flight request to reach its write. */
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Boots the API with `TWO_FACTOR_ENCRYPTION_KEY` holding `key` (or with it deleted), then restores it. */
 async function bootWith(encryptionKey: string | undefined): Promise<NathApplication> {
@@ -146,6 +150,94 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
 
     expect(response.body.message).toBe('Two-factor authentication is already on');
     expect((await row())?.secretEncrypted).toBe(enabled);
+  });
+
+  /**
+   * AC-9, the concurrent shape: setup reads a *pending* row, and an enable completes the same row before
+   * setup writes. The read is not the decision — the write is — so setup must refuse instead of clearing
+   * `enabledAt` and replacing the secret a user's authenticator is already enrolled with.
+   *
+   * The interleaving is forced, not raced: a second connection holds an uncommitted `enabledAt` update (and
+   * therefore the row lock) while the setup request reaches its write, then commits. Postgres re-checks the
+   * write's `enabledAt IS NULL` condition against the committed row, which is what the fix relies on.
+   */
+  it('AC-9: setup racing a concurrent enable is refused and leaves the enabled row untouched', async () => {
+    const pending = encryptToken(ENABLED_SECRET, MASTER_KEY);
+    await db.userTwoFactor.create({ data: { userId, secretEncrypted: pending } });
+
+    const enabler = createTestPrismaClient();
+    let updated!: () => void;
+    let release!: () => void;
+    const updateDone = new Promise<void>((resolve) => { updated = resolve; });
+    const holdLock = new Promise<void>((resolve) => { release = resolve; });
+
+    const enabling = enabler.$transaction(async (tx) => {
+      await tx.$executeRaw`UPDATE "UserTwoFactor" SET "enabledAt" = now() WHERE "userId" = ${userId}`;
+      updated();
+      await holdLock;
+    });
+
+    try {
+      await updateDone;
+      // The request now reads the pending row (the enable is uncommitted) and blocks on its own write.
+      const raced = setup({ password: TEST_PASSWORD });
+      raced.catch(() => undefined);
+      await sleep(300);
+      release();
+      await enabling;
+
+      const response = await raced;
+      expect([response.status, response.body.message]).toEqual([409, 'Two-factor authentication is already on']);
+      const stored = await row();
+      expect(stored?.secretEncrypted).toBe(pending);
+      expect(stored?.enabledAt).not.toBeNull();
+    } finally {
+      release();
+      await enabling?.catch(() => undefined);
+      await enabler.$disconnect();
+    }
+  });
+
+  /**
+   * AC-5, the concurrent shape: two setups start at once and both insert. The loser's insert collides with
+   * the winner's, and the recovery branch reads what actually landed: a pending row is replaced like any
+   * second setup, so the request answers its own secret instead of a 500 from the primary key.
+   */
+  it('AC-5: a setup whose insert collides with a concurrent one replaces that pending secret', async () => {
+    const enroller = createTestPrismaClient();
+    let inserted!: () => void;
+    let release!: () => void;
+    const insertDone = new Promise<void>((resolve) => { inserted = resolve; });
+    const holdLock = new Promise<void>((resolve) => { release = resolve; });
+
+    const enrolling = enroller.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        INSERT INTO "UserTwoFactor" ("userId", "secretEncrypted", "enabledAt", "createdAt", "updatedAt")
+        VALUES (${userId}, ${'concurrent'}, NULL, now(), now())`;
+      inserted();
+      await holdLock;
+    });
+
+    try {
+      await insertDone;
+      // The request finds no row, and its insert now waits on the uncommitted one above.
+      const raced = setup({ password: TEST_PASSWORD });
+      raced.catch(() => undefined);
+      await sleep(300);
+      release();
+      await enrolling;
+
+      const response = await raced;
+      const body = data<SetupBody>(response);
+      expect(response.status).toBe(200);
+      const stored = await row();
+      expect(stored?.enabledAt).toBeNull();
+      expect(decryptToken(stored?.secretEncrypted ?? '', MASTER_KEY)).toBe(body.secret);
+    } finally {
+      release();
+      await enrolling?.catch(() => undefined);
+      await enroller.$disconnect();
+    }
   });
 
   it('AC-10: an agent API key answers 401 on both account routes', async () => {
