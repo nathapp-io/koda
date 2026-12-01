@@ -68,7 +68,23 @@
       "mismatch": "Passwords must match",
       "currentPasswordWrong": "Current password is incorrect",
       "success": "Password changed",
-      "submit": "Change password"
+      "submit": "Change password",
+      "sessions": {
+        "device": "{browser} on {os}",
+        "unknownDevice": "Unknown device",
+        "title": "Sessions",
+        "unknownIp": "Unknown IP",
+        "lastActive": "Last active {time}",
+        "signedIn": "Signed in {time}",
+        "thisDevice": "This device",
+        "loadFailed": "Failed to load sessions",
+        "revoke": "Sign out",
+        "revokeTitle": "Sign out this session?",
+        "revoked": "Session signed out",
+        "revokeOthers": "Sign out all other sessions",
+        "revokeOthersTitle": "Sign out all other sessions?",
+        "othersRevoked": "Signed out {count} other sessions"
+      }
     },
     "login": {
       "title": "Koda",

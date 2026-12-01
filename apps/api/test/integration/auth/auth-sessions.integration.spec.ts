@@ -85,7 +85,10 @@ describeIntegration('auth sessions store (PG)', () => {
 
   /** Starts a session whose refresh token `t1` is unused and whose expiry is a week out. */
   const startSession = async (sessionId = 's1', tokenId = 't1', expiresAt = at(WEEK)): Promise<void> => {
-    await asUser(() => sessions.start({ userId, sessionId, tokenId, expiresAt }));
+    // The client is not what these cases assert; `session-client.integration.spec.ts` covers it.
+    await asUser(() => sessions.start({
+      userId, sessionId, tokenId, expiresAt, client: { userAgent: null, ip: null },
+    }));
   };
 
   /**

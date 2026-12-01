@@ -10,13 +10,22 @@ import {
 import { IS_PUBLIC_KEY } from '@nathapp/nestjs-auth';
 import { PermissionService } from '../permissions/permission.service';
 import { REQUIRES_METADATA } from '../permissions/requires.decorator';
-import { refreshClientOf, type RefreshRequestLike } from './sessions/refresh-client';
+import { refreshClientOf, sessionClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
 import { TRUSTED_PROXIES } from '../common/trusted-proxies';
 
 describe('AuthController', () => {
   let controller: AuthController;
   let authService: AuthService;
   let moduleRef: TestingModule;
+
+  /**
+   * The request the register and login handlers read (auth-sessions US-001): the client's User-Agent
+   * header, and the socket peer the trusted-proxy resolver falls back to when no proxy forwarded one.
+   */
+  const REQUEST: RefreshRequestLike = {
+    headers: { 'user-agent': 'koda-controller-spec/1.0' },
+    socket: { remoteAddress: '203.0.113.7' },
+  };
 
 const mockUser = {
   id: 'user-123',
@@ -106,11 +115,11 @@ const mockUser = {
 
       mockAuthService.register.mockResolvedValue(mockTokenResponse);
 
-      const result = await controller.register(registerDto);
+      const result = await controller.register(registerDto, REQUEST);
 
       expect(result).toBeInstanceOf(JsonResponse);
       expect(result.data).toEqual(mockTokenResponse);
-      expect(authService.register).toHaveBeenCalledWith(registerDto);
+      expect(authService.register).toHaveBeenCalledWith(registerDto, sessionClientFrom(REQUEST));
     });
 
     it('should return user, accessToken, and refreshToken', async () => {
@@ -135,7 +144,7 @@ const mockUser = {
 
       mockAuthService.register.mockResolvedValue(newUserResponse);
 
-      const result = await controller.register(registerDto);
+      const result = await controller.register(registerDto, REQUEST);
 
       expect(result.data).toHaveProperty('accessToken');
       expect(result.data).toHaveProperty('refreshToken');
@@ -156,11 +165,11 @@ const mockUser = {
 
       mockAuthService.login.mockResolvedValue(mockTokenResponse);
 
-      const result = await controller.login(loginDto);
+      const result = await controller.login(loginDto, REQUEST);
 
       expect(result).toBeInstanceOf(JsonResponse);
       expect(result.data).toEqual(mockTokenResponse);
-      expect(authService.login).toHaveBeenCalledWith(loginDto);
+      expect(authService.login).toHaveBeenCalledWith(loginDto, sessionClientFrom(REQUEST));
     });
 
     it('should return user, accessToken, and refreshToken', async () => {
@@ -171,7 +180,7 @@ const mockUser = {
 
       mockAuthService.login.mockResolvedValue(mockTokenResponse);
 
-      const result = await controller.login(loginDto);
+      const result = await controller.login(loginDto, REQUEST);
 
       expect(result.data).toHaveProperty('accessToken');
       expect(result.data).toHaveProperty('refreshToken');
@@ -186,8 +195,8 @@ const mockUser = {
 
       mockAuthService.login.mockRejectedValue(new AuthException());
 
-      await expect(controller.login(loginDto)).rejects.toThrow(AuthException);
-      expect(authService.login).toHaveBeenCalledWith(loginDto);
+      await expect(controller.login(loginDto, REQUEST)).rejects.toThrow(AuthException);
+      expect(authService.login).toHaveBeenCalledWith(loginDto, sessionClientFrom(REQUEST));
     });
 
     it('should return 401 for non-existent user', async () => {
@@ -198,7 +207,31 @@ const mockUser = {
 
       mockAuthService.login.mockRejectedValue(new AuthException());
 
-      await expect(controller.login(loginDto)).rejects.toThrow(AuthException);
+      await expect(controller.login(loginDto, REQUEST)).rejects.toThrow(AuthException);
+    });
+  });
+
+  describe('US-001 session client on the sign-in routes', () => {
+    it('AC-12: register hands the service the client the request presented', async () => {
+      mockAuthService.register.mockResolvedValue(mockTokenResponse);
+
+      await controller.register({ email: 'newuser@example.com', name: 'New User', password: 'Password123!' }, REQUEST);
+
+      expect(authService.register).toHaveBeenCalledWith(expect.anything(), {
+        userAgent: 'koda-controller-spec/1.0',
+        ip: '203.0.113.7',
+      });
+    });
+
+    it('AC-9: login hands the service the client the request presented', async () => {
+      mockAuthService.login.mockResolvedValue(mockTokenResponse);
+
+      await controller.login({ email: mockUser.email, password: 'Password123!' }, REQUEST);
+
+      expect(authService.login).toHaveBeenCalledWith(expect.anything(), {
+        userAgent: 'koda-controller-spec/1.0',
+        ip: '203.0.113.7',
+      });
     });
   });
 

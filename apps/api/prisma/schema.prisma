@@ -447,14 +447,21 @@ model NotificationCategoryPreference {
 
 /// One sign-in: a refresh token chain. `id` is the refresh JWT's `sid` and is generated (randomUUID)
 /// before signing, so the row carries the id the token carries. `expiresAt` slides with each rotation.
+/// `userAgent` is the first 512 characters of the User-Agent the sign-in presented and `ip` the address
+/// the trusted-proxy resolver reported (both null when the client presented none), so a user can be shown
+/// which device a session belongs to. `lastActiveAt` starts at the sign-in's time (`createdAt`) and moves
+/// only on a refresh rotation.
 model AuthSession {
   id            String         @id
   userId        String
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt     DateTime       @default(now())
   expiresAt     DateTime
+  userAgent     String?
+  ip            String?
+  lastActiveAt  DateTime       @default(now())
   revokedAt     DateTime?
-  revokedReason String? // logout | reuse | password-change | password-reset
+  revokedReason String? // logout | reuse | password-change | password-reset | user-revoke
   tokens        RefreshToken[]
 
   @@index([userId])

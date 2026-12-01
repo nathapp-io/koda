@@ -10,10 +10,10 @@
 export const AUTH_SESSION_REPOSITORY = Symbol('AUTH_SESSION_REPOSITORY');
 
 /**
- * Why a session ended. This feature writes `logout` and `reuse`; `password-change` and
+ * Why a session ended. This feature writes `logout`, `reuse` and `user-revoke`; `password-change` and
  * `password-reset` belong to the follow-up `auth-passwords` feature.
  */
-export type SessionRevokeReason = 'logout' | 'reuse' | 'password-change' | 'password-reset';
+export type SessionRevokeReason = 'logout' | 'reuse' | 'password-change' | 'password-reset' | 'user-revoke';
 
 /** One sign-in as the service sees it. `id` is the refresh JWT's `sid`. */
 export interface AuthSessionDomain {
@@ -21,6 +21,12 @@ export interface AuthSessionDomain {
   userId: string;
   createdAt: Date;
   expiresAt: Date;
+  /** The device that signed in (auth-sessions US-001), or null when the client presented none. */
+  userAgent: string | null;
+  /** The address the sign-in came from, or null when none was resolvable. */
+  ip: string | null;
+  /** When the session was last used: its sign-in time until a rotation moves it. */
+  lastActiveAt: Date;
   revokedAt: Date | null;
   revokedReason: SessionRevokeReason | null;
 }
@@ -43,6 +49,12 @@ export interface NewAuthSession {
   id: string;
   userId: string;
   expiresAt: Date;
+  /**
+   * auth-sessions US-001: the client the sign-in presented. `lastActiveAt` is left to the column default,
+   * which is the same statement's `now()`, so a new session's last activity is its sign-in time.
+   */
+  userAgent: string | null;
+  ip: string | null;
 }
 
 /**

@@ -1,9 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { bookkeeping } from '../../action-context/audit-coverage';
-import type { RefreshClient } from './refresh-client';
+import type { RefreshClient, SessionClient } from './refresh-client';
 import { PrismaAuthSessionRepository } from './prisma-auth-session.repository';
-import type { SessionRevokeReason } from './auth-session.domain';
+import type { AuthSessionDomain, SessionRevokeReason } from './auth-session.domain';
 
 /**
  * auth-sessions US-001 — the session store's public face: start a session, rotate a refresh token.
@@ -38,6 +38,8 @@ export const LOST_RESPONSE_WINDOW_MS = 20 * 60_000;
 export type { SessionRevokeReason };
 /** Re-exported like the revoke reason: `rotate` takes it, so callers may name it from here. */
 export type { RefreshClient };
+/** Likewise `start`: a caller that names the session client should not reach into the store's internals. */
+export type { SessionClient };
 
 export type RotateOutcome =
   | { kind: 'rotated' }
@@ -71,13 +73,30 @@ export class AuthSessionService {
    * because a change leaves `tokenVersion` (the only thing a refresh checks) alone.
    */
   async start(
-    input: { userId: string; sessionId: string; tokenId: string; expiresAt: Date },
+    input: {
+      userId: string;
+      sessionId: string;
+      tokenId: string;
+      expiresAt: Date;
+      /**
+       * auth-sessions US-001: the client the sign-in presented, recorded on the row so the account page
+       * can name the device. Required on purpose — a sign-in that forgot to read the request would store
+       * a session nobody can identify, and the compiler is what stops it.
+       */
+      client: SessionClient;
+    },
     fence?: () => Promise<boolean>,
   ): Promise<boolean> {
     return await bookkeeping('auth.session-start', () =>
       this.txManager.run(async () => {
         if (fence !== undefined && !(await fence())) return false;
-        await this.sessions.createSession({ id: input.sessionId, userId: input.userId, expiresAt: input.expiresAt });
+        await this.sessions.createSession({
+          id: input.sessionId,
+          userId: input.userId,
+          expiresAt: input.expiresAt,
+          userAgent: input.client.userAgent,
+          ip: input.client.ip,
+        });
         await this.sessions.createToken({ id: input.tokenId, sessionId: input.sessionId });
         return true;
       }),
@@ -116,7 +135,7 @@ export class AuthSessionService {
   }): Promise<RotateOutcome> {
     return await bookkeeping('auth.session-rotate', () =>
       this.txManager.run(async (): Promise<RotateOutcome> => {
-        const live = await this.sessions.slideExpiry(input.sessionId, input.nextExpiresAt, input.now);
+        const live = await this.sessions.slideExpiry(input.sessionId, input.nextExpiresAt, input.now, input.client.ip);
         if (!live) return { kind: 'invalid' };
 
         const marked = await this.sessions.markUsed(
@@ -193,6 +212,26 @@ export class AuthSessionService {
   /** The caller owns the transaction and audit record for this bulk revocation. */
   async revokeAllForUser(userId: string, reason: SessionRevokeReason, now: Date, exceptSessionId?: string): Promise<string[]> {
     return this.sessions.revokeActiveSessionsOfUser(userId, reason, now, exceptSessionId);
+  }
+
+  /**
+   * Ends one *live* session the caller owns (auth-sessions US-004).
+   *
+   * No transaction of its own and no audit entry: the caller runs this inside the `audited(...)`
+   * transaction that records `session.revoke`, so the revoke and the entry commit or roll back
+   * together — a false answer is then a 404 that leaves no trace.
+   *
+   * False means nothing was written: an unknown id, another user's session, a row that already ended
+   * and one that has expired are indistinguishable on purpose, because the caller may only name a
+   * session of its own that is still live.
+   */
+  async revokeLive(sessionId: string, userId: string, reason: SessionRevokeReason, now: Date): Promise<boolean> {
+    return this.sessions.revokeOwnedLiveSession(sessionId, userId, reason, now);
+  }
+
+  /** Lists this user's live sessions, ordered by recent activity with a stable id tie-breaker. */
+  async listActive(userId: string, now: Date): Promise<AuthSessionDomain[]> {
+    return this.sessions.listActiveSessionsOfUser(userId, now);
   }
 
   /** Whether a session is still live at `now` — the check `JwtAuthProvider` makes on every access token. */

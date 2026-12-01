@@ -111,6 +111,7 @@ describeIntegration('per-session logout (PG)', () => {
         sessionId: 's-ac5',
         tokenId: 't-ac5',
         expiresAt: new Date(now.getTime() + 60 * 60 * 1000),
+        client: { userAgent: null, ip: null },
       });
 
       await expect(sessions.isActive('s-ac5', now)).resolves.toBe(true);
@@ -252,6 +253,7 @@ describeIntegration('per-session logout (PG)', () => {
         sessionId: 's-ac10',
         tokenId: 't-ac10',
         expiresAt: new Date(now.getTime() + 60 * 60 * 1000),
+        client: { userAgent: null, ip: null },
       });
 
       await expect(sessions.revoke('s-ac10', 'u2', 'logout', now)).resolves.toBe(false);
@@ -274,6 +276,7 @@ describeIntegration('per-session logout (PG)', () => {
         sessionId: 's-ac14',
         tokenId: 't-ac14',
         expiresAt: new Date(now.getTime() + 60 * 60 * 1000),
+        client: { userAgent: null, ip: null },
       });
       await authService.logout(other.id, 's-ac14');
     });

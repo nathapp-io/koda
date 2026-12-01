@@ -68,7 +68,23 @@
       "mismatch": "两次输入的密码必须一致",
       "currentPasswordWrong": "当前密码不正确",
       "success": "密码已修改",
-      "submit": "修改密码"
+      "submit": "修改密码",
+      "sessions": {
+        "device": "{browser}（{os}）",
+        "unknownDevice": "未知设备",
+        "title": "会话",
+        "unknownIp": "未知 IP",
+        "lastActive": "最近活动：{time}",
+        "signedIn": "登录时间：{time}",
+        "thisDevice": "此设备",
+        "loadFailed": "加载会话失败",
+        "revoke": "退出登录",
+        "revokeTitle": "退出此会话？",
+        "revoked": "会话已退出",
+        "revokeOthers": "退出所有其他会话",
+        "revokeOthersTitle": "退出所有其他会话？",
+        "othersRevoked": "已退出 {count} 个其他会话"
+      }
     },
     "login": {
       "title": "Koda",

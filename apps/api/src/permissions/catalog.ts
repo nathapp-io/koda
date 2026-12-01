@@ -77,6 +77,8 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
 export const IMPLICIT_KEYS: ReadonlySet<string> = new Set([
   'auth.me.read',
   'auth.me.update',
+  'session.read',
+  'session.revoke',
   'session.logout',
   'session.password.change',
   'approval.request.cancel',
@@ -129,6 +131,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'approval.decide': 'any',
   'approval.request.cancel': 'any',
   'auth.me.update': 'any',
+  'session.read': 'any',
+  'session.revoke': 'any',
   'approval.policy.read': 'project',
   'approval.policy.manage': 'any',
   'audit.read': 'global',

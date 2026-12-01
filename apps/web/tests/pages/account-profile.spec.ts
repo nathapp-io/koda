@@ -17,7 +17,7 @@ const page = () => mountSfc(webFile('pages', 'settings', 'account.vue'), {
     useAuth: () => ({ user }),
     useApi: () => ({ $api: { patch } }),
   },
-  components: { Button: { template: '<button :disabled="disabled"><slot /></button>', props: ['disabled', 'type'] } },
+  components: { Button: { template: '<button :disabled="disabled"><slot /></button>', props: ['disabled', 'type'] }, AccountSessions: { template: '<div data-testid="account-sessions-stub" />' } },
 })
 const enText = en as unknown as { auth: { account: Record<string, string> } }
 const zhText = zh as unknown as { auth: { account: Record<string, string> } }

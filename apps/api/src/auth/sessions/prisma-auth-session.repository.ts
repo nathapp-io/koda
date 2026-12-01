@@ -47,6 +47,9 @@ export class PrismaAuthSessionRepository extends AbstractPrismaRepository<AuthSe
       userId: model.userId,
       createdAt: model.createdAt,
       expiresAt: model.expiresAt,
+      userAgent: model.userAgent,
+      ip: model.ip,
+      lastActiveAt: model.lastActiveAt,
       revokedAt: model.revokedAt,
       revokedReason: model.revokedReason as SessionRevokeReason | null,
     };
@@ -58,6 +61,9 @@ export class PrismaAuthSessionRepository extends AbstractPrismaRepository<AuthSe
       userId: domain.userId,
       createdAt: domain.createdAt,
       expiresAt: domain.expiresAt,
+      userAgent: domain.userAgent,
+      ip: domain.ip,
+      lastActiveAt: domain.lastActiveAt,
       revokedAt: domain.revokedAt,
       revokedReason: domain.revokedReason,
     };
@@ -70,7 +76,13 @@ export class PrismaAuthSessionRepository extends AbstractPrismaRepository<AuthSe
   /** Inserts the session of a sign-in; its one refresh token is inserted right after by `createToken`. */
   async createSession(session: NewAuthSession): Promise<void> {
     await this.db.authSession.create({
-      data: { id: session.id, userId: session.userId, expiresAt: session.expiresAt },
+      data: {
+        id: session.id,
+        userId: session.userId,
+        expiresAt: session.expiresAt,
+        userAgent: session.userAgent,
+        ip: session.ip,
+      },
     });
   }
 
@@ -85,10 +97,10 @@ export class PrismaAuthSessionRepository extends AbstractPrismaRepository<AuthSe
    * Slides the expiry of a live session: one conditional update that writes nothing when the session is
    * missing, revoked or expired. Returns whether the row was live and is now slid.
    */
-  async slideExpiry(sessionId: string, expiresAt: Date, now: Date): Promise<boolean> {
+  async slideExpiry(sessionId: string, expiresAt: Date, now: Date, ip: string | null): Promise<boolean> {
     const { count } = await this.db.authSession.updateMany({
       where: { id: sessionId, revokedAt: null, expiresAt: { gt: now } },
-      data: { expiresAt },
+      data: { expiresAt, lastActiveAt: now, ...(ip === null ? {} : { ip }) },
     });
     return count > 0;
   }
@@ -192,6 +204,28 @@ export class PrismaAuthSessionRepository extends AbstractPrismaRepository<AuthSe
     return count > 0;
   }
 
+  /**
+   * Revokes one session only when it belongs to `userId` and is still live at `now`. The affected
+   * count is the answer, so an unknown id, another user's session, an already revoked row and an
+   * expired one are all the same answer: nothing was written (auth-sessions US-004).
+   *
+   * `revokeOwnedSession` above is deliberately not reused: logout ends a session that is already
+   * expired too (there is nothing left to protect), while a revoke a user asks for only names a
+   * session that is still live, so an expired row is not found.
+   */
+  async revokeOwnedLiveSession(
+    sessionId: string,
+    userId: string,
+    reason: SessionRevokeReason,
+    now: Date,
+  ): Promise<boolean> {
+    const { count } = await this.db.authSession.updateMany({
+      where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: now } },
+      data: { revokedAt: now, revokedReason: reason },
+    });
+    return count > 0;
+  }
+
   /** Revoke only live sessions owned by the user, leaving the optional caller session intact. */
   async revokeActiveSessionsOfUser(userId: string, reason: SessionRevokeReason, now: Date, exceptSessionId?: string): Promise<string[]> {
     const rows = await this.db.authSession.updateManyAndReturn({
@@ -200,6 +234,15 @@ export class PrismaAuthSessionRepository extends AbstractPrismaRepository<AuthSe
       select: { id: true },
     });
     return rows.map((row) => row.id);
+  }
+
+  /** Lists only this user's live sessions in stable last-active/id order. */
+  async listActiveSessionsOfUser(userId: string, now: Date): Promise<AuthSessionDomain[]> {
+    const rows = await this.db.authSession.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: now } },
+      orderBy: [{ lastActiveAt: 'desc' }, { id: 'asc' }],
+    });
+    return rows.map((row) => this.toDomain(row));
   }
 
   /** Whether the session exists, has not been revoked and expires after `now`. A read; nothing written. */

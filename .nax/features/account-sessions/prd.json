@@ -1,0 +1,779 @@
+{
+  "project": "koda",
+  "feature": "account-sessions",
+  "branchName": "feat/account-sessions",
+  "createdAt": "2026-11-30T15:07:24.831Z",
+  "updatedAt": "2026-11-30T16:46:41.882Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Record the client on each new session",
+      "description": "**Goal** — Persist bounded raw User-Agent, IP and initial last-active time for login, register and invite-acceptance sessions.\n\n**Motivation** — The client's User-Agent exists only as a sha256 hash on `RefreshToken.usedUaHash` (for lost-response recovery), so there is nothing to show a user about which device a session belongs to.\n\n**Approach** — Add the three `AuthSession` columns and the migration, `SessionClient` and `sessionClientFrom`, and pass the client from login, register and invite acceptance into `AuthSessionService.start`, which writes `userAgent` and `ip`.\n\nDesign target: adds `userAgent String?`, `ip String?`, `lastActiveAt DateTime @default(now())`. New migration `apps/api/prisma/migrations/20261220090000_auth_session_client/migration.sql`: `ALTER TABLE \"AuthSession\" ADD COLUMN \"userAgent\" TEXT, ADD COLUMN \"ip\" TEXT, ADD COLUMN \"lastActiveAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;` followed by `UPDATE \"AuthSession\" SET \"lastActiveAt\" = \"createdAt\";` so existing rows read their sign-in time as last active. `AuthSessionDomain` adds `userAgent: string | null; ip: string | null; lastActiveAt: Date`; `NewAuthSession` adds `userAgent: string | null; ip: string | null`.\n\n`apps/api/src/auth/sessions/refresh-client.ts` — Target: adds `export interface SessionClient { userAgent: string | null; ip: string | null }`, `export const SESSION_USER_AGENT_MAX = 512`, and `export function sessionClientFrom(req: RefreshRequestLike): SessionClient`. It takes the first User-Agent header value, keeps its first 512 UTF-16 code units (`slice(0, 512)`), maps an absent or empty value to `null`, and reads the IP from `getClientIp(req)`, mapping an absent or empty value to `null`.\n\n`start(input: { userId; sessionId; tokenId; expiresAt; client: SessionClient }, fence?)` writes `userAgent` and `ip` from `input.client`. `createSession` writes `userAgent` and `ip`. `toDomain` maps the three new columns. `register(dto, client: SessionClient)`, `login(dto, client: SessionClient)`, `issueSession(user, client: SessionClient, fence?)` pass `client` to `authSessions.start`. `register` and `login` add `@Req() req: RefreshRequestLike` and pass `sessionClientFrom(req)`. `accept(token, dto)` becomes `accept(token, dto, client: SessionClient)` and calls `this.auth.issueSession(user, client)`. `apps/api/src/projects/invites/public-invites.controller.ts` `accept` adds `@Req() req: RefreshRequestLike` and passes `sessionClientFrom(req)`.\n\nPreserve the existing session/token transaction and bookkeeping, the login credential fence, and issueSession only after account/invite commits. Update required arguments and exact expectations in auth.service.spec.ts, auth.controller.spec.ts, auth-session.service.spec.ts, invite-acceptance.service.spec.ts and public-invites.controller.spec.ts. The starts in auth-sessions.integration.spec.ts and all three starts in session-logout.integration.spec.ts gain `client: { userAgent: null, ip: null }`, and every other assertion stays. Create session-client.spec.ts and session-client.integration.spec.ts, retaining existing issuance coverage. Regenerate Prisma. Verification note: the migration is applied by `bunx prisma migrate deploy` in CI; from `apps/api`, `bunx prisma migrate diff --from-migrations prisma/migrations --to-schema-datamodel prisma/schema.prisma --shadow-database-url <test database url>` reports no difference (use installed Prisma-compatible flag equivalents if necessary).\n\n**Scope** — In: schema/domain/client extraction, additive migration, all issuance callers and required fixture changes. Out: refresh activity writes (US-002), listing (US-003), user-revoke reason/routes (US-004/005), web helper/UI (US-006–008). Backfilling `userAgent` or `ip` for sessions created before this feature; they show \"Unknown device\" and \"Unknown IP\" until they end. Storing the User-Agent hash or IP of a refresh token (`RefreshToken.usedUaHash`, `usedIp`) differently; the lost-response recovery binding is unchanged.\n\n**Interface** — `export interface SessionClient { userAgent: string | null; ip: string | null }`; `export const SESSION_USER_AGENT_MAX = 512`; `export function sessionClientFrom(req: RefreshRequestLike): SessionClient`; `RefreshRequestLike { headers: Record<string, string | string[] | undefined>; socket?: { remoteAddress?: string } }`; `start(input: { userId; sessionId; tokenId; expiresAt; client: SessionClient }, fence?)`; `register(dto, client: SessionClient)`; `login(dto, client: SessionClient)`; `issueSession(user, client: SessionClient, fence?)`; `accept(token, dto, client: SessionClient)`.",
+      "acceptanceCriteria": [
+        "[unit] sessionClientFrom with headers { 'user-agent': 'Mozilla/5.0 Test' } and socket.remoteAddress '203.0.113.7' returns userAgent 'Mozilla/5.0 Test'.",
+        "[unit] sessionClientFrom with headers { 'user-agent': 'Mozilla/5.0 Test' } and socket.remoteAddress '203.0.113.7' returns ip '203.0.113.7'.",
+        "[unit] sessionClientFrom with a user-agent header given as the array ['first-agent', 'second-agent'] returns userAgent 'first-agent'.",
+        "[unit] sessionClientFrom with a 600-character User-Agent returns a userAgent equal to that string's first 512 characters.",
+        "[unit] SESSION_USER_AGENT_MAX equals 512.",
+        "[unit] sessionClientFrom with no user-agent header and no socket returns { userAgent: null, ip: null }.",
+        "[unit] sessionClientFrom with user-agent '' returns userAgent null.",
+        "[unit] AuthSessionService.start with client { userAgent: 'ua-x', ip: '192.0.2.1' } calls the repository's createSession with userAgent 'ua-x' and ip '192.0.2.1'.",
+        "[integration] POST /api/auth/login with valid credentials and header user-agent: koda-session-test/1.0 creates an AuthSession row whose userAgent is 'koda-session-test/1.0'.",
+        "[integration] POST /api/auth/login with valid credentials creates an AuthSession row whose ip is not null.",
+        "[integration] POST /api/auth/login with valid credentials creates an AuthSession row whose lastActiveAt is within 1 second of its createdAt.",
+        "[integration] POST /api/auth/register with header user-agent: koda-register-test/1.0 creates an AuthSession row whose userAgent is 'koda-register-test/1.0'.",
+        "[integration] POST /api/invites/<token>/accept for a pending invite with header user-agent: koda-invite-test/1.0 creates an AuthSession row for the new user whose userAgent is 'koda-invite-test/1.0'.",
+        "[integration] When a session starts with no User-Agent and no resolvable IP, its stored client metadata is { userAgent: null, ip: null }."
+      ],
+      "tags": [
+        "account-sessions",
+        "api",
+        "security",
+        "sessions",
+        "prisma",
+        "migration"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Cross-module issuance signatures, persistence and migration affect credential fencing and session creation; security-critical session work requires strict isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/auth/sessions/auth-session.service.ts",
+        "apps/api/src/auth/sessions/refresh-client.ts",
+        "apps/api/src/auth/auth.service.ts",
+        "apps/api/src/projects/invites/invite-acceptance.service.ts",
+        "apps/api/test/integration/auth/session-issuance.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20261220090000_auth_session_client/migration.sql",
+        "apps/api/src/auth/sessions/session-client.spec.ts",
+        "apps/api/test/integration/auth/session-client.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "`AuthSession` gains `userAgent`, `ip` and `lastActiveAt`."
+        },
+        {
+          "path": "apps/api/src/auth/sessions/auth-session.domain.ts",
+          "reason": "`AuthSessionDomain` and `NewAuthSession` gain the client fields."
+        },
+        {
+          "path": "apps/api/src/auth/sessions/auth-session.service.ts",
+          "reason": "`start` takes a required `client` and passes it to `createSession`."
+        },
+        {
+          "path": "apps/api/src/auth/sessions/prisma-auth-session.repository.ts",
+          "reason": "`createSession` and `toDomain` carry the new columns."
+        },
+        {
+          "path": "apps/api/src/auth/sessions/refresh-client.ts",
+          "reason": "adds `SessionClient`, `SESSION_USER_AGENT_MAX` and `sessionClientFrom`."
+        },
+        {
+          "path": "apps/api/src/auth/sessions/auth-session.service.spec.ts",
+          "reason": "its `start` calls and `createSession` expectations pin the old input; they gain `client: { userAgent: null, ip: null }` (or a named client), and every other assertion stays."
+        },
+        {
+          "path": "apps/api/test/integration/auth/auth-sessions.integration.spec.ts",
+          "reason": "its `sessions.start({ userId, sessionId, tokenId, expiresAt })` fixture call omits the now-required `client`; it gains `client: { userAgent: null, ip: null }`, and every assertion stays."
+        },
+        {
+          "path": "apps/api/test/integration/auth/session-logout.integration.spec.ts",
+          "reason": "its three `sessions.start({ ... })` fixture calls omit the now-required `client`; each gains `client: { userAgent: null, ip: null }`, and every assertion stays."
+        },
+        {
+          "path": "apps/api/src/auth/auth.service.ts",
+          "reason": "`login`, `register` and `issueSession` take a `SessionClient`."
+        },
+        {
+          "path": "apps/api/src/auth/auth.service.spec.ts",
+          "reason": "its `login`, `register` and `issueSession` calls and its `authSessions.start` expectations pin the old arguments; they gain the client argument and the `client` field, and every other assertion stays."
+        },
+        {
+          "path": "apps/api/src/auth/auth.controller.ts",
+          "reason": "`login` and `register` read the request and pass `sessionClientFrom(req)`."
+        },
+        {
+          "path": "apps/api/src/auth/auth.controller.spec.ts",
+          "reason": "its login and register handler calls and their service expectations pin one argument; they gain the request and the client argument."
+        },
+        {
+          "path": "apps/api/src/projects/invites/invite-acceptance.service.ts",
+          "reason": "`accept` takes a `SessionClient` and passes it to `issueSession`."
+        },
+        {
+          "path": "apps/api/src/projects/invites/public-invites.controller.ts",
+          "reason": "`accept` reads the request and passes `sessionClientFrom(req)`."
+        },
+        {
+          "path": "apps/api/src/projects/invites/invite-acceptance.service.spec.ts",
+          "reason": "its `accept` calls and `issueSession` expectations pin the old arguments; they gain the client argument."
+        },
+        {
+          "path": "apps/api/src/projects/invites/public-invites.controller.spec.ts",
+          "reason": "its accept handler calls pin two arguments; they gain the request."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "3dfc9cfaf806c895b36e441477edb28116ebbef8"
+    },
+    {
+      "id": "US-002",
+      "title": "Refresh rotation updates last active and IP",
+      "description": "**Goal** — Update session last-active time and the latest known IP whenever refresh rotation slides a live session's expiry.\n\n**Motivation** — `AuthSession` stores only `userId`, `createdAt`, `expiresAt` and revocation fields.\n\n**Approach** — `AuthSessionService.rotate` passes `client.ip` to `slideExpiry`, which also sets `lastActiveAt` to the rotation's `now` and the IP when one was presented.\n\nDesign target: `rotate` calls `slideExpiry(sessionId, nextExpiresAt, now, input.client.ip)`. `slideExpiry(sessionId, expiresAt, now, ip: string | null)` also sets `lastActiveAt: now`, and sets `ip` only when `ip` is not null. \"Last active\" is set at sign-in and updated on each refresh rotation (about every 15 minutes, the access-token lifetime). Ordinary API requests do not write it.\n\nRetain the existing conditional live-row filter (`revokedAt: null`, `expiresAt > now`), expiry update and affected-count boolean. A revoked session returns false without altering activity. Refresh presents no IP: `lastActiveAt` updated, stored `ip` kept. `slideExpiry` runs first in every rotation that finds the session live, so parallel grace and lost-response recovery paths update activity too. Preserve RefreshClient's hash binding and all rotation branches. Update auth-session.service.spec.ts: its `slideExpiry` expectations pin three arguments; they gain the client IP, and every other assertion stays. Create session-last-active.integration.spec.ts for repository persistence and a real successful HTTP refresh using the existing refresh-rotation fixtures.\n\n**Scope** — In: rotate/repository IP seam and activity writes, null-IP retention, revoked-row immutability and associated tests. Out: issuance/migration (US-001), listing (US-003), revocation (US-004/005), web UI (US-006–008). Updating `lastActiveAt` on ordinary API requests; it moves only at sign-in and on refresh rotation. Storing the User-Agent hash or IP of a refresh token (`RefreshToken.usedUaHash`, `usedIp`) differently; the lost-response recovery binding is unchanged. A new race test for a refresh rotation racing a `user-revoke`; the existing conditional updates already decide it (`slideExpiry` writes nothing on a revoked session, and the revoke writes only a live row), as for logout.\n\n**Interface** — `slideExpiry(sessionId, expiresAt, now, ip: string | null)`; `slideExpiry(sessionId, nextExpiresAt, now, input.client.ip)`. The existing rotation input retains `client: RefreshClient`, whose fields are `uaHash: string` and `ip: string | null`.",
+      "acceptanceCriteria": [
+        "[unit] AuthSessionService.rotate with client.ip '198.51.100.4' calls the repository's slideExpiry with the session id, the next expiry, the rotation's now and '198.51.100.4'.",
+        "[integration] PrismaAuthSessionRepository.slideExpiry on a live session with ip '198.51.100.4' sets the row's lastActiveAt to the given now.",
+        "[integration] PrismaAuthSessionRepository.slideExpiry on a live session with ip '198.51.100.4' sets the row's ip to '198.51.100.4'.",
+        "[integration] PrismaAuthSessionRepository.slideExpiry on a live session whose stored ip is '192.0.2.9', called with ip null, leaves the stored ip '192.0.2.9'.",
+        "[integration] PrismaAuthSessionRepository.slideExpiry on a live session called with ip null sets the row's lastActiveAt to the given now.",
+        "[integration] PrismaAuthSessionRepository.slideExpiry on a revoked session returns false.",
+        "[integration] PrismaAuthSessionRepository.slideExpiry on a revoked session leaves the row's lastActiveAt unchanged.",
+        "[integration] For a session whose lastActiveAt was set to 1 hour ago, a successful POST /api/auth/refresh with its refresh token sets the row's lastActiveAt to a time no earlier than the moment the request was sent.",
+        "[integration] PrismaAuthSessionRepository.slideExpiry on a live session persists the supplied expiresAt exactly, preserving the existing expiry-slide behavior when activity and IP writes are added."
+      ],
+      "tags": [
+        "account-sessions",
+        "api",
+        "security",
+        "sessions",
+        "refresh"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A bounded extension of existing conditional updates touches security-critical refresh rotation and must preserve token/reuse behavior.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/auth/sessions/auth-session.service.ts",
+        "apps/api/src/auth/sessions/prisma-auth-session.repository.ts",
+        "apps/api/test/integration/auth/refresh-rotation.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/auth/session-last-active.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/sessions/auth-session.service.ts",
+          "reason": "`rotate` passes `input.client.ip` to `slideExpiry`."
+        },
+        {
+          "path": "apps/api/src/auth/sessions/prisma-auth-session.repository.ts",
+          "reason": "`slideExpiry` takes `ip` and also sets `lastActiveAt`."
+        },
+        {
+          "path": "apps/api/src/auth/sessions/auth-session.service.spec.ts",
+          "reason": "its `slideExpiry` expectations pin three arguments; they gain the client IP, and every other assertion stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "dcea36ad732745c0e313624acd5f5a2e3fb3b0fd"
+    },
+    {
+      "id": "US-003",
+      "title": "List the caller's live sessions",
+      "description": "**Goal** — Return a deterministic six-field list of the session-bound caller's own live sessions.\n\n**Motivation** — A user who signed in on a shared or lost machine cannot see it or end it; the only remedy today is changing the password, which ends every other session as a side effect.\n\n**Approach** — `GET /auth/sessions` with the implicit key `session.read`, the `SessionDto`, `AuthSessionService.listActive` and the repository query.\n\nDesign: All three routes are on `AuthController` (`@Controller('auth')`), declare `@UseGuards(RequiresGuard)`, and use the implicit keys below. Each refuses with `AuthException({}, 'auth')` (401) when the principal is not a user principal or carries no `sessionId` (an agent API key, or a legacy access token without `sid`), the same refusal `changePassword` uses. For this story: `GET /auth/sessions` | `session.read` | 200, `SessionDto[]`.\n\n`SessionDto` (new, `apps/api/src/auth/dto/session.dto.ts`) has exactly six fields: `id: string`, `userAgent: string | null`, `ip: string | null`, `createdAt: string` (ISO), `lastActiveAt: string` (ISO), and `current: boolean` (true only for the row whose id is the caller's `sessionId`).\n\nNew `listActive(userId: string, now: Date): Promise<AuthSessionDomain[]>` (US-003). New `listActiveSessionsOfUser(userId, now)`: live rows only (`revokedAt: null`, `expiresAt > now`), ordered by `lastActiveAt` descending, then `id` ascending. New `listSessions(principal, now)` (US-003). `IMPLICIT_KEYS` and `NEW_KEY_SCOPES` (`'any'`) gain `session.read` (US-003) and `session.revoke` (US-004), the same shape as `auth.me.update`. `RequiresGuard` and `AuditRecorder.record` both refuse a key missing from the catalog, so each key lands in the same story as its route and audit call. Only session.read lands in this story.\n\nUse isUserPrincipal and require sid before listing, scope to principal.id and explicitly map the DTO into JsonResponse.Ok. Do not rely on role bindings; implicit own-data access must work without them. Update catalog.spec.ts IMPLICIT_KEY_LIST/NEW_KEY_SCOPES mirrors. role-matrix.spec.ts AC-2 per-row count becomes 255 from 254, and permissions/__snapshots__/role-matrix.json gains session.read via the existing update mode. Add Swagger response metadata and regenerate root openapi.json with bun run api:export-spec. Create session-list.integration.spec.ts using existing profile-update/project-role-permissions fixtures, including login-to-list metadata propagation from US-001 and deterministic ties.\n\n**Scope** — In: GET route, DTO, plain read service/repository methods, session.read catalog/snapshots, OpenAPI and integration cases. Out: session.revoke and mutations/audit/cache eviction (US-004/005), refresh metadata writes (US-002), web section (US-007). An admin view to list or revoke another user's sessions; users manage only their own. Paginating or capping `GET /auth/sessions`; a user has few live sessions, and expired ones are excluded. Deleting expired or revoked `AuthSession` rows (retention).\n\n**Interface** — `listActive(userId: string, now: Date): Promise<AuthSessionDomain[]>`; `listActiveSessionsOfUser(userId, now)`; `listSessions(principal, now)`; `SessionDto` fields: `id: string`, `userAgent: string | null`, `ip: string | null`, `createdAt: string` (ISO), `lastActiveAt: string` (ISO), `current: boolean`.",
+      "acceptanceCriteria": [
+        "[integration] GET /api/auth/sessions with a user access token answers with an array in which each entry has exactly the keys id, userAgent, ip, createdAt, lastActiveAt and current.",
+        "[integration] After POST /api/auth/login with header user-agent: koda-list-test/1.0, GET /api/auth/sessions with that login's access token returns an entry with current true whose userAgent is 'koda-list-test/1.0'.",
+        "[integration] GET /api/auth/sessions returns current false for every entry other than the session named by the caller's access token.",
+        "[integration] GET /api/auth/sessions omits a session of the caller whose revokedAt is set.",
+        "[integration] GET /api/auth/sessions omits a session of the caller whose expiresAt is in the past.",
+        "[integration] GET /api/auth/sessions omits every session of another user.",
+        "[integration] GET /api/auth/sessions returns the caller's three live sessions ordered by lastActiveAt from newest to oldest.",
+        "[integration] GET /api/auth/sessions returns two sessions with equal lastActiveAt in ascending id order.",
+        "[integration] GET /api/auth/sessions returns createdAt and lastActiveAt as ISO-8601 strings.",
+        "[integration] GET /api/auth/sessions with an agent API key answers 401.",
+        "[integration] GET /api/auth/sessions with a user access token signed without a sid claim (app.get(JwtStrategyProvider).sign({ sub, email, role, tokenVersion })) answers 401.",
+        "[integration] GET /api/auth/sessions answers 200 for a user who holds no role binding.",
+        "[unit] PERMISSION_CATALOG has an entry session.read with scope any.",
+        "[unit] IMPLICIT_KEYS contains session.read."
+      ],
+      "tags": [
+        "account-sessions",
+        "api",
+        "security",
+        "sessions",
+        "permissions",
+        "openapi"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Adds a read query, DTO mapping and route using the existing AuthController/RequiresGuard/implicit-catalog patterns without a new abstraction; own-session isolation and principal validation still mandate strict security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/auth/auth.controller.ts",
+        "apps/api/src/permissions/catalog.ts",
+        "apps/api/test/integration/auth/profile-update.integration.spec.ts",
+        "apps/api/test/integration/projects/project-role-permissions.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/auth/dto/session.dto.ts",
+        "apps/api/test/integration/auth/session-list.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/sessions/auth-session.service.ts",
+          "reason": "adds `listActive`."
+        },
+        {
+          "path": "apps/api/src/auth/sessions/prisma-auth-session.repository.ts",
+          "reason": "adds `listActiveSessionsOfUser`."
+        },
+        {
+          "path": "apps/api/src/auth/auth.service.ts",
+          "reason": "adds `listSessions`."
+        },
+        {
+          "path": "apps/api/src/auth/auth.controller.ts",
+          "reason": "adds the GET /auth/sessions route."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.ts",
+          "reason": "`session.read` joins `IMPLICIT_KEYS` and `NEW_KEY_SCOPES` as `'any'`."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its `IMPLICIT_KEY_LIST` and `NEW_KEY_SCOPES` mirrors pin the old catalog; both gain `session.read`."
+        },
+        {
+          "path": "apps/api/src/permissions/role-matrix.spec.ts",
+          "reason": "the AC-2 per-row cell count pins 254; it becomes 255."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the matrix snapshot gains the `session.read` column; regenerate it with the role-matrix spec's update mode."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for the new route and `SessionDto`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "c312186a73535136cc73af53ab0bc8ee0437936b"
+    },
+    {
+      "id": "US-004",
+      "title": "Revoke one other session",
+      "description": "**Goal** — Atomically revoke one other owned live session with audit and immediate cached-access invalidation.\n\n**Motivation** — A user who signed in on a shared or lost machine cannot see it or end it; the only remedy today is changing the password, which ends every other session as a side effect.\n\n**Approach** — `DELETE /auth/sessions/:id` with the implicit key `session.revoke`, the `user-revoke` reason, `AuthSessionService.revokeLive` and `revokeOwnedLiveSession`, the audit entry, cache eviction, and the two API i18n messages.\n\nDesign: All three routes are on `AuthController` (`@Controller('auth')`), declare `@UseGuards(RequiresGuard)`, and use the implicit keys below. Each refuses with `AuthException({}, 'auth')` (401) when the principal is not a user principal or carries no `sessionId` (an agent API key, or a legacy access token without `sid`), the same refusal `changePassword` uses. For this story: `DELETE /auth/sessions/:id` | `session.revoke` | 200, `{}`.\n\n`DELETE /auth/sessions/:id`:\n1. `:id` equal to the caller's `sessionId` answers `ValidationAppException({}, 'auth.sessionCurrent')` (400) and writes nothing.\n2. Otherwise, inside `this.audit.audited(...)`, call `authSessions.revokeLive(id, principal.id, 'user-revoke', now)`. When it answers false (unknown id, another user's session, already revoked, or expired), throw `NotFoundAppException({}, 'auth.sessionNotFound')` (404) inside the audited work, so the transaction rolls back and no audit entry is written.\n3. On success the audit entry is `{ key: 'session.revoke', resourceType: 'user', resourceId: principal.id, projectId: null, summary: 'session revoked' }`. After commit, the revoked session's activity cache is evicted with `withAuthSessionCacheLock`.\n\nNew `revokeLive(sessionId: string, userId: string, reason: SessionRevokeReason, now: Date): Promise<boolean>` (US-004). New `revokeOwnedLiveSession(sessionId, userId, reason, now): Promise<boolean>`: one conditional update on `{ id, userId, revokedAt: null, expiresAt > now }`; the affected count is the answer. The existing `revokeOwnedSession` (used by logout) is unchanged. `SessionRevokeReason` adds `'user-revoke'`. The `revokedReason` comment also lists `user-revoke`.\n\n`IMPLICIT_KEYS` and `NEW_KEY_SCOPES` (`'any'`) gain `session.revoke` (US-004), the same shape as `auth.me.update`. `RequiresGuard` and `AuditRecorder.record` both refuse a key missing from the catalog, so each key lands in the same story as its route and audit call.\n\nAPI i18n (`apps/api/src/i18n/en/auth.json` and `zh/auth.json`): `sessionNotFound: { \"404\": \"Session not found\" }` (zh `会话不存在`), and `sessionCurrent: { \"-2\": \"Use Sign out to end the current session\", \"400\": \"Use Sign out to end the current session\" }` (zh: the same two codes, each `请使用“退出登录”结束当前会话`), following the `invites.roleRequired` shape.\n\nEvict only after audited resolves with `withAuthSessionCacheLock(id, () => this.cache.invalidate(authSessionCacheKey(id)))`, preserving the shared fill/eviction lock. Do not bump tokenVersion or substitute tag eviction. Update catalog.spec.ts mirrors, role-matrix.spec.ts count 255 -> 256 and regenerate its snapshot. Regenerate root openapi.json for the DELETE route. Create session-revoke.integration.spec.ts, using upstream session-list fixtures and logout's cache-warming pattern. Cover false updates, no audit/write refusals, immediate access-token denial after a warmed read and refresh denial.\n\n**Scope** — In: single live revoke, implicit permission/reason/i18n, audited transaction, after-commit cache eviction and tests/OpenAPI. Out: bulk route (US-005), UI actions (US-008), changes to logout or listing. Revoking the current session from the Sessions list; the existing Sign out (`POST /auth/logout`) ends it. An admin view to list or revoke another user's sessions; users manage only their own. A new race test for a refresh rotation racing a `user-revoke`; the existing conditional updates already decide it (`slideExpiry` writes nothing on a revoked session, and the revoke writes only a live row), as for logout.\n\n**Interface** — `revokeSession(principal, sessionId)`; `revokeLive(sessionId: string, userId: string, reason: SessionRevokeReason, now: Date): Promise<boolean>`; `revokeOwnedLiveSession(sessionId, userId, reason, now): Promise<boolean>`; `SessionRevokeReason = 'logout' | 'reuse' | 'password-change' | 'password-reset' | 'user-revoke'`.",
+      "acceptanceCriteria": [
+        "[integration] DELETE /api/auth/sessions/<id> for another live session of the caller answers 200.",
+        "[integration] A successful DELETE /api/auth/sessions/<id> sets that row's revokedReason to 'user-revoke'.",
+        "[integration] When GET /api/auth/me with a second session's access token has answered 200, and DELETE /api/auth/sessions/<second session id> then succeeds, GET /api/auth/me with that access token answers 401.",
+        "[integration] After a successful DELETE /api/auth/sessions/<id>, POST /api/auth/refresh with the revoked session's refresh token answers 401.",
+        "[integration] A successful DELETE /api/auth/sessions/<id> writes one audit entry with key session.revoke, resourceType 'user', resourceId the caller's user id and summary 'session revoked'.",
+        "[integration] DELETE /api/auth/sessions/<id> with the caller's own current session id answers 400.",
+        "[integration] After DELETE /api/auth/sessions/<id> with the caller's own current session id, GET /api/auth/me with the caller's access token answers 200.",
+        "[integration] DELETE /api/auth/sessions/<id> naming another user's live session answers 404.",
+        "[integration] After DELETE /api/auth/sessions/<id> naming another user's live session, that session's row has revokedAt null.",
+        "[integration] DELETE /api/auth/sessions/<id> naming an already revoked session of the caller answers 404.",
+        "[integration] DELETE /api/auth/sessions/<id> naming an already revoked session of the caller writes no audit entry.",
+        "[integration] DELETE /api/auth/sessions/<id> naming a session of the caller whose expiresAt is in the past and whose revokedAt is null answers 404.",
+        "[integration] DELETE /api/auth/sessions/<id> with an agent API key answers 401.",
+        "[integration] DELETE /api/auth/sessions/<id> with a user access token signed without a sid claim answers 401.",
+        "[integration] DELETE /api/auth/sessions/<id> naming an unknown, foreign or expired session leaves all AuthSession and RefreshToken rows equal to their pre-request values and writes no audit entry."
+      ],
+      "tags": [
+        "account-sessions",
+        "api",
+        "security",
+        "sessions",
+        "permissions",
+        "audit",
+        "cache"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Own-session access control, atomic conditional persistence/audit and locked cache invalidation cross several modules and are security-critical.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/auth/auth.service.ts",
+        "apps/api/src/auth/token-version.cache.ts",
+        "apps/api/test/integration/auth/session-logout.integration.spec.ts",
+        "apps/api/src/i18n/en/invites.json",
+        "apps/api/test/integration/auth/session-list.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/auth/session-revoke.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/sessions/auth-session.domain.ts",
+          "reason": "`SessionRevokeReason` gains `'user-revoke'`."
+        },
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "the `AuthSession.revokedReason` comment lists `user-revoke`."
+        },
+        {
+          "path": "apps/api/src/auth/sessions/auth-session.service.ts",
+          "reason": "adds `revokeLive`."
+        },
+        {
+          "path": "apps/api/src/auth/sessions/prisma-auth-session.repository.ts",
+          "reason": "adds `revokeOwnedLiveSession`."
+        },
+        {
+          "path": "apps/api/src/auth/auth.service.ts",
+          "reason": "adds `revokeSession`."
+        },
+        {
+          "path": "apps/api/src/auth/auth.controller.ts",
+          "reason": "adds the DELETE /auth/sessions/:id route."
+        },
+        {
+          "path": "apps/api/src/i18n/en/auth.json",
+          "reason": "adds `sessionNotFound` and `sessionCurrent`."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/auth.json",
+          "reason": "adds `sessionNotFound` and `sessionCurrent`."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.ts",
+          "reason": "`session.revoke` joins `IMPLICIT_KEYS` and `NEW_KEY_SCOPES` as `'any'`."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its `IMPLICIT_KEY_LIST` and `NEW_KEY_SCOPES` mirrors gain `session.revoke`."
+        },
+        {
+          "path": "apps/api/src/permissions/role-matrix.spec.ts",
+          "reason": "the AC-2 per-row cell count pins 255; it becomes 256."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the matrix snapshot gains the `session.revoke` column; regenerate it with the role-matrix spec's update mode."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for the new route."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "69e3027d8b236ac9ab833a1cd40f5d9ae8f1e4b0"
+    },
+    {
+      "id": "US-005",
+      "title": "Revoke all other sessions",
+      "description": "**Goal** — End all other live sessions of the caller with one audited action, preserving the current session.\n\n**Motivation** — A user who signed in on a shared or lost machine cannot see it or end it; the only remedy today is changing the password, which ends every other session as a side effect.\n\n**Approach** — `POST /auth/sessions/revoke-others` (key `session.revoke` from US-004), its audit entry and cache eviction.\n\nDesign: All three routes are on `AuthController` (`@Controller('auth')`), declare `@UseGuards(RequiresGuard)`, and use the implicit keys below. Each refuses with `AuthException({}, 'auth')` (401) when the principal is not a user principal or carries no `sessionId` (an agent API key, or a legacy access token without `sid`), the same refusal `changePassword` uses. For this story: `POST /auth/sessions/revoke-others` | `session.revoke` | 200, `{ revoked: number }`.\n\n`POST /auth/sessions/revoke-others`: inside `this.audit.audited(...)`, call `authSessions.revokeAllForUser(principal.id, 'user-revoke', now, principal.sessionId)`. The audit entry is `{ key: 'session.revoke', resourceType: 'user', resourceId: principal.id, projectId: null, summary: 'other sessions revoked: <n>' }`, recorded even when `n` is 0. After commit, each revoked id's activity cache is evicted. The response is `{ revoked: n }`.\n\nExisting integration contracts stay unchanged: `AuthSessionService.revokeAllForUser(userId, reason, now, exceptSessionId?): Promise<string[]>` (returns the revoked ids); `isActive(sessionId, now)`. Every revoke evicts it with `withAuthSessionCacheLock(id, () => this.cache.invalidate(authSessionCacheKey(id)))` (see `AuthService.logout` and `AuthService.changePassword`). The returned ids determine both count and evictions, performed only after the audited transaction commits. Reuse revokeActiveSessionsOfUser's existing live/owner/except-id filters; do not bump tokenVersion or write each row via a read-then-update loop. Return JsonResponse.Ok({ revoked: n }), add Swagger metadata and regenerate root openapi.json. Create session-revoke-others.integration.spec.ts with upstream revoke fixtures and warmed access-cache checks.\n\n**Scope** — In: bulk route/service orchestration, zero-count audit, per-id cache eviction, response and tests/OpenAPI. Out: new catalog keys or single-revoke implementation (US-004), web actions (US-008), endpoint lifecycle expansion (US-009). Revoking the current session from the Sessions list; the existing Sign out (`POST /auth/logout`) ends it. Notifying the user (email or in-app) when a session is revoked or a new sign-in happens.\n\n**Interface** — `revokeOtherSessions(principal)`; `AuthSessionService.revokeAllForUser(userId, reason, now, exceptSessionId?): Promise<string[]>`; success `200, { revoked: number }`.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/auth/sessions/revoke-others for a caller with three live sessions answers 200 with { revoked: 2 }.",
+        "[integration] POST /api/auth/sessions/revoke-others for a caller with three live sessions sets revokedReason 'user-revoke' on the two sessions other than the caller's.",
+        "[integration] When GET /api/auth/me with another session's access token has answered 200, and POST /api/auth/sessions/revoke-others then succeeds, GET /api/auth/me with that access token answers 401.",
+        "[integration] After POST /api/auth/sessions/revoke-others, GET /api/auth/me with the caller's own access token answers 200.",
+        "[integration] POST /api/auth/sessions/revoke-others leaves every live session of another user with revokedAt null.",
+        "[integration] POST /api/auth/sessions/revoke-others that revokes two sessions writes one audit entry with key session.revoke, resourceType 'user', resourceId the caller's user id and summary 'other sessions revoked: 2'.",
+        "[integration] POST /api/auth/sessions/revoke-others for a caller whose only other session has expired answers { revoked: 0 }.",
+        "[integration] POST /api/auth/sessions/revoke-others for a caller with no other session writes one audit entry with summary 'other sessions revoked: 0'.",
+        "[integration] POST /api/auth/sessions/revoke-others with an agent API key answers 401.",
+        "[integration] POST /api/auth/sessions/revoke-others with a user access token signed without a sid claim answers 401."
+      ],
+      "tags": [
+        "account-sessions",
+        "api",
+        "security",
+        "sessions",
+        "audit",
+        "cache"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Uses existing bulk persistence and permission patterns, but multiple-session revocation with audit and cache coordination requires the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/auth/auth.service.ts",
+        "apps/api/test/integration/auth/session-revoke.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/auth/session-revoke-others.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/auth.service.ts",
+          "reason": "adds `revokeOtherSessions`."
+        },
+        {
+          "path": "apps/api/src/auth/auth.controller.ts",
+          "reason": "adds the POST /auth/sessions/revoke-others route."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for the new route."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "5813eb662cdc2a6986b26717782019b431c5af36"
+    },
+    {
+      "id": "US-006",
+      "title": "Add web device description helpers",
+      "description": "**Goal** — Parse raw session User-Agents into browser/OS names and provide pure localized device-label selection.\n\n**Motivation** — The client's User-Agent exists only as a sha256 hash on `RefreshToken.usedUaHash` (for lost-response recovery), so there is nothing to show a user about which device a session belongs to.\n\n**Approach** — Adds ua-parser-js `~1.0.41` (dependency) and @types/ua-parser-js (devDependency) to `apps/web/package.json`, and `lib/session-device.ts` with `describeSessionDevice(userAgent: string | null): { browser: string | null; os: string | null }` and `sessionDeviceLabel(device: { browser: string | null; os: string | null }, t: (key: string, params?: Record<string, unknown>) => string): string`. The label is `t('auth.account.sessions.device', { browser, os })` when both are present, the one value alone when only one is present, and `t('auth.account.sessions.unknownDevice')` when neither is. Adds those two keys in en and zh.\n\nDesign: Device text is parsed on the web with `ua-parser-js` **1.x** (MIT). Version 2.x is AGPL-3.0 and is not allowed. The API stores the raw User-Agent, capped at 512 characters. New `apps/web/lib/session-device.ts`: `describeSessionDevice(userAgent: string | null): { browser: string | null; os: string | null }`. It returns `new UAParser(userAgent).getResult()` browser name and OS name, each mapped from `undefined` to `null`, and both `null` for a null or empty input. `lib/session-device.ts` imports the parser as `import { UAParser } from 'ua-parser-js'`.\n\nVerified against `ua-parser-js@1.0.41`:\n- `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36` returns browser `Chrome`, os `Mac OS`.\n- `Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0` returns browser `Firefox`, os `Windows`.\n- `koda-cli/1.0` returns browser `null`, os `null`.\n\nUpdate root bun.lock via Bun install for both packages, using compatible 1.x parser types. Add only `auth.account.sessions.device` (en `{browser} on {os}`) and `unknownDevice` (en `Unknown device`) with Chinese counterparts as targeted JSON inserts, not a file reformat. In tests/i18n/passwords-locale-parity.spec.ts, its closed-world list of `auth.account` keys (`Object.keys(locale.auth.account).sort()`) pins the current 23 keys; append `sessions` to the expected list, and every other assertion stays. Create tests/lib/session-device.spec.ts with a translation spy recording key and params, not just output strings.\n\n**Scope** — In: parser dependency/types/lockfile, pure helpers, two locale keys and closed-world key-fixture update. Out: API capture/routes (US-001–005), list component/display keys (US-007), confirmation/action keys (US-008). `ua-parser-js` 2.x or later (AGPL-3.0); only the MIT-licensed 1.x line (`~1.0.41`) may be added. Geolocating IP addresses or showing a location.\n\n**Interface** — `describeSessionDevice(userAgent: string | null): { browser: string | null; os: string | null }`; `sessionDeviceLabel(device: { browser: string | null; os: string | null }, t: (key: string, params?: Record<string, unknown>) => string): string`.",
+      "acceptanceCriteria": [
+        "[unit] describeSessionDevice with the Chrome-on-macOS User-Agent 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' from the Design table returns { browser: 'Chrome', os: 'Mac OS' }.",
+        "[unit] describeSessionDevice with the Firefox-on-Windows User-Agent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0' from the Design table returns { browser: 'Firefox', os: 'Windows' }.",
+        "[unit] describeSessionDevice('koda-cli/1.0') returns { browser: null, os: null }.",
+        "[unit] describeSessionDevice(null) returns { browser: null, os: null }.",
+        "[unit] describeSessionDevice('') returns { browser: null, os: null }.",
+        "[unit] sessionDeviceLabel({ browser: 'Chrome', os: 'Mac OS' }, t) calls t with 'auth.account.sessions.device' and { browser: 'Chrome', os: 'Mac OS' } and returns t's result.",
+        "[unit] sessionDeviceLabel({ browser: 'Chrome', os: null }, t) returns 'Chrome'.",
+        "[unit] sessionDeviceLabel({ browser: null, os: 'Windows' }, t) returns 'Windows'.",
+        "[unit] sessionDeviceLabel({ browser: null, os: null }, t) returns t('auth.account.sessions.unknownDevice')."
+      ],
+      "tags": [
+        "account-sessions",
+        "web",
+        "sessions",
+        "i18n",
+        "device",
+        "dependency"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Pure helpers use a constrained third-party dependency and locale edits; session-related work receives the explicit security TDD override even for display-only code.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/local-dates.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/session-device.ts",
+        "apps/web/tests/lib/session-device.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/package.json",
+          "reason": "adds ua-parser-js ~1.0.41 to dependencies and @types/ua-parser-js to devDependencies."
+        },
+        {
+          "path": "bun.lock",
+          "reason": "lockfile update from bun install for the two packages."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds `auth.account.sessions.device` and `auth.account.sessions.unknownDevice` (targeted insert, file not reformatted)."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the same two keys in Chinese (targeted insert, file not reformatted)."
+        },
+        {
+          "path": "apps/web/tests/i18n/passwords-locale-parity.spec.ts",
+          "reason": "its closed-world list of `auth.account` keys (`Object.keys(locale.auth.account).sort()`) pins the current 23 keys; append `sessions` to the expected list, and every other assertion stays."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "5bd361bd6fa43c9aed8177211f66ea029e69bdfe"
+    },
+    {
+      "id": "US-007",
+      "title": "List sessions on the account page",
+      "description": "**Goal** — Render a full-width Sessions section with device, IP, activity dates, current-device badge and retryable list failures.\n\n**Motivation** — The account page has no session view.\n\n**Approach** — `AccountSessions.vue` with the list, device labels, details, the This device badge and the load-failure state, rendered on the account page; the `auth.account.sessions` display keys in en and zh.\n\nDesign: New `apps/web/components/AccountSessions.vue`, rendered by `pages/settings/account.vue` below Change password. The component renders its own `h2` heading `t('auth.account.sessions.title')`; the page adds no heading for it.\n- On mount it calls `$api.get('/auth/sessions')` and renders one row (`data-testid=\"account-session-row\"`) per returned session, in API order.\n- Row device label:\n  - browser and os both present: `t('auth.account.sessions.device', { browser, os })` (\"{browser} on {os}\");\n  - only one present: that value alone;\n  - neither: `t('auth.account.sessions.unknownDevice')`.\n- Row details: the IP, or `t('auth.account.sessions.unknownIp')` when null; `t('auth.account.sessions.lastActive', { time: dateTime(lastActiveAt) })` and `t('auth.account.sessions.signedIn', { time: dateTime(createdAt) })`, both through `useLocalDates`.\n- The `current` row shows a badge `t('auth.account.sessions.thisDevice')` and no Sign out button. Every other row has a Sign out button (`data-testid=\"account-session-revoke\"`) labelled `t('auth.account.sessions.revoke')`.\n- A failed list load shows `t('auth.account.sessions.loadFailed')` with `role=\"alert\"` and a Retry button labelled `t('common.retry')` (existing key, en \"Retry\", zh \"重试\") that calls the list again.\n\n`apps/web/pages/settings/account.vue`: Baseline: one `<section class=\"max-w-md space-y-8\">` holding the title, Profile and Change password. Target: the outer section widens to `max-w-3xl`; the Profile and Change password blocks each keep `max-w-md`; the new `AccountSessions` component renders after the Change password block at the full section width.\n\nConsume upstream describeSessionDevice/sessionDeviceLabel and the unwrapped GET response, preserving API order. Render labels/IP as text. Use `useLocalDates(i18n).dateTime(iso)` for both dates. Insert `title`, `unknownIp`, `lastActive`, `signedIn`, `thisDevice`, `loadFailed` and `revoke` under auth.account.sessions in both en/zh JSON files without reformatting; do not reference US-008 keys before they exist. Non-current Sign out buttons render here; their behavior lands in US-008.\n\nWeb tests mount with `tests/helpers/mount-sfc.ts` (`mountSfc(webFile(...), { components, globals })`, as `tests/pages/account-profile.spec.ts` does). It registers only real `components/fleet/*`, so `Button` and `Badge` come from `components:` stubs, and the page test stubs `AccountSessions`. `globals` supplies `useApi` (a stubbed `$api`), `useAppToast` (a recorder), `useConfirm` (a stub whose `confirm` is a spy) and `useI18n`, whose `t` is a spy that records `(key, params)` and returns the key, so an AC on a translated label asserts the key together with its parameters. Create tests/pages/account-sessions.spec.ts for the real child, with async mount flushing and retry. Preserve profile/password tests by stubbing the new child in page mounts.\n\n**Scope** — In: child list/display/badge/error/retry, account page placement/width, seven display keys and mounted tests. Out: revoke mutations/confirmations/toasts and action keys (US-008), parser dependency/helpers (US-006), API implementation (US-003–005). Revoking the current session from the Sessions list; the existing Sign out (`POST /auth/logout`) ends it. Geolocating IP addresses or showing a location.\n\n**Interface** — `GET /auth/sessions` returns `SessionDto[]` with `id: string`, `userAgent: string | null`, `ip: string | null`, `createdAt: string` (ISO), `lastActiveAt: string` (ISO), `current: boolean`; `useLocalDates(i18n).dateTime(iso)`; `describeSessionDevice(userAgent: string | null): { browser: string | null; os: string | null }`; `sessionDeviceLabel(device: { browser: string | null; os: string | null }, t: (key: string, params?: Record<string, unknown>) => string): string`.",
+      "acceptanceCriteria": [
+        "[unit] Mounting AccountSessions calls $api.get with '/auth/sessions'.",
+        "[unit] Mounting AccountSessions with $api.get resolving two sessions renders two account-session-row rows.",
+        "[unit] A row whose userAgent is the Chrome-on-macOS string from the Design table calls t with 'auth.account.sessions.device' and { browser: 'Chrome', os: 'Mac OS' }.",
+        "[unit] A row whose userAgent is null renders the text auth.account.sessions.unknownDevice.",
+        "[unit] A row whose ip is '203.0.113.7' renders the text 203.0.113.7.",
+        "[unit] A row whose ip is null renders the text auth.account.sessions.unknownIp.",
+        "[unit] After mount, a row calls t with 'auth.account.sessions.lastActive' and a time parameter equal to useLocalDates' dateTime of that row's lastActiveAt.",
+        "[unit] After mount, a row calls t with 'auth.account.sessions.signedIn' and a time parameter equal to useLocalDates' dateTime of that row's createdAt.",
+        "[unit] The row with current true renders the text auth.account.sessions.thisDevice.",
+        "[unit] The row with current true renders no account-session-revoke button.",
+        "[unit] A row with current false renders an account-session-revoke button.",
+        "[unit] When $api.get('/auth/sessions') rejects, the component renders auth.account.sessions.loadFailed inside an element with role=\"alert\".",
+        "[unit] When the list load has failed, clicking the common.retry button calls $api.get('/auth/sessions') a second time.",
+        "[unit] Mounting the /settings/account page renders the AccountSessions component after the password-form form."
+      ],
+      "tags": [
+        "account-sessions",
+        "web",
+        "sessions",
+        "account",
+        "i18n",
+        "ui"
+      ],
+      "dependencies": [
+        "US-003",
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard Nuxt async component integration combines dates, locale and current-device behavior; session UI uses the strict security TDD override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/settings/account.vue",
+        "apps/web/tests/pages/account-profile.spec.ts",
+        "apps/web/tests/helpers/mount-sfc.ts",
+        "apps/web/lib/session-device.ts",
+        "apps/web/tests/pages/account.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/AccountSessions.vue",
+        "apps/web/tests/pages/account-sessions.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/settings/account.vue",
+          "reason": "widens the outer section to `max-w-3xl`, keeps `max-w-md` on the Profile and Change password blocks, and renders `AccountSessions` after Change password."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds `title`, `unknownIp`, `lastActive`, `signedIn`, `thisDevice`, `loadFailed` and `revoke` under `auth.account.sessions` (targeted insert, file not reformatted)."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the same seven keys in Chinese (targeted insert, file not reformatted)."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "c9e3e666183c8be4b0bf6a5e5c84d132cde6a78d"
+    },
+    {
+      "id": "US-008",
+      "title": "Add confirmed session sign-out actions",
+      "description": "**Goal** — Wire single-session and all-other-session sign-out actions through confirmations, API mutations, feedback and reloads.\n\n**Motivation** — A user who signed in on a shared or lost machine cannot see it or end it; the only remedy today is changing the password, which ends every other session as a side effect.\n\n**Approach** — Row Sign out and \"Sign out all other sessions\" with confirmation, toasts and reload; the action keys in en and zh; records R3-50 progress in the audit doc and master plan.\n\nDesign: Every request path that carries an id is built with `apiPath` (`apps/web/lib/api-path.ts`), for example apiPath`/auth/sessions/${id}`.\n- Row Sign out: `useConfirm().confirm({ title: t('auth.account.sessions.revokeTitle'), body: <device label>, confirmLabel: t('auth.account.sessions.revoke'), destructive: true })`. On true, `$api.delete('/auth/sessions/<id>')`, then `toast.success(t('auth.account.sessions.revoked'))` and reload the list. On an error, `toast.error(extractApiError(err))` and keep the row.\n- \"Sign out all other sessions\" button (`data-testid=\"account-sessions-revoke-others\"`, labelled `t('auth.account.sessions.revokeOthers')`) renders only when at least one non-current session is listed. It confirms with `title: t('auth.account.sessions.revokeOthersTitle')`, `confirmLabel: t('auth.account.sessions.revokeOthers')`, `destructive: true`; on true, `$api.post('/auth/sessions/revoke-others')`, then `toast.success(t('auth.account.sessions.othersRevoked', { count: revoked }))` and reload. On an error, `toast.error(extractApiError(err))`.\n\n`useConfirm().confirm({ title, body?, confirmLabel?, destructive? }): Promise<boolean>`. `useAppToast()` returns `{ success, error }` only. Invoke confirmation from event handlers, never native confirm or setup. Canceled row confirmation performs no deletion. The row body must be the same sessionDeviceLabel shown in the row. Use the actual `{ revoked: number }` response count for bulk feedback, not local estimates. Keep the current-device badge/no-revoke button and initial list load/Retry behavior unchanged. Do not remove rows on a failed mutation.\n\nAdd `revokeTitle`, `revoked`, `revokeOthers`, `revokeOthersTitle` and `othersRevoked` under auth.account.sessions in en and zh with targeted inserts. `apps/web/tests/i18n/used-keys-exist.spec.ts` requires every literal `t('...')` key in source to exist in both locales, which is why each key lands with its first use. Extend the upstream account-sessions.spec.ts using mountSfc, Button/Badge stubs and globals for useApi/useAppToast/useConfirm/useI18n; assert exact API paths, confirmation options, translation keys/params, success reloads and failure preservation. Add bidirectional session-locale key parity there.\n\n`docs/ux/redesign/AUDIT-2026-11.md` — the R3-50 row records that account-sessions is done and account-2fa remains. `docs/ux/redesign/MASTER-PLAN.md` — the R3-50 entry records account-sessions as done. Update its Status table and Decisions log without declaring the entire full-account arc complete.\n\n**Scope** — In: extend the existing component/tests with actions, five action locale keys/parity and R3-50 tracking updates. Out: API revocation/audit/cache implementation (US-004/005), initial list/layout (US-007), device parsing (US-006), endpoint lifecycle tests (US-009). Revoking the current session from the Sessions list; the existing Sign out (`POST /auth/logout`) ends it. Notifying the user (email or in-app) when a session is revoked or a new sign-in happens.\n\n**Interface** — `useConfirm().confirm({ title, body?, confirmLabel?, destructive? }): Promise<boolean>`; `$api.delete(apiPath`/auth/sessions/${id}`)` returns `{}`; `$api.post('/auth/sessions/revoke-others')` returns `{ revoked: number }`; `useAppToast()` returns `{ success, error }`; `extractApiError(err)` provides error text.",
+      "acceptanceCriteria": [
+        "[unit] Clicking a row's account-session-revoke button calls useConfirm().confirm with destructive true and title auth.account.sessions.revokeTitle.",
+        "[unit] The row confirm's body is that row's sessionDeviceLabel text.",
+        "[unit] The row confirm's confirmLabel is auth.account.sessions.revoke.",
+        "[unit] When that confirm resolves true, the component calls $api.delete with '/auth/sessions/<that row id>'.",
+        "[unit] After that delete resolves, the component calls toast.success with auth.account.sessions.revoked.",
+        "[unit] After that delete resolves, the component calls $api.get('/auth/sessions') again.",
+        "[unit] When that confirm resolves false, $api.delete is not called.",
+        "[unit] When $api.delete rejects, the component calls toast.error with the extractApiError text and the row stays rendered.",
+        "[unit] With only the current session listed, no account-sessions-revoke-others button renders.",
+        "[unit] With a non-current session listed, clicking account-sessions-revoke-others and confirming calls $api.post with '/auth/sessions/revoke-others'.",
+        "[unit] After that post resolves with { revoked: 2 }, the component calls t with 'auth.account.sessions.othersRevoked' and { count: 2 } and passes the result to toast.success.",
+        "[unit] After that post resolves, the component calls $api.get('/auth/sessions') again.",
+        "[unit] When $api.post('/auth/sessions/revoke-others') rejects, the component calls toast.error with the extractApiError text.",
+        "[unit] Every key under auth.account.sessions in apps/web/i18n/locales/en.json also exists in apps/web/i18n/locales/zh.json, and the reverse.",
+        "[unit] When $api.post('/auth/sessions/revoke-others') rejects, the previously rendered account-session-row ids remain unchanged, preserving the list on a failed bulk revoke."
+      ],
+      "tags": [
+        "account-sessions",
+        "web",
+        "security",
+        "sessions",
+        "account",
+        "i18n",
+        "ux"
+      ],
+      "dependencies": [
+        "US-005",
+        "US-007"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Uses established confirmation/API/toast patterns in an existing component, but destructive session controls require strict security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/AccountSessions.vue",
+        "apps/web/tests/pages/account-sessions.spec.ts",
+        "apps/web/composables/useConfirm.ts",
+        "apps/web/tests/helpers/mount-sfc.ts"
+      ],
+      "suggestedCriteria": [
+        "When the bulk-revoke confirmation resolves false, $api.post is not called.",
+        "When a non-current session id is 'session/one?x=1', confirming its row revoke calls $api.delete('/auth/sessions/session%2Fone%3Fx%3D1')."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds `revokeTitle`, `revoked`, `revokeOthers`, `revokeOthersTitle` and `othersRevoked` under `auth.account.sessions` (targeted insert)."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the same five keys in Chinese (targeted insert)."
+        },
+        {
+          "path": "docs/ux/redesign/AUDIT-2026-11.md",
+          "reason": "the R3-50 row records that account-sessions is done and account-2fa remains."
+        },
+        {
+          "path": "docs/ux/redesign/MASTER-PLAN.md",
+          "reason": "the R3-50 entry records account-sessions as done."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "985f81040d988f00e16f1f03bf364d3e4972c13d"
+    },
+    {
+      "id": "US-009",
+      "title": "Cover session routes in endpoint lifecycle e2e",
+      "description": "**Goal** — Add happy and error endpoint lifecycle cases for the three session routes without revoking shared suite authentication.\n\n**Motivation** — A user who signed in on a shared or lost machine cannot see it or end it; the only remedy today is changing the password, which ends every other session as a side effect.\n\n**Approach** — Adds a happy path and one error case for each of the three routes to `test/e2e/api-endpoint/endpoint.e2e.spec.ts`, as the api-testing rule requires for endpoint changes. Cases that revoke run as a freshly registered user (the pattern of the password-change lifecycle case in that file), never with the suite's shared user token.\n\nPreserve all existing cases in the single lifecycle file. This binding story is explicitly required despite only authoring test code. Follow existing booted-app, body()/refusal(), fixtureDb and resetThrottle conventions with the shared DB gate. GET success uses the suite user token and asserts 200 with an unwrapped array; GET without Authorization asserts 401. DELETE success registers a new user for its first session, signs in a second time, extracts the first sid from its JWT or list and revokes it with the second token for 200. DELETE unknown id uses a freshly registered user's token and asserts 404. POST revoke-others success uses a freshly registered user and asserts 200; missing Authorization asserts 401. Never mutate the shared suite user's sessions or split these cases into another endpoint file. Run DB-backed cases outside the sandbox through host testScoped; skipped cases are not verification.\n\n**Scope** — In: six endpoint cases in the existing endpoint.e2e.spec.ts. Out: implementing session routes (US-003–005), their detailed persistence/audit/cache integration specs (US-003–005), web display/actions (US-007/008). A new race test for a refresh rotation racing a `user-revoke`; the existing conditional updates already decide it (`slideExpiry` writes nothing on a revoked session, and the revoke writes only a live row), as for logout.\n\n**Interface** — `GET /auth/sessions` | `session.read` | 200, `SessionDto[]`; `DELETE /auth/sessions/:id` | `session.revoke` | 200, `{}`; `POST /auth/sessions/revoke-others` | `session.revoke` | 200, `{ revoked: number }`. HTTP tests use the `/api` prefix, as the existing suite does.",
+      "acceptanceCriteria": [
+        "[integration] In the endpoint e2e suite, GET /api/auth/sessions with the suite's user access token answers 200 with an array.",
+        "[integration] In the endpoint e2e suite, GET /api/auth/sessions without an Authorization header answers 401.",
+        "[integration] In the endpoint e2e suite, a freshly registered user who has signed in a second time can DELETE /api/auth/sessions/<the first session's id> with the second session's access token and receives 200.",
+        "[integration] In the endpoint e2e suite, DELETE /api/auth/sessions/<an id that does not exist> with a freshly registered user's access token answers 404.",
+        "[integration] In the endpoint e2e suite, POST /api/auth/sessions/revoke-others with a freshly registered user's access token answers 200.",
+        "[integration] In the endpoint e2e suite, POST /api/auth/sessions/revoke-others without an Authorization header answers 401."
+      ],
+      "tags": [
+        "account-sessions",
+        "api",
+        "security",
+        "sessions",
+        "endpoint-e2e"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Adds cases to one existing endpoint suite using its established registration, throttle-reset and response helpers; the binding test-only story remains separate and session revocation retains the mandatory security TDD strategy.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+        "apps/api/src/auth/auth.controller.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "adds cases for the three session routes; existing cases stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "d510611695cda4c4fc4f66ecda0b3cfe7b084872"
+    }
+  ],
+  "analysis": "CONTEXT AND ARCHITECTURE\nThis is an enhancement of the existing account-profile feature (#559), the second of the three ordered R3-50 slices: account-profile, account-sessions, account-2fa. It does not replace authentication or introduce an administrative session console. The API owns session state, ownership checks, transactions, permissions and audit. The web consumes the API and parses User-Agent display labels. Contrary to the automatically detected Next.js metadata, apps/web is Nuxt 4/Vue: apps/web/package.json:6-15 contains nuxt/Jest commands and :32-40 declares Nuxt and Vue. The API uses NestJS/Fastify, Prisma and Vitest with Nathapp integrations (apps/api/package.json:8-34,44-70). Follow .nax/mono/apps/api/context.md and .nax/mono/apps/web/context.md, never generated AGENTS.md as an authoring source. Direct reads and text searches were used because codebase-memory MCP is unavailable in this session. The Nathapp capability catalog at .nax/rules/nathapp-packages.md:9-23 requires find_package -> get_usage -> get_example -> get_api when its documentation MCP is available; it was unavailable during drafting. Reuse existing Nathapp response, exception, transaction and caching patterns rather than inventing a second auth system. Every story receives three-session-tdd under the explicit session/security override, even display helpers and the binding endpoint-test story.\n\nSCHEMA AND CLIENT CAPTURE\napps/api/prisma/schema.prisma:450-461 defines AuthSession without client metadata. Its RefreshToken sibling at :468-478 separately stores usedUaHash and usedIp for lost-response recovery; these must not change. US-001 adds nullable userAgent/ip plus lastActiveAt default(now()), with the exact additive migration 20261220090000_auth_session_client. Add the columns and then update existing lastActiveAt to createdAt, not deployment time. Old raw client values remain null. Deploy the migration before code reading the new fields, regenerate the ignored Prisma client with bun run db:generate, and verify migration deployment/backfill independently of db-push tests. The spec's migrate-diff verification intent is no schema drift; translate its older command flags to installed Prisma 7 equivalents if necessary. No retention or destructive changes are needed.\napps/api/src/auth/sessions/refresh-client.ts:16-34 defines RefreshRequestLike and the existing hash-based refresh client. Add SessionClient and sessionClientFrom alongside it: first User-Agent array entry, slice(0,512) UTF-16 code units, empty/absent -> null, IP from getClientIp(req), not Fastify req.ip or untrusted forwarded headers. Keep refreshClientFrom/refreshClientOf and hash binding unchanged. apps/api/src/auth/sessions/auth-session.domain.ts:19-48 contains the affected domain/create shapes. apps/api/src/auth/sessions/prisma-auth-session.repository.ts:44-75 contains mappings/createSession; carry all three columns through toDomain and maintain the repository mapping contract while writing client fields on create.\n\nISSUANCE DEPENDENCIES AND REGRESSION SURFACE\napps/api/src/auth/auth.controller.ts:43-55,71-82 currently delegates register/login without request context; both gain @Req() and sessionClientFrom. apps/api/src/auth/auth.service.ts:57-128,136-165,278-295 contains register/login/issueSession; client becomes a required argument, before the optional issueSession fence. Preserve the credential fence at :155-164: it locks and rechecks the proved password hash before session creation. Dropping or mispositioning it could let a login survive a concurrent password change. apps/api/src/auth/sessions/auth-session.service.ts:74-87 creates session and first token within bookkeeping and one transaction; preserve fence ordering and atomicity. apps/api/src/projects/invites/public-invites.controller.ts:38-50 passes a third client argument to acceptance; apps/api/src/projects/invites/invite-acceptance.service.ts:65-109 must still issue the session only after the invite/account/binding transaction commits. Search found issueSession production callers in AuthService and InviteAcceptanceService.\nRequired-argument changes affect auth.service.spec.ts:204-229,257 onward; auth.controller.spec.ts:99-145; invite-acceptance.service.spec.ts; public-invites.controller.spec.ts; auth-session.service.spec.ts:89-124,321; test/integration/auth/auth-sessions.integration.spec.ts:88; and three starts in session-logout.integration.spec.ts:109,250,272. Update old argument lists and exact call expectations with named or null clients without weakening other assertions. Existing session-issuance.integration.spec.ts:25-59 proves JWT sid/jti and persisted expiry consistency and supplies issuance fixtures. New session-client unit/integration files cover extraction and all three HTTP entry points.\n\nREFRESH ACTIVITY\napps/api/src/auth/sessions/auth-session.service.ts:100-177 slides expiry before marking token use and branching into first use, 30-second grace, lost-response recovery or reuse. US-002 only adds input.client.ip to slideExpiry and extends persistence. apps/api/src/auth/sessions/prisma-auth-session.repository.ts:86-92 already conditionally updates revokedAt:null/expiresAt>now and returns affected count. Retain those filters and expiry update, set lastActiveAt:now, and include ip only when non-null. Null does not erase the previous IP. Grace and recovery also update activity because the slide happens first. Do not add ordinary-request writes or change token recovery semantics. Update the exact slideExpiry expectations in auth-session.service.spec.ts. Existing refresh-rotation.integration.spec.ts:64-101 provides login, refresh and trusted-proxy setup; retain its recovery, hash-binding and reuse regressions.\n\nLIST CONTRACT AND PERMISSIONS\nUS-003 adds GET /auth/sessions on the existing AuthController with RequiresGuard and the implicit session.read key. Controller patterns are at apps/api/src/auth/auth.controller.ts:119-152. Return JsonResponse.Ok containing an explicitly mapped SessionDto array with exactly six fields; never return userId, expiry, revocation data or token rows. Convert both dates to ISO strings and compare each id against principal.sessionId for current. Repository query is scoped to principal.id, excludes revoked and expired rows, and sorts lastActiveAt descending then id ascending. No pagination/cap is specified.\nUserPrincipal.sessionId is optional at apps/api/src/auth/principal/koda-principal.types.ts:8-16 and isUserPrincipal is at :41-42. All three management services must reject agents and legacy user tokens without sid with AuthException({}, 'auth') (401), like changePassword at auth.service.ts:320-322. Implicit permission alone does not establish a user/session principal. apps/api/src/permissions/requires.guard.ts:45-59 refuses unknown keys, so session.read joins IMPLICIT_KEYS and NEW_KEY_SCOPES ('any') in catalog.ts:76-90,124-132 in the same story as the route. It must allow a user with no role bindings. Update catalog.spec.ts mirrors at :55,:95 and role-matrix.spec.ts:224 count 254 -> 255, regenerating __snapshots__/role-matrix.json using its update mode (role-matrix.spec.ts:11-18). Regenerate root openapi.json with bun run api:export-spec. Follow supported generation workflow if CLI regeneration is invoked, but this feature commits only openapi.json, never edits generated CLI files or adds CLI UI. profile-update.integration.spec.ts:123-137,155-166 demonstrates agent authentication and role-less implicit access; project-role-permissions.integration.spec.ts supplies related permissions fixtures.\n\nREVOCATION, TRANSACTIONS AND CACHE SAFETY\nUS-004 adds a new revokeOwnedLiveSession rather than modifying logout's revokeOwnedSession at prisma-auth-session.repository.ts:175-187, which intentionally omits expiry. The new method uses one conditional update on id/userId/revokedAt:null/expiresAt>now and returns whether a row changed. AuthSessionService.revokeLive delegates without a separate transaction; AuthService owns the audited transaction. Reject the current id before writes with ValidationAppException({}, 'auth.sessionCurrent'). For false affected count, throw NotFoundAppException({}, 'auth.sessionNotFound') inside audited so no audit is committed. Add user-revoke to the local union and schema comment in US-004, not earlier.\napps/api/src/audit/audit-recorder.service.ts:40-55 records mutation/audit together and rejects an unregistered catalog key. session.revoke therefore lands with US-004's route/audit, including catalog mirrors, matrix count 255 -> 256 and regenerated snapshot. Success summaries must be exactly 'session revoked' or 'other sessions revoked: <n>', resourceType user, resourceId caller.id, projectId null. US-005 reuses AuthSessionService.revokeAllForUser at auth-session.service.ts:193-195 and revokeActiveSessionsOfUser at prisma-auth-session.repository.ts:191-198; the latter already filters live owned sessions and excludes exceptSessionId. Use returned ids for the response count and evictions. Audit bulk revocation even if zero ids are returned.\napps/api/src/auth/auth.service.ts:331-369,387-411 demonstrates audited mutations followed by cache eviction. apps/api/src/auth/jwt-auth.provider.ts:47-86 caches session activity for 60 seconds and maps sid to sessionId; it deliberately permits legacy access generally, but these new methods must refuse legacy tokens. Every successful revoked id must be evicted after commit using withAuthSessionCacheLock(id, () => cache.invalidate(authSessionCacheKey(id))). token-version.cache.ts:24-68 explains why the shared lock is essential: a pre-revoke fill must not repopulate active:true after eviction. Do not bump tokenVersion (would sign out the caller) or substitute MEMORY cache tag invalidation (does not match the direct key). Existing session-logout.integration.spec.ts:142-170 warms/pauses the activity cache and is the regression pattern; test immediate GET /auth/me 401 after a warm read plus revoked refresh refusal. Keep logout and refresh conditional-update semantics; no new refresh-versus-user-revoke race test is required. Add API error translations in src/i18n/{en,zh}/auth.json; invites.json:7-10 demonstrates ValidationAppException's -2/400 shape. Regenerate openapi.json for each new route.\n\nWEB INTEGRATION\napps/web/package.json:21-58 has no ua-parser-js yet. US-006 adds only MIT ~1.0.41 and compatible @types/ua-parser-js, updates root bun.lock via Bun install and uses the named { UAParser } import. Pure describeSessionDevice must explicitly return null/null for null/empty input rather than infer the viewer's browser. sessionDeviceLabel translates both-known/unknown labels and returns a sole known value unchanged. tests/i18n/passwords-locale-parity.spec.ts:7-12 pins 23 auth.account keys: append sessions, preserving all other assertions. Each story adds its first-used nested locale keys in both languages using targeted edits, not full-file reformatting; used-keys-exist.spec.ts checks literal translation calls.\napps/web/pages/settings/account.vue:75-120 contains profile/password inside max-w-md. US-007 widens only the outer section to max-w-3xl, leaves each form block max-w-md and appends AccountSessions after password-form. The child owns its h2, mount-time GET, API-order rows, parsed device label, IP/unknown fallback, timestamps, current badge and non-current buttons. useLocalDates at lib/local-dates.ts:9-29 is hydration-safe and reactively reads locale; use dateTime for both dates. apps/web/composables/useApi.ts:53-72 unwraps JsonResponse, so the child receives SessionDto[] and {revoked:number} directly; :82-106 provides extractApiError. List failure is an inline alert with Retry, not a mutation toast. Treat UA-derived labels and IP as text, not HTML.\nUS-008 extends the child with useConfirm().confirm from composables/useConfirm.ts:3-22, invoked only in client event handlers and never via native confirm. Single revoke uses the displayed device label as body, requires true before DELETE, toasts success and reloads; failures toast extractApiError and keep the row. Dynamic ids use apiPath (lib/api-path.ts:11-19 encodes each interpolated segment). Bulk action exists only with a non-current row, uses the API's revoked count in its success toast, and reloads after success. Use only success/error toast methods (composables/useAppToast.ts:8-26).\nMounted tests use tests/helpers/mount-sfc.ts:35-48,139-158, explicit Button/Badge stubs and globals for useApi/useAppToast/useConfirm/useI18n. It auto-registers only real fleet components; page tests must stub AccountSessions. Existing account-profile.spec.ts:12-21,49-53 has a patch-only API mock and pins profile/password heading order; preserve those regressions with a child stub, not accidental nested GET requests. New account-sessions.spec.ts mounts the actual child, flushes promises and asserts translation key AND params, including dateTime results and bulk count. US-008 updates docs/ux/redesign/AUDIT-2026-11.md:256 and MASTER-PLAN.md:5,65,161 Status/Decisions log to record sessions done while account-2fa remains; do not close the full R3-50 arc or claim unrelated deferred work was implemented.\n\nTESTING, ORDER AND RISKS\nThe binding US-009 is retained despite the generic no-test-only-story guidance. .nax/rules/api-testing.md:16-20 requires happy/error endpoint coverage in test/e2e/api-endpoint/endpoint.e2e.spec.ts. That suite's shared tokens at :223-319 are used by many later endpoints and must never be revoked by new cases. Mirror isolated registration and resetThrottle in its password-change lifecycle at :324-360. GET success can use the shared token; mutation cases register fresh users, and DELETE success logs in a second time to revoke the first sid using the second access token. Existing cases stay in the same file.\nAPI units use vi.*, generated Prisma imports and DB-free mocks; DB-backed cases use canRunDbTests(), fixtureDb, bootHttpApp and role-binding fixtures, not legacy membership tables. Normal API test excludes integration/e2e (package.json:12-21); run host testScoped with DB mode for new integration/e2e files, not only unit tests or sandbox-skipped runs. The shared DB gate skips only as documented with NAX_SANDBOXED=1; skipped tests are not verification. DB-mode runs reset a local test database, so serialize them or use private containers for another worktree. Reuse bootHttpApp's existing listener rather than listening twice. API generated acceptance runs with vitest.nax.config.ts, web acceptance with bun test; never move/edit generated acceptance files. Verify migration SQL/backfill separately from db-push-based behavior suites.\nRequired dependency order: US-001 and US-006 can start independently; US-002 and US-003 follow US-001; US-004 follows US-003; US-005 follows US-004; US-007 joins US-003/US-006; US-008 joins US-005/US-007; US-009 follows US-005. Retain prescribed workdirs even where root OpenAPI/lockfile/docs are incidental outputs. Principal risks are required-argument breakage, dropped credential fences, schema/generated-client drift, private or foreign session disclosure, incorrect agent 403 instead of 401, audits on failed revokes, stale activity caches, null-IP erasure, AGPL parser upgrades, broad locale changes and profile/password test regression. No application code or runtime validation was executed during PRD drafting.\n\nADVERSARIAL REFINE AUDIT\nCompared all 102 numbered specification criteria individually against the draft and retained them in their original stories and original order. Mapping from spec local AC number to PRD acceptanceCriteria position: US-001: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13. US-002: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8. US-003: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14. US-004: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14. US-005: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10. US-006: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9. US-007: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14. US-008: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6, 7->7, 8->8, 9->9, 10->10, 11->11, 12->12, 13->13, 14->14. US-009: 1->1, 2->2, 3->3, 4->4, 5->5, 6->6. Preserved every qualifier, including revoked-row activity unchanged, already-revoked no-audit behavior, expiresAt-in-past with revokedAt null, warm-cache preconditions, role-less access and bidirectional locale parity. No deprecated grep/file/verbatim criteria occur.\nEvery story already has a negative-path criterion: US-001 missing/empty metadata (6/7), now also an explicit refusing-fence regression; US-002 revoked rows (6/7); US-003 agent/legacy refusal (10/11); US-004 current/foreign/revoked/expired/agent/legacy refusal (6-14); US-005 expired-only zero and agent/legacy refusal (7/9/10); US-006 unknown/null/empty UA (3-5); US-007 rejected GET and Retry (12/13); US-008 canceled DELETE confirmation and mutation errors (7/8/13); US-009 absent Authorization and unknown id (2/4/6). All eight failure-table rows have observable criteria. Refine adds explicit row retention on rejected bulk revoke, closing the broader web-revoke failure-table promise.\nCorrected an added DELETE criterion that ambiguously implied the untranslated auth.sessionNotFound key appeared on the HTTP wire; HTTP criteria assert 404 while the description retains the exact NotFoundAppException key for implementation. Replaced broad persisted-application-state assertions with snapshots of AuthSession/RefreshToken rows plus independent no-audit assertions. Added targeted regression criteria for the required-client start signature retaining fence refusal/no writes, slideExpiry retaining its original expiry update, logout's separate revokeOwnedSession retaining its expired-owned-row semantics, and account page profile/password payloads surviving the layout extension. The latter mirrors apps/web/tests/pages/account-profile.spec.ts:61-64 and account.spec.ts:36-40,96-107; use the existing changePassword spy/alias rather than invent a transport helper. Added account.spec.ts as the fifth US-007 context file without dropping any spec-recommended context. Additional canceled-bulk and encoded-id hardening checks remain suggestedCriteria rather than being presented as numbered spec ACs.\nAll spec-recommended context files are retained, all expectedFiles match the spec Creates lists, and no output appears in its own context list. Upstream-created fixture contexts are reachable through the unchanged binding dependencies. All nine IDs/workdirs/dependency arrays remain exactly bound. All 13 feature exclusions are retained verbatim in outOfScope; none was converted into an implementation requirement. No description contradicts the preserved ACs. Reduced US-003 complexity to medium because it uses established read/DTO/guard/catalog patterns, and US-009 to simple because it is a single-file additive suite change. Kept US-001 and US-004 complex for their cross-module issuance and audit/cache coordination, respectively. All test strategies remain three-session-tdd as required by the explicit session/security override, not by acceptance-criterion count.",
+  "outOfScope": [
+    "An admin view to list or revoke another user's sessions; users manage only their own.",
+    "Updating `lastActiveAt` on ordinary API requests; it moves only at sign-in and on refresh rotation.",
+    "Revoking the current session from the Sessions list; the existing Sign out (`POST /auth/logout`) ends it.",
+    "`ua-parser-js` 2.x or later (AGPL-3.0); only the MIT-licensed 1.x line (`~1.0.41`) may be added.",
+    "Storing the User-Agent hash or IP of a refresh token (`RefreshToken.usedUaHash`, `usedIp`) differently; the lost-response recovery binding is unchanged.",
+    "Geolocating IP addresses or showing a location.",
+    "Paginating or capping `GET /auth/sessions`; a user has few live sessions, and expired ones are excluded.",
+    "Deleting expired or revoked `AuthSession` rows (retention).",
+    "Showing sessions in the CLI; the generated CLI client is gitignored and only `openapi.json` is regenerated.",
+    "Notifying the user (email or in-app) when a session is revoked or a new sign-in happens.",
+    "Backfilling `userAgent` or `ip` for sessions created before this feature; they show \"Unknown device\" and \"Unknown IP\" until they end.",
+    "A new race test for a refresh rotation racing a `user-revoke`; the existing conditional updates already decide it (`slideExpiry` writes nothing on a revoked session, and the revoke writes only a live row), as for logout.",
+    "Keeping `lastActiveAt` and `ip` unchanged for a parallel refresh inside the 30-second reuse grace window or a lost-response recovery; `slideExpiry` runs first in every rotation that finds the session live, so those paths update them too."
+  ],
+  "routingProfile": "native-codex-ds"
+}

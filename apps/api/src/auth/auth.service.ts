@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { JwtStrategyProvider, JwtRefreshStrategyProvider } from '@nathapp/nestjs-auth';
-import { AuthException, ForbiddenAppException } from '@nathapp/nestjs-common';
+import { AuthException, ForbiddenAppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { CacheManager } from '@nathapp/nestjs-cache';
 import * as bcrypt from 'bcrypt';
@@ -22,7 +22,7 @@ import { MembershipService } from '../permissions/membership.service';
 import { ConflictAppException } from '../common/exceptions/conflict-app.exception';
 import { isUniqueViolation } from '../common/utils/prisma-errors';
 import { AuthSessionService } from './sessions/auth-session.service';
-import type { RefreshClient } from './sessions/refresh-client';
+import type { RefreshClient, SessionClient } from './sessions/refresh-client';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
 
 export interface JwtPayload {
@@ -55,7 +55,7 @@ export class AuthService {
     private readonly passwordResetTokens: PasswordResetTokenStore,
   ) {}
 
-  async register(registerDto: RegisterDto) {
+  async register(registerDto: RegisterDto, client: SessionClient) {
     const { password } = registerDto;
     // Emails are canonicalised to lower-case on write; lookups are
     // case-insensitive so rows created before normalization still resolve.
@@ -125,7 +125,7 @@ export class AuthService {
     // Owner binding creation can bump tokenVersion inside the transaction.
     const user = await this.authRepo.findUserById(created.id);
     if (!user || user.disabled) throw new AuthException({}, 'auth');
-    return this.issueSession(user);
+    return this.issueSession(user, client);
   }
 
   async registrationStatus(): Promise<{ open: boolean }> {
@@ -133,7 +133,7 @@ export class AuthService {
     return { open: (await this.authRepo.findAnyUser()) === null };
   }
 
-  async login(loginDto: LoginDto) {
+  async login(loginDto: LoginDto, client: SessionClient) {
     const { email, password } = loginDto;
 
     const user = await this.authRepo.findUserByEmail(email);
@@ -158,7 +158,7 @@ export class AuthService {
     // waits for the session, then revokes it. Without the fence the new session would refresh for good,
     // because a password change leaves `tokenVersion` alone.
     const verifiedHash = user.passwordHash;
-    return this.issueSession(user, async () => {
+    return this.issueSession(user, client, async () => {
       const locked = await this.authRepo.lockUser(user.id);
       return locked !== null && !locked.disabled && locked.passwordHash === verifiedHash;
     });
@@ -271,11 +271,15 @@ export class AuthService {
   /**
    * The session shape shared by register, login, refresh and invite acceptance.
    *
+   * `client` (auth-sessions US-001) is the device the sign-in presented: it is written on the session row
+   * so the account page can name it. It is a required argument, not a defaulted one, because a caller that
+   * forgot to read the request would store a session nobody can identify.
+   *
    * `fence` (branch fix B1) is a credential re-check that `AuthSessionService.start` runs inside the
    * session's own transaction, before the rows are written: a sign-in it refuses writes no session and
    * answers like a wrong password.
    */
-  async issueSession(user: UserDomain, fence?: () => Promise<boolean>): Promise<AuthResponseDto> {
+  async issueSession(user: UserDomain, client: SessionClient, fence?: () => Promise<boolean>): Promise<AuthResponseDto> {
     // Derive once so the JWT and response describe the same binding snapshot.
     const role = await this.roleClaim(user.id);
     const response = UserResponseDto.from(user, role);
@@ -288,6 +292,7 @@ export class AuthService {
       sessionId,
       tokenId,
       expiresAt: this.refreshExpiryOf(refreshToken),
+      client,
     }, fence);
     if (!started) throw new AuthException({}, 'auth');
     return { accessToken, refreshToken, user: response };
@@ -300,6 +305,70 @@ export class AuthService {
       throw new Error('Signed refresh token did not contain a valid exp claim');
     }
     return new Date(claims.exp * 1000);
+  }
+
+  async listSessions(principal: KodaPrincipal, now: Date) {
+    if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
+    return this.authSessions.listActive(principal.id, now);
+  }
+
+  /**
+   * Ends one other session of the caller (auth-sessions US-004).
+   *
+   * The refusals come first and write nothing: a principal with no session of its own (an agent API
+   * key, or a legacy access token without a `sid`) has no devices to manage, and its own session
+   * cannot be ended here — Sign out exists for that, and answering 400 keeps a user from throwing
+   * itself out with a stale page.
+   *
+   * The revoke is then the audited work: a target that is not one of the caller's live sessions
+   * answers 404 from *inside* the transaction, so the row and the `session.revoke` entry roll back
+   * together and a refused request leaves no trace. Afterwards the revoked session's cached activity
+   * is evicted under the same per-session lock the fill takes, so the device's access token stops
+   * working on its next request instead of when the 60 s TTL runs out.
+   */
+  async revokeSession(principal: KodaPrincipal, sessionId: string): Promise<void> {
+    if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
+    if (sessionId === principal.sessionId) throw new ValidationAppException({}, 'auth.sessionCurrent');
+    const now = new Date();
+
+    await this.audit.audited(
+      async () => {
+        const revoked = await this.authSessions.revokeLive(sessionId, principal.id, 'user-revoke', now);
+        if (!revoked) throw new NotFoundAppException({}, 'auth.sessionNotFound');
+      },
+      () => ({
+        key: 'session.revoke',
+        resourceType: 'user',
+        resourceId: principal.id,
+        projectId: null,
+        summary: 'session revoked',
+      }),
+    );
+
+    // Direct key, not a tag: the MEMORY strategy has no tag registry (see `logout`). The lock keeps a
+    // fill that read the store before this revoke from writing its stale answer after the eviction.
+    await withAuthSessionCacheLock(sessionId, () => this.cache.invalidate(authSessionCacheKey(sessionId)));
+  }
+
+  /** Revoke every other live session and evict its cached activity only after the audit transaction commits. */
+  async revokeOtherSessions(principal: KodaPrincipal): Promise<number> {
+    if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');
+    const now = new Date();
+    const revokedIds = await this.audit.audited(
+      () => this.authSessions.revokeAllForUser(principal.id, 'user-revoke', now, principal.sessionId),
+      (ids) => ({
+        key: 'session.revoke',
+        resourceType: 'user',
+        resourceId: principal.id,
+        projectId: null,
+        summary: `other sessions revoked: ${ids.length}`,
+      }),
+    );
+    // One lock per session, and sessions never wait on each other (see `withAuthSessionCacheLock`), so
+    // these evictions are independent: awaiting them one by one would make a user with many sessions
+    // pay the sum of their round-trips instead of the slowest one (branch fix M1).
+    await Promise.all(revokedIds.map(id => withAuthSessionCacheLock(id, () => this.cache.invalidate(authSessionCacheKey(id)))));
+    return revokedIds.length;
   }
 
   async updateProfile(principal: KodaPrincipal, dto: UpdateProfileDto): Promise<UserResponseDto> {

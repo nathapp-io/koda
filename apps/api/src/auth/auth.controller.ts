@@ -1,11 +1,13 @@
 import {
   Controller,
+  Delete,
   Post,
   Get,
   Patch,
   Body,
   HttpCode,
   HttpStatus,
+  Param,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -17,6 +19,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { AuthResponseDto, UserResponseDto } from './dto/auth-response.dto';
 import { RegistrationStatusDto } from './dto/registration-status.dto';
+import { RevokeOtherSessionsResponseDto, SessionDto } from './dto/session.dto';
 import { Public, Principal, JwtRefreshGuard } from '@nathapp/nestjs-auth';
 import type { IPrincipal } from './types';
 import { Throttle } from '@nathapp/nestjs-throttler';
@@ -25,7 +28,7 @@ import { Requires } from '../permissions/requires.decorator';
 import { RequiresGuard } from '../permissions/requires.guard';
 import { AUTH_LOGIN_LIMIT, AUTH_LOGIN_TTL_MS } from './auth-throttle';
 import { KodaPrincipal, isUserPrincipal } from './principal/koda-principal.types';
-import { refreshClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
+import { refreshClientFrom, sessionClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
 
 /**
  * Permissions P1 (US-010): every auth route states its catalog key. The four session-starting routes
@@ -50,8 +53,8 @@ export class AuthController {
   @UseGuards(RequiresGuard)
   @Requires('auth.register')
   @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
-  async register(@Body() registerDto: RegisterDto) {
-    const data = await this.authService.register(registerDto);
+  async register(@Body() registerDto: RegisterDto, @Req() req: RefreshRequestLike) {
+    const data = await this.authService.register(registerDto, sessionClientFrom(req));
     return JsonResponse.Ok(data);
   }
 
@@ -77,8 +80,8 @@ export class AuthController {
   @UseGuards(RequiresGuard)
   @Requires('session.login')
   @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
-  async login(@Body() loginDto: LoginDto) {
-    const data = await this.authService.login(loginDto);
+  async login(@Body() loginDto: LoginDto, @Req() req: RefreshRequestLike) {
+    const data = await this.authService.login(loginDto, sessionClientFrom(req));
     return JsonResponse.Ok(data);
   }
 
@@ -149,6 +152,58 @@ export class AuthController {
   async changePassword(@Principal() user: KodaPrincipal, @Body() dto: ChangePasswordDto) {
     await this.authService.changePassword(user, dto);
     return JsonResponse.Ok({});
+  }
+
+  @Get('sessions')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List the current user’s live sessions' })
+  @ApiResponse({ status: 200, type: SessionDto, isArray: true })
+  @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
+  @UseGuards(RequiresGuard)
+  @Requires('session.read')
+  async listSessions(@Principal() user: KodaPrincipal) {
+    const sessions = await this.authService.listSessions(user, new Date());
+    return JsonResponse.Ok(sessions.map((session) => ({
+      id: session.id,
+      userAgent: session.userAgent,
+      ip: session.ip,
+      createdAt: session.createdAt.toISOString(),
+      lastActiveAt: session.lastActiveAt.toISOString(),
+      current: isUserPrincipal(user) && session.id === user.sessionId,
+    })));
+  }
+
+  /**
+   * auth-sessions US-004: ends one other device of the caller. `session.revoke` is an implicit key, so
+   * the guard admits any authenticated principal and the handler's own refusal is what answers an
+   * agent key or a session-less token with 401.
+   */
+  @Delete('sessions/:id')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Revoke one other session of the current user' })
+  @ApiResponse({ status: 200, description: 'Session revoked' })
+  @ApiResponse({ status: 400, description: 'Use Sign out to end the current session' })
+  @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
+  @ApiResponse({ status: 404, description: 'Session not found' })
+  @UseGuards(RequiresGuard)
+  @Requires('session.revoke')
+  async revokeSession(@Principal() user: KodaPrincipal, @Param('id') id: string) {
+    await this.authService.revokeSession(user, id);
+    return JsonResponse.Ok({});
+  }
+
+  @Post('sessions/revoke-others')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Revoke all other live sessions of the current user' })
+  @ApiResponse({ status: 200, type: RevokeOtherSessionsResponseDto })
+  @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
+  @UseGuards(RequiresGuard)
+  @Requires('session.revoke')
+  async revokeOtherSessions(@Principal() user: KodaPrincipal) {
+    return JsonResponse.Ok({ revoked: await this.authService.revokeOtherSessions(user) });
   }
 
   @Post('logout')

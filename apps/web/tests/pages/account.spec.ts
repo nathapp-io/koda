@@ -12,7 +12,7 @@ const success = jest.fn()
 const error = jest.fn()
 const page = (translate: (key: string) => string = key => key) => mountSfc(webFile('pages', 'settings', 'account.vue'), {
   globals: { useI18n: () => ({ t: translate }), useAppToast: () => ({ success, error }), useHead: () => undefined, useAuth: () => ({ user: authUser }), useApi: () => ({ $api: { patch: profilePatch } }) },
-  components: { Button: { template: '<button><slot /></button>' } },
+  components: { Button: { template: '<button><slot /></button>' }, AccountSessions: { template: '<div data-testid="account-sessions-stub" />' } },
   // Only the transport is stubbed: the page keeps the real wrong-password predicate,
   // so AC-8/AC-9 exercise the mapping from ApiError/HTTP status to the field error.
   alias: { '~/composables/usePasswordActions': { usePasswordActions: () => ({ changePassword }), isCurrentPasswordWrong } },

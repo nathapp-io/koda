@@ -94,7 +94,7 @@ function setup(opts: SetupOptions = {}) {
   };
 
   const auth = {
-    issueSession: vi.fn(async (user: UserDomain) => {
+    issueSession: vi.fn(async (user: UserDomain, _client: unknown) => {
       calls.push('session');
       return { accessToken: 'a', refreshToken: 'r', user: { id: user.id, email: user.email, role: 'MEMBER' } };
     }),
@@ -126,6 +126,11 @@ function setup(opts: SetupOptions = {}) {
 }
 
 const validBody = { name: 'New User', password: 'StrongPass123!' };
+
+/**
+ * auth-sessions US-001: the anonymous visitor's client, which the session the accept issues must record.
+ */
+const SESSION_CLIENT = { userAgent: 'koda-invite-spec/1.0', ip: '192.0.2.1' };
 
 describe('InviteAcceptanceService.preview (S4b US-005)', () => {
   beforeEach(() => {
@@ -190,18 +195,18 @@ describe('InviteAcceptanceService.accept (S4b US-005)', () => {
 
   it('AC-10/12: acceptance records once after binding; replay records nothing', async () => {
     const { service, audit, invites, membership } = setup();
-    await service.accept(RAW, validBody);
+    await service.accept(RAW, validBody, SESSION_CLIENT);
     expect(audit.record).toHaveBeenCalledExactlyOnceWith({ key: 'invite.accept', resourceType: 'project-invite', resourceId: 'i1', projectId: 'p1', summary: 'accepted by USER u1' });
     expect(membership.bindBaseline.mock.invocationCallOrder[0]).toBeLessThan(audit.record.mock.invocationCallOrder[0]);
     invites.findByTokenHash.mockResolvedValueOnce(inviteRow({ status: 'ACCEPTED' }));
-    await expect(service.accept(RAW, validBody)).rejects.toMatchObject({ httpStatus: 404 });
+    await expect(service.accept(RAW, validBody, SESSION_CLIENT)).rejects.toMatchObject({ httpStatus: 404 });
     expect(audit.record).toHaveBeenCalledTimes(1);
   });
 
   it('AC-3/AC-4: creates the MEMBER account, the invite-role membership and issues the session after commit', async () => {
     const { service, invites, members, membership, calls } = setup();
 
-    const session = await service.accept(RAW, validBody);
+    const session = await service.accept(RAW, validBody, SESSION_CLIENT);
 
     expect(calls).toEqual(['claim', 'createUser', 'setAcceptedBy', 'projectBinding', 'baseline', 'session']);
     expect(members.findUserIdByEmail).toHaveBeenCalledWith('new@x.io');
@@ -214,12 +219,21 @@ describe('InviteAcceptanceService.accept (S4b US-005)', () => {
     expect(session.user).toMatchObject({ id: 'u1', email: 'new@x.io', role: 'MEMBER' });
   });
 
+  it('US-001 AC-13 (unit): hands the anonymous visitor client to the session it issues', async () => {
+    const { service, auth } = setup();
+
+    await service.accept(RAW, validBody, SESSION_CLIENT);
+
+    // The session the accept issues records the device the visitor redeemed the invite from.
+    expect(auth.issueSession).toHaveBeenCalledWith(expect.objectContaining({ id: 'u1' }), SESSION_CLIENT);
+  });
+
   it('US-005: binds the role row the invite persisted, by id rather than by its key', async () => {
     const { service, membership } = setup({
       row: inviteRow({ roleId: 'id-triager', roleKey: 'triager', roleName: 'Triager' }),
     });
 
-    await service.accept(RAW, validBody);
+    await service.accept(RAW, validBody, SESSION_CLIENT);
 
     expect(membership.createBindingForRole).toHaveBeenCalledWith(
       expect.objectContaining({ roleId: 'id-triager' }),
@@ -233,7 +247,7 @@ describe('InviteAcceptanceService.accept (S4b US-005)', () => {
     const { service, membership, members } = setup({
       row: inviteRow({ roleId: null, roleKey: null, roleName: null }),
     });
-    await expect(service.accept(RAW, validBody)).rejects.toMatchObject({ prefix: 'invites.roleGone', httpStatus: 409 });
+    await expect(service.accept(RAW, validBody, SESSION_CLIENT)).rejects.toMatchObject({ prefix: 'invites.roleGone', httpStatus: 409 });
     expect(members.createInvitedUser).not.toHaveBeenCalled();
     expect(membership.createBinding).not.toHaveBeenCalled();
     expect(membership.createBindingForRole).not.toHaveBeenCalled();
@@ -247,7 +261,7 @@ describe('InviteAcceptanceService.accept (S4b US-005)', () => {
       roleVanished: true,
     });
 
-    await expect(service.accept(RAW, validBody)).rejects.toMatchObject({
+    await expect(service.accept(RAW, validBody, SESSION_CLIENT)).rejects.toMatchObject({
       prefix: 'invites.roleGone',
       httpStatus: 409,
     });
@@ -264,7 +278,7 @@ describe('InviteAcceptanceService.accept (S4b US-005)', () => {
       row: inviteRow({ roleId: null, roleKey: null, roleName: null }),
     });
 
-    await expect(service.accept(RAW, validBody)).rejects.toMatchObject({ prefix: 'invites.roleGone', httpStatus: 409 });
+    await expect(service.accept(RAW, validBody, SESSION_CLIENT)).rejects.toMatchObject({ prefix: 'invites.roleGone', httpStatus: 409 });
     expect(invites.claimPending).not.toHaveBeenCalled();
     expect(members.createInvitedUser).not.toHaveBeenCalled();
     expect(membership.createBinding).not.toHaveBeenCalled();
@@ -274,7 +288,7 @@ describe('InviteAcceptanceService.accept (S4b US-005)', () => {
   it('AC-3: hashes the password with bcrypt at register cost and stores it on the created user', async () => {
     const { service, members } = setup();
 
-    await service.accept(RAW, validBody);
+    await service.accept(RAW, validBody, SESSION_CLIENT);
 
     const created = members.createInvitedUser.mock.calls[0][0] as { passwordHash: string; name: string };
     expect(created.name).toBe('New User');
@@ -285,7 +299,7 @@ describe('InviteAcceptanceService.accept (S4b US-005)', () => {
   it('AC-6: an expired token claims nothing and issues no session', async () => {
     const { service, invites, members, auth } = setup({ row: inviteRow({ expiresAt: new Date(NOW.getTime() - 1) }) });
 
-    await expect(service.accept(RAW, validBody)).rejects.toBeInstanceOf(NotFoundAppException);
+    await expect(service.accept(RAW, validBody, SESSION_CLIENT)).rejects.toBeInstanceOf(NotFoundAppException);
     expect(invites.claimPending).not.toHaveBeenCalled();
     expect(members.createInvitedUser).not.toHaveBeenCalled();
     expect(auth.issueSession).not.toHaveBeenCalled();
@@ -294,7 +308,7 @@ describe('InviteAcceptanceService.accept (S4b US-005)', () => {
   it('AC-7: losing the single-use claim is a 404 and writes nothing', async () => {
     const { service, members, membership, auth } = setup({ claimLost: true });
 
-    await expect(service.accept(RAW, validBody)).rejects.toBeInstanceOf(NotFoundAppException);
+    await expect(service.accept(RAW, validBody, SESSION_CLIENT)).rejects.toBeInstanceOf(NotFoundAppException);
     expect(members.createInvitedUser).not.toHaveBeenCalled();
     expect(membership.createBinding).not.toHaveBeenCalled();
     expect(membership.bindBaseline).not.toHaveBeenCalled();
@@ -304,7 +318,7 @@ describe('InviteAcceptanceService.accept (S4b US-005)', () => {
   it('AC-9: an account for the invited address is a 409 and the claim rolls back', async () => {
     const { service, members, membership } = setup({ existingAccount: true });
 
-    await expect(service.accept(RAW, validBody)).rejects.toBeInstanceOf(ConflictAppException);
+    await expect(service.accept(RAW, validBody, SESSION_CLIENT)).rejects.toBeInstanceOf(ConflictAppException);
     expect(members.createInvitedUser).not.toHaveBeenCalled();
     expect(membership.createBinding).not.toHaveBeenCalled();
     expect(membership.bindBaseline).not.toHaveBeenCalled();
@@ -318,21 +332,21 @@ describe('InviteAcceptanceService.accept (S4b US-005)', () => {
     });
     const { service } = setup({ createFails: uniqueViolation });
 
-    await expect(service.accept(RAW, validBody)).rejects.toBeInstanceOf(ConflictAppException);
+    await expect(service.accept(RAW, validBody, SESSION_CLIENT)).rejects.toBeInstanceOf(ConflictAppException);
   });
 
   it('AC-9: an unexpected repository failure is rethrown, not swallowed', async () => {
     const boom = new Error('connection lost');
     const { service, auth } = setup({ createFails: boom });
 
-    await expect(service.accept(RAW, validBody)).rejects.toBe(boom);
+    await expect(service.accept(RAW, validBody, SESSION_CLIENT)).rejects.toBe(boom);
     expect(auth.issueSession).not.toHaveBeenCalled();
   });
 
   it('AC-5: the session is never issued while the accept transaction is still open', async () => {
     const { service, isInTransaction, auth } = setup();
 
-    await service.accept(RAW, validBody);
+    await service.accept(RAW, validBody, SESSION_CLIENT);
 
     expect(auth.issueSession).toHaveBeenCalledTimes(1);
     expect(isInTransaction()).toBe(false);
