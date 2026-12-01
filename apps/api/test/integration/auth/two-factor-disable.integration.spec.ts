@@ -5,7 +5,8 @@ import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
-import { hashChallengeToken, passwordFingerprint } from '../../../src/auth/two-factor/two-factor-challenge.store';
+import { TwoFactorChallengeStore, hashChallengeToken, passwordFingerprint } from '../../../src/auth/two-factor/two-factor-challenge.store';
+import { AuthSessionService } from '../../../src/auth/sessions/auth-session.service';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -162,6 +163,83 @@ describeDb('account 2FA disable (PG)', () => {
       .post('/api/auth/login/2fa')
       .send({ challengeToken: token, '2fa': code })
       .expect(401);
+  });
+
+  it('F5: disable after challenge consumption prevents session issuance', async () => {
+    const token = randomUUID();
+    const challenge = await signInChallenge(token);
+    const sessionCount = await db.authSession.count({ where: { userId } });
+    const store = app.get(TwoFactorChallengeStore);
+    const consume = store.consume.bind(store);
+    const consumed = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const spy = vi.spyOn(store, 'consume').mockImplementationOnce(async (...args) => {
+      const result = await consume(...args);
+      consumed.resolve();
+      await resume.promise;
+      return result;
+    });
+    const completion = request(server).post('/api/auth/login/2fa')
+      .send({ challengeToken: token, recoveryCode: recoveryCodes[0] }).then(response => response);
+    try {
+      await consumed.promise;
+      expect((await db.twoFactorChallenge.findUniqueOrThrow({ where: { id: challenge.id } })).consumedAt).not.toBeNull();
+      await disable({ password: TEST_PASSWORD, recoveryCode: recoveryCodes[1] }).expect(200);
+      expect(await db.userTwoFactor.findUnique({ where: { userId } })).toBeNull();
+      resume.resolve();
+      const response = await completion;
+      expect(response.status).toBe(401);
+      expect(response.body).not.toHaveProperty('data.accessToken');
+      expect(response.body).not.toHaveProperty('data.refreshToken');
+      expect(await db.authSession.count({ where: { userId } })).toBe(sessionCount);
+      await request(server).get('/api/auth/me').set(auth()).expect(200);
+    } finally {
+      resume.resolve();
+      await completion;
+      spy.mockRestore();
+    }
+  });
+
+  it('F5: disable waits for a completion that already passed its session fence', async () => {
+    const token = randomUUID();
+    await signInChallenge(token);
+    const sessions = app.get(AuthSessionService);
+    const start = sessions.start.bind(sessions);
+    const fenced = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const spy = vi.spyOn(sessions, 'start').mockImplementationOnce((input, fence) => start(input, async () => {
+      if (fence === undefined) throw new Error('Completion must supply a session fence');
+      const allowed = await fence();
+      expect(allowed).toBe(true);
+      fenced.resolve();
+      await resume.promise;
+      return allowed;
+    }));
+    const completion = request(server).post('/api/auth/login/2fa')
+      .send({ challengeToken: token, recoveryCode: recoveryCodes[0] }).then(response => response);
+    let disabling: Promise<request.Response> | undefined;
+    try {
+      await fenced.promise;
+      disabling = disable({ password: TEST_PASSWORD, recoveryCode: recoveryCodes[1] }).then(response => response);
+      // Observe the actual database lock wait, not an arbitrary sleep or HTTP scheduling order.
+      await vi.waitFor(async () => {
+        const waiting = await db.$queryRaw<{ count: bigint }[]>`
+          SELECT count(*) FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%UserTwoFactor%'`;
+        expect(Number(waiting[0].count)).toBeGreaterThan(0);
+      }, { timeout: 2000, interval: 20 });
+      resume.resolve();
+      expect((await completion).status).toBe(200);
+      expect((await disabling).status).toBe(200);
+      expect(await db.userTwoFactor.findUnique({ where: { userId } })).toBeNull();
+      // This session won before disable; personal disable must not revoke it.
+      const completedPair = data<Pair>(await completion);
+      await request(server).get('/api/auth/me').set('Authorization', `Bearer ${completedPair.accessToken}`).expect(200);
+    } finally {
+      resume.resolve();
+      await Promise.all([completion, disabling]);
+      spy.mockRestore();
+    }
   });
 
   it('AC-11: missing password answers 403 without consuming the recovery code', async () => {

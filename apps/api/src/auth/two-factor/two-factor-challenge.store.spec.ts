@@ -17,14 +17,16 @@ describe('TwoFactorChallengeStore', () => {
   let createChallenge: ReturnType<typeof vi.fn>;
   let claimChallengeAttempt: ReturnType<typeof vi.fn>;
   let consumeChallenge: ReturnType<typeof vi.fn>;
+  let lockEnabledFactor: ReturnType<typeof vi.fn>;
   let store: TwoFactorChallengeStore;
 
   beforeEach(() => {
     createChallenge = vi.fn(async () => undefined);
     claimChallengeAttempt = vi.fn(async () => null);
     consumeChallenge = vi.fn(async () => true);
+    lockEnabledFactor = vi.fn(async () => true);
     store = new TwoFactorChallengeStore(
-      { createChallenge, claimChallengeAttempt, consumeChallenge } as unknown as PrismaTwoFactorRepository,
+      { createChallenge, claimChallengeAttempt, consumeChallenge, lockEnabledFactor } as unknown as PrismaTwoFactorRepository,
     );
   });
 
@@ -64,6 +66,12 @@ describe('TwoFactorChallengeStore', () => {
   it('claims nothing for an empty token, without reaching the table', async () => {
     expect(await store.claimAttempt('', false, NOW)).toBeNull();
     expect(claimChallengeAttempt).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('delegates the enabled-factor session fence (%s) to the repository', async (enabled) => {
+    lockEnabledFactor.mockResolvedValueOnce(enabled);
+    expect(await store.lockEnabledFactor('u1')).toBe(enabled);
+    expect(lockEnabledFactor).toHaveBeenCalledExactlyOnceWith('u1');
   });
 
   it('spends a challenge by its id', async () => {

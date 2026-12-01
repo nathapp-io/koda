@@ -136,6 +136,7 @@ describe('AuthService', () => {
     create: vi.fn(),
     claimAttempt: vi.fn(),
     consume: vi.fn(),
+    lockEnabledFactor: vi.fn(),
   };
 
   /** auth-passwords US-005: the client facts every refresh presents. */
@@ -163,6 +164,7 @@ describe('AuthService', () => {
     mockAuthSessions.revokeAllForUser.mockReset();
     mockPasswordResetTokens.discardUnusedFor.mockReset();
     Object.values(mockTwoFactorChallenges).forEach((m) => m.mockReset());
+    mockTwoFactorChallenges.lockEnabledFactor.mockResolvedValue(true);
     Object.values(mockMembership).forEach((m) => m.mockReset());
 
     const module: TestingModule = moduleRef = await Test.createTestingModule({
@@ -1325,6 +1327,22 @@ describe('AuthService', () => {
       const fence = mockAuthSessions.start.mock.calls[0][1] as () => Promise<boolean>;
       await expect(fence()).resolves.toBe(true);
       expect(mockAuthRepository.lockUser).toHaveBeenCalledWith(mockUser.id);
+    });
+
+    it('refuses at the session fence when the factor was disabled after the challenge was spent', async () => {
+      mockTwoFactorChallenges.consume.mockResolvedValueOnce(true);
+      mockTwoFactorChallenges.lockEnabledFactor.mockResolvedValueOnce(false);
+      mockAuthRepository.lockUser.mockResolvedValue({ passwordHash: mockUser.passwordHash, disabled: false });
+      // Exercise the same fence/start contract as the session service, not just the early user read.
+      mockAuthSessions.start.mockImplementationOnce(async (_input, fence) => await fence());
+
+      await expect(service.completeTwoFactorLogin(
+        { ...challenge, passwordFingerprint: passwordFingerprint(mockUser.passwordHash) },
+        SESSION_CLIENT,
+      )).rejects.toBeInstanceOf(AuthException);
+      expect(mockTwoFactorChallenges.lockEnabledFactor).toHaveBeenCalledExactlyOnceWith(mockUser.id);
+      expect(mockAuthRepository.lockUser.mock.invocationCallOrder[0])
+        .toBeLessThan(mockTwoFactorChallenges.lockEnabledFactor.mock.invocationCallOrder[0]);
     });
 
     it('refuses under the lock when the password changed and the account is gone', async () => {

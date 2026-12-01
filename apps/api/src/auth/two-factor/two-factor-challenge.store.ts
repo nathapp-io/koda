@@ -90,6 +90,14 @@ export class TwoFactorChallengeStore {
     );
   }
 
+  /**
+   * Re-proves that a sign-in challenge still has an enabled factor. The session transaction must own
+   * this lock until its insert commits, so a disable cannot overtake a successful check.
+   */
+  async lockEnabledFactor(userId: string): Promise<boolean> {
+    return await this.repo.lockEnabledFactor(userId);
+  }
+
   /** Spends the challenge `id`; false means another request already completed it. */
   async consume(id: string, now: Date = new Date()): Promise<boolean> {
     return await this.repo.consumeChallenge(id, now);

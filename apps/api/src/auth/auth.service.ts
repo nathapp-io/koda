@@ -182,9 +182,9 @@ export class AuthService {
    * against. A password changed in between therefore answers 401 and issues nothing, exactly like a wrong
    * password, instead of handing out a session the account's new owner never authorized.
    *
-   * A 2FA row is not re-read here: turning the factor off deletes the user's unconsumed challenges in the
-   * same transaction (US-005, `clearForDisable`), so a challenge that still exists cannot outlive the
-   * factor it authenticates.
+   * The fence also locks and re-checks the enabled factor until the session commits. Disable retains
+   * consumed challenges, so it may have completed after the spend above. In that case the missing factor
+   * refuses this session; if this fence wins first, disable waits for the session's commit.
    */
   async completeTwoFactorLogin(challenge: ClaimedChallenge, client: SessionClient): Promise<AuthResponseDto> {
     // The spend is bookkeeping, not an audited action: a challenge row's lifecycle is not something an
@@ -203,7 +203,8 @@ export class AuthService {
       const locked = await this.authRepo.lockUser(challenge.userId);
       return locked !== null
         && !locked.disabled
-        && passwordFingerprint(locked.passwordHash) === fingerprint;
+        && passwordFingerprint(locked.passwordHash) === fingerprint
+        && await this.twoFactorChallenges.lockEnabledFactor(challenge.userId);
     });
   }
 

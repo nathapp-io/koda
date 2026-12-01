@@ -155,11 +155,25 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
     }
   }
 
+  /**
+   * Session-issuance fence, called inside the session transaction after locking the user. The factor
+   * row lock is held through the session insert/commit: disable either deletes first (false here), or
+   * waits for this session to commit. A plain read would let disable commit between the check and insert.
+   */
+  async lockEnabledFactor(userId: string): Promise<boolean> {
+    const rows = await this.db.$queryRaw<{ userId: string }[]>`
+      SELECT "userId" FROM "UserTwoFactor"
+      WHERE "userId" = ${userId} AND "enabledAt" IS NOT NULL FOR UPDATE`;
+    return rows.length > 0;
+  }
+
   /** Deletes the user's factor, every recovery code, and pending sign-in challenges as one unit of work. */
   async clearForDisable(userId: string): Promise<void> {
+    // Take the factor lock before touching dependent auth state, matching the completion fence. A
+    // consumed challenge is intentionally retained, so deleting challenges alone cannot fence sign-in.
+    await this.db.userTwoFactor.deleteMany({ where: { userId } });
     await this.db.twoFactorChallenge.deleteMany({ where: { userId, consumedAt: null } });
     await this.db.twoFactorRecoveryCode.deleteMany({ where: { userId } });
-    await this.db.userTwoFactor.deleteMany({ where: { userId } });
   }
 
   /** Stores one challenge row. The caller has already hashed the token; the plaintext never reaches here. */
