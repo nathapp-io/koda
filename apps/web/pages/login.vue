@@ -107,7 +107,14 @@
       </div>
     </form>
 
-    <p class="text-center text-sm"><NuxtLink to="/forgot-password" class="text-link hover:underline">{{ t('auth.forgot.link') }}</NuxtLink></p>
+    <section v-else-if="step === 'enroll'" data-testid="login-2fa-enroll" class="space-y-4">
+      <p class="text-sm text-muted-foreground">{{ t('auth.twoFactor.enrollRequired') }}</p>
+      <p v-if="enrollmentLoading" role="status">{{ t('auth.twoFactor.loadingSetup') }}</p>
+      <TwoFactorSetupPanel v-else-if="!recoveryCodes && enrollmentSetup" :setup="enrollmentSetup" @submit-code="completeEnrollment" />
+      <RecoveryCodesPanel v-else-if="recoveryCodes" :codes="recoveryCodes" @done="continueAfterEnrollment" />
+    </section>
+
+    <p v-if="step === 'password'" class="text-center text-sm"><NuxtLink to="/forgot-password" class="text-link hover:underline">{{ t('auth.forgot.link') }}</NuxtLink></p>
 
     <p v-if="registrationOpen" class="text-center text-sm text-muted-foreground">
       {{ t('auth.login.noAccount') }}
@@ -168,6 +175,9 @@ type LoginStep = 'password' | 'code' | 'enroll'
 const step = ref<LoginStep>('password')
 const recoveryMode = ref(false)
 const challengeToken = ref('')
+const enrollmentSetup = ref<{ secret: string; otpauthUrl: string; qrCodeDataUrl: string } | null>(null)
+const enrollmentLoading = ref(false)
+const recoveryCodes = ref<string[] | null>(null)
 
 /**
  * account-2fa US-011: one form context for both steps, whose rules follow the step.
@@ -248,12 +258,53 @@ async function verifyStep(values: LoginFormValues): Promise<void> {
 function startChallenge(token: string, enrollmentRequired: boolean): void {
   challengeToken.value = token
   recoveryMode.value = false
+  enrollmentSetup.value = null
+  recoveryCodes.value = null
   step.value = enrollmentRequired ? 'enroll' : 'code'
+  if (enrollmentRequired) void loadEnrollmentSetup()
+}
+
+async function loadEnrollmentSetup(): Promise<void> {
+  enrollmentLoading.value = true
+  try {
+    enrollmentSetup.value = await auth.startEnrollment(challengeToken.value)
+  } catch (err: unknown) {
+    if (extractErrorStatus(err) === 401) {
+      backToPassword()
+      showError(t('auth.twoFactor.challengeExpired'))
+      return
+    }
+    showError(extractApiError(err))
+  } finally {
+    enrollmentLoading.value = false
+  }
+}
+
+async function completeEnrollment(code: string): Promise<void> {
+  loginError.value = ''
+  try {
+    recoveryCodes.value = await auth.enrollTwoFactor(challengeToken.value, code)
+  } catch (err: unknown) {
+    if (extractErrorStatus(err) === 401) {
+      backToPassword()
+      showError(t('auth.twoFactor.challengeExpired'))
+      return
+    }
+    showError(extractApiError(err))
+  }
+}
+
+function continueAfterEnrollment(): void {
+  toast.success(t('toast.loggedIn'))
+  navigateTo(safeRedirectPath(route.query.redirect))
 }
 
 /** Drop the challenge and ask for the password again; the challenge is single-use, so it is gone. */
 function backToPassword(): void {
   step.value = 'password'
+  enrollmentSetup.value = null
+  enrollmentLoading.value = false
+  recoveryCodes.value = null
   challengeToken.value = ''
   recoveryMode.value = false
   loginError.value = ''

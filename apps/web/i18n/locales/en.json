@@ -111,6 +111,8 @@
       "submit": "Verify",
       "back": "Back",
       "challengeExpired": "Your sign-in step has expired. Sign in again.",
+      "enrollRequired": "Your organization requires two-factor authentication. Set it up to finish signing in.",
+      "loadingSetup": "Preparing your authenticator setup…",
       "statusOff": "Two-factor authentication is off",
       "statusOn": "Two-factor authentication is on",
       "codesRemaining": "{count} recovery codes remaining",

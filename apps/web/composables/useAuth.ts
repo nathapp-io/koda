@@ -133,6 +133,25 @@ export function useAuth() {
     sessionUnavailable.value = false
   }
 
+  /** Start the enforced sign-in enrollment by requesting its pending TOTP secret. */
+  async function startEnrollment(challengeToken: string): Promise<{ secret: string; otpauthUrl: string; qrCodeDataUrl: string }> {
+    return await $fetch('/api/auth/login/2fa/setup', {
+      method: 'POST',
+      body: { challengeToken },
+    })
+  }
+
+  /** Complete enforced enrollment, establish the session and return one-time recovery codes. */
+  async function enrollTwoFactor(challengeToken: string, code: string): Promise<string[]> {
+    const response = await $fetch<{ user?: AuthUser; recoveryCodes: string[] }>('/api/auth/login/2fa/enroll', {
+      method: 'POST',
+      body: { challengeToken, '2fa': code },
+    })
+    user.value = response.user ?? null
+    sessionUnavailable.value = false
+    return response.recoveryCodes
+  }
+
   async function register(credentials: RegisterCredentials): Promise<void> {
     const response = await $fetch<{ user: AuthUser }>('/api/auth/register', {
       method: 'POST',
@@ -232,5 +251,5 @@ export function useAuth() {
     return (await refreshSession()) === 'ok'
   }
 
-  return { user, sessionUnavailable, isAuthenticated, login, verifyTwoFactor, register, acceptInvite, logout, fetchUser, refresh, refreshSession }
+  return { user, sessionUnavailable, isAuthenticated, login, verifyTwoFactor, startEnrollment, enrollTwoFactor, register, acceptInvite, logout, fetchUser, refresh, refreshSession }
 }
