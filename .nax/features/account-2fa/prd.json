@@ -3,7 +3,7 @@
   "feature": "account-2fa",
   "branchName": "feat/account-2fa",
   "createdAt": "2026-12-01T03:59:14.803Z",
-  "updatedAt": "2026-12-01T08:21:48.193Z",
+  "updatedAt": "2026-12-01T08:58:30.804Z",
   "userStories": [
     {
       "id": "US-001",
@@ -659,14 +659,17 @@
         "US-006",
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Enrollment reuses the upstream challenge store, setup/enable service and session fence, adding policy-dependent orchestration; authentication still requires strict security TDD."
+        "reasoning": "Enrollment reuses the upstream challenge store, setup/enable service and session fence, adding policy-dependent orchestration; authentication still requires strict security TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/auth/auth.service.ts",
@@ -704,7 +707,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "3571762e9abb39efc5f1dad3a244aef82ae637f9"
     },
     {
       "id": "US-009",
