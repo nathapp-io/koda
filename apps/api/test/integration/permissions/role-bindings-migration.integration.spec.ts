@@ -19,6 +19,10 @@ integration('role bindings migration (PG)', () => {
   beforeAll(async () => {
     scratch = await scratchSchemaBefore(process.env.DATABASE_URL as string, 'role_bindings_mig', MIGRATION);
     await applyMigration(scratch.db, MIGRATION);
+    // The generated client selects every Project scalar, so this chain also needs the columns later
+    // migrations add to Project (`webEnabled`, `webSearchBackend`, `webSearchBaseUrl` from the
+    // thread-web-tools project_web_settings migration). None of the assertions below read them.
+    await applyMigration(scratch.db, '20261221120000_project_web_settings');
     const project = await scratch.db.project.create({ data: { name: 'P', slug: 'p', key: 'P' } });
     projectId = project.id;
   }, 300_000);
