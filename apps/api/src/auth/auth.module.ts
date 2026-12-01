@@ -10,6 +10,7 @@ import { AgentAuthProvider } from './agent-auth.provider';
 import { AuthRepositoryModule } from './auth-repository.module';
 import { AuthSessionsModule } from './sessions/auth-sessions.module';
 import { PasswordResetStoreModule } from './password-reset/password-reset-store.module';
+import { TwoFactorModule } from './two-factor/two-factor.module';
 
 type JwtFromRequestFunction = (req: unknown) => string | null;
 
@@ -108,6 +109,9 @@ export { KODA_TOKEN_COOKIE, KODA_REFRESH_COOKIE };
     // module only — never `PasswordResetModule`, which imports `NotificationsModule` and would close
     // the auth → notifications → live → auth cycle.
     PasswordResetStoreModule,
+    // account-2fa US-001: registers @nathapp/nestjs-auth-2fa. The library's guards are not wired to any
+    // route yet — the account endpoints and the sign-in step arrive in US-002..US-008.
+    TwoFactorModule,
     NathappAuthModule.forRootAsync({
       imports: [ConfigModule, AuthRepositoryModule, AuthSessionsModule],
       inject: [ConfigService],

@@ -23,6 +23,7 @@ import { liveConfig } from './live.config';
 import { IWebhookConfig, WEBHOOK_CFG, webhookConfig } from './webhook.config';
 import { fleetConfig } from './fleet.config';
 import { providerCredentialsConfig } from './provider-credentials.config';
+import { twoFactorConfig } from './two-factor.config';
 
 /**
  * The resolved config, or the error that stopped the module from coming up / the token
@@ -55,7 +56,7 @@ describe('US-001 AC11: ConfigBridgeModule WEBHOOK_CFG', () => {
           await ConfigModule.forRoot({
             isGlobal: true,
             ignoreEnvFile: true,
-            load: [appConfig, authConfig, ragConfig, vcsConfig, liveConfig, webhookConfig, fleetConfig, providerCredentialsConfig],
+            load: [appConfig, authConfig, ragConfig, vcsConfig, liveConfig, webhookConfig, fleetConfig, providerCredentialsConfig, twoFactorConfig],
           }),
           ConfigBridgeModule,
         ],

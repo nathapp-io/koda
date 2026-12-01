@@ -43,6 +43,56 @@ model User {
   sentProjectInvites              ProjectInvite[]                  @relation("ProjectInviteInvitedBy")
   authSessions                    AuthSession[]
   passwordResetTokens             PasswordResetToken[]
+  twoFactor                       UserTwoFactor?
+  twoFactorRecoveryCodes          TwoFactorRecoveryCode[]
+  twoFactorChallenges             TwoFactorChallenge[]
+}
+
+// account-2fa US-001: one TOTP enrollment per user. `enabledAt` null is a pending setup;
+// 2FA is on only once it is set. The secret is AES-256-GCM sealed (see `src/common/utils/encryption.util.ts`).
+model UserTwoFactor {
+  userId          String    @id
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  secretEncrypted String
+  enabledAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+// account-2fa US-001: a recovery code is stored as a hash only; `usedAt` marks it spent.
+model TwoFactorRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, codeHash])
+  @@index([userId])
+}
+
+// account-2fa US-001: the short-lived second sign-in step. `tokenHash` is the only handle the client holds.
+model TwoFactorChallenge {
+  id                  String    @id @default(cuid())
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash           String    @unique
+  passwordFingerprint String
+  enrollment          Boolean   @default(false)
+  attempts            Int       @default(0)
+  expiresAt           DateTime
+  consumedAt          DateTime?
+  createdAt           DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// account-2fa US-001: a claimed TOTP step, so a code cannot be replayed inside its window.
+// An expired row is replaced on its next use; nothing sweeps them.
+model TotpReplayClaim {
+  key       String   @id
+  expiresAt DateTime
 }
 
 model PasswordResetToken {

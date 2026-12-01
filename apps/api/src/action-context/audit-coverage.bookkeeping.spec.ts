@@ -46,6 +46,7 @@ const EXPECTED_REASON_IDS = [
   'approval.request-settle',
   'auth.session-start',
   'auth.session-rotate',
+  'auth.two-factor-verify',
   'auth.password-reset-request',
 ] as const;
 
@@ -144,6 +145,11 @@ describe('audit coverage bookkeeping', () => {
     for (const id of ['auth.session-start', 'auth.session-rotate']) {
       expect(reasons[id]?.trim()).toBeTruthy();
     }
+  });
+
+  it('AC-14: covers the 2FA verification claim with its own reason', () => {
+    const reasons: Readonly<Record<string, string>> = BOOKKEEPING_REASONS;
+    expect(reasons['auth.two-factor-verify']?.trim()).toBeTruthy();
   });
 
   it('AC-11: contains exactly the seven unaudited surfaces', () => {

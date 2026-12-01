@@ -26,6 +26,7 @@ import {
   IProviderCredentialsConfig,
   PROVIDER_CREDENTIALS_CFG,
 } from '../../config/provider-credentials.config';
+import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../../config/two-factor.config';
 import { testFleetConfig } from './fleet-config';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 
@@ -183,6 +184,9 @@ export const mockFleetConfig: IFleetConfig = testFleetConfig();
 /** Provider credential vault (US-001): off by default, exactly as an unset env value behaves. */
 export const mockProviderCredentialsConfig: IProviderCredentialsConfig = { encryptionKey: undefined };
 
+/** account-2fa US-001: the 2FA key unset, as every environment without `TWO_FACTOR_ENCRYPTION_KEY`. */
+export const mockTwoFactorConfig: ITwoFactorConfig = { encryptionKey: undefined };
+
 @Global()
 @Module({
   imports: [
@@ -219,7 +223,8 @@ export const mockProviderCredentialsConfig: IProviderCredentialsConfig = { encry
     { provide: WEBHOOK_CFG, useValue: mockWebhookConfig },
     { provide: FLEET_CFG, useValue: mockFleetConfig },
     { provide: PROVIDER_CREDENTIALS_CFG, useValue: mockProviderCredentialsConfig },
+    { provide: TWO_FACTOR_CFG, useValue: mockTwoFactorConfig },
   ],
-  exports: [AuditRecorder, PrismaService, TRANSACTION_MANAGER, ConfigModule, AgentsService, CacheManager, OutboxService, PREFERENCE_SERVICE, NOTIFY_SERVICE, EmailAvailability, EmailScheduleService, PermissionService, MembershipService, RoleAdminService, AfterCommitService, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, PROVIDER_CREDENTIALS_CFG],
+  exports: [AuditRecorder, PrismaService, TRANSACTION_MANAGER, ConfigModule, AgentsService, CacheManager, OutboxService, PREFERENCE_SERVICE, NOTIFY_SERVICE, EmailAvailability, EmailScheduleService, PermissionService, MembershipService, RoleAdminService, AfterCommitService, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG],
 })
 export class GlobalStubsModule {}
