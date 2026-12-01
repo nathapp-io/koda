@@ -42,3 +42,32 @@ export class TwoFactorSetupDto {
   @ApiProperty({ description: 'The QR code of that URI as a PNG data URL' })
   qrCodeDataUrl!: string;
 }
+
+/**
+ * The code that completes a pending enrollment.
+ *
+ * The field is `2fa` because the library's guard options read the presented code from `body['2fa']`, and
+ * one name across the account routes means a client never has to remember which route wants which. It
+ * carries no `@IsNotEmpty()`: a missing one must answer the same 403 `TwoFactorInvalidException` a wrong
+ * one does, not a field validation 400 — `@IsOptional()` + `@IsString()` keep it on the whitelisted body
+ * all the same.
+ */
+export class TwoFactorEnableRequestDto {
+  @ApiProperty({
+    description: 'The six-digit code the authenticator app shows for the pending secret',
+    required: false,
+    type: String,
+  })
+  @IsOptional()
+  @IsString()
+  '2fa'?: string;
+}
+
+/** The ten single-use recovery codes an enable (or a regeneration) issues, in the clear, exactly once. */
+export class TwoFactorEnableDto {
+  @ApiProperty({
+    description: 'The new recovery codes, in the form XXXXX-XXXXX; they are stored hashed',
+    type: [String],
+  })
+  recoveryCodes!: string[];
+}

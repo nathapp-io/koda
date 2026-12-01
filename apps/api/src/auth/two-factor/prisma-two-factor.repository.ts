@@ -137,4 +137,35 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
   async countUnusedRecoveryCodes(userId: string): Promise<number> {
     return await this.db.twoFactorRecoveryCode.count({ where: { userId, usedAt: null } });
   }
+
+  /**
+   * Marks the pending enrollment of `userId` complete and answers how many rows it changed.
+   *
+   * The condition is the decision, exactly as `writePendingSetting`'s is: two enables that both read a
+   * pending row may both present a valid code, and only the caller whose update matched an
+   * `enabledAt IS NULL` row may go on to issue recovery codes. Zero means another enable won and this
+   * one must answer 409 without touching what the winner wrote.
+   */
+  async enablePendingSetting(userId: string): Promise<number> {
+    const { count } = await this.db.userTwoFactor.updateMany({
+      where: { userId, enabledAt: null },
+      data: { enabledAt: new Date() },
+    });
+    return count;
+  }
+
+  /**
+   * Replaces every recovery code of `userId` with `codeHashes`, in the caller's transaction.
+   *
+   * The delete is what makes a replacement a replacement: a code from the set the account printed before
+   * must stop working the moment the new set exists, and the unique `(userId, codeHash)` constraint would
+   * refuse a reissued hash that an old row still holds. `createMany` is a single statement, so the whole
+   * set lands or none of it does.
+   */
+  async replaceRecoveryCodes(userId: string, codeHashes: readonly string[]): Promise<void> {
+    await this.db.twoFactorRecoveryCode.deleteMany({ where: { userId } });
+    await this.db.twoFactorRecoveryCode.createMany({
+      data: codeHashes.map((codeHash) => ({ userId, codeHash })),
+    });
+  }
 }

@@ -12,6 +12,7 @@ import {
   type TwoFactorAuthModuleOptions,
 } from '@nathapp/nestjs-auth-2fa';
 import type { PrismaClient } from '../../generated/prisma/client';
+import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../../config/two-factor.config';
 import { TwoFactorModule } from './two-factor.module';
 import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider';
@@ -39,8 +40,9 @@ const mockTwoFactorConfig: ITwoFactorConfig = { encryptionKey: '0123456789abcdef
 
 /**
  * What the application provides globally: `PrismaService`/`TRANSACTION_MANAGER` from
- * `PrismaModule.forRoot`, and `TWO_FACTOR_CFG` from `ConfigBridgeModule` (which `TwoFactorStoreModule`
- * deliberately does not import — see its comment).
+ * `PrismaModule.forRoot`, `TWO_FACTOR_CFG` from `ConfigBridgeModule` (which `TwoFactorStoreModule`
+ * deliberately does not import — see its comment), and `AuditRecorder` from the global `AuditLogModule`
+ * that `TwoFactorService` (US-003) records the enable with.
  */
 @Global()
 @Module({
@@ -48,8 +50,12 @@ const mockTwoFactorConfig: ITwoFactorConfig = { encryptionKey: '0123456789abcdef
     { provide: PrismaService, useValue: mockPrismaService },
     { provide: TRANSACTION_MANAGER, useValue: mockTransactionManager },
     { provide: TWO_FACTOR_CFG, useValue: mockTwoFactorConfig },
+    {
+      provide: AuditRecorder,
+      useValue: { audited: vi.fn(), record: vi.fn(), isInTransaction: vi.fn(() => false) },
+    },
   ],
-  exports: [PrismaService, TRANSACTION_MANAGER, TWO_FACTOR_CFG],
+  exports: [PrismaService, TRANSACTION_MANAGER, TWO_FACTOR_CFG, AuditRecorder],
 })
 class GlobalStubsModule {}
 

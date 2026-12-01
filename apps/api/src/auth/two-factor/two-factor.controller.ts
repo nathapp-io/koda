@@ -16,7 +16,13 @@ import { isUserPrincipal, type KodaPrincipal, type UserPrincipal } from '../prin
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { CurrentPasswordGuard } from './current-password.guard';
-import { TwoFactorSetupRequestDto, TwoFactorSetupDto, TwoFactorStatusDto } from './dto/two-factor.dto';
+import {
+  TwoFactorEnableRequestDto,
+  TwoFactorEnableDto,
+  TwoFactorSetupRequestDto,
+  TwoFactorSetupDto,
+  TwoFactorStatusDto,
+} from './dto/two-factor.dto';
 import { TwoFactorService } from './two-factor.service';
 
 /**
@@ -28,7 +34,7 @@ import { TwoFactorService } from './two-factor.service';
  * use. Setup additionally proves the account password with `CurrentPasswordGuard`, and carries the login
  * throttle because it is a password-guessing surface like `POST /auth/login`.
  *
- * US-003..US-005 add enable, recovery-code regeneration and disable here.
+ * US-004..US-005 add recovery-code regeneration and disable here.
  */
 @ApiTags('auth')
 @ApiBearerAuth()
@@ -63,11 +69,31 @@ export class TwoFactorController {
     const user = ownUser(principal);
     return JsonResponse.Ok(await this.twoFactor.setup(user.id, user.email));
   }
+
+  @Post('enable')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Complete a pending two-factor enrollment and issue recovery codes' })
+  @ApiResponse({ status: 200, type: TwoFactorEnableDto })
+  @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
+  @ApiResponse({ status: 403, description: 'The two-factor code is incorrect' })
+  @ApiResponse({ status: 409, description: 'Nothing is pending, or two-factor authentication is already on' })
+  @ApiResponse({ status: 503, description: 'This server cannot offer two-factor authentication' })
+  @UseGuards(RequiresGuard)
+  @Requires('auth.twoFactor.manage')
+  @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
+  async enable(@Principal() principal: KodaPrincipal, @Body() dto: TwoFactorEnableRequestDto) {
+    const user = ownUser(principal);
+    return JsonResponse.Ok(await this.twoFactor.enable(user.id, dto['2fa']));
+  }
 }
 
 /**
  * The caller as the account these routes act on. A session is required as well as a user principal: a
  * token issued before sessions carries no `sid`, and a 2FA change must be attributable to a live session.
+ *
+ * Setup proves the account password (`CurrentPasswordGuard`) because it hands out the secret; enable only
+ * presents the code of the pending secret it completes, and carries the login throttle because it is a
+ * code-guessing surface (US-003). US-004..US-005 add regeneration and disable here.
  */
 function ownUser(principal: KodaPrincipal): UserPrincipal {
   if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');

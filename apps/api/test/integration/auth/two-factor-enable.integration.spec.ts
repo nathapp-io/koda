@@ -1,0 +1,252 @@
+import { randomUUID } from 'node:crypto';
+import * as bcrypt from 'bcrypt';
+import { authenticator } from 'otplib';
+import request from 'supertest';
+import { NathApplication } from '@nathapp/nestjs-app';
+import { hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
+import { PrismaClient } from '../../../src/generated/prisma/client';
+import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
+import { canRunDbTests } from '../../helpers/test-environment';
+import { resetDb } from '../../helpers/reset-db';
+import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
+import { fixtureDb } from '../../helpers/action-context';
+
+/**
+ * account-2fa US-003 — completing an enrollment, on real PostgreSQL.
+ *
+ * Every case goes through the booted API (real guards, pipes, filters and i18n) and a real authenticator:
+ * the codes come from `otplib`, the same library the module verifies with. The encryption key is read once
+ * at boot, so the app is booted with it set — enable cannot be reached without a readable pending secret.
+ *
+ * The two concurrent cases are the point of the story: two requests may both pass the pending-state check
+ * and both present a valid code, so the conditional `enabledAt` write is what decides the winner, and the
+ * loser must leave the winner's recovery codes exactly as they were.
+ *
+ * Run: cd apps/api && bun run test:db:up && bun run test:scoped test/integration/auth/two-factor-enable.integration.spec.ts
+ */
+const describeDb = canRunDbTests() ? describe : describe.skip;
+const TIMEOUT = 60_000;
+
+/** A valid 64-hex master key, the shape `env.validation.ts` accepts. */
+const MASTER_KEY = '0123456789abcdef'.repeat(4);
+const KEY_VARIABLE = 'TWO_FACTOR_ENCRYPTION_KEY';
+/** One TOTP step of the module's options: `step` 30 s, `window` 1 either way. */
+const TOTP_STEP_MS = 30_000;
+/** The printed form of a recovery code: five base32 characters, a dash, five more. */
+const CODE_PATTERN = /^[A-Z2-7]{5}-[A-Z2-7]{5}$/;
+
+type Pair = { accessToken: string; refreshToken: string };
+type SetupBody = { secret: string; otpauthUrl: string; qrCodeDataUrl: string };
+type EnableBody = { recoveryCodes: string[] };
+
+/** Runs `draw` with the clock frozen, so the code it returns belongs to a step the test picks. */
+function withFrozenClock<T>(offsetMs: number, draw: () => T): T {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(Date.now() + offsetMs);
+    return draw();
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+/** Two codes of adjacent steps, both inside the accepted window (±1 step) of the real clock. */
+function adjacentStepCodes(secret: string): [string, string] {
+  const first = withFrozenClock(0, () => authenticator.generate(secret));
+  const second = withFrozenClock(TOTP_STEP_MS, () => authenticator.generate(secret));
+  return [first, second];
+}
+
+/** A code from three steps ahead: outside the ±1 window, so verification always refuses it. */
+function outOfWindowCode(secret: string): string {
+  return withFrozenClock(3 * TOTP_STEP_MS, () => authenticator.generate(secret));
+}
+
+/** Boots the API with `TWO_FACTOR_ENCRYPTION_KEY` set to `key`, then restores the variable. */
+async function bootWithKey(key: string): Promise<NathApplication> {
+  const previous = process.env[KEY_VARIABLE];
+  process.env[KEY_VARIABLE] = key;
+  try {
+    return await bootHttpApp({ registrationEnabled: false });
+  } finally {
+    if (previous === undefined) delete process.env[KEY_VARIABLE];
+    else process.env[KEY_VARIABLE] = previous;
+  }
+}
+
+describeDb('account 2FA enable (PG)', () => {
+  let app: NathApplication;
+  let server: ReturnType<NathApplication['getHttpServer']>;
+  let db: PrismaClient;
+  let userId: string;
+  let email: string;
+  let pair: Pair;
+
+  const login = async (): Promise<Pair> =>
+    data<Pair>(await request(server).post('/api/auth/login').send({ email, password: TEST_PASSWORD }).expect(200));
+  const auth = (token: string = pair.accessToken) => ({ Authorization: `Bearer ${token}` });
+
+  const setup = (token?: string) =>
+    request(server).post('/api/auth/2fa/setup').set(auth(token)).send({ password: TEST_PASSWORD });
+  const enable = (code: string, token?: string) =>
+    request(server).post('/api/auth/2fa/enable').set(auth(token)).send({ '2fa': code });
+  const status = (token?: string) => request(server).get('/api/auth/2fa').set(auth(token));
+  const me = (token: string) => request(server).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
+
+  const row = () => db.userTwoFactor.findUnique({ where: { userId } });
+  const recoveryCodes = () => db.twoFactorRecoveryCode.findMany({ where: { userId } });
+  /** The stored hashes, sorted, so they compare with the returned codes regardless of insert order. */
+  const storedHashes = async (): Promise<string[]> =>
+    (await recoveryCodes()).map(({ codeHash }) => codeHash).sort();
+  const enableEntries = () =>
+    db.auditEntry.findMany({ where: { key: 'auth.twoFactor.manage', resourceId: userId } });
+
+  /** A fresh enrollment: the setup answer's secret, which the caller then proves with a code. */
+  const enrol = async (): Promise<string> => data<SetupBody>(await setup().expect(200)).secret;
+
+  beforeAll(async () => {
+    await resetDb();
+    app = await bootWithKey(MASTER_KEY);
+    server = app.getHttpServer();
+    db = fixtureDb(app);
+  }, TIMEOUT);
+
+  afterAll(async () => {
+    await app?.close();
+    vi.useRealTimers();
+  });
+
+  beforeEach(async () => {
+    // Login and the two POSTs share two throttle counters; every case signs in again.
+    resetThrottle(app);
+    email = `${randomUUID()}@example.test`;
+    const user = await db.user.create({
+      data: { email, name: 'Two Factor User', passwordHash: await bcrypt.hash(TEST_PASSWORD, 4) },
+    });
+    userId = user.id;
+    await grantBaseline(db, { type: 'USER', id: userId });
+    pair = await login();
+  });
+
+  it('AC-1: enable answers 200 with ten distinct XXXXX-XXXXX recovery codes', async () => {
+    const secret = await enrol();
+
+    const response = await enable(authenticator.generate(secret)).expect(200);
+
+    const codes = data<EnableBody>(response).recoveryCodes;
+    expect(codes).toHaveLength(10);
+    expect(new Set(codes).size).toBe(10);
+    for (const code of codes) expect(code).toMatch(CODE_PATTERN);
+  });
+
+  it('AC-2: enable sets the row’s enabledAt and keeps the enrolled secret', async () => {
+    const secret = await enrol();
+    const sealed = (await row())?.secretEncrypted;
+
+    await enable(authenticator.generate(secret)).expect(200);
+
+    const stored = await row();
+    expect(stored?.enabledAt).toBeInstanceOf(Date);
+    // The enrollment the code proved is the one that stays sealed in the row.
+    expect(stored?.secretEncrypted).toBe(sealed);
+  });
+
+  it('AC-3: enable stores ten unused hashes of exactly the returned codes', async () => {
+    const secret = await enrol();
+
+    const codes = data<EnableBody>(await enable(authenticator.generate(secret)).expect(200)).recoveryCodes;
+
+    const rows = await recoveryCodes();
+    expect(rows).toHaveLength(10);
+    expect(rows.map(({ codeHash }) => codeHash).sort()).toEqual(codes.map(hashRecoveryCode).sort());
+    expect(rows.every(({ usedAt }) => usedAt === null)).toBe(true);
+  });
+
+  it('AC-4: the status answers enabled true and ten recovery codes remaining', async () => {
+    const secret = await enrol();
+    await enable(authenticator.generate(secret)).expect(200);
+
+    const response = await status().expect(200);
+
+    expect(data(response)).toEqual({ enabled: true, available: true, recoveryCodesRemaining: 10 });
+  });
+
+  it('AC-5: a code outside the window answers 403 40006 and leaves the enrollment pending', async () => {
+    const secret = await enrol();
+
+    const response = await enable(outOfWindowCode(secret)).expect(403);
+
+    expect(response.body).toMatchObject({ ret: 40006, message: 'The two-factor code is incorrect' });
+    expect((await row())?.enabledAt).toBeNull();
+    expect(await recoveryCodes()).toEqual([]);
+  });
+
+  it('AC-6: enable without a prior setup answers 409 twoFactorNotSetUp', async () => {
+    const response = await enable('123456').expect(409);
+
+    expect(response.body).toMatchObject({ ret: 409, message: 'Start two-factor setup first' });
+    expect(await row()).toBeNull();
+  });
+
+  it('AC-7: enable for a user whose 2FA is already on answers 409 and keeps the recovery codes', async () => {
+    const secret = await enrol();
+    const first = data<EnableBody>(await enable(authenticator.generate(secret)).expect(200)).recoveryCodes;
+    const before = await storedHashes();
+
+    const response = await enable(authenticator.generate(secret)).expect(409);
+
+    expect(response.body).toMatchObject({ ret: 409, message: 'Two-factor authentication is already on' });
+    expect(await storedHashes()).toEqual(before);
+    expect(await storedHashes()).toEqual(first.map(hashRecoveryCode).sort());
+  });
+
+  it('AC-8: two concurrent enables with adjacent-step codes answer one 200 and one 409', async () => {
+    const secret = await enrol();
+    const [code, nextCode] = adjacentStepCodes(secret);
+
+    const responses = await Promise.all([enable(code), enable(nextCode)]);
+
+    expect(responses.map(({ status: code }) => code).sort()).toEqual([200, 409]);
+    expect((await row())?.enabledAt).toBeInstanceOf(Date);
+  });
+
+  it('AC-9: after the concurrent enables only the winner’s codes are stored', async () => {
+    const secret = await enrol();
+    const [code, nextCode] = adjacentStepCodes(secret);
+
+    const responses = await Promise.all([enable(code), enable(nextCode)]);
+
+    const winner = responses.find(({ status: code }) => code === 200);
+    expect(winner).toBeDefined();
+    const codes = data<EnableBody>(winner as request.Response).recoveryCodes;
+    expect(await storedHashes()).toEqual(codes.map(hashRecoveryCode).sort());
+  });
+
+  it('AC-10: enable records one audit entry with the manage key and the account as its resource', async () => {
+    const secret = await enrol();
+    await enable(authenticator.generate(secret)).expect(200);
+
+    const entries = await enableEntries();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      key: 'auth.twoFactor.manage',
+      resourceType: 'user',
+      resourceId: userId,
+      projectId: null,
+      summary: 'two-factor enabled',
+      actorType: 'USER',
+      actorId: userId,
+      origin: 'rest',
+    });
+  });
+
+  it('AC-12: enabling leaves another session of the same user signed in', async () => {
+    const secret = await enrol();
+    const otherSession = await login();
+    await me(otherSession.accessToken).expect(200);
+
+    await enable(authenticator.generate(secret)).expect(200);
+
+    await me(otherSession.accessToken).expect(200);
+  });
+});

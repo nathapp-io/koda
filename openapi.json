@@ -433,6 +433,55 @@
         ]
       }
     },
+    "/api/auth/2fa/enable": {
+      "post": {
+        "operationId": "TwoFactorController_enable",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorEnableRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorEnableDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "403": {
+            "description": "The two-factor code is incorrect"
+          },
+          "409": {
+            "description": "Nothing is pending, or two-factor authentication is already on"
+          },
+          "503": {
+            "description": "This server cannot offer two-factor authentication"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Complete a pending two-factor enrollment and issue recovery codes",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/password-reset": {
       "post": {
         "operationId": "PasswordResetController_requestReset",
@@ -18142,6 +18191,30 @@
           "secret",
           "otpauthUrl",
           "qrCodeDataUrl"
+        ]
+      },
+      "TwoFactorEnableRequestDto": {
+        "type": "object",
+        "properties": {
+          "2fa": {
+            "type": "string",
+            "description": "The six-digit code the authenticator app shows for the pending secret"
+          }
+        }
+      },
+      "TwoFactorEnableDto": {
+        "type": "object",
+        "properties": {
+          "recoveryCodes": {
+            "description": "The new recovery codes, in the form XXXXX-XXXXX; they are stored hashed",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "recoveryCodes"
         ]
       },
       "PasswordResetRequestDto": {

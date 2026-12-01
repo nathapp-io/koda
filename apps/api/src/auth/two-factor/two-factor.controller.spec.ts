@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { AuthException, JsonResponse } from '@nathapp/nestjs-common';
 import { IS_PUBLIC_KEY } from '@nathapp/nestjs-auth';
 import { TwoFactorController } from './two-factor.controller';
-import type { TwoFactorSetupDto, TwoFactorStatusDto } from './dto/two-factor.dto';
+import type { TwoFactorEnableDto, TwoFactorSetupDto, TwoFactorStatusDto } from './dto/two-factor.dto';
 import type { TwoFactorService } from './two-factor.service';
 import { CurrentPasswordGuard } from './current-password.guard';
 import { REQUIRES_METADATA } from '../../permissions/requires.decorator';
@@ -26,7 +26,11 @@ describe('TwoFactorController', () => {
   const user = { actorType: 'user', id: 'u1', email: 'u1@example.test', sessionId: 's1' } as KodaPrincipal;
   const agent = { actorType: 'agent', id: 'a1', slug: 'a1', status: 'ACTIVE' } as KodaPrincipal;
 
-  let twoFactor: { status: ReturnType<typeof vi.fn>; setup: ReturnType<typeof vi.fn> };
+  let twoFactor: {
+    status: ReturnType<typeof vi.fn>;
+    setup: ReturnType<typeof vi.fn>;
+    enable: ReturnType<typeof vi.fn>;
+  };
   let controller: TwoFactorController;
 
   beforeEach(() => {
@@ -37,6 +41,7 @@ describe('TwoFactorController', () => {
         otpauthUrl: 'otpauth://totp/Koda:u1%40example.test?secret=X',
         qrCodeDataUrl: 'data:image/png;base64,AAAA',
       })),
+      enable: vi.fn(async (): Promise<TwoFactorEnableDto> => ({ recoveryCodes: ['AAAAA-BBBBB'] })),
     };
     controller = new TwoFactorController(twoFactor as unknown as TwoFactorService);
   });
@@ -95,6 +100,42 @@ describe('TwoFactorController', () => {
     expect(guards.indexOf(RequiresGuard)).toBeLessThan(guards.indexOf(CurrentPasswordGuard));
   });
 
+  it('declares the implicit manage key on enable behind RequiresGuard only', () => {
+    const handler = TwoFactorController.prototype.enable as unknown as object;
+
+    expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({
+      keys: ['auth.twoFactor.manage'], mode: 'all', enforcedBy: 'guard',
+    });
+    const guards = Reflect.getMetadata(GUARDS_METADATA, handler) as unknown[];
+    expect(guards).toContain(RequiresGuard);
+    // Completing the enrollment presents the pending secret's code, not the password: no step-up guard.
+    expect(guards).not.toContain(CurrentPasswordGuard);
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBeUndefined();
+  });
+
+  it('enable: POST /auth/2fa/enable answers the Ok envelope around the service enable', async () => {
+    const result = await controller.enable(user, { '2fa': '123456' });
+
+    expect(result).toBeInstanceOf(JsonResponse);
+    expect(result.data).toEqual({ recoveryCodes: ['AAAAA-BBBBB'] });
+    expect(twoFactor.enable.mock.calls).toEqual([['u1', '123456']]);
+  });
+
+  it('enable: refuses an agent principal and a session-less token with the auth 401', async () => {
+    const sessionless = { actorType: 'user', id: 'u1', email: 'u1@example.test' } as KodaPrincipal;
+
+    await expect(controller.enable(agent, { '2fa': '123456' })).rejects.toBeInstanceOf(AuthException);
+    await expect(controller.enable(sessionless, { '2fa': '123456' })).rejects.toBeInstanceOf(AuthException);
+    expect(twoFactor.enable).not.toHaveBeenCalled();
+  });
+
+  it('AC-11: enable carries the login throttle limit and window', () => {
+    const handler = TwoFactorController.prototype.enable as unknown as object;
+
+    expect(Reflect.getMetadata(LIMIT_KEY, handler)).toBe(AUTH_LOGIN_LIMIT);
+    expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
+  });
+
   it('AC-12: setup carries the login throttle limit and window', () => {
     const handler = TwoFactorController.prototype.setup as unknown as object;
 
@@ -108,6 +149,7 @@ describe('TwoFactorController', () => {
     for (const handler of [
       TwoFactorController.prototype.status,
       TwoFactorController.prototype.setup,
+      TwoFactorController.prototype.enable,
     ] as unknown as object[]) {
       expect(Reflect.getMetadata('__httpCode__', handler)).toBe(200);
     }

@@ -3,11 +3,13 @@ import {
   OtpLibTwoFactorAuthProvider,
   TwoFactorAuthProvider,
 } from '@nathapp/nestjs-auth-2fa';
+import { TwoFactorInvalidException } from '@nathapp/nestjs-common';
 import { bookkeeping } from '../../action-context/audit-coverage';
+import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
-import { encryptToken } from '../../common/utils/encryption.util';
+import { decryptToken, encryptToken } from '../../common/utils/encryption.util';
 import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../../config/two-factor.config';
-import type { TwoFactorSetupDto, TwoFactorStatusDto } from './dto/two-factor.dto';
+import type { TwoFactorEnableDto, TwoFactorSetupDto, TwoFactorStatusDto } from './dto/two-factor.dto';
 import { twoFactorUnavailable } from './koda-two-factor-setting.provider';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { RecoveryCodeService } from './recovery-code.service';
@@ -31,6 +33,7 @@ export class TwoFactorService {
   constructor(
     private readonly repo: PrismaTwoFactorRepository,
     private readonly recoveryCodes: RecoveryCodeService,
+    private readonly audit: AuditRecorder,
     @Inject(TWO_FACTOR_CFG) private readonly config: ITwoFactorConfig,
     provider: TwoFactorAuthProvider,
   ) {
@@ -88,6 +91,65 @@ export class TwoFactorService {
 
     return { secret, otpauthUrl, qrCodeDataUrl };
   }
+
+  /**
+   * Completes the pending enrollment: proves the authenticator holds the secret, turns 2FA on and issues
+   * the ten recovery codes.
+   *
+   * The pending row is read here rather than through the library's force guard, because that guard only
+   * looks at settings whose `isSet` is true — a pending enrollment is exactly the one it ignores. The
+   * code is verified against the decrypted pending secret, and a provider that throws (a replay-store
+   * failure) propagates: a verification the server could not complete is not a wrong code.
+   *
+   * The three writes are one transaction with one audit entry, and the conditional `enabledAt` update is
+   * the decision, not the read above it: two requests can both find a pending row and both present a
+   * valid code from adjacent steps, and only the one whose update matched an `enabledAt IS NULL` row may
+   * replace the recovery codes. The loser rolls back and answers 409, so the codes a client holds are
+   * always the ones the winner stored.
+   */
+  async enable(userId: string, code: string | undefined): Promise<TwoFactorEnableDto> {
+    const row = await this.repo.findSetting(userId);
+    if (row === null) throw twoFactorNotSetUp();
+    if (row.enabledAt !== null) throw twoFactorAlreadyEnabled();
+
+    // A pending secret this server cannot open is an enrollment nobody can complete: fail closed with the
+    // same 503 a setup answers, instead of verifying against nothing.
+    const key = this.config.encryptionKey;
+    if (key === undefined) throw twoFactorUnavailable();
+
+    // An absent code never reaches the provider: `verify` pads what it is given to six digits, so an empty
+    // string would be compared as `000000` and a code that happened to be that would be accepted. The
+    // client gets the same 403 a wrong code does, because there is nothing else to say about it.
+    if (typeof code !== 'string' || code.length === 0) throw new TwoFactorInvalidException();
+
+    // Always awaited: the replay store answers through a promise, and an un-awaited one is truthy.
+    const valid = await this.totp.verify(code, { secret: decryptToken(row.secretEncrypted, key) });
+    if (!valid) throw new TwoFactorInvalidException();
+
+    const recoveryCodes = await this.audit.audited(
+      async () => {
+        if ((await this.repo.enablePendingSetting(userId)) === 0) throw twoFactorAlreadyEnabled();
+        return await this.recoveryCodes.replace(userId);
+      },
+      () => ({
+        key: 'auth.twoFactor.manage',
+        resourceType: 'user',
+        resourceId: userId,
+        projectId: null,
+        summary: 'two-factor enabled',
+      }),
+    );
+
+    return { recoveryCodes };
+  }
+}
+
+/**
+ * The 409 an enable answers when there is no enrollment to complete. It carries the i18n key
+ * `auth.twoFactorNotSetUp`, whose `409` message is the text the client shows.
+ */
+function twoFactorNotSetUp(): ConflictAppException {
+  return new ConflictAppException({}, 'auth.twoFactorNotSetUp');
 }
 
 /**
