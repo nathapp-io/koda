@@ -3,7 +3,7 @@
   "feature": "thread-web-tools",
   "branchName": "feat/thread-web-tools",
   "createdAt": "2026-12-01T14:54:35.261Z",
-  "updatedAt": "2026-12-01T18:29:34.362Z",
+  "updatedAt": "2026-12-01T18:37:36.172Z",
   "userStories": [
     {
       "id": "US-001",
@@ -861,14 +861,17 @@
         "US-002",
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "One settings SFC plus locale entries uses existing API, permission and form patterns; privileged updates and credential-status access require security-isolated tests."
+        "reasoning": "One settings SFC plus locale entries uses existing API, permission and form patterns; privileged updates and credential-status access require security-isolated tests.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/SettingsProviderKeysCard.vue",
@@ -895,7 +898,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "3a4b1d45d41598293b04c90a4ae875aa0f5f2d69"
     },
     {
       "id": "US-014",
