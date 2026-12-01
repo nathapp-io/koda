@@ -26,7 +26,7 @@ export interface FleetGlobals {
   useRuntimeConfig?: unknown
 }
 
-import { h } from 'vue'
+import { defineComponent, h } from 'vue'
 import type { VNodeChild } from 'vue'
 // resolveJsonModule gives a typed, lint-clean import where `require()` is forbidden.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -230,3 +230,19 @@ export const fleetGlobals = (over: Record<string, unknown>): Record<string, unkn
   useAppToast: () => toastRecorder(),
   ...over,
 })
+
+/**
+ * thread-web-tools US-014: `pages/[project]/settings.vue` imports `SettingsWebCard` explicitly, and
+ * an explicit import wins over a `components`-registry stub (mount-sfc resolves the import). Specs
+ * that mount the settings page for a different tab spread this into `alias`, so the real card —
+ * which reads `useProjectPermissions` — never mounts and their own assertions stay on the page.
+ */
+export const settingsWebCardStub: Record<string, unknown> = {
+  '~/components/SettingsWebCard.vue': {
+    __esModule: true,
+    default: defineComponent({
+      name: 'StubSettingsWebCard',
+      setup: () => () => h('x-stub-stub', { 'data-stub': 'settings-web-card' }),
+    }),
+  },
+}

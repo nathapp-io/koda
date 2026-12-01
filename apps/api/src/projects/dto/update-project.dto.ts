@@ -136,7 +136,12 @@ export class UpdateProjectDto {
   })
   @IsOptional()
   @MaxLength(2048, { message: 'common.validation.maxLength|{"max":2048}' })
-  // A private host has no TLD (`http://searx.lan:8080`), so `require_tld` stays off.
-  @IsUrl({ protocols: ['http', 'https'], require_tld: false }, { message: 'common.validation.isUrl' })
+  // A private host has no TLD (`http://searx.lan:8080`), so `require_tld` stays off. The protocol is
+  // required: a schemeless host would be stored here and then refused by the runner's `cleanThreadWeb`,
+  // which needs an absolute http(s) URL — every native thread placed with it would fail to open (B2).
+  @IsUrl(
+    { protocols: ['http', 'https'], require_protocol: true, require_tld: false },
+    { message: 'common.validation.isUrl' },
+  )
   webSearchBaseUrl?: string | null;
 }

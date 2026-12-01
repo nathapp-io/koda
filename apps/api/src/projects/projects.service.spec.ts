@@ -60,6 +60,8 @@ describe('ProjectsService', () => {
       findAll: vi.fn(),
       createProject: vi.fn(),
       updateBySlug: vi.fn(),
+      // Review B3: the settings decision reads the project under the write transaction's row lock.
+      lockBySlug: vi.fn(),
       softDeleteById: vi.fn(),
       findAllIds: vi.fn(),
       findMembershipRole: vi.fn(),
@@ -616,6 +618,7 @@ describe('ProjectsService', () => {
     const given = (overrides: Record<string, unknown> = {}) => {
       const project = { ...webProject, ...overrides };
       mockProjectRepo.findBySlug.mockResolvedValue(project);
+      mockProjectRepo.lockBySlug.mockResolvedValue(project);
       mockProjectRepo.updateBySlug.mockResolvedValue(project);
       return project;
     };
@@ -702,6 +705,56 @@ describe('ProjectsService', () => {
       });
 
       expect(patchedData().webSearchBaseUrl).toBe('https://search.example.com');
+    });
+
+    // Review B3: two concurrent PATCHes could both validate the stored backend against the pre-read,
+    // so a URL-only patch and a switch to tavily that clears the URL both passed and the URL write
+    // landed last — tavily with a base URL. The decision now reads the row the write transaction has
+    // locked, so the loser of that race sees the newer backend and is refused.
+    it('decides from the locked re-read, so a switch that committed first refuses the URL patch', async () => {
+      const before = given({ webSearchBackend: 'searxng', webSearchBaseUrl: null });
+      mockProjectRepo.lockBySlug.mockResolvedValue({ ...before, webSearchBackend: 'tavily', webSearchBaseUrl: null });
+
+      const error = await rejectionOf(service.update('web-project', { webSearchBaseUrl: 'http://searx.lan:8080' }));
+
+      expect(error).toBeInstanceOf(ValidationAppException);
+      expect(error).toMatchObject({ prefix: 'projects.webSearchBaseUrlNeedsSearxng' });
+      expect(mockProjectRepo.updateBySlug).not.toHaveBeenCalled();
+    });
+
+    it('takes the lock inside the audited write, before the update it decides', async () => {
+      const project = given({ webSearchBackend: 'searxng', webSearchBaseUrl: null });
+      let insideAudited = false;
+      let lockTakenInside = false;
+      mockAudit.audited.mockImplementation(async (fn: () => Promise<unknown>, entriesOf: (result: unknown) => unknown) => {
+        insideAudited = true;
+        try {
+          const result = await fn();
+          recordedEntries.push(entriesOf(result));
+          return result;
+        } finally {
+          insideAudited = false;
+        }
+      });
+      mockProjectRepo.lockBySlug.mockImplementation(async () => {
+        lockTakenInside = insideAudited;
+        return project;
+      });
+
+      await service.update('web-project', { webSearchBaseUrl: 'https://search.example.com' });
+
+      expect(lockTakenInside).toBe(true);
+      expect(mockProjectRepo.lockBySlug).toHaveBeenCalledWith('web-project');
+      expect(mockProjectRepo.lockBySlug.mock.invocationCallOrder[0])
+        .toBeLessThan(mockProjectRepo.updateBySlug.mock.invocationCallOrder[0]);
+    });
+
+    it('does not take the row lock for a patch that carries no search field', async () => {
+      given({ webSearchBackend: 'searxng', webSearchBaseUrl: 'https://search.example.com' });
+
+      await service.update('web-project', { name: 'Renamed' });
+
+      expect(mockProjectRepo.lockBySlug).not.toHaveBeenCalled();
     });
   });
 

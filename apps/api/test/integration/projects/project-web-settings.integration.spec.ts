@@ -22,11 +22,35 @@ import { resetDb } from '../../helpers/reset-db';
 import { createMemberWithToken } from '../../helpers/user-fixtures';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { fixtureDb } from '../../helpers/action-context';
+import { PrismaProjectRepository } from '../../../src/projects/prisma-project.repository';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 
 const TEST_TIMEOUT_MS = 30_000;
+
+/**
+ * A hand-released pause for one in-flight request (review B3), as `password-change.integration.spec.ts`
+ * uses. The paused call announces itself, the test does its own work, then releases it. The timeout
+ * releases a pause nothing waits for, so a broken test fails its assertions instead of hanging.
+ */
+const LOCK_BARRIER_TIMEOUT_MS = 5_000;
+function pause(): { announce: () => void; arrived: Promise<void>; held: Promise<void>; release: () => void } {
+  let announce!: () => void;
+  let release!: () => void;
+  const arrived = new Promise<void>((resolve) => { announce = resolve; });
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const timer = setTimeout(() => release(), LOCK_BARRIER_TIMEOUT_MS);
+  return {
+    announce,
+    arrived,
+    held,
+    release: () => {
+      clearTimeout(timer);
+      release();
+    },
+  };
+}
 
 /** `GlobalExceptionsFilter` renders a `ValidationAppException` at `<prefix>.-2`. */
 const CODE_VALIDATION = -2;
@@ -167,6 +191,20 @@ describeIntegration('thread-web-tools US-002: project web settings (PG)', () => 
     expect(await storedProject('web-ftp-url')).toMatchObject({ webSearchBaseUrl: null });
   }, TEST_TIMEOUT_MS);
 
+  // Review B2: the runner's `cleanThreadWeb` needs an absolute http(s) URL, so a schemeless host the
+  // pipe accepted was stored and then refused on every placement — the native thread never opened.
+  it('AC-5: PATCH with a schemeless base URL answers 400 common.validation.isUrl', async () => {
+    await createProject('web-schemeless-url', 'WSL');
+
+    const res = await patch('web-schemeless-url', {
+      webSearchBackend: 'searxng',
+      webSearchBaseUrl: 'searx.lan:8080',
+    }).expect(400);
+
+    expect(res.body.message).toBe('Must be a valid URL');
+    expect(await storedProject('web-schemeless-url')).toMatchObject({ webSearchBaseUrl: null });
+  }, TEST_TIMEOUT_MS);
+
   it('AC-6: PATCH with a 2049-character https base URL answers 400', async () => {
     await createProject('web-long-url', 'WLU');
     const prefix = 'https://search.example.com/';
@@ -287,5 +325,49 @@ describeIntegration('thread-web-tools US-002: project web settings (PG)', () => 
       webSearchBackend: null,
       webSearchBaseUrl: null,
     });
+  }, TEST_TIMEOUT_MS);
+
+  /**
+   * Review B3: the searxng rule reads the stored backend, and reading it outside the write transaction
+   * let two PATCHes both validate the pre-state — a URL-only patch and a switch to tavily that clears
+   * the URL — so the URL write landed last and the project kept `tavily` with a base URL. The decision
+   * now happens under the row lock inside the audited write, which this pins by pausing the URL-only
+   * patch *before* it takes that lock, letting the backend switch commit first.
+   */
+  it('B3: a URL-only patch that loses the race to a backend switch is refused instead of writing the URL back', async () => {
+    await createProject('web-race', 'WRC');
+    await patchOk('web-race', { webSearchBackend: 'searxng', webSearchBaseUrl: 'https://searx.example.com' });
+
+    const repo = app.get(PrismaProjectRepository);
+    const originalLock = repo.lockBySlug;
+    const gate = pause();
+    let locked = 0;
+    repo.lockBySlug = async (slug: string) => {
+      // Only the first patch to arrive pauses, and only before it takes the lock (a pause after it
+      // would hold the row the switch needs, and both would sit until Prisma's transaction timeout).
+      if (locked++ === 0) {
+        gate.announce();
+        await gate.held;
+      }
+      return originalLock.call(repo, slug);
+    };
+
+    try {
+      const raced = (async () => await patch('web-race', { webSearchBaseUrl: 'http://searx.lan:8080' }))();
+      await gate.arrived;
+
+      // The backend switch commits while the URL-only patch waits for its own lock.
+      await patchOk('web-race', { webSearchBackend: 'tavily' });
+      gate.release();
+
+      const res = await raced;
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe(sentence('en', 'webSearchBaseUrlNeedsSearxng', CODE_VALIDATION));
+      // The persistence invariant the migration introduced: a non-searxng backend has no base URL.
+      expect(await storedProject('web-race')).toMatchObject({ webSearchBackend: 'tavily', webSearchBaseUrl: null });
+    } finally {
+      gate.release();
+      repo.lockBySlug = originalLock;
+    }
   }, TEST_TIMEOUT_MS);
 });

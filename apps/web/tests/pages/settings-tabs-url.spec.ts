@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from '@jest/globals'
 import { ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
-import { i18nStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
+import { i18nStub, settingsWebCardStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
 
 /** R3-46: the open settings tab follows `?tab=` and a tab change replaces only that query value. */
@@ -16,7 +16,7 @@ function mountPage(query: Record<string, string>, projectState: { error?: unknow
       SettingsProviderKeysCard: uiStubs.Button, SettingsMemoryCard: uiStubs.Button, SettingsVcsCard: uiStubs.Button,
       ProjectSkillsPanel: uiStubs.Button, SettingsKnowledgeCard: uiStubs.Button,
     },
-    alias: { '~/composables/useApi': apiModule },
+    alias: { '~/composables/useApi': apiModule, ...settingsWebCardStub },
     globals: {
       useApi: () => ({ $api: { get: jest.fn(async () => project) } }),
       useI18n: () => i18nStub(), useAppToast: () => toastRecorder(),
