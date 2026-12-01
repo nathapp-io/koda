@@ -3,7 +3,7 @@
   "feature": "thread-web-tools",
   "branchName": "feat/thread-web-tools",
   "createdAt": "2026-12-01T14:54:35.261Z",
-  "updatedAt": "2026-12-01T16:05:27.205Z",
+  "updatedAt": "2026-12-01T16:18:29.853Z",
   "userStories": [
     {
       "id": "US-001",
@@ -183,14 +183,17 @@
         "security"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Standard controller/service extension, but access control and prevention of credential metadata leakage require isolated security TDD."
+        "reasoning": "Standard controller/service extension, but access control and prevention of credential metadata leakage require isolated security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/provider-credentials/project-provider-credentials.controller.ts",
@@ -221,7 +224,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "a4a3e1a4eb809f7ce1570cc5d17bba4b34f326f6"
     },
     {
       "id": "US-004",
