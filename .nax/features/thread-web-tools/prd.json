@@ -3,7 +3,7 @@
   "feature": "thread-web-tools",
   "branchName": "feat/thread-web-tools",
   "createdAt": "2026-12-01T14:54:35.261Z",
-  "updatedAt": "2026-12-01T18:25:52.063Z",
+  "updatedAt": "2026-12-01T18:29:34.362Z",
   "userStories": [
     {
       "id": "US-001",
@@ -786,14 +786,17 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "The existing SFC only gains a display flag, a second outline badge and two locale values; no session, credential or approval-authorization code changes."
+        "reasoning": "The existing SFC only gains a display flag, a second outline badge and two locale values; no session, credential or approval-authorization code changes.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/thread-types.ts",
@@ -822,7 +825,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "e49b00676c1f2b43e1af5bac381fc0755d08c7bd"
     },
     {
       "id": "US-013",
