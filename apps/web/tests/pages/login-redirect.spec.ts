@@ -7,7 +7,7 @@ describe('login return-to redirect', () => {
   afterEach(() => jest.restoreAllMocks())
 
   test('navigates to the validated redirect after a successful login', async () => {
-    const login = jest.fn(async () => undefined)
+    const login = jest.fn(async () => ({ status: 'signedIn' }))
     const navigateTo = jest.fn()
     const success = jest.fn()
     const useForm = jest.fn(() => ({ handleSubmit: (fn: (values: { email: string; password: string }) => unknown) => () => fn({ email: 'a@b.com', password: 'password' }) }))

@@ -65,6 +65,14 @@ export default defineConfig({
     ...(!DB_MODE && { include: SPEC_GLOBS, exclude: EXCLUDE }),
     setupFiles: ['./test-setup.ts'],
     globalSetup: ['./test/vitest-global-setup.ts'],
+    // Several pure specs pay a one-off cost far above their own assertions: bcrypt at the register cost
+    // (12) in the register/invite/admin specs, the first ts-morph parse of the TypeScript compiler in
+    // code-intel, and `git worktree add` in the CI change-filter specs. Vitest's 5 s default is measured
+    // while every worker of this suite runs in parallel, so on a loaded machine (or in CI next to another
+    // job) those first calls intermittently exceed it and fail as "Test timed out in 5000ms" although the
+    // spec passes on its own. A per-file timeout would have to be repeated per spec and still not cover a
+    // busy machine; this is the suite-wide floor. DB-mode specs keep their own explicit timeouts.
+    testTimeout: 30_000,
     // DB-backed runs share one Postgres schema, so they stay serial.
     fileParallelism: !DB_MODE,
     ...(DB_MODE && { projects: dbProjects() }),

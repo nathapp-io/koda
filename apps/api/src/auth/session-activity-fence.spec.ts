@@ -8,8 +8,12 @@ import { AuditRecorder } from '../audit/audit-recorder.service';
 import { MembershipService } from '../permissions/membership.service';
 import { PrismaAuthRepository } from './prisma-auth.repository';
 import { AuthService } from './auth.service';
+import { TwoFactorService } from './two-factor/two-factor.service';
 import { AuthSessionService } from './sessions/auth-session.service';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
+import { TwoFactorChallengeStore } from './two-factor/two-factor-challenge.store';
+import { InstanceSecurityService } from './two-factor/instance-security.service';
+import { TWO_FACTOR_CFG } from '../config/two-factor.config';
 import { JwtAuthProvider } from './jwt-auth.provider';
 
 /**
@@ -88,11 +92,18 @@ describe('session activity cache fence', () => {
       providers: [
         JwtAuthProvider,
         AuthService,
+        { provide: TwoFactorService, useValue: { isEnabled: vi.fn(async () => false) } },
+        // account-2fa US-008: `login` asks the instance policy whether a second factor is required; this
+        // suite never signs in, so the answers only have to exist.
+        { provide: InstanceSecurityService, useValue: { requireTwoFactor: vi.fn(async () => false) } },
+        { provide: TWO_FACTOR_CFG, useValue: { encryptionKey: undefined } },
         { provide: PrismaAuthRepository, useValue: mockAuthRepository },
         { provide: CacheManager, useValue: cache },
         { provide: AuthSessionService, useValue: mockAuthSessions },
         // auth-passwords US-003: `changePassword` takes the reset-token store; this suite never uses it.
         { provide: PasswordResetTokenStore, useValue: { discardUnusedFor: vi.fn(async () => 0) } },
+        // account-2fa: the challenge store `completeTwoFactorLogin` spends; this suite never signs in.
+        { provide: TwoFactorChallengeStore, useValue: { create: vi.fn(), claimAttempt: vi.fn(), consume: vi.fn() } },
         { provide: AuditRecorder, useValue: mockAuditRecorder },
         { provide: MembershipService, useValue: mockMembership },
         { provide: AUTH_CFG, useValue: mockAuthConfig },

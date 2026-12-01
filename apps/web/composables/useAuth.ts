@@ -1,4 +1,5 @@
 import { apiPath } from '~/lib/api-path'
+import { ApiError } from '~/composables/useApi'
 
 interface LoginCredentials {
   email: string
@@ -35,6 +36,81 @@ interface AuthUser {
 export type RefreshOutcome = 'ok' | 'unauthorized' | 'unavailable'
 
 /**
+ * account-2fa US-011: what a password sign-in answers.
+ *
+ * - `signedIn`: the session exists; the httpOnly cookies are set and `user` is hydrated.
+ * - `twoFactor`: the password was right but the sign-in is not finished. The BFF set no cookie, so
+ *   this holds a single-use challenge instead of a session, and `user` stays null until the code
+ *   step (`verifyTwoFactor`) succeeds.
+ *
+ * `enrollmentRequired` tells the page which second step to show: a code from an authenticator app,
+ * or the enrollment an instance that requires a second factor demands (US-013).
+ */
+export type LoginOutcome =
+  | { status: 'signedIn' }
+  | { status: 'twoFactor'; challengeToken: string; enrollmentRequired: boolean }
+
+/** The second step's proof: an authenticator code, or one of the printed recovery codes. */
+export type TwoFactorProof = { code: string } | { recoveryCode: string }
+
+/** The BFF's sign-in answer: either a session's user, or a challenge and no session at all. */
+interface LoginResponse {
+  user?: AuthUser
+  twoFactorRequired?: boolean
+  enrollmentRequired?: boolean
+  challengeToken?: string
+  expiresAt?: string
+}
+
+/**
+ * account-2fa US-013: the pending-secret answer the enrollment step renders (a `TwoFactorSetupDto`).
+ *
+ * The step needs all three fields — the `<img>` is the QR code, the `<code>` is the secret a user types
+ * into an authenticator that cannot scan — so a payload missing one is not a setup the page can show.
+ */
+export interface EnrollmentSetup {
+  secret: string
+  otpauthUrl: string
+  qrCodeDataUrl: string
+}
+
+/**
+ * The API's `JsonResponse` around an answer the generic `/api/**` proxy passes through unchanged.
+ *
+ * The enrollment setup has no dedicated BFF route (unlike `/api/auth/login/2fa/enroll`), so the proxy
+ * hands the browser the envelope itself: `{ ret: 0, data: { …setup } }` on success, and for a refused
+ * request an error `$fetch` throws before this runs.
+ */
+interface SetupEnvelope {
+  ret?: unknown
+  data?: unknown
+  message?: unknown
+}
+
+/**
+ * Unwrap and validate the setup answer at the composable boundary (branch fix B1).
+ *
+ * Without this the page received `{ ret, data }` where it expected the setup DTO and rendered a panel
+ * with an `undefined` QR source and an empty secret — the enrollment step could not be completed at all.
+ * A non-zero `ret` and an incomplete payload both throw the same `ApiError` shape the rest of the app
+ * presents, so a caller's `extractApiError` path keeps working; the message is the API's own, and a
+ * payload that is simply not a setup carries none (the page falls back to its own copy for that).
+ */
+function enrollmentSetupFrom(response: unknown): EnrollmentSetup {
+  if (response === null || typeof response !== 'object') throw new ApiError(-1, '')
+  const envelope = response as SetupEnvelope
+  if (typeof envelope.ret === 'number' && envelope.ret !== 0) {
+    throw new ApiError(envelope.ret, typeof envelope.message === 'string' ? envelope.message : '')
+  }
+  const payload = (envelope.data ?? response) as Partial<Record<keyof EnrollmentSetup, unknown>>
+  const { secret, otpauthUrl, qrCodeDataUrl } = payload
+  if (typeof secret !== 'string' || typeof otpauthUrl !== 'string' || typeof qrCodeDataUrl !== 'string') {
+    throw new ApiError(-1, '')
+  }
+  return { secret, otpauthUrl, qrCodeDataUrl }
+}
+
+/**
  * The status an API rejection reports. `$fetch` (ofetch) puts it on `statusCode` and `status` and
  * mirrors the response on `response.status`; the first numeric one wins, so an error that carries
  * both keeps the most specific answer.
@@ -62,13 +138,74 @@ export function useAuth() {
 
   const isAuthenticated = computed(() => !!user.value)
 
-  async function login(credentials: LoginCredentials): Promise<void> {
-    const response = await $fetch<{ user: AuthUser }>('/api/auth/login', {
+  /**
+   * account-2fa US-011: a password sign-in can answer a session or a second-factor challenge.
+   *
+   * A challenge creates no session upstream and the BFF set no cookie, so `user` is deliberately not
+   * hydrated here: a browser holding a challenge is not signed in, and pretending otherwise would let
+   * the auth middleware route an unverified visitor into the app.
+   */
+  async function login(credentials: LoginCredentials): Promise<LoginOutcome> {
+    const response = await $fetch<LoginResponse>('/api/auth/login', {
       method: 'POST',
       body: credentials,
     })
-    user.value = response.user
+    if (response.twoFactorRequired === true) {
+      return {
+        status: 'twoFactor',
+        challengeToken: response.challengeToken ?? '',
+        enrollmentRequired: response.enrollmentRequired === true,
+      }
+    }
+    user.value = response.user ?? null
     sessionUnavailable.value = false
+    return { status: 'signedIn' }
+  }
+
+  /**
+   * account-2fa US-011: the code step that completes a challenged sign-in.
+   *
+   * The proof travels upstream in the API's own fields — `2fa` for an authenticator code (the guard
+   * reads the presented code from it) or `recoveryCode` — behind the BFF route that sets the httpOnly
+   * cookies only when the API accepts the code. A refusal is rethrown: the caller decides whether an
+   * expired challenge (401) sends the user back to the password step or a wrong code (403) keeps it.
+   */
+  async function verifyTwoFactor(challengeToken: string, proof: TwoFactorProof): Promise<void> {
+    const body = 'recoveryCode' in proof
+      ? { challengeToken, recoveryCode: proof.recoveryCode }
+      : { challengeToken, '2fa': proof.code }
+    const response = await $fetch<{ user?: AuthUser }>('/api/auth/login/2fa', {
+      method: 'POST',
+      body,
+    })
+    user.value = response.user ?? null
+    sessionUnavailable.value = false
+  }
+
+  /**
+   * Start the enforced sign-in enrollment by requesting its pending TOTP secret.
+   *
+   * This is the one place the composable unwraps the API's envelope itself (branch fix B1): the call goes
+   * through the generic `/api/**` proxy, which passes the `JsonResponse` through untouched, so the answer
+   * has to be read out of it here before the enrollment panel can show the QR code and the secret.
+   */
+  async function startEnrollment(challengeToken: string): Promise<EnrollmentSetup> {
+    const response = await $fetch('/api/auth/login/2fa/setup', {
+      method: 'POST',
+      body: { challengeToken },
+    })
+    return enrollmentSetupFrom(response)
+  }
+
+  /** Complete enforced enrollment, establish the session and return one-time recovery codes. */
+  async function enrollTwoFactor(challengeToken: string, code: string): Promise<string[]> {
+    const response = await $fetch<{ user?: AuthUser; recoveryCodes: string[] }>('/api/auth/login/2fa/enroll', {
+      method: 'POST',
+      body: { challengeToken, '2fa': code },
+    })
+    user.value = response.user ?? null
+    sessionUnavailable.value = false
+    return response.recoveryCodes
   }
 
   async function register(credentials: RegisterCredentials): Promise<void> {
@@ -170,5 +307,5 @@ export function useAuth() {
     return (await refreshSession()) === 'ok'
   }
 
-  return { user, sessionUnavailable, isAuthenticated, login, register, acceptInvite, logout, fetchUser, refresh, refreshSession }
+  return { user, sessionUnavailable, isAuthenticated, login, verifyTwoFactor, startEnrollment, enrollTwoFactor, register, acceptInvite, logout, fetchUser, refresh, refreshSession }
 }

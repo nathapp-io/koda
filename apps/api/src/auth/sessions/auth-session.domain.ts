@@ -13,7 +13,7 @@ export const AUTH_SESSION_REPOSITORY = Symbol('AUTH_SESSION_REPOSITORY');
  * Why a session ended. This feature writes `logout`, `reuse` and `user-revoke`; `password-change` and
  * `password-reset` belong to the follow-up `auth-passwords` feature.
  */
-export type SessionRevokeReason = 'logout' | 'reuse' | 'password-change' | 'password-reset' | 'user-revoke';
+export type SessionRevokeReason = 'logout' | 'reuse' | 'password-change' | 'password-reset' | 'user-revoke' | 'two-factor-reset';
 
 /** One sign-in as the service sees it. `id` is the refresh JWT's `sid`. */
 export interface AuthSessionDomain {

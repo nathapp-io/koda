@@ -8,5 +8,7 @@
   "40000": "Unauthorized",
   "40001": "Forbidden",
   "40002": "Forbidden",
-  "40003": "Forbidden"
+  "40003": "Forbidden",
+  "40005": "Enter your two-factor code",
+  "40006": "The two-factor code is incorrect"
 }

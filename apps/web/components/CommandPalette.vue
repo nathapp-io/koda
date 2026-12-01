@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, Clock, Brain, Code2, Rocket, Gauge, BarChart3, Settings, FolderKanban, SunMoon, Sparkles, ShieldCheck, MessagesSquare, ScrollText, Inbox, KeyRound, CalendarClock, Wallet } from 'lucide-vue-next'
+import { Search, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, Clock, Brain, Code2, Rocket, Gauge, BarChart3, Settings, FolderKanban, SunMoon, Sparkles, ShieldCheck, MessagesSquare, ScrollText, Inbox, KeyRound, Lock, CalendarClock, Wallet } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
@@ -20,6 +20,8 @@ const { permissions: globalPermissions } = useGlobalPermissions()
 const canReadSkills = computed(() => globalPermissions.value.has('skill.source.read'))
 // US-010: Roles is a top-level destination too, so it is offered here on the key its page needs.
 const canReadRoles = computed(() => globalPermissions.value.has('role.read'))
+// account-2fa US-015: Admin -> Security follows the key `GET /admin/security` needs.
+const canReadSecurity = computed(() => globalPermissions.value.has('instance.security.read'))
 // US-007: Admin -> Audit log is a top-level destination, gated on the key `GET /audit` needs.
 const canReadAudit = computed(() => globalPermissions.value.has('audit.read'))
 // R3-11: the credential board and provider keys, under the global credential read key.
@@ -86,6 +88,9 @@ const commands = computed<Command[]>(() => {
   ]
   if (canReadRoles.value) {
     list.push({ id: 'roles', label: t('nav.roles'), icon: ShieldCheck, run: go('/admin/roles') })
+  }
+  if (canReadSecurity.value) {
+    list.push({ id: 'security', label: t('nav.security'), icon: Lock, run: go('/admin/security') })
   }
   if (canReadAudit.value) {
     list.push({ id: 'audit', label: t('nav.audit'), icon: ScrollText, run: go('/admin/audit') })

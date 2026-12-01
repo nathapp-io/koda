@@ -9,7 +9,9 @@ import { AuditRecorder } from '../audit/audit-recorder.service';
 import { ConflictAppException } from '../common/exceptions/conflict-app.exception';
 import { remapPage } from '../common/dto/koda-page.query';
 import { isUniqueViolation } from '../common/utils/prisma-errors';
-import { userAuthStateCacheKey, userTokenVersionCacheTag } from '../auth/token-version.cache';
+import { authSessionCacheKey, withAuthSessionCacheLock, userAuthStateCacheKey, userTokenVersionCacheTag } from '../auth/token-version.cache';
+import { TwoFactorService } from '../auth/two-factor/two-factor.service';
+import { AuthSessionService } from '../auth/sessions/auth-session.service';
 import { MembershipService } from '../permissions/membership.service';
 import { AfterCommitService } from '../permissions/after-commit.service';
 import { PermissionService } from '../permissions/permission.service';
@@ -36,6 +38,8 @@ export class UsersAdminService {
     private readonly audit: AuditRecorder,
     private readonly afterCommit: AfterCommitService,
     private readonly permissions: PermissionService,
+    private readonly twoFactor: TwoFactorService,
+    private readonly sessions: AuthSessionService,
   ) {}
 
   async list(filters: UserListFilters, page: IPageOption): Promise<IPageResult<UserAdminDto>> {
@@ -94,6 +98,42 @@ export class UsersAdminService {
         throw error;
       }
     };
+  }
+
+  /** Clears the factor and ends every session in the same audited, caller-aware transaction. */
+  async resetTwoFactor(actor: PrincipalRef, userId: string): Promise<UserAdminDto> {
+    if (actor.type === 'USER' && actor.id === userId) throw new ForbiddenAppException({}, 'users.self');
+
+    const { target, revoked } = await this.membership.afterCommit(() =>
+      this.txManager.run(async () => {
+        // Owner binding writers take Role -> User. Serialize that policy first to avoid reversing
+        // their lock order, then take the same user fence as sign-in/password writes before auth reads.
+        await this.membership.lockOwnerBindings();
+        if (!(await this.usersRepo.lockUser(userId))) throw new NotFoundAppException({}, 'users');
+        const target = await this.usersRepo.findById(userId);
+        if (!target) throw new NotFoundAppException({}, 'users');
+        await this.membership.invalidatePermissions();
+        const targetKeys = await this.permissions.effectiveKeys({ type: 'USER', id: userId }, 'global');
+        if (targetKeys.has(OWNER_BINDING_KEY)) {
+          const actorKeys = await this.permissions.effectiveKeys(actor, 'global');
+          if (!actorKeys.has(OWNER_BINDING_KEY)) throw new ForbiddenAppException({}, 'users.owner');
+        }
+        if (!(await this.twoFactor.isEnabled(userId))) throw new ConflictAppException({}, 'users.twoFactorNotEnabled');
+        await this.twoFactor.clearForReset(userId);
+        const revoked = await this.sessions.revokeAllForUser(userId, 'two-factor-reset', new Date());
+        await this.audit.record({
+          key: 'user.update', resourceType: 'user', resourceId: userId,
+          projectId: null, summary: 'two-factor reset',
+        });
+        return { target, revoked };
+      }),
+    );
+    const evict = async () => {
+      await Promise.all(revoked.map(id => withAuthSessionCacheLock(id, () => this.cache.invalidate(authSessionCacheKey(id)))));
+    };
+    // Approval execution owns the outer transaction; do not refill cached activity before its commit.
+    if (!this.afterCommit.defer(evict)) await evict();
+    return UserAdminDto.from({ ...target, twoFactorEnabled: false });
   }
 
   async update(actor: PrincipalRef, userId: string, patch: UpdateUserDto): Promise<UserAdminDto> {

@@ -1,14 +1,19 @@
 import { describe, test, expect, jest } from '@jest/globals'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
-import { mountSfc } from '../helpers/mount-sfc'
+import { mountSfc, webFile } from '../helpers/mount-sfc'
 import en from '../../i18n/locales/en.json'
 
+const webDir = join(__dirname, '../..')
+const loginPath = join(webDir, 'pages', 'login.vue')
+
+// `webFile` builds an absolute path from this file's own location: a cwd-relative
+// `pages/login.vue` only resolves when jest happens to run from apps/web.
 test('AC-2 real login mount renders the English subtitle', () => {
-  const mounted = mountSfc('pages/login.vue', {
+  const mounted = mountSfc(webFile('pages', 'login.vue'), {
     globals: {
       useI18n: () => ({ t: (key: string) => key.split('.').reduce((value: unknown, part) => (value as Record<string, unknown>)[part], en as unknown) as string }),
-      useAuth: () => ({ login: jest.fn() }),
+      useAuth: () => ({ login: jest.fn(async () => ({ status: 'signedIn' })) }),
       useRegistrationStatus: () => ({ open: false, load: jest.fn() }),
       useAppToast: () => ({ success: jest.fn(), error: jest.fn() }),
       useRoute: () => ({ query: {} }),
@@ -18,9 +23,6 @@ test('AC-2 real login mount renders the English subtitle', () => {
   expect(mounted.text()).toContain('Tickets, threads and agent runs')
   mounted.unmount()
 })
-
-const webDir = join(__dirname, '../..')
-const loginPath = join(webDir, 'pages', 'login.vue')
 
 // ──────────────────────────────────────────────────────────────────────────────
 // AC2 — pages/login.vue uses VeeValidate with toTypedSchema wrapping a Zod schema

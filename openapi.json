@@ -81,7 +81,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthResponseDto"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthResponseDto"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TwoFactorChallengeDto"
+                    }
+                  ]
                 }
               }
             }
@@ -91,6 +98,129 @@
           }
         },
         "summary": "Login with email and password",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/login/2fa": {
+      "post": {
+        "operationId": "AuthController_completeTwoFactorLogin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorLoginRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown, expired, spent or unclaimed challenge"
+          },
+          "403": {
+            "description": "Missing or wrong two-factor code"
+          }
+        },
+        "summary": "Complete a two-factor sign-in with the challenge token and a code",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/login/2fa/setup": {
+      "post": {
+        "operationId": "AuthController_startTwoFactorEnrollment",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorEnrollmentSetupRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorSetupDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown, expired, spent or wrong-kind challenge"
+          },
+          "409": {
+            "description": "Two-factor authentication is already on"
+          },
+          "503": {
+            "description": "This server cannot offer two-factor authentication"
+          }
+        },
+        "summary": "Start the two-factor enrollment a sign-in demanded",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/login/2fa/enroll": {
+      "post": {
+        "operationId": "AuthController_completeTwoFactorEnrollment",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorEnrollmentRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session tokens and the new recovery codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorEnrollmentResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown, expired, spent or wrong-kind challenge"
+          },
+          "403": {
+            "description": "Missing or wrong two-factor code"
+          },
+          "409": {
+            "description": "Nothing is pending, or two-factor authentication is already on"
+          },
+          "503": {
+            "description": "This server cannot offer two-factor authentication"
+          }
+        },
+        "summary": "Complete the two-factor enrollment a sign-in demanded and sign in",
         "tags": [
           "auth"
         ]
@@ -351,6 +481,305 @@
         "summary": "Revoke the current session (all sessions for a token issued before sessions)",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/auth/2fa": {
+      "get": {
+        "operationId": "TwoFactorController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorStatusDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get the two-factor status of the current account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/2fa/setup": {
+      "post": {
+        "operationId": "TwoFactorController_setup",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorSetupRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorSetupDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "403": {
+            "description": "The current password is incorrect"
+          },
+          "409": {
+            "description": "Two-factor authentication is already on"
+          },
+          "503": {
+            "description": "This server cannot offer two-factor authentication"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start a pending two-factor enrollment",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/2fa/enable": {
+      "post": {
+        "operationId": "TwoFactorController_enable",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorEnableRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorEnableDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "403": {
+            "description": "The two-factor code is incorrect"
+          },
+          "409": {
+            "description": "Nothing is pending, or two-factor authentication is already on"
+          },
+          "503": {
+            "description": "This server cannot offer two-factor authentication"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Complete a pending two-factor enrollment and issue recovery codes",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/2fa/recovery-codes": {
+      "post": {
+        "operationId": "TwoFactorController_regenerateRecoveryCodes",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorRecoveryCodesRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorEnableDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "403": {
+            "description": "The current password or the two-factor code is incorrect"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace the recovery codes of the current account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/2fa/disable": {
+      "post": {
+        "operationId": "TwoFactorController_disable",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorRecoveryCodesRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Two-factor authentication disabled"
+          },
+          "401": {
+            "description": "Missing, invalid or session-less token"
+          },
+          "403": {
+            "description": "The current password or the two-factor code is incorrect"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Turn off two-factor authentication for the current account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/admin/security": {
+      "get": {
+        "operationId": "InstanceSecurityController_read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceSecuritySettingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Global admin required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read the instance security setting (global admin)",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "InstanceSecurityController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateInstanceSecurityDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceSecuritySettingDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a boolean setting"
+          },
+          "403": {
+            "description": "Global admin required"
+          },
+          "503": {
+            "description": "This server cannot offer two-factor authentication"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Require (or stop requiring) a second factor for every account (global admin)",
+        "tags": [
+          "admin"
         ]
       }
     },
@@ -940,6 +1369,69 @@
           }
         ],
         "summary": "Create a user with a temporary password (global admin)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/users/{id}/2fa/reset": {
+      "post": {
+        "operationId": "AdminUsersController_resetTwoFactor",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAdminDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing user.update, self-reset, or owner protected"
+          },
+          "404": {
+            "description": "User not found"
+          },
+          "409": {
+            "description": "Two-factor authentication is not enabled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reset another user's two-factor authentication and revoke their sessions",
         "tags": [
           "admin"
         ]
@@ -17916,6 +18408,37 @@
           "open"
         ]
       },
+      "TwoFactorChallengeDto": {
+        "type": "object",
+        "properties": {
+          "twoFactorRequired": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "A second sign-in step is required"
+          },
+          "enrollmentRequired": {
+            "type": "boolean",
+            "description": "Whether enrollment is required before completing sign-in"
+          },
+          "challengeToken": {
+            "type": "string",
+            "description": "Single-use five-minute challenge token"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When this sign-in challenge expires"
+          }
+        },
+        "required": [
+          "twoFactorRequired",
+          "enrollmentRequired",
+          "challengeToken",
+          "expiresAt"
+        ]
+      },
       "LoginDto": {
         "type": "object",
         "properties": {
@@ -17932,6 +18455,94 @@
         "required": [
           "email",
           "password"
+        ]
+      },
+      "TwoFactorLoginRequestDto": {
+        "type": "object",
+        "properties": {
+          "challengeToken": {
+            "type": "string",
+            "description": "The challenge token the password step answered for an account with two-factor on"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "The six-digit code the authenticator app shows"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "A recovery code the account printed earlier, instead of the authenticator code"
+          }
+        }
+      },
+      "TwoFactorEnrollmentSetupRequestDto": {
+        "type": "object",
+        "properties": {
+          "challengeToken": {
+            "type": "string",
+            "description": "The enrollment challenge token the password step answered"
+          }
+        }
+      },
+      "TwoFactorSetupDto": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "The base32 TOTP secret, shown once during setup"
+          },
+          "otpauthUrl": {
+            "type": "string",
+            "description": "The otpauth:// URI an authenticator app scans"
+          },
+          "qrCodeDataUrl": {
+            "type": "string",
+            "description": "The QR code of that URI as a PNG data URL"
+          }
+        },
+        "required": [
+          "secret",
+          "otpauthUrl",
+          "qrCodeDataUrl"
+        ]
+      },
+      "TwoFactorEnrollmentRequestDto": {
+        "type": "object",
+        "properties": {
+          "challengeToken": {
+            "type": "string",
+            "description": "The enrollment challenge token the password step answered"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "The six-digit code the authenticator app shows for the secret the setup step answered"
+          }
+        }
+      },
+      "TwoFactorEnrollmentResponseDto": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserResponseDto"
+          },
+          "recoveryCodes": {
+            "description": "The new recovery codes, in the form XXXXX-XXXXX; they are stored hashed",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "user",
+          "recoveryCodes"
         ]
       },
       "UpdateProfileDto": {
@@ -18010,6 +18621,242 @@
         },
         "required": [
           "revoked"
+        ]
+      },
+      "TwoFactorStatusDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether two-factor authentication is on for this account"
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether this server can offer two-factor authentication"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Whether the instance requires every account to use a second factor"
+          },
+          "recoveryCodesRemaining": {
+            "type": "number",
+            "description": "How many unused recovery codes the account has"
+          }
+        },
+        "required": [
+          "enabled",
+          "available",
+          "required",
+          "recoveryCodesRemaining"
+        ]
+      },
+      "TwoFactorSetupRequestDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The account password that confirms the change"
+          }
+        }
+      },
+      "TwoFactorEnableRequestDto": {
+        "type": "object",
+        "properties": {
+          "2fa": {
+            "type": "string",
+            "description": "The six-digit code the authenticator app shows for the pending secret"
+          }
+        }
+      },
+      "TwoFactorEnableDto": {
+        "type": "object",
+        "properties": {
+          "recoveryCodes": {
+            "description": "The new recovery codes, in the form XXXXX-XXXXX; they are stored hashed",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "recoveryCodes"
+        ]
+      },
+      "TwoFactorRecoveryCodesRequestDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The account password that confirms the change"
+          },
+          "2fa": {
+            "type": "string",
+            "description": "The six-digit code the authenticator app shows"
+          },
+          "recoveryCode": {
+            "type": "string",
+            "description": "A recovery code the account printed earlier, instead of the authenticator code; a consumed one is spent and cannot be reused"
+          }
+        }
+      },
+      "InstanceSecuritySettingDto": {
+        "type": "object",
+        "properties": {
+          "requireTwoFactor": {
+            "type": "boolean",
+            "description": "Whether every account must use a second factor"
+          }
+        },
+        "required": [
+          "requireTwoFactor"
+        ]
+      },
+      "ApprovalRequestSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "permissionKey": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorType": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "AGENT",
+              "SYSTEM"
+            ]
+          },
+          "actorId": {
+            "type": "string"
+          },
+          "onBehalfOfType": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "USER",
+              "AGENT"
+            ]
+          },
+          "onBehalfOfId": {
+            "type": "string",
+            "nullable": true
+          },
+          "origin": {
+            "type": "string"
+          },
+          "redeem": {
+            "type": "boolean"
+          },
+          "requiredMode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "self",
+              "agent",
+              "human"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "expired",
+              "cancelled",
+              "executed",
+              "failed"
+            ]
+          },
+          "satisfiedBy": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "none",
+              "self",
+              "agent",
+              "human"
+            ]
+          },
+          "approverType": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "USER",
+              "AGENT"
+            ]
+          },
+          "approverId": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "settledAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actorName": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectSlug": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "permissionKey",
+          "projectId",
+          "actorType",
+          "actorId",
+          "onBehalfOfType",
+          "onBehalfOfId",
+          "origin",
+          "redeem",
+          "requiredMode",
+          "status",
+          "satisfiedBy",
+          "approverType",
+          "approverId",
+          "expiresAt",
+          "decidedAt",
+          "settledAt",
+          "createdAt",
+          "actorName",
+          "projectSlug"
+        ]
+      },
+      "UpdateInstanceSecurityDto": {
+        "type": "object",
+        "properties": {
+          "requireTwoFactor": {
+            "type": "boolean",
+            "description": "Whether every account must use a second factor"
+          }
+        },
+        "required": [
+          "requireTwoFactor"
         ]
       },
       "PasswordResetRequestDto": {
@@ -18267,141 +19114,6 @@
           "count"
         ]
       },
-      "ApprovalRequestSummaryDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "permissionKey": {
-            "type": "string"
-          },
-          "projectId": {
-            "type": "string",
-            "nullable": true
-          },
-          "actorType": {
-            "type": "string",
-            "enum": [
-              "USER",
-              "AGENT",
-              "SYSTEM"
-            ]
-          },
-          "actorId": {
-            "type": "string"
-          },
-          "onBehalfOfType": {
-            "type": "string",
-            "nullable": true,
-            "enum": [
-              "USER",
-              "AGENT"
-            ]
-          },
-          "onBehalfOfId": {
-            "type": "string",
-            "nullable": true
-          },
-          "origin": {
-            "type": "string"
-          },
-          "redeem": {
-            "type": "boolean"
-          },
-          "requiredMode": {
-            "type": "string",
-            "enum": [
-              "none",
-              "self",
-              "agent",
-              "human"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "approved",
-              "rejected",
-              "expired",
-              "cancelled",
-              "executed",
-              "failed"
-            ]
-          },
-          "satisfiedBy": {
-            "type": "string",
-            "nullable": true,
-            "enum": [
-              "none",
-              "self",
-              "agent",
-              "human"
-            ]
-          },
-          "approverType": {
-            "type": "string",
-            "nullable": true,
-            "enum": [
-              "USER",
-              "AGENT"
-            ]
-          },
-          "approverId": {
-            "type": "string",
-            "nullable": true
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "decidedAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "settledAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "actorName": {
-            "type": "string",
-            "nullable": true
-          },
-          "projectSlug": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "id",
-          "permissionKey",
-          "projectId",
-          "actorType",
-          "actorId",
-          "onBehalfOfType",
-          "onBehalfOfId",
-          "origin",
-          "redeem",
-          "requiredMode",
-          "status",
-          "satisfiedBy",
-          "approverType",
-          "approverId",
-          "expiresAt",
-          "decidedAt",
-          "settledAt",
-          "createdAt",
-          "actorName",
-          "projectSlug"
-        ]
-      },
       "CreateUserDto": {
         "type": "object",
         "properties": {
@@ -18446,6 +19158,9 @@
           "disabled": {
             "type": "boolean"
           },
+          "twoFactorEnabled": {
+            "type": "boolean"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -18459,6 +19174,7 @@
           "id",
           "email",
           "disabled",
+          "twoFactorEnabled",
           "createdAt",
           "updatedAt"
         ]

@@ -5,7 +5,6 @@ import { NathApplication } from '@nathapp/nestjs-app';
 import { AUTH_CFG, IAuthConfig } from '../../../src/config/auth.config';
 import { AUTH_LOGIN_LIMIT } from '../../../src/auth/auth-throttle';
 import { PrismaAuthRepository } from '../../../src/auth/prisma-auth.repository';
-import { AuthSessionService } from '../../../src/auth/sessions/auth-session.service';
 import { hashPasswordResetToken } from '../../../src/auth/password-reset/password-reset-token';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
@@ -254,15 +253,20 @@ describeDb('password change (PG)', () => {
   });
 
   it('B1: a login that proved the old password writes no session once a change has committed', async () => {
-    // The sign-in already compared the old password: it is held just before the session and its first
-    // refresh token are written, which is the window a password change has to be able to close.
-    const sessions = app.get(AuthSessionService);
-    const originalStart = sessions.start;
+    // The sign-in already compared the old password: it is held just before it takes the user row lock
+    // that its 2FA decision and its session write now run under, which is the window a password change
+    // can still close. Only the login's first lock is paused — the change's own lock waits for nothing.
+    const repo = app.get(PrismaAuthRepository);
+    const originalLock = repo.lockUser;
     const paused = pause();
-    sessions.start = async (input, fence) => {
-      paused.announce();
-      await paused.held;
-      return originalStart.call(sessions, input, fence);
+    let loginLockSeen = false;
+    repo.lockUser = async (id: string) => {
+      if (!loginLockSeen) {
+        loginLockSeen = true;
+        paused.announce();
+        await paused.held;
+      }
+      return originalLock.call(repo, id);
     };
     try {
       // `.then(...)` dispatches the request now: the assertions below depend on it being in flight.
@@ -272,8 +276,8 @@ describeDb('password change (PG)', () => {
         .then((response) => response);
       await paused.arrived;
 
-      // The change commits while the login is paused: it revokes every session of the user and leaves
-      // `tokenVersion` alone, so a session created after it would refresh forever.
+      // The change commits while the login is paused before its lock: it revokes every session of the
+      // user and leaves `tokenVersion` alone, so a session created after it would refresh forever.
       await change(pair.accessToken).expect(200);
       paused.release();
 
@@ -282,7 +286,7 @@ describeDb('password change (PG)', () => {
       expect(JSON.stringify(refused.body)).not.toContain('refreshToken');
     } finally {
       paused.release();
-      sessions.start = originalStart;
+      repo.lockUser = originalLock;
     }
 
     // Only the changing caller's session exists: the refused sign-in wrote no session and no token.

@@ -9,11 +9,26 @@ describe('UserRouteCommands', () => {
       create: vi.fn().mockResolvedValue({ id: 'u9', email: 'e@x.test', name: 'N' }),
       prepareCreate: vi.fn(),
       update: vi.fn().mockResolvedValue({ id: 'u2', disabled: true }),
+      resetTwoFactor: vi.fn().mockResolvedValue({ id: 'u2', twoFactorEnabled: false }),
     };
     const loader = { forContext: vi.fn().mockResolvedValue({ type: 'USER', id: 'u1' }) };
     new UserRouteCommands(registry, users as never, loader as never).onModuleInit();
     return { registry, users, loader };
   }
+
+  it('registers exactly the three user variants and resets as the rebuilt actor', async () => {
+    const { registry, users, loader } = build();
+    expect(USER_ROUTE_VARIANTS).toEqual({ create: 'rest:admin-users.create', update: 'rest:admin-users.update', resetTwoFactor: 'rest:admin-users.reset-2fa' });
+    const command = registry.get('user.update', USER_ROUTE_VARIANTS.resetTwoFactor);
+    if (!command?.toResult) throw new Error('Missing reset command');
+    expect(command.parse({ id: 'u2', ignored: true })).toEqual({ id: 'u2' });
+    for (const input of [null, {}, { id: '' }, { id: 1 }]) expect(() => command.parse(input)).toThrow();
+    expect(command.toResult(await command.execute(command.parse({ id: 'u2' })))).toEqual({ id: 'u2', twoFactorEnabled: false });
+    expect(users.resetTwoFactor).toHaveBeenCalledExactlyOnceWith({ type: 'USER', id: 'u1' }, 'u2');
+    loader.forContext.mockResolvedValue({ id: 'a1', actorType: 'agent' });
+    await command.execute(command.parse({ id: 'u2' }));
+    expect(users.resetTwoFactor).toHaveBeenLastCalledWith({ type: 'AGENT', id: 'a1' }, 'u2');
+  });
 
   it('AC-8: runs update as the rebuilt principal and retains its result', async () => {
     const { registry, users } = build();

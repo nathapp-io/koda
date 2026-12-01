@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Pencil, UserPlus } from 'lucide-vue-next'
+import { KeyRound, Pencil, UserPlus } from 'lucide-vue-next'
 import type { Ref } from 'vue'
 import PrincipalRolesDialog from '~/components/PrincipalRolesDialog.vue'
 import { ApiError, extractApiError } from '~/composables/useApi'
@@ -12,8 +12,9 @@ definePageMeta({ layout: 'default' })
 
 const { t } = useI18n()
 const toast = useAppToast()
+const { confirm } = useConfirm()
 const { user: currentUser } = useAuth()
-const { users, page, hasNext, pending, load, setDisabled } = useAdminUsers()
+const { users, page, hasNext, pending, load, setDisabled, resetTwoFactor } = useAdminUsers()
 const { permissions } = useGlobalPermissions()
 const { roles, load: loadRoles } = useRoles()
 const { bindings, listGlobal } = useRoleBindings()
@@ -23,6 +24,10 @@ const { bindings, listGlobal } = useRoleBindings()
 const canManageRoles = computed(() =>
   permissions.value.has('role.read') && permissions.value.has('role.binding.global'))
 
+// account-2fa US-015: resetting another user's second factor is `user.update` on the API, and it is
+// only ever offered for a row that has one — resetting a user without 2FA is a 409.
+const canResetTwoFactor = computed(() => permissions.value.has('user.update'))
+
 const emailFilter = ref('')
 const createOpen = ref(false)
 const adminOnly = ref(false)
@@ -30,6 +35,8 @@ const rolesError = ref('')
 const bindingsError = ref('')
 const rolesDialogOpen = ref(false)
 const editing = ref<AdminUser | null>(null)
+/** Set when the API queued a 2FA reset for approval instead of performing it. */
+const resetPending = ref('')
 
 /** The column shows one load error, whichever of the two listings failed. */
 const roleColumnError = computed(() => rolesError.value || bindingsError.value)
@@ -47,6 +54,11 @@ function isSelf(user: AdminUser): boolean {
 
 function canEditRoles(user: AdminUser): boolean {
   return canManageRoles.value && !isSelf(user)
+}
+
+/** The Reset 2FA control: another user who actually has a second factor. */
+function canResetTwoFactorFor(user: AdminUser): boolean {
+  return canResetTwoFactor.value && user.twoFactorEnabled && !isSelf(user)
 }
 
 /** One user's project-less bindings: what the dialog edits and what the column's chips show. */
@@ -76,6 +88,8 @@ const editingBindings = computed(() => (editing.value ? globalBindingsFor(editin
 
 async function reload(targetPage = 1): Promise<void> {
   adminOnly.value = false
+  // A fresh listing is a fresh snapshot: the queued-reset notice belongs to the rows it was raised on.
+  resetPending.value = ''
   try {
     await load({ email: emailFilter.value, page: targetPage })
   } catch (err: unknown) {
@@ -158,6 +172,35 @@ async function toggleDisabled(user: AdminUser): Promise<void> {
   }
 }
 
+/**
+ * account-2fa US-015: confirm, then clear the user's second factor. The API also revokes their
+ * sessions, so the confirmation says so; the reset is destructive and cannot be undone from here.
+ *
+ * The route is approval-gated: a 202 comes back as `{ kind: 'pending' }` and nothing has changed yet,
+ * so it is announced as queued — the success toast belongs to the answer that actually carries the
+ * updated user.
+ */
+async function confirmResetTwoFactor(user: AdminUser): Promise<void> {
+  const ok = await confirm({
+    title: t('admin.users.resetTwoFactorTitle'),
+    body: t('admin.users.resetTwoFactorBody'),
+    confirmLabel: t('admin.users.resetTwoFactor'),
+    destructive: true,
+  })
+  if (!ok) return
+  resetPending.value = ''
+  try {
+    const outcome = await resetTwoFactor(user.id)
+    if (outcome.kind === 'pending') {
+      resetPending.value = t('admin.users.twoFactorResetPending', { name: user.name || user.email })
+      return
+    }
+    toast.success(t('admin.users.toast.twoFactorReset'))
+  } catch (err: unknown) {
+    toast.error(extractApiError(err))
+  }
+}
+
 onMounted(() => { void reload() })
 </script>
 
@@ -187,6 +230,7 @@ onMounted(() => { void reload() })
             <TableHead>{{ t('admin.users.table.name') }}</TableHead>
             <TableHead v-if="canManageRoles">{{ t('admin.users.table.role') }}</TableHead>
             <TableHead>{{ t('admin.users.table.status') }}</TableHead>
+            <TableHead>{{ t('admin.users.table.twoFactor') }}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
@@ -230,6 +274,10 @@ onMounted(() => { void reload() })
                 {{ user.disabled ? t('admin.users.status.disabled') : t('admin.users.status.active') }}
               </Badge>
             </TableCell>
+            <TableCell data-testid="user-two-factor" :data-two-factor="user.twoFactorEnabled ? 'on' : 'off'">
+              <span v-if="user.twoFactorEnabled">{{ t('admin.users.twoFactorOn') }}</span>
+              <span v-else class="text-xs text-muted-foreground">{{ t('admin.users.twoFactorOff') }}</span>
+            </TableCell>
             <TableCell>
               <div data-testid="user-actions" class="flex items-center justify-end gap-2">
               <Button
@@ -241,6 +289,15 @@ onMounted(() => { void reload() })
               >
                 <Pencil class="mr-1 h-3.5 w-3.5" />{{ t('admin.users.editRoles') }}
               </Button>
+              <Button
+                v-if="canResetTwoFactorFor(user)"
+                size="sm"
+                variant="outline"
+                data-testid="user-reset-2fa"
+                @click="confirmResetTwoFactor(user)"
+              >
+                <KeyRound class="mr-1 h-3.5 w-3.5" />{{ t('admin.users.resetTwoFactor') }}
+              </Button>
               <Button size="sm" variant="outline" data-testid="user-toggle-disabled" :disabled="isSelf(user)" @click="toggleDisabled(user)">
                 {{ user.disabled ? t('admin.users.enable') : t('admin.users.disable') }}
               </Button>
@@ -249,6 +306,10 @@ onMounted(() => { void reload() })
           </TableRow>
         </TableBody>
       </Table>
+
+      <p v-if="resetPending" class="text-xs text-muted-foreground" role="status" data-testid="user-reset-2fa-pending">
+        {{ resetPending }}
+      </p>
 
       <div class="flex gap-2">
         <Button variant="outline" size="sm" :disabled="page <= 1" @click="reload(page - 1)">{{ t('admin.users.prev') }}</Button>

@@ -2,11 +2,11 @@ import { describe, test, expect } from '@jest/globals'
 import { readFileSync } from 'fs'
 import { existsSync } from 'fs'
 import { join } from 'path'
-import { mountSfc } from './helpers/mount-sfc'
+import { mountSfc, webFile } from './helpers/mount-sfc'
 
 // US-005 AC-1: inspect the props passed by the real app shell.
 test('AC-1 app shell positions three toasts at bottom-right', () => {
-  const mounted = mountSfc('app.vue', {
+  const mounted = mountSfc(webFile('app.vue'), {
     alias: { 'vue-sonner': { Toaster: { props: ['position', 'visibleToasts', 'richColors'], template: '<div data-testid="toaster" :data-position="position" :data-visible-toasts="visibleToasts" />' } } },
     components: { NuxtLayout: { template: '<div><slot /></div>' }, NuxtPage: { template: '<div />' }, ConfirmDialogHost: { template: '<div />' }, ClientOnly: { template: '<div><slot /></div>' } },
     globals: { useColorMode: () => ({ value: 'light', preference: 'system' }) },
@@ -23,7 +23,7 @@ test.each([
   ['light', 'light'],
   ['sepia', 'light'],
 ])('R3-13 toaster theme follows color mode %s', (mode, expected) => {
-  const mounted = mountSfc('app.vue', {
+  const mounted = mountSfc(webFile('app.vue'), {
     alias: { 'vue-sonner': { Toaster: { props: ['position', 'visibleToasts', 'richColors', 'theme'], template: '<div data-testid="toaster" :data-theme="theme" />' } } },
     components: { NuxtLayout: { template: '<div><slot /></div>' }, NuxtPage: { template: '<div />' }, ConfirmDialogHost: { template: '<div />' }, ClientOnly: { template: '<div><slot /></div>' } },
     globals: { useColorMode: () => ({ value: mode, preference: 'system' }) },
@@ -35,7 +35,7 @@ test.each([
 // R3-13 (review): the server cannot see the stored color-mode choice, and production hydration keeps a
 // mismatched attribute, so the toaster must not be server-rendered at all.
 test('R3-13 the toaster renders only on the client', () => {
-  const mounted = mountSfc('app.vue', {
+  const mounted = mountSfc(webFile('app.vue'), {
     alias: { 'vue-sonner': { Toaster: { props: ['theme'], template: '<div data-testid="toaster" />' } } },
     components: {
       NuxtLayout: { template: '<div><slot /></div>' }, NuxtPage: { template: '<div />' }, ConfirmDialogHost: { template: '<div />' },

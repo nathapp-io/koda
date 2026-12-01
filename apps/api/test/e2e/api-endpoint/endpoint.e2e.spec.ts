@@ -28,6 +28,9 @@ import { PrismaClient } from '../../../src/generated/prisma/client';
 import { CombinedAuthGuard } from '../../../src/auth/guards/combined-auth.guard';
 import { SKILL_RESOLVER, SkillResolver } from '../../../src/skills/skill-resolver';
 import { createHmac, randomUUID } from 'node:crypto';
+import * as bcrypt from 'bcrypt';
+import { authenticator } from 'otplib';
+import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { resetDb } from '../../helpers/reset-db';
@@ -7226,6 +7229,17 @@ describeIntegration('admin write approval lifecycle', () => {
       .set(auth(world.tokens.root)).send({ disabled: true }).expect(403);
     refusal(refused, 'users.self.40003');
   });
+  it('admin factor reset returns the user with 2FA off and retains the unknown-user refusal', async () => {
+    const user = await db.user.create({ data: { email: `${randomUUID()}@reset.test`, name: 'Reset endpoint', passwordHash: 'unused' } });
+    await grantBaseline(db, { type: 'USER', id: user.id });
+    await db.userTwoFactor.create({ data: { userId: user.id, enabledAt: new Date(), secretEncrypted: encryptToken(authenticator.generateSecret(), '01'.repeat(32)) } });
+    const reset = data<{ id: string; twoFactorEnabled: boolean }>(await request(server()).post(`/api/admin/users/${user.id}/2fa/reset`)
+      .set(auth(world.tokens.root)).send({}).expect(200));
+    expect(reset).toMatchObject({ id: user.id, twoFactorEnabled: false });
+    expect(await db.userTwoFactor.findUnique({ where: { userId: user.id } })).toBeNull();
+    const unknown = await request(server()).post(`/api/admin/users/${randomUUID()}/2fa/reset`).set(auth(world.tokens.root)).send({}).expect(404);
+    refusal(unknown, 'users.404');
+  });
   it('outbox retry executes with empty 200 for root but rejects agent keys', async () => {
     await seedWaitPolicy(db, 'outbox.retry', null);
     const event = await db.outboxEvent.create({ data: { projectId: world.projectId, type: 'ticket_event', eventId: 'retry-smoke', status: 'dead' } });
@@ -7663,5 +7677,270 @@ describeIntegration('GLOBAL and PROJECT provider credential endpoints', () => {
     );
     refusal(await request(server()).patch(`${PROJECT}/${foreign.id}`).set(projectAdmin()).send({ name: 'hijacked' }).expect(404), 'fleet.providerCredentials.notFound.404');
     refusal(await request(server()).delete(`${PROJECT}/${foreign.id}`).set(projectAdmin()).expect(404), 'fleet.providerCredentials.notFound.404');
+  });
+});
+
+/**
+ * account-2fa — `POST /api/auth/login/2fa`, the code step of a two-factor sign-in.
+ *
+ * The route's only credential is the challenge token the real HTTP password step answers.
+ * US-010 adds the remaining 2FA routes to their own block.
+ */
+describeIntegration('two-factor sign-in completion endpoint', () => {
+  const KEY_VARIABLE = 'TWO_FACTOR_ENCRYPTION_KEY';
+  const MASTER_KEY = '0123456789abcdef'.repeat(4);
+  const LOGIN_2FA = '/api/auth/login/2fa';
+  const PASSWORD = 'Password123!';
+  let app: NathApplication;
+  let db: PrismaClient;
+  let previousKey: string | undefined;
+  let userId: string;
+  let secret: string;
+  const server = () => app.getHttpServer();
+
+  /** Exercise the password endpoint rather than seeding a challenge that bypasses it. */
+  const signInChallenge = async (): Promise<string> => {
+    const stored = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
+    const response = await request(server()).post('/api/auth/login')
+      .send({ email: stored.email, password: PASSWORD }).expect(200);
+    const challenge = data<{ twoFactorRequired: boolean; challengeToken: string }>(response);
+    expect(challenge.twoFactorRequired).toBe(true);
+    expect(challenge).not.toHaveProperty('accessToken');
+    expect(await db.authSession.count({ where: { userId } })).toBe(0);
+    return challenge.challengeToken;
+  };
+
+  beforeAll(async () => {
+    previousKey = process.env[KEY_VARIABLE];
+    process.env[KEY_VARIABLE] = MASTER_KEY;
+    try {
+      await resetDb();
+      app = await bootHttpApp({ registrationEnabled: false });
+    } finally {
+      if (previousKey === undefined) delete process.env[KEY_VARIABLE];
+      else process.env[KEY_VARIABLE] = previousKey;
+    }
+    db = fixtureDb(app);
+  }, 90_000);
+
+  afterAll(async () => { await app?.close(); });
+
+  beforeEach(async () => {
+    resetThrottle(app);
+    secret = authenticator.generateSecret();
+    const user = await db.user.create({ data: {
+      email: `${randomUUID()}@example.test`, name: 'E2E Two Factor', passwordHash: await bcrypt.hash(PASSWORD, 4),
+    } });
+    userId = user.id;
+    await grantBaseline(db, { type: 'USER', id: userId });
+    await db.userTwoFactor.create({ data: {
+      userId, secretEncrypted: encryptToken(secret, MASTER_KEY), enabledAt: new Date(),
+    } });
+  });
+
+  it('completes a two-factor sign-in with a challenge and a code (happy path)', async () => {
+    const token = await signInChallenge();
+
+    const signedIn = body<{ accessToken: string; refreshToken: string }>(
+      await request(server()).post(LOGIN_2FA)
+        .send({ challengeToken: token, '2fa': authenticator.generate(secret) })
+        .expect(200),
+    );
+
+    expect(signedIn.accessToken).toEqual(expect.any(String));
+    expect(signedIn.refreshToken).toEqual(expect.any(String));
+    // The challenge is single use: the same token cannot mint a second session.
+    refusal(await request(server()).post(LOGIN_2FA)
+      .send({ challengeToken: token, '2fa': authenticator.generate(secret) })
+      .expect(401), 'auth.twoFactorChallengeInvalid.40000');
+  });
+
+  it('refuses an unknown challenge token with 401 (error case)', async () => {
+    const response = await request(server()).post(LOGIN_2FA)
+      .send({ challengeToken: 'not-a-token', '2fa': authenticator.generate(secret) })
+      .expect(401);
+
+    refusal(response, 'auth.twoFactorChallengeInvalid.40000');
+    expect(response.body).not.toHaveProperty('data');
+  });
+});
+
+/** account-2fa US-010: endpoint contracts for the full account and admin 2FA surface. */
+describeIntegration('two-factor account and admin endpoints (US-010)', () => {
+  const KEY_VARIABLE = 'TWO_FACTOR_ENCRYPTION_KEY';
+  const MASTER_KEY = '0123456789abcdef'.repeat(4);
+  const PASSWORD = 'Password123!';
+  let app: NathApplication;
+  let db: PrismaClient;
+  let previousKey: string | undefined;
+  const server = () => app.getHttpServer();
+  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+  type UserFixture = { id: string; email: string; accessToken: string };
+
+  const freshUser = async (label = 'Two Factor'): Promise<UserFixture> => {
+    const email = `${randomUUID()}@example.test`;
+    const registered = body<{ accessToken: string; user: { id: string } }>(await request(server())
+      .post('/api/auth/register').send({ email, name: label, password: PASSWORD }).expect(201));
+    return { id: registered.user.id, email, accessToken: registered.accessToken };
+  };
+
+  const enrolledUser = async (): Promise<{ user: UserFixture; secret: string; recoveryCode: string }> => {
+    const user = await freshUser();
+    const setup = body<{ secret: string }>(await request(server()).post('/api/auth/2fa/setup')
+      .set(auth(user.accessToken)).send({ password: PASSWORD }).expect(200));
+    const enabled = body<{ recoveryCodes: string[] }>(await request(server()).post('/api/auth/2fa/enable')
+      .set(auth(user.accessToken)).send({ '2fa': authenticator.generate(setup.secret) }).expect(200));
+    return { user, secret: setup.secret, recoveryCode: enabled.recoveryCodes[0] };
+  };
+
+  const adminUser = async (): Promise<UserFixture> => {
+    const user = await freshUser('Two Factor Admin');
+    await grantRole(db, { type: 'USER', id: user.id }, 'admin', null);
+    await app.get(MembershipService).invalidatePermissions();
+    return user;
+  };
+
+  beforeAll(async () => {
+    previousKey = process.env[KEY_VARIABLE];
+    process.env[KEY_VARIABLE] = MASTER_KEY;
+    try {
+      await resetDb();
+      app = await bootHttpApp({ registrationEnabled: true, ownerEmail: null });
+    } finally {
+      if (previousKey === undefined) delete process.env[KEY_VARIABLE];
+      else process.env[KEY_VARIABLE] = previousKey;
+    }
+    db = fixtureDb(app);
+  }, 90_000);
+
+  afterAll(async () => {
+    try {
+      await app?.close();
+    } finally {
+      if (previousKey === undefined) delete process.env[KEY_VARIABLE];
+      else process.env[KEY_VARIABLE] = previousKey;
+      vi.useRealTimers();
+    }
+  });
+
+  beforeEach(() => resetThrottle(app));
+
+  it('AC-1: reads status for an authenticated user and refuses missing authorization', async () => {
+    const user = await freshUser();
+    const status = body<{ enabled: boolean }>(await request(server()).get('/api/auth/2fa')
+      .set(auth(user.accessToken)).expect(200));
+    expect(status.enabled).toBe(false);
+    await request(server()).get('/api/auth/2fa').expect(401);
+  });
+
+  it('AC-2: starts setup with the right password and rejects a wrong password', async () => {
+    const user = await freshUser();
+    const setup = body<{ secret: string; otpauthUrl: string; qrCodeDataUrl: string }>(await request(server())
+      .post('/api/auth/2fa/setup').set(auth(user.accessToken)).send({ password: PASSWORD }).expect(200));
+    expect(setup.secret).toEqual(expect.any(String));
+    expect(setup.otpauthUrl).toContain(setup.secret);
+    expect(setup.qrCodeDataUrl).toMatch(/^data:image\//);
+    await request(server()).post('/api/auth/2fa/setup').set(auth(user.accessToken))
+      .send({ password: 'WrongPassword123!' }).expect(403);
+  });
+
+  it('AC-3: enables setup using its TOTP and refuses a repeated enable', async () => {
+    const user = await freshUser();
+    const setup = body<{ secret: string }>(await request(server()).post('/api/auth/2fa/setup')
+      .set(auth(user.accessToken)).send({ password: PASSWORD }).expect(200));
+    const enabled = body<{ recoveryCodes: string[] }>(await request(server()).post('/api/auth/2fa/enable')
+      .set(auth(user.accessToken)).send({ '2fa': authenticator.generate(setup.secret) }).expect(200));
+    expect(enabled.recoveryCodes).toHaveLength(10);
+    await request(server()).post('/api/auth/2fa/enable').set(auth(user.accessToken))
+      .send({ '2fa': authenticator.generate(setup.secret) }).expect(409);
+  });
+
+  it('AC-4: completes challenged sign-in with the next-step TOTP and refuses an unknown challenge', async () => {
+    const { user, secret } = await enrolledUser();
+    const challenge = body<{ challengeToken: string; twoFactorRequired: boolean }>(await request(server())
+      .post('/api/auth/login').send({ email: user.email, password: PASSWORD }).expect(200));
+    expect(challenge.twoFactorRequired).toBe(true);
+    expect(challenge.challengeToken).toEqual(expect.any(String));
+    const baseTime = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(baseTime + 30_000);
+      const signedIn = body<{ accessToken: string; refreshToken: string }>(await request(server())
+        .post('/api/auth/login/2fa').send({ challengeToken: challenge.challengeToken, '2fa': authenticator.generate(secret) }).expect(200));
+      expect(signedIn.accessToken).toEqual(expect.any(String));
+      expect(signedIn.refreshToken).toEqual(expect.any(String));
+    } finally {
+      vi.useRealTimers();
+    }
+    await request(server()).post('/api/auth/login/2fa')
+      .send({ challengeToken: 'unknown-challenge', '2fa': authenticator.generate(secret) }).expect(401);
+  });
+
+  it('AC-5: regenerates recovery codes with password and recovery code and requires a code', async () => {
+    const { user, recoveryCode } = await enrolledUser();
+    const regenerated = body<{ recoveryCodes: string[] }>(await request(server()).post('/api/auth/2fa/recovery-codes')
+      .set(auth(user.accessToken)).send({ password: PASSWORD, recoveryCode }).expect(200));
+    expect(regenerated.recoveryCodes).toHaveLength(10);
+    await request(server()).post('/api/auth/2fa/recovery-codes').set(auth(user.accessToken))
+      .send({ password: PASSWORD }).expect(403);
+  });
+
+  it('AC-6: disables 2FA with password and recovery code and refuses a wrong password', async () => {
+    const { user, recoveryCode } = await enrolledUser();
+    await request(server()).post('/api/auth/2fa/disable').set(auth(user.accessToken))
+      .send({ password: PASSWORD, recoveryCode }).expect(200);
+    const other = await enrolledUser();
+    await request(server()).post('/api/auth/2fa/disable').set(auth(other.user.accessToken))
+      .send({ password: 'WrongPassword123!', recoveryCode: other.recoveryCode }).expect(403);
+  });
+
+  it('AC-7: allows global admin to read instance security and refuses a non-admin', async () => {
+    const admin = await adminUser();
+    const member = await freshUser();
+    const setting = body<{ requireTwoFactor: boolean }>(await request(server()).get('/api/admin/security')
+      .set(auth(admin.accessToken)).expect(200));
+    expect(setting.requireTwoFactor).toBe(false);
+    await request(server()).get('/api/admin/security').set(auth(member.accessToken)).expect(403);
+  });
+
+  it('AC-8: updates the enforcement setting and validates its boolean type', async () => {
+    const admin = await adminUser();
+    const updated = body<{ requireTwoFactor: boolean }>(await request(server()).patch('/api/admin/security')
+      .set(auth(admin.accessToken)).send({ requireTwoFactor: false }).expect(200));
+    expect(updated.requireTwoFactor).toBe(false);
+    await request(server()).patch('/api/admin/security').set(auth(admin.accessToken))
+      .send({ requireTwoFactor: 'yes' }).expect(400);
+  });
+
+  it('AC-9: resets an enrolled user 2FA and reports an unknown user', async () => {
+    const admin = await adminUser();
+    const enrolled = await enrolledUser();
+    await request(server()).post(`/api/admin/users/${enrolled.user.id}/2fa/reset`)
+      .set(auth(admin.accessToken)).expect(200);
+    expect(await db.userTwoFactor.findUnique({ where: { userId: enrolled.user.id } })).toBeNull();
+    await request(server()).post(`/api/admin/users/${randomUUID()}/2fa/reset`)
+      .set(auth(admin.accessToken)).expect(404);
+  });
+
+  it('AC-10: allows enforced sign-in enrollment and turns enforcement off afterwards', async () => {
+    const admin = await adminUser();
+    await request(server()).patch('/api/admin/security').set(auth(admin.accessToken))
+      .send({ requireTwoFactor: true }).expect(200);
+    try {
+      const user = await freshUser();
+      const challenge = body<{ challengeToken: string; enrollmentRequired: boolean }>(await request(server())
+        .post('/api/auth/login').send({ email: user.email, password: PASSWORD }).expect(200));
+      expect(challenge.enrollmentRequired).toBe(true);
+      const setup = body<{ secret: string }>(await request(server()).post('/api/auth/login/2fa/setup')
+        .send({ challengeToken: challenge.challengeToken }).expect(200));
+      const enrolled = body<{ accessToken: string; recoveryCodes: string[] }>(await request(server())
+        .post('/api/auth/login/2fa/enroll')
+        .send({ challengeToken: challenge.challengeToken, '2fa': authenticator.generate(setup.secret) }).expect(200));
+      expect(enrolled.accessToken).toEqual(expect.any(String));
+      expect(enrolled.recoveryCodes).toHaveLength(10);
+    } finally {
+      await request(server()).patch('/api/admin/security').set(auth(admin.accessToken))
+        .send({ requireTwoFactor: false }).expect(200);
+    }
   });
 });

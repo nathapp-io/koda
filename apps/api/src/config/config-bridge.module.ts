@@ -11,6 +11,7 @@ import {
   IProviderCredentialsConfig,
   PROVIDER_CREDENTIALS_CFG,
 } from './provider-credentials.config';
+import { ITwoFactorConfig, TWO_FACTOR_CFG } from './two-factor.config';
 
 @Global()
 @Module({
@@ -87,7 +88,16 @@ import {
       },
       inject: [ConfigService],
     },
+    {
+      provide: TWO_FACTOR_CFG,
+      useFactory: (cs: ConfigService) => {
+        const cfg = cs.get<ITwoFactorConfig>('twoFactor');
+        if (!cfg) throw new Error('ConfigBridgeModule: two-factor config not loaded — ensure twoFactorConfig is in ConfigModule.forRoot load array');
+        return cfg;
+      },
+      inject: [ConfigService],
+    },
   ],
-  exports: [APP_CFG, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, PROVIDER_CREDENTIALS_CFG],
+  exports: [APP_CFG, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG],
 })
 export class ConfigBridgeModule {}

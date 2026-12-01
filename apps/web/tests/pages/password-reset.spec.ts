@@ -1,6 +1,6 @@
 import { beforeEach, expect, jest, test } from '@jest/globals'
 import { nextTick } from 'vue'
-import { mountSfc } from '../helpers/mount-sfc'
+import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { ApiError } from '~/composables/useApi'
 
 const requestReset = jest.fn<() => Promise<void>>()
@@ -8,7 +8,7 @@ const confirmReset = jest.fn<() => Promise<void>>()
 const navigateTo = jest.fn()
 const error = jest.fn()
 function page(name: string, query: Record<string, string> = {}) {
-  return mountSfc(`pages/${name}.vue`, {
+  return mountSfc(webFile('pages', `${name}.vue`), {
     globals: { useI18n: () => ({ t: (k: string) => k === 'auth.forgot.backToSignIn' ? 'Back to sign in' : k }), useHead: () => undefined, useRoute: () => ({ params: { token: 'tok' }, query }), navigateTo, useAppToast: () => ({ error }), useAuth: () => ({ login: jest.fn() }), useRegistrationStatus: () => ({ open: false, load: jest.fn() }), onMounted: () => undefined },
     alias: { '~/composables/usePasswordActions': { usePasswordActions: () => ({ requestReset, confirmReset }) } },
     components: { Button: { template: '<button><slot /></button>' }, NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }, FormField: { template: '<div><slot :componentField="{}" /></div>' }, FormItem: { template: '<div><slot /></div>' }, FormLabel: { template: '<label><slot /></label>' }, FormControl: { template: '<div><slot /></div>' }, FormMessage: { template: '<div />' }, Input: { template: '<input />' } },

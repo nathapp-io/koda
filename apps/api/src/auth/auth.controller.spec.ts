@@ -12,6 +12,11 @@ import { PermissionService } from '../permissions/permission.service';
 import { REQUIRES_METADATA } from '../permissions/requires.decorator';
 import { refreshClientOf, sessionClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
 import { TRUSTED_PROXIES } from '../common/trusted-proxies';
+import { TwoFactorForceGuard } from '@nathapp/nestjs-auth-2fa';
+import { RecoveryCodeService } from './two-factor/recovery-code.service';
+import { TwoFactorChallengeStore } from './two-factor/two-factor-challenge.store';
+import { TwoFactorEnrollmentResponseDto } from './two-factor/dto/two-factor.dto';
+import { AUTH_LOGIN_LIMIT, AUTH_LOGIN_TTL_MS } from './auth-throttle';
 
 describe('AuthController', () => {
   let controller: AuthController;
@@ -43,6 +48,14 @@ const mockUser = {
     user: mockUser,
   };
 
+  /** account-2fa US-008: what the enrollment setup and enroll handlers answer. */
+  const mockSetup = {
+    secret: 'JBSWY3DPEHPK3PXP',
+    otpauthUrl: 'otpauth://totp/Koda:test@example.com?secret=JBSWY3DPEHPK3PXP',
+    qrCodeDataUrl: 'data:image/png;base64,AAAA',
+  };
+  const mockRecoveryCodes = ['ABCDE-FGHIJ', 'KLMNO-PQRST'];
+
   const mockAuthService = {
     register: vi.fn(),
     login: vi.fn(),
@@ -54,6 +67,9 @@ const mockUser = {
     generateRefreshToken: vi.fn(),
     logout: vi.fn(),
     registrationStatus: vi.fn(),
+    completeTwoFactorLogin: vi.fn(async () => mockTokenResponse),
+    startTwoFactorEnrollment: vi.fn(async () => mockSetup),
+    completeTwoFactorEnrollment: vi.fn(async () => ({ ...mockTokenResponse, recoveryCodes: mockRecoveryCodes })),
   };
 
   beforeEach(async () => {
@@ -67,6 +83,12 @@ const mockUser = {
           provide: PermissionService,
           useValue: { can: vi.fn(async () => ({ allowed: true, reason: 'granted' })) },
         },
+        // account-2fa: the sign-in completion route lists `TwoFactorChallengeGuard` and
+        // `TwoFactorCodeGuard`, so the module context instantiates both and their dependencies have to
+        // resolve here. This suite asserts the controller's metadata and handlers, never a 2FA decision.
+        { provide: TwoFactorChallengeStore, useValue: { create: vi.fn(), claimAttempt: vi.fn(), consume: vi.fn() } },
+        { provide: RecoveryCodeService, useValue: { consume: vi.fn(async () => true), replace: vi.fn(), remaining: vi.fn() } },
+        { provide: TwoFactorForceGuard, useValue: { canActivate: vi.fn(async () => true) } },
       ],
     }).compile();
 
@@ -88,6 +110,7 @@ const mockUser = {
       ['me', 'auth.me.read'],
       ['updateMe', 'auth.me.update'],
       ['logout', 'session.logout'],
+      ['completeTwoFactorLogin', 'session.login'],
     ] as const)('%s declares @Requires(%s)', (handler, key) => {
       const fn = (AuthController.prototype as unknown as Record<string, object>)[handler];
       expect(Reflect.getMetadata(REQUIRES_METADATA, fn)).toEqual({
@@ -98,10 +121,126 @@ const mockUser = {
     });
 
     it('keeps @Public() on the four session-starting routes', () => {
-      const proto = AuthController.prototype as unknown as Record<string, object>;
+      const proto = AuthController.prototype as unknown as Record<string, unknown>;
       for (const handler of ['register', 'registrationStatus', 'login', 'refresh']) {
         expect(Reflect.getMetadata(IS_PUBLIC_KEY, proto[handler])).toBe(true);
       }
+    });
+
+    it('keeps @Public() on the two-factor code step, whose only credential is the challenge token', () => {
+      const proto = AuthController.prototype as unknown as Record<string, unknown>;
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, proto['completeTwoFactorLogin'])).toBe(true);
+    });
+  });
+
+  describe('POST /auth/login/2fa', () => {
+    it('AC-2: carries the configured login throttle limit and ttl', () => {
+      const handler = AuthController.prototype.completeTwoFactorLogin;
+      expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(AUTH_LOGIN_LIMIT);
+      expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(AUTH_LOGIN_TTL_MS);
+    });
+
+    it('declares the sign-in challenge kind in route metadata', () => {
+      expect(Reflect.getMetadata('koda:two-factor-challenge-kind', AuthController.prototype.completeTwoFactorLogin)).toBe('signIn');
+    });
+
+    it('completes the sign-in for the challenge the guard claimed, with the presented client', async () => {
+      const challenge = { id: 'challenge-1', userId: mockUser.id };
+
+      const result = await controller.completeTwoFactorLogin(
+        { challengeToken: 'tok-1', '2fa': '123456' },
+        { ...REQUEST, twoFactorChallenge: challenge } as never,
+      );
+
+      expect(result).toBeInstanceOf(JsonResponse);
+      expect(result.data).toEqual(mockTokenResponse);
+      expect(authService.completeTwoFactorLogin).toHaveBeenCalledWith(challenge, sessionClientFrom(REQUEST));
+    });
+
+    it('refuses a request that reaches the handler without a claimed challenge', async () => {
+      await expect(controller.completeTwoFactorLogin({ challengeToken: 'tok-1' }, REQUEST as never))
+        .rejects.toBeInstanceOf(AuthException);
+    });
+  });
+
+  describe('US-008 enrollment at sign-in', () => {
+    /** The challenge `TwoFactorChallengeGuard` claims and puts on the request for these routes. */
+    const ENROLLMENT_CHALLENGE = { id: 'challenge-2', userId: mockUser.id, enrollment: true };
+
+    it.each([
+      ['startTwoFactorEnrollment', 'session.login'],
+      ['completeTwoFactorEnrollment', 'session.login'],
+    ] as const)('%s declares @Requires(%s)', (handler, key) => {
+      const fn = (AuthController.prototype as unknown as Record<string, object>)[handler];
+      expect(Reflect.getMetadata(REQUIRES_METADATA, fn)).toEqual({
+        keys: [key],
+        mode: 'all',
+        enforcedBy: 'guard',
+      });
+    });
+
+    it('AC-15: both enrollment handlers carry the configured login throttle limit and ttl', () => {
+      const proto = AuthController.prototype as unknown as Record<string, object>;
+      for (const handler of ['startTwoFactorEnrollment', 'completeTwoFactorEnrollment']) {
+        expect(Reflect.getMetadata('THROTTLER:LIMITdefault', proto[handler])).toBe(AUTH_LOGIN_LIMIT);
+        expect(Reflect.getMetadata('THROTTLER:TTLdefault', proto[handler])).toBe(AUTH_LOGIN_TTL_MS);
+      }
+    });
+
+    it('declares the enrollment challenge kind on both routes', () => {
+      const proto = AuthController.prototype as unknown as Record<string, unknown>;
+      for (const handler of ['startTwoFactorEnrollment', 'completeTwoFactorEnrollment']) {
+        expect(Reflect.getMetadata('koda:two-factor-challenge-kind', proto[handler])).toBe('enrollment');
+      }
+    });
+
+    it('keeps @Public() on both enrollment routes, whose only credential is the challenge token', () => {
+      const proto = AuthController.prototype as unknown as Record<string, unknown>;
+      for (const handler of ['startTwoFactorEnrollment', 'completeTwoFactorEnrollment']) {
+        expect(Reflect.getMetadata(IS_PUBLIC_KEY, proto[handler])).toBe(true);
+      }
+    });
+
+    it('documents the enrollment answer as a session plus the recovery codes', () => {
+      const responses = Reflect.getMetadata('swagger/apiResponse', AuthController.prototype.completeTwoFactorEnrollment) as
+        | Record<number, { type?: unknown }>
+        | undefined;
+      expect(responses?.[200]?.type).toBe(TwoFactorEnrollmentResponseDto);
+    });
+
+    it('starts the enrollment for the challenge the guard claimed', async () => {
+      const result = await controller.startTwoFactorEnrollment(
+        { challengeToken: 'tok-2' },
+        { ...REQUEST, twoFactorChallenge: ENROLLMENT_CHALLENGE } as never,
+      );
+
+      expect(result).toBeInstanceOf(JsonResponse);
+      expect(result.data).toEqual(mockSetup);
+      expect(authService.startTwoFactorEnrollment).toHaveBeenCalledWith(ENROLLMENT_CHALLENGE);
+    });
+
+    it('completes the enrollment with the code the body presented', async () => {
+      const result = await controller.completeTwoFactorEnrollment(
+        { challengeToken: 'tok-2', '2fa': '123456' },
+        { ...REQUEST, twoFactorChallenge: ENROLLMENT_CHALLENGE } as never,
+      );
+
+      expect(result).toBeInstanceOf(JsonResponse);
+      expect(result.data).toEqual({ ...mockTokenResponse, recoveryCodes: mockRecoveryCodes });
+      expect(authService.completeTwoFactorEnrollment).toHaveBeenCalledWith(
+        ENROLLMENT_CHALLENGE,
+        '123456',
+        sessionClientFrom(REQUEST),
+      );
+    });
+
+    it('refuses a request that reaches either handler without a claimed challenge', async () => {
+      await expect(controller.startTwoFactorEnrollment({ challengeToken: 'tok-2' }, REQUEST as never))
+        .rejects.toBeInstanceOf(AuthException);
+      await expect(controller.completeTwoFactorEnrollment({ challengeToken: 'tok-2' }, REQUEST as never))
+        .rejects.toBeInstanceOf(AuthException);
+      expect(authService.startTwoFactorEnrollment).not.toHaveBeenCalled();
+      expect(authService.completeTwoFactorEnrollment).not.toHaveBeenCalled();
     });
   });
 
@@ -405,6 +544,13 @@ const mockUser = {
     it('does not throttle refresh beyond the global default', () => {
       const proto = AuthController.prototype as unknown as Record<string, unknown>;
       expect(Reflect.getMetadata(LIMIT_KEY, proto['refresh'] as object)).toBeUndefined();
+    });
+
+    it('throttles the two-factor code step at the login limit', () => {
+      const proto = AuthController.prototype as unknown as Record<string, unknown>;
+      const handlerFn = proto['completeTwoFactorLogin'] as object;
+      expect(Reflect.getMetadata(LIMIT_KEY, handlerFn)).toBe(5);
+      expect(Reflect.getMetadata(TTL_KEY, handlerFn)).toBe(60000);
     });
 
     it('throttles the anonymous registration probe at 30/min', () => {

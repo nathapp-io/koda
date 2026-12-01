@@ -1,11 +1,14 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { TwoFactorService } from './two-factor/two-factor.service';
+import { TwoFactorChallengeDto, TwoFactorSetupDto } from './two-factor/dto/two-factor.dto';
 import { JwtStrategyProvider, JwtRefreshStrategyProvider } from '@nathapp/nestjs-auth';
 import { AuthException, ForbiddenAppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { CacheManager } from '@nathapp/nestjs-cache';
 import * as bcrypt from 'bcrypt';
 import { AuditRecorder } from '../audit/audit-recorder.service';
+import { bookkeeping } from '../action-context/audit-coverage';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -24,6 +27,13 @@ import { isUniqueViolation } from '../common/utils/prisma-errors';
 import { AuthSessionService } from './sessions/auth-session.service';
 import type { RefreshClient, SessionClient } from './sessions/refresh-client';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
+import {
+  TwoFactorChallengeStore,
+  passwordFingerprint,
+  type ClaimedChallenge,
+} from './two-factor/two-factor-challenge.store';
+import { InstanceSecurityService } from './two-factor/instance-security.service';
+import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../config/two-factor.config';
 
 export interface JwtPayload {
   sub: string;
@@ -53,6 +63,10 @@ export class AuthService {
     private readonly audit: AuditRecorder,
     private readonly authSessions: AuthSessionService,
     private readonly passwordResetTokens: PasswordResetTokenStore,
+    private readonly twoFactorChallenges: TwoFactorChallengeStore,
+    private readonly twoFactor: TwoFactorService,
+    private readonly instanceSecurity: InstanceSecurityService,
+    @Inject(TWO_FACTOR_CFG) private readonly twoFactorConfig: ITwoFactorConfig,
   ) {}
 
   async register(registerDto: RegisterDto, client: SessionClient) {
@@ -133,7 +147,7 @@ export class AuthService {
     return { open: (await this.authRepo.findAnyUser()) === null };
   }
 
-  async login(loginDto: LoginDto, client: SessionClient) {
+  async login(loginDto: LoginDto, client: SessionClient): Promise<AuthResponseDto | TwoFactorChallengeDto> {
     const { email, password } = loginDto;
 
     const user = await this.authRepo.findUserByEmail(email);
@@ -151,16 +165,205 @@ export class AuthService {
       throw new AuthException({}, 'auth.invalidCredentials');
     }
 
-    // Branch fix B1: the hash proved above must still be the account's password at the moment the session
-    // is written, read under the user row lock every password write takes. A change that commits while
-    // this request is hashing therefore refuses this sign-in — 401, like a wrong password — instead of
-    // handing out a session its bulk revocation has already run past; and a change that arrives later
-    // waits for the session, then revokes it. Without the fence the new session would refresh for good,
-    // because a password change leaves `tokenVersion` alone.
-    const verifiedHash = user.passwordHash;
+    // Activation takes this same user lock. Decide whether a factor is required only after
+    // acquiring it, and retain it through challenge/session creation (nested run joins this tx).
+    // A session that commits first remains valid; a login that loses to enable must prove 2FA.
+    return this.txManager.run(async () => {
+      await this.authRepo.lockUser(user.id);
+      if (await this.twoFactor.isEnabled(user.id)) {
+        const challenge = await bookkeeping('auth.two-factor-challenge', () =>
+          this.twoFactorChallenges.create(user.id, user.passwordHash, false),
+        );
+        return {
+          twoFactorRequired: true,
+          enrollmentRequired: false,
+          challengeToken: challenge.token,
+          expiresAt: challenge.expiresAt.toISOString(),
+        };
+      }
+
+      // account-2fa US-008: an instance that requires a second factor refuses the session to an account
+      // that has none, and answers an enrollment challenge instead — the two routes below are the only way
+      // to complete it. The policy is read only after the account's own factor is ruled out, so a user who
+      // already has 2FA keeps the sign-in step US-006 pins.
+      //
+      // A missing master key drops the requirement instead of enforcing it: the enrollment routes cannot
+      // seal a secret without it (503), so enforcing would lock every account out of the instance — and a
+      // deployment that lost the key could not be signed into to turn the setting off again. The warning is
+      // the only trace, because the sign-in still succeeds.
+      if (await this.instanceSecurity.requireTwoFactor()) {
+        const enrollment = await this.enrollmentChallenge(user);
+        if (enrollment !== null) return enrollment;
+      }
+
+      // Branch fix B1: the hash proved above must still be the account's password at the moment the session
+      // is written, read under the user row lock every password write takes. A change that commits while
+      // this request is hashing therefore refuses this sign-in — 401, like a wrong password — instead of
+      // handing out a session its bulk revocation has already run past; and a change that arrives later
+      // waits for the session, then revokes it. Without the fence the new session would refresh for good,
+      // because a password change leaves `tokenVersion` alone.
+      const verifiedHash = user.passwordHash;
+      return this.issueSession(user, client, async () => {
+        const locked = await this.authRepo.lockUser(user.id);
+        return locked !== null && !locked.disabled && locked.passwordHash === verifiedHash;
+      });
+    });
+  }
+
+  /**
+   * Completes a sign-in whose challenge a guard has already claimed (US-005's device of the challenge is
+   * the disable route's deletion; the completion itself is the seam US-006's sign-in route calls).
+   *
+   * The order is the point. `consume` spends the challenge first, so two requests presenting one token
+   * cannot both answer a session — the second reads `consumedAt` and is refused before anything is read.
+   * The fence then re-proves under the user row lock what the password step proved before the challenge
+   * existed: the account is still enabled and still has the very password hash the challenge was minted
+   * against. A password changed in between therefore answers 401 and issues nothing, exactly like a wrong
+   * password, instead of handing out a session the account's new owner never authorized.
+   *
+   * The fence also locks and re-checks the enabled factor until the session commits. Disable retains
+   * consumed challenges, so it may have completed after the spend above. In that case the missing factor
+   * refuses this session; if this fence wins first, disable waits for the session's commit. The check is
+   * unconditional: only the code step comes through here, and a claim of an enrollment challenge is
+   * refused by the guard before the handler (US-006 AC-15). US-008's enrollment does not come through this
+   * path at all — it writes its factor and its session in one transaction under the same user lock — so
+   * nothing here has to special-case it (branch fix B4).
+   */
+  async completeTwoFactorLogin(challenge: ClaimedChallenge, client: SessionClient): Promise<AuthResponseDto> {
+    return await this.completeChallenge(challenge, client);
+  }
+
+  /**
+   * account-2fa US-008 — starts the enrollment the sign-in branch answered a challenge for.
+   *
+   * The route is public and the challenge is its only credential, so there is no principal here to read:
+   * the challenge names the account. `TwoFactorService.setup` is the same pending-secret write the
+   * password-confirmed account route makes, and it answers the two refusals this route inherits: 409 when
+   * the account already has 2FA on (a setup that completed while the challenge was open), and 503 when
+   * this server has no master key. The write is bookkeeping under the setup reason, so the route records
+   * no audit entry of its own — the enrollment records one when it completes.
+   */
+  async startTwoFactorEnrollment(challenge: ClaimedChallenge): Promise<TwoFactorSetupDto> {
+    const user = await this.accountOf(challenge);
+    return await this.twoFactor.setup(user.id, user.email);
+  }
+
+  /**
+   * account-2fa US-008 — completes the enrollment and signs the user in.
+   *
+   * The code is verified by `TwoFactorService.enable`, not by the library's force guard: that guard only
+   * reads settings whose `isSet` is true, and a pending enrollment is exactly the one it ignores. What is
+   * left for this method is the order of the writes, and it is one transaction (branch fix B2/B4):
+   *
+   * 1. the user row lock every password write and the admin reset take, then the challenge's own proof —
+   *    the account is still enabled and still has the password hash the challenge was minted against. A
+   *    password reset between the two sign-in steps therefore refuses the enrollment *before* any of it is
+   *    written: no factor is turned on and no recovery code is issued to the account's former owner;
+   * 2. the challenge is spent, so one token cannot complete two enrollments;
+   * 3. `enable` activates the pending factor under the lock it verified, replaces the recovery codes, and
+   *    audits `'two-factor enabled'` — the handler runs as the challenge's user, so the entry names them;
+   * 4. the session is written inside the same transaction, while the user row (and the factor row `enable`
+   *    just updated) are still locked. An admin reset therefore cannot slip between the enrollment and its
+   *    session: a reset that commits first sees only a pending enrollment and refuses (409, nothing
+   *    written), and this enrollment then activates the factor and opens its session; a reset that arrives
+   *    second waits for this commit, then clears the factor and revokes the session it just observed.
+   *    Neither order leaves a live session on an account with no factor. It is also why `issueSession`
+   *    needs no fence here: the checks step 1 makes are re-proved under that lock and hold until this
+   *    commit.
+   */
+  async completeTwoFactorEnrollment(
+    challenge: ClaimedChallenge,
+    code: string | undefined,
+    client: SessionClient,
+  ): Promise<AuthResponseDto & { recoveryCodes: string[] }> {
+    return await this.txManager.run(async () => {
+      const locked = await this.authRepo.lockUser(challenge.userId);
+      if (
+        locked === null
+        || locked.disabled
+        || passwordFingerprint(locked.passwordHash) !== challenge.passwordFingerprint
+      ) {
+        throw new AuthException({}, 'auth');
+      }
+
+      const user = await this.accountOf(challenge);
+
+      // The spend is bookkeeping, not an audited action, for the same reason `completeChallenge` gives.
+      const consumed = await bookkeeping(
+        'auth.two-factor-challenge',
+        () => this.twoFactorChallenges.consume(challenge.id),
+      );
+      if (!consumed) throw new AuthException({}, 'auth.twoFactorChallengeInvalid');
+
+      const { recoveryCodes } = await this.twoFactor.enable(user.id, code);
+      const session = await this.issueSession(user, client);
+      return { ...session, recoveryCodes };
+    });
+  }
+
+  /**
+   * The enrollment challenge the sign-in branch answers, or null when this server cannot offer enrollment.
+   *
+   * The master key is read here rather than inside the policy service, because it is a capability of this
+   * server and not part of the instance's setting: the setting stays `true` while the key is missing, so
+   * restoring the key restores enforcement without an operator touching it again.
+   */
+  private async enrollmentChallenge(user: UserDomain): Promise<TwoFactorChallengeDto | null> {
+    if (this.twoFactorConfig.encryptionKey === undefined) {
+      this.logger.warn(
+        'two-factor enrollment is required for this instance but TWO_FACTOR_ENCRYPTION_KEY is unset; '
+        + 'signing in without a second factor instead of locking every account out',
+      );
+      return null;
+    }
+
+    const challenge = await bookkeeping('auth.two-factor-challenge', () =>
+      this.twoFactorChallenges.create(user.id, user.passwordHash, true),
+    );
+    return {
+      twoFactorRequired: true,
+      enrollmentRequired: true,
+      challengeToken: challenge.token,
+      expiresAt: challenge.expiresAt.toISOString(),
+    };
+  }
+
+  /**
+   * The account a claimed challenge belongs to, as the enrollment routes read it.
+   *
+   * A disabled account is refused here as it is on every other step: the challenge was minted for an
+   * account that was enabled then, and an administrative disable between the steps must not let it
+   * enroll a factor or open a session.
+   */
+  private async accountOf(challenge: ClaimedChallenge): Promise<UserDomain> {
+    const user = await this.authRepo.findUserById(challenge.userId);
+    if (!user || user.disabled) throw new AuthException({}, 'auth');
+    return user;
+  }
+
+  /**
+   * The code step's completion: spend the challenge, then issue the session behind the fence. US-008's
+   * enrollment writes its own transaction instead (see `completeTwoFactorEnrollment`), because it has to
+   * activate a factor before the session exists and must not commit one without the other.
+   */
+  private async completeChallenge(challenge: ClaimedChallenge, client: SessionClient): Promise<AuthResponseDto> {
+    // The spend is bookkeeping, not an audited action: a challenge row's lifecycle is not something an
+    // operator reads the audit log for, and the session this may go on to issue has its own reason.
+    const consumed = await bookkeeping(
+      'auth.two-factor-challenge',
+      () => this.twoFactorChallenges.consume(challenge.id),
+    );
+    if (!consumed) throw new AuthException({}, 'auth.twoFactorChallengeInvalid');
+
+    const user = await this.accountOf(challenge);
+
+    const fingerprint = challenge.passwordFingerprint;
     return this.issueSession(user, client, async () => {
-      const locked = await this.authRepo.lockUser(user.id);
-      return locked !== null && !locked.disabled && locked.passwordHash === verifiedHash;
+      const locked = await this.authRepo.lockUser(challenge.userId);
+      return locked !== null
+        && !locked.disabled
+        && passwordFingerprint(locked.passwordHash) === fingerprint
+        && await this.twoFactorChallenges.lockEnabledFactor(challenge.userId);
     });
   }
 

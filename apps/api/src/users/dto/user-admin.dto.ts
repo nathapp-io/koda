@@ -6,13 +6,14 @@ export class UserAdminDto {
   @ApiProperty() declare email: string;
   @ApiPropertyOptional({ nullable: true, type: String }) declare name: string | null;
   @ApiProperty() declare disabled: boolean;
+  @ApiProperty() declare twoFactorEnabled: boolean;
   @ApiProperty() declare createdAt: Date;
   @ApiProperty() declare updatedAt: Date;
 
   static from(r: UserAdminRecord): UserAdminDto {
     return {
       id: r.id, email: r.email, name: r.name,
-      disabled: r.disabled, createdAt: r.createdAt, updatedAt: r.updatedAt,
+      disabled: r.disabled, twoFactorEnabled: r.twoFactorEnabled, createdAt: r.createdAt, updatedAt: r.updatedAt,
     };
   }
 }
