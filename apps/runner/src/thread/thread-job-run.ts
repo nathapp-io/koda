@@ -88,6 +88,11 @@ export interface ThreadHostDeps {
   /** An alternate publisher must check `publishedLineFits` before committing; the writer's size guard only runs afterwards. */
   readonly publish?: (input: ThreadPublishInput) => Promise<ThreadPublishResult>;
   readonly discard?: (input: ThreadDiscardInput) => Promise<ThreadDiscardResult>;
+  /**
+   * US-011: the thread's exposure store. Production creates the one over `<homeDir>/threads/<threadId>/transcript`;
+   * a spec supplies its own so it can hold a write open and see whether the run really awaits the flush.
+   */
+  readonly exposureStore?: (homeDir: string, now: () => Date, warn: (message: string) => void) => ThreadExposureStore;
   /** The skills remote's base URL; the default fetches from `https://github.com`. */
   readonly skillOrigin?: string;
   /**
@@ -267,6 +272,8 @@ export class ThreadJobRun {
   private exposureStore: ThreadExposureStore | null = null;
   /** US-011: the opened web session's exposure, persisted until the session closes; null when the open had no web. */
   private trackedWeb: TrackedThreadWeb | null = null;
+  /** US-011: the flush `stopTrackedWeb` started, kept so a synchronous halt's caller can still await it. */
+  private trackedWebStop: Promise<void> | null = null;
   /** Cost is the sum of `usage.costUsd` over the whole job (a `turn_end.costUsd` repeats its turn's usage). */
   private spent = 0;
   private maxCostUsd = Number.POSITIVE_INFINITY;
@@ -662,7 +669,8 @@ export class ThreadJobRun {
 
   /** US-010: the thread's exposure, beside its transcript in the runner's home, on this run's injected clock. */
   private exposureStoreFor(): ThreadExposureStore {
-    this.exposureStore ??= createThreadExposureStore(
+    const create = this.deps.host.exposureStore ?? createThreadExposureStore;
+    this.exposureStore ??= create(
       this.deps.host.homeDir,
       () => this.deps.now(),
       (message) => this.warnOperator(message),
@@ -690,11 +698,20 @@ export class ThreadJobRun {
    * US-011: the run's hold on the exposure goes with the session — the unsubscribe is synchronous, so a change that
    * lands right after this call is already too late to be written. A second call is a no-op, and a failed flush is
    * reported by the store itself rather than thrown at the run that is ending.
+   *
+   * The promise is retained: `halt` is synchronous by contract and so cannot await the flush itself, and dropping the
+   * promise there would let the run (and the daemon behind it) finish with a queued snapshot still unwritten — a later
+   * session would then read an exposed thread as unexposed. Every later caller, the session close's chain and the
+   * `start` cleanup included, awaits this same flush.
    */
   private stopTrackedWeb(): Promise<void> {
     const tracked = this.trackedWeb;
     this.trackedWeb = null;
-    return tracked === null ? Promise.resolve() : tracked.stop();
+    if (tracked !== null) {
+      this.trackedWebStop = tracked.stop();
+      return this.trackedWebStop;
+    }
+    return this.trackedWebStop ?? Promise.resolve();
   }
 
   /**
@@ -1374,8 +1391,9 @@ export class ThreadJobRun {
     this.toolLifetime.abort();
     this.worktreeLease?.revoke();
     this.transcriptLifetime.abort();
-    // US-011: the exposure is unsubscribed at once, never awaited: a daemon that is stopping must not write another
-    // snapshot, and this halt is synchronous by contract.
+    // US-011: the exposure is unsubscribed at once, so a daemon that is stopping writes no further snapshot. The flush
+    // itself is awaited where a halt can be: `stopTrackedWeb` retains it, and `start`'s cleanup awaits the same promise,
+    // so a snapshot queued just before this halt is on disk before the run is done (fix round 1, F1).
     void this.stopTrackedWeb();
     this.stopIdle();
     this.stopHeartbeat();

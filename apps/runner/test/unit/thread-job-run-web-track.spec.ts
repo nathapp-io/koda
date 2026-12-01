@@ -9,7 +9,7 @@ import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
 import { threadTranscriptDir } from '../../src/thread/thread-paths';
 import { ThreadJobRun } from '../../src/thread/thread-job-run';
-import { WEB_EXPOSURE_FILE } from '../../src/thread/web/exposure-store';
+import { WEB_EXPOSURE_FILE, type ThreadExposureStore } from '../../src/thread/web/exposure-store';
 import type { ThreadSearchStatus } from '../../src/thread/web/session-web';
 import { assignFor } from '../helpers/assign';
 import { manualClock } from '../helpers/manual-clock';
@@ -36,12 +36,20 @@ interface SentTurn {
   readonly seenUrls: readonly string[];
 }
 
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 interface SetupOptions {
   /** The ASSIGN's `web` block. */
   web?: ThreadWebAssign;
   /** What `sessions.open` resolves as its web pieces; omitted, the open resolves no web at all. */
   webOpened?: { search: ThreadSearchStatus };
   initialMessage?: { messageId: string; text: string } | null;
+  /** An exposure store the test controls; production's own is created when omitted. */
+  store?: ThreadExposureStore;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -88,6 +96,7 @@ function setup(options: SetupOptions = {}) {
     homeDir, workspaceRoot,
     async prepareWorktree() { return { ok: true as const, worktree, tipSha: 'b'.repeat(40) }; },
     async ensureSkills() { return { ok: true as const }; }, skillOrigin: 'file:///fixture/skills',
+    ...(options.store === undefined ? {} : { exposureStore: () => options.store as ThreadExposureStore }),
   };
   const logs = {
     register() {}, wake() {},
@@ -291,5 +300,41 @@ describe('ThreadJobRun web exposure tracking (US-011)', () => {
     } finally {
       context.run.halt(); await started; context.journal.close();
     }
+  });
+
+  /**
+   * Fix round 1, F1. The store here holds its `stop()` open, which is how a queued snapshot behaves when the daemon is
+   * going away mid-write. `halt` is synchronous, so it cannot await the flush itself — but the run must not be
+   * considered stopped while that snapshot is still pending, or a later session reads a thread that was exposed as
+   * unexposed.
+   */
+  test('F1: a halted run does not end while the exposure flush is still pending', async () => {
+    const gate = deferred();
+    let stops = 0;
+    const store: ThreadExposureStore = {
+      async load() { return undefined; },
+      persist() {
+        return {
+          async flush() {},
+          async stop() { stops += 1; await gate.promise; },
+        };
+      },
+    };
+    const context = setup({ web: { search: { backend: 'tavily' } }, webOpened: { search: 'on' }, store });
+    const { started } = await running(context);
+    let ended = false;
+    void started.then(() => { ended = true; });
+    try {
+      context.run.halt();
+      await waitFor(() => stops === 1, { message: 'the halt never stopped the exposure persistence' });
+      // A dropped flush promise lets `start` resolve here, with the last snapshot still queued and unwritten.
+      await Bun.sleep(50);
+      expect(ended).toBe(false);
+    } finally {
+      gate.resolve();
+      await started;
+      context.journal.close();
+    }
+    expect(ended).toBe(true);
   });
 });
