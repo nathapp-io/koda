@@ -1448,6 +1448,7 @@
       },
       "approval": {
         "unsandboxed": "Unsandboxed",
+        "webExposure": "web exposure",
         "command": "Command",
         "reason": "Why",
         "approve": "Approve",

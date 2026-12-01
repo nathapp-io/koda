@@ -1448,6 +1448,7 @@
       },
       "approval": {
         "unsandboxed": "非沙箱",
+        "webExposure": "网页暴露",
         "command": "命令",
         "reason": "原因",
         "approve": "批准",

@@ -108,6 +108,9 @@ function resend(): void {
       <Badge v-if="props.approval.unsandboxed" variant="outline" data-testid="thread-approval-unsandboxed">
         {{ t('fleet.threads.approval.unsandboxed') }}
       </Badge>
+      <Badge v-if="props.approval.webExposure" variant="outline" data-testid="thread-approval-web-exposure">
+        {{ t('fleet.threads.approval.webExposure') }}
+      </Badge>
     </div>
     <p class="mt-1 whitespace-pre-wrap break-words" data-testid="thread-approval-summary">{{ summaryText.text }}</p>
     <p v-if="props.approval.command" class="mt-1 text-xs text-muted-foreground" data-testid="thread-approval-command">

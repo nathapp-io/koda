@@ -107,6 +107,8 @@ export interface ThreadPendingApprovalDto {
   expiresAt: string
   /** Set when the request would leave the session sandbox. */
   unsandboxed?: true
+  /** Set when the approval was raised by the web exposure guard. */
+  webExposure?: true
   /** Absent until a decision for this request has been acknowledged (B3). */
   delivery?: ThreadApprovalDelivery
 }
