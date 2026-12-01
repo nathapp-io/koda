@@ -97,6 +97,21 @@
       "noAccount": "No account?",
       "createOne": "Create one"
     },
+    "twoFactor": {
+      "title": "Two-factor authentication",
+      "subtitle": "Enter the code from your authenticator app to finish signing in.",
+      "code": "Authenticator code",
+      "codePlaceholder": "123456",
+      "codeInvalid": "Enter the six-digit code from your authenticator app",
+      "recoveryCode": "Recovery code",
+      "recoveryPlaceholder": "abcde-fghij",
+      "recoveryInvalid": "Enter a recovery code in the form ABCDE-FGHIJ",
+      "useRecovery": "Use a recovery code",
+      "useCode": "Use an authenticator code",
+      "submit": "Verify",
+      "back": "Back",
+      "challengeExpired": "Your sign-in step has expired. Sign in again."
+    },
     "register": {
       "title": "Koda",
       "subtitle": "Create your account",

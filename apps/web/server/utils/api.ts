@@ -1,11 +1,23 @@
 import { clientIpHeaders } from './client-ip'
 
+/**
+ * The JsonResponse the auth routes answer with.
+ *
+ * account-2fa US-011: `data` also carries a two-factor challenge when the password was right but the
+ * sign-in is not finished — `{ twoFactorRequired, enrollmentRequired, challengeToken, expiresAt }` and
+ * no tokens. The optional fields live on both this envelope and {@link UnwrappedAuth} so a route reads
+ * them after `unwrapAuth` without guessing, and US-013 extends the same pair for the recovery codes.
+ */
 interface AuthEnvelope {
   ret?: number
   data?: {
     accessToken?: string
     refreshToken?: string
     user?: Record<string, unknown>
+    twoFactorRequired?: boolean
+    enrollmentRequired?: boolean
+    challengeToken?: string
+    expiresAt?: string
   }
   message?: string
 }
@@ -14,6 +26,14 @@ interface UnwrappedAuth {
   accessToken?: string
   refreshToken?: string
   user?: Record<string, unknown>
+  /** A sign-in that still needs its second step: no session exists yet, so no cookie may be set. */
+  twoFactorRequired?: boolean
+  /** Whether that second step is an enrollment (the instance requires a factor this account lacks). */
+  enrollmentRequired?: boolean
+  /** The single-use token the code step presents. */
+  challengeToken?: string
+  /** When that token expires. */
+  expiresAt?: string
 }
 
 type AuthEvent = Parameters<typeof getCookie>[0]
@@ -136,3 +156,4 @@ export function forwardToApi<T = unknown>(
 }
 
 export { ACCESS_COOKIE, REFRESH_COOKIE, unwrapAuth }
+export type { AuthEnvelope, UnwrappedAuth }

@@ -21,7 +21,7 @@ const attrStub = (tag: string) => ({
 
 interface LoginMount { mounted: Mounted; login: jest.Mock; toastError: jest.Mock; schema: { value?: unknown } }
 
-function mountLogin(loginImpl: () => Promise<unknown> = async () => undefined): LoginMount {
+function mountLogin(loginImpl: () => Promise<unknown> = async () => ({ status: 'signedIn' })): LoginMount {
   const login = jest.fn(loginImpl)
   const toastError = jest.fn()
   const schema: { value?: unknown } = {}

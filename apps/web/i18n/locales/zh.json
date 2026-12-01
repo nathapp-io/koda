@@ -97,6 +97,21 @@
       "noAccount": "没有账户？",
       "createOne": "注册"
     },
+    "twoFactor": {
+      "title": "两步验证",
+      "subtitle": "请输入验证器应用中的验证码以完成登录。",
+      "code": "验证器验证码",
+      "codePlaceholder": "123456",
+      "codeInvalid": "请输入验证器应用中的六位验证码",
+      "recoveryCode": "恢复码",
+      "recoveryPlaceholder": "abcde-fghij",
+      "recoveryInvalid": "请输入 ABCDE-FGHIJ 形式的恢复码",
+      "useRecovery": "使用恢复码",
+      "useCode": "使用验证器验证码",
+      "submit": "验证",
+      "back": "返回",
+      "challengeExpired": "本次登录步骤已过期，请重新登录。"
+    },
     "register": {
       "title": "Koda",
       "subtitle": "创建账户",

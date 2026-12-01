@@ -8,7 +8,7 @@ test('AC-2 real login mount renders the English subtitle', () => {
   const mounted = mountSfc('pages/login.vue', {
     globals: {
       useI18n: () => ({ t: (key: string) => key.split('.').reduce((value: unknown, part) => (value as Record<string, unknown>)[part], en as unknown) as string }),
-      useAuth: () => ({ login: jest.fn() }),
+      useAuth: () => ({ login: jest.fn(async () => ({ status: 'signedIn' })) }),
       useRegistrationStatus: () => ({ open: false, load: jest.fn() }),
       useAppToast: () => ({ success: jest.fn(), error: jest.fn() }),
       useRoute: () => ({ query: {} }),
