@@ -257,7 +257,9 @@
     "system.flow.ticket": ["non-role-key","non-role-key"],
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
-    "system.approval.retention": ["non-role-key","non-role-key"]
+    "system.approval.retention": ["non-role-key","non-role-key"],
+    "instance.security.read": ["granted","granted"],
+    "instance.security.update": ["granted","granted"]
   },
   "admin": {
     "agent.create": ["granted","granted"],
@@ -517,7 +519,9 @@
     "system.flow.ticket": ["non-role-key","non-role-key"],
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
-    "system.approval.retention": ["non-role-key","non-role-key"]
+    "system.approval.retention": ["non-role-key","non-role-key"],
+    "instance.security.read": ["granted","granted"],
+    "instance.security.update": ["granted","granted"]
   },
   "member": {
     "agent.create": ["not-granted","not-granted"],
@@ -777,7 +781,9 @@
     "system.flow.ticket": ["non-role-key","non-role-key"],
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
-    "system.approval.retention": ["non-role-key","non-role-key"]
+    "system.approval.retention": ["non-role-key","non-role-key"],
+    "instance.security.read": ["not-granted","not-granted"],
+    "instance.security.update": ["not-granted","not-granted"]
   },
   "agent": {
     "agent.create": ["not-granted","not-granted"],
@@ -1037,7 +1043,9 @@
     "system.flow.ticket": ["non-role-key","non-role-key"],
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
-    "system.approval.retention": ["non-role-key","non-role-key"]
+    "system.approval.retention": ["non-role-key","non-role-key"],
+    "instance.security.read": ["not-granted","not-granted"],
+    "instance.security.update": ["not-granted","not-granted"]
   },
   "project-admin": {
     "agent.create": ["not-granted","not-granted"],
@@ -1297,7 +1305,9 @@
     "system.flow.ticket": ["non-role-key","non-role-key"],
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
-    "system.approval.retention": ["non-role-key","non-role-key"]
+    "system.approval.retention": ["non-role-key","non-role-key"],
+    "instance.security.read": ["not-granted","not-granted"],
+    "instance.security.update": ["not-granted","not-granted"]
   },
   "developer": {
     "agent.create": ["not-granted","not-granted"],
@@ -1557,7 +1567,9 @@
     "system.flow.ticket": ["non-role-key","non-role-key"],
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
-    "system.approval.retention": ["non-role-key","non-role-key"]
+    "system.approval.retention": ["non-role-key","non-role-key"],
+    "instance.security.read": ["not-granted","not-granted"],
+    "instance.security.update": ["not-granted","not-granted"]
   },
   "reviewer": {
     "agent.create": ["not-granted","not-granted"],
@@ -1817,7 +1829,9 @@
     "system.flow.ticket": ["non-role-key","non-role-key"],
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
-    "system.approval.retention": ["non-role-key","non-role-key"]
+    "system.approval.retention": ["non-role-key","non-role-key"],
+    "instance.security.read": ["not-granted","not-granted"],
+    "instance.security.update": ["not-granted","not-granted"]
   },
   "verifier": {
     "agent.create": ["not-granted","not-granted"],
@@ -2077,7 +2091,9 @@
     "system.flow.ticket": ["non-role-key","non-role-key"],
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
-    "system.approval.retention": ["non-role-key","non-role-key"]
+    "system.approval.retention": ["non-role-key","non-role-key"],
+    "instance.security.read": ["not-granted","not-granted"],
+    "instance.security.update": ["not-granted","not-granted"]
   },
   "triager": {
     "agent.create": ["not-granted","not-granted"],
@@ -2337,7 +2353,9 @@
     "system.flow.ticket": ["non-role-key","non-role-key"],
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
-    "system.approval.retention": ["non-role-key","non-role-key"]
+    "system.approval.retention": ["non-role-key","non-role-key"],
+    "instance.security.read": ["not-granted","not-granted"],
+    "instance.security.update": ["not-granted","not-granted"]
   },
   "approver": {
     "agent.create": ["not-granted","not-granted"],
@@ -2597,7 +2615,9 @@
     "system.flow.ticket": ["non-role-key","non-role-key"],
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
-    "system.approval.retention": ["non-role-key","non-role-key"]
+    "system.approval.retention": ["non-role-key","non-role-key"],
+    "instance.security.read": ["not-granted","not-granted"],
+    "instance.security.update": ["not-granted","not-granted"]
   },
   "viewer": {
     "agent.create": ["not-granted","not-granted"],
@@ -2857,6 +2877,8 @@
     "system.flow.ticket": ["non-role-key","non-role-key"],
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
-    "system.approval.retention": ["non-role-key","non-role-key"]
+    "system.approval.retention": ["non-role-key","non-role-key"],
+    "instance.security.read": ["not-granted","not-granted"],
+    "instance.security.update": ["not-granted","not-granted"]
   }
 }

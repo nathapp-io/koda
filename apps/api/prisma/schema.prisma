@@ -95,6 +95,14 @@ model TotpReplayClaim {
   expiresAt DateTime
 }
 
+// account-2fa US-007: the one instance-wide security setting. The row is created by the first write;
+// neither migration inserts one, and a missing row reads as `requireTwoFactor: false`.
+model InstanceSecuritySetting {
+  id               String   @id @default("default")
+  requireTwoFactor Boolean  @default(false)
+  updatedAt        DateTime @updatedAt
+}
+
 model PasswordResetToken {
   id        String    @id @default(cuid())
   userId    String

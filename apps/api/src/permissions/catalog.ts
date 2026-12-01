@@ -180,6 +180,10 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'system.audit.retention': 'any',
   // review-1119 US-003: the nightly settled-request purge, whose actor id is `approval`.
   'system.approval.retention': 'any',
+  // account-2fa US-007: the instance-wide security setting. `read` is the admin page's status,
+  // `update` the gated write an approval policy may hold back.
+  'instance.security.read': 'global',
+  'instance.security.update': 'global',
 };
 
 const NEW_KEYS: readonly string[] = Object.keys(NEW_KEY_SCOPES);

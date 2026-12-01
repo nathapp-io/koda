@@ -42,6 +42,14 @@ export interface TwoFactorChallengeInsert {
   expiresAt: Date;
 }
 
+/** The instance-wide security setting: one row, id `default`, absent until the first write. */
+export interface InstanceSecuritySettingRow {
+  requireTwoFactor: boolean;
+}
+
+/** The single row's primary key. Also the `resourceId` its audit entry names. */
+export const INSTANCE_SECURITY_SETTING_ID = 'default';
+
 /**
  * The outcome of a pending-setup write: `'written'` when the new secret is the stored pending one, and
  * `'enabled'` when 2FA is on for the account, so nothing was written.
@@ -288,5 +296,31 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
       data: { usedAt: new Date() },
     });
     return count > 0;
+  }
+
+  /**
+   * The instance security setting (US-007), or null when nothing was ever written. A missing row is
+   * `requireTwoFactor: false`: neither migration inserts one, so a fresh installation has no row.
+   */
+  async findInstanceSecuritySetting(): Promise<InstanceSecuritySettingRow | null> {
+    return await this.db.instanceSecuritySetting.findUnique({
+      where: { id: INSTANCE_SECURITY_SETTING_ID },
+      select: { requireTwoFactor: true },
+    });
+  }
+
+  /**
+   * Writes the instance security setting, creating the one row on the first write.
+   *
+   * An upsert, not an update-or-create: two admins toggling the setting at once both find no row and
+   * both insert, and the loser would surface a primary-key violation for a write that is not in
+   * conflict with anything the caller can see.
+   */
+  async writeInstanceSecuritySetting(requireTwoFactor: boolean): Promise<void> {
+    await this.db.instanceSecuritySetting.upsert({
+      where: { id: INSTANCE_SECURITY_SETTING_ID },
+      create: { id: INSTANCE_SECURITY_SETTING_ID, requireTwoFactor },
+      update: { requireTwoFactor },
+    });
   }
 }

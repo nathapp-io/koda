@@ -7,6 +7,7 @@ import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { encryptToken } from '../../common/utils/encryption.util';
 import { ITwoFactorConfig } from '../../config/two-factor.config';
+import { InstanceSecurityService } from './instance-security.service';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { RecoveryCodeService } from './recovery-code.service';
 import { TwoFactorService } from './two-factor.service';
@@ -63,6 +64,8 @@ describe('TwoFactorService.enable', () => {
         } as unknown as ITransactionManager,
       ),
       config,
+      // US-007: the instance setting `status` reports; `enable` never reads it.
+      { requireTwoFactor: async () => false } as unknown as InstanceSecurityService,
       provider,
     );
 

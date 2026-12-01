@@ -5,8 +5,12 @@ import {
   TwoFactorType,
   type TwoFactorAuthModuleOptionsWithoutProvider,
 } from '@nathapp/nestjs-auth-2fa';
+import { ApprovalEngineModule } from '../../approvals/approval-engine.module';
 import { AuthRepositoryModule } from '../auth-repository.module';
 import { CurrentPasswordGuard } from './current-password.guard';
+import { InstanceSecurityController } from './instance-security.controller';
+import { InstanceSecurityRouteCommands } from './instance-security-route.commands';
+import { InstanceSecurityService } from './instance-security.service';
 import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider';
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { RecoveryCodeService } from './recovery-code.service';
@@ -43,11 +47,18 @@ import { TwoFactorService } from './two-factor.service';
  * `TwoFactorChallengeGuard` (the claim a sign-in route makes before checking a code). They live here, not
  * in `AuthModule`, because they are two-factor data access like the rest; US-006 completes the sign-in
  * that reads them.
+ *
+ * US-007 adds the instance-wide security setting: its service, its gated controller and the approval
+ * command behind the write. The controller lives here rather than in `AuthModule` because the setting is
+ * two-factor policy, and `ApprovalEngineModule`/`AuthRepositoryModule` are the two things its route
+ * commands need (`ApprovalRouteGate` with the command registry, and `ActorPrincipalLoader`) — the same
+ * pair `UsersModule` and `SkillsModule` import for their gated controllers.
  */
 @Module({
   imports: [
     TwoFactorStoreModule,
     AuthRepositoryModule,
+    ApprovalEngineModule,
     TwoFactorAuthModule.registerAsync({
       imports: [TwoFactorStoreModule],
       inject: [PrismaTotpReplayStore],
@@ -63,7 +74,11 @@ import { TwoFactorService } from './two-factor.service';
       twoFactorSettingProvider: { useExisting: KodaTwoFactorSettingProvider },
     }),
   ],
-  providers: [TwoFactorService, RecoveryCodeService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorCodeGuard, TwoFactorChallengeStore, TwoFactorChallengeGuard],
+  controllers: [InstanceSecurityController],
+  providers: [
+    TwoFactorService, RecoveryCodeService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorCodeGuard,
+    TwoFactorChallengeStore, TwoFactorChallengeGuard, InstanceSecurityService, InstanceSecurityRouteCommands,
+  ],
   exports: [
     TwoFactorAuthModule,
     TwoFactorService,
@@ -73,6 +88,7 @@ import { TwoFactorService } from './two-factor.service';
     TwoFactorCodeGuard,
     TwoFactorChallengeStore,
     TwoFactorChallengeGuard,
+    InstanceSecurityService,
   ],
 })
 export class TwoFactorModule {}

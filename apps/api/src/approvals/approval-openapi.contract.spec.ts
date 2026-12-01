@@ -169,6 +169,8 @@ const gatedOperations = [
   ['patch', '/api/projects/{slug}/webhooks/{id}'],
   ['post', '/api/projects/{slug}/invites'],
   ['post', '/api/projects/{slug}/invites/{id}/resend'],
+  // account-2fa US-007: the gated instance security setting.
+  ['patch', '/api/admin/security'],
 ] as const;
 
 /** Existing `gate-secret` redeem pilots, as [method, path] pairs. */
@@ -199,7 +201,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 150 gated operations', () => {
+describe('OpenAPI contract for 151 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -293,9 +295,9 @@ describe('OpenAPI contract for 150 gated operations', () => {
     expect(openapi.paths['/api/projects/{slug}/flows/{flowId}/answers']?.post?.responses).toHaveProperty('202');
   });
 
-  it('AC-5: 202 responses exist on exactly the 150 gated operations', () => {
+  it('AC-5: 202 responses exist on exactly the 151 gated operations', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(150);
+    expect(expected).toHaveLength(151);
     expect(operationsWith202()).toEqual(expected);
   });
 });

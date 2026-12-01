@@ -42,6 +42,9 @@ export class TwoFactorStatusDto {
   @ApiProperty({ description: 'Whether this server can offer two-factor authentication' })
   available!: boolean;
 
+  @ApiProperty({ description: 'Whether the instance requires every account to use a second factor' })
+  required!: boolean;
+
   @ApiProperty({ description: 'How many unused recovery codes the account has' })
   recoveryCodesRemaining!: number;
 }

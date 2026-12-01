@@ -95,7 +95,8 @@ describeDb('account 2FA status and setup with the encryption key set (PG)', () =
   it('AC-1: GET /api/auth/2fa answers enabled false, available true and no recovery codes yet', async () => {
     const response = await status().expect(200);
 
-    expect(data(response)).toEqual({ enabled: false, available: true, recoveryCodesRemaining: 0 });
+    // US-007 adds `required`: the instance setting, false while nobody turned enforcement on.
+    expect(data(response)).toEqual({ enabled: false, available: true, required: false, recoveryCodesRemaining: 0 });
   });
 
   it('AC-3: POST /api/auth/2fa/setup answers a base32 secret and the Koda otpauth URI of the user', async () => {
@@ -301,7 +302,8 @@ describeDb('account 2FA without the encryption key (PG)', () => {
   it('AC-2: GET /api/auth/2fa answers available false when the app booted without the key', async () => {
     const response = await request(server).get('/api/auth/2fa').set('Authorization', `Bearer ${accessToken}`).expect(200);
 
-    expect(data(response)).toEqual({ enabled: false, available: false, recoveryCodesRemaining: 0 });
+    // US-007 adds `required`, which no key can change: it is the instance setting, not the server's.
+    expect(data(response)).toEqual({ enabled: false, available: false, required: false, recoveryCodesRemaining: 0 });
   });
 
   it('AC-8: POST /api/auth/2fa/setup answers 503 twoFactorUnavailable and writes no row', async () => {

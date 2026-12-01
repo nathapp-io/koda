@@ -170,6 +170,9 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'system.audit.retention': 'any',
   // review-1119 US-003: the nightly settled-approval-request purge.
   'system.approval.retention': 'any',
+  // account-2fa US-007: the instance-wide security setting's read and write.
+  'instance.security.read': 'global',
+  'instance.security.update': 'global',
 };
 const NEW_KEY_LIST = Object.keys(NEW_KEY_SCOPES);
 
@@ -837,5 +840,29 @@ describe('US-013 retired fleet approval keys', () => {
 
   it('AC-9 setup: the retired read key resolves to no catalog entry at all', () => {
     expect(findCatalogEntry('fleet.approval.read')).toBeUndefined();
+  });
+});
+
+/**
+ * account-2fa US-007: the instance-wide security setting. `read` is the admin page's status, `update`
+ * is the gated write an approval policy may hold back — so the write has to be approvable, and the
+ * read must not be.
+ */
+describe('instance.security keys', () => {
+  it('AC-11: both keys are global role keys, and only the update key is approvable', () => {
+    expect(findCatalogEntry('instance.security.read')).toMatchObject({
+      key: 'instance.security.read',
+      access: 'role',
+      scope: 'global',
+      risk: 'low',
+      approval: { approvable: false, floor: 'none', default: 'none' },
+    });
+    expect(findCatalogEntry('instance.security.update')).toMatchObject({
+      key: 'instance.security.update',
+      access: 'role',
+      scope: 'global',
+      risk: 'medium',
+      approval: { approvable: true, floor: 'none', default: 'none' },
+    });
   });
 });

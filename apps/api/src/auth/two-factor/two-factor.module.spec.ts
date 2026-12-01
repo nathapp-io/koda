@@ -1,7 +1,4 @@
-import { Global, Module } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
-import { PrismaService } from '@nathapp/nestjs-prisma';
 import {
   OtpLibTwoFactorAuthProvider,
   TwoFactorForceGuard,
@@ -12,9 +9,12 @@ import {
   TwoFactorType,
   type TwoFactorAuthModuleOptions,
 } from '@nathapp/nestjs-auth-2fa';
-import type { PrismaClient } from '../../generated/prisma/client';
-import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { GlobalStubsModule } from '../../common/test-helpers/global-stubs.module';
 import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../../config/two-factor.config';
+import { ApprovalCommandRegistry } from '../../approvals/approval-command.registry';
+import { InstanceSecurityController } from './instance-security.controller';
+import { InstanceSecurityRouteCommands, INSTANCE_SECURITY_ROUTE_VARIANTS } from './instance-security-route.commands';
+import { InstanceSecurityService } from './instance-security.service';
 import { TwoFactorModule } from './two-factor.module';
 import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider';
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
@@ -27,45 +27,24 @@ import { TwoFactorCodeGuard } from './two-factor-code.guard';
  * `bun run test` runs without Postgres, so the wiring the later stories and the sign-in path depend on
  * must be checked here (`.nax/rules/api-testing.md`): the library's provider tokens resolve, the options
  * the factory built are the ones the guards read, and the setting provider is koda's.
+ *
+ * US-007 makes the module import the approval engine (for the gated instance-security write), so the
+ * application-wide stubs come from the shared `GlobalStubsModule` — the same harness `UsersModule`'s and
+ * `SkillsModule`'s specs use for their gated controllers. Only `TWO_FACTOR_CFG` is overridden: these
+ * assertions want the key a deployment sets.
  */
-
-const mockTransactionManager: ITransactionManager = {
-  run: <T>(fn: () => Promise<T>): Promise<T> => fn(),
-  getClient: () => ({}) as never,
-  isInTransaction: () => false,
-};
-
-const mockPrismaService = { client: {} } as unknown as PrismaService<PrismaClient>;
 
 /** The 2FA key as a deployment sets it: 64 hex characters. */
 const mockTwoFactorConfig: ITwoFactorConfig = { encryptionKey: '0123456789abcdef'.repeat(4) };
-
-/**
- * What the application provides globally: `PrismaService`/`TRANSACTION_MANAGER` from
- * `PrismaModule.forRoot`, `TWO_FACTOR_CFG` from `ConfigBridgeModule` (which `TwoFactorStoreModule`
- * deliberately does not import — see its comment), and `AuditRecorder` from the global `AuditLogModule`
- * that `TwoFactorService` (US-003) records the enable with.
- */
-@Global()
-@Module({
-  providers: [
-    { provide: PrismaService, useValue: mockPrismaService },
-    { provide: TRANSACTION_MANAGER, useValue: mockTransactionManager },
-    { provide: TWO_FACTOR_CFG, useValue: mockTwoFactorConfig },
-    {
-      provide: AuditRecorder,
-      useValue: { audited: vi.fn(), record: vi.fn(), isInTransaction: vi.fn(() => false) },
-    },
-  ],
-  exports: [PrismaService, TRANSACTION_MANAGER, TWO_FACTOR_CFG, AuditRecorder],
-})
-class GlobalStubsModule {}
 
 describe('TwoFactorModule', () => {
   let moduleRef: TestingModule;
 
   beforeEach(async () => {
-    moduleRef = await Test.createTestingModule({ imports: [GlobalStubsModule, TwoFactorModule] }).compile();
+    moduleRef = await Test.createTestingModule({ imports: [GlobalStubsModule, TwoFactorModule] })
+      .overrideProvider(TWO_FACTOR_CFG)
+      .useValue(mockTwoFactorConfig)
+      .compile();
   });
 
   afterEach(async () => {
@@ -131,5 +110,24 @@ describe('TwoFactorModule', () => {
     const exported: unknown[] = Reflect.getMetadata('exports', TwoFactorModule) ?? [];
     expect(exported).toContain(TwoFactorForceGuard);
     expect(exported).toContain(TwoFactorCodeGuard);
+  });
+
+  /**
+   * account-2fa US-007 — the instance security setting's wiring. The controller's dependencies are the
+   * approval engine's, so a missing import would fail at request time rather than here; the registered
+   * variant is what the controller names, and an unregistered one would only fail when a policy asks.
+   */
+  it('US-007 DI: resolves the instance security controller, its service and its registered command', async () => {
+    await moduleRef.init();
+
+    expect(moduleRef.get(InstanceSecurityController, { strict: false })).toBeInstanceOf(InstanceSecurityController);
+    expect(moduleRef.get(InstanceSecurityService, { strict: false })).toBeInstanceOf(InstanceSecurityService);
+    expect(moduleRef.get(InstanceSecurityRouteCommands, { strict: false })).toBeInstanceOf(InstanceSecurityRouteCommands);
+    expect(
+      moduleRef.get(ApprovalCommandRegistry).get('instance.security.update', INSTANCE_SECURITY_ROUTE_VARIANTS.update),
+    ).toMatchObject({ key: 'instance.security.update' });
+
+    const exported: unknown[] = Reflect.getMetadata('exports', TwoFactorModule) ?? [];
+    expect(exported).toContain(InstanceSecurityService);
   });
 });

@@ -10,6 +10,7 @@ import { ConflictAppException } from '../../common/exceptions/conflict-app.excep
 import { decryptToken, encryptToken } from '../../common/utils/encryption.util';
 import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../../config/two-factor.config';
 import type { TwoFactorEnableDto, TwoFactorSetupDto, TwoFactorStatusDto } from './dto/two-factor.dto';
+import { InstanceSecurityService } from './instance-security.service';
 import { twoFactorUnavailable } from './koda-two-factor-setting.provider';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { RecoveryCodeService } from './recovery-code.service';
@@ -36,6 +37,7 @@ export class TwoFactorService {
     private readonly recoveryCodes: RecoveryCodeService,
     private readonly audit: AuditRecorder,
     @Inject(TWO_FACTOR_CFG) private readonly config: ITwoFactorConfig,
+    private readonly instanceSecurity: InstanceSecurityService,
     provider: TwoFactorAuthProvider,
   ) {
     // The module registers TOTP only, so this never fires; it keeps `generateSecret`/`toKeyUri`/
@@ -56,14 +58,19 @@ export class TwoFactorService {
    * The account page's answer. `available` is a property of the server, not of the account, so it is the
    * only field that stays true when 2FA is off; a pending setup does not make `enabled` true, and the
    * codes a pending setup has not issued yet count as zero.
+   *
+   * `required` (US-007) is the instance setting, not the account's: it says the operator wants every
+   * account to use a second factor, which is why the page shows it next to `enabled` rather than
+   * deriving one from the other.
    */
   async status(userId: string): Promise<TwoFactorStatusDto> {
-    const [enabled, recoveryCodesRemaining] = await Promise.all([
+    const [enabled, recoveryCodesRemaining, required] = await Promise.all([
       this.isEnabled(userId),
       this.recoveryCodes.remaining(userId),
+      this.instanceSecurity.requireTwoFactor(),
     ]);
 
-    return { enabled, available: this.config.encryptionKey !== undefined, recoveryCodesRemaining };
+    return { enabled, available: this.config.encryptionKey !== undefined, required, recoveryCodesRemaining };
   }
 
   /**
