@@ -111,7 +111,7 @@ describeDb('account 2FA disable (PG)', () => {
     await request(server).get('/api/auth/me').set(auth()).expect(200);
   });
 
-  it('AC-10: successful disable removes unconsumed sign-in challenges for the user', async () => {
+  it('AC-10 prerequisite: disable removes unconsumed sign-in challenge rows pending the US-006 HTTP regression', async () => {
     const challenge = await db.twoFactorChallenge.create({ data: { userId, tokenHash: randomUUID(), passwordFingerprint: 'fingerprint', expiresAt: new Date(Date.now() + 60_000) } });
     await disable({ password: TEST_PASSWORD, '2fa': authenticator.generate(secret) }).expect(200);
     expect(await db.twoFactorChallenge.findUnique({ where: { id: challenge.id } })).toBeNull();
