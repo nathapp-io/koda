@@ -26,7 +26,7 @@ import { threadScratchDir } from './thread-paths';
 import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies';
 import { buildProjectThreadTools, buildThreadTools } from './tools';
 import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
-import { prepareThreadWeb } from './web/thread-web-run';
+import { prepareThreadWeb, trackThreadWeb, type TrackedThreadWeb, type ThreadWebOpened } from './web/thread-web-run';
 
 /** The thread stream file, inside the job's own `.jobs/<jobId>` directory. */
 export const THREAD_EVENTS_FILE = 'thread-events.jsonl';
@@ -59,7 +59,7 @@ export type ThreadSkillsResult = { ok: true } | { ok: false; reason: string };
 
 /** What `open` answers, widened the same way. */
 export type ThreadOpenResult =
-  | { ok: true; session: AgentSession; resumed: boolean }
+  | { ok: true; session: AgentSession; resumed: boolean; web?: ThreadWebOpened }
   | { ok: false; reason: string };
 
 /** `ThreadSessionFactory`'s `open`, with its input re-spelled through `Seam`. */
@@ -265,6 +265,8 @@ export class ThreadJobRun {
   private providerKeyRow: JobRow | null = null;
   /** US-010: the thread's stored exposure, over the runner's home; opened on the first web-aware open. */
   private exposureStore: ThreadExposureStore | null = null;
+  /** US-011: the opened web session's exposure, persisted until the session closes; null when the open had no web. */
+  private trackedWeb: TrackedThreadWeb | null = null;
   /** Cost is the sum of `usage.costUsd` over the whole job (a `turn_end.costUsd` repeats its turn's usage). */
   private spent = 0;
   private maxCostUsd = Number.POSITIVE_INFINITY;
@@ -305,6 +307,9 @@ export class ThreadJobRun {
       this.worktreeLease?.release();
       // Every exit gives up the job's log streams, including a halt, an abandon and a failure whose own recording failed.
       this.deps.logs.stopJob(this.jobId, this.leaseEpoch);
+      // US-011: and the session's exposure, which is flushed here for every exit — a failSafe, an abandon, or a close
+      // that gave up waiting. The session close owns it in the ordinary case, so this is usually a no-op.
+      await this.stopTrackedWeb();
       // US-011: and its provider-key socket. It outlives the git socket by design (a model call needs it to the last
       // turn), so it is released here rather than with the checkout — after a still-pending `open` has settled, which
       // is what closes a lookup that raced an abandon. `abandon` releases it too; a second release on a socket that is
@@ -434,6 +439,8 @@ export class ThreadJobRun {
     // Steps 7-8: the row goes RUNNING, the stream is created and announced, the heartbeat starts and the first
     // turn (or, with no initial message, the idle timer) begins.
     this.session = opened.session;
+    // US-011: the exposure is tracked before the first turn, so the initial message's URLs are recorded with it.
+    this.trackWeb(thread, opened.web);
     this.maxCostUsd = Number(row.assign.maxCostUsd);
     // The window opens before the row goes RUNNING: a cancel that lands at the RUNNING notification finds it open
     // and waits for the stream, instead of sealing one that does not exist yet.
@@ -514,6 +521,8 @@ export class ThreadJobRun {
       return;
     }
     this.session = opened.session;
+    // US-011: a PROJECT thread's exposure is tracked exactly as a REPO thread's: the session is the one that read the web.
+    this.trackWeb(thread, opened.web);
     this.maxCostUsd = Number(row.assign.maxCostUsd);
     // The window opens before the row goes RUNNING: a cancel that lands at the RUNNING notification finds it open
     // and waits for the stream, instead of sealing one that does not exist yet.
@@ -659,6 +668,33 @@ export class ThreadJobRun {
       (message) => this.warnOperator(message),
     );
     return this.exposureStore;
+  }
+
+  /**
+   * US-011: an opened session that carries web pieces keeps its exposure for the rest of the run, persists every change
+   * of it beside the thread's transcript, and tells the person once when search had no key. A session the open gave no
+   * web (a thread with nothing to expose, a WORKSPACE thread, an ACP backend whose agent brings its own) tracks nothing.
+   */
+  private trackWeb(thread: ThreadAssign, opened: ThreadWebOpened | undefined): void {
+    if (opened === undefined) return;
+    this.trackedWeb = trackThreadWeb({
+      threadId: thread.threadId,
+      backend: thread.web?.search?.backend,
+      web: opened,
+      store: this.exposureStoreFor(),
+      warn: (message) => this.events.lifecycle('warn', message),
+    });
+  }
+
+  /**
+   * US-011: the run's hold on the exposure goes with the session — the unsubscribe is synchronous, so a change that
+   * lands right after this call is already too late to be written. A second call is a no-op, and a failed flush is
+   * reported by the store itself rather than thrown at the run that is ending.
+   */
+  private stopTrackedWeb(): Promise<void> {
+    const tracked = this.trackedWeb;
+    this.trackedWeb = null;
+    return tracked === null ? Promise.resolve() : tracked.stop();
   }
 
   /**
@@ -965,6 +1001,10 @@ export class ThreadJobRun {
     let failure: unknown = null;
     try {
       writer.inputConsumed(messageId);
+      // US-011: the URLs this message names are seen before the turn reads them, so the thread may fetch one it was
+      // just given without asking. Only message text reaches here — model output and tool results never do — and a
+      // thread with no exposure records nothing.
+      this.trackedWeb?.recordMessage(text);
       // Session adapters may return the stream directly or resolve it asynchronously; await handles both forms.
       // A resolved void means the adapter has no more events for this turn, not a failed session.
       const stream = await session.send(text);
@@ -1334,6 +1374,9 @@ export class ThreadJobRun {
     this.toolLifetime.abort();
     this.worktreeLease?.revoke();
     this.transcriptLifetime.abort();
+    // US-011: the exposure is unsubscribed at once, never awaited: a daemon that is stopping must not write another
+    // snapshot, and this halt is synchronous by contract.
+    void this.stopTrackedWeb();
     this.stopIdle();
     this.stopHeartbeat();
     // A bounded close wait races this, so a halt never leaves a timer behind for a row nobody will read.
@@ -1357,9 +1400,13 @@ export class ThreadJobRun {
   /** `session.close()` is called once per run; a throw is logged and the stored promise still resolves. */
   private startSessionClose(session: AgentSession): void {
     if (this.sessionClose !== null) return;
-    this.sessionClose = session.close().catch((error: unknown) => {
-      this.deps.log.warn('thread session close failed', { jobId: this.jobId, error: errorMessage(error) });
-    });
+    // US-011: the exposure's persistence ends with the session it belongs to, after the close has let any last web
+    // tool finish — so the close promise the run waits on is also the one that has flushed the last snapshot.
+    this.sessionClose = session.close()
+      .catch((error: unknown) => {
+        this.deps.log.warn('thread session close failed', { jobId: this.jobId, error: errorMessage(error) });
+      })
+      .then(() => this.stopTrackedWeb());
   }
 
   /**

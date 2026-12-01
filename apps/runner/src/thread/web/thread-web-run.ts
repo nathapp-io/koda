@@ -1,8 +1,10 @@
-import type { ThreadAssign } from '@nathapp/fleet-protocol';
+import type { ThreadAssign, ThreadWebSearchBackend } from '@nathapp/fleet-protocol';
+import { extractWebUrls, type WebExposure } from '@nathapp/nax-agent/web';
 import type { Git } from '../../executor/git';
 import type { ThreadWebInput } from '../session-factory';
 import type { ThreadExposureStore } from './exposure-store';
 import { remoteHostsForThread } from './remote-hosts';
+import type { ThreadSearchStatus } from './session-web';
 
 /** What preparing a thread's web input needs from the run it belongs to. */
 export interface PrepareThreadWebInput {
@@ -34,4 +36,62 @@ export async function prepareThreadWeb(input: PrepareThreadWebInput): Promise<Th
   const exposed = snapshot !== undefined && snapshot.exposedAt !== null;
   if (thread.web === undefined && !exposed) return undefined;
   return { remoteHosts, ...(snapshot === undefined ? {} : { snapshot }) };
+}
+
+/** What a session `open` resolved once nax-agent gave it web pieces: the session's exposure and the search status. */
+export interface ThreadWebOpened {
+  /** The exposure the session's web tools share; a snapshot of it is what a thread persists. */
+  readonly exposure: WebExposure;
+  /** `on` with a working backend, `no_key` without a key for the assigned one, `off` with none configured. */
+  readonly search: ThreadSearchStatus;
+}
+
+/** One run's hold on a web session's exposure: what it records into that exposure and how it lets go of it. */
+export interface TrackedThreadWeb {
+  /** Records the URLs a message's text carries. Only message text is recorded, never model output or tool results. */
+  recordMessage(text: string): void;
+  /** Unsubscribes and flushes what was queued; a change after it writes nothing. Awaited when the session closes. */
+  stop(): Promise<void>;
+}
+
+export interface TrackThreadWebInput {
+  /** The thread whose transcript directory holds the exposure file. */
+  readonly threadId: string;
+  /** The backend the ASSIGN configured for search; it names the provider the missing-key warning is about. */
+  readonly backend: ThreadWebSearchBackend | undefined;
+  /** What the open resolved. */
+  readonly web: ThreadWebOpened;
+  readonly store: ThreadExposureStore;
+  /** A job-log line (`events.lifecycle('warn', ...)`): this one is for the person in the thread, not only the operator. */
+  readonly warn: (message: string) => void;
+}
+
+/**
+ * The one line a thread without a search key is told.
+ *
+ * `no_key` can only come from a backend that needs a key (`searxng` is keyless, and a thread with no `web` block is
+ * never selected at all), so the backend is there whenever nax-agent reports one. A report that carries no name
+ * writes nothing rather than a warning that names nothing.
+ */
+function missingSearchKeyWarning(backend: ThreadWebSearchBackend): string {
+  return `web search off: add a "${backend}" key to the koda vault for this project`;
+}
+
+/**
+ * US-011: keep one opened session's exposure, persist every change of it beside the thread's transcript, and record the
+ * URLs a message text carries before the turn that sends it.
+ *
+ * The exposure outlives turns but not the session: `stop()` is what the run awaits when the session closes, so a
+ * change after the close is no longer written. Nothing here decides what is seen — the URLs of a message are the only
+ * ones this adds, and nax-agent's own web tools mark the session exposed.
+ */
+export function trackThreadWeb(input: TrackThreadWebInput): TrackedThreadWeb {
+  const { threadId, backend, web, store, warn } = input;
+  const persistence = store.persist(threadId, web.exposure);
+  // One warning per session: the thread runs fetch-only, and the person is told once why search is missing.
+  if (web.search === 'no_key' && backend !== undefined) warn(missingSearchKeyWarning(backend));
+  return {
+    recordMessage: (text: string): void => { web.exposure.recordUrls(extractWebUrls(text)); },
+    stop: () => persistence.stop(),
+  };
 }
