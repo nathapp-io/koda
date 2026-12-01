@@ -228,6 +228,7 @@ describe('NaxCapabilityProbe (design §3.2, D98-D101)', () => {
       workspaceThreads: true,
       kodaTools: true,
       projectCode: true,
+      threadWeb: true,
       approvals: { relay: true },
     });
     expect(warnings).toEqual([]);
@@ -518,6 +519,7 @@ describe('NaxCapabilityProbe provider vault (C10 US-010)', () => {
       workspaceThreads: true,
       kodaTools: true,
       projectCode: true,
+      threadWeb: true,
       approvals: { relay: true },
     });
   });
