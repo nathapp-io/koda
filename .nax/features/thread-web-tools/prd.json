@@ -3,7 +3,7 @@
   "feature": "thread-web-tools",
   "branchName": "feat/thread-web-tools",
   "createdAt": "2026-12-01T14:54:35.261Z",
-  "updatedAt": "2026-12-01T15:42:03.873Z",
+  "updatedAt": "2026-12-01T16:05:27.205Z",
   "userStories": [
     {
       "id": "US-001",
@@ -94,14 +94,17 @@
         "security"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Cross-layer additive persistence and nullable patch semantics on a permission- and approval-gated security setting."
+        "reasoning": "Cross-layer additive persistence and nullable patch semantics on a permission- and approval-gated security setting.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/projects/projects.service.ts",
@@ -155,7 +158,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "cd120c009770f7e586c308c1a088a1cf33e73c50"
     },
     {
       "id": "US-003",
