@@ -1,10 +1,10 @@
 /** Runtime mirror of packages/fleet-protocol/src/threads.ts (fleet S5a); thread-jobs.spec.ts pins them equal. */
-import type { ChatThreadKind, ThreadAgent, ThreadCommandType } from '@nathapp/fleet-protocol';
+import type { ChatThreadKind, ThreadAgent, ThreadCommandType, ThreadWebSearchBackend } from '@nathapp/fleet-protocol';
 
 export type {
   AcpProbeError, AcpProbeErrorCode, ChatThreadKind, ProjectRepoAssign, ProjectRepoUnavailable,
   ThreadAction, ThreadAcpOffer, ThreadAgent, ThreadAnswerPayload, ThreadAssign, ThreadBackend, ThreadBackends, ThreadCommandType,
-  ThreadMode, ThreadInputPayload, ThreadSkill, ThreadSkillSource,
+  ThreadMode, ThreadInputPayload, ThreadSkill, ThreadSkillSource, ThreadWebAssign, ThreadWebSearchBackend,
 } from '@nathapp/fleet-protocol';
 
 export const THREAD_JOB_KIND = 'THREAD' as const;
@@ -25,6 +25,9 @@ export const THREAD_LIMITS = { messageMaxBytes: 32_768, maxNativeModels: 32, max
 
 /** Mirror of the package's PROJECT_CODE_LIMITS (fleet S5b); thread-jobs.spec.ts pins them equal. */
 export const PROJECT_CODE_LIMITS = { maxRepos: 10, maxUnavailable: 50 } as const;
+
+/** Mirror of the package's THREAD_WEB_SEARCH_BACKENDS; thread-jobs.spec.ts pins them equal. */
+export const THREAD_WEB_SEARCH_BACKENDS: readonly ThreadWebSearchBackend[] = ['tavily', 'brave', 'exa', 'searxng'];
 
 /** A native model id: starts alphanumeric, then letters, digits and `._:/@-`, at most 128 characters. */
 export const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/;

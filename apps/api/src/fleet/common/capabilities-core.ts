@@ -178,7 +178,7 @@ function parseCredential(c: unknown, i: number): RunnerCredential {
 export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
   if (!isObj(raw)) fail('not an object');
   if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > MAX_CAPABILITIES_BYTES) fail('too large');
-  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, workspaceThreads, botReview, botFix, botRulings, providerVault, agentsRun } = raw;
+  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, workspaceThreads, botReview, botFix, botRulings, providerVault, agentsRun } = raw;
 
   if (
     !isObj(nax) || !isStr(nax.version) || !Array.isArray(nax.protocols) || nax.protocols.length === 0 ||
@@ -205,6 +205,8 @@ export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
   if (projectCode !== undefined && projectCode !== true) fail('projectCode');
   // Fleet S5b 1d §2: strict like projectThreads; only exactly `true` is meaningful (WORKSPACE thread placement).
   if (workspaceThreads !== undefined && workspaceThreads !== true) fail('workspaceThreads');
+  // thread-web-tools: strict capability flag; absent on runners without native thread web support.
+  if (threadWeb !== undefined && threadWeb !== true) fail('threadWeb');
   // Fleet PR review: strict capability flag, absent on older runners.
   if (botReview !== undefined && botReview !== true) fail('botReview');
   // Fleet PR fix: strict capability flag, absent on runners that cannot safely fix PRs.
@@ -236,6 +238,7 @@ export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
     ...(projectThreads === true ? { projectThreads: true as const } : {}),
     ...(kodaTools === true ? { kodaTools: true as const } : {}),
     ...(projectCode === true ? { projectCode: true as const } : {}),
+    ...(threadWeb === true ? { threadWeb: true as const } : {}),
     ...(workspaceThreads === true ? { workspaceThreads: true as const } : {}),
     ...(botReview === true ? { botReview: true as const } : {}),
     ...(botFix === true ? { botFix: true as const } : {}),
