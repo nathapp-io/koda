@@ -426,7 +426,21 @@
       "deleted": "项目删除成功",
       "deleteConfirm": "确认删除此项目？",
       "deleteConfirmBody": "此操作不可撤销。",
-      "noChanges": "没有可保存的变更"
+      "noChanges": "没有可保存的变更",
+      "web": {
+        "title": "网页访问",
+        "description": "网页搜索仅适用于原生线程。",
+        "exposure": "线程读取网页后，推送、运行非沙箱命令和打开未见过的网址前都会请求确认。",
+        "enabled": "启用网页工具",
+        "backend": "搜索提供商",
+        "none": "无",
+        "baseUrl": "SearXNG 基础 URL",
+        "baseUrlInvalid": "请输入有效的 HTTP 或 HTTPS URL。",
+        "keyAvailable": "搜索密钥已就绪。",
+        "keyMissing": "尚未配置搜索密钥。",
+        "providerKeysLink": "管理提供商密钥",
+        "vaultOff": "凭据保险库不可用。"
+      }
     },
     "members": {
       "title": "成员",
