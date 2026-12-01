@@ -11,6 +11,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 export const USER_ROUTE_VARIANTS = {
   create: 'rest:admin-users.create',
   update: 'rest:admin-users.update',
+  resetTwoFactor: 'rest:admin-users.reset-2fa',
 } as const;
 
 /**
@@ -55,6 +56,14 @@ export class UserRouteCommands implements OnModuleInit {
       },
       run: (principal, input) => this.users.update(
         { type: principal.actorType === 'agent' ? 'AGENT' : 'USER', id: principal.id }, input.id, input.patch,
+      ),
+      toResult: (result) => result,
+    }, this.loader));
+    this.commands.register(routeCommand<{ id: string }, Awaited<ReturnType<UsersAdminService['resetTwoFactor']>>>({
+      key: 'user.update', variant: USER_ROUTE_VARIANTS.resetTwoFactor,
+      parse: (input) => parseRouteInput(input, ['id']),
+      run: (principal, input) => this.users.resetTwoFactor(
+        { type: principal.actorType === 'agent' ? 'AGENT' : 'USER', id: principal.id }, input.id,
       ),
       toResult: (result) => result,
     }, this.loader));

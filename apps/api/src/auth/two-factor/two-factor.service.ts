@@ -48,6 +48,11 @@ export class TwoFactorService {
     this.totp = provider;
   }
 
+  /** Admin reset owns the transaction and its user.update audit; no independent writes or audit. */
+  async clearForReset(userId: string): Promise<void> {
+    await this.repo.clearForDisable(userId);
+  }
+
   /** Whether 2FA is on for `userId`: a row exists and its enrollment completed. */
   async isEnabled(userId: string): Promise<boolean> {
     const row = await this.repo.findSetting(userId);

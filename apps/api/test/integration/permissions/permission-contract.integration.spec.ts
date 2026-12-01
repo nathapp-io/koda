@@ -69,10 +69,10 @@ describeIntegration('permission contract over the booted API (US-011)', () => {
   // 145 after flow stop (US-011); 146 after the flow answers route (US-011); 148 after the two
   // fleet repo rule-override writes (US-007); 149 after the fleet repo GitLab credentials update
   // (gitlab-repo-credentials); 150 after the runner re-probe request (e2e-1121-acp-probe US-005);
-  // 151 after the instance security setting (account-2fa US-007).
+  // 152 after instance security and admin factor reset (account-2fa US-009).
   // The OpenAPI contract pins the same operations.
-  it('AC-12 (US-007): collects exactly 151 gated routes over the booted app', () => {
-    expect(declarations.routes.filter((route) => route.gated).length).toBe(151);
+  it('AC-12 (US-007): collects exactly 152 gated routes over the booted app', () => {
+    expect(declarations.routes.filter((route) => route.gated).length).toBe(152);
   });
 
   it('AC-2: reports no permission contract violations over the booted app', () => {

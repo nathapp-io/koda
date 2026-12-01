@@ -2,10 +2,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Paginate, PrismaService } from '@nathapp/nestjs-prisma';
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
-import { Prisma, PrismaClient, User } from '../generated/prisma/client';
+import { Prisma, PrismaClient } from '../generated/prisma/client';
 import { GlobalLock, lockGlobal } from '../common/utils/advisory-lock';
 import { MEMBERSHIP_READ_CAP } from '../permissions/membership.queries';
 import { UserAdminRecord, UserAdminWrite, UserListFilters } from './domain/user-admin.domain';
+
+const factorInclude = { twoFactor: { select: { enabledAt: true } } } as const;
+type UserWithFactor = Prisma.UserGetPayload<{ include: typeof factorInclude }>;
 
 @Injectable()
 export class PrismaUsersRepository {
@@ -16,9 +19,10 @@ export class PrismaUsersRepository {
     return this.prisma.client;
   }
 
-  private toRecord(m: User): UserAdminRecord {
+  private toRecord(m: UserWithFactor): UserAdminRecord {
     return {
       id: m.id, email: m.email, name: m.name,
+      twoFactorEnabled: m.twoFactor !== null && m.twoFactor.enabledAt !== null,
       disabled: m.disabled, createdAt: m.createdAt, updatedAt: m.updatedAt,
     };
   }
@@ -27,12 +31,12 @@ export class PrismaUsersRepository {
     const where: Prisma.UserWhereInput = filters.email
       ? { email: { contains: filters.email, mode: 'insensitive' } }
       : {};
-    const rows = await Paginate(this.db.user, page, { where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
-    return rows.remap((m: User) => this.toRecord(m));
+    const rows = await Paginate(this.db.user, page, { where, include: factorInclude, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    return rows.remap((m: UserWithFactor) => this.toRecord(m));
   }
 
   async findById(id: string): Promise<UserAdminRecord | null> {
-    const m = await this.db.user.findUnique({ where: { id } });
+    const m = await this.db.user.findUnique({ where: { id }, include: factorInclude });
     return m ? this.toRecord(m) : null;
   }
 
@@ -46,7 +50,7 @@ export class PrismaUsersRepository {
   }
 
   async createUser(data: { email: string; name: string; passwordHash: string }): Promise<UserAdminRecord> {
-    return this.toRecord(await this.db.user.create({ data }));
+    return this.toRecord(await this.db.user.create({ data, include: factorInclude }));
   }
 
   async countActiveAdmins(): Promise<number> {
@@ -66,12 +70,20 @@ export class PrismaUsersRepository {
   async updateUser(id: string, write: UserAdminWrite): Promise<UserAdminRecord> {
     const m = await this.db.user.update({
       where: { id },
+      include: factorInclude,
       data: {
         ...(write.disabled !== undefined && { disabled: write.disabled }),
         ...(write.bumpTokenVersion && { tokenVersion: { increment: 1 } }),
       },
     });
     return this.toRecord(m);
+  }
+
+  /** Session/password/reset fence, acquired before reading or clearing dependent auth state. */
+  async lockUser(userId: string): Promise<boolean> {
+    const rows = await this.db.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    return rows.length > 0;
   }
 
   /** Serializes last-admin checks. Call inside txManager.run only. */

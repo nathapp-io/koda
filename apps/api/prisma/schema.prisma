@@ -519,7 +519,7 @@ model AuthSession {
   ip            String?
   lastActiveAt  DateTime       @default(now())
   revokedAt     DateTime?
-  revokedReason String? // logout | reuse | password-change | password-reset | user-revoke
+  revokedReason String? // logout | reuse | password-change | password-reset | user-revoke | two-factor-reset
   tokens        RefreshToken[]
 
   @@index([userId])

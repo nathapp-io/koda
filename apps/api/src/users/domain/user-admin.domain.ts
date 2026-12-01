@@ -3,6 +3,7 @@ export interface UserAdminRecord {
   email: string;
   name: string | null;
   disabled: boolean;
+  twoFactorEnabled: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

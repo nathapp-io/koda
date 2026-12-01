@@ -1374,6 +1374,69 @@
         ]
       }
     },
+    "/api/admin/users/{id}/2fa/reset": {
+      "post": {
+        "operationId": "AdminUsersController_resetTwoFactor",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAdminDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing user.update, self-reset, or owner protected"
+          },
+          "404": {
+            "description": "User not found"
+          },
+          "409": {
+            "description": "Two-factor authentication is not enabled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reset another user's two-factor authentication and revoke their sessions",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/users/{id}": {
       "patch": {
         "operationId": "AdminUsersController_update",
@@ -19095,6 +19158,9 @@
           "disabled": {
             "type": "boolean"
           },
+          "twoFactorEnabled": {
+            "type": "boolean"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -19108,6 +19174,7 @@
           "id",
           "email",
           "disabled",
+          "twoFactorEnabled",
           "createdAt",
           "updatedAt"
         ]

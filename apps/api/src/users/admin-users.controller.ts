@@ -61,6 +61,24 @@ export class AdminUsersController {
     return JsonResponse.Ok(outcome.result);
   }
 
+  @Post(':id/2fa/reset')
+  @HttpCode(200)
+  @ApprovalGated()
+  @UseGuards(RequiresGuard)
+  @Requires('user.update')
+  @ApiOperation({ summary: 'Reset another user\'s two-factor authentication and revoke their sessions' })
+  @ApiResponse({ status: 200, type: UserAdminDto })
+  @ApiResponse({ status: 403, description: 'Missing user.update, self-reset, or owner protected' })
+  @ApiResponse({ status: 404, description: 'User not found' })
+  @ApiResponse({ status: 409, description: 'Two-factor authentication is not enabled' })
+  async resetTwoFactor(@Param('id') id: string) {
+    const outcome = await this.routeGate.run<UserAdminDto>({
+      key: 'user.update', variant: USER_ROUTE_VARIANTS.resetTwoFactor, projectId: null, input: { id },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
+  }
+
   @Patch(':id')
   @ApprovalGated()
   @UseGuards(RequiresGuard)

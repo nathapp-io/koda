@@ -7229,6 +7229,17 @@ describeIntegration('admin write approval lifecycle', () => {
       .set(auth(world.tokens.root)).send({ disabled: true }).expect(403);
     refusal(refused, 'users.self.40003');
   });
+  it('admin factor reset returns the user with 2FA off and retains the unknown-user refusal', async () => {
+    const user = await db.user.create({ data: { email: `${randomUUID()}@reset.test`, name: 'Reset endpoint', passwordHash: 'unused' } });
+    await grantBaseline(db, { type: 'USER', id: user.id });
+    await db.userTwoFactor.create({ data: { userId: user.id, enabledAt: new Date(), secretEncrypted: encryptToken(authenticator.generateSecret(), '01'.repeat(32)) } });
+    const reset = data<{ id: string; twoFactorEnabled: boolean }>(await request(server()).post(`/api/admin/users/${user.id}/2fa/reset`)
+      .set(auth(world.tokens.root)).send({}).expect(200));
+    expect(reset).toMatchObject({ id: user.id, twoFactorEnabled: false });
+    expect(await db.userTwoFactor.findUnique({ where: { userId: user.id } })).toBeNull();
+    const unknown = await request(server()).post(`/api/admin/users/${randomUUID()}/2fa/reset`).set(auth(world.tokens.root)).send({}).expect(404);
+    refusal(unknown, 'users.404');
+  });
   it('outbox retry executes with empty 200 for root but rejects agent keys', async () => {
     await seedWaitPolicy(db, 'outbox.retry', null);
     const event = await db.outboxEvent.create({ data: { projectId: world.projectId, type: 'ticket_event', eventId: 'retry-smoke', status: 'dead' } });

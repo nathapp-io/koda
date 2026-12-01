@@ -25,7 +25,7 @@ vi.mock('bcrypt', async (importOriginal) => {
 const hashCalls = () => vi.mocked(bcrypt.hash);
 
 const user = (over: Partial<UserAdminRecord> = {}): UserAdminRecord => ({
-  id: 'u2', email: 'u2@koda.test', name: 'U2', disabled: false,
+  id: 'u2', email: 'u2@koda.test', name: 'U2', disabled: false, twoFactorEnabled: false,
   createdAt: new Date(0), updatedAt: new Date(0), ...over,
 });
 
@@ -39,6 +39,8 @@ describe('UsersAdminService', () => {
   let mockAuditRecorder: { record: Mock };
   /** The row `findById`/`updateUser` serve, so the service's reads reflect what was stored. */
   let stored: UserAdminRecord;
+  let twoFactor: { isEnabled: Mock; clearForReset: Mock };
+  let sessions: { revokeAllForUser: Mock };
 
   beforeEach(() => {
     stored = user();
@@ -50,6 +52,7 @@ describe('UsersAdminService', () => {
       countActiveAdmins: vi.fn(),
       updateUser: vi.fn(async (id: string, w: { disabled?: boolean }) => ({ ...stored, id, ...w })),
       lockUserAdministration: vi.fn(),
+      lockUser: vi.fn().mockResolvedValue(true),
     };
     cache = { invalidate: vi.fn() };
     membership = {
@@ -66,7 +69,9 @@ describe('UsersAdminService', () => {
     mockAuditRecorder = { record: vi.fn() };
     afterCommit = new AfterCommitService();
     permissionService = { effectiveKeys: vi.fn().mockResolvedValue(new Set<string>()) };
-    service = new UsersAdminService(repo as never, txManager as never, cache as never, membership as never, mockAuditRecorder as never, afterCommit, permissionService as never);
+    twoFactor = { isEnabled: vi.fn().mockResolvedValue(true), clearForReset: vi.fn() };
+    sessions = { revokeAllForUser: vi.fn().mockResolvedValue(['s1', 's2']) };
+    service = new UsersAdminService(repo as never, txManager as never, cache as never, membership as never, mockAuditRecorder as never, afterCommit, permissionService as never, twoFactor as never, sessions as never);
   });
 
   it('AC-16/18: create records only created, never account secrets', async () => {
@@ -195,6 +200,51 @@ describe('UsersAdminService', () => {
       expect(hashCalls().mock.invocationCallOrder[0])
         .toBeLessThan(repo.createUser.mock.invocationCallOrder[0]);
       expect(created.email).toBe('late@k.t');
+    });
+  });
+
+  describe('resetTwoFactor', () => {
+    const actor: PrincipalRef = { type: 'USER', id: 'u1' };
+    it('clears, revokes and audits in order after locking the user, then evicts each session', async () => {
+      const result = await service.resetTwoFactor(actor, 'u2');
+      expect(result).toEqual({ ...user(), twoFactorEnabled: false });
+      expect(repo.lockUser).toHaveBeenCalledExactlyOnceWith('u2');
+      // Membership writes take owner Role -> User; reversing these can deadlock an owner grant.
+      expect(membership.lockOwnerBindings.mock.invocationCallOrder[0]).toBeLessThan(repo.lockUser.mock.invocationCallOrder[0]);
+      expect(repo.lockUser.mock.invocationCallOrder[0]).toBeLessThan(twoFactor.isEnabled.mock.invocationCallOrder[0]);
+      expect(twoFactor.clearForReset).toHaveBeenCalledExactlyOnceWith('u2');
+      expect(sessions.revokeAllForUser).toHaveBeenCalledExactlyOnceWith('u2', 'two-factor-reset', expect.any(Date));
+      expect(twoFactor.clearForReset.mock.invocationCallOrder[0]).toBeLessThan(sessions.revokeAllForUser.mock.invocationCallOrder[0]);
+      expect(mockAuditRecorder.record).toHaveBeenCalledExactlyOnceWith({ key: 'user.update', resourceType: 'user', resourceId: 'u2', projectId: null, summary: 'two-factor reset' });
+      expect(sessions.revokeAllForUser.mock.invocationCallOrder[0]).toBeLessThan(mockAuditRecorder.record.mock.invocationCallOrder[0]);
+      expect(cache.invalidate.mock.calls).toEqual([[['auth-session', 's1']], [['auth-session', 's2']]]);
+    });
+    it('defers session eviction until the outer approval transaction commits', async () => {
+      await afterCommit.scope(async () => {
+        await service.resetTwoFactor(actor, 'u2');
+        expect(cache.invalidate).not.toHaveBeenCalled();
+      });
+      expect(cache.invalidate).toHaveBeenCalledTimes(2);
+    });
+    it('drops session eviction when the outer approval transaction rolls back', async () => {
+      await expect(afterCommit.scope(async () => {
+        await service.resetTwoFactor(actor, 'u2');
+        throw new Error('rollback');
+      })).rejects.toThrow('rollback');
+      expect(cache.invalidate).not.toHaveBeenCalled();
+    });
+    it('an owner may reset another owner after refreshing binding permissions under lock', async () => {
+      permissionService.effectiveKeys.mockResolvedValue(new Set([OWNER_BINDING_KEY]));
+      await service.resetTwoFactor(actor, 'u2');
+      expect(membership.lockOwnerBindings).toHaveBeenCalled();
+      expect(membership.lockOwnerBindings.mock.invocationCallOrder[0]).toBeLessThan(membership.invalidatePermissions.mock.invocationCallOrder[0]);
+      expect(membership.invalidatePermissions.mock.invocationCallOrder[0]).toBeLessThan(permissionService.effectiveKeys.mock.invocationCallOrder[0]);
+      expect(twoFactor.clearForReset).toHaveBeenCalled();
+    });
+    it('an audit failure propagates without evicting caches', async () => {
+      mockAuditRecorder.record.mockRejectedValueOnce(new Error('audit failed'));
+      await expect(service.resetTwoFactor(actor, 'u2')).rejects.toThrow('audit failed');
+      expect(cache.invalidate).not.toHaveBeenCalled();
     });
   });
 
