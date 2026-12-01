@@ -4,6 +4,10 @@
   "keyTaken": "该项目 key 已被使用",
   "slugInvalid": "项目 slug 只能包含小写字母、数字和连字符",
   "keyInvalid": "项目 key 必须为 2-6 个大写字母",
+  "webSearchBaseUrlNeedsSearxng": {
+    "-2": "搜索地址只能用于 searxng 搜索后端",
+    "400": "搜索地址只能用于 searxng 搜索后端"
+  },
   "404": "未找到项目",
   "409": "项目 {field} 已被使用",
   "-2": "验证错误"

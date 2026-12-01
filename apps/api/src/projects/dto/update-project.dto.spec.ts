@@ -61,4 +61,48 @@ describe('UpdateProjectDto', () => {
       expect(await validate(plainToInstance(UpdateProjectDto, { description: 'x' }))).toHaveLength(0);
     });
   });
+
+  /**
+   * thread-web-tools US-002: the three project web settings. The route-level rules (the searxng
+   * base-URL conflict) live in `ProjectsService.update`; these pin the pipe contract — a web field
+   * that is not declared here is whitelisted away instead of rejected, so each one needs its own
+   * constraint.
+   */
+  describe('web settings (US-002)', () => {
+    const constraintsOn = async (patch: Record<string, unknown>, property: string): Promise<string[]> => {
+      const errors = await validate(plainToInstance(UpdateProjectDto, patch));
+      const error = errors.find((candidate) => candidate.property === property);
+      return Object.keys(error?.constraints ?? {});
+    };
+
+    it('accepts a full web patch, including null for both search fields', async () => {
+      for (const patch of [
+        { webEnabled: true, webSearchBackend: 'tavily', webSearchBaseUrl: null },
+        { webEnabled: false, webSearchBackend: 'searxng', webSearchBaseUrl: 'http://searx.lan:8080' },
+        { webSearchBackend: null, webSearchBaseUrl: null },
+      ]) {
+        expect(await validate(plainToInstance(UpdateProjectDto, patch))).toHaveLength(0);
+      }
+    });
+
+    it('rejects a backend outside the list with isIn', async () => {
+      expect(await constraintsOn({ webSearchBackend: 'google' }, 'webSearchBackend')).toEqual(['isIn']);
+    });
+
+    it('rejects a non-boolean webEnabled with isBoolean', async () => {
+      expect(await constraintsOn({ webEnabled: 'yes' }, 'webEnabled')).toEqual(['isBoolean']);
+    });
+
+    it('rejects a non-http(s) base URL with isUrl', async () => {
+      expect(await constraintsOn({ webSearchBaseUrl: 'ftp://searx.lan' }, 'webSearchBaseUrl')).toEqual(['isUrl']);
+    });
+
+    it('accepts a base URL of exactly 2048 characters and rejects 2049 with maxLength', async () => {
+      const prefix = 'https://search.example.com/';
+      const baseUrl = (length: number): string => prefix + 'a'.repeat(length - prefix.length);
+
+      expect(await validate(plainToInstance(UpdateProjectDto, { webSearchBaseUrl: baseUrl(2048) }))).toHaveLength(0);
+      expect(await constraintsOn({ webSearchBaseUrl: baseUrl(2049) }, 'webSearchBaseUrl')).toEqual(['maxLength']);
+    });
+  });
 });

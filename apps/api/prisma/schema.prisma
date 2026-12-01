@@ -208,6 +208,12 @@ model Project {
   autoAssign             String    @default("OFF")
   graphifyEnabled        Boolean   @default(false)
   graphifyLastImportedAt DateTime?
+  // thread-web-tools US-002: the project's web tools settings for its native threads.
+  // `webSearchBackend` holds one of tavily | brave | exa | searxng (a local constant list, not a
+  // Prisma enum); `webSearchBaseUrl` is the searxng instance and is null for every other backend.
+  webEnabled             Boolean   @default(false)
+  webSearchBackend       String?
+  webSearchBaseUrl       String?
   deletedAt              DateTime?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt

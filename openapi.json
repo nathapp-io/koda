@@ -19738,6 +19738,31 @@
             "type": "boolean",
             "description": "Enable graphify feature for this project",
             "example": false
+          },
+          "webEnabled": {
+            "type": "boolean",
+            "description": "Enable web tools for this project’s native threads",
+            "example": true
+          },
+          "webSearchBackend": {
+            "enum": [
+              "tavily",
+              "brave",
+              "exa",
+              "searxng"
+            ],
+            "type": "string",
+            "description": "Search backend for web tools: tavily, brave, exa or searxng; null clears it",
+            "example": "searxng",
+            "nullable": true
+          },
+          "webSearchBaseUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 2048,
+            "format": "uri",
+            "description": "Base URL of the project’s searxng instance (http or https, at most 2048 characters); null clears it",
+            "example": "http://searx.lan:8080"
           }
         }
       },

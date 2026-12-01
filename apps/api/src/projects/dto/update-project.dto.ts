@@ -105,4 +105,38 @@ export class UpdateProjectDto {
   @IsOptional()
   @IsBoolean({ message: 'common.validation.isBoolean' })
   graphifyEnabled?: boolean;
+
+  // thread-web-tools US-002: the project's web tools settings. `@IsOptional()` lets an explicit null
+  // through for the two nullable fields (null clears the column); a present value is validated.
+  @ApiPropertyOptional({
+    description: 'Enable web tools for this project’s native threads',
+    example: true,
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'common.validation.isBoolean' })
+  webEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Search backend for web tools: tavily, brave, exa or searxng; null clears it',
+    example: 'searxng',
+    enum: ['tavily', 'brave', 'exa', 'searxng'],
+    nullable: true,
+    required: false,
+  })
+  @IsOptional()
+  @IsIn(['tavily', 'brave', 'exa', 'searxng'], { message: 'common.validation.isIn' })
+  webSearchBackend?: 'tavily' | 'brave' | 'exa' | 'searxng' | null;
+
+  @ApiPropertyOptional({
+    description: 'Base URL of the project’s searxng instance (http or https, at most 2048 characters); null clears it',
+    example: 'http://searx.lan:8080',
+    nullable: true,
+    required: false,
+  })
+  @IsOptional()
+  @MaxLength(2048, { message: 'common.validation.maxLength|{"max":2048}' })
+  // A private host has no TLD (`http://searx.lan:8080`), so `require_tld` stays off.
+  @IsUrl({ protocols: ['http', 'https'], require_tld: false }, { message: 'common.validation.isUrl' })
+  webSearchBaseUrl?: string | null;
 }

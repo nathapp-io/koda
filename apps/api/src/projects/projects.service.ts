@@ -17,6 +17,12 @@ import { AfterCommitService } from '../permissions/after-commit.service';
 import { PROJECT_SOFT_DELETED, type ProjectSoftDeletedEvent } from './project-events';
 import { isUniqueViolation } from '../common/utils/prisma-errors';
 
+/**
+ * thread-web-tools US-002: the one backend that owns a project-configured search base URL. The full
+ * list of accepted backends lives in `UpdateProjectDto`.
+ */
+const SEARXNG_SEARCH_BACKEND = 'searxng';
+
 @Injectable()
 export class ProjectsService {
   private readonly logger = new Logger(ProjectsService.name);
@@ -170,6 +176,9 @@ export class ProjectsService {
       }
     }
 
+    // thread-web-tools US-002: the search base URL belongs to the searxng backend only.
+    const webSearchBaseUrl = this.resolveWebSearchPatch(updateProjectDto, currentProject);
+
     // Update project
     let updatedProject: ProjectDomain;
     try {
@@ -185,6 +194,9 @@ export class ProjectsService {
           autoAssign: updateProjectDto.autoAssign,
           ciWebhookToken: updateProjectDto.ciWebhookToken,
           graphifyEnabled: updateProjectDto.graphifyEnabled,
+          webEnabled: updateProjectDto.webEnabled,
+          webSearchBackend: updateProjectDto.webSearchBackend,
+          webSearchBaseUrl,
         }),
         (project) => ({ key: 'project.update', resourceType: 'project', resourceId: project.id, projectId: project.id, summary: fieldsSummary(updateProjectDto) }),
       );
@@ -216,6 +228,38 @@ export class ProjectsService {
     }
 
     return ProjectResponseDto.from(updatedProject);
+  }
+
+  /**
+   * thread-web-tools US-002: the base URL a patch stores for the project's search backend.
+   *
+   * The rules apply only to a patch that carries `webSearchBackend` or `webSearchBaseUrl`, so an
+   * unrelated patch — the settings switch included — leaves all three columns as they are:
+   *  - a non-null base URL needs the effective backend (the patch's own, else the stored one) to be
+   *    `searxng`, and that conflict is refused *before* anything is cleared;
+   *  - a patch that sets the backend to anything else (null included) also stores the base URL null.
+   *
+   * Answers `undefined` when the patch carries neither field, which keeps the column untouched.
+   */
+  private resolveWebSearchPatch(
+    patch: UpdateProjectDto,
+    currentProject: ProjectDomain,
+  ): string | null | undefined {
+    if (patch.webSearchBackend === undefined && patch.webSearchBaseUrl === undefined) return undefined;
+
+    const effectiveBackend = patch.webSearchBackend !== undefined
+      ? patch.webSearchBackend
+      : currentProject.webSearchBackend ?? null;
+    if (
+      patch.webSearchBaseUrl !== undefined &&
+      patch.webSearchBaseUrl !== null &&
+      effectiveBackend !== SEARXNG_SEARCH_BACKEND
+    ) {
+      throw new ValidationAppException({}, 'projects.webSearchBaseUrlNeedsSearxng');
+    }
+
+    if (patch.webSearchBackend !== undefined && patch.webSearchBackend !== SEARXNG_SEARCH_BACKEND) return null;
+    return patch.webSearchBaseUrl;
   }
 
   private throwUniqueProjectConflict(error: unknown): void {

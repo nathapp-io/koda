@@ -66,6 +66,10 @@ describe('VCS Webhook Handler (VCS-P1-004-C)', () => {
     autoAssign: null,
     graphifyEnabled: false,
     graphifyLastImportedAt: null,
+    // thread-web-tools US-002: every project response carries the three web settings.
+    webEnabled: false,
+    webSearchBackend: null,
+    webSearchBaseUrl: null,
   };
 
   const mockVcsConnection = {

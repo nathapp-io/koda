@@ -583,6 +583,128 @@ describe('ProjectsService', () => {
     });
   });
 
+  // thread-web-tools US-002: the three project web columns and the cross-field searxng rule.
+  // The rule is applied only when the patch carries `webSearchBackend` or `webSearchBaseUrl`, so an
+  // unrelated patch — the settings switch included — never rewrites a stored search base URL.
+  describe('thread-web-tools US-002: project web settings', () => {
+    const webProject = {
+      id: 'project-web',
+      slug: 'web-project',
+      name: 'Web Project',
+      key: 'WEB',
+      description: null,
+      gitRemoteUrl: null,
+      autoIndexOnClose: true,
+      autoAssign: 'OFF',
+      ciWebhookToken: null,
+      graphifyEnabled: false,
+      graphifyLastImportedAt: null,
+      webEnabled: false,
+      webSearchBackend: null as string | null,
+      webSearchBaseUrl: null as string | null,
+      deletedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    /** The patch `updateBySlug` received on the last update. */
+    const patchedData = (): Record<string, unknown> => {
+      const [, data] = mockProjectRepo.updateBySlug.mock.calls[0] as [string, Record<string, unknown>];
+      return data;
+    };
+
+    const given = (overrides: Record<string, unknown> = {}) => {
+      const project = { ...webProject, ...overrides };
+      mockProjectRepo.findBySlug.mockResolvedValue(project);
+      mockProjectRepo.updateBySlug.mockResolvedValue(project);
+      return project;
+    };
+
+    it('forwards the three web fields and answers with them', async () => {
+      given({ webEnabled: true, webSearchBackend: 'tavily', webSearchBaseUrl: null });
+
+      const result = await service.update('web-project', {
+        webEnabled: true,
+        webSearchBackend: 'tavily',
+        webSearchBaseUrl: null,
+      });
+
+      expect(patchedData()).toMatchObject({
+        webEnabled: true,
+        webSearchBackend: 'tavily',
+        webSearchBaseUrl: null,
+      });
+      expect(result).toMatchObject({ webEnabled: true, webSearchBackend: 'tavily', webSearchBaseUrl: null });
+    });
+
+    it('leaves both search columns undefined for a webEnabled-only patch', async () => {
+      given({ webEnabled: false });
+
+      await service.update('web-project', { webEnabled: true });
+
+      expect(patchedData().webEnabled).toBe(true);
+      expect(patchedData().webSearchBackend).toBeUndefined();
+      expect(patchedData().webSearchBaseUrl).toBeUndefined();
+    });
+
+    it('leaves all three web columns undefined for an unrelated patch', async () => {
+      given({ webSearchBackend: 'searxng', webSearchBaseUrl: 'https://search.example.com' });
+
+      await service.update('web-project', { name: 'Renamed' });
+
+      expect(patchedData().webEnabled).toBeUndefined();
+      expect(patchedData().webSearchBackend).toBeUndefined();
+      expect(patchedData().webSearchBaseUrl).toBeUndefined();
+    });
+
+    it.each([
+      ['the patch sets another backend', { webSearchBackend: 'tavily', webSearchBaseUrl: 'https://search.example.com' }],
+      ['the stored backend is another one', { webSearchBaseUrl: 'https://search.example.com' }],
+    ])('answers 400 projects.webSearchBaseUrlNeedsSearxng when %s', async (_label, patch) => {
+      given({ webSearchBackend: 'tavily' });
+
+      const error = await rejectionOf(service.update('web-project', patch));
+
+      expect(error).toBeInstanceOf(ValidationAppException);
+      expect(error?.getStatus()).toBe(400);
+      expect(error).toMatchObject({ prefix: 'projects.webSearchBaseUrlNeedsSearxng' });
+      expect(mockProjectRepo.updateBySlug).not.toHaveBeenCalled();
+    });
+
+    it('accepts a base URL when the stored backend is searxng', async () => {
+      given({ webSearchBackend: 'searxng', webSearchBaseUrl: 'https://old.example.com' });
+
+      const result = await service.update('web-project', { webSearchBaseUrl: 'https://search.example.com' });
+
+      expect(patchedData().webSearchBaseUrl).toBe('https://search.example.com');
+      expect(patchedData().webSearchBackend).toBeUndefined();
+      expect(result.webSearchBaseUrl).toBe('https://old.example.com');
+    });
+
+    it.each([
+      ['another backend', { webSearchBackend: 'brave' }],
+      ['null', { webSearchBackend: null }],
+    ])('clears the stored base URL when the patch sets the backend to %s', async (_label, patch) => {
+      given({ webSearchBackend: 'searxng', webSearchBaseUrl: 'https://search.example.com' });
+
+      await service.update('web-project', patch);
+
+      expect(patchedData().webSearchBackend).toBe((patch as { webSearchBackend: string | null }).webSearchBackend);
+      expect(patchedData().webSearchBaseUrl).toBeNull();
+    });
+
+    it('keeps the base URL when the patch keeps the searxng backend', async () => {
+      given({ webSearchBackend: 'searxng', webSearchBaseUrl: 'https://search.example.com' });
+
+      await service.update('web-project', {
+        webSearchBackend: 'searxng',
+        webSearchBaseUrl: 'https://search.example.com',
+      });
+
+      expect(patchedData().webSearchBaseUrl).toBe('https://search.example.com');
+    });
+  });
+
   describe('#145 dead code', () => {
     it('has no unscoped findAll (findAllForPrincipal is the only list method)', () => {
       expect('findAll' in ProjectsService.prototype).toBe(false);
