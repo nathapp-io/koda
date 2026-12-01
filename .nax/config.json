@@ -39,7 +39,7 @@
         "servers": {
             "nathapp-nestjs-docs": {
                 "command": "bunx",
-                "args": ["@nathapp/nestjs-docs-mcp@0.7.6"],
+                "args": ["@nathapp/nestjs-docs-mcp@0.7.7"],
                 "stages": ["run", "review"]
             },
             "codebase-memory": {
