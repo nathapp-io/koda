@@ -258,10 +258,12 @@ export class AuthService {
    *    audits `'two-factor enabled'` — the handler runs as the challenge's user, so the entry names them;
    * 4. the session is written inside the same transaction, while the user row (and the factor row `enable`
    *    just updated) are still locked. An admin reset therefore cannot slip between the enrollment and its
-   *    session: it either commits first — the pending factor is gone and `enable` answers 409 with nothing
-   *    written — or it waits, then deletes the factor and revokes the session this commits. Neither order
-   *    leaves a live session on an account with no factor. It is also why `issueSession` needs no fence
-   *    here: the checks step 1 makes are re-proved under that lock and hold until this commit.
+   *    session: a reset that commits first sees only a pending enrollment and refuses (409, nothing
+   *    written), and this enrollment then activates the factor and opens its session; a reset that arrives
+   *    second waits for this commit, then clears the factor and revokes the session it just observed.
+   *    Neither order leaves a live session on an account with no factor. It is also why `issueSession`
+   *    needs no fence here: the checks step 1 makes are re-proved under that lock and hold until this
+   *    commit.
    */
   async completeTwoFactorEnrollment(
     challenge: ClaimedChallenge,
