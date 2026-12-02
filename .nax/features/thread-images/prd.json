@@ -3,7 +3,7 @@
   "feature": "thread-images",
   "branchName": "feat/thread-images",
   "createdAt": "2026-12-02T12:36:35.952Z",
-  "updatedAt": "2026-12-02T16:20:10.265Z",
+  "updatedAt": "2026-12-02T16:29:54.547Z",
   "userStories": [
     {
       "id": "US-001",
@@ -836,14 +836,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Four existing runner modules receive standard optional-ref validation, one additive capability and a patterned binary GET; bearer/session input handling mandates the security override."
+        "reasoning": "Four existing runner modules receive standard optional-ref validation, one additive capability and a patterned binary GET; bearer/session input handling mandates the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/supervisor/assign-parser.spec.ts",
@@ -881,7 +884,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "8857743c85c4fc93bb33b5c6050ed94042307866"
     },
     {
       "id": "US-012",
