@@ -3,7 +3,7 @@
   "feature": "thread-images",
   "branchName": "feat/thread-images",
   "createdAt": "2026-12-02T12:36:35.952Z",
-  "updatedAt": "2026-12-02T16:29:54.547Z",
+  "updatedAt": "2026-12-02T17:01:54.624Z",
   "userStories": [
     {
       "id": "US-001",
@@ -916,14 +916,17 @@
       "dependencies": [
         "US-011"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Checksum integrity and asynchronous session lifecycle integrate synthetic refusal events without poisoning the run; cryptography and sessions require the security override."
+        "reasoning": "Checksum integrity and asynchronous session lifecycle integrate synthetic refusal events without poisoning the run; cryptography and sessions require the security override.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-event-writer.ts",
@@ -951,7 +954,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "545faa8d0098e6ebd83ccb00bcf8034d93f0988a"
     },
     {
       "id": "US-013",
