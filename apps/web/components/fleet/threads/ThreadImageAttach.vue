@@ -56,17 +56,22 @@ const refusal = ref<AttachRefusal | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 /** Chip identity: never the upload's id, which a failed upload never gets. */
 let keySeed = 0
+/**
+ * The uploads whose request is still on the wire. Tracked apart from `images` on purpose: a chip can be
+ * removed while its request runs, and the control is not idle until that request settles.
+ */
+const inFlight = new Set<string>()
 /** The last `busy` value the parent was told, so only changes are emitted. */
 let lastBusy = false
 
-const busy = computed(() => images.value.some((image) => image.state === 'uploading'))
 const refusalText = computed(() => refusal.value === null ? '' : t(`fleet.threads.images.refused.${refusal.value}`))
 
 /** Tells the parent that an upload started or settled, once per change. */
 function syncBusy(): void {
-  if (busy.value === lastBusy) return
-  lastBusy = busy.value
-  emit('busy', lastBusy)
+  const next = inFlight.size > 0
+  if (next === lastBusy) return
+  lastBusy = next
+  emit('busy', next)
 }
 
 /** The ids of the images that finished uploading. */
@@ -131,6 +136,7 @@ function attach(file: File): void {
     error: null,
   }
   images.value = [...images.value, draft]
+  inFlight.add(draft.key)
   syncBusy()
   void upload(draft.key, file)
 }
@@ -150,6 +156,9 @@ async function upload(key: string, file: File): Promise<void> {
     if (patch(key, { state: 'failed', error: extractApiError(err) })) emitImages()
   }
   finally {
+    // The request is off the wire, whether or not its chip is still on screen: only now is this
+    // upload no longer in flight.
+    inFlight.delete(key)
     syncBusy()
   }
 }
@@ -171,7 +180,12 @@ function remove(key: string): void {
   syncBusy()
 }
 
-/** Forgets every image: a successful send clears the draft message's attachments. */
+/**
+ * Forgets every image: a successful send clears the draft message's attachments.
+ *
+ * Uploads still on the wire keep running (nothing here cancels a request), so the control stays busy
+ * until each one settles — a cleared chip is not an idle control.
+ */
 function reset(): void {
   for (const image of images.value) releasePreview(image.previewUrl)
   images.value = []

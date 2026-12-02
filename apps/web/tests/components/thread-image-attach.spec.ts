@@ -309,7 +309,7 @@ describe('US-013: the paste/drop/add/reset seam and the chip', () => {
     revokeObjectURL.mockRestore()
   })
 
-  test('a late upload result never resurrects a removed chip', async () => {
+  test('a late upload result never resurrects a removed chip, and removing it does not make the control idle', async () => {
     let resolveUpload: ((image: ThreadImageDto) => void) | undefined
     const { postRaw } = stubbedApi(() => new Promise<ThreadImageDto>((resolve) => { resolveUpload = resolve }))
     const app = mountAttach(postRaw)
@@ -318,6 +318,11 @@ describe('US-013: the paste/drop/add/reset seam and the chip', () => {
     await settle()
     // Removed while its upload is still running: the answer must not bring the chip or its id back.
     ;(app.find('[data-testid="thread-image-remove"]')[0]?.props.onClick as () => void)()
+    await settle()
+
+    // F1: the request is still on the wire, so the control is still busy after its chip is gone.
+    expect(chips(app)).toHaveLength(0)
+    expect(app.emitted('busy')).toEqual([[true]])
 
     resolveUpload?.(uploaded('img_1'))
     await settle()
