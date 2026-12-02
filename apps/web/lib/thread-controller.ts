@@ -58,6 +58,15 @@ export interface ThreadActionResult {
   pendingApproval?: string
 }
 
+/**
+ * The pending message a send holds before the POST answers (thread-images US-014).
+ *
+ * `images` is `[]` and nothing else: the ids the client posted are not the images the server stored (they carry
+ * dimensions and an expiry), so the echo names none rather than an invented shape. The field lands on the shared
+ * `ChatMessageDto` with the read side that renders it (US-015); the intersection keeps this module typed until then.
+ */
+type OptimisticMessageDto = ChatMessageDto & { images: [] }
+
 export interface ThreadController {
   thread: Ref<ThreadDetailDto | null>
   messages: Ref<ChatMessageDto[]>
@@ -65,7 +74,8 @@ export interface ThreadController {
   load: () => Promise<void>
   start: () => void
   stop: () => void
-  send: (text: string) => Promise<ThreadActionResult>
+  /** thread-images US-014: the images the message carries, in send order; omitted for a text-only send. */
+  send: (text: string, imageIds?: string[]) => Promise<ThreadActionResult>
   stopTurn: () => Promise<ThreadActionResult>
   endSession: () => Promise<ThreadActionResult>
   answer: (requestId: string, text: string) => Promise<ThreadActionResult>
@@ -357,10 +367,17 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
    * US-001: the route is approval-gated, so a 202 answer carries `ApprovalRequestSummary` instead of the
    * message. Nothing was written, so the echo goes and the send resolves `{ ok: false, pendingApproval }`
    * — the caller shows the request id and keeps the draft.
+   *
+   * thread-images US-014: `imageIds` are the caller's uploaded, unattached images, in send order. The body carries
+   * them only when there is at least one, so a text-only send keeps the body it always sent. The ids are snapshotted
+   * with the text and the client message id before any await, and the one body is reused by every closing retry, so a
+   * retried send names the same images as the first attempt.
    */
-  const send = async (text: string): Promise<ThreadActionResult> => {
+  const send = async (text: string, imageIds: string[] = []): Promise<ThreadActionResult> => {
     const cid = newClientMessageId()
-    messages.value = [...messages.value, {
+    const submittedIds = [...imageIds]
+    const body = { text, clientMessageId: cid, ...(submittedIds.length > 0 ? { imageIds: submittedIds } : {}) }
+    const echo: OptimisticMessageDto = {
       id: `local:${cid}`,
       seq: 0,
       jobId: null,
@@ -376,12 +393,15 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
       costUsd: null,
       costSource: null,
       createdAt: new Date(deps.now()).toISOString(),
-    }]
+      // US-014: the ids are the client's; the stored images (dimensions, expiry) are the server's answer.
+      images: [],
+    }
+    messages.value = [...messages.value, echo]
     syncPolling()
     const firstAttemptAt = deps.now()
     for (;;) {
       try {
-        const answer = await deps.api.post<{ message: ChatMessageDto } | ApprovalRequestSummary>(messagesPath, { text, clientMessageId: cid })
+        const answer = await deps.api.post<{ message: ChatMessageDto } | ApprovalRequestSummary>(messagesPath, body)
         if (pendingApproval(answer, 'thread.message.send')) {
           dropOptimistic(cid)
           syncPolling()

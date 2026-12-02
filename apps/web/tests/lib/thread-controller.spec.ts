@@ -1225,3 +1225,138 @@ describe('thread detail and transcript snapshot ordering', () => {
     expect(h.ctl.messages.value).toHaveLength(PAGE + 2)
   })
 })
+
+/**
+ * thread-images US-014: a send names the images it carries.
+ *
+ * `imageIds` rides beside `text` and `clientMessageId` only when there is at least one, so a text-only send keeps
+ * the body an older API already accepts. The optimistic echo carries `images: []`: the ids are the client's, the
+ * stored images (with their dimensions) are the server's, and the echo is replaced by the server message anyway.
+ */
+describe('US-014: the controller sends image ids', () => {
+  test('AC-7: send(text, imageIds) posts { text, clientMessageId, imageIds } to the messages route', async () => {
+    const post = jest.fn(async (_path: string, body: { clientMessageId: string }) => ({
+      message: message({ id: 'm9', seq: 9, role: 'user', clientMessageId: body.clientMessageId }),
+      jobId: null,
+    }))
+    const h = makeHarness({ post })
+
+    const result = await h.ctl.send('hi', ['i1'])
+    await settle()
+
+    expect(result).toEqual({ ok: true })
+    expect(post).toHaveBeenCalledTimes(1)
+    const [path, body] = post.mock.calls[0]
+    expect(path).toBe(MESSAGES_PATH)
+    expect(body).toEqual({ text: 'hi', clientMessageId: expect.any(String), imageIds: ['i1'] })
+  })
+
+  test('AC-7: every image id travels in send order', async () => {
+    const post = jest.fn(async (_path: string, body: { clientMessageId: string }) => ({
+      message: message({ id: 'm9', seq: 9, role: 'user', clientMessageId: body.clientMessageId }),
+      jobId: null,
+    }))
+    const h = makeHarness({ post })
+
+    await h.ctl.send('two of them', ['i1', 'i2'])
+
+    expect(post.mock.calls[0][1]).toMatchObject({ imageIds: ['i1', 'i2'] })
+  })
+
+  test('AC-8: send(text) posts a body with no imageIds key', async () => {
+    const post = jest.fn(async (_path: string, body: { clientMessageId: string }) => ({
+      message: message({ id: 'm9', seq: 9, role: 'user', clientMessageId: body.clientMessageId }),
+      jobId: null,
+    }))
+    const h = makeHarness({ post })
+
+    await h.ctl.send('hi')
+
+    const [, body] = post.mock.calls[0]
+    // toEqual is exact: an `imageIds: []` key would fail here, and it must not reach the API's validator.
+    expect(body).toEqual({ text: 'hi', clientMessageId: expect.any(String) })
+    expect(Object.keys(body as object)).not.toContain('imageIds')
+  })
+
+  test('AC-7/AC-8: the imageIds key is present exactly when there are ids', async () => {
+    // One test for the conditional itself: the omission above and the inclusion here are two halves of it,
+    // and only an implementation that carries the ids and still omits the empty list passes both.
+    const post = jest.fn(async (_path: string, body: { clientMessageId: string }) => ({
+      message: message({ id: 'm9', seq: 9, role: 'user', clientMessageId: body.clientMessageId }),
+      jobId: null,
+    }))
+    const h = makeHarness({ post })
+
+    await h.ctl.send('no images')
+    await h.ctl.send('with images', ['i1'])
+
+    expect(Object.keys(post.mock.calls[0][1] as object).sort()).toEqual(['clientMessageId', 'text'])
+    expect(Object.keys(post.mock.calls[1][1] as object).sort()).toEqual(['clientMessageId', 'imageIds', 'text'])
+  })
+
+  test('AC-8: an explicit empty image id list also posts no imageIds key', async () => {
+    const post = jest.fn(async (_path: string, body: { clientMessageId: string }) => ({
+      message: message({ id: 'm9', seq: 9, role: 'user', clientMessageId: body.clientMessageId }),
+      jobId: null,
+    }))
+    const h = makeHarness({ post })
+
+    await h.ctl.send('hi', [])
+
+    expect(post.mock.calls[0][1]).toEqual({ text: 'hi', clientMessageId: expect.any(String) })
+  })
+
+  test('AC-9: the optimistic echo of a send carries images: []', async () => {
+    const d = deferred<{ message: ChatMessageDto; jobId: null }>()
+    const post = jest.fn(() => d.promise)
+    const h = makeHarness({ post })
+
+    const pending = h.ctl.send('hi', ['i1'])
+    await settle()
+
+    const echo = h.ctl.messages.value.find(m => m.id.startsWith('local:'))
+    expect(echo).toBeDefined()
+    expect(echo?.images).toEqual([])
+    expect(echo?.content).toBe('hi')
+
+    d.resolve({ message: message({ id: 'm9', seq: 9, role: 'user', clientMessageId: echo?.clientMessageId ?? null }), jobId: null })
+    await settle()
+    await pending
+  })
+
+  test('the closing retry reposts the same text and image ids', async () => {
+    let threadGets = 0
+    const get = jest.fn(async (path: string) => {
+      if (path === THREAD_PATH) {
+        threadGets += 1
+        return thread({ sendRefusal: threadGets >= 2 ? 'closing' : null })
+      }
+      if (path === MESSAGES_PATH) return { items: [] }
+      throw new Error(`unexpected path ${path}`)
+    })
+    let attempts = 0
+    const post = jest.fn(async (_path: string, body: { clientMessageId: string }) => {
+      attempts += 1
+      if (attempts === 1) throw new ApiError(409, 'threads.closing')
+      return { message: message({ id: 'm9', seq: 9, role: 'user', clientMessageId: body.clientMessageId }), jobId: null }
+    })
+    const h = makeHarness({ get, post })
+    await h.ctl.load()
+    h.ctl.start()
+    h.handlers.onLiveChange(true)
+
+    const result = h.ctl.send('hi', ['i1'])
+    await settle()
+    expect(post).toHaveBeenCalledTimes(1)
+    h.advance(2000)
+    await settle()
+    const out = await result
+
+    expect(out).toEqual({ ok: true })
+    expect(post).toHaveBeenCalledTimes(2)
+    const [, first] = post.mock.calls[0]
+    const [, second] = post.mock.calls[1]
+    expect(second).toEqual(first)
+    expect(second).toMatchObject({ text: 'hi', imageIds: ['i1'] })
+  })
+})

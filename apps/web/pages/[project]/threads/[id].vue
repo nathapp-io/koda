@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
+import { apiPath } from '~/lib/api-path'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import { allowedThreadModes } from '~/lib/thread-mode-access'
 import type { ThreadApprovalDecision, ThreadMode } from '~/lib/thread-types'
@@ -45,6 +46,14 @@ const auth = useAuth()
 // creator control (`isCreator`) is what covers those.
 const { permissions } = useProjectPermissions(slug)
 const toast = useAppToast()
+
+/** thread-images US-014: the project-scoped upload route the composer's attach control POSTs to. */
+const uploadPath = apiPath`/projects/${slug}/thread-images`
+/**
+ * thread-images US-014: an image upload needs `thread.image.upload` in this project (the key the upload route
+ * declares). It is never ownable, so `has` is the right question; the read fails closed while pending.
+ */
+const canUploadImages = computed(() => permissions.value.has('thread.image.upload'))
 
 const isCreator = computed(() => controller.thread.value !== null && controller.thread.value.createdById === auth.user.value?.id)
 const canManage = computed(() => permissions.value.has('thread.archive'))
@@ -98,9 +107,12 @@ async function runAction(action: () => Promise<ThreadActionResult>): Promise<voi
 /**
  * US-001: the send route is approval-gated, so `{ ok: false, pendingApproval }` means nothing was written
  * and nothing failed — the composer names the returned request itself, so no error is toasted here.
+ *
+ * thread-images US-014: the composer's image ids travel with the text, and the controller puts them in the body
+ * only when there is at least one.
  */
-const onSend = async (text: string): Promise<ThreadActionResult> => {
-  const result = await controller.send(text)
+const onSend = async (text: string, imageIds: string[]): Promise<ThreadActionResult> => {
+  const result = await controller.send(text, imageIds)
   if (!result.ok && result.pendingApproval === undefined) toast.error(extractApiError(result.error))
   return result
 }
@@ -187,6 +199,8 @@ const onDiscard = (): Promise<void> => runAction(() => controller.discard())
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend })"
         :show-stop="canStop && isTurnRunning(controller.messages.value)"
         :send="onSend"
+        :upload-path="uploadPath"
+        :can-upload-images="canUploadImages"
         @stop="onStop"
       />
       <FleetThreadsThreadFlowsPanel :slug="slug" :thread-id="threadId" />
