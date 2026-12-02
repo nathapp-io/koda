@@ -129,6 +129,7 @@ describeDb('two-step sign-in (PG)', () => {
     try {
       const response = await complete({ challengeToken, recoveryCode: recoveryCodes[0], '2fa': authenticator.generate(secret) }).expect(403);
       expect(response.body.ret).toBe(40006);
+      expect(await sessions()).toBe(0);
       expect(consume).not.toHaveBeenCalled();
       const code = await db.twoFactorRecoveryCode.findUniqueOrThrow({ where: { userId_codeHash: { userId, codeHash: hashRecoveryCode(recoveryCodes[0]) } } });
       expect(code.usedAt).toBeNull();
@@ -143,6 +144,7 @@ describeDb('two-step sign-in (PG)', () => {
     try {
       const response = await complete({ challengeToken, recoveryCode: '' }).expect(403);
       expect(response.body.ret).toBe(40006);
+      expect(await sessions()).toBe(0);
       expect(consume).not.toHaveBeenCalled();
     } finally {
       consume.mockRestore();
@@ -155,6 +157,7 @@ describeDb('two-step sign-in (PG)', () => {
     try {
       const response = await complete({ challengeToken, recoveryCode: '   ' }).expect(403);
       expect(response.body.ret).toBe(40006);
+      expect(await sessions()).toBe(0);
       expect(consume).not.toHaveBeenCalled();
     } finally {
       consume.mockRestore();
@@ -170,6 +173,7 @@ describeDb('two-step sign-in (PG)', () => {
     try {
       const response = await complete({ challengeToken, recoveryCode }).expect(403);
       expect(response.body.ret).toBe(40006);
+      expect(await sessions()).toBe(0);
       expect(consume).not.toHaveBeenCalled();
     } finally {
       consume.mockRestore();
@@ -182,6 +186,7 @@ describeDb('two-step sign-in (PG)', () => {
     try {
       const response = await complete({ challengeToken, recoveryCode: 'not-a-code' }).expect(403);
       expect(response.body.ret).toBe(40006);
+      expect(await sessions()).toBe(0);
       expect(consume).not.toHaveBeenCalled();
     } finally {
       consume.mockRestore();
@@ -198,6 +203,7 @@ describeDb('two-step sign-in (PG)', () => {
     try {
       const response = await complete({ challengeToken, recoveryCode }).expect(403);
       expect(response.body.ret).toBe(40006);
+      expect(await sessions()).toBe(0);
       expect(consume).not.toHaveBeenCalled();
     } finally {
       consume.mockRestore();
@@ -230,6 +236,7 @@ describeDb('two-step sign-in (PG)', () => {
     const { challengeToken } = await challenge();
     const response = await complete({ challengeToken }).expect(403);
     expect(response.body.ret).toBe(40005);
+    expect(await sessions()).toBe(0);
   });
 
   it('AC-10: a TOTP already used on another challenge is refused as replay', async () => {
@@ -238,6 +245,7 @@ describeDb('two-step sign-in (PG)', () => {
     resetThrottle(app);
     const response = await complete({ challengeToken: (await challenge()).challengeToken, '2fa': totp }).expect(403);
     expect(response.body.ret).toBe(40006);
+    expect(await sessions()).toBe(1);
   });
 
   it('AC-11: recovery store failure answers 503/40009 without issuing a session', async () => {
