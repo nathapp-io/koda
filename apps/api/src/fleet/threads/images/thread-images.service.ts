@@ -87,14 +87,14 @@ export class ThreadImagesService {
 
   /** Read only an image attached to the fenced THREAD job's conversation. */
   async readForRunner(runnerId: string, jobId: string, leaseEpochRaw: string | undefined, imageId: string): Promise<Readable> {
-    const leaseEpoch = Number(leaseEpochRaw);
-    if (leaseEpochRaw === undefined || !Number.isInteger(leaseEpoch) || leaseEpoch < 0) {
-      throw new ConflictAppException({}, 'fleet.jobState');
-    }
-
     const outcome = await this.txManager.run(async () => {
       const job = await this.jobs.lockById(jobId);
       if (!job || !isThreadKind(job.command)) return { kind: 'missing' as const };
+
+      const leaseEpoch = Number(leaseEpochRaw);
+      if (leaseEpochRaw === undefined || leaseEpochRaw.trim() === '' || !Number.isInteger(leaseEpoch) || leaseEpoch < 0) {
+        return { kind: 'invalid-lease' as const };
+      }
       if (!this.fence.holds(job, runnerId, leaseEpoch)) {
         await this.fence.abandon(runnerId, job, leaseEpoch);
         return { kind: 'fenced' as const };
@@ -109,6 +109,7 @@ export class ThreadImagesService {
     });
 
     if (outcome.kind === 'missing' || outcome.kind === 'image-missing') throw new NotFoundAppException({}, 'threads.imageNotFound');
+    if (outcome.kind === 'invalid-lease') throw new ConflictAppException({}, 'fleet.jobState');
     if (outcome.kind === 'fenced') throw new ConflictAppException({}, 'fleet.jobState');
     if (outcome.kind === 'state') throw new ConflictAppException({ state: outcome.state }, 'fleet.jobState');
     if (outcome.kind === 'expired') throw new ThreadImageException(410, 'threads.imageExpired');

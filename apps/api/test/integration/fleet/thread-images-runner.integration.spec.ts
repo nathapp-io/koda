@@ -66,8 +66,10 @@ describeIntegration('runner thread image read (PG, thread-images US-009)', () =>
     await prisma.fleetJob.update({ where: { id: job.id }, data: { state, runnerId, leaseEpoch: 17 } });
     return { jobId: job.id, image, threadId };
   };
-  const read = (jobId: string, imageId: string, leaseEpoch = 17, auth = runnerAuth()) =>
-    request(server).get(`/api/fleet/runner/jobs/${jobId}/thread-images/${imageId}?leaseEpoch=${leaseEpoch}`).set(auth);
+  const read = (jobId: string, imageId: string, leaseEpoch: number | string | undefined = 17, auth = runnerAuth()) => {
+    const query = leaseEpoch === undefined ? '' : `?leaseEpoch=${leaseEpoch}`;
+    return request(server).get(`/api/fleet/runner/jobs/${jobId}/thread-images/${imageId}${query}`).set(auth);
+  };
 
   beforeAll(async () => {
     artifactDir = mkdtempSync(join(tmpdir(), 'koda-thread-image-runner-'));
@@ -88,6 +90,13 @@ describeIntegration('runner thread image read (PG, thread-images US-009)', () =>
       if (savedArtifactDir === undefined) delete process.env['FLEET_ARTIFACT_DIR']; else process.env['FLEET_ARTIFACT_DIR'] = savedArtifactDir;
       if (savedThreadsEnabled === undefined) delete process.env['FLEET_THREADS_ENABLED']; else process.env['FLEET_THREADS_ENABLED'] = savedThreadsEnabled;
       rmSync(artifactDir, { recursive: true, force: true });
+    }
+  });
+
+  it('F1: missing job answers 404 before absent or malformed leaseEpoch validation', async () => {
+    for (const leaseEpoch of [undefined, 'not-a-number']) {
+      const response = await read('missing-job', 'missing-image', leaseEpoch).expect(404);
+      expect(response.body.ret).not.toBe(0);
     }
   });
 
