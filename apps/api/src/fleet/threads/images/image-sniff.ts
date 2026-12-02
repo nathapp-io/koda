@@ -6,6 +6,7 @@ export interface ImageDimensions {
 }
 
 const unknownDimensions = (): ImageDimensions => ({ width: null, height: null });
+const MAX_SIGNED_INT = 0x7fffffff;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 export function sniffImage(bytes: Uint8Array): ImageMime | null {
@@ -38,7 +39,10 @@ export function imageDimensions(mime: string, bytes: Uint8Array): ImageDimension
     ) {
       return unknownDimensions();
     }
-    return { width: readUInt32BE(bytes, 16), height: readUInt32BE(bytes, 20) };
+    const width = readUInt32BE(bytes, 16);
+    const height = readUInt32BE(bytes, 20);
+    if (width < 1 || width > MAX_SIGNED_INT || height < 1 || height > MAX_SIGNED_INT) return unknownDimensions();
+    return { width, height };
   }
 
   if (mime === 'image/gif') {

@@ -36,6 +36,11 @@ describe('sniffImage', () => {
 
 describe('imageDimensions', () => {
   it('AC-7: reads PNG dimensions from IHDR', () => expect(imageDimensions('image/png', png(640, 480))).toEqual({ width: 640, height: 480 }));
+  it('returns null dimensions when PNG IHDR values are outside the positive signed-Int range', () => {
+    expect(imageDimensions('image/png', png(0x80000000, 480))).toEqual({ width: null, height: null });
+    expect(imageDimensions('image/png', png(640, 0))).toEqual({ width: null, height: null });
+    expect(imageDimensions('image/png', png(0x7fffffff, 0x7fffffff))).toEqual({ width: 0x7fffffff, height: 0x7fffffff });
+  });
   it('AC-8: reads GIF logical screen dimensions', () => {
     const bytes = Buffer.alloc(10);
     ascii('GIF89a').copy(bytes);
