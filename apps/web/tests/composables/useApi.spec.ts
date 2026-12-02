@@ -833,3 +833,69 @@ describe('US-003 B2: isUnavailableError recognizes every shape a caller receives
     expect(mod.isUnavailableError('403')).toBe(false)
   })
 })
+/**
+ * thread-images US-013 AC-5 / AC-13: `postRaw` carries a blob with its own content type, and `post`
+ * keeps the JSON object-body contract it has always had.
+ *
+ * Both go through the same `request()` helper, which is what keeps SSR cookie forwarding, the locale
+ * headers and the client 401 retry identical to every other call — the two assertions below are the
+ * wire contract of that sharing.
+ */
+describe('US-013 AC-5, AC-13: $api.postRaw sends raw bytes and $api.post keeps its JSON body', () => {
+  const g = globalThis as Record<string, unknown>
+
+  beforeEach(() => {
+    g.__JEST_IS_SERVER__ = false
+    g.useRuntimeConfig = () => ({
+      public: { apiBaseUrl: 'http://localhost:3100' },
+      apiInternalUrl: 'http://localhost:3100',
+    })
+    // The locale comes from the Nuxt app composer (see resolveApiLocale): no component here.
+    g.useNuxtApp = () => ({ $i18n: { locale: ref('en') } })
+  })
+
+  afterEach(() => {
+    g.__JEST_IS_SERVER__ = false
+    delete g.$fetch
+    delete g.useNuxtApp
+    delete g.useRuntimeConfig
+  })
+
+  test('AC-5: postRaw POSTs the blob to the API base URL plus the path, with that Content-Type', async () => {
+    const stored = { id: 'img_1', mime: 'image/png', sizeBytes: 4, width: 1, height: 1 }
+    const fetchMock = jest.fn(async () => ({ ret: 0, data: stored }))
+    g.$fetch = fetchMock
+
+    const mod = await import(`${composablePath}`)
+    const blob = new Blob([new Uint8Array(4)], { type: 'image/png' })
+
+    await expect(mod.useApi().$api.postRaw('/x', blob, 'image/png')).resolves.toEqual(stored)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, calledOpts] = fetchMock.mock.calls[0] as [string, Record<string, unknown>]
+    expect(url).toBe('http://localhost:3100/x')
+    expect(calledOpts.method).toBe('POST')
+    expect(calledOpts.body).toBe(blob)
+    const headers = (calledOpts.headers ?? {}) as Record<string, string>
+    expect(headers['Content-Type']).toBe('image/png')
+    // Sharing request() means the locale headers are still there.
+    expect(headers['Accept-Language']).toBe('en')
+  })
+
+  test('AC-13: post still forwards its object body, unchanged and without a raw content type', async () => {
+    const fetchMock = jest.fn(async () => ({ ret: 0, data: { ok: true } }))
+    g.$fetch = fetchMock
+
+    const mod = await import(`${composablePath}`)
+    const body = { text: 'hi' }
+
+    await expect(mod.useApi().$api.post('/x', body)).resolves.toEqual({ ok: true })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, calledOpts] = fetchMock.mock.calls[0] as [string, Record<string, unknown>]
+    expect(url).toBe('http://localhost:3100/x')
+    expect(calledOpts.method).toBe('POST')
+    expect(calledOpts.body).toBe(body)
+    expect((calledOpts.headers as Record<string, string>)['Content-Type']).toBeUndefined()
+  })
+})

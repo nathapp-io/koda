@@ -349,6 +349,17 @@ export const useApi = () => {
   const post = <T = unknown>(path: string, body: Record<string, unknown> = {}, options: Record<string, unknown> = {}) =>
     request<T>(`${baseURL}${path}`, { ...options, method: 'POST', body })
 
+  /**
+   * thread-images US-013: POST a raw body — an image's own bytes — with that body's `Content-Type`.
+   *
+   * It goes through the same `request()` as `post()`, so the base URL, the locale headers, SSR cookie
+   * forwarding and the client 401 retry are identical; only the body differs. The upload route reads
+   * the request as a byte stream (the raw file *is* the body) and would refuse a JSON envelope, which
+   * is why this is a separate call rather than a `post()` option.
+   */
+  const postRaw = <T = unknown>(path: string, body: Blob, contentType: string): Promise<T> =>
+    request<T>(`${baseURL}${path}`, { method: 'POST', body, headers: { 'Content-Type': contentType } })
+
   const patch = <T = unknown>(path: string, body: Record<string, unknown> = {}, options: Record<string, unknown> = {}) =>
     request<T>(`${baseURL}${path}`, { ...options, method: 'PATCH', body })
 
@@ -375,6 +386,7 @@ export const useApi = () => {
     $api: {
       get,
       post,
+      postRaw,
       put,
       patch,
       delete: delete_,

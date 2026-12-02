@@ -1444,6 +1444,23 @@
         "readOnly": "You can read this thread, but only the creator can send messages.",
         "pendingApproval": "Message pending approval: {id}"
       },
+      "images": {
+        "attach": "Attach images",
+        "attachHint": "PNG, JPEG, GIF or WebP — up to 10 images, 15,728,640 bytes in total",
+        "uploading": "Uploading…",
+        "progress": "{percent}% uploaded",
+        "remove": "Remove {name}",
+        "open": "Open image full size",
+        "close": "Close",
+        "fullSize": "Image",
+        "expired": "This image has expired and can no longer be shown.",
+        "refused": {
+          "type": "Only PNG, JPEG, GIF and WebP images can be attached.",
+          "tooLarge": "Each image must be at most 3,932,160 bytes.",
+          "full": "A message can carry at most 10 images.",
+          "total": "The images of one message must total at most 15,728,640 bytes."
+        }
+      },
       "costs": {"title": "Costs", "spendingCap": "Thread spending cap", "spent": "{amount} spent so far", "spendingCapHint": "This thread's own runs stop once they have spent this much. The thread's creator can raise it."},
       "controls": {
         "endSession": "End session",
@@ -1682,6 +1699,7 @@
       "thread_modes": "Runner does not support this thread mode",
       "threads_disabled": "Threads are disabled on this runner",
       "thread_write": "Runner cannot perform thread writes",
+      "thread_images": "Runner cannot read thread images",
       "project_threads": "Runner cannot host project threads",
       "workspace_threads": "Runner cannot host workspace threads"
     },
