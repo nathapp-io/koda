@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { TwoFactorService } from './two-factor/two-factor.service';
 import { TwoFactorChallengeDto, TwoFactorSetupDto } from './two-factor/dto/two-factor.dto';
 import { JwtStrategyProvider, JwtRefreshStrategyProvider } from '@nathapp/nestjs-auth';
-import type { TwoFactorChallenge } from '@nathapp/nestjs-auth-2fa';
+import { toTwoFactorChallengeResponse, type TwoFactorChallenge } from '@nathapp/nestjs-auth-2fa';
 import { AuthException, ForbiddenAppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { CacheManager } from '@nathapp/nestjs-cache';
@@ -179,12 +179,7 @@ export class AuthService {
             binding: passwordFingerprint(user.passwordHash),
           }),
         );
-        return {
-          twoFactorRequired: true,
-          enrollmentRequired: false,
-          challengeToken: challenge.token,
-          expiresAt: challenge.expiresAt.toISOString(),
-        };
+        return { ...toTwoFactorChallengeResponse(challenge), enrollmentRequired: false };
       }
 
       // account-2fa US-008: an instance that requires a second factor refuses the session to an account
@@ -329,12 +324,7 @@ export class AuthService {
         binding: passwordFingerprint(user.passwordHash),
       }),
     );
-    return {
-      twoFactorRequired: true,
-      enrollmentRequired: true,
-      challengeToken: challenge.token,
-      expiresAt: challenge.expiresAt.toISOString(),
-    };
+    return { ...toTwoFactorChallengeResponse(challenge), enrollmentRequired: true };
   }
 
   /**
