@@ -205,10 +205,10 @@ describeDb('account 2FA recovery-code regeneration (PG)', () => {
     expect(response.body).toMatchObject({ ret: 40006, message: 'The two-factor code is incorrect' });
   });
 
-  it('AC-11: a user whose 2FA is off answers 403 with 40005 for any six-digit code', async () => {
+  it('AC-11: a user whose 2FA is off answers 403 with 40008 (enrollment required) for any six-digit code', async () => {
     const response = await regenerate({ password: TEST_PASSWORD, '2fa': '123456' }).expect(403);
 
-    expect(response.body).toMatchObject({ ret: 40005, message: 'Enter your two-factor code' });
+    expect(response.body).toMatchObject({ ret: 40008, message: 'Set up two-factor authentication first' });
     // No enrollment was created by the attempt, and no codes were issued.
     expect(await db.userTwoFactor.findUnique({ where: { userId } })).toBeNull();
     expect(await codeRows()).toEqual([]);

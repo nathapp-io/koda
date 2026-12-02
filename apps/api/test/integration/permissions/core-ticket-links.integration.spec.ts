@@ -355,7 +355,7 @@ describeIntegration('ticket link creators and route keys (US-006)', () => {
     expect(res.status).toBe(403);
     expect(res.body.ret).toBe(40003);
     // `projects` has no 40003 sentence, so the i18n lookup answers the key itself.
-    expect(res.body.message).toBe('projects.40003');
+    expect(res.body.message).toBe('Access denied');
   }, TIMEOUT);
 
   // -------------------------------------------------------------------------

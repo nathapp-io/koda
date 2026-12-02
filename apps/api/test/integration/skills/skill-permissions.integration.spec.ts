@@ -31,7 +31,7 @@ describeIntegration('US-006 skills route permissions', () => {
     expect(res.body.ret).toBe(40003);
     expect(res.body.message).toBe(code === 'permissions'
       ? 'You do not have permissions to perform this action'
-      : 'projects.40003');
+      : 'Access denied');
   };
   const listSources = (token: string) => request(server).get('/api/admin/skills/sources').set(auth(token));
   const createSource = (token: string, repo: string) => request(server).post('/api/admin/skills/sources').set(auth(token))

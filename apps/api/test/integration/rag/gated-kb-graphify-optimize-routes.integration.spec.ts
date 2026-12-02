@@ -100,7 +100,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
     await db.project.update({ where: { id: world.projectId }, data: { graphifyEnabled: false } });
     const res = await post('import/graphify');
     expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ message: 'rag.graphifyDisabled.-2' });
+    expect(res.body).toMatchObject({ ret: -2, message: 'Graphify is disabled for this project' });
     expect(await db.approvalRequest.count()).toBe(0);
   });
   it('AC-5: approved optimize settles executed with its result', async () => {

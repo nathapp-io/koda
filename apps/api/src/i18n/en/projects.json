@@ -10,5 +10,6 @@
   },
   "404": "Project not found",
   "409": "Project {field} is already in use",
-  "-2": "Validation error"
+  "-2": "Validation error",
+  "40003": "Access denied"
 }

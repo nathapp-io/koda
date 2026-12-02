@@ -174,7 +174,7 @@ describeIntegration('VCS permission keys over HTTP (binding-only principals)', (
   });
 
   it('AC-13: no access fails project membership before permission checking', async () => {
-    refused(await request(server).get(BASE).set(auth('outsider')).expect(403), 'projects');
+    refused(await request(server).get(BASE).set(auth('outsider')).expect(403), 'Access denied');
   });
 
   it('AC-14: public intake accepts a signed payload and ignores polling connections', async () => {
@@ -192,7 +192,7 @@ describeIntegration('VCS permission keys over HTTP (binding-only principals)', (
   it('AC-15: public intake still rejects a bad signature with vcs_webhook', async () => {
     const response = await request(server).post(`${BASE}-webhook`)
       .set('x-hub-signature-256', `sha256=${'0'.repeat(64)}`).send({ action: 'opened' }).expect(401);
-    expect(response.body.message).toContain('vcs_webhook');
+    expect(response.body.message).toBe('Invalid webhook signature');
     expect(response.body.ret).not.toBe(0);
   });
 });

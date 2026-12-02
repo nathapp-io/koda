@@ -25,7 +25,7 @@ const describeIntegration = canRunDbTests() ? describe : describe.skip;
 vi.setConfig({ testTimeout: 30_000 });
 
 /** `projects` declares no 40003 sentence, so the i18n lookup answers the key itself. */
-const PROJECTS_FORBIDDEN = 'projects.40003';
+const PROJECTS_FORBIDDEN = 'Access denied';
 
 const user = (id: string): PrincipalRef => ({ type: 'USER', id });
 const agent = (id: string): PrincipalRef => ({ type: 'AGENT', id });

@@ -50,8 +50,8 @@ const INVALID_EXPORT_FIELD = (MEMORY_CATALOG.export as Record<string, string>)['
 
 /**
  * The 403 sentence of one refusing namespace: `permissions.40003` for a refused key, `projects.40003` for a
- * refused project access. `projects` declares no such entry, so a membership refusal ships the raw key — which
- * is exactly what tells the two apart.
+ * refused project access. Both namespaces declare the entry, and the two sentences differ, which is what tells
+ * the two apart.
  */
 const refusalMessage = (namespace: 'permissions' | 'projects'): string => {
   const messages = JSON.parse(
