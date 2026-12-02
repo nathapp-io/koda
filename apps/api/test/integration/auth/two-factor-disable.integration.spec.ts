@@ -5,7 +5,7 @@ import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
-import { TwoFactorChallengeStore, hashChallengeToken, passwordFingerprint } from '../../../src/auth/two-factor/two-factor-challenge.store';
+import { PrismaTwoFactorChallengeStore, hashChallengeToken, passwordFingerprint } from '../../../src/auth/two-factor/two-factor-challenge.store';
 import { AuthSessionService } from '../../../src/auth/sessions/auth-session.service';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
@@ -169,7 +169,7 @@ describeDb('account 2FA disable (PG)', () => {
     const token = randomUUID();
     const challenge = await signInChallenge(token);
     const sessionCount = await db.authSession.count({ where: { userId } });
-    const store = app.get(TwoFactorChallengeStore);
+    const store = app.get(PrismaTwoFactorChallengeStore);
     const consume = store.consume.bind(store);
     const consumed = Promise.withResolvers<void>();
     const resume = Promise.withResolvers<void>();

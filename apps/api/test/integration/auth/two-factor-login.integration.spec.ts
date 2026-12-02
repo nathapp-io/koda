@@ -5,7 +5,12 @@ import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
-import { TwoFactorChallengeStore, hashChallengeToken, passwordFingerprint } from '../../../src/auth/two-factor/two-factor-challenge.store';
+import {
+  CHALLENGE_TTL_SECONDS,
+  PrismaTwoFactorChallengeStore,
+  hashChallengeToken,
+  passwordFingerprint,
+} from '../../../src/auth/two-factor/two-factor-challenge.store';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -174,7 +179,11 @@ describeDb('two-step sign-in (PG)', () => {
   });
 
   it('AC-15: an enrollment challenge cannot complete the sign-in route', async () => {
-    const issued = await withTestActor({ type: 'SYSTEM', id: 'seed' }, () => app.get(TwoFactorChallengeStore).create(userId, passwordHash, true));
+    const issued = await withTestActor({ type: 'SYSTEM', id: 'seed' }, () => app.get(PrismaTwoFactorChallengeStore).issue(userId, {
+      kind: 'enrollment',
+      ttlSeconds: CHALLENGE_TTL_SECONDS,
+      binding: passwordFingerprint(passwordHash),
+    }));
     await complete({ challengeToken: issued.token, '2fa': authenticator.generate(secret) }).expect(401);
     expect(await sessions()).toBe(0);
   });

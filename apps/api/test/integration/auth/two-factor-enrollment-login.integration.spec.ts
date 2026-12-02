@@ -5,7 +5,7 @@ import { authenticator } from 'otplib';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
-import { TwoFactorChallengeStore } from '../../../src/auth/two-factor/two-factor-challenge.store';
+import { PrismaTwoFactorChallengeStore, CHALLENGE_TTL_SECONDS, hashChallengeToken, passwordFingerprint } from '../../../src/auth/two-factor/two-factor-challenge.store';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -109,10 +109,17 @@ describeDb('enrollment at sign-in with the encryption key set (PG)', () => {
   const signInChallenge = async (): Promise<string> => {
     const issued = await withTestActor(
       { type: 'SYSTEM', id: 'seed' },
-      () => app.get(TwoFactorChallengeStore).create(userId, passwordHash, false),
+      () => app.get(PrismaTwoFactorChallengeStore).issue(userId, {
+        kind: 'signIn',
+        ttlSeconds: CHALLENGE_TTL_SECONDS,
+        binding: passwordFingerprint(passwordHash),
+      }),
     );
     return issued.token;
   };
+  /** The stored row of a presented token: only its hash is written, so this is how a test reads its budget. */
+  const challengeRow = (token: string) =>
+    db.twoFactorChallenge.findUniqueOrThrow({ where: { tokenHash: hashChallengeToken(token) } });
 
   beforeAll(async () => {
     await resetDb();
@@ -232,6 +239,17 @@ describeDb('enrollment at sign-in with the encryption key set (PG)', () => {
     await setup(challengeToken).expect(401);
 
     expect(await factor()).toBeNull();
+  });
+
+  it('US-001 AC-11: a sign-in challenge presented to setup answers 401 and keeps its attempt budget', async () => {
+    await requireEnrollment(true);
+    const challengeToken = await signInChallenge();
+
+    await setup(challengeToken).expect(401);
+
+    // The claim is filtered by kind, so the refused presentation is not even counted: the sign-in
+    // challenge's budget is untouched, and the enrollment route cannot be used to burn it.
+    expect((await challengeRow(challengeToken)).attempts).toBe(0);
   });
 
   it('AC-10: a challenge that already completed cannot enroll again', async () => {

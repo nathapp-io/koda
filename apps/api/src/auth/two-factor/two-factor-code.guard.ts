@@ -1,18 +1,17 @@
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
-import { TwoFactorForceGuard } from '@nathapp/nestjs-auth-2fa';
+import { TwoFactorForceGuard, type TwoFactorChallenge } from '@nathapp/nestjs-auth-2fa';
 import { AuthException, TwoFactorInvalidException } from '@nathapp/nestjs-common';
 import { runWithActionContext } from '../../action-context/action-context';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { isUserPrincipal, type KodaPrincipal } from '../principal/koda-principal.types';
 import { RecoveryCodeService } from './recovery-code.service';
-import type { ClaimedChallenge } from './two-factor-challenge.store';
 
 /** The part of the request this guard reads: the principal the combined-auth guard set, and the body. */
 interface TwoFactorCodeRequest {
   user?: KodaPrincipal | { id: string };
   body?: unknown;
   /** Set by `TwoFactorChallengeGuard` on the sign-in route: the challenge this request holds. */
-  twoFactorChallenge?: ClaimedChallenge;
+  twoFactorChallenge?: TwoFactorChallenge;
 }
 
 /** The body field that presents a recovery code instead of a TOTP code, the name `TwoFactorCodeDto` uses. */

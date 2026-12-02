@@ -16,7 +16,7 @@ import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { RecoveryCodeService } from './recovery-code.service';
 import { TwoFactorCodeGuard } from './two-factor-code.guard';
 import { TwoFactorChallengeGuard } from './two-factor-challenge.guard';
-import { TwoFactorChallengeStore } from './two-factor-challenge.store';
+import { PrismaTwoFactorChallengeStore } from './two-factor-challenge.store';
 import { TwoFactorStoreModule } from './two-factor-store.module';
 import { TwoFactorService } from './two-factor.service';
 
@@ -43,7 +43,7 @@ import { TwoFactorService } from './two-factor.service';
  * above, which exports them — and `TwoFactorCodeGuard` wraps it with recovery-code consumption. Both are
  * exported for the same reason the others are: the controller that applies them lives in `AuthModule`.
  *
- * US-005 adds the sign-in challenge the disable route deletes: `TwoFactorChallengeStore` (its writes) and
+ * US-005 adds the sign-in challenge the disable route deletes: `PrismaTwoFactorChallengeStore` (its writes) and
  * `TwoFactorChallengeGuard` (the claim a sign-in route makes before checking a code). They live here, not
  * in `AuthModule`, because they are two-factor data access like the rest; US-006 completes the sign-in
  * that reads them.
@@ -77,7 +77,7 @@ import { TwoFactorService } from './two-factor.service';
   controllers: [InstanceSecurityController],
   providers: [
     TwoFactorService, RecoveryCodeService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorCodeGuard,
-    TwoFactorChallengeStore, TwoFactorChallengeGuard, InstanceSecurityService, InstanceSecurityRouteCommands,
+    PrismaTwoFactorChallengeStore, TwoFactorChallengeGuard, InstanceSecurityService, InstanceSecurityRouteCommands,
   ],
   exports: [
     TwoFactorAuthModule,
@@ -86,7 +86,7 @@ import { TwoFactorService } from './two-factor.service';
     CurrentPasswordGuard,
     TwoFactorForceGuard,
     TwoFactorCodeGuard,
-    TwoFactorChallengeStore,
+    PrismaTwoFactorChallengeStore,
     TwoFactorChallengeGuard,
     InstanceSecurityService,
   ],

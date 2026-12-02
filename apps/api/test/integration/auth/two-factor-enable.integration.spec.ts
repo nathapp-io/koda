@@ -4,7 +4,7 @@ import { authenticator } from 'otplib';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
-import { TwoFactorChallengeStore } from '../../../src/auth/two-factor/two-factor-challenge.store';
+import { PrismaTwoFactorChallengeStore } from '../../../src/auth/two-factor/two-factor-challenge.store';
 import { PrismaTwoFactorRepository } from '../../../src/auth/two-factor/prisma-two-factor.repository';
 import { PrismaAuthRepository } from '../../../src/auth/prisma-auth.repository';
 import { PrismaClient } from '../../../src/generated/prisma/client';
@@ -314,7 +314,7 @@ describeDb('account 2FA enable (PG)', () => {
     // interleaving in which an activation that locked the factor row first would hold it while its
     // recovery-code insert waits for that row, and the enrollment waits for the factor — a deadlock
     // Postgres answers by aborting one transaction (branch fix B7).
-    const challenges = app.get(TwoFactorChallengeStore, { strict: false });
+    const challenges = app.get(PrismaTwoFactorChallengeStore, { strict: false });
     const announcement: { open?: () => void } = {};
     const opened = new Promise<void>((resolve) => { announcement.open = resolve; });
     const release: { lift?: () => void } = {};

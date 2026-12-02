@@ -20,6 +20,7 @@ import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { TwoFactorCodeGuard } from './two-factor-code.guard';
+import { PrismaTwoFactorChallengeStore } from './two-factor-challenge.store';
 
 /**
  * account-2fa US-001 — the DI contract of the 2FA registration, without a database.
@@ -73,6 +74,18 @@ describe('TwoFactorModule', () => {
     expect(options.issuer).toBe('Koda');
     expect(options.guardOptions).toEqual({ from: 'body', field: '2fa' });
     expect(options.replayStore).toBeInstanceOf(PrismaTotpReplayStore);
+  });
+
+  /**
+   * US-001: the sign-in challenge store the guards claim through is the module's, exported so the
+   * controllers in `AuthModule` can be wired against the very instance the routes use.
+   */
+  it('US-001 DI: resolves and exports the Prisma sign-in challenge store', () => {
+    expect(moduleRef.get(PrismaTwoFactorChallengeStore, { strict: false }))
+      .toBeInstanceOf(PrismaTwoFactorChallengeStore);
+
+    const exported: unknown[] = Reflect.getMetadata('exports', TwoFactorModule) ?? [];
+    expect(exported).toContain(PrismaTwoFactorChallengeStore);
   });
 
   it('AC-7: the replay store is the store module’s instance, not a copy', () => {

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { TwoFactorService } from './two-factor/two-factor.service';
 import { TwoFactorChallengeDto, TwoFactorSetupDto } from './two-factor/dto/two-factor.dto';
 import { JwtStrategyProvider, JwtRefreshStrategyProvider } from '@nathapp/nestjs-auth';
+import type { TwoFactorChallenge } from '@nathapp/nestjs-auth-2fa';
 import { AuthException, ForbiddenAppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { CacheManager } from '@nathapp/nestjs-cache';
@@ -28,9 +29,9 @@ import { AuthSessionService } from './sessions/auth-session.service';
 import type { RefreshClient, SessionClient } from './sessions/refresh-client';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
 import {
-  TwoFactorChallengeStore,
+  CHALLENGE_TTL_SECONDS,
+  PrismaTwoFactorChallengeStore,
   passwordFingerprint,
-  type ClaimedChallenge,
 } from './two-factor/two-factor-challenge.store';
 import { InstanceSecurityService } from './two-factor/instance-security.service';
 import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../config/two-factor.config';
@@ -63,7 +64,7 @@ export class AuthService {
     private readonly audit: AuditRecorder,
     private readonly authSessions: AuthSessionService,
     private readonly passwordResetTokens: PasswordResetTokenStore,
-    private readonly twoFactorChallenges: TwoFactorChallengeStore,
+    private readonly twoFactorChallenges: PrismaTwoFactorChallengeStore,
     private readonly twoFactor: TwoFactorService,
     private readonly instanceSecurity: InstanceSecurityService,
     @Inject(TWO_FACTOR_CFG) private readonly twoFactorConfig: ITwoFactorConfig,
@@ -172,7 +173,11 @@ export class AuthService {
       await this.authRepo.lockUser(user.id);
       if (await this.twoFactor.isEnabled(user.id)) {
         const challenge = await bookkeeping('auth.two-factor-challenge', () =>
-          this.twoFactorChallenges.create(user.id, user.passwordHash, false),
+          this.twoFactorChallenges.issue(user.id, {
+            kind: 'signIn',
+            ttlSeconds: CHALLENGE_TTL_SECONDS,
+            binding: passwordFingerprint(user.passwordHash),
+          }),
         );
         return {
           twoFactorRequired: true,
@@ -229,7 +234,7 @@ export class AuthService {
    * path at all — it writes its factor and its session in one transaction under the same user lock — so
    * nothing here has to special-case it (branch fix B4).
    */
-  async completeTwoFactorLogin(challenge: ClaimedChallenge, client: SessionClient): Promise<AuthResponseDto> {
+  async completeTwoFactorLogin(challenge: TwoFactorChallenge, client: SessionClient): Promise<AuthResponseDto> {
     return await this.completeChallenge(challenge, client);
   }
 
@@ -243,7 +248,7 @@ export class AuthService {
    * this server has no master key. The write is bookkeeping under the setup reason, so the route records
    * no audit entry of its own — the enrollment records one when it completes.
    */
-  async startTwoFactorEnrollment(challenge: ClaimedChallenge): Promise<TwoFactorSetupDto> {
+  async startTwoFactorEnrollment(challenge: TwoFactorChallenge): Promise<TwoFactorSetupDto> {
     const user = await this.accountOf(challenge);
     return await this.twoFactor.setup(user.id, user.email);
   }
@@ -272,7 +277,7 @@ export class AuthService {
    *    commit.
    */
   async completeTwoFactorEnrollment(
-    challenge: ClaimedChallenge,
+    challenge: TwoFactorChallenge,
     code: string | undefined,
     client: SessionClient,
   ): Promise<AuthResponseDto & { recoveryCodes: string[] }> {
@@ -281,7 +286,7 @@ export class AuthService {
       if (
         locked === null
         || locked.disabled
-        || passwordFingerprint(locked.passwordHash) !== challenge.passwordFingerprint
+        || passwordFingerprint(locked.passwordHash) !== challenge.binding
       ) {
         throw new AuthException({}, 'auth');
       }
@@ -318,7 +323,11 @@ export class AuthService {
     }
 
     const challenge = await bookkeeping('auth.two-factor-challenge', () =>
-      this.twoFactorChallenges.create(user.id, user.passwordHash, true),
+      this.twoFactorChallenges.issue(user.id, {
+        kind: 'enrollment',
+        ttlSeconds: CHALLENGE_TTL_SECONDS,
+        binding: passwordFingerprint(user.passwordHash),
+      }),
     );
     return {
       twoFactorRequired: true,
@@ -335,7 +344,7 @@ export class AuthService {
    * account that was enabled then, and an administrative disable between the steps must not let it
    * enroll a factor or open a session.
    */
-  private async accountOf(challenge: ClaimedChallenge): Promise<UserDomain> {
+  private async accountOf(challenge: TwoFactorChallenge): Promise<UserDomain> {
     const user = await this.authRepo.findUserById(challenge.userId);
     if (!user || user.disabled) throw new AuthException({}, 'auth');
     return user;
@@ -346,7 +355,7 @@ export class AuthService {
    * enrollment writes its own transaction instead (see `completeTwoFactorEnrollment`), because it has to
    * activate a factor before the session exists and must not commit one without the other.
    */
-  private async completeChallenge(challenge: ClaimedChallenge, client: SessionClient): Promise<AuthResponseDto> {
+  private async completeChallenge(challenge: TwoFactorChallenge, client: SessionClient): Promise<AuthResponseDto> {
     // The spend is bookkeeping, not an audited action: a challenge row's lifecycle is not something an
     // operator reads the audit log for, and the session this may go on to issue has its own reason.
     const consumed = await bookkeeping(
@@ -357,7 +366,7 @@ export class AuthService {
 
     const user = await this.accountOf(challenge);
 
-    const fingerprint = challenge.passwordFingerprint;
+    const fingerprint = challenge.binding;
     return this.issueSession(user, client, async () => {
       const locked = await this.authRepo.lockUser(challenge.userId);
       return locked !== null
