@@ -186,6 +186,17 @@ describeIntegration('PrismaChatImageRepository (PG, thread-images US-003)', () =
     expect(await repo.findAttachedForThread(threadB, image.id)).toBeNull();
   });
 
+  it('AC-8: findAttachedForThread scopes by the attached message thread, not the stored threadId', async () => {
+    // `threadId` and `messageId` are independent columns and nothing in the schema keeps them in
+    // agreement, so a row whose stored threadId names one thread while its message belongs to another
+    // must answer for the message's thread only — never for the thread the stale column names.
+    const image = await repo.create(newImage());
+    await attach(image.id, threadA, messageB);
+
+    expect(await repo.findAttachedForThread(threadA, image.id)).toBeNull();
+    expect((await repo.findAttachedForThread(threadB, image.id))?.id).toBe(image.id);
+  });
+
   it('AC-3: findAttachedForJob answers the image of the job thread and null for another thread', async () => {
     const forA = await repo.create(newImage());
     await attach(forA.id, threadA, messageA);

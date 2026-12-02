@@ -60,7 +60,11 @@ export interface ChatImageRepository {
   create(row: NewChatImage): Promise<ChatImage>;
   /** How many of the uploader's images are not attached yet — the per-user upload quota. */
   countUnattached(uploaderId: string): Promise<number>;
-  /** The image when it is attached to a message of this thread, else null. An expired image is still answered: the read path decides 410. */
+  /**
+   * The image when it is attached to a message of this thread, else null. Scoped by the attached
+   * message's thread, not the stored `threadId`. An expired image is still answered: the read path
+   * decides 410.
+   */
   findAttachedForThread(threadId: string, imageId: string): Promise<ChatImage | null>;
   /** The image when it is attached to a message of the job's thread, else null. An expired image is still answered. */
   findAttachedForJob(jobId: string, imageId: string): Promise<ChatImage | null>;

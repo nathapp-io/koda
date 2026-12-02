@@ -90,9 +90,14 @@ export class PrismaChatImageRepository
     return this.db.chatImage.count({ where: { uploaderId, attachedAt: null } });
   }
 
+  /**
+   * Scoped through the attached message's thread, not the stored `threadId` column: the two are
+   * independent columns and nothing keeps them in agreement, so a stale `threadId` must never hand
+   * another thread's image to this one. An expired image is still answered — the read path decides 410.
+   */
   async findAttachedForThread(threadId: string, imageId: string): Promise<ChatImage | null> {
     const row = await this.db.chatImage.findFirst({
-      where: { id: imageId, threadId, attachedAt: { not: null } },
+      where: { id: imageId, attachedAt: { not: null }, message: { threadId } },
     });
     return row === null ? null : this.toDomain(row);
   }
