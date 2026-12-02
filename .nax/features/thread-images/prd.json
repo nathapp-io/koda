@@ -1,0 +1,1177 @@
+{
+  "project": "koda",
+  "feature": "thread-images",
+  "branchName": "feat/thread-images",
+  "createdAt": "2026-12-02T12:36:35.952Z",
+  "updatedAt": "2026-12-02T12:36:35.952Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Protocol image refs, limits and the threadImages capability",
+      "description": "**Goal** \u2014 Add backward-compatible image reference contracts, mirrored limits and strict runner capability parsing.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `THREAD_IMAGE_LIMITS` (new, `packages/fleet-protocol/src/threads.ts`, mirrored in the API):\n- `maxImages: 10` per message (nax-agent `MAX_IMAGES_PER_MESSAGE`);\n- `maxImageBytes: 3_932_160` raw per image (nax-agent `MAX_IMAGE_BASE64_CHARS` = 5,242,880 base64 characters);\n- `maxMessageBytes: 15_728_640` raw per message (nax-agent `MAX_REQUEST_IMAGE_BASE64_CHARS` = 20,971,520 base64 characters);\n- `maxUnattachedPerUser: 20`;\n- `mimeTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp']`.\n\n`apps/api/src/fleet/common/thread-jobs.ts`. Target: adds a mirror `THREAD_IMAGE_LIMITS` (`thread-jobs.spec.ts` pins mirrors equal, as for `PROJECT_CODE_LIMITS`).\n`parseCapabilitiesCore(raw)` (`apps/api/src/fleet/common/capabilities-core.ts`). Target: `threadImages` is strict like `threadWeb`: absent, or exactly `true`; any other value fails with `fail('threadImages')`.\n\n**Scope** \u2014 In: shared protocol types, RunnerCapabilities.threadImages, API mirror and capability parser. Out: image sniffing/storage (US-002\u2013004), attachment transactions (US-005\u2013006), placement gate (US-007), runner advertising/transport (US-011). Keep all existing optional-field behavior.\n\n**Interface** \u2014 `export interface ThreadImageRef { id: string; mime: string; sha256: string; sizeBytes: number }`; `ThreadInputPayload.images?: ThreadImageRef[]`; `initialMessage: { messageId: string; text: string; images?: ThreadImageRef[] } | null`; `export const THREAD_IMAGE_LIMITS` as in Limits. `RunnerCapabilities` adds `threadImages?: true`.\n\nVerification: extend thread-jobs mirror tests and capabilities parser tests; root type-check verifies every consumer without making that quality gate an AC. API runtime must not import protocol values from the workspace.",
+      "acceptanceCriteria": [
+        "[unit] The API's THREAD_IMAGE_LIMITS deep-equals the THREAD_IMAGE_LIMITS exported by @nathapp/fleet-protocol.",
+        "[unit] The API's THREAD_IMAGE_LIMITS equals { maxImages: 10, maxImageBytes: 3932160, maxMessageBytes: 15728640, maxUnattachedPerUser: 20, mimeTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] }.",
+        "[unit] parseCapabilitiesCore given an otherwise valid report with threadImages: true returns capabilities whose threadImages is true.",
+        "[unit] parseCapabilitiesCore given a valid report without threadImages returns capabilities with no threadImages property.",
+        "[unit] parseCapabilitiesCore given threadImages: 'yes' throws CapabilityValidationError naming threadImages."
+      ],
+      "tags": [
+        "thread-images",
+        "api",
+        "protocol",
+        "capabilities"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Additive optional contracts and strict parsing across four existing files using established mirror patterns."
+      },
+      "contextFiles": [
+        "packages/fleet-protocol/src/threads.ts",
+        "packages/fleet-protocol/src/index.ts",
+        "apps/api/src/fleet/common/thread-jobs.ts",
+        "apps/api/src/fleet/common/thread-jobs.spec.ts",
+        "apps/api/src/fleet/common/capabilities-core.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "packages/fleet-protocol/src/threads.ts",
+          "reason": "adds ThreadImageRef, THREAD_IMAGE_LIMITS, ThreadInputPayload.images and initialMessage.images."
+        },
+        {
+          "path": "packages/fleet-protocol/src/index.ts",
+          "reason": "adds the optional RunnerCapabilities.threadImages flag."
+        },
+        {
+          "path": "apps/api/src/fleet/common/thread-jobs.ts",
+          "reason": "adds the THREAD_IMAGE_LIMITS mirror."
+        },
+        {
+          "path": "apps/api/src/fleet/common/capabilities-core.ts",
+          "reason": "validates threadImages strictly and keeps it on the parsed capabilities."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Image type and size detection",
+      "description": "**Goal** \u2014 Implement pure magic-byte MIME detection and guarded header dimension extraction.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `sniffImage(bytes)` (`image-sniff.ts`): PNG `89 50 4E 47 0D 0A 1A 0A`; JPEG `FF D8 FF`; GIF `GIF87a` or `GIF89a`; WebP `RIFF`, four bytes, `WEBP`; anything else null.\n`imageDimensions(mime, bytes)`: PNG from IHDR; GIF from the logical screen; WebP from `VP8 ` (14-bit width and height), `VP8L` (14-bit plus one) or `VP8X` (24-bit plus one) chunks; JPEG, and any header too short for its chunk, answer `{ width: null, height: null }`.\n\n**Scope** \u2014 In: `apps/api/src/fleet/threads/images/image-sniff.ts` and adjacent pure unit specs; all byte length checks precede header reads. Out: upload I/O and HTTP errors (US-004), persistence (US-003), full decoding or transformations. Reading JPEG dimensions; JPEG stores null width and height. SVG and any type other than PNG, JPEG, GIF and WebP.\n\n**Interface** \u2014 `sniffImage(bytes)`; `imageDimensions(mime, bytes)`; nullable dimension result `{ width: null, height: null }`. Pure functions, no I/O.\n\nVerification: construct minimal byte fixtures for every signature and WebP chunk form, reject SVG and empty bytes, and confirm short headers do not throw.",
+      "acceptanceCriteria": [
+        "[unit] sniffImage given bytes starting with 89 50 4E 47 0D 0A 1A 0A answers image/png.",
+        "[unit] sniffImage given bytes starting with FF D8 FF answers image/jpeg.",
+        "[unit] sniffImage given bytes starting with GIF87a answers image/gif.",
+        "[unit] sniffImage given RIFF, four size bytes and WEBP answers image/webp.",
+        "[unit] sniffImage given an SVG document (<svg xmlns=...) answers null.",
+        "[unit] sniffImage given an empty buffer answers null.",
+        "[unit] imageDimensions('image/png', bytes) for a PNG whose IHDR declares 640 by 480 answers { width: 640, height: 480 }.",
+        "[unit] imageDimensions('image/gif', bytes) for a GIF whose logical screen is 32 by 16 answers { width: 32, height: 16 }.",
+        "[unit] imageDimensions('image/webp', bytes) for a VP8X WebP whose canvas is 300 by 200 answers { width: 300, height: 200 }.",
+        "[unit] imageDimensions('image/webp', bytes) for a VP8L WebP of 5 by 7 answers { width: 5, height: 7 }.",
+        "[unit] imageDimensions('image/jpeg', bytes) answers { width: null, height: null }.",
+        "[unit] imageDimensions('image/png', bytes) given only the first 16 bytes of a PNG answers { width: null, height: null }."
+      ],
+      "tags": [
+        "thread-images",
+        "api",
+        "validation"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Pure bounded byte parsing with several format-specific header layouts and no I/O or new dependencies."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/artifacts/local-disk-artifact.store.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/images/image-sniff.ts",
+        "apps/api/src/fleet/threads/images/image-sniff.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "ChatImage model, repository and upload keys",
+      "description": "**Goal** \u2014 Add image metadata persistence and non-approvable upload permissions with deny-preserving role migration.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 Prisma: new model `ChatImage` in migration `20261222090000_chat_images`, with `id` (cuid), `uploaderId`, `projectId String?`, `threadId String?`, `messageId String?`, `position Int?`, `mime`, `sizeBytes Int`, `sha256`, `width Int?`, `height Int?`, `storageKey`, `createdAt`, `attachedAt DateTime?`, `expiredAt DateTime?`; relations to `ChatThread` and `ChatMessage` with `onDelete: Cascade`; indexes on `[messageId]`, `[uploaderId, attachedAt]` and `[attachedAt, expiredAt]`.\n\nNew repository `ChatImageRepository` (token `CHAT_IMAGE_REPOSITORY`, `apps/api/src/fleet/threads/images/chat-image.repository.ts`, Prisma implementation `prisma-chat-image.repository.ts` extending `AbstractPrismaRepository` like the other repositories). It serves the upload, read, runner and retention paths; the send transaction (`attach-images.ts`), `findThreadAssign` and the message reads touch `ChatImage` through their own Prisma queries. Provided in `ThreadsModule` only, never exported (`api-data.md`). Methods:\n- `create(row)`, `countUnattached(uploaderId)`, `findAttachedForThread(threadId, imageId)`, `findAttachedForJob(jobId, imageId)` (the image must be attached to a message of the job's thread), `findExpirable(before: Date, afterId: string | null, limit)`, `markExpired(id, at)`, `findStaleUnattached(before: Date, afterId: string | null, limit)`, `deleteIfUnattached(id): Promise<boolean>` (`deleteMany({ where: { id, attachedAt: null } })`, true when it deleted one). Both `find*` scans order by `id` ascending and answer rows with `id > afterId`.\n\nPermission catalog (`catalog.ts`): new keys `thread.image.upload` (scope `project`), `thread.workspace.image.upload` (scope `global`). Not approvable: risk is derived from the key name, so the two upload keys would classify `medium` and be approvable. A new exported set `NON_APPROVABLE_KEYS = new Set(['thread.image.upload', 'thread.workspace.image.upload'])` is consulted in `buildEntry` next to `TEST_HOOK_KEYS` (`approvable = ... && !TEST_HOOK_KEYS.has(key) && !NON_APPROVABLE_KEYS.has(key)`). `approvals/approvable-keys.ts` derives from the catalog and needs no change.\nGrants (`apps/api/src/permissions/system-roles.ts`): `thread.image.upload` is added to the `developer` role's list (developer sends through `thread.*.own`, which expands only over ownable keys, and an upload key has no owner row); `thread.workspace.image.upload` is added to the `member` role's list (member sends through `thread.workspace.message.send.own`). The `owner`, `admin` and `project-admin` roles hold both through `*`. No other role gets them. Scope-aware matrix cells must retain their existing shape: project upload granted to owner/admin/project-admin/developer; global workspace upload to owner/admin/member, preserving every unrelated cell.\nExisting databases: migration `20261222091000_thread_image_upload_keys` appends `thread.image.upload` to the `developer` role and `thread.workspace.image.upload` to the `member` role, each only when the role's `permissions` holds neither the key nor `!<key>`, exactly like `20261130100000_developer_flow_answer_key`.\n\n**Scope** \u2014 In: schema/back-relations, both SQL migrations, private repository provider, catalog entries, NON_APPROVABLE_KEYS, developer/member seed grants, catalog scopes/formula and role-matrix pins. Out: HTTP uploads (US-004), transactional sends (US-005\u2013006), runner-only permission (US-009) and system-writer permission (US-010). Removing image bytes when a thread row is deleted; threads are archived, not deleted.\n\n**Interface** \u2014 `deleteIfUnattached(id): Promise<boolean>`; `findExpirable(before: Date, afterId: string | null, limit)`; `findStaleUnattached(before: Date, afterId: string | null, limit)`. See the complete method list above.\n\nVerification: real PostgreSQL repository/migration integration specs; catalog/grant unit tests and unchanged matrix entries. Regenerate Prisma through the existing command. Keep DI/module compilation testing at unit level with no DB.",
+      "acceptanceCriteria": [
+        "[integration] PrismaChatImageRepository.create stores a row that countUnattached(uploaderId) then counts as 1.",
+        "[integration] findAttachedForThread(threadId, imageId) answers null for an image whose attachedAt is null.",
+        "[integration] findAttachedForJob(jobId, imageId) answers the image when it is attached to a message of the job's thread, and null when it is attached to a message of another thread.",
+        "[integration] findExpirable(before, null, 200) answers an attached image with attachedAt before before and expiredAt null, and leaves out one whose expiredAt is set.",
+        "[integration] findExpirable(before, afterId, 200) answers only rows whose id is greater than afterId, in id order.",
+        "[integration] markExpired(id, at) sets expiredAt to at.",
+        "[integration] findStaleUnattached(before, null, 200) answers an unattached image created before before and leaves out an attached one.",
+        "[integration] findAttachedForThread(threadId, imageId) answers the image when it is attached to a message of that thread.",
+        "[integration] deleteIfUnattached(id) on an unattached image answers true and removes the row; on an attached image it answers false and keeps the row.",
+        "[unit] The catalog entries for thread.image.upload and thread.workspace.image.upload have approval.approvable false.",
+        "[unit] The seeded developer role resolves thread.image.upload as granted, and the seeded member role resolves thread.workspace.image.upload as granted.",
+        "[integration] Migration 20261222091000_thread_image_upload_keys on a developer role without the key appends thread.image.upload once, and running it again leaves the list unchanged.",
+        "[integration] The same migration leaves a developer role that holds !thread.image.upload unchanged.",
+        "[integration] The same migration appends thread.workspace.image.upload to a member role that lacks it."
+      ],
+      "tags": [
+        "thread-images",
+        "api",
+        "prisma",
+        "permissions",
+        "security"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "New persistence abstraction plus schema and existing-data migrations; role grants and approval exclusions require the access-control security override."
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/fleet/threads/threads.module.ts",
+        "apps/api/src/fleet/logs/prisma-log-retention.repository.ts",
+        "apps/api/prisma/migrations/20261130100000_developer_flow_answer_key/migration.sql",
+        "apps/api/test/integration/permissions/developer-flow-answer-key-migration.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20261222090000_chat_images/migration.sql",
+        "apps/api/src/fleet/threads/images/chat-image.repository.ts",
+        "apps/api/src/fleet/threads/images/prisma-chat-image.repository.ts",
+        "apps/api/test/integration/fleet/chat-image.repository.integration.spec.ts",
+        "apps/api/prisma/migrations/20261222091000_thread_image_upload_keys/migration.sql",
+        "apps/api/test/integration/permissions/thread-image-upload-keys-migration.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "adds model ChatImage and its back-relations on ChatThread and ChatMessage."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.module.ts",
+          "reason": "provides PrismaChatImageRepository under CHAT_IMAGE_REPOSITORY (not exported)."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.ts",
+          "reason": "adds thread.image.upload (project) and thread.workspace.image.upload (global), and NON_APPROVABLE_KEYS consulted in buildEntry."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "NEW_KEY_SCOPES gains thread.image.upload project and thread.workspace.image.upload global, and the re-derived approvable formula gains the NON_APPROVABLE_KEYS exclusion; every other entry stays."
+        },
+        {
+          "path": "apps/api/src/permissions/system-roles.ts",
+          "reason": "adds thread.image.upload to developer and thread.workspace.image.upload to member."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "thread.image.upload is granted for owner, admin, project-admin and developer, and thread.workspace.image.upload for owner, admin and member, in the cell shape each row already uses for a granted key; both are not granted for every other role; every other entry stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Image upload routes",
+      "description": "**Goal** \u2014 Upload bounded raw images through project/workspace routes into ArtifactStore with API-computed hashes.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `POST /projects/:slug/thread-images` (`ProjectMembershipGuard`, `RequiresGuard`, `@Requires('thread.image.upload')`) and `POST /thread-images` (`@Requires('thread.workspace.image.upload')`), in a new `ThreadImagesController`, served by a new `ThreadImagesService` in `apps/api/src/fleet/threads/images/`. Neither route is approval-gated; the keys are not approvable.\nBody: the raw image bytes. `Content-Type` must be one of `image/png`, `image/jpeg`, `image/gif`, `image/webp`; stream-through parsers for the four types are added inside the existing registration function in `bundle-content-parser.ts`. A request with any other content type is refused by Fastify's own 415.\nOrder:\n1. `countUnattached(caller)`; at `maxUnattachedPerUser` answer 429 `threads.imageQuota` and read nothing.\n2. `readCappedBody(stream, 3_932_160)`; `too_large` answers 413 `threads.imageTooLarge`.\n3. `sniffImage(bytes)`; null (including an empty body) answers 415 `threads.imageType`. The declared `Content-Type` never decides the stored `mime`.\n4. `sha256` of the bytes; `ArtifactStore.put('thread-images/<id>', Readable.from(bytes), { maxBytes, expectedSha256: sha256 })`.\n5. `imageDimensions(mime, bytes)`; then `ChatImageRepository.create`. If `create` throws, the stored object is deleted before the error propagates.\nService methods: `ThreadImagesService.upload(scope, callerId, contentType, body)`, `readForThread(scope, caller, threadId, imageId)` and `readForRunner(runnerId, jobId, leaseEpochRaw, imageId)`; controllers only delegate. Read methods are implemented by US-008/009, not exposed here.\nErrors use a new `ThreadImageException` (an `AppException` subclass carrying the HTTP status and the `threads.*` key); the `threads.json` entries follow the file's existing per-status shape.\nOn success: 201 `{ id, mime, sizeBytes, width, height }` (`ThreadImageDto`).\n\n**Scope** \u2014 In: raw parsers, exception, upload service/controller/DTO, ArtifactStoreModule import and provider wiring, API en/zh imageQuota/imageTooLarge/imageType keys, committed OpenAPI export. Out: attachment/send (US-005\u2013006), human/runner read methods (US-008\u2013009), retention (US-010). US-004 only: a strict unattached cap under concurrent uploads; parallel uploads by one user can pass the count together and exceed 20 by their number. Using `@nathapp/nestjs-storage` or the throttler for uploads: koda's `ArtifactStore` already holds bundles and logs, and the unattached cap is a per-user count, not a rate.\n\n**Interface** \u2014 `ThreadImagesService.upload(scope, callerId, contentType, body)`; `ThreadImageDto = { id, mime, sizeBytes, width, height }`; `ArtifactStore.put(key, source: Readable, { maxBytes, expectedSha256 })`. Project uploads store projectId; workspace uploads store null. Do not require a client hash header or browser crypto.\n\nVerification: raw-body route integration tests, refusal/no-artifact assertions, create-failure compensation unit test and booted permission contract. Regenerate openapi.json from the repo root; the spec calls for bun run generate, but generated CLI changes are excluded, so follow the generation boundary recorded in analysis. New DTO classes may be defined within the created controller/service files rather than inventing unlisted outputs.",
+      "acceptanceCriteria": [
+        "[integration] POST /projects/:slug/thread-images by a project member holding thread.image.upload, with a 1 KB PNG body and Content-Type: image/png, answers 201 with mime: 'image/png' and sizeBytes equal to the body length.",
+        "[integration] After that upload a ChatImage row exists whose uploaderId is the caller, projectId the project's id, attachedAt null and sha256 the hex SHA-256 of the body.",
+        "[integration] POST /thread-images by a user holding thread.workspace.image.upload with a valid PNG answers 201 and stores a row whose projectId is null.",
+        "[integration] POST /projects/:slug/thread-images by a project member whose role lacks thread.image.upload (a viewer) answers 403, and by a developer answers 201.",
+        "[integration] An upload of 3,932,161 bytes answers 413 with message key threads.imageTooLarge.",
+        "[integration] An upload of SVG bytes sent with Content-Type: image/png answers 415 threads.imageType.",
+        "[integration] An empty body sent with Content-Type: image/png answers 415 threads.imageType.",
+        "[integration] After the refused uploads for oversized bytes, SVG and empty bytes no ChatImage row exists for the caller and the artifact store holds no thread-images/ object for them.",
+        "[integration] A caller holding 20 unattached images gets 429 threads.imageQuota on the next upload.",
+        "[integration] A caller whose 20 images are all attached may still upload (201).",
+        "[integration] A JPEG uploaded with Content-Type: image/png is stored with mime: 'image/jpeg'.",
+        "[unit] ThreadImagesService.upload whose ChatImageRepository.create rejects calls ArtifactStore.delete with the stored key and rethrows.",
+        "[integration] The permission contract over the booted app reports no ungated-approvable-write violation for the two upload routes.",
+        "[unit] After registerBundleContentParser registers image types, its application/gzip parser passes the original payload stream to done unchanged, preserving existing bundle uploads.",
+        "[unit] registerLogContentParser's application/octet-stream parser still passes the original payload stream to done unchanged, preserving existing log uploads."
+      ],
+      "tags": [
+        "thread-images",
+        "api",
+        "uploads",
+        "security",
+        "openapi"
+      ],
+      "dependencies": [
+        "US-001",
+        "US-002",
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Raw streaming, hash computation, storage compensation and permission-protected endpoints cross multiple modules; access-control and cryptography invoke the security override."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/artifacts/bundle-upload.controller.ts",
+        "apps/api/src/fleet/artifacts/bundle.exceptions.ts",
+        "apps/api/src/fleet/logs/read-capped-body.ts",
+        "apps/api/src/fleet/threads/threads.controller.ts",
+        "apps/api/test/integration/permissions/permission-contract.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/images/thread-image.exception.ts",
+        "apps/api/src/fleet/threads/images/thread-images.service.ts",
+        "apps/api/src/fleet/threads/images/thread-images.service.spec.ts",
+        "apps/api/src/fleet/threads/images/thread-images.controller.ts",
+        "apps/api/test/integration/fleet/thread-images-upload.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/common/hooks/bundle-content-parser.ts",
+          "reason": "registers stream-through parsers for image/png, image/jpeg, image/gif and image/webp in the existing registration function."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.module.ts",
+          "reason": "imports ArtifactStoreModule and registers ThreadImagesController and ThreadImagesService."
+        },
+        {
+          "path": "apps/api/src/i18n/en/threads.json",
+          "reason": "adds imageQuota, imageTooLarge and imageType."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/threads.json",
+          "reason": "adds imageQuota, imageTooLarge and imageType."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the two upload routes and ThreadImageDto."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Send attaches images",
+      "description": "**Goal** \u2014 Attach valid uploaded images atomically to sent messages and carry references through every message read and initial/live turn input.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `SendMessageDto` (`apps/api/src/fleet/threads/dto/thread.dto.ts`). Target: adds `@Allow() imageIds?: string[]`. `text` keeps `maxLength 32768`; its `@ApiProperty` drops `minLength: 1` (the minimum is 1 only when `imageIds` is absent or empty, checked in the services).\n`ThreadsService.prepareSendMessage` and `WorkspaceThreadsService.sendMessage`. Target: refuse empty text only when no `imageIds`; pass `imageIds` to the repository. The shape-check hardening is US-006.\n`PrismaChatThreadRepository.sendMessage` (`prisma-chat-thread.repository.ts`). Target: input adds `imageIds?: string[]`; calls `attachImages(client, { threadId, messageId, projectId, senderId, imageIds })` (new, `apps/api/src/fleet/threads/images/attach-images.ts`, so the 847-line repository does not grow) inside its transaction; the answered message carries its `images`; the `THREAD_INPUT` payload adds `images`.\nA deduplicated resend (same `clientMessageId`) returns the existing message, with its images, before any image check and attaches nothing.\nThe `THREAD_INPUT` payload adds `images: ThreadImageRef[]` in position order, only when there are images.\n`PrismaFleetJobRepository.findThreadAssign` (`apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts`). Target: the existing `chatMessage.findUnique` select adds the `images` relation (ordered by `position`); `initialMessage.images` lists them, omitted when there are none or when the row carries no `images` field.\n`ChatMessageRecord` / `ChatMessageDto`. Target: add `images: ChatMessageImageDto[]`, with `ChatMessageImageDto = { id: string; mime: string; width: number | null; height: number | null; expired: boolean }`, in `position` order; `[]` when none. Every message read includes them, including the send answer and a deduplicated resend.\n\nInside the transaction attach images after the message row is created and before the command or job; set threadId, messageId, per-image position from input order and attachedAt. For a workspace thread use projectId null rather than its home project's id. Keep existing outcome-note handoff text independent of image refs and existing job-before-thread lock order and post-commit notifications. mapMessage maps a row without an images field to images: [].\n\n**Scope** \u2014 In: valid attach path, both services/DTO/domain input, public image projections and runner command/ASSIGN refs, additive query-test updates, OpenAPI. Out: malformed/ineligible-image refusals and concurrent attach count validation (US-006), image capability/live-session serve check (US-007), read routes (US-008\u2013009). US-005 only: attaching images to a message after it was sent. Images from assistant-action outcome notes or answers to a pending question (`THREAD_ANSWER`).\n\n**Interface** \u2014 `imageIds?: string[]`; `attachImages(client, { threadId, messageId, projectId, senderId, imageIds })`; `ChatMessageImageDto = { id: string; mime: string; width: number | null; height: number | null; expired: boolean }`. Command refs contain `{ id, mime, sha256, sizeBytes }`, never bytes.\n\nVerification: integration ACs enter at POST /projects/:slug/threads/:id/messages and inspect stored attach fields and THREAD_INPUT payload, plus workspace route and message history. Every fixture with images enrolls an enabled thread-capable runner advertising threadImages: true so US-007 will not invalidate the seam. Update exact Prisma query expectations only for image selects in repository, assign, thread-scope and thread-mode-change specs; stubs without images remain supported. Regenerate committed openapi.json under the generation boundary in analysis.",
+      "acceptanceCriteria": [
+        "[integration] A send to POST /projects/:slug/threads/:id/messages with text: 'see this' and imageIds [A, B] (both uploaded by the sender in that project) answers 201, and A and B are then attached to the new message at position 0 and 1 with a non-null attachedAt.",
+        "[integration] That send's answered message has images listing A then B, each with expired: false.",
+        "[integration] A send with imageIds to a thread whose session is RUNNING on a runner advertising threadImages creates a THREAD_INPUT command whose payload images lists { id, mime, sha256, sizeBytes } for A then B.",
+        "[integration] A send with imageIds and no live session creates a job whose findThreadAssign answers initialMessage.images listing A then B.",
+        "[integration] A send without imageIds creates a THREAD_INPUT payload with no images key.",
+        "[integration] A send with empty text and one valid image id answers 201.",
+        "[integration] A send with empty text and no imageIds answers 400 threads.input.",
+        "[integration] A resend with the same clientMessageId and different imageIds answers 200 with the first message and its first images, and the second set of images stays unattached.",
+        "[integration] A workspace send to POST /threads/:id/messages with an image uploaded through POST /thread-images answers 201 and attaches it.",
+        "[integration] GET /projects/:slug/threads/:id/messages answers a message without images with images: [].",
+        "[integration] The same list answers an image whose expiredAt is set with expired: true."
+      ],
+      "tags": [
+        "thread-images",
+        "api",
+        "transactions",
+        "threads",
+        "openapi"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Cross-repository transactional attachment and deduplication feed live and initial sessions; session and caller-scope behavior require strict isolation."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/thread-input.spec.ts",
+        "apps/api/src/fleet/threads/images/chat-image.repository.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/src/fleet/threads/dto/thread.dto.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/images/attach-images.ts",
+        "apps/api/test/integration/fleet/thread-images-send.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/dto/thread.dto.ts",
+          "reason": "adds imageIds to SendMessageDto, and ChatMessageImageDto with ChatMessageDto.images."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.ts",
+          "reason": "empty text is refused only without imageIds; passes imageIds on."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/workspace-threads.service.ts",
+          "reason": "the same empty-text rule and imageIds pass-through for workspace sends."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "adds imageIds to the sendMessage input and images to ChatMessageRecord."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "calls attachImages in the send transaction, selects images on every message read and maps them in mapMessage, and adds images to the THREAD_INPUT payload."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.spec.ts",
+          "reason": "its exact chatMessage.findMany argument expectation for messages() gains the images select, and stub rows without images map to images []; every other expectation stays."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+          "reason": "findThreadAssign selects the images relation and adds images to initialMessage."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/prisma-fleet-job.repository.find-thread-assign.spec.ts",
+          "reason": "any exact chatMessage.findUnique argument expectation gains the images select; stub messages without images keep answering initialMessage without images."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-scope.spec.ts",
+          "reason": "chatMessage stubs keep working without images; any exact findMany argument expectation gains the images select."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-mode-change.spec.ts",
+          "reason": "chatMessage stubs keep working without images; any exact findMany argument expectation gains the images select."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for SendMessageDto.imageIds and ChatMessageDto.images."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Send refuses invalid images",
+      "description": "**Goal** \u2014 Reject malformed or ineligible image attachments without committing messages, commands or partial attachment state.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `imageIds`: an array of at most 10 unique strings matching `^[a-z0-9]{1,40}$`; otherwise 400 `threads.input` with `reason: 'images'`.\n`threads.imageInvalid` and `threads.imagesTooLarge` are `ValidationAppException`s; their `threads.json` entries take the same shape as `input`.\nIn `PrismaChatThreadRepository.sendMessage`'s transaction, after the message row is created and before the command or job:\n- load the images by id; every id must exist, have `uploaderId` equal to the sender, `attachedAt` null, `expiredAt` null, and `projectId` equal to the thread's `projectId` for a project thread or null for a workspace thread; otherwise 400 `threads.imageInvalid`, and the transaction rolls back so no message is written;\n- the sum of `sizeBytes` must be at most 15,728,640; otherwise 400 `threads.imagesTooLarge` (rolled back the same way);\n- one `updateMany` sets `threadId`, `messageId`, `position` (array order) and `attachedAt` where `id` matches and `attachedAt` is null; a count below the number of ids answers 400 `threads.imageInvalid`, rolled back. (Same-thread sends already serialise on the thread lock; this count guards sends to different threads naming one image.)\nA deduplicated resend (same `clientMessageId`) returns the existing message, with its images, before any image check and attaches nothing.\n\nImplementation qualification to the quoted update algorithm: ordinary Prisma updateMany cannot assign a different position per row. Keep one conditional updateMany over all requested ids with attachedAt null to set the common threadId/messageId/attachedAt fields; reject a short count and roll back. Set distinct positions in input order in the same transaction before command/job creation. This retains the specified single bulk CAS/count check while realizing the position-order requirement. Keep checks in the upstream attach-images.ts helper; shape validation belongs in both project and workspace services.\n\n**Scope** \u2014 In: imageIds shape validation, eligibility/size/CAS checks with rollback, en/zh imageInvalid/imagesTooLarge, cross-thread concurrency protection. Out: valid send projections (US-005), runner capability refusal (US-007), upload quotas (US-004), runner payload validation (US-011).\n\n**Interface** \u2014 `attachImages(client, { threadId, messageId, projectId, senderId, imageIds })`; `ValidationAppException({ reason: 'images' }, 'threads.input')`; errors `threads.imageInvalid` and `threads.imagesTooLarge`.\n\nVerification: real DB integration tests enter both message endpoints; image fixtures use an enabled threadImages runner. Use concurrent sends to distinct threads with the same upload to prove exactly one commit. No validation is allowed to consume images or enqueue a command outside the send transaction.",
+      "acceptanceCriteria": [
+        "[integration] A send with an image uploaded by another user answers 400 threads.imageInvalid.",
+        "[integration] A send with an image already attached to another message answers 400 threads.imageInvalid.",
+        "[integration] A send with an image whose expiredAt is set answers 400 threads.imageInvalid.",
+        "[integration] A project-thread send with an image uploaded through POST /thread-images (workspace, projectId null) answers 400 threads.imageInvalid.",
+        "[integration] A send with an unknown image id answers 400 threads.imageInvalid.",
+        "[integration] After any refused send for another user's, already attached, expired, workspace-scoped or unknown image the thread has no new message and no new command.",
+        "[integration] A send whose images total 15,728,641 bytes answers 400 threads.imagesTooLarge, the thread has no new message and no new command, and none of the named images is attached.",
+        "[integration] A send with 11 image ids answers 400 threads.input with reason: 'images'.",
+        "[integration] A send with a duplicated image id answers 400 threads.input with reason: 'images'.",
+        "[integration] Two concurrent sends to two different threads of the sender that name the same image: exactly one answers 201 and the other answers 400 threads.imageInvalid.",
+        "[integration] A send into a thread of project B naming an image the same sender uploaded in project A answers 400 threads.imageInvalid.",
+        "[integration] A workspace-thread send naming an image the sender uploaded in a project answers 400 threads.imageInvalid.",
+        "[integration] A send whose imageIds is not an array, or contains an id that does not match ^[a-z0-9]{1,40}$, answers 400 threads.input with reason: 'images'.",
+        "[integration] When the conditional attach count is lower than the number of image ids, the send answers 400 threads.imageInvalid with no message written.",
+        "[integration] A send with text: 'hi' and imageIds omitted still answers 201 on both the project and workspace message routes, preserving existing text-only sends."
+      ],
+      "tags": [
+        "thread-images",
+        "api",
+        "security",
+        "transactions",
+        "validation"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Ownership/scope fences and cross-thread concurrent CAS attachment are security-critical transactional invariants."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/threads.service.ts",
+        "apps/api/src/fleet/threads/workspace-threads.service.ts",
+        "apps/api/src/fleet/threads/images/attach-images.ts",
+        "apps/api/src/i18n/en/threads.json"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/thread-images-send-refusals.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.ts",
+          "reason": "validates the imageIds shape."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/workspace-threads.service.ts",
+          "reason": "validates the imageIds shape for workspace sends."
+        },
+        {
+          "path": "apps/api/src/i18n/en/threads.json",
+          "reason": "adds imageInvalid and imagesTooLarge."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/threads.json",
+          "reason": "adds imageInvalid and imagesTooLarge."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Runner capability gate for images",
+      "description": "**Goal** \u2014 Refuse image sends unsupported by the selected fleet and prevent placement on runners lacking threadImages.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `placement-rules.ts`: `MisfitReason`, `PlacementThread`, `ThreadCapabilityMisfit`, `THREAD_MISFIT_ORDER`, `threadCapabilityMisfit`. Target: `'thread_images'` joins `MisfitReason` and `ThreadCapabilityMisfit`; `PlacementThread.images?: true`; `threadCapabilityMisfit` answers `'thread_images'` when `images` is set on a SESSION thread whose backend is served and `capabilities.threadImages !== true`; `THREAD_MISFIT_ORDER` ranks `thread_images` 4 and `thread_write` 5.\nA new helper `placementThreadOf(thread: ThreadAssign, threadsEnabled: boolean): PlacementThread` maps `{ backend, enabled, action, kind, mode }` plus `images: true` when `thread.initialMessage?.images` is non-empty. All three thread `toPlacementJob` call sites in `PlacementService` (`placeJob` ~109, the verdict path ~171, the runner-sync thread scan ~253) use it.\n`MISFIT_REASONS` (`apps/api/src/fleet/dashboard/dashboard.types.ts`) and the misfit `@ApiProperty` enum in `apps/api/src/fleet/jobs/dto/fleet-job.dto.ts`. Target: add `thread_images`.\n`ThreadServeNeed` (`apps/api/src/fleet/threads/domain/chat-thread.domain.ts`) and `assertThreadServed` (`thread-backend-served.ts`). Target: `ThreadServeNeed.images?: true`, passed through `threadServeMisfit` to `threadCapabilityMisfit`; the `thread_images` misfit throws `ConflictAppException({}, 'threads.imagesUnsupported')`.\nWith images, the serve check runs for a live session too: `assertServed({ ...serveNeedOf(thread), images: true, runnerId: <the live job's runnerId> })`. Without images it runs only as today.\n\n**Scope** \u2014 In: shared capability rule, ranked cause selection, all three placement mappings, send gating, API en/zh imagesUnsupported and OpenAPI enum. Out: runner capability advertising (US-011), model acceptsImages refusal (US-012), web label (US-013). The fleet dashboard's queued-but-not-placed dry-run (`fleet/dashboard/attention-unplaceable.ts`) does not consider images: an image job waiting for a `threadImages` runner shows as delayed, not unplaceable. A send is still refused up front when no runner can take images.\n\n**Interface** \u2014 `placementThreadOf(thread: ThreadAssign, threadsEnabled: boolean): PlacementThread`; `PlacementThread.images?: true`; `ThreadServeNeed.images?: true`. Expected rank object is `{ project_threads: 1, workspace_threads: 1, thread_modes: 2, thread_backend: 3, thread_images: 4, thread_write: 5 }`. Preserve SESSION-only/backend-first semantics and the no-enrolled-thread-capable-runner behavior.\n\nVerification: pure rule/rank/mapping tests plus integrations through send, PlacementService.placeJob and runner sync. Gate fixtures always enroll at least one enabled thread-capable runner because threadServeMisfit returns null with none. No new message/command on 409. Regenerate OpenAPI under the generation boundary in analysis; do not change dashboard dry-run behavior.",
+      "acceptanceCriteria": [
+        "[unit] threadCapabilityMisfit for a SESSION thread with images: true, on a runner that serves its backend and has no threadImages, answers 'thread_images'.",
+        "[unit] threadCapabilityMisfit for the same thread on a runner with threadImages: true answers null.",
+        "[unit] threadCapabilityMisfit for a SESSION thread without images on a runner with no threadImages answers null.",
+        "[unit] THREAD_MISFIT_ORDER equals { project_threads: 1, workspace_threads: 1, thread_modes: 2, thread_backend: 3, thread_images: 4, thread_write: 5 }.",
+        "[unit] A thread whose backend no runner serves and which has images: true answers 'thread_backend', not 'thread_images'.",
+        "[unit] placementThreadOf for a ThreadAssign whose initialMessage.images has one ref answers a PlacementThread with images: true, and for one without images answers no images property.",
+        "[unit] MISFIT_REASONS includes thread_images.",
+        "[integration] A send with images to a thread whose session is RUNNING on a runner without threadImages answers 409 threads.imagesUnsupported, and the thread has no new message and no new command.",
+        "[integration] A send with images and no live session, when the only enabled thread-capable runner lacks threadImages, answers 409 threads.imagesUnsupported, and no new message or command is written.",
+        "[integration] A send without images to a thread whose session is RUNNING on a runner without threadImages answers 201 as today.",
+        "[integration] PlacementService.placeJob for a queued THREAD job whose initial message has images skips a runner without threadImages and assigns it to a runner with threadImages: true.",
+        "[integration] A runner sync from a runner without threadImages, with a queued THREAD job whose initial message has images, does not assign that job to it."
+      ],
+      "tags": [
+        "thread-images",
+        "api",
+        "placement",
+        "sessions",
+        "openapi"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "One capability invariant crosses live-session sends, three placement paths and ranked errors; session gating requires the security override."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/thread-backend-served.spec.ts",
+        "apps/api/src/fleet/jobs/placement-rules.spec.ts",
+        "apps/api/src/fleet/jobs/placement.service.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/jobs/placement-rules.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/thread-images-capability.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/jobs/placement-rules.ts",
+          "reason": "adds thread_images to MisfitReason and ThreadCapabilityMisfit, PlacementThread.images, the rule, the ranks, and placementThreadOf."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/placement.service.ts",
+          "reason": "all three thread toPlacementJob call sites build their thread block with placementThreadOf."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/dashboard.types.ts",
+          "reason": "MISFIT_REASONS gains thread_images."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/dto/fleet-job.dto.ts",
+          "reason": "the misfit enum gains thread_images."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "adds images to ThreadServeNeed."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "threadServeMisfit passes images to threadCapabilityMisfit, and sendMessage runs the serve check for a live session when images are present."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-backend-served.ts",
+          "reason": "maps thread_images to threads.imagesUnsupported."
+        },
+        {
+          "path": "apps/api/src/i18n/en/threads.json",
+          "reason": "adds imagesUnsupported."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/threads.json",
+          "reason": "adds imagesUnsupported."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the misfit enum."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Image read routes",
+      "description": "**Goal** \u2014 Serve stored thread images to exactly the callers who can read the thread, with safe binary headers and expiry errors.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `GET /projects/:slug/threads/:id/images/:imageId` (`@Requires('thread.read')`) and `GET /threads/:id/images/:imageId` (`@Requires('thread.workspace.read')`) first resolve the thread exactly as the message list route does for that caller (so a thread the caller cannot read answers what the message list answers), through `ThreadImagesService.readForThread`, then answer an image attached to that thread: 200 with the bytes, `Content-Type` = stored `mime`, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline`, `Cache-Control: private, max-age=86400`. An image of another thread, or unattached, answers 404 `threads.imageNotFound`; an expired one 410 `threads.imageExpired`.\n\nImplement a new ThreadImageReadController and delegate read/authorization resolution to the existing ThreadImagesService. Preserve project membership-before-permission order, project thread scope and workspace creator-only visibility, including admins; do not infer read permission from who uploaded the image. Stream raw bytes rather than wrapping binary in JsonResponse. Register the controller in ThreadsModule and add imageNotFound/imageExpired to both API locales in their existing per-status shape.\n\n**Scope** \u2014 In: human/API caller image reads, visibility parity with messages, expiry and secure cache/type headers, OpenAPI. Out: raw upload (US-004), message projections (US-005), runner lease reads (US-009), web thumbnails (US-015). Thumbnails generated server-side; the browser scales the original.\n\n**Interface** \u2014 `ThreadImagesService.readForThread(scope, caller, threadId, imageId)`; `ChatImageRepository.findAttachedForThread(threadId, imageId)`; `ArtifactStore.get(key)`.\n\nVerification: route integration tests for exact bytes, headers, cross-thread/project and workspace visibility, missing attachment and expiry. Use the same principal/scope resolution as messages instead of duplicating a weaker access check. Regenerate openapi.json under the generation boundary in analysis.",
+      "acceptanceCriteria": [
+        "[integration] GET /projects/:slug/threads/:id/images/:imageId for an attached image by a member holding thread.read answers 200 with the stored bytes and Content-Type equal to the stored mime.",
+        "[integration] The same response carries X-Content-Type-Options: nosniff, Content-Disposition: inline and Cache-Control: private, max-age=86400.",
+        "[integration] The same route with an image attached to a different thread answers 404 threads.imageNotFound.",
+        "[integration] The same route with an unattached image answers 404 threads.imageNotFound.",
+        "[integration] The same route with an expired image answers 410 threads.imageExpired.",
+        "[integration] The same route under another project's slug, for a thread of this project, answers what that project's message list route answers for the same thread id (404).",
+        "[integration] GET /threads/:id/images/:imageId for an image attached to the caller's own workspace thread answers 200 to a user holding thread.workspace.read.",
+        "[integration] The same workspace route for another user's workspace thread answers what the workspace message list answers for that thread (404).",
+        "[integration] The workspace route answers 403 to a user without thread.workspace.read."
+      ],
+      "tags": [
+        "thread-images",
+        "api",
+        "security",
+        "authorization",
+        "openapi"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Two read routes reuse existing thread visibility services and ArtifactStore streaming; standard integration scope is medium, while authorization fences mandate strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/threads.controller.ts",
+        "apps/api/src/fleet/threads/workspace-threads.controller.ts",
+        "apps/api/src/fleet/threads/images/chat-image.repository.ts",
+        "apps/api/src/fleet/threads/images/thread-images.service.ts",
+        "apps/api/src/fleet/threads/images/thread-image.exception.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/images/thread-image-read.controller.ts",
+        "apps/api/test/integration/fleet/thread-images-read.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/threads.module.ts",
+          "reason": "registers ThreadImageReadController."
+        },
+        {
+          "path": "apps/api/src/i18n/en/threads.json",
+          "reason": "adds imageNotFound and imageExpired."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/threads.json",
+          "reason": "adds imageNotFound and imageExpired."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the two read routes."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "Runner image route",
+      "description": "**Goal** \u2014 Add a runner-only, lease-fenced binary image route limited to the job's thread.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `GET /fleet/runner/jobs/:jobId/thread-images/:imageId?leaseEpoch=` (`@Requires('runner.image.read')`) answers the bytes as `application/octet-stream` through `ThreadImagesService.readForRunner`. Checks in order: a missing job, or one that is not a THREAD job, answers 404; then another runner's job, a stale lease, or a state other than ASSIGNED or RUNNING answers 409; then an image not attached to a message of the job's thread answers 404; an expired image 410.\n\nCreate RunnerThreadImagesController using the @RunnerRoute(), RunnerPrincipal, RequiresGuard and controller prefix pattern from RunnerConfigEditController. Add runner.image.read as a runner-only catalog key like runner.config.read, NEW_KEY_SCOPES using that key's scope, the same grant cell as runner.config.read in every role-matrix row, and the runner-route declaration table entry. Preserve every existing key, cell and route row. Register the new controller in ThreadsModule and delegate to ThreadImagesService rather than performing data rules in the controller.\n\n**Scope** \u2014 In: runner route, job-type/holder/lease/state/thread fences, binary response, catalog/declaration pins and OpenAPI. Out: user read routes (US-008), runner HTTP transport (US-011), image preparation/session sends (US-012). No user or agent principal can reach this route.\n\n**Interface** \u2014 `ThreadImagesService.readForRunner(runnerId, jobId, leaseEpochRaw, imageId)`; `ChatImageRepository.findAttachedForJob(jobId, imageId)` (the image must be attached to a message of the job's thread).\n\nVerification: integrations enter GET with a runner principal and an image attached through US-005's send route on a threadImages-enabled runner; cover each fence and a human principal. Regenerate openapi.json under the generation boundary in analysis.",
+      "acceptanceCriteria": [
+        "[integration] GET /fleet/runner/jobs/:jobId/thread-images/:imageId?leaseEpoch=<current> by the runner holding that RUNNING THREAD job, for an image attached to a message of the job's thread, answers 200 with the stored bytes as application/octet-stream.",
+        "[integration] The same request with a stale leaseEpoch answers 409.",
+        "[integration] The same request by a different runner answers 409.",
+        "[integration] The same request for a job in state COMPLETED answers 409.",
+        "[integration] The same request for a job that is not a THREAD job answers 404.",
+        "[integration] The same request for an image attached to another thread answers 404.",
+        "[integration] The same request for an expired image answers 410.",
+        "[integration] The route is refused (403) for a user principal."
+      ],
+      "tags": [
+        "thread-images",
+        "api",
+        "runner",
+        "security",
+        "openapi"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "One binary GET follows RunnerConfigEditController's existing controller/service pattern with catalog pins; runner authentication and lease/thread authorization still require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/repo-config/runner-config-edit.controller.ts",
+        "apps/api/src/fleet/repo-config/config-jobs.service.ts",
+        "apps/api/src/permissions/runner-route-declarations.spec.ts",
+        "apps/api/src/fleet/threads/images/thread-images.service.ts",
+        "apps/api/src/fleet/threads/images/chat-image.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/images/runner-thread-images.controller.ts",
+        "apps/api/test/integration/fleet/thread-images-runner.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.ts",
+          "reason": "adds the runner-only key runner.image.read."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "NEW_KEY_SCOPES gains runner.image.read with the scope runner.config.read has; every other entry stays."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "each role gains runner.image.read with the same grant it has for runner.config.read; every other entry stays."
+        },
+        {
+          "path": "apps/api/src/permissions/runner-route-declarations.spec.ts",
+          "reason": "its route table gains the RunnerThreadImagesController get row with runner.image.read; every other row stays."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.module.ts",
+          "reason": "registers RunnerThreadImagesController."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the runner image route."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "Image retention",
+      "description": "**Goal** \u2014 Expire attached image bytes after configurable retention and delete stale unattached uploads without racing attachments.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `THREAD_IMAGE_RETENTION_DAYS`, read through `retentionDays(envKey, 90)` into `IRetentionConfig.threadImageDays`.\n`ThreadImageRetentionProcessor` (`@SystemWriter('system.thread-image.retention')`, `@Cron('45 5 * * *')`, a free slot after the 05:00, 05:15 and 05:30 purges, the body under `runAsSystemWriter`) runs two passes. Each pass reads batches of 200 with an `afterId` cursor (the last id of the previous batch, so a row that keeps failing is passed over), stops when a batch is short, and stops after `MAX_PAGES = 50` batches with one `logger.warn` naming the pass:\n- attached images from `findExpirable(now - threadImageDays days, afterId, 200)`: `ArtifactStore.delete(storageKey)`, then `markExpired`; skipped entirely when `threadImageDays` is null;\n- unattached images from `findStaleUnattached(now - 24 hours, afterId, 200)`: `deleteIfUnattached(id)` first, and only when it answers true, `ArtifactStore.delete(storageKey)`. An image attached between the select and the delete keeps its row and its bytes.\nA failed `ArtifactStore.delete` in the attached pass leaves that row unexpired for the next run and does not stop the batch.\n\nAdd system.thread-image.retention with access system and scope any to the catalog/NEW_KEY_SCOPES, its role-matrix cells matching system.approval.retention, and the processor/key row in system-writer.decorator.spec.ts, preserving all existing entries. Register the processor in ThreadsModule and ensure ArtifactStoreModule is imported independently of US-004, because this story depends only on US-003. Add validated env configuration; unset in NODE_ENV=test remains null, while unattached cleanup still runs.\n\n**Scope** \u2014 In: config, private repository-driven two-pass processor, system identity/cron and permission pins. Out: uploads (US-004), read-route expiry rendering (US-008/015). US-010 only: a crash between `ArtifactStore.delete` and `markExpired`; the next run expires the row again and the delete of a missing object is a no-op. Removing image bytes when a thread row is deleted; threads are archived, not deleted.\n\n**Interface** \u2014 `IRetentionConfig.threadImageDays`; `findExpirable(before: Date, afterId: string | null, limit)`; `findStaleUnattached(before: Date, afterId: string | null, limit)`; `deleteIfUnattached(id): Promise<boolean>`; `markExpired(id, at)`.\n\nVerification: unit tests with injected repository/store/clock and no DB check call order, age boundaries, null behavior, concurrent attach preservation, per-row failure continuation and cursor/page bounds. Use the existing system writer mechanism, not an unprivileged cron write.",
+      "acceptanceCriteria": [
+        "[unit] With THREAD_IMAGE_RETENTION_DAYS unset and NODE_ENV not test, the retention config's threadImageDays is 90; with 0 it is null.",
+        "[unit] ThreadImageRetentionProcessor carries the system-writer key system.thread-image.retention, and its cron expression is 45 5 * * *.",
+        "[unit] A run with threadImageDays 90 deletes the stored object of an image attached 91 days ago and marks it expired.",
+        "[unit] The same run leaves an image attached 89 days ago untouched.",
+        "[unit] With threadImageDays null the attached pass deletes nothing.",
+        "[unit] The run deletes the row and then the object of an unattached image created 25 hours ago, and keeps one created 23 hours ago.",
+        "[unit] When deleteIfUnattached answers false for a stale image (it was attached meanwhile), the run does not delete its object.",
+        "[unit] When ArtifactStore.delete rejects for one attached image, that image is not marked expired and the next image in the batch is still processed.",
+        "[unit] When the first batch is full (200 rows), the next findExpirable call is made with afterId equal to the last id of that batch.",
+        "[unit] When findExpirable keeps answering full batches, the pass stops after 50 calls and logs one warning naming the pass.",
+        "[unit] With NODE_ENV=production and all retention environment variables unset, retentionConfig returns { webhookDeliveryDays: 30, approvalDays: 180, auditDays: 365, threadImageDays: 90 }, preserving the existing three retention defaults."
+      ],
+      "tags": [
+        "thread-images",
+        "api",
+        "retention",
+        "security"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Two paged storage/DB cleanup passes have race and failure-order invariants; system-writer permissions invoke the security override."
+      },
+      "contextFiles": [
+        "apps/api/src/approvals/approval-retention.processor.ts",
+        "apps/api/src/fleet/threads/images/chat-image.repository.ts",
+        "apps/api/src/config/retention.config.ts",
+        "apps/api/src/permissions/system-writer.decorator.spec.ts",
+        "apps/api/src/fleet/threads/threads.module.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/images/thread-image-retention.processor.ts",
+        "apps/api/src/fleet/threads/images/thread-image-retention.processor.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/config/retention.config.ts",
+          "reason": "adds threadImageDays from THREAD_IMAGE_RETENTION_DAYS with default 90."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.ts",
+          "reason": "adds system.thread-image.retention with access system."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "NEW_KEY_SCOPES gains system.thread-image.retention any; every other entry stays."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "each role gains system.thread-image.retention with the same grant it has for system.approval.retention; every other entry stays."
+        },
+        {
+          "path": "apps/api/src/permissions/system-writer.decorator.spec.ts",
+          "reason": "its processor table gains the ThreadImageRetentionProcessor row with system.thread-image.retention; every other row stays."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.module.ts",
+          "reason": "registers ThreadImageRetentionProcessor."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-011",
+      "title": "Runner parses image refs and advertises threadImages",
+      "description": "**Goal** \u2014 Validate image refs on command/ASSIGN inputs, advertise support and add the authenticated binary fetch transport.\n\n**Motivation** \u2014 nax-agent 0.95.0, which koda already pins, takes images on `send()` for every backend and reports `acceptsImages()`, so no nax change is needed.\n\n**Approach** \u2014 `readInput` accepts an optional `images` array of 1 to 10 well-formed `ThreadImageRef` (`id` a safe segment, `mime` in `THREAD_IMAGE_LIMITS.mimeTypes`, `sha256` 64 lowercase hex, `sizeBytes` an integer from 1 to `maxImageBytes`); any malformed entry rejects the whole payload (`invalid payload`). `parseAssign` applies the same rule to `initialMessage.images`. Empty text with images stays valid. Malformed initial images must answer detail `initialMessage` per this story's AC, while existing non-image parser details stay unchanged (the baseline bad helper otherwise prefixes invalid).\n`NaxCapabilityProbe` (`apps/runner/src/capabilities/nax-probe.ts`). Target: the report adds `threadImages: true` beside `threadWeb: true`.\n`ServerClient.getThreadImage({ jobId, leaseEpoch, imageId, signal })` GETs the runner route with a 30,000 ms timeout and answers the body bytes; a non-200 status throws.\n\nKeep command handling synchronous, return rejected/invalid payload for malformed refs rather than accepting only good entries, and preserve absent optional properties. Use the same validation rules on command and initial-message paths. Add encoded route segments, runner bearer and signal support using ServerClient transport, not direct network calls from thread execution. Update the two nax-probe deep-equal blocks listing threadWeb true by adding threadImages true without removing any other key.\n\n**Scope** \u2014 In: readInput, parseAssign, capability advertisement, ServerClient binary HTTP, new runner unit seam tests. Out: image fetching/checksum preparation and session sends/refusals (US-012), server route authorization (US-009).\n\n**Interface** \u2014 `ThreadImageRef = { id: string; mime: string; sha256: string; sizeBytes: number }`; `ServerClient.getThreadImage({ jobId, leaseEpoch, imageId, signal })`. The success body is bytes, not a JSON envelope.\n\nVerification: command handler and ASSIGN parser unit tests with well-formed/malformed refs, injected HTTP response tests asserting exact path/bearer/bytes/409, and existing probe assertions. No dependence on a live API, installed nax or actual agent backend.",
+      "acceptanceCriteria": [
+        "[unit] The THREAD_INPUT command handler given { messageId, text, images: [ref] } with a well-formed ref answers { result: 'ok' }.",
+        "[unit] The handler given an images entry whose mime is image/svg+xml answers { result: 'rejected', detail: 'invalid payload' }.",
+        "[unit] The handler given 11 image refs answers { result: 'rejected', detail: 'invalid payload' }.",
+        "[unit] The handler given an image ref whose sha256 is not 64 lowercase hex characters answers { result: 'rejected', detail: 'invalid payload' }.",
+        "[unit] The handler given empty text and one well-formed ref answers { result: 'ok' }.",
+        "[unit] parseAssign given a SESSION thread whose initialMessage.images holds one well-formed ref answers a parsed ASSIGN whose thread.initialMessage.images equals that ref array.",
+        "[unit] parseAssign given an initialMessage.images entry with sizeBytes 3,932,161 refuses the ASSIGN with detail initialMessage.",
+        "[unit] NaxCapabilityProbe's report includes threadImages: true.",
+        "[unit] ServerClient.getThreadImage({ jobId: 'j1', leaseEpoch: 2, imageId: 'i1' }) GETs /fleet/runner/jobs/j1/thread-images/i1?leaseEpoch=2 with the runner bearer and answers the body bytes.",
+        "[unit] ServerClient.getThreadImage throws when the response status is 409.",
+        "[unit] The THREAD_INPUT command handler given { messageId: 'm1', text: 'hi' } without images answers { result: 'ok' }, preserving existing text-only input acceptance.",
+        "[unit] parseAssign given a valid SESSION ASSIGN with initialMessage { messageId: 'm1', text: 'hi' } and no images returns that initialMessage without an images property, preserving the existing ASSIGN shape."
+      ],
+      "tags": [
+        "thread-images",
+        "runner",
+        "protocol",
+        "security",
+        "http"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Four existing runner modules receive standard optional-ref validation, one additive capability and a patterned binary GET; bearer/session input handling mandates the security override."
+      },
+      "contextFiles": [
+        "apps/runner/src/supervisor/assign-parser.spec.ts",
+        "packages/fleet-protocol/src/threads.ts",
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/src/sync/http.ts",
+        "apps/runner/src/capabilities/nax-probe.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/test/unit/thread-image-refs.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "readInput accepts the optional images array."
+        },
+        {
+          "path": "apps/runner/src/supervisor/assign-parser.ts",
+          "reason": "validates initialMessage.images."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.ts",
+          "reason": "advertises threadImages true."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.spec.ts",
+          "reason": "its two deep-equal capability expectations (the blocks listing threadWeb true) gain threadImages true; every other key stays."
+        },
+        {
+          "path": "apps/runner/src/sync/http.ts",
+          "reason": "adds getThreadImage."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-012",
+      "title": "Runner sends images on the turn",
+      "description": "**Goal** \u2014 Fetch and verify turn images before sending to native/ACP sessions, refusing unsupported or unavailable images without ending the session.\n\n**Motivation** \u2014 nax-agent 0.95.0, which koda already pins, takes images on `send()` for every backend and reports `acceptsImages()`, so no nax change is needed.\n\n**Approach** \u2014 `prepareTurnImages({ jobId, leaseEpoch, refs, fetcher, signal })` in `apps/runner/src/thread/images/thread-images.ts` fetches each ref in order, compares the SHA-256 of the bytes with `ref.sha256`, and answers `{ ok: true; images: ImageAttachment[] }` (each `{ mimeType: ref.mime, data: <base64 of the bytes> }`) or `{ ok: false; reason: string }`.\n`runTurn(messageId, text, images)`: after `writer.inputConsumed(messageId)` and before `session.send`:\n- no images: `session.send(text)` exactly as today;\n- images and `(await session.acceptsImages?.()) ?? false` false: no fetch and no send; the turn is refused;\n- otherwise `prepareTurnImages`; a failure refuses the turn with its reason;\n- success: `session.send(text, { images })`.\nA refused turn writes, through `writer.event`, a `turn_start` and then a `turn_end` with `status: 'errored'`, `output: ''`, zero usage, `costUsd: 0`, and `error: { code: 'images_refused', message: <reason> }`, under `turnId` = `randomUUID()` (within the ingest's 128-character cap) and the session's id. Zero usage is a `TokenUsage` with every counter 0 (`inputTokens: 0`, `outputTokens: 0` and the optional counters absent). It does not throw, does not fail the run, and re-arms idle like a finished turn.\nReasons: `This model does not read images; pick a model that does or resend without them.`; `An image could not be fetched; resend the message.`; `An image did not match its checksum; resend the message.`\n`daemon.ts` wires `threadImages: { fetch: (args) => client.getThreadImage(args) }`.\n\nCarry refs from readInput through applyInput and from initialMessage through startInitialTurn into runTurn; keep command() synchronous. Respect existing halted/closing accepting fences after awaits, release turn state and flush synthetic events through the existing writer path, not the failSession throw path. A missing optional fetch transport cannot silently strip images. Existing ingest turns a turn_start into a streaming assistant ChatMessage and turn_end status errored into errorReason from error.message.\n\n**Scope** \u2014 In: new image preparation module/reasons, ThreadHostDeps optional fetcher, initial/live turn image path, synthetic refused turns, daemon wiring. Out: ref parser and HTTP implementation (US-011), API capability check (US-007), nax backend internals. US-012 only: testing nax-agent's own image serialization per backend; nax-agent 0.95.0 owns and tests it. Carrying earlier images into a fresh session after a thread moves to another runner; they stay visible in history only.\n\n**Interface** \u2014 `ThreadImageFetcher = { fetch(args: { jobId: string; leaseEpoch: number; imageId: string; signal?: AbortSignal }): Promise<Uint8Array> }`; `ThreadHostDeps.threadImages?: ThreadImageFetcher`; `prepareTurnImages({ jobId, leaseEpoch, refs, fetcher, signal })`; `AgentSession.send(message: string, input?: SendInput): AsyncIterable<SessionEvent>`, with `SendInput = { readonly images?: readonly ImageAttachment[] }`, and the optional `acceptsImages?(): Promise<boolean>`. `ImageAttachment` is `{ mimeType: string; data: string /* base64 */; width?: number; height?: number; source?: ... }`.\n\nVerification: pure preparation tests plus ThreadJobRun.command/start tests with stub session and threadImages.fetch. Assert exact send args or writer lines, ordering after input_consumed, RUNNING state and subsequent text-only turn after refusal. No real backend image serialization tests.",
+      "acceptanceCriteria": [
+        "[unit] prepareTurnImages given two refs and a fetcher answering their bytes answers { ok: true } with two attachments in ref order, each with mimeType equal to the ref's mime and data equal to the base64 of its bytes.",
+        "[unit] prepareTurnImages given a fetcher whose bytes hash differently from ref.sha256 answers { ok: false, reason: 'An image did not match its checksum; resend the message.' }.",
+        "[unit] prepareTurnImages given a fetcher that rejects answers { ok: false, reason: 'An image could not be fetched; resend the message.' }.",
+        "[unit] A THREAD_INPUT with images on a run whose session answers acceptsImages() true calls threadImages.fetch with the job id, the lease epoch and each image id, then calls session.send(text, { images }) with the two attachments.",
+        "[unit] A THREAD_INPUT without images calls session.send(text) with no second argument and never calls threadImages.fetch.",
+        "[unit] A THREAD_INPUT with images on a session whose acceptsImages() answers false never calls threadImages.fetch and never calls session.send.",
+        "[unit] When a THREAD_INPUT has images and session.acceptsImages() answers false, the writer receives a turn_start and then a turn_end with the same turnId, status: 'errored', costUsd: 0 and error.message 'This model does not read images; pick a model that does or resend without them.'.",
+        "[unit] A THREAD_INPUT with images on a session that has no acceptsImages method is refused the same way as a false acceptsImages() result: no image fetch or session.send, and writer events turn_start then turn_end with the same turnId, status: 'errored', costUsd: 0 and error.message 'This model does not read images; pick a model that does or resend without them.'.",
+        "[unit] After a refused turn the run is still RUNNING, and a following THREAD_INPUT without images is accepted ({ result: 'ok' }) and calls session.send.",
+        "[unit] A THREAD_INPUT whose image fetch rejects writes a turn_end with status: 'errored' and error.message 'An image could not be fetched; resend the message.', and never calls session.send.",
+        "[unit] ThreadJobRun.start with an ASSIGN whose initialMessage has one image calls session.send(text, { images }) with that image on the initial turn.",
+        "[unit] The writer receives input_consumed for the message before the refused turn's turn_start.",
+        "[unit] A THREAD_INPUT whose fetched image bytes do not match sha256 writes a refused turn_end with status: 'errored' and error.message 'An image did not match its checksum; resend the message.', without calling session.send."
+      ],
+      "tags": [
+        "thread-images",
+        "runner",
+        "sessions",
+        "security",
+        "checksums"
+      ],
+      "dependencies": [
+        "US-011"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Checksum integrity and asynchronous session lifecycle integrate synthetic refusal events without poisoning the run; cryptography and sessions require the security override."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-event-writer.ts",
+        "apps/runner/src/daemon/daemon.ts",
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/src/thread/session-factory.ts",
+        "apps/runner/src/sync/http.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/images/thread-images.ts",
+        "apps/runner/src/thread/images/thread-images.spec.ts",
+        "apps/runner/test/unit/thread-job-run-images.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "adds ThreadHostDeps.threadImages and passes images from applyInput and startInitialTurn into runTurn, which prepares them and sends them or writes a refused turn."
+        },
+        {
+          "path": "apps/runner/src/daemon/daemon.ts",
+          "reason": "wires threadImages to client.getThreadImage."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-013",
+      "title": "Image attach component and misfit label",
+      "description": "**Goal** \u2014 Add a reusable immediate-upload image attachment control, raw API posting and localized image/misfit copy.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `apps/web/lib/thread-image-upload.ts`: `checkImageFile(file)` answers null or the refusal key (`type`, `tooLarge`) from `file.type` and `file.size`; `uploadThreadImage(api: { postRaw: ... }, uploadPath, file)` calls `api.postRaw(uploadPath, file, file.type)`, answering the `ThreadImageDto`.\n`ThreadImageAttach.vue` (`apps/web/components/fleet/threads/`): holds the draft images of one message (at most 10, at most 15,728,640 bytes in total), uploads each on add, shows a chip per image (local object-URL preview, file name, progress, remove), and emits `update:images` with the uploaded ids and `busy` while any upload runs. It accepts files from a paste event, a drop event or a hidden file input (`accept=\"image/png,image/jpeg,image/gif,image/webp\"`, `multiple`). A refused file shows `fleet.threads.images.refused.<key>` and is not uploaded.\n`useApi` (`apps/web/composables/useApi.ts`). Target: adds `postRaw<T>(path: string, body: Blob, contentType: string): Promise<T>`, sending the blob as the request body with that `Content-Type` through the same base URL, auth and error handling as `post`.\nThe queued-job notice gets `fleet.misfit.thread_images` (en + zh).\n\nAdd fleet.threads.images.* keys in both web locales for attach, progress/removal, refusals and expiry/full-size UI used by later stories, and add thread_images to the fleet.misfit ENUMS parity list, leaving all other values. An upload request failure shows its API error on the chip; no id is emitted for that file. Local previews are necessary because unattached uploads have no read route. Keep object URL creation client-only, revoke URLs when chips are removed/reset/unmounted, reserve count/total bytes while uploads are pending, and do not let late results resurrect removed chips. Do not add client SHA-256 headers or crypto.subtle. Expose postRaw on the existing useApi().$api object, not a new top-level API surface; regression tests must keep the existing post object-body contract unchanged. Expose a small paste/drop/add/reset seam so US-014 and US-016 can reuse this control.\n\n**Scope** \u2014 In: helper, raw transport, reusable control, image labels and misfit locale parity. Out: embedding/gating in composer and message POST (US-014), history thumbnails (US-015), new-thread embedding (US-016). Telling the web app ahead of time which models read images; the runner refuses the turn instead.\n\n**Interface** \u2014 `postRaw<T>(path: string, body: Blob, contentType: string): Promise<T>`; `checkImageFile(file)` returns null | 'type' | 'tooLarge'; `uploadThreadImage(api: { postRaw: ... }, uploadPath, file)`; events `update:images` (uploaded ids), `busy` (boolean).\n\nVerification: Jest helper/transport/component tests with stubbed $api and pending promises, exact raw upload path/body, refusal/no-network cases, id and busy emission, removal and API failure. Preserve useApi SSR cookie forwarding, locale and client 401 retry behavior by reusing its request helper.",
+      "acceptanceCriteria": [
+        "[unit] checkImageFile given an image/png file of 1,000 bytes answers null.",
+        "[unit] checkImageFile given an image/svg+xml file answers 'type'.",
+        "[unit] checkImageFile given an image/png file of 3,932,161 bytes answers 'tooLarge'.",
+        "[unit] uploadThreadImage(api, '/projects/p/thread-images', file) calls api.postRaw('/projects/p/thread-images', file, file.type) and answers its ThreadImageDto.",
+        "[unit] Given const { $api } = useApi(), $api.postRaw('/x', blob, 'image/png') sends a POST to the configured API base URL plus /x whose body is the blob and whose Content-Type is image/png.",
+        "[unit] ThreadImageAttach given a pasted PNG uploads it and then emits update:images with ['<returned id>'].",
+        "[unit] ThreadImageAttach emits busy true while an upload is in flight and false after it settles.",
+        "[unit] ThreadImageAttach given an SVG file shows the fleet.threads.images.refused.type text and makes no upload call.",
+        "[unit] ThreadImageAttach holding 10 images refuses an 11th without an upload call.",
+        "[unit] Removing a chip in ThreadImageAttach emits update:images without that id.",
+        "[unit] An upload that fails shows the API error on its chip, and update:images never includes an image id for that failed upload.",
+        "[unit] The en and zh locales both define fleet.misfit.thread_images.",
+        "[unit] Given const { $api } = useApi(), $api.post('/x', { text: 'hi' }) still forwards that object body to the configured API base URL plus /x, preserving the existing JSON post contract."
+      ],
+      "tags": [
+        "thread-images",
+        "web",
+        "uploads",
+        "i18n",
+        "security"
+      ],
+      "dependencies": [
+        "US-004",
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Asynchronous upload UI crosses common API transport and error/session refresh behavior; extending authenticated transport invokes the security override."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadComposer.vue",
+        "apps/web/tests/components/thread-composer.spec.ts",
+        "apps/web/composables/useApi.ts",
+        "apps/web/tests/i18n/fleet-locale-parity.spec.ts",
+        "apps/web/i18n/locales/en.json"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/thread-image-upload.ts",
+        "apps/web/components/fleet/threads/ThreadImageAttach.vue",
+        "apps/web/tests/lib/thread-image-upload.spec.ts",
+        "apps/web/tests/components/thread-image-attach.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/composables/useApi.ts",
+          "reason": "adds postRaw."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds fleet.threads.images keys and fleet.misfit.thread_images."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds fleet.threads.images keys and fleet.misfit.thread_images."
+        },
+        {
+          "path": "apps/web/tests/i18n/fleet-locale-parity.spec.ts",
+          "reason": "the fleet.misfit list in ENUMS gains thread_images; every other value stays."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-014",
+      "title": "Composer sends images",
+      "description": "**Goal** \u2014 Embed permission-gated image attachment in both thread composers and send uploaded ids with text or image-only messages.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `ThreadComposer.vue` embeds it only when `canUploadImages` is true (the project thread page passes `can('thread.image.upload')` from `useProjectPermissions`, the workspace page `can('thread.workspace.image.upload')` from `useGlobalPermissions`, as `web.md` Permission Gating asks); without it there is no attach button and a pasted or dropped image is ignored. Paste and drop on the composer feed it; Send is disabled while `busy`; a draft with images and no text is sendable; a successful send clears both.\n`ThreadComposer.vue`. Target: `send: (text: string, imageIds: string[]) => Promise<ThreadActionResult>`, plus `uploadPath: string` and `canUploadImages: boolean` props.\n`buildThreadMessageSchema` (`apps/web/lib/thread-create.ts`). Target: takes an optional `{ hasImages?: boolean }` (`ThreadQuestionCard.vue` keeps calling it without one); with `hasImages` true an empty draft is valid. `ThreadComposer` builds it as a computed from its attached images, not once at setup.\nThread controller `send` (`apps/web/lib/thread-controller.ts`). Target: `send(text: string, imageIds: string[] = [])`; the POST body adds `imageIds` only when non-empty; the optimistic echo has `images: []`.\n\nPreserve the schema's existing translator argument and UTF-8 maximum, adding compatible options, e.g. buildThreadMessageSchema(t, options); the spec's abbreviated AC calls describe options behavior, not removal of translation. Feed paste/drop into the control from textarea/composer and guard the handlers with canUploadImages. Project path is /projects/<slug>/thread-images, workspace /thread-images. Keep text, ids and cid stable across the controller's closing retries. Snapshot ids with the submitted draft before awaits; preserve draft on pending approval or failure and keep the existing protection against clearing newer edits while allowing successful submitted content to clear. Update existing composer send-call expectations with [] and keep every unrelated expectation.\n\n**Scope** \u2014 In: composer props/state/gating/paste/drop/send, computed message validation, controller imageIds payload and optimistic field, both detail-page upload paths/permissions. Out: implementing attach control/raw upload (US-013), history rendering (US-015), new-thread first message (US-016). Images from assistant-action outcome notes or answers to a pending question (`THREAD_ANSWER`).\n\n**Interface** \u2014 `send: (text: string, imageIds: string[]) => Promise<ThreadActionResult>`; `uploadPath: string`; `canUploadImages: boolean`; controller `send(text: string, imageIds: string[] = [])`; schema optional `{ hasImages?: boolean }`.\n\nVerification: Jest composer, controller and detail-page tests with $api stubs; exact POST paths/bodies, upload path forwarding, text-only omission, optimistic images [], send disable/reset and denied permission/no-upload behavior. Existing question-card calls without options must continue to require text.",
+      "acceptanceCriteria": [
+        "[unit] ThreadComposer with an attached image id i1 and text hi calls send('hi', ['i1']) on Enter.",
+        "[unit] ThreadComposer with an attached image and empty text sends, calling send('', ['i1']).",
+        "[unit] buildThreadMessageSchema(t, { hasImages: false }) refuses an empty draft and buildThreadMessageSchema(t, { hasImages: true }) accepts it, with the existing translator argument preserved.",
+        "[unit] ThreadComposer disables sending while ThreadImageAttach reports busy true.",
+        "[unit] After a successful send ThreadComposer clears the text and the attached images.",
+        "[unit] A paste event carrying an image file on the composer's textarea triggers an upload to the uploadPath prop.",
+        "[unit] The thread controller's send('hi', ['i1']) POSTs { text: 'hi', clientMessageId, imageIds: ['i1'] } to the thread's messages path.",
+        "[unit] The thread controller's send('hi') POSTs a body with no imageIds key.",
+        "[unit] The thread controller's optimistic echo of a send has images: [].",
+        "[unit] The project thread page renders the composer with uploadPath /projects/<slug>/thread-images, and the workspace thread page with /thread-images.",
+        "[unit] ThreadComposer with canUploadImages false renders no attach button, and a paste carrying an image file makes no upload call.",
+        "[unit] The project thread page passes canUploadImages false to the composer when the viewer lacks thread.image.upload.",
+        "[unit] buildThreadMessageSchema(t) called without image options still refuses an empty draft, preserving ThreadQuestionCard's existing text-required answer behavior."
+      ],
+      "tags": [
+        "thread-images",
+        "web",
+        "composer",
+        "permissions",
+        "security"
+      ],
+      "dependencies": [
+        "US-005",
+        "US-013"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Permission-gated UI coordinates async uploads, computed validation and retry-safe sends; explicit role checks invoke the security override."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadImageAttach.vue",
+        "apps/web/tests/lib/thread-controller.spec.ts",
+        "apps/web/components/fleet/threads/ThreadComposer.vue",
+        "apps/web/lib/thread-create.ts",
+        "apps/web/lib/thread-controller.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/thread-composer-images.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/fleet/threads/ThreadComposer.vue",
+          "reason": "embeds ThreadImageAttach behind canUploadImages, takes uploadPath, validates with a computed hasImages schema, and calls send with text and image ids."
+        },
+        {
+          "path": "apps/web/lib/thread-create.ts",
+          "reason": "buildThreadMessageSchema takes hasImages and accepts an empty draft when it is true."
+        },
+        {
+          "path": "apps/web/lib/thread-controller.ts",
+          "reason": "send takes imageIds and posts them when non-empty; the optimistic echo carries images as an empty array."
+        },
+        {
+          "path": "apps/web/pages/[project]/threads/[id].vue",
+          "reason": "passes the project upload path and can('thread.image.upload') to the composer."
+        },
+        {
+          "path": "apps/web/pages/threads/[id].vue",
+          "reason": "passes the workspace upload path and can('thread.workspace.image.upload') to the composer."
+        },
+        {
+          "path": "apps/web/tests/components/thread-composer.spec.ts",
+          "reason": "its send-call expectations gain the second argument, an empty image id array; every other expectation stays."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-015",
+      "title": "Message thumbnails",
+      "description": "**Goal** \u2014 Show attached images in thread history with authenticated thumbnails, full-size dialogs and expired placeholders.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `ThreadMessage.vue` and `ThreadTimeline.vue`. Target: both take an `imageBasePath?: string` prop (`/projects/<slug>/threads/<id>/images` or `/threads/<id>/images`); `ThreadTimeline` passes it to each `ThreadMessage`; both thread pages pass it to `ThreadTimeline`.\n`ChatMessageDto` (`apps/web/lib/thread-types.ts`). Target: adds optional `images?: ChatMessageImage[]` (absent reads as none, so existing fixtures stay valid), `ChatMessageImage = { id: string; mime: string; width: number | null; height: number | null; expired: boolean }`.\n`ThreadMessage.vue` renders a user message's `images` as a thumbnail row (`<img>` with `src` `${imageBasePath}/<id>` through the `/api` proxy, `loading=\"lazy\"`); clicking one opens it full size in a dialog; an expired image renders a tile with `fleet.threads.images.expired`.\n\nBuild only same-origin authenticated API paths from the imageBasePath and server-owned image id, retaining existing assistant markdown image stripping and plain interpolation for untrusted text. Omit rows for absent/empty images and never fetch an expired image. Use existing dialog primitives, labels from fleet.threads.images.* (owned by US-013) and HSL design tokens; do not alter layout/navigation or unrelated transcript cards. US-013 owns the shared locale keys; use their stable names and mocked translations in this story's focused component tests, without changing the binding dependency on US-008.\n\n**Scope** \u2014 In: web DTO, timeline/message prop wiring, user thumbnail row/full-size dialog/expired tile and both detail-page image base paths. Out: upload control (US-013), composer sends (US-014), API reads (US-008), new-thread attachment (US-016). Thumbnails generated server-side; the browser scales the original.\n\n**Interface** \u2014 `imageBasePath?: string`; `images?: ChatMessageImage[]`; `ChatMessageImage = { id: string; mime: string; width: number | null; height: number | null; expired: boolean }`.\n\nVerification: Jest render/dialog tests and timeline/page props tests assert exact /api image src, lazy loading, no img for expiry, empty/missing compatibility, and project/workspace routing. Do not render image HTML from agent-written markdown.",
+      "acceptanceCriteria": [
+        "[unit] ThreadMessage with imageBasePath /projects/p/threads/t/images, for a user message with images [A, B], renders two img elements whose src are /api/projects/p/threads/t/images/A and /api/projects/p/threads/t/images/B, with loading='lazy'.",
+        "[unit] Clicking a thumbnail opens a dialog showing the same image's src.",
+        "[unit] An image with expired: true renders the fleet.threads.images.expired text and no img.",
+        "[unit] A message with images: [] renders no thumbnail row.",
+        "[unit] ThreadTimeline passes its imageBasePath to each rendered ThreadMessage.",
+        "[unit] The project thread page renders ThreadTimeline with imageBasePath /projects/<slug>/threads/<id>/images, and the workspace thread page with /threads/<id>/images.",
+        "[unit] ThreadMessage given an existing text-only user-message fixture with no images property still renders its content and no thumbnail row."
+      ],
+      "tags": [
+        "thread-images",
+        "web",
+        "history",
+        "ui"
+      ],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Optional DTO/prop plumbing and a thumbnail/dialog branch use existing Vue and dialog patterns; page edits are mechanical and introduce no new authorization or session mechanism."
+      },
+      "contextFiles": [
+        "apps/web/tests/components/thread-message.spec.ts",
+        "apps/web/components/fleet/threads/ThreadMessage.vue",
+        "apps/web/components/fleet/threads/ThreadTimeline.vue",
+        "apps/web/lib/thread-types.ts",
+        "apps/web/pages/[project]/threads/[id].vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/thread-message-images.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/thread-types.ts",
+          "reason": "adds ChatMessageImage and the optional ChatMessageDto.images."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadMessage.vue",
+          "reason": "takes imageBasePath and renders the thumbnail row, the full-size dialog and the expired tile."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadTimeline.vue",
+          "reason": "takes imageBasePath and passes it to each ThreadMessage."
+        },
+        {
+          "path": "apps/web/pages/[project]/threads/[id].vue",
+          "reason": "passes the project thread image base path to ThreadTimeline."
+        },
+        {
+          "path": "apps/web/pages/threads/[id].vue",
+          "reason": "passes the workspace thread image base path to ThreadTimeline."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-016",
+      "title": "First message images on the new-thread pages",
+      "description": "**Goal** \u2014 Attach images before thread creation and include their ids in the first message on both new-thread pages.\n\n**Motivation** \u2014 Text-only input is the next gap between a koda thread and Claude Code or nax chat (gap row G2b; ruling D2 of 2026-11-30: web tools, then images, then MCP).\n\n**Approach** \u2014 `firstMessageBody(value)` (`apps/web/lib/thread-create.ts`). Target: `firstMessageBody(value, imageIds: string[] = [])`; answers null only when the text is blank and `imageIds` is empty; the body carries `imageIds` only when non-empty.\nBoth new-thread pages render `ThreadImageAttach` under the first-message field, gated on the same keys, and pass its ids to `firstMessageBody`.\n\nThe project new page uses /projects/<slug>/thread-images and can('thread.image.upload') from project permissions; workspace uses /thread-images and can('thread.workspace.image.upload') from global permissions. After successful create, POST the first message to the created thread's messages route, never put ids/bytes in the create body. Reuse the attach component's uploaded-id and busy state, preventing first-message submission from racing unfinished uploads. Preserve existing create and first-message approval/error handling and non-secure-context clientMessageId generation. Text-only calls still omit imageIds and whitespace-only/no-images still returns null.\n\n**Scope** \u2014 In: firstMessageBody imageIds option, both new-page gated attachment controls and first-message POST integration. Out: creating reusable upload control (US-013), detail composer behavior (US-014), history rendering (US-015), API attachment transaction (US-005). No backend/model image readiness UI.\n\n**Interface** \u2014 `firstMessageBody(value, imageIds: string[] = [])`; image-only body `{ text: '', clientMessageId, imageIds: ['i1'] }`; no body only when both text and ids are empty.\n\nVerification: Jest helper tests and new-page tests with stub $api check exact project/workspace upload paths, first-message message route/body after create, image-only sends and denied permission hiding. Preserve existing thread-create helper/page expectations.",
+      "acceptanceCriteria": [
+        "[unit] firstMessageBody('  ', []) answers null.",
+        "[unit] firstMessageBody('', ['i1']) answers { text: '', clientMessageId, imageIds: ['i1'] }.",
+        "[unit] firstMessageBody('hi') answers a body with no imageIds key.",
+        "[unit] The project new-thread page, after a successful create, POSTs the first message with the attached image ids to /projects/<slug>/threads/<id>/messages.",
+        "[unit] The workspace new-thread page renders ThreadImageAttach with upload path /thread-images and posts its ids with the first message.",
+        "[unit] The project new-thread page does not render ThreadImageAttach when the viewer lacks thread.image.upload."
+      ],
+      "tags": [
+        "thread-images",
+        "web",
+        "threads",
+        "permissions",
+        "security"
+      ],
+      "dependencies": [
+        "US-013"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard helper and two-page component integration, but permission gating on project/global upload keys invokes the security override."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadImageAttach.vue",
+        "apps/web/tests/lib/thread-create.spec.ts",
+        "apps/web/lib/thread-create.ts",
+        "apps/web/pages/[project]/threads/new.vue",
+        "apps/web/pages/threads/new.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/thread-new-images.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/thread-create.ts",
+          "reason": "firstMessageBody takes imageIds."
+        },
+        {
+          "path": "apps/web/pages/[project]/threads/new.vue",
+          "reason": "renders ThreadImageAttach under the first message when can('thread.image.upload') and passes its ids."
+        },
+        {
+          "path": "apps/web/pages/threads/new.vue",
+          "reason": "renders ThreadImageAttach under the first message when can('thread.workspace.image.upload') and passes its ids."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "This is an enhancement of the existing thread surface, not a greenfield upload system. Discovery used direct reads, Glob and Grep because codebase-memory MCP is unavailable in this host; no graph-derived claims are made. The binding 16-story decomposition, workdirs and dependency edges are retained even where a story edits root OpenAPI or protocol files. Source roots reported Next.js for web incorrectly: .nax/mono/apps/web/context.md:19 identifies Nuxt 4 SSR with Vue, vee-validate/zod, Jest and Playwright. API is NestJS/Fastify/Prisma with Vitest; runner is Bun-only ESM with bun:test. The capability catalog is .nax/rules/nathapp-packages.md:25; implementation agents should use installed Nathapp repository, transaction, exception and auth patterns, consulting Nathapp docs MCP when available rather than introducing replacement infrastructure. No application context or generated agent-instruction files are to be edited.\n\nArchitecture and end-to-end invariant: bytes travel only over raw upload and authenticated binary read routes. Each attach uploads immediately to ArtifactStore under a server-generated thread-images/<id> key; the API buffers at most 3,932,160 bytes, sniffs the bytes, computes SHA-256 itself, and persists metadata. Message JSON, commands and ASSIGN carry ids or ThreadImageRef metadata only, never base64. Runner fetches in order immediately before the turn, verifies the checksum and creates nax-agent ImageAttachment objects in memory. Existing native and ACP session implementations are reused at the pinned nax-agent/nax-agent-acp 0.95.0; no dependency upgrade or backend serialization patch is needed. Message history retains image metadata after byte retention. Unsupported models and fetch/hash failures produce an errored assistant turn rather than silently omitting images or failing the session. Done means project/workspace upload, send, history read, capability-gated placement, fenced runner fetch, both initial and subsequent sends, and web attach/history flows meet their story criteria, with all existing text-only behavior preserved.\n\nProtocol and compatibility: packages/fleet-protocol/src/threads.ts:125 defines ThreadAssign and :141 its initialMessage; :159 defines ThreadInputPayload. Add optional image refs to both so older text-only callers remain compatible. API runtime constants must be mirrored, not imported as runtime workspace values, because the production API image does not ship workspace packages; follow PROJECT_CODE_LIMITS at packages/fleet-protocol/src/threads.ts:92 and mirror equality tests in apps/api/src/fleet/common/thread-jobs.spec.ts. The strict optional capability pattern is apps/api/src/fleet/common/capabilities-core.ts:207 and :237 for threadWeb: retain true, omit absent, reject all other supplied values for threadImages. RunnerCapability consumers include placement, sync, nax-probe and numerous deep-equal fixtures. No protocol-version bump is specified. The optional flag is the compatibility fence preventing old runners from ignoring image references. ThreadImageRef is transport metadata (id, mime, sha256, sizeBytes); ChatMessageImageDto is deliberately a different public read shape (id, mime, dimensions, expired), not a storage-key or hash leak.\n\nPersistence and migrations: apps/api/prisma/schema.prisma:1476 ChatThread and :1522 ChatMessage currently have no image relations. Add nullable ChatImage attachment fields with cascade relations to thread/message, ordered position, upload/attachment/expiry times and the three specified indexes. The workspace thread itself still has a non-null home project (schema.prisma:1478), but workspace image projectId MUST be null: attachment scope must derive from ThreadScope/kind, never blindly from the thread's home projectId. Migrations are 20261222090000_chat_images and 20261222091000_thread_image_upload_keys; regenerate the ignored Prisma client through the established db:generate command. New image repository is private to ThreadsModule, using AbstractPrismaRepository and CHAT_IMAGE_REPOSITORY. The existing thread repository remains in ThreadStoreModule (apps/api/src/fleet/threads/thread-store.module.ts:10), which exports its thread token for sync/jobs without a cycle. Therefore attach-images, assignment and message projection use their own transaction-scoped Prisma queries rather than importing the new image repository into other modules. Keep ThreadsModule's current exports unchanged (apps/api/src/fleet/threads/threads.module.ts:23). Retention's cursor scans use id > afterId ordered ascending; select-to-delete races require deleteIfUnattached to be conditional, not find-then-delete.\n\nPermissions and migration impact: apps/api/src/permissions/catalog.ts:523 derives approval policy; :527 currently makes medium-risk role writes approvable unless TEST_HOOK_KEYS excludes them. Add NON_APPROVABLE_KEYS specifically for the two uploads instead of reducing their risk, changing send approval keys or adding an approval gate to a raw stream. apps/api/src/permissions/system-roles.ts:32 grants member workspace own-row keys, and :93 grants developer thread.*.own; a new upload key is not ownable and requires explicit grants. Preserve wildcard admin behavior and all unrelated matrix entries. Unlocked existing role lists are not reseeded (system-roles.ts:12), so SQL backfill must append only when neither the grant nor its explicit !deny exists, matching apps/api/prisma/migrations/20261130100000_developer_flow_answer_key/migration.sql:3. Pin catalog scopes, the approvable formula, role-matrix grants, runner declarations and system-writer tables. Authentication, role grants, scope isolation, checksum verification and session behavior invoke the security test-strategy override.\n\nUploads/storage: apps/api/src/common/hooks/bundle-content-parser.ts:9 registers the application/gzip stream parser and :14 the octet-stream log parser. Extend the existing bundle registration for the four image types without breaking either existing upload. Unsupported content types retain Fastify 415. requestStream at apps/api/src/fleet/artifacts/bundle-upload.controller.ts:16 supports Fastify req.body streams and the test harness request stream. apps/api/src/fleet/artifacts/artifact-store.ts:18 offers atomic put/get/stat/delete with capped/hash-checked writes; local disk uses temp + rename, 0600 files, safe keys, and idempotent delete (local-disk-artifact.store.ts:28 and :80). Reuse readCappedBody, not a JSON/base64 upload or storage package. Quota is checked before body consumption, across scopes per uploader, but intentionally not a strict concurrent cap. Sniffing is magic-byte allowlisting, not full image decoding; dimensions are optional and header-length guarded. Service compensates a failed row create by deleting the just-stored object. No browser crypto.subtle or client hash header is required; secure context is not assumed. The older design doc at docs/superpowers/specs/2026-12-02-thread-images-design.md:94 still describes client hash headers and send permissions, and its status is stale: the supplied feature spec supersedes these portions with API hashing and independent non-approvable upload keys.\n\nTransactional sends and consumers: apps/api/src/fleet/threads/threads.service.ts:268 and workspace-threads.service.ts:184 validate text and delegate. Widen DTO with @Allow imageIds, retain the UTF-8 text bound, and allow blank text only with images. apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:550 is the central send transaction: scope/owner checks, dedup before lock (:560), job lock then thread lock (:564), second dedup (:571), existing refusal and live requester checks, capability check (:587), sequence allocation/message create (:590), outcome-note text delivery (:601), command (:604) or new job (:609), then placement/notification after transaction (:620). Preserve that ordering and existing approvals, budgets, attribution, outcome-note handoff and retry semantics. Image validation/attachment is in the same transaction after message creation and before command/job creation; failures roll back sequence/message/attachments/command effects. Deduplicated sends select and return original images before attachment eligibility or serve checks, never attach new ids. Shape validation in services remains distinct from transaction attachment validation. Distinct positions cannot be expressed as different values in a single ordinary Prisma updateMany data object: retain the specified one conditional updateMany to claim all ids with attachedAt null and set the common threadId/messageId/attachedAt fields; check its count, then set each distinct position in input order within the same transaction before any command/job. A count mismatch rolls the entire transaction back. This preserves the specified bulk CAS and ordered positions without replacing it with a different attachment algorithm or assigning every image the same position. Put this complexity in attach-images.ts instead of expanding the 847-line repository.\n\nRead projections affect messages() at prisma-chat-thread.repository.ts:238, both dedup finds, the send answer and mapMessage at :823; fixtures without an images relation must yield images: []. Strongly typed ChatMessageRecord fixtures in threads.service.spec.ts:469 and :553 will need additive empty arrays if compilation requires them. Assignment projection is apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:460, where :465 currently selects only id/content; include position-ordered image refs and omit optional initialMessage.images when absent/empty, preserving its outcome-note text construction. Existing exact-query tests in prisma-chat-thread.repository.spec.ts, prisma-fleet-job.repository.find-thread-assign.spec.ts, thread-scope.spec.ts and thread-mode-change.spec.ts are regression anchors: only add image selections, do not rewrite unrelated expectations.\n\nCapability/placement seam: apps/api/src/fleet/jobs/placement-rules.ts:24 defines PlacementThread; :176 defines ThreadCapabilityMisfit, :190 its ranked order, :204 the shared capability rule. Images are a SESSION requirement only, after backend matching and before the non-session write rank. Add thread_images rank 4, move thread_write to 5, extend dashboard and DTO enums, and route every thread placement construction through placementThreadOf at placement.service.ts:109, :171 and :253, including the queued verdict and runner-sync scan. apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:103 judges enabled candidate runners with the same pure rule; it intentionally returns null when none are enrolled. Live image sends must judge the live job's actual runnerId, not merely an old thread pin; text-only live sends keep today's no-serve-check behavior. Map the new misfit in thread-backend-served.ts:19 to a 409 threads.imagesUnsupported before writes. Tests for gating must enroll at least one enabled thread-capable runner; fixtures for send/runner-route tests with images should advertise threadImages so they still pass after US-007 lands. Dashboard's queued-job dry run remains excluded.\n\nReader security: thread image reads first resolve visibility identically to message listing, then check that the image is attached to that thread. Project reads use ProjectMembershipGuard before RequiresGuard, as threads.controller.ts:25 describes; workspace is creator-only even for admins, as workspace-threads.controller.ts:25 describes. Never expose unattached previews over authenticated image reads; web uses local object URLs for these. Binary reader success is not JsonResponse-wrapped: stream stored mime with nosniff, inline and private cache headers. Runner route must carry @RunnerRoute and runner.image.read, patterned on runner-config-edit.controller.ts:13. Check missing/non-THREAD before holder/lease/state, then thread attachment, then expiry; allow ASSIGNED/RUNNING only. Do not accidentally permit a user/agent principal or a sibling thread image.\n\nRetention: apps/api/src/config/retention.config.ts:7 defines IRetentionConfig and :27 retentionDays; unset is null in test, 0 is keep forever. Add threadImageDays default 90 plus validated env schema. Pattern cron identity on approvals/approval-retention.processor.ts:23 and :36, using @SystemWriter and runAsSystemWriter. Image cron is 05:45, not the approval slot. Two independent id-cursor passes, 200 rows/page, maximum 50 pages with one warning per exhausted pass, prevent permanently failing deletes starving later rows. Attached deletion precedes expiry marking and a failed object deletion must not expire the row; unattached conditional row deletion precedes byte deletion to protect a concurrently attached image. US-010 depends only on US-003, so its own ThreadsModule wiring must make ArtifactStoreModule available even when US-004 has not run; keep shared module edits additive/idempotent.\n\nRunner seams: apps/runner/src/thread/thread-job-run.ts:74 defines ThreadHostDeps; :182 readInput; :996 startInitialTurn; :1011 runTurn; :1315 applyInput. command() stays synchronous and image fetching starts only in the asynchronous turn. Current runTurn sets turnRunning, stops idle, writes inputConsumed (:1020), sends (:1027), releases in finally and arms idle (:1044); thrown errors fail the session. New refusal results must follow release/idle success cleanup rather than that throw path, and respect accepting/halt fencing across awaited capability/fetch operations. writer.event already accepts SessionEvent or ThreadSessionRecord (thread-event-writer.ts:48 and :62), so synthetic turn_start/end can use the existing writer without redesign. Actual ingest repository is apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts (the root-level filename in spec shorthand is not present). Use a UUID turnId, session id, zero input/output usage and the exact three plain refusal reasons. Consumers of ASSIGN validation include assign-parser-thread.spec.ts; apps/runner/src/supervisor/assign-parser.ts:419 validates initial messages. Its bad() helper at :18 currently prefixes 'invalid '; however this feature's US-011 AC explicitly requires detail 'initialMessage' for malformed image refs. The image-specific malformed-initialMessage branch should answer that AC detail without changing legacy text/action error details. Optional acceptsImages missing is refusal, not success. getThreadImage belongs in sync/http.ts, sharing bearer, URL escaping, abort handling and transport error semantics with getConfigEdit (:118), but returns raw bytes and requires exactly HTTP 200 plus a 30,000 ms timeout rather than JSON unwrapping. daemon.ts:405 is the analogous kodaTools dependency wiring; nax-probe.ts:230 and deep-equal assertions at nax-probe.spec.ts:231/:522 need the added capability.\n\nWeb seams and risks: useApi request plumbing at apps/web/composables/useApi.ts:296 centralizes envelope decoding, locale, SSR cookies and one 401 refresh/retry; :354 defines JSON post. Add postRaw through the same request helper, not an independent fetch or JSON serialization. apps/web/server/api/[...].ts:24 proxies browser traffic including image reads using cookies and streaming bodies; SSR composables directly use internal baseURL. apps/web/components/fleet/threads/ThreadComposer.vue:28 has the send prop, :37 creates the schema once, :80 captures submitted text before awaits and :90 resets only when a newer draft has not replaced it. Preserve race-safe snapshot/reset and pending-approval draft retention when adding images. apps/web/lib/thread-create.ts:274 requires the existing translator argument; the optional hasImages options must be added compatibly (e.g. buildThreadMessageSchema(t, options)) so ThreadQuestionCard still requires a text answer. The spec's schema AC notation omits this translator for brevity, not to require breaking all call sites. firstMessageBody at :285 trims and makes a local non-secure-context client id. Thread controller send at thread-controller.ts:361 generates one cid for its bounded closing retry loop and optimistic message; keep imageIds stable across retries, emit images: [] optimistically, and omit empty imageIds on the wire.\n\nThreadImageAttach owns draft-local files, reservations for count/total size, pending uploads, API errors and object-URL lifecycle; emit only successfully uploaded ids and busy while any upload runs. Object URLs must be client-only and revoked on removal/reset/unmount; late upload completions must not resurrect a removed chip. Never introduce model-image discovery UI or change backend selection. Existing detail pages render Timeline/Composer at project page :167/:186 and workspace page :116/:134; workspace detail currently has only home-project permissions (:47), so add global upload permission lookup rather than checking the home project for the global upload key. New pages already call firstMessageBody in project threads/new.vue:146 and workspace threads/new.vue:155; uploads happen before thread creation and first-message attachment happens only via messages POST. ThreadMessage.vue:20 and ThreadTimeline.vue:18 get optional imageBasePath and pass through; optional web message images preserve old fixtures. Thumbnails use only constructed /api paths for server-owned attachments, not model markdown or arbitrary URLs. Assistant markdown image stripping remains unchanged (ThreadMessage.vue:8). Locale keys are separate from API i18n and both en/zh must be updated; US-015 references keys owned by US-013 even though its binding dependency is only US-008, so use a stable key contract without altering dependencies.\n\nVerification and migration path: add per-story behavioral tests in exactly the specified source-adjacent unit and integration paths, preserving original tests and expectation shapes except additive fields. API real DB cases use canRunDbTests and test:scoped outside NAX_SANDBOXED=1, isolated test Postgres, no parallel DB reset runs; DI/module tests stay no-DB unit tests. Runner uses stubbed sessions/fetchers and real local journal/files, not live nax or backend image serialization tests. Web Jest stubs $api and checks exact raw upload bodies, message imageIds and /api thumbnail sources; no new E2E endpoint inventory test is required. Quality gates remain pipeline verification, not acceptance criteria. Failure-table rows absent from numbered ACs are explicitly included in their owning stories, notably malformed imageIds, short dimensions headers and attachment count mismatch. Apply schema and deny-preserving permission migrations, regenerate Prisma, land optional protocol and API capability checks, then compatible runner and UI support; deployment/live koda-test checks are excluded. Contract stories must regenerate committed openapi.json. Root package.json:22 defines 'generate' as spec export AND CLI generation, whereas this feature explicitly excludes CLI client changes: use the supported api:export-spec/generate:spec flow (package.json:20/:23) when no CLI contract regeneration is required by repository guidance, rather than manually editing or committing unrelated generated client changes. The spec's requested root generate steps should not be interpreted as permission to implement a CLI image client. All new paths in contextFiles/expectedFiles are repository-rooted; upstream output context is used only where a transitive binding dependency creates it.\n\nRefine-pass adversarial audit: the 165 numbered source ACs were individually compared against this draft, including qualifiers and failure-table cross-checks. Enumeration/preservation ledger (numbers are story-local source AC numbers and map to the same first N acceptanceCriteria entries in that story): US-001 [1,2,3,4,5]; US-002 [1,2,3,4,5,6,7,8,9,10,11,12]; US-003 [1,2,3,4,5,6,7,8,9,10,11,12,13,14]; US-004 [1,2,3,4,5,6,7,8,9,10,11,12,13]; US-005 [1,2,3,4,5,6,7,8,9,10,11]; US-006 [1,2,3,4,5,6,7,8,9,10,11,12,13]; US-007 [1,2,3,4,5,6,7,8,9,10,11,12]; US-008 [1,2,3,4,5,6,7,8,9]; US-009 [1,2,3,4,5,6,7,8]; US-010 [1,2,3,4,5,6,7,8,9,10]; US-011 [1,2,3,4,5,6,7,8,9,10]; US-012 [1,2,3,4,5,6,7,8,9,10,11,12]; US-013 [1,2,3,4,5,6,7,8,9,10,11,12]; US-014 [1,2,3,4,5,6,7,8,9,10,11,12]; US-015 [1,2,3,4,5,6]; US-016 [1,2,3,4,5,6]. No source AC is dropped, reassigned, or converted into a suggested criterion. The unchanged migration/idempotence/explicit-deny qualifiers, no-images omissions, upload scope qualifiers, image ordering, live-state/backend qualifications and US-007's 'as today' regression clause remain attached to their assertions. US-007.4 is expressed as observable rank-map equality instead of a requirement to create a test. No deprecated file/grep/verbatim tags were present.\n\nFailure-table coverage ledger in table order: oversized upload -> US-004.5/.8; unsupported or empty upload -> US-004.6/.7/.8; quota -> US-004.9; failed row insert -> US-004.12; short dimension header -> US-002.12/.13; malformed ids -> US-006.9/.10/.14/.15; unknown/foreign/attached/expired/wrong-scope ids -> US-006.1-.6/.12/.13; aggregate size with no message -> US-006.7/.8/.18; short attach count -> US-006.16; unsupported runner with no writes -> US-007.8/.9; cross-thread/unattached read -> US-008.3/.4; expired read -> US-008.5; runner holder/lease/state -> US-009.2-.4; runner job type/thread -> US-009.5/.6; retention delete failure -> US-010.8; concurrent attach during sweep -> US-010.7 plus US-003.9; page exhaustion -> US-010.10; malformed command refs -> US-011.2-.4; malformed initial refs -> US-011.7; unsupported model/session survives -> US-012.6-.9; fetch failure -> US-012.3/.10; checksum refusal -> US-012.2/.13; web upload error/no emitted id -> US-013.11. Every story already has a negative-path AC, including expired history images (US-015.3) and denied new-thread attachment (US-016.6). Appended regression ACs protect existing gzip/octet-stream parsers, text-only sends and ASSIGNs, existing retention defaults, the JSON post API, the default question-card schema and old web fixtures without images. These additions implement the refine request's regression requirement, not new feature scope.\n\nCodebase-fit corrections in this pass: useApi returns { $api }, so raw posting is exposed as $api.postRaw rather than inventing a top-level useApi().postRaw surface; its test asserts baseURL + path and a Blob body. buildThreadMessageSchema retains t as its first argument and adds optional options, preserving no-options question-card validation. US-011's one-ref ASSIGN result is the one-element refs array, not a scalar ref. Failed web uploads are asserted to emit no image id, not to omit a File object from a string array. Missing acceptsImages has an explicit observable refusal instead of 'the same way'. The attachment implementation note retains one bulk conditional updateMany and its count check, followed by transactional per-row position writes; it no longer suggests replacing the specified CAS algorithm. Existing parser branches keep their established 'invalid initialMessage' details, while the new malformed-image branch follows source AC US-011.7's bare 'initialMessage' detail.\n\nContext/dependency/scope audit: every Context Files path explicitly recommended by the spec remains present in its corresponding story within the five-file cap; no story's output appears in its own contextFiles. All 16 ids/workdirs and every binding dependency are unchanged and every referenced dependency exists. All 21 feature Out of Scope bullets are retained verbatim and relevant local boundaries are echoed in descriptions; no story-local AC deferral was hoisted. Routine read routes, runner parse/transport additions and thumbnail prop/dialog wiring are medium rather than complex; strict security TDD is retained wherever role/lease/session/auth/checksum logic is touched, while thumbnail rendering uses tdd-simple. No functional deployment, CLI client, backend serializer, dashboard dry-run or application-context work has been introduced.",
+  "outOfScope": [
+    "Non-image attachments (PDF, logs, archives).",
+    "A client for agents, koda tools or the CLI to attach images; the web app is the only client built. API callers holding the upload keys may still use the routes.",
+    "Images from assistant-action outcome notes or answers to a pending question (`THREAD_ANSWER`).",
+    "Images anywhere outside threads (tickets, comments).",
+    "Telling the web app ahead of time which models read images; the runner refuses the turn instead.",
+    "Carrying earlier images into a fresh session after a thread moves to another runner; they stay visible in history only.",
+    "SVG and any type other than PNG, JPEG, GIF and WebP.",
+    "Reading JPEG dimensions; JPEG stores null width and height.",
+    "Thumbnails generated server-side; the browser scales the original.",
+    "Using `@nathapp/nestjs-storage` or the throttler for uploads: koda's `ArtifactStore` already holds bundles and logs, and the unattached cap is a per-user count, not a rate.",
+    "Removing image bytes when a thread row is deleted; threads are archived, not deleted.",
+    "An approval-gated send whose decision comes after its images were swept as unattached (24 hours); the approved send then answers `threads.imageInvalid`.",
+    "A CLI command or generated CLI client changes for images; only `openapi.json` is regenerated.",
+    "Deploying the API, runner and web, and the live check on koda-test.",
+    "Updating `.nax/mono/apps/*/context.md`; `.nax/` is read-only to the run.",
+    "The fleet dashboard's queued-but-not-placed dry-run (`fleet/dashboard/attention-unplaceable.ts`) does not consider images: an image job waiting for a `threadImages` runner shows as delayed, not unplaceable. A send is still refused up front when no runner can take images.",
+    "Extending `test/e2e/api-endpoint/endpoint.e2e.spec.ts`; every new route has its own integration spec.",
+    "US-005 only: attaching images to a message after it was sent.",
+    "US-004 only: a strict unattached cap under concurrent uploads; parallel uploads by one user can pass the count together and exceed 20 by their number.",
+    "US-010 only: a crash between `ArtifactStore.delete` and `markExpired`; the next run expires the row again and the delete of a missing object is a no-op.",
+    "US-012 only: testing nax-agent's own image serialization per backend; nax-agent 0.95.0 owns and tests it."
+  ],
+  "routingProfile": "native-codex-ds"
+}
