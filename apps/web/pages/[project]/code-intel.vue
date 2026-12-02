@@ -2,13 +2,17 @@
 import { Code2 } from 'lucide-vue-next'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
+import { useLocalDates } from '~/lib/local-dates'
 
 definePageMeta({ layout: 'default' })
 
 const route = useRoute()
 const slug = route.params.project as string
 const { $api } = useApi()
-const { t } = useI18n()
+const i18n = useI18n()
+const { t } = i18n
+/** R3-42: a repo's last index time is a timestamp, so it renders through the shared formatter (never raw ISO). */
+const dates = useLocalDates(i18n)
 const toast = useAppToast()
 
 interface CodeIntelSymbol {
@@ -182,7 +186,7 @@ const expandedCallees = computed(() => detailState.value?.callees ?? [])
       <p v-if="indexStatus && indexStatus.repos.length === 0" class="mt-3 text-xs text-muted-foreground">{{ t('codeIntel.status.notIndexed') }}</p>
       <ul v-else-if="indexStatus" class="mx-auto mt-3 max-w-md space-y-1 text-xs text-muted-foreground" data-testid="code-intel-index-status">
         <li v-for="repo in indexStatus.repos" :key="repo.repoId">
-          {{ repo.repoId }} · {{ repo.symbolCount }} {{ t('codeIntel.status.symbols') }} · {{ t('codeIntel.status.lastIndexed') }} {{ repo.lastIndexedAt }}
+          {{ repo.repoId }} · {{ repo.symbolCount }} {{ t('codeIntel.status.symbols') }} · {{ t('codeIntel.status.lastIndexed') }} {{ dates.dateTime(repo.lastIndexedAt) }}
         </li>
       </ul>
     </div>

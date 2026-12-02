@@ -87,6 +87,15 @@ const canEditConfig = computed(() => permissions.value.has('fleet.job.config.edi
 /** S3 §6: config jobs run no nax session; the page shows the config panel instead of progress, stories and cost. */
 const configJob = computed(() => job.value !== null && isConfigJob(job.value))
 const jobTitle = computed(() => job.value === null ? '' : jobFeatureLabel(job.value, t))
+/**
+ * R3-30: the thread row exists to link the thread. A THREAD job is titled by its thread, so its name
+ * repeats the page title — it still shows whenever it can link; otherwise only when it adds a name.
+ */
+const showThreadRow = computed(() => {
+  const current = job.value
+  if (current === null || !current.threadTitle) return false
+  return current.threadId !== null || current.threadTitle !== jobTitle.value
+})
 const canCancel = computed(() => job.value !== null && canCancelJob(job.value, viewer.value))
 const canRequeue = computed(() => job.value !== null && canRequeueJob(job.value, viewer.value))
 const showDispatchRun = computed(() => job.value !== null && job.value.command === 'PLAN' && job.value.state === 'COMPLETED' && job.value.resultBranch !== null && viewer.value.canDispatch)
@@ -393,8 +402,11 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
             <span v-else class="break-all">{{ job.resultPrUrl ?? '-' }}</span>
           </dd>
         </div>
-        <!-- A THREAD job is titled by its thread, so the row shows only when the name adds something to the title. -->
-        <div v-if="job.threadTitle && job.threadTitle !== jobTitle" data-testid="fleet-job-thread">
+        <!--
+          A THREAD job is titled by its thread, so the row shows only when the name adds something to the
+          title — except when it can link, which is the whole point of the row (R3-30).
+        -->
+        <div v-if="showThreadRow" data-testid="fleet-job-thread">
           <dt class="text-muted-foreground">{{ t('fleet.jobs.detail.thread') }}</dt>
           <dd class="break-all">
             <NuxtLink v-if="job.threadId" :to="`/${slug}/threads/${job.threadId}`" class="text-link underline-offset-4 hover:underline">{{ job.threadTitle }}</NuxtLink>

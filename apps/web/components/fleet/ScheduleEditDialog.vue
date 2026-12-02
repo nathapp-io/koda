@@ -54,7 +54,7 @@
               </div>
               <p class="text-xs text-muted-foreground" data-testid="fleet-schedule-cron-description">{{ cronDescription }}</p>
               <FormMessage />
-              <p v-if="previewError" class="text-sm text-destructive" data-testid="fleet-schedule-preview-error">{{ previewError }}</p>
+              <p v-if="previewError" class="text-sm text-status-rejected" data-testid="fleet-schedule-preview-error">{{ previewError }}</p>
             </FormItem>
           </FormField>
           <FormField v-slot="{ componentField }" name="timezone">
@@ -189,7 +189,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { extractApiError } from '~/composables/useApi'
@@ -273,7 +273,14 @@ function formatPreviewFire(iso: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
 }
 
-watch(() => [formValues.cron, formValues.timezone] as const, ([cron, timezone]) => {
+/**
+ * The pair the preview follows. Read as one computed so a reset that changes both fields still asks
+ * for a single preview, and so `onMounted` / the reopen watcher can reuse it.
+ */
+const previewInputs = computed(() => [formValues.cron, formValues.timezone] as const)
+
+/** Debounced (400 ms) preview of the current cron and zone; a blank field clears the list and asks nothing. */
+function requestPreview(cron: unknown, timezone: unknown): void {
   if (previewTimer !== undefined) clearTimeout(previewTimer)
   const requestId = ++previewRequestId
   previewPending.value = false
@@ -297,19 +304,30 @@ watch(() => [formValues.cron, formValues.timezone] as const, ([cron, timezone]) 
       if (requestId === previewRequestId) previewPending.value = false
     }
   }, 400)
-}, { flush: 'post' })
+}
+
+watch(previewInputs, ([cron, timezone]) => requestPreview(cron, timezone), { flush: 'post' })
 
 onBeforeUnmount(() => {
   if (previewTimer !== undefined) clearTimeout(previewTimer)
   previewRequestId += 1
 })
 
-// Reopening shows the stored values again, not the last unsaved edit.
+/**
+ * The preview of the values the dialog opened with. A keyed dialog (the schedules list) mounts with
+ * `open` already true and its values already filled, so neither watcher below ever fires for it.
+ */
+onMounted(() => {
+  if (props.open) requestPreview(formValues.cron, formValues.timezone)
+})
+
+// Reopening shows the stored values again, not the last unsaved edit — and previews them again.
 watch(() => props.open, (open) => {
   if (open) {
     customZone.value = false
     openedZone.value = initialValues().timezone ?? ''
     resetForm({ values: initialValues() })
+    requestPreview(formValues.cron, formValues.timezone)
   }
 })
 

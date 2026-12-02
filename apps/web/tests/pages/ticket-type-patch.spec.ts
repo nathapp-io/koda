@@ -49,24 +49,39 @@ function mountTicketPage() {
 }
 
 describe('Ticket type patch', () => {
+  const click = (app: ReturnType<typeof mountTicketPage>['app'], id: string): void => {
+    const handler = app.one(`[data-testid="${id}"]`)?.props.onClick as (() => void) | undefined
+    handler?.()
+  }
+
+  // The window replacement must come back even when an assertion throws, or every later spec in this
+  // worker inherits it (order-dependent failures).
   test('AC-2: choosing QUESTION sends QUESTION in the ticket PATCH body', async () => {
     const { app, patch, restoreWindow } = mountTicketPage()
-    ;(app.one('[data-testid="edit-ticket"]')?.props.onClick as (() => void) | undefined)?.()
-    ;(app.one('[data-testid="choose-question"]')?.props.onClick as (() => void) | undefined)?.()
-    ;(app.one('[data-testid="save-ticket"]')?.props.onClick as (() => void) | undefined)?.()
-    await Promise.resolve()
-    expect(patch).toHaveBeenCalledWith('/projects/koda/tickets/KODA-7', expect.objectContaining({ type: 'QUESTION' }))
-    app.unmount()
-    restoreWindow()
+    try {
+      click(app, 'edit-ticket')
+      click(app, 'choose-question')
+      click(app, 'save-ticket')
+      await Promise.resolve()
+      expect(patch).toHaveBeenCalledWith('/projects/koda/tickets/KODA-7', expect.objectContaining({ type: 'QUESTION' }))
+    }
+    finally {
+      app.unmount()
+      restoreWindow()
+    }
   })
 
   test('AC-3: saving without a type change sends the current type', async () => {
     const { app, patch, restoreWindow } = mountTicketPage()
-    ;(app.one('[data-testid="edit-ticket"]')?.props.onClick as (() => void) | undefined)?.()
-    ;(app.one('[data-testid="save-ticket"]')?.props.onClick as (() => void) | undefined)?.()
-    await Promise.resolve()
-    expect(patch).toHaveBeenCalledWith('/projects/koda/tickets/KODA-7', expect.objectContaining({ type: 'TASK' }))
-    app.unmount()
-    restoreWindow()
+    try {
+      click(app, 'edit-ticket')
+      click(app, 'save-ticket')
+      await Promise.resolve()
+      expect(patch).toHaveBeenCalledWith('/projects/koda/tickets/KODA-7', expect.objectContaining({ type: 'TASK' }))
+    }
+    finally {
+      app.unmount()
+      restoreWindow()
+    }
   })
 })

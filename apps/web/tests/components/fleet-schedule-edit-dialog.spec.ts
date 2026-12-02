@@ -212,6 +212,44 @@ describe('FleetScheduleEditDialog schedule preview (US-009)', () => {
     await Vue.nextTick()
   }
 
+  test('B3: opening an existing schedule previews its stored cron and zone without touching a field', async () => {
+    jest.useFakeTimers()
+    const post = jest.fn(async (path: string) => path.endsWith('/preview')
+      ? { cron: '0 9 * * 1-5', timezone: 'Asia/Singapore', nextFires: ['2026-12-03T01:00:00.000Z', '2026-12-04T01:00:00.000Z', '2026-12-07T01:00:00.000Z'] }
+      : schedule())
+    const api: Api = { post, patch: jest.fn(async () => schedule()) }
+    const app = mountDialog({ open: true, schedule: schedule() }, api, toastRecorder())
+    expect(post).not.toHaveBeenCalled()
+    jest.advanceTimersByTime(400)
+    await drainPromises()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('/projects/koda/fleet/schedules/preview', { cron: '0 9 * * 1-5', timezone: 'Asia/Singapore' })
+    expect(app.find('[data-testid="fleet-schedule-preview"] > ol > li')).toHaveLength(3)
+    app.unmount()
+    jest.useRealTimers()
+  })
+
+  test('B3: reopening the same dialog previews the stored values again', async () => {
+    jest.useFakeTimers()
+    const post = jest.fn(async (path: string) => path.endsWith('/preview')
+      ? { cron: '', timezone: '', nextFires: ['2026-12-03T01:00:00.000Z'] }
+      : schedule())
+    const api: Api = { post, patch: jest.fn(async () => schedule()) }
+    const app = mountDialog({ open: false, schedule: schedule() }, api, toastRecorder())
+    jest.advanceTimersByTime(400)
+    await drainPromises()
+    expect(post).not.toHaveBeenCalled()
+
+    app.setProps({ open: true })
+    await drainPromises()
+    jest.advanceTimersByTime(400)
+    await drainPromises()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('/projects/koda/fleet/schedules/preview', { cron: '0 9 * * 1-5', timezone: 'Asia/Singapore' })
+    app.unmount()
+    jest.useRealTimers()
+  })
+
   test('AC-5: lists three fires returned by the preview API', async () => {
     jest.useFakeTimers()
     const post = jest.fn(async (path: string) => path.endsWith('/preview')

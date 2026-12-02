@@ -2,6 +2,7 @@ import { describe, expect, jest, test } from '@jest/globals'
 import { computed, nextTick, ref } from 'vue'
 import { mountSfc, webFile, type FakeNode, type Mounted } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
+import { formatDateTime } from '../../lib/format-date-time'
 
 // R3-42: an empty search says what was searched and what the results cover.
 const page = webFile('pages', '[project]', 'code-intel.vue')
@@ -63,7 +64,10 @@ describe('Code Intel empty search (R3-42)', () => {
     expect(calls).toContainEqual({ path: '/code-intel/status', opts: { query: { projectSlug: 'web' } } })
     expect(app.text()).toContain('r1')
     expect(app.text()).toContain('12')
-    expect(app.text()).toContain('2026-12-01')
+    // B5: the timestamp renders through the shared localized formatter, never as raw ISO text.
+    const formatted = formatDateTime('2026-12-01T09:12:00.000Z', undefined).replace(/\s+/g, ' ')
+    expect(app.text()).toContain(formatted)
+    expect(app.text()).not.toContain('2026-12-01T09:12:00.000Z')
     app.unmount()
   })
 
