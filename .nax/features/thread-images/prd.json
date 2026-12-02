@@ -3,7 +3,7 @@
   "feature": "thread-images",
   "branchName": "feat/thread-images",
   "createdAt": "2026-12-02T12:36:35.952Z",
-  "updatedAt": "2026-12-02T15:00:18.769Z",
+  "updatedAt": "2026-12-02T15:15:53.558Z",
   "userStories": [
     {
       "id": "US-001",
@@ -598,14 +598,17 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Two read routes reuse existing thread visibility services and ArtifactStore streaming; standard integration scope is medium, while authorization fences mandate strict security TDD."
+        "reasoning": "Two read routes reuse existing thread visibility services and ArtifactStore streaming; standard integration scope is medium, while authorization fences mandate strict security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/threads.controller.ts",
@@ -640,7 +643,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "cba61f39ab6f24584b34a7b27ff2542080ea0d0a"
     },
     {
       "id": "US-009",
