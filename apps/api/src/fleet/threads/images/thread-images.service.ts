@@ -1,0 +1,114 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { Inject, Injectable } from '@nestjs/common';
+import { AuditRecorder } from '../../../audit/audit-recorder.service';
+import { readCappedBody } from '../../logs/read-capped-body';
+import { THREAD_IMAGE_LIMITS } from '../../common/thread-jobs';
+import { ARTIFACT_STORE, ArtifactStore } from '../../artifacts/artifact-store';
+import { CHAT_IMAGE_REPOSITORY, ChatImageRepository } from './chat-image.repository';
+import { imageDimensions, sniffImage, type ImageMime } from './image-sniff';
+import { ThreadImageException } from './thread-image.exception';
+
+/** The scope an upload belongs to: a project's id, or null for a workspace upload. */
+export interface ThreadImageScope {
+  projectId: string | null;
+}
+
+/** What an accepted upload answers, and the DTO the route returns (`ThreadImageDto`). */
+export interface ThreadImageUpload {
+  id: string;
+  mime: ImageMime;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+}
+
+/** The artifact-store operations an upload uses; the read paths (US-008/009) add `get`/`stat`. */
+type UploadStore = Pick<ArtifactStore, 'put' | 'delete'>;
+
+/**
+ * thread-images US-004: the thread image upload.
+ *
+ * The order is the spec's, and it is load-bearing:
+ * 1. the quota (`countUnattached`) is asked first, so a caller at the cap costs no read of the body;
+ * 2. the body is read under the per-image cap — Fastify does not meter a raw stream;
+ * 3. the type comes from the bytes (`sniffImage`), never from the declared `Content-Type`, so an SVG
+ *    sent as `image/png` is refused;
+ * 4. the digest is the API's own (`sha256`), which is why no client hash header is needed;
+ * 5. the row is written last, and a failed insert deletes the object it stored: the store holds no
+ *    bytes no row names.
+ *
+ * The read methods (`readForThread`, `readForRunner`) belong to the read stories (US-008, US-009) and
+ * are not part of this upload service.
+ */
+@Injectable()
+export class ThreadImagesService {
+  constructor(
+    @Inject(CHAT_IMAGE_REPOSITORY) private readonly images: ChatImageRepository,
+    @Inject(ARTIFACT_STORE) private readonly store: UploadStore,
+    @Inject(AuditRecorder) private readonly audit: Pick<AuditRecorder, 'audited'>,
+  ) {}
+
+  async upload(scope: ThreadImageScope, callerId: string, contentType: string | undefined, body: Readable): Promise<ThreadImageUpload> {
+    if ((await this.images.countUnattached(callerId)) >= THREAD_IMAGE_LIMITS.maxUnattachedPerUser) {
+      throw new ThreadImageException(429, 'threads.imageQuota');
+    }
+
+    // Fastify already answers 415 for a content type it has no parser for; this keeps a direct caller
+    // (a unit test, a future tool) on the same rule. It never decides the stored `mime`.
+    if (!isImageContentType(contentType)) throw new ThreadImageException(415, 'threads.imageType');
+
+    const maxBytes = THREAD_IMAGE_LIMITS.maxImageBytes;
+    const read = await readCappedBody(body, maxBytes);
+    if (read.ok === 'too_large') throw new ThreadImageException(413, 'threads.imageTooLarge');
+
+    const bytes = read.bytes;
+    const mime = sniffImage(bytes);
+    // An empty body sniffs null too: "no bytes" is not an image.
+    if (mime === null) throw new ThreadImageException(415, 'threads.imageType');
+
+    const id = newImageId();
+    const storageKey = `thread-images/${id}`;
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    await this.store.put(storageKey, Readable.from(bytes), { maxBytes, expectedSha256: sha256 });
+
+    const { width, height } = imageDimensions(mime, bytes);
+    const row = {
+      id, uploaderId: callerId, projectId: scope.projectId, mime, sizeBytes: bytes.byteLength, sha256, width, height, storageKey,
+    };
+    try {
+      const created = await this.audit.audited(
+        () => this.images.create(row),
+        (image) => ({
+          key: scope.projectId === null ? 'thread.workspace.image.upload' : 'thread.image.upload',
+          resourceType: 'thread-image',
+          resourceId: image.id,
+          projectId: scope.projectId,
+          summary: `uploaded ${image.mime}, ${image.sizeBytes} bytes`,
+        }),
+      );
+      return { id: created.id, mime, sizeBytes: created.sizeBytes, width, height };
+    } catch (error) {
+      // The row is the object's only pointer: without it the bytes are unreachable, so remove them
+      // before the error reaches the client.
+      await this.store.delete(storageKey);
+      throw error;
+    }
+  }
+}
+
+/** The declared type must be one of the four (parameters such as a `charset` are ignored). */
+function isImageContentType(contentType: string | undefined): boolean {
+  if (contentType === undefined) return false;
+  const declared = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  return (THREAD_IMAGE_LIMITS.mimeTypes as readonly string[]).includes(declared);
+}
+
+/**
+ * The row id, which also names the storage object. Cuid-shaped (lowercase alphanumerics) on purpose:
+ * an attach request names images by `^[a-z0-9]{1,40}$` (US-006) and an artifact key segment only
+ * accepts `[A-Za-z0-9._-]`, so neither a UUID's dashes nor a longer id may leak into it.
+ */
+function newImageId(): string {
+  return `c${Date.now().toString(36)}${randomBytes(12).toString('hex')}`;
+}

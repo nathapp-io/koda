@@ -68,10 +68,8 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'fleet.job.shell.escalate',
   'fleet.budget.override',
   'fleet.flow.start',
-  // thread-images US-003 adds the two image upload keys; their routes ship with US-004, which takes
-  // both entries out of this list.
-  'thread.image.upload',
-  'thread.workspace.image.upload',
+  // thread-images US-004 declared the two image upload routes, so `thread.image.upload` and
+  // `thread.workspace.image.upload` left this list.
   // C10 US-004 declared the two GLOBAL credential update and delete routes, so
   // `fleet.credential.update` and `fleet.credential.delete` left this list; US-005's project routes
   // declare `project.credential.*` from the start, so no credential key waits for a surface.

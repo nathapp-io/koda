@@ -30,5 +30,8 @@
   "modeUnavailable": { "409": "No enabled runner can host threads in mode {mode}, so this thread could never run" },
   "notCreator": { "403": "Only the thread creator can perform this action", "40003": "Only the thread creator can perform this action" },
   "notPublished": { "409": "Publish the thread's spec before planning" },
-  "notPlanned": { "409": "The thread's latest plan has not completed" }
+  "notPlanned": { "409": "The thread's latest plan has not completed" },
+  "imageQuota": { "429": "Too many unsent images; send or remove some before uploading more" },
+  "imageTooLarge": { "413": "An image must be at most 3932160 bytes" },
+  "imageType": { "415": "Only PNG, JPEG, GIF and WebP images are accepted" }
 }

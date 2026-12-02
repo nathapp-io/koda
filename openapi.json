@@ -14655,6 +14655,110 @@
         ]
       }
     },
+    "/api/projects/{slug}/thread-images": {
+      "post": {
+        "operationId": "ThreadImagesController_uploadForProject",
+        "parameters": [
+          {
+            "name": "content-type",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadImageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "thread.image.upload is missing"
+          },
+          "413": {
+            "description": "threads.imageTooLarge: larger than 3,932,160 bytes"
+          },
+          "415": {
+            "description": "threads.imageType: not PNG, JPEG, GIF or WebP (the declared Content-Type is never trusted)"
+          },
+          "429": {
+            "description": "threads.imageQuota: the caller already holds 20 unattached images"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload one image into a project thread (thread.image.upload)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
+    "/api/thread-images": {
+      "post": {
+        "operationId": "ThreadImagesController_uploadForWorkspace",
+        "parameters": [
+          {
+            "name": "content-type",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadImageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "thread.workspace.image.upload is missing"
+          },
+          "413": {
+            "description": "threads.imageTooLarge: larger than 3,932,160 bytes"
+          },
+          "415": {
+            "description": "threads.imageType: not PNG, JPEG, GIF or WebP (the declared Content-Type is never trusted)"
+          },
+          "429": {
+            "description": "threads.imageQuota: the caller already holds 20 unattached images"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload one image into a workspace thread (thread.workspace.image.upload)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
     "/api/admin/skills/sources": {
       "get": {
         "operationId": "AdminSkillsController_list",
@@ -27770,6 +27874,46 @@
             "description": "gated/escalate relay bash asks to the approvals inbox. Needs a runner with the approval relay."
           }
         }
+      },
+      "ThreadImageDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The image id a send names in `imageIds`",
+            "example": "clu3v0m9b0000t3rm9t1s0f0a"
+          },
+          "mime": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/gif",
+              "image/webp"
+            ],
+            "description": "The type the bytes sniff as, never the declared Content-Type"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "description": "The stored size in bytes"
+          },
+          "width": {
+            "type": "number",
+            "nullable": true,
+            "description": "Null for JPEG, whose header the sniffer does not read"
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "mime",
+          "sizeBytes",
+          "width",
+          "height"
+        ]
       },
       "SkillDto": {
         "type": "object",
