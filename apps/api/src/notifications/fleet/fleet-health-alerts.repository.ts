@@ -48,6 +48,13 @@ export class FleetHealthAlertsRepository {
     return count;
   }
 
+  /** Wait for an in-flight close; a purged episode is closed too. Call inside txManager.run. */
+  async isClosed(id: string): Promise<boolean> {
+    const rows = await this.db.$queryRaw<Array<{ closedAt: Date | null }>>`
+      SELECT "closedAt" FROM "FleetHealthAlert" WHERE "id" = ${id} FOR SHARE`;
+    return rows.length === 0 || rows[0].closedAt !== null;
+  }
+
   async purgeClosed(before: Date): Promise<number> {
     const { count } = await this.db.fleetHealthAlert.deleteMany({ where: { closedAt: { lt: before } } });
     return count;

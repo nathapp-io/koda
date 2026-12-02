@@ -7,6 +7,7 @@ import { isRunnerOnline } from '../../fleet/common/runner-online';
 import { readCapabilities } from '../../fleet/dashboard/dashboard-view';
 import { runAsSystemWriter } from '../../action-context/action-context';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { NotificationsRepository } from '../notifications.repository';
 import { FleetHealthAlertsRepository } from './fleet-health-alerts.repository';
 import { planHealthChanges } from './fleet-health-plan';
 import { FLEET_HEALTH_ALERT, FleetHealthAlertPayload } from './fleet-notification-events';
@@ -33,6 +34,7 @@ export class FleetHealthDetector implements OnModuleInit, OnModuleDestroy {
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     @Inject(FLEET_CFG) private readonly cfg: HealthConfig,
     private readonly audit: AuditRecorder,
+    private readonly notifications: NotificationsRepository,
   ) {}
 
   onModuleInit(): void {
@@ -89,7 +91,12 @@ export class FleetHealthDetector implements OnModuleInit, OnModuleDestroy {
     // Permissions P2 US-004: one entry per run that closed episodes, with the same rollback rule.
     const closed = plan.close.length > 0
       ? await this.audit.audited(
-        () => this.repo.close(plan.close, now),
+        async () => {
+          const count = await this.repo.close(plan.close, now);
+          // A replica that lost the close CAS must not write notifications without a close audit.
+          if (count > 0) await this.notifications.resolveBySource('fleet_health_alert', plan.close, now);
+          return count;
+        },
         (count) => count === 0 ? [] : [{
           key: 'system.health.detect',
           resourceType: 'fleet-health-alert',

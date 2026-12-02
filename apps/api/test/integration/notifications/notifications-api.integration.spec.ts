@@ -117,7 +117,7 @@ describeIntegration('notifications API (PG)', () => {
     const frame = await stream.next((m) => m.event === 'notification');
     const page = await inbox('dev');
     expect(page.records).toEqual([expect.objectContaining({
-      kind: 'ticket_assigned', category: 'ASSIGNED', link: '/notif/tickets/NTF-1', title: 'Root assigned you NTF-1: First', readAt: null,
+      kind: 'ticket_assigned', category: 'ASSIGNED', link: '/notif/tickets/NTF-1', title: 'Root assigned you NTF-1: First', readAt: null, resolvedAt: null,
     })]);
     expect(JSON.parse(frame.data)).toEqual(expect.objectContaining({ type: 'notification', id: page.records[0].id }));
     expect(data<{ count: number }>(await request(server).get('/api/me/notifications/unread-count').set(auth('dev')).expect(200)).count).toBe(1);

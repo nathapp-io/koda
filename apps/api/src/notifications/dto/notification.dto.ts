@@ -14,6 +14,7 @@ export class NotificationDto {
   @ApiPropertyOptional({ nullable: true, type: String }) projectId: string | null;
   @ApiPropertyOptional({ nullable: true, type: String }) actorId: string | null;
   @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' }) readAt: string | null;
+  @ApiPropertyOptional({ nullable: true, type: String, format: 'date-time' }) resolvedAt: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt: string;
 }
 
