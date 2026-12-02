@@ -3,7 +3,7 @@
   "feature": "ux-round3-api",
   "branchName": "feat/ux-round3-api",
   "createdAt": "2026-12-02T03:10:49.250Z",
-  "updatedAt": "2026-12-02T05:12:27.557Z",
+  "updatedAt": "2026-12-02T05:26:45.897Z",
   "userStories": [
     {
       "id": "US-001",
@@ -645,14 +645,17 @@
         "US-001",
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "The ticket select mirrors existing priority edit bindings, and activity/timeline rendering adds straightforward branches over supplied fields using the existing Jest mount harness."
+        "reasoning": "The ticket select mirrors existing priority edit bindings, and activity/timeline rendering adds straightforward branches over supplied fields using the existing Jest mount harness.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/TicketHeader.vue",
@@ -699,7 +702,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "a0da7f0103cb9d978d877c5c06022be60f24f2dc"
     },
     {
       "id": "US-009",
