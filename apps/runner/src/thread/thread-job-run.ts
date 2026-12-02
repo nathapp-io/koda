@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AgentSession, EmbedderTool, SessionEvent } from '@nathapp/nax-agent';
+import type { AgentSession, EmbedderTool, SendInput, SessionEvent } from '@nathapp/nax-agent';
 import { THREAD_LIMITS, type ChatThreadKind, type StateEventPayload, type ThreadAssign, type ThreadCommandType, type ThreadImageRef } from '@nathapp/fleet-protocol';
 import type { CredentialProvider, RepoCredentialProvider } from '../credentials/broker';
 import { buildProjectCodeTools, type ProjectCodePin } from './project-code/code-tools';
@@ -24,6 +25,7 @@ import { ThreadEventWriter } from './thread-event-writer';
 import { prepareThreadWorktree as defaultPrepareThreadWorktree, type PrepareThreadWorktreeInput } from './thread-worktree';
 import { threadScratchDir } from './thread-paths';
 import { cleanThreadImageRefs } from './image-refs';
+import { IMAGES_UNSUPPORTED_REASON, prepareTurnImages, type ThreadImageFetcher } from './images/thread-images';
 import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies';
 import { buildProjectThreadTools, buildThreadTools } from './tools';
 import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
@@ -106,6 +108,11 @@ export interface ThreadHostDeps {
    * `file://` origin can be cloned. Production leaves it unset: a thread clones over https only.
    */
   readonly allowLocalCloneUrls?: boolean;
+  /**
+   * US-012: the image transport a turn's images are read through. `daemon.ts` wires it over
+   * `ServerClient.getThreadImage`. Absent, a turn that carries images is refused rather than sent without them.
+   */
+  readonly threadImages?: ThreadImageFetcher;
 }
 
 export interface ThreadRunTuning {
@@ -154,6 +161,11 @@ type ThreadCloseReason = 'idle' | 'closed' | 'cost_cap' | 'stream_cap' | 'cancel
 
 /** The one reason a turn's own failure ends the run with. */
 const SESSION_ERROR = 'session_error';
+
+/** What a turn sends: the text alone (`input` undefined) or the text with the images it may read. */
+type TurnSendPlan =
+  | { readonly ok: true; readonly input?: SendInput }
+  | { readonly ok: false; readonly reason: string };
 
 /** The ask transport's request-id rule: 1..200 printable ASCII characters. */
 const REQUEST_ID_RE = /^[\x20-\x7e]{1,200}$/;
@@ -1003,7 +1015,7 @@ export class ThreadJobRun {
       this.armIdle();
       return;
     }
-    void this.runTurn(message.messageId, message.text);
+    void this.runTurn(message.messageId, message.text, message.images);
   }
 
   /**
@@ -1011,8 +1023,13 @@ export class ThreadJobRun {
    * the writer, and the flag comes down only once the iteration has ended. An iteration that throws while the run
    * is neither closing nor halted is the run's own failure. After a halt the turn is abandoned where it stands:
    * its tail writes no stream line, no journal event and no transition.
+   *
+   * US-012: a turn that carries images is planned before it is sent — read, verified against their checksums and
+   * handed to the session — and a plan that refuses writes the refused turn's two lines instead of sending. A
+   * refusal is a finished turn, not a failure: the session stays open, the run stays RUNNING and the idle timer is
+   * re-armed, so the person can resend without the images or pick a model that reads them.
    */
-  private async runTurn(messageId: string, text: string): Promise<void> {
+  private async runTurn(messageId: string, text: string, images?: readonly ThreadImageRef[]): Promise<void> {
     const session = this.session;
     const writer = this.writer;
     if (session === null || writer === null) return;
@@ -1026,14 +1043,24 @@ export class ThreadJobRun {
       // just given without asking. Only message text reaches here — model output and tool results never do — and a
       // thread with no exposure records nothing.
       this.trackedWeb?.recordMessage(text);
-      // Session adapters may return the stream directly or resolve it asynchronously; await handles both forms.
-      // A resolved void means the adapter has no more events for this turn, not a failed session.
-      const stream = await session.send(text);
-      if (stream !== undefined && stream !== null) for await (const event of stream) {
-        if (!this.accepting()) break;
-        this.consume(event, writer);
+      // US-012: the images are read before the session is asked to send, so a model that cannot read them, a read
+      // the API refuses and bytes that do not match their checksum all refuse the turn instead of dropping them.
+      const plan = await this.turnSendPlan(session, images);
+      // A halt, a close or a cancel that landed during the read fences the turn: nothing is sent and nothing written.
+      if (this.accepting()) {
+        if (plan.ok) {
+          // Session adapters may return the stream directly or resolve it asynchronously; await handles both forms.
+          // A resolved void means the adapter has no more events for this turn, not a failed session.
+          const stream = plan.input === undefined ? await session.send(text) : await session.send(text, plan.input);
+          if (stream !== undefined && stream !== null) for await (const event of stream) {
+            if (!this.accepting()) break;
+            this.consume(event, writer);
+          }
+          if (this.accepting()) writer.flush();
+        } else {
+          this.refuseTurn(writer, session.id, plan.reason);
+        }
       }
-      if (this.accepting()) writer.flush();
     } catch (error) {
       failure = error;
     } finally {
@@ -1046,6 +1073,48 @@ export class ThreadJobRun {
       return;
     }
     this.armIdle();
+  }
+
+  /**
+   * US-012: what this turn sends. A turn with no images sends its text alone — exactly the call it made before images
+   * existed, with no second argument — and reads nothing. A turn with images asks the session whether its model reads
+   * them first, so a model that does not refuses the turn without a single image read, and only then reads and
+   * verifies them.
+   */
+  private async turnSendPlan(session: AgentSession, images: readonly ThreadImageRef[] | undefined): Promise<TurnSendPlan> {
+    if (images === undefined || images.length === 0) return { ok: true };
+    if (!((await session.acceptsImages?.()) ?? false)) return { ok: false, reason: IMAGES_UNSUPPORTED_REASON };
+    const prepared = await prepareTurnImages({
+      jobId: this.jobId,
+      leaseEpoch: this.leaseEpoch,
+      refs: images,
+      fetcher: this.deps.host.threadImages,
+      signal: this.toolLifetime.signal,
+    });
+    return prepared.ok ? { ok: true, input: { images: prepared.images } } : prepared;
+  }
+
+  /**
+   * US-012: a turn the run could not send, reported as the two lines the API ingest reads as one finished, errored
+   * assistant message: a `turn_start` and its `turn_end`, sharing a fresh turn id, with no output, zero usage and no
+   * cost. Nothing is thrown and the session is left open — the person resends, or picks a model that reads images.
+   */
+  private refuseTurn(writer: ThreadEventWriter, sessionId: string, reason: string): void {
+    const turnId = randomUUID();
+    const at = this.deps.now().toISOString();
+    writer.event({ type: 'turn_start', sessionId, turnId, at, metadata: {} });
+    writer.event({
+      type: 'turn_end',
+      sessionId,
+      turnId,
+      at,
+      status: 'errored',
+      output: '',
+      usage: { inputTokens: 0, outputTokens: 0 },
+      costUsd: 0,
+      error: { code: 'images_refused', message: reason },
+      metadata: {},
+    });
   }
 
   /**
@@ -1321,7 +1390,9 @@ export class ThreadJobRun {
     if (message === null) return { result: 'rejected', detail: 'invalid payload' };
     if (this.livePublish?.publishing) return { result: 'rejected', detail: 'publishing' };
     if (this.turnRunning) return { result: 'rejected', detail: 'turn_running' };
-    void this.runTurn(message.messageId, message.text);
+    // US-012: the image refs travel with the turn; it reads and verifies them itself, and a refusal is a turn of its
+    // own, so the ack is still `ok` — a refused turn is a finished turn the person can answer by resending.
+    void this.runTurn(message.messageId, message.text, message.images);
     return { result: 'ok' };
   }
 

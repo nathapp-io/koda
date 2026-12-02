@@ -403,6 +403,8 @@ async function startOwnedDaemon(
       credentials: broker, repoCredentials: broker, git, homeDir: home.dir, workspaceRoot: config.workspaceRoot,
       // Fleet S5b §1: the session's koda tool proxies reach the API through this client; nothing else leaves the runner.
       kodaTools: { call: (args) => client.callKodaTool(args) },
+      // US-012: a turn's images are read through the API, fenced by this job's lease epoch like every other runner write.
+      threadImages: { fetch: (args) => client.getThreadImage(args) },
       // review-1118 US-001: test-only, the same value the executor got.
       allowLocalCloneUrls: options.allowLocalCloneUrls === true,
     },

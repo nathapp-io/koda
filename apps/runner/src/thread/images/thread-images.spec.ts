@@ -1,0 +1,84 @@
+import { describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import type { ThreadImageRef } from '@nathapp/fleet-protocol';
+import {
+  IMAGES_CHECKSUM_MISMATCH_REASON, IMAGES_FETCH_FAILED_REASON, prepareTurnImages, type ThreadImageFetcher,
+} from './thread-images';
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 4, 5, 6]);
+
+function sha256(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function ref(id: string, mime: string, bytes: Uint8Array, sha = sha256(bytes)): ThreadImageRef {
+  return { id, mime, sha256: sha, sizeBytes: bytes.byteLength };
+}
+
+/** A fetcher answering each image id from `bytes`, and rejecting an id it does not know. */
+function fetcherFor(bytes: Record<string, Uint8Array>, calls: Array<[string, string, number]> = []): ThreadImageFetcher {
+  return {
+    async fetch(args) {
+      calls.push([args.jobId, args.imageId, args.leaseEpoch]);
+      const found = bytes[args.imageId];
+      if (found === undefined) throw new Error('404 threadNotFound');
+      return found;
+    },
+  };
+}
+
+describe('prepareTurnImages (US-012)', () => {
+  test('US-012 AC-1: two refs answer two attachments in ref order, with the ref mime and the base64 of the bytes', async () => {
+    const refs = [ref('img-1', 'image/png', PNG), ref('img-2', 'image/gif', GIF)];
+    const result = await prepareTurnImages({
+      jobId: 'job-1', leaseEpoch: 7, refs, fetcher: fetcherFor({ 'img-1': PNG, 'img-2': GIF }),
+    });
+    expect(result).toEqual({
+      ok: true,
+      images: [
+        { mimeType: 'image/png', data: Buffer.from(PNG).toString('base64') },
+        { mimeType: 'image/gif', data: Buffer.from(GIF).toString('base64') },
+      ],
+    });
+  });
+
+  test('US-012 AC-2: bytes that hash differently from ref.sha256 answer the checksum refusal', async () => {
+    const other = new Uint8Array([9, 9, 9]);
+    const result = await prepareTurnImages({
+      jobId: 'job-1', leaseEpoch: 7, refs: [ref('img-1', 'image/png', PNG)], fetcher: fetcherFor({ 'img-1': other }),
+    });
+    expect(result).toEqual({ ok: false, reason: IMAGES_CHECKSUM_MISMATCH_REASON });
+    expect(IMAGES_CHECKSUM_MISMATCH_REASON).toBe('An image did not match its checksum; resend the message.');
+  });
+
+  test('US-012 AC-3: a fetcher that rejects answers the fetch refusal', async () => {
+    const result = await prepareTurnImages({
+      jobId: 'job-1', leaseEpoch: 7, refs: [ref('img-1', 'image/png', PNG)], fetcher: fetcherFor({}),
+    });
+    expect(result).toEqual({ ok: false, reason: IMAGES_FETCH_FAILED_REASON });
+    expect(IMAGES_FETCH_FAILED_REASON).toBe('An image could not be fetched; resend the message.');
+  });
+
+  test('US-012: each ref is fetched in order with the job id and the lease epoch', async () => {
+    const calls: Array<[string, string, number]> = [];
+    const refs = [ref('img-1', 'image/png', PNG), ref('img-2', 'image/gif', GIF)];
+    await prepareTurnImages({ jobId: 'job-9', leaseEpoch: 3, refs, fetcher: fetcherFor({ 'img-1': PNG, 'img-2': GIF }, calls) });
+    expect(calls).toEqual([['job-9', 'img-1', 3], ['job-9', 'img-2', 3]]);
+  });
+
+  test('US-012: a runner with no fetch transport refuses instead of sending the turn without its images', async () => {
+    const result = await prepareTurnImages({ jobId: 'job-1', leaseEpoch: 7, refs: [ref('img-1', 'image/png', PNG)] });
+    expect(result).toEqual({ ok: false, reason: IMAGES_FETCH_FAILED_REASON });
+  });
+
+  test('US-012: the first failing ref answers its refusal and the later ones are not fetched', async () => {
+    const calls: Array<[string, string, number]> = [];
+    const refs = [ref('img-1', 'image/png', PNG), ref('img-2', 'image/gif', GIF)];
+    const result = await prepareTurnImages({
+      jobId: 'job-1', leaseEpoch: 7, refs, fetcher: fetcherFor({ 'img-1': new Uint8Array([7]) }, calls),
+    });
+    expect(result).toEqual({ ok: false, reason: IMAGES_CHECKSUM_MISMATCH_REASON });
+    expect(calls.map(([, imageId]) => imageId)).toEqual(['img-1']);
+  });
+});
