@@ -379,6 +379,8 @@ describeIntegration('thread image send refusals (PG, thread-images US-006)', () 
     const threadId = await createRepoThread();
 
     await refusedWith(threadId, { text: 'not an array', imageIds: 'not-an-array' }, INVALID_INPUT_IMAGES);
+    // A JSON null is supplied, not omitted: only a missing key is the text-only send.
+    await refusedWith(threadId, { text: 'null', imageIds: null }, INVALID_INPUT_IMAGES);
     await refusedWith(threadId, { text: 'bad id', imageIds: ['Not-An-Id!'] }, INVALID_INPUT_IMAGES);
     await refusedWith(threadId, { text: 'too long', imageIds: ['a'.repeat(41)] }, INVALID_INPUT_IMAGES);
   });

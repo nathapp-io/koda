@@ -64,15 +64,16 @@ export const MESSAGE_IMAGES_INCLUDE = {
 const IMAGE_ID = /^[a-z0-9]{1,40}$/;
 
 /**
- * US-006: the shape of a send's `imageIds` — absent (or null) is the text-only send, otherwise an array of
- * at most `THREAD_IMAGE_LIMITS.maxImages` distinct ids in the upload id shape.
+ * US-006: the shape of a send's `imageIds` — an omitted key (`undefined`) is the text-only send, otherwise an
+ * array of at most `THREAD_IMAGE_LIMITS.maxImages` distinct ids in the upload id shape.
  *
  * A malformed list is refused as `threads.input` with `reason: 'images'` before the send transaction opens,
- * so nothing is read or written for it. The rule lives here, next to the attach that consumes the list, and
- * both send services call it: the project route and the workspace route share one shape rule.
+ * so nothing is read or written for it. A supplied `null` is malformed, not omitted: the client sent the key
+ * and it is not an array. The rule lives here, next to the attach that consumes the list, and both send
+ * services call it: the project route and the workspace route share one shape rule.
  */
 export function validateImageIds(value: unknown): string[] {
-  if (value === undefined || value === null) return [];
+  if (value === undefined) return [];
   const invalid = (): ValidationAppException => new ValidationAppException({ reason: 'images' }, 'threads.input');
   if (!Array.isArray(value)) throw invalid();
   if (value.length > THREAD_IMAGE_LIMITS.maxImages) throw invalid();
