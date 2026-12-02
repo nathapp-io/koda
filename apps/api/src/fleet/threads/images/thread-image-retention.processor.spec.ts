@@ -250,6 +250,28 @@ describe('ThreadImageRetentionProcessor (thread-images US-010)', () => {
     expect(images.rowsById.get('img-claimed')?.attachedAt).not.toBeNull();
   });
 
+  /**
+   * Fix round 1 (F1): an object delete that fails *after* the row was deleted leaves an orphan object,
+   * but the row deletion is a committed data-store change, so the run has to count it and record its
+   * audit entry instead of reporting nothing changed.
+   */
+  it('counts an upload whose row was deleted even when its object delete fails, so the run is audited', async () => {
+    const stale = imageOf('img-stale', { createdAt: hoursAgo(25) });
+    const { processor, images, deleted, recorded } = setup({
+      rows: [stale],
+      failDeletes: ['thread-images/img-stale'],
+    });
+
+    const warnings = await warningsOf(() => processor.purge(NOW));
+
+    // The row is gone (row first, as the spec orders it) and only its bytes are left behind.
+    expect(images.rowsById.has('img-stale')).toBe(false);
+    expect(deleted).toEqual([]);
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]?.summary).toContain('removed 1 stale upload(s)');
+    expect(warnings).toEqual([expect.stringContaining('img-stale')]);
+  });
+
   it('AC-8: a failing object delete leaves that image unexpired and the batch continues', async () => {
     const failing = imageOf('img-a', { attachedAt: daysAgo(120) });
     const passing = imageOf('img-b', { attachedAt: daysAgo(120) });

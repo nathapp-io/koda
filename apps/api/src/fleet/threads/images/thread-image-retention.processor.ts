@@ -31,7 +31,9 @@ const STALE_UNATTACHED_MS = DAY_MS;
  * - unattached images: `findStaleUnattached` answers the uploads nobody sent within a day. The row is
  *   deleted first and only a row that was still unattached when it was deleted has its object
  *   deleted, so an image a send attached between the select and the delete keeps its row and its
- *   bytes. Nothing is deleted for a row that is no longer unattached.
+ *   bytes. Nothing is deleted for a row that is no longer unattached. A row that is deleted is
+ *   counted — and so audited — even when deleting its object then fails, because the row deletion is
+ *   the data-store change; only the bytes are left behind.
  *
  * The cursor is the batch's last id, never the last row that succeeded, so a row that keeps failing
  * is passed over by the next page instead of pinning the pass on it; the next night's run finds it
@@ -108,12 +110,21 @@ export class ThreadImageRetentionProcessor {
           // False means a send attached it between the read and this delete: the image keeps both
           // its row and its bytes.
           if (!(await this.images.deleteIfUnattached(image.id))) return false;
-          await this.artifacts.delete(image.storageKey);
-          return true;
         } catch (error) {
           this.logger.warn(`Thread image retention left upload ${image.id} in place: ${messageOf(error)}`);
           return false;
         }
+
+        try {
+          await this.artifacts.delete(image.storageKey);
+        } catch (error) {
+          // The row is already gone, so this upload *is* removed: it is counted (and audited), and
+          // only its bytes are orphaned — nothing finds them again.
+          this.logger.warn(
+            `Thread image retention removed upload ${image.id} but left its bytes behind: ${messageOf(error)}`,
+          );
+        }
+        return true;
       },
     );
   }
