@@ -60,7 +60,7 @@ interface GetCall {
  * reachable both as a mount-sfc global (the page's own `useApi`?) and as a global for the directly
  * imported composable, whose `useApi()` reference is a Nuxt auto-import — hence `g.useApi`.
  */
-function mountPage(over: { items?: ThreadDto[]; moreItems?: ThreadDto[]; threadsEnabled?: boolean; archived?: Promise<{ items: ThreadDto[], threadsEnabled: boolean }> } = {}) {
+function mountPage(over: { items?: ThreadDto[]; moreItems?: ThreadDto[]; threadsEnabled?: boolean; archived?: Promise<{ items: ThreadDto[], threadsEnabled: boolean }>; query?: Record<string, string> } = {}) {
   const calls: GetCall[] = []
   const replace = jest.fn(async (_to: unknown) => undefined)
   const get = jest.fn(async (path: string, options?: { query?: Record<string, string> }) => {
@@ -82,7 +82,7 @@ function mountPage(over: { items?: ThreadDto[]; moreItems?: ThreadDto[]; threads
       definePageMeta: () => undefined,
       useI18n: () => i18nStub(),
       useApi: () => ({ $api: { get } }),
-      useRoute: () => ({ params: {}, query: {} }),
+      useRoute: () => ({ params: {}, query: over.query ?? {} }),
       useRouter: () => ({ replace }),
       useAuth: () => ({ user: ref({ id: 'u1', name: 'Dana', email: 'dana@k.t' }) }),
       useWorkspaceThreads,
@@ -262,6 +262,47 @@ describe('US-005 AC-1..AC-5: pages/threads/index.vue', () => {
 
     expect(m.app.one('[data-testid="threads-load-more"]')).toBeUndefined()
     expect(m.calls.map(call => call.query)).toEqual([{ status: 'ACTIVE', size: '100' }])
+    m.app.unmount()
+  })
+})
+
+/**
+ * R3-23 (US-010 AC-4): the personal list gets the same three tabs as the project one. The page mounts
+ * the REAL useWorkspaceThreads over a stubbed `$api`, so the assertion is on the query that goes out.
+ */
+describe('US-010 AC-4: the workspace threads page Closed tab', () => {
+  test('AC-4: selecting the Closed tab reads GET /threads with status CLOSED', async () => {
+    const m = mountPage()
+    await m.settle()
+    expect(m.calls.map(call => call.query?.status)).toEqual(['ACTIVE'])
+
+    clickByLabel(m.app, 'fleet.threads.list.closed')
+    await m.settle()
+
+    expect(m.calls.map(call => ({ path: call.path, query: call.query }))).toEqual([
+      { path: '/threads', query: { status: 'ACTIVE', size: '100' } },
+      { path: '/threads', query: { status: 'CLOSED', size: '100' } },
+    ])
+    m.app.unmount()
+  })
+
+  test('AC-4 (edge): opening the page with ?status=CLOSED reads the Closed list first', async () => {
+    const m = mountPage({ query: { status: 'CLOSED' } })
+    await m.settle()
+
+    expect(m.calls.map(call => call.query?.status)).toEqual(['CLOSED'])
+    m.app.unmount()
+  })
+
+  test('AC-4 (edge): the status group renders the three tab labels in order', async () => {
+    const m = mountPage()
+    await m.settle()
+
+    expect(m.app.find('button').map(node => m.app.textOf(node))).toEqual([
+      'fleet.threads.list.active',
+      'fleet.threads.list.closed',
+      'fleet.threads.list.archived',
+    ])
     m.app.unmount()
   })
 })

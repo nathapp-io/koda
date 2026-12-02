@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { MessagesSquare } from 'lucide-vue-next'
+import { THREAD_LIST_TABS, threadStatusFromQuery, threadStatusQuery } from '~/lib/thread-list'
+import type { ThreadListStatus } from '~/lib/thread-list'
 
 definePageMeta({ layout: 'default' })
 
@@ -7,6 +9,7 @@ definePageMeta({ layout: 'default' })
  * The personal thread list (fleet S5b 1d, S5b-R12). It mirrors `pages/[project]/threads/index.vue`
  * over the top-level `/threads` route: every row is the signed-in user's own WORKSPACE thread, so
  * the page needs no project slug and no membership question — only the kill switch the API reports.
+ * R3-23: the same Active, Closed and Archived tabs, read from `lib/thread-list.ts` so both lists agree.
  */
 const route = useRoute()
 const router = typeof useRouter === 'function' ? useRouter() : null
@@ -16,6 +19,7 @@ const threadsList = useWorkspaceThreads()
 const pending = ref(true)
 const loadFailed = ref(false)
 const loadMoreFailed = ref(false)
+const tabs = THREAD_LIST_TABS
 
 /** Every row of this list is the caller's own thread, so the creator column answers their name. */
 const nameOf = (userId: string): string => auth.user.value?.name ?? auth.user.value?.email ?? userId
@@ -26,7 +30,7 @@ const nameOf = (userId: string): string => auth.user.value?.name ?? auth.user.va
  */
 let pageLoad = 0
 
-async function loadPage(status: 'ACTIVE' | 'ARCHIVED' = threadsList.status.value): Promise<boolean> {
+async function loadPage(status: ThreadListStatus = threadsList.status.value): Promise<boolean> {
   const mine = ++pageLoad
   pending.value = true
   loadFailed.value = false
@@ -56,14 +60,16 @@ async function loadMore(): Promise<void> {
   }
 }
 
-async function selectStatus(status: 'ACTIVE' | 'ARCHIVED'): Promise<void> {
+async function selectStatus(status: ThreadListStatus): Promise<void> {
   if (await loadPage(status)) {
-    await router?.replace({ query: { ...(route.query ?? {}), status: status === 'ACTIVE' ? undefined : status } })
+    // Active is the default tab, so its URL carries no `status` (lib/thread-list.ts).
+    await router?.replace({ query: { ...(route.query ?? {}), status: threadStatusQuery(status) } })
   }
 }
 
 onMounted(() => {
-  void loadPage(route.query?.status === 'ARCHIVED' ? 'ARCHIVED' : 'ACTIVE')
+  // R3-23: the URL decides the first tab, so a link to ?status=CLOSED opens the Closed list.
+  void loadPage(threadStatusFromQuery(route.query?.status))
 })
 </script>
 
@@ -82,19 +88,14 @@ onMounted(() => {
 
     <div class="inline-flex rounded-md border border-border p-1" role="group" :aria-label="t('fleet.threads.list.status')">
       <button
+        v-for="tab in tabs"
+        :key="tab.status"
         type="button"
         class="rounded px-3 py-1.5 text-sm"
-        :class="threadsList.status.value === 'ACTIVE' ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'"
-        :aria-pressed="threadsList.status.value === 'ACTIVE'"
-        @click="selectStatus('ACTIVE')"
-      >{{ t('fleet.threads.list.active') }}</button>
-      <button
-        type="button"
-        class="rounded px-3 py-1.5 text-sm"
-        :class="threadsList.status.value === 'ARCHIVED' ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'"
-        :aria-pressed="threadsList.status.value === 'ARCHIVED'"
-        @click="selectStatus('ARCHIVED')"
-      >{{ t('fleet.threads.list.archived') }}</button>
+        :class="threadsList.status.value === tab.status ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'"
+        :aria-pressed="threadsList.status.value === tab.status"
+        @click="selectStatus(tab.status)"
+      >{{ t(tab.labelKey) }}</button>
     </div>
 
     <LoadingState v-if="pending" />

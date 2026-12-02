@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { costText, isUnmeteredThread, sessionLabel } from '~/lib/thread-view'
 import { useLocalDates } from '~/lib/local-dates'
+import type { ThreadListStatus } from '~/lib/thread-list'
 import type { ThreadDto } from '~/lib/thread-types'
 
 const props = defineProps<{
   threads: ThreadDto[]
-  status: 'ACTIVE' | 'ARCHIVED'
+  /** R3-23: which tab these rows belong to (Active, Closed or Archived), for its empty state. */
+  status: ThreadListStatus
   nameOf: (userId: string) => string | null
   /** The project whose threads these are; required unless `basePath` supplies the row-link prefix. */
   slug?: string
@@ -16,6 +18,18 @@ const props = defineProps<{
 const i18n = useI18n()
 const { t } = i18n
 const dates = useLocalDates(i18n)
+
+/**
+ * R3-23: each tab words its own empty list, so an empty Closed tab never claims there are no active
+ * threads. The keys live here rather than inline in the template so a new tab cannot forget one.
+ */
+const EMPTY_KEY: Record<ThreadListStatus, string> = {
+  ACTIVE: 'fleet.threads.list.emptyActive',
+  CLOSED: 'fleet.threads.list.emptyClosed',
+  ARCHIVED: 'fleet.threads.list.emptyArchived',
+}
+
+const emptyKey = computed(() => EMPTY_KEY[props.status] ?? EMPTY_KEY.ACTIVE)
 
 /** The backend as one line, the same text the cell shows; its full form is the cell's title when it truncates. */
 function backendText(thread: ThreadDto): string {
@@ -50,7 +64,7 @@ function featureLabel(thread: ThreadDto): string {
 
 <template>
   <div v-if="threads.length === 0" class="rounded-md border border-border px-4 py-10 text-center text-sm text-muted-foreground">
-    {{ t(status === 'ARCHIVED' ? 'fleet.threads.list.emptyArchived' : 'fleet.threads.list.emptyActive') }}
+    {{ t(emptyKey) }}
   </div>
   <div v-else class="overflow-x-auto rounded-md border border-border">
     <table class="w-full text-left text-sm">

@@ -98,6 +98,9 @@ function mountPage(over: PageOver = {}) {
   })
   const post = over.post ?? jest.fn(async () => ({ id: 'th9' }))
   const nav = jest.fn(async () => undefined)
+  // One recorder for the whole mount: the page reports a first message that did not go out through it
+  // (`fleet.threads.new.firstMessageFailed`), and the test reads what an admin would have been told.
+  const toast = toastRecorder()
   const api = over.setupOnlyApi === true
     // The real `useApi()` ends in `useI18n()`, which throws outside a component instance: after the
     // `await $api.get('/projects')` in `onMounted` there is none left. B1's regression is exactly a
@@ -116,8 +119,9 @@ function mountPage(over: PageOver = {}) {
       definePageMeta: () => undefined,
       useI18n: () => (over.englishCopy === true ? enI18n() : i18nStub()),
       // US-009: `useAgentRecheck` calls `useAppToast()` at setup, and the Re-check gate reads the
-      // global `fleet.runner.update` key through `useGlobalPermissions()`.
-      useAppToast: () => toastRecorder(),
+      // global `fleet.runner.update` key through `useGlobalPermissions()`. R3-23: the page itself
+      // reports a failed first message through the same toast.
+      useAppToast: () => toast,
       useGlobalPermissions: () => globalPermissionsStub(over.globalKeys ?? []),
       useApi: api,
       useRoute: () => ({ params: {}, query: {} }),
@@ -132,7 +136,7 @@ function mountPage(over: PageOver = {}) {
       await Vue.nextTick()
     }
   }
-  return { app, get, post, nav, paths, settle }
+  return { app, get, post, nav, paths, toast, settle }
 }
 
 // ── tree helpers ─────────────────────────────────────────────────────────────────────────────
@@ -508,6 +512,154 @@ describe('US-009 AC-11: agent readiness on pages/threads/new.vue', () => {
     const notice = must(m.app.one('[data-testid="agent-readiness-codex"]'), 'codex readiness notice')
     expect(m.app.textOf(notice)).toContain(enI18n().t('fleet.threads.new.agent.probe.timeout'))
     expect(m.app.one('[data-testid="agent-recheck-codex"]')).toBeUndefined()
+    m.app.unmount()
+  })
+})
+
+// ── R3-23 (US-010): the optional first message on the personal form ─────────────────────────────
+
+/** A runner that offers native m1, so Create is enabled and the form can submit. */
+const readyRunner = (): FleetRunnerSummary => runner({ id: 'rn1', threadBackends: native(['m1']) })
+
+/** Types into the first-message textarea the way the FormField binding does (`update:modelValue`). */
+function typeFirstMessage(app: Mounted, value: string): void {
+  const textarea = must(app.one('[data-testid="thread-new-first-message"]'), 'first message textarea')
+  ;(textarea.props['onUpdate:modelValue'] as (next: string) => void)(value)
+}
+
+/** A `$api.post` that answers the create with a thread id and the message with a sent message. */
+function createThenMessage(): jest.Mock {
+  return jest.fn(async (path: string) => (path.endsWith('/messages') ? { message: { id: 'm1' } } : { id: 't9' }))
+}
+
+describe('US-010 AC-6..AC-10: the workspace new-thread form takes an optional first message', () => {
+  test('AC-6: the form renders an optional first-message textarea with its own label', async () => {
+    const m = mountPage({ runners: [readyRunner()] })
+    await m.settle()
+
+    const field = must(fieldIn(m.app, 'firstMessage'), 'first message field')
+    const textarea = must(m.app.find('[data-stub="textarea"]', field)[0], 'first message textarea')
+    expect(textarea.props.id).toBe('thread-new-first-message')
+    expect(textarea.props['data-testid']).toBe('thread-new-first-message')
+    // Optional: the label is the plain one, with no required marker.
+    const labels = m.app.find('[data-stub="form-label"]').filter(label => label.props.for === 'thread-new-first-message')
+    expect(labels).toHaveLength(1)
+    expect(m.app.textOf(must(labels[0], 'first message label'))).toBe('fleet.threads.new.firstMessage')
+    m.app.unmount()
+  })
+
+  test('AC-7: with first message hello, a create answering { id: t9 } posts it to /threads/t9/messages', async () => {
+    const post = createThenMessage()
+    const m = mountPage({ runners: [readyRunner()], post })
+    await m.settle()
+
+    typeInto(m.app, 'title', 't')
+    typeFirstMessage(m.app, 'hello')
+    await submit(m.app)
+    await m.settle()
+
+    expect(post.mock.calls.map(call => call[0])).toEqual(['/threads', '/threads/t9/messages'])
+    expect(post.mock.calls[1][1]).toMatchObject({ text: 'hello' })
+    expect(m.nav).toHaveBeenCalledWith('/threads/t9')
+    m.app.unmount()
+  })
+
+  test('AC-7 (edge): the create body itself never carries the first message', async () => {
+    const post = createThenMessage()
+    const m = mountPage({ runners: [readyRunner()], post })
+    await m.settle()
+
+    typeInto(m.app, 'title', 't')
+    typeFirstMessage(m.app, 'hello')
+    await submit(m.app)
+    await m.settle()
+
+    expect(post.mock.calls[0][0]).toBe('/threads')
+    expect(post.mock.calls[0][1]).not.toHaveProperty('firstMessage')
+    m.app.unmount()
+  })
+
+  test('AC-8: an empty first message posts no message at all', async () => {
+    const post = createThenMessage()
+    const m = mountPage({ runners: [readyRunner()], post })
+    await m.settle()
+
+    typeInto(m.app, 'title', 't')
+    // The field exists and is left empty (the form's own default).
+    typeFirstMessage(m.app, '')
+    await submit(m.app)
+    await m.settle()
+
+    expect(post.mock.calls.map(call => call[0])).toEqual(['/threads'])
+    expect(m.nav).toHaveBeenCalledWith('/threads/t9')
+    m.app.unmount()
+  })
+
+  test('AC-8 (edge): a first message of spaces alone is no message either', async () => {
+    const post = createThenMessage()
+    const m = mountPage({ runners: [readyRunner()], post })
+    await m.settle()
+
+    typeInto(m.app, 'title', 't')
+    typeFirstMessage(m.app, '   ')
+    await submit(m.app)
+    await m.settle()
+
+    expect(post.mock.calls.map(call => call[0])).toEqual(['/threads'])
+    m.app.unmount()
+  })
+
+  test('AC-9: a create held for approval posts no message and opens the inbox at that request', async () => {
+    const post = jest.fn(async () => ({ id: 'req1', permissionKey: 'thread.create', status: 'pending' }))
+    const m = mountPage({ runners: [readyRunner()], post })
+    await m.settle()
+
+    typeInto(m.app, 'title', 't')
+    typeFirstMessage(m.app, 'hello')
+    await submit(m.app)
+    await m.settle()
+
+    // No thread exists yet, so nothing is messaged: the create is the only request.
+    expect(post.mock.calls.map(call => call[0])).toEqual(['/threads'])
+    expect(m.nav).toHaveBeenCalledWith('/approvals?id=req1')
+    expect(m.nav).not.toHaveBeenCalledWith('/threads/t9')
+    m.app.unmount()
+  })
+
+  test('AC-9 (edge): the workspace create key is recognised as the same pending answer', async () => {
+    // POST /threads is gated on `thread.workspace.create`; the summary it answers with names that key.
+    const post = jest.fn(async () => ({ id: 'req2', permissionKey: 'thread.workspace.create', status: 'pending' }))
+    const m = mountPage({ runners: [readyRunner()], post })
+    await m.settle()
+
+    typeInto(m.app, 'title', 't')
+    await submit(m.app)
+    await m.settle()
+
+    expect(post.mock.calls.map(call => call[0])).toEqual(['/threads'])
+    expect(m.nav).toHaveBeenCalledWith('/approvals?id=req2')
+    m.app.unmount()
+  })
+
+  test('AC-10: a failed first-message post reports it and still opens the created thread', async () => {
+    const post = jest.fn(async (path: string) => {
+      if (path.endsWith('/messages')) throw new ApiError(400, 'The thread is closing')
+      return { id: 't9' }
+    })
+    const m = mountPage({ runners: [readyRunner()], post })
+    await m.settle()
+
+    typeInto(m.app, 'title', 't')
+    typeFirstMessage(m.app, 'hello')
+    await submit(m.app)
+    await m.settle()
+
+    expect(post.mock.calls.map(call => call[0])).toEqual(['/threads', '/threads/t9/messages'])
+    expect(m.toast.errors).toHaveLength(1)
+    expect(m.toast.errors[0]).toContain('fleet.threads.new.firstMessageFailed')
+    // The thread exists now: the form does not stay on screen, and the failure is not a create error.
+    expect(m.nav).toHaveBeenCalledWith('/threads/t9')
+    expect(m.app.one('[role="alert"]')).toBeUndefined()
     m.app.unmount()
   })
 })

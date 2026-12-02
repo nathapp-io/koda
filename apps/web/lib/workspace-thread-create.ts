@@ -27,6 +27,12 @@ export interface WorkspaceThreadCreateValues {
   model: string
   effort: string
   maxCostUsd: number
+  /**
+   * R3-23: the optional first message. It is form state, never part of the create body: the page sends
+   * it to `POST /threads/:id/messages` once the thread exists (`firstMessageBody`). Optional on the
+   * type because the body builder does not read it; the schema always supplies the empty string.
+   */
+  firstMessage?: string
 }
 
 /** The create request body of POST /threads (create-workspace-thread.dto.ts). */
@@ -54,6 +60,10 @@ export function buildWorkspaceThreadCreateSchema(t: Translate) {
     agent: z.enum(['native', 'claude', 'codex', 'cursor']).default('native'),
     model: z.string().max(128).default(''),
     effort: z.string().max(32).default(''),
+    // R3-23: optional; posted as the thread's first message after create (firstMessageBody), never in
+    // the create body. The empty-string default is what keeps that helper from ever seeing `undefined`.
+    firstMessage: z.string().default('')
+      .refine(value => value.trim() === '' || new TextEncoder().encode(value.trim()).byteLength <= 32768, t('fleet.threads.message.tooLong')),
   }).superRefine((values, ctx) => {
     for (const issue of backendFieldIssues(values, t)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: [issue.path], message: issue.message })
@@ -63,7 +73,10 @@ export function buildWorkspaceThreadCreateSchema(t: Translate) {
 
 export type WorkspaceThreadCreateFormValues = z.infer<ReturnType<typeof buildWorkspaceThreadCreateSchema>>
 
-/** The POST /threads body: no repository keys and no mode, and an empty home project or effort is left out. */
+/**
+ * The POST /threads body: no repository keys and no mode, and an empty home project or effort is left out.
+ * R3-23's first message is deliberately absent — it goes to `POST /threads/:id/messages` after create.
+ */
 export function toCreateWorkspaceThreadBody(values: WorkspaceThreadCreateValues): CreateWorkspaceThreadBody {
   const homeProject = values.homeProject.trim()
   return {

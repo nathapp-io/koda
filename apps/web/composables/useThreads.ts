@@ -2,7 +2,8 @@
  * Fleet S5a §4 (US-003): the thread list for one project.
  *
  * Thin client over GET /projects/:slug/threads: the API is the authority on which threads exist
- * and whether threads are enabled at all. The page owns the ACTIVE/ARCHIVED toggle via `status`.
+ * and whether threads are enabled at all. The page owns the ACTIVE/CLOSED/ARCHIVED tabs via `status`
+ * (R3-23: Closed is its own tab, so Active no longer lists threads whose session ended).
  *
  * A user can switch that toggle faster than the API answers, so this mirrors
  * `useWorkspaceThreads` (fleet S5b 1d): `load()` keeps a generation counter and reports whether its
@@ -10,10 +11,12 @@
  */
 import { ref } from 'vue'
 import { apiPath } from '~/lib/api-path'
+import type { ThreadListStatus } from '~/lib/thread-list'
 import type { ThreadDto } from '~/lib/thread-types'
 import type { Ref } from 'vue'
 
-type ThreadStatus = 'ACTIVE' | 'ARCHIVED'
+/** R3-23: the list's tabs, from `lib/thread-list.ts` (ACTIVE / CLOSED / ARCHIVED). */
+type ThreadStatus = ThreadListStatus
 
 const PAGE_SIZE = 100
 

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
+import { pendingApproval } from '~/lib/approval-requests'
+import { apiPath } from '~/lib/api-path'
 import { extractApiError } from '~/composables/useApi'
-import { eligibleAgents, isAgentChoiceKey } from '~/lib/thread-create'
+import { eligibleAgents, firstMessageBody, isAgentChoiceKey } from '~/lib/thread-create'
 import type { AgentChoiceKey } from '~/lib/thread-create'
 import { buildWorkspaceThreadCreateSchema, toCreateWorkspaceThreadBody } from '~/lib/workspace-thread-create'
 import type { WorkspaceThreadCreateFormValues } from '~/lib/workspace-thread-create'
@@ -22,6 +24,7 @@ interface HomeProjectOption { slug: string; name: string }
 
 const { t } = useI18n()
 const { $api } = useApi()
+const toast = useAppToast()
 /**
  * Created during setup, not inside `loadRunners`: the runner read runs after `GET /projects` has
  * settled, and a composable built there would call `useApi()` — and through it `useI18n()` — with no
@@ -36,7 +39,8 @@ const submitError = ref('')
 
 const { handleSubmit, isSubmitting, values, setFieldValue } = useForm({
   validationSchema: toTypedSchema(buildWorkspaceThreadCreateSchema(t)),
-  initialValues: { homeProject: '', title: '', maxCostUsd: 5, agent: 'native', model: '', effort: '' },
+  // R3-23: `firstMessage` is the optional message the thread gets after it is created.
+  initialValues: { homeProject: '', title: '', maxCostUsd: 5, agent: 'native', model: '', effort: '', firstMessage: '' },
   keepValuesOnUnmount: true,
 })
 
@@ -142,10 +146,40 @@ onMounted(async () => {
   await loadRunners()
 })
 
+/**
+ * R3-23: the first message goes to the thread the create just made (`POST /threads/:id/messages`).
+ * A failure keeps the thread — it exists now — and says so; a message the API holds for approval is
+ * reported as waiting, never as sent.
+ */
+async function sendFirstMessage(threadId: string, value: string): Promise<void> {
+  const body = firstMessageBody(value)
+  if (body === null) return
+  try {
+    const answer = await $api.post<unknown>(apiPath`/threads/${threadId}/messages`, body)
+    // The send route is approval-gated on this key; a pending answer is a request, not a message.
+    if (pendingApproval(answer, 'thread.workspace.message.send')) {
+      toast.success(t('fleet.threads.new.firstMessageApproval', { id: answer.id }))
+    }
+  } catch (error: unknown) {
+    toast.error(t('fleet.threads.new.firstMessageFailed', { error: extractApiError(error) }))
+  }
+}
+
 const submit = handleSubmit(async (formValues: WorkspaceThreadCreateFormValues) => {
   submitError.value = ''
   try {
-    const thread = await $api.post<{ id: string }>('/threads', { ...toCreateWorkspaceThreadBody(formValues) })
+    const answer = await $api.post<unknown>('/threads', { ...toCreateWorkspaceThreadBody(formValues) })
+    // POST /threads is approval-gated too: a 202 answers an approval request, not a thread. There is
+    // no thread to message or open yet, so say so and open the inbox at that request. The request
+    // names this route's own key; `thread.create` is the key the project form is gated on, and a
+    // summary carrying either is the same pending answer.
+    if (pendingApproval(answer, 'thread.create') || pendingApproval(answer, 'thread.workspace.create')) {
+      toast.success(t('fleet.threads.new.createApproval', { id: answer.id }))
+      await navigateTo(`/approvals?id=${encodeURIComponent(answer.id)}`)
+      return
+    }
+    const thread = answer as { id: string }
+    await sendFirstMessage(thread.id, formValues.firstMessage)
     await navigateTo(`/threads/${thread.id}`)
   } catch (error: unknown) {
     submitError.value = extractApiError(error)
@@ -208,6 +242,15 @@ const submit = handleSubmit(async (formValues: WorkspaceThreadCreateFormValues) 
         :disabled="rechecking !== null"
         @recheck="recheckAgent(notice.agent)"
       />
+      <!-- R3-23: optional, like the project form's; sent as the thread's first message after create. -->
+      <FormField v-slot="{ componentField }" name="firstMessage">
+        <FormItem>
+          <FormLabel for="thread-new-first-message">{{ t('fleet.threads.new.firstMessage') }}</FormLabel>
+          <FormControl><Textarea v-bind="componentField" id="thread-new-first-message" rows="3" data-testid="thread-new-first-message" /></FormControl>
+          <p class="text-sm text-muted-foreground">{{ t('fleet.threads.new.firstMessageHint') }}</p>
+          <FormMessage />
+        </FormItem>
+      </FormField>
       <p v-if="submitError" class="text-sm" role="alert">{{ submitError }}</p>
       <Button type="submit" :disabled="isSubmitting || !canSubmit">{{ t('fleet.threads.new.create') }}</Button>
     </form>
