@@ -221,7 +221,7 @@ describe('the seeded-role allow/deny matrix', () => {
 
     for (const row of rows) {
       expect(Object.keys(row.cells)).toEqual(PERMISSION_CATALOG.map((entry) => entry.key));
-      expect(Object.keys(row.cells)).toHaveLength(262);
+      expect(Object.keys(row.cells)).toHaveLength(263);
     }
   });
 
@@ -343,6 +343,7 @@ describe('the seeded-role allow/deny matrix', () => {
     for (const row of rows) {
       expect(row.cells['runner.sync']).toEqual(['non-role-key', 'non-role-key']);
       expect(row.cells['system.outbox.dispatch']).toEqual(['non-role-key', 'non-role-key']);
+      expect(row.cells['runner.image.read']).toEqual(row.cells['runner.config.read']);
     }
   });
 

@@ -1,7 +1,7 @@
 import { ExecutionContext, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { IS_PUBLIC_KEY, JwtAuthGuard } from '@nathapp/nestjs-auth';
-import { AppException, AuthException } from '@nathapp/nestjs-common';
+import { AppException, AuthException, ForbiddenAppException } from '@nathapp/nestjs-common';
 import { createHmac } from 'crypto';
 import { AgentAuthProvider } from '../agent-auth.provider';
 import { PrismaAuthRepository } from '../prisma-auth.repository';
@@ -41,7 +41,15 @@ export class CombinedAuthGuard extends JwtAuthGuard {
       request['user'] = await this.authenticateRunner(bearer);
       return true;
     }
-    if (isRunnerRoute) throw new AuthException({}, 'fleet.runnerAuth');
+    if (isRunnerRoute) {
+      // A valid human JWT is authenticated but categorically cannot enter the runner API.
+      // Preserve 401 for absent/invalid credentials, and use 403 for a known non-runner principal.
+      if (bearer.split('.').length === 3) {
+        await super.canActivate(context);
+        throw new ForbiddenAppException({}, 'fleet.runnerAuth');
+      }
+      throw new AuthException({}, 'fleet.runnerAuth');
+    }
 
     // Try API Key first (deterministic: no JWT structure = potential API key)
     try {

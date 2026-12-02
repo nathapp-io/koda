@@ -2,7 +2,7 @@ import type { Mocked } from 'vitest';
 import { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { IS_PUBLIC_KEY } from '@nathapp/nestjs-auth';
-import { AppException, AuthException } from '@nathapp/nestjs-common';
+import { AppException, AuthException, ForbiddenAppException } from '@nathapp/nestjs-common';
 import { AUTH_CFG, IAuthConfig } from '../../config/auth.config';
 import { CombinedAuthGuard } from './combined-auth.guard';
 import { RUNNER_ROUTE_KEY } from './runner-route.decorator';
@@ -293,8 +293,16 @@ describe('CombinedAuthGuard', () => {
       expect(jwt).not.toHaveBeenCalled();
     });
 
+    it('rejects an authenticated human JWT on a runner route with 403', async () => {
+      const repo = makeAuthRepo({ id: 'agent-1', slug: 'bot', status: 'ACTIVE', apiKeyHash: 'x' }, runnerRow);
+      const guard = new CombinedAuthGuard(makeReflector(false, true), repo, makeConfig(), makeAgentAuthProvider());
+      const jwt = superSpy(guard);
+      await expect(guard.canActivate(buildContext(buildRequest('Bearer aaa.bbb.ccc')))).rejects.toBeInstanceOf(ForbiddenAppException);
+      expect(repo.findAgentByKeyHash).not.toHaveBeenCalled();
+      expect(jwt).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
-      ['a JWT', 'Bearer aaa.bbb.ccc'],
       ['an agent key', 'Bearer ' + 'd'.repeat(64)],
       ['no credentials', ''],
     ])('rejects %s on a runner route with 401', async (_label, header) => {

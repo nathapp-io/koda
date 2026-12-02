@@ -14911,6 +14911,71 @@
         ]
       }
     },
+    "/api/fleet/runner/jobs/{jobId}/thread-images/{imageId}": {
+      "get": {
+        "operationId": "RunnerThreadImagesController_read",
+        "parameters": [
+          {
+            "name": "jobId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "leaseEpoch",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image bytes",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Runner-only route; runner.image.read is required"
+          },
+          "404": {
+            "description": "Job is missing or not a THREAD job, or image is outside the job thread"
+          },
+          "409": {
+            "description": "Stale lease, another runner holds the job, or job is not ASSIGNED/RUNNING"
+          },
+          "410": {
+            "description": "Image has expired"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a thread image for the current runner lease holder",
+        "tags": [
+          "fleet-runner"
+        ]
+      }
+    },
     "/api/admin/skills/sources": {
       "get": {
         "operationId": "AdminSkillsController_list",
