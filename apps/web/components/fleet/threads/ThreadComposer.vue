@@ -9,12 +9,12 @@ import type { ThreadActionResult } from '~/lib/thread-controller'
 
 /**
  * The seam `ThreadImageAttach` exposes (thread-images US-013) as the composer drives it: the paste and drop it
- * receives, and the reset a successful send needs.
+ * receives, and the release of the chips a successful send took with it.
  */
 interface AttachHandle {
   handlePaste: (event: unknown) => void
   handleDrop: (event: unknown) => void
-  reset: () => void
+  clearSent: (sentIds: readonly string[]) => void
 }
 
 /**
@@ -39,7 +39,8 @@ interface AttachHandle {
  * `thread.image.upload` / `thread.workspace.image.upload` key of the page). The attach control uploads each file as it
  * is added and hands back ids, so the composer only collects them; the schema is recomputed from them (an image-only
  * message is sendable), a paste or drop on the textarea feeds the control, an upload in flight disables Send, and a
- * successful send clears the text and the images together.
+ * successful send clears the text and exactly the images it carried — a chip added while the send was on the wire,
+ * or one still uploading when it left, stays in the next draft.
  */
 const props = defineProps<{
   composerState: { canSend: boolean; reason: ComposerReason | null }
@@ -148,19 +149,15 @@ async function sendDraft(): Promise<void> {
     pendingApprovalId.value = result.pendingApproval ?? null
     if (!result.ok) return
     if (String(draft.value ?? '') === submittedDraft) resetField({ value: '' })
-    // The images travelled with this message, so they must not be sent twice. An image added while the POST ran is
-    // a newer attachment and stays: only the submitted set is cleared.
-    if (sameIds(attachedImages.value, submittedImages)) attach.value?.reset()
+    // The images travelled with this message, so those chips must not be sent twice. Only the submitted ids go: a chip
+    // added while the POST ran was not part of the message, and one whose upload had not answered yet has no id in
+    // `submittedImages` at all, so releasing it would drop the image the person is still waiting for.
+    attach.value?.clearSent(submittedImages)
   } catch {
     // The page owns error presentation; keep the draft and release the in-flight guard.
   } finally {
     sending.value = false
   }
-}
-
-/** True when two image id lists name the same images in the same order. */
-function sameIds(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((id, index) => id === right[index])
 }
 
 function stop(): void {

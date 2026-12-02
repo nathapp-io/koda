@@ -56,6 +56,8 @@ function setup(options: {
   bytes?: Record<string, Uint8Array>;
   /** Every fetch rejects, as a lease or transport refusal does. */
   fetchRejects?: boolean;
+  /** Holds every fetch open until `fetchGate.resolve()`, so a test can stop the turn during the read (B3). */
+  holdFetch?: boolean;
   initialImages?: ThreadImageRef[];
 } = {}) {
   const root = join(import.meta.dir, `.thread-job-run-images-${crypto.randomUUID()}`);
@@ -77,6 +79,10 @@ function setup(options: {
 
   const sent: SentCall[] = [];
   const fetches: Array<{ jobId: string; leaseEpoch: number; imageId: string }> = [];
+  /** The signal each read carried: the turn's own, fanned in with the run's (B3). */
+  const signals: AbortSignal[] = [];
+  const fetchStarted = deferred();
+  const fetchGate = deferred();
   const acceptsStarted = deferred();
   const acceptsGate = deferred();
   let acceptsCalls = 0;
@@ -109,8 +115,13 @@ function setup(options: {
     async prepareWorktree() { return { ok: true as const, worktree: join(root, 'prepared-worktree'), tipSha: 'b'.repeat(40) }; },
     async ensureSkills() { return { ok: true as const }; }, skillOrigin: 'file:///fixture/skills',
     threadImages: {
-      async fetch(args: { jobId: string; leaseEpoch: number; imageId: string }): Promise<Uint8Array> {
+      async fetch(args: { jobId: string; leaseEpoch: number; imageId: string; signal?: AbortSignal }): Promise<Uint8Array> {
         fetches.push({ jobId: args.jobId, leaseEpoch: args.leaseEpoch, imageId: args.imageId });
+        if (args.signal !== undefined) signals.push(args.signal);
+        if (options.holdFetch === true) {
+          fetchStarted.resolve();
+          await fetchGate.promise;
+        }
         if (options.fetchRejects === true) throw new Error('threadNotFound');
         const bytes = options.bytes?.[args.imageId];
         if (bytes === undefined) throw new Error('threadNotFound');
@@ -125,8 +136,9 @@ function setup(options: {
     host, tuning,
   }, jobId, leaseEpoch);
   return {
-    journal, clock, jobDir, run, sent, fetches,
+    journal, clock, jobDir, run, sent, fetches, signals,
     acceptsStarted: acceptsStarted.promise, acceptsGate, acceptsCalls: () => acceptsCalls,
+    fetchStarted: fetchStarted.promise, fetchGate,
   };
 }
 
@@ -347,6 +359,63 @@ describe('ThreadJobRun images on the turn (US-012)', () => {
         error: { code: 'images_refused', message: 'An image did not match its checksum; resend the message.' },
       });
       expect(IMAGES_CHECKSUM_MISMATCH_REASON).toBe('An image did not match its checksum; resend the message.');
+    } finally {
+      context.run.halt(); await started; context.journal.close();
+    }
+  });
+});
+
+/**
+ * B3: `THREAD_STOP_TURN` used to cancel only at the session, which has no turn yet while the images are being read.
+ * The preparation then completed, `accepting()` was still true, and the turn was sent anyway — the stop was lost.
+ */
+describe('ThreadJobRun images stop with the turn (B3)', () => {
+  test('B3: a stop during the image read aborts the read and never sends the turn', async () => {
+    const context = setup({ holdFetch: true, bytes: { 'img-1': PNG } });
+    const { started } = await running(context);
+    try {
+      const images = [ref('img-1', 'image/png', PNG)];
+      expect(context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'look', images })).toEqual({ result: 'ok' });
+      // The turn is inside the read; the person stops it right there.
+      await context.fetchStarted;
+      expect(context.run.command('THREAD_STOP_TURN', {})).toEqual({ result: 'ok' });
+      // The read carries the turn's lifetime, so the stop reaches the fetch itself.
+      expect(context.signals).toHaveLength(1);
+      expect(context.signals[0]?.aborted).toBe(true);
+
+      context.fetchGate.resolve();
+      await Bun.sleep(20);
+
+      // Nothing is sent and no turn line is written: the person asked for no turn.
+      expect(context.sent).toEqual([]);
+      const lines = (await streamLines(context)) ?? [];
+      expect(lines.filter((line) => line.type === 'turn_start' || line.type === 'turn_end')).toEqual([]);
+      expect(context.journal.getJob(jobId, leaseEpoch)?.state).toBe('RUNNING');
+    } finally {
+      context.run.halt(); await started; context.journal.close();
+    }
+  });
+
+  test('B3: after a stopped turn the session stays open and takes the next input', async () => {
+    const context = setup({ holdFetch: true, bytes: { 'img-1': PNG } });
+    const { started } = await running(context);
+    try {
+      context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'look', images: [ref('img-1', 'image/png', PNG)] });
+      await context.fetchStarted;
+      context.run.command('THREAD_STOP_TURN', {});
+      context.fetchGate.resolve();
+
+      // The turn slot is free again, and the next turn is a plain text one that the session sends.
+      let outcome = { result: 'rejected' };
+      await waitFor(() => {
+        outcome = context.run.command('THREAD_INPUT', { messageId: 'm3', text: 'no images' });
+        return outcome.result === 'ok';
+      }, { timeoutMs: 2_000, intervalMs: 5, message: 'the stopped run never accepted the next turn' });
+      expect(outcome).toEqual({ result: 'ok' });
+      await waitFor(() => context.sent.length === 1, { timeoutMs: 2_000, intervalMs: 5, message: 'the text-only turn never reached the session' });
+      expect(context.sent[0]?.text).toBe('no images');
+      expect(context.sent[0]?.argCount).toBe(1);
+      expect(context.journal.getJob(jobId, leaseEpoch)?.state).toBe('RUNNING');
     } finally {
       context.run.halt(); await started; context.journal.close();
     }

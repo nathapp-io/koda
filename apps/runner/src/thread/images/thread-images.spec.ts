@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import type { ThreadImageRef } from '@nathapp/fleet-protocol';
 import {
-  IMAGES_CHECKSUM_MISMATCH_REASON, IMAGES_FETCH_FAILED_REASON, prepareTurnImages, type ThreadImageFetcher,
+  IMAGES_CHECKSUM_MISMATCH_REASON, IMAGES_FETCH_FAILED_REASON, IMAGES_TOO_LARGE_REASON, encodedCharsOf, prepareTurnImages,
+  type ThreadImageFetcher,
 } from './thread-images';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -80,6 +81,52 @@ describe('prepareTurnImages (US-012)', () => {
     });
     expect(result).toEqual({ ok: false, reason: IMAGES_CHECKSUM_MISMATCH_REASON });
     expect(calls.map(([, imageId]) => imageId)).toEqual(['img-1']);
+  });
+});
+
+/**
+ * B4: the raw message budget is not the encoded budget. Each image pads to a multiple of four base64 characters on its
+ * own, so a set that totals the accepted 15,728,640 raw bytes can encode to 20,971,524 characters — four over the
+ * 20,971,520 nax-agent accepts — and the session would refuse the whole attachment set.
+ */
+describe('prepareTurnImages keeps the encoded total inside nax-agent\'s cap (B4)', () => {
+  /** The reviewer's set: 3,932,092 + 3 x 3,932,160 + 68 bytes = 15,728,640 raw, 20,971,524 encoded. */
+  const sizes = [3_932_092, 3_932_160, 3_932_160, 3_932_160, 68];
+
+  function refOfSize(id: string, sizeBytes: number): ThreadImageRef {
+    return { id, mime: 'image/png', sha256: 'a'.repeat(64), sizeBytes };
+  }
+
+  test('B4: encodedCharsOf counts each image\'s own padding', () => {
+    // One image of three bytes is four characters; one of four bytes is eight, because it pads on its own.
+    expect(encodedCharsOf([{ sizeBytes: 3 }, { sizeBytes: 3 }])).toBe(8);
+    expect(encodedCharsOf([{ sizeBytes: 4 }])).toBe(8);
+    expect(encodedCharsOf(sizes.map((sizeBytes, index) => refOfSize(`img-${index}`, sizeBytes)))).toBe(20_971_524);
+    // The raw total is exactly the message budget the API accepts.
+    expect(sizes.reduce((total, size) => total + size, 0)).toBe(15_728_640);
+  });
+
+  test('B4: a set that encodes past the cap is refused before anything is fetched', async () => {
+    const fetched: string[] = [];
+    const refs = sizes.map((sizeBytes, index) => refOfSize(`img-${index}`, sizeBytes));
+    const result = await prepareTurnImages({
+      jobId: 'job-1', leaseEpoch: 7, refs,
+      fetcher: { async fetch(args) { fetched.push(args.imageId); return new Uint8Array([]); } },
+    });
+    expect(result).toEqual({ ok: false, reason: IMAGES_TOO_LARGE_REASON });
+    expect(fetched).toEqual([]);
+    expect(IMAGES_TOO_LARGE_REASON).toBe('The images are too large to send together; resend with fewer or smaller images.');
+  });
+
+  test('B4: the boundary itself is allowed, so a set that encodes to exactly the cap still sends', async () => {
+    // Four images at the per-image cap: 15,728,640 raw and 20,971,520 encoded, one character under the refusal.
+    const bytes = new Uint8Array([1, 2, 3]);
+    const refs = [0, 1, 2, 3].map((index) => ({ ...refOfSize(`img-${index}`, 3_932_160), sha256: sha256(bytes) }));
+    expect(encodedCharsOf(refs)).toBe(20_971_520);
+    const result = await prepareTurnImages({
+      jobId: 'job-1', leaseEpoch: 7, refs, fetcher: { async fetch() { return bytes; } },
+    });
+    expect(result.ok).toBe(true);
   });
 });
 

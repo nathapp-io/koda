@@ -14,7 +14,7 @@ import type { ThreadImageDto } from '~/lib/thread-image-upload'
  * Contract: props `uploadPath: string`; emits `update:images` with the ids that finished uploading
  * and `busy` while any upload runs; a chip per file with its local preview, name, progress and a
  * remove button; files arrive through a paste, a drop or the hidden file picker, which are also
- * exposed (`addFiles` / `handlePaste` / `handleDrop` / `reset`) for US-014 and US-016 to reuse.
+ * exposed (`addFiles` / `handlePaste` / `handleDrop` / `clearSent` / `reset`) for US-014 and US-016 to reuse.
  *
  * `$api` is stubbed per test (the control uploads as soon as a file is added), and the i18n stub
  * returns the key, so a refusal assertion names the exact key the control renders.
@@ -283,6 +283,49 @@ describe('US-013: the paste/drop/add/reset seam and the chip', () => {
 
     createObjectURL.mockRestore()
     revokeObjectURL.mockRestore()
+    app.unmount()
+  })
+
+  test('clearSent removes only the named chips and keeps an upload that has no id yet', async () => {
+    const answers: Array<(image: ThreadImageDto) => void> = []
+    const { postRaw } = stubbedApi(() => new Promise<ThreadImageDto>((resolve) => { answers.push(resolve) }))
+    const app = mountAttach(postRaw)
+
+    paste(app, [imageFile('sent.png')])
+    await settle()
+    answers[0]?.(uploaded('img_1'))
+    await settle()
+    // A second chip is added while its own upload is still on the wire: it has no id yet.
+    paste(app, [imageFile('late.png')])
+    await settle()
+    expect(chips(app)).toHaveLength(2)
+
+    ;(exposed(app).clearSent as (ids: string[]) => void)(['img_1'])
+    await settle()
+
+    // The sent chip is gone; the unfinished one stays, and its answer still reaches the parent.
+    expect(chips(app)).toHaveLength(1)
+    expect(lastIds(app)).toEqual([])
+    answers[1]?.(uploaded('img_2'))
+    await settle()
+    expect(chips(app)).toHaveLength(1)
+    expect(lastIds(app)).toEqual(['img_2'])
+    app.unmount()
+  })
+
+  test('clearSent with no ids emits nothing, so a text-only send leaves the control untouched', async () => {
+    const { postRaw } = stubbedApi(async () => uploaded('img_1'))
+    const app = mountAttach(postRaw)
+
+    paste(app, [imageFile('shot.png')])
+    await settle()
+    const before = emittedIds(app).length
+
+    ;(exposed(app).clearSent as (ids: string[]) => void)([])
+    await settle()
+
+    expect(chips(app)).toHaveLength(1)
+    expect(emittedIds(app)).toHaveLength(before)
     app.unmount()
   })
 

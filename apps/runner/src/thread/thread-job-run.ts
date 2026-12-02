@@ -238,6 +238,11 @@ export class ThreadJobRun {
   private ended = false;
   /** A turn's iteration is in flight: the idle timer is stopped and a close waits for it to end. */
   private turnRunning = false;
+  /**
+   * B3: the running turn's own abort, so `THREAD_STOP_TURN` ends that turn's image reads without touching the run —
+   * the session stays open for the next input. Null while no turn runs; cleared with the turn slot.
+   */
+  private turnAbort: AbortController | null = null;
   private turnSettled: Promise<void> = Promise.resolve();
   private turnDone: (() => void) | null = null;
   /** The one-shot idle timer's abort, while it is armed. */
@@ -1030,11 +1035,21 @@ export class ThreadJobRun {
    * handed to the session — and a plan that refuses writes the refused turn's two lines instead of sending. A
    * refusal is a finished turn, not a failure: the session stays open, the run stays RUNNING and the idle timer is
    * re-armed, so the person can resend without the images or pick a model that reads them.
+   *
+   * B3: the turn has a lifetime of its own (`turnAbort`), apart from the run's. `THREAD_STOP_TURN` ends it wherever
+   * it stands — during the model question or the image reads — while the run and its session stay open for the next
+   * input. A turn stopped while its images were being read writes nothing and sends nothing: the person asked for no
+   * turn, so there is no refusal to report.
    */
   private async runTurn(messageId: string, text: string, images?: readonly ThreadImageRef[]): Promise<void> {
     const session = this.session;
     const writer = this.writer;
     if (session === null || writer === null) return;
+    const turn = new AbortController();
+    // Only a turn carrying images is held before its send, so only that turn is stopped by the fence below: a
+    // text-only turn reaches the session in this same tick, and a stop on it stays the session's own cancel.
+    const imagesPending = images !== undefined && images.length > 0;
+    this.turnAbort = turn;
     this.turnRunning = true;
     this.stopIdle();
     this.turnSettled = new Promise<void>((resolve) => { this.turnDone = resolve; });
@@ -1047,12 +1062,15 @@ export class ThreadJobRun {
       this.trackedWeb?.recordMessage(text);
       // US-012: the images are read before the session is asked to send, so a model that cannot read them, a read
       // the API refuses and bytes that do not match their checksum all refuse the turn instead of dropping them.
-      const plan = await this.turnSendPlan(session, images);
-      // Fix round 1 (F1): the plan itself reports a run that stopped while it was being made — nothing was read for it
-      // — and the fence below covers a stop that landed after the read.
-      if ('stopped' in plan) return;
-      // A halt, a close or a cancel that landed during the read fences the turn: nothing is sent and nothing written.
-      if (this.accepting()) {
+      const plan = await this.turnSendPlan(session, images, turn.signal);
+      // Fix round 1 (F1): a run that stopped while the plan was being made reads nothing for it and has nothing left
+      // to re-arm.
+      if (!this.accepting()) return;
+      // A stop that ended this turn's image preparation refuses to send it; the tail below re-arms the idle timer, so
+      // the session takes the next input the way it does after any finished turn. A halt or a close during the read
+      // is already fenced by `accepting()` above.
+      const stoppedByTurn = imagesPending && turn.signal.aborted;
+      if (!stoppedByTurn && !('stopped' in plan)) {
         if (plan.ok) {
           // Session adapters may return the stream directly or resolve it asynchronously; await handles both forms.
           // A resolved void means the adapter has no more events for this turn, not a failed session.
@@ -1085,20 +1103,24 @@ export class ThreadJobRun {
    * existed, with no second argument — and reads nothing. A turn with images asks the session whether its model reads
    * them first, so a model that does not refuses the turn without a single image read, and only then reads and
    * verifies them.
+   *
+   * B3: both awaits take the turn's own signal, so a stop that lands while the model question or the reads are pending
+   * ends this plan rather than letting it fetch images for a turn that will not be sent.
    */
-  private async turnSendPlan(session: AgentSession, images: readonly ThreadImageRef[] | undefined): Promise<TurnSendPlan> {
+  private async turnSendPlan(session: AgentSession, images: readonly ThreadImageRef[] | undefined, turnSignal: AbortSignal): Promise<TurnSendPlan> {
     if (images === undefined || images.length === 0) return { ok: true };
     if (!((await session.acceptsImages?.()) ?? false)) return { ok: false, reason: IMAGES_UNSUPPORTED_REASON };
     // Fix round 1 (F1): that answer is awaited, so the run may have stopped while it was pending. A stopped run reads
     // nothing: the images would be fetched for a turn that can no longer be sent, and a long read would outlive the
     // halt that made it pointless.
-    if (!this.accepting()) return { stopped: true };
+    if (!this.accepting() || turnSignal.aborted) return { stopped: true };
     const prepared = await prepareTurnImages({
       jobId: this.jobId,
       leaseEpoch: this.leaseEpoch,
       refs: images,
       fetcher: this.deps.host.threadImages,
-      signal: this.toolLifetime.signal,
+      // Either lifetime ends the read: the run's (a halt, a cancel, a close) or the turn's (a `THREAD_STOP_TURN`).
+      signal: AbortSignal.any([this.toolLifetime.signal, turnSignal]),
     });
     return prepared.ok ? { ok: true, input: { images: prepared.images } } : prepared;
   }
@@ -1145,6 +1167,8 @@ export class ThreadJobRun {
 
   private releaseTurn(): void {
     this.turnRunning = false;
+    // The turn's own lifetime ends with it: nothing of this turn is left to stop, and the next turn gets its own.
+    this.turnAbort = null;
     const done = this.turnDone;
     this.turnDone = null;
     done?.();
@@ -1430,9 +1454,16 @@ export class ThreadJobRun {
     }
   }
 
-  /** `THREAD_STOP_TURN` stops the turn, never the session: the row stays RUNNING and may run another turn. */
+  /**
+   * `THREAD_STOP_TURN` stops the turn, never the session: the row stays RUNNING and may run another turn.
+   *
+   * B3: a turn that is still reading its images has not reached the session yet, so the stop also ends that work
+   * through the turn's own abort — its fence then refuses to send. The session's cancel stays as it was (it is a
+   * no-op while the session has no turn of its own), so a turn already sent is cancelled exactly as before.
+   */
   private applyStopTurn(): ThreadCommandOutcome {
     if (this.turnRunning) {
+      this.turnAbort?.abort();
       // A cancel that throws must not escape `command`: the sync loop awaits `CommandHandler.handle` inline.
       try {
         this.session?.cancel('stopped');

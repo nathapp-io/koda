@@ -275,7 +275,7 @@ const submit = handleSubmit(async (formValues: ThreadCreateFormValues) => {
       </FormField>
       <ThreadImageAttach
         v-if="canUploadImages"
-        :upload-path="`/projects/${slug}/thread-images`"
+        :upload-path="apiPath`/projects/${slug}/thread-images`"
         @update:images="firstMessageImageIds = $event"
         @busy="firstMessageImageBusy = $event"
       />

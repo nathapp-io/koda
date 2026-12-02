@@ -313,6 +313,28 @@ describeIntegration('thread image send refusals (PG, thread-images US-006)', () 
     await send(boundary, sendBody({ text: 'exactly at the budget', imageIds: images.slice(0, 4).map((image) => image.id) })).expect(201);
   });
 
+  it('B4: a set inside the raw byte budget whose base64 runs over the encoded cap answers 400 imagesTooLarge', async () => {
+    // The reviewer's set: 3,932,092 + 3 x 3,932,160 + 68 bytes total exactly the accepted 15,728,640 raw bytes, and
+    // every image is inside the per-image cap. Each image is base64-encoded on its own, so the encoded total is
+    // 20,971,524 characters — four past the 20,971,520 nax-agent accepts — and a runner handed that set could not send
+    // it. The send is refused here, before any bytes are fetched.
+    const images = [await uploadPng(), await uploadPng(), await uploadPng(), await uploadPng(), await uploadPng()];
+    const sizes = [3_932_092, MAX_IMAGE_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_BYTES, 68];
+    await Promise.all(images.map((image, index) => prisma.chatImage.update({ where: { id: image.id }, data: { sizeBytes: sizes[index] } })));
+    expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(MAX_MESSAGE_BYTES);
+    expect(sizes.reduce((sum, size) => sum + 4 * Math.ceil(size / 3), 0)).toBe(20_971_524);
+
+    const threadId = await createRepoThread();
+    await refusedWith(threadId, { text: 'encodes too big', imageIds: images.map((image) => image.id) }, IMAGES_TOO_LARGE);
+
+    const rows = await prisma.chatImage.findMany({ where: { id: { in: images.map((image) => image.id) } } });
+    expect(rows.map((row) => [row.attachedAt, row.messageId, row.threadId])).toEqual(rows.map(() => [null, null, null]));
+
+    // The encoded boundary itself is allowed: four images at the per-image cap encode to exactly 20,971,520.
+    const boundary = await createRepoThread();
+    await send(boundary, sendBody({ text: 'exactly at the encoded cap', imageIds: images.slice(0, 4).map((image) => image.id) })).expect(201);
+  });
+
   it('AC-8: a send with 11 image ids answers 400 threads.input with reason images', async () => {
     const threadId = await createRepoThread();
     const eleven = Array.from({ length: 11 }, (_, index) => `image${index}`);

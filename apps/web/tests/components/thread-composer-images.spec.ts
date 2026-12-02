@@ -279,6 +279,112 @@ describe('US-014 AC-1, AC-2, AC-4, AC-5: the composer sends the images it carrie
   })
 })
 
+/** A `postRaw` double whose answers the test settles itself, so one upload can outlive the send it was added during. */
+function deferredUploads(): { answer: (call: UploadCall) => Promise<ThreadImageDto>, settle: (name: string, id: string) => void } {
+  const pending = new Map<string, (image: ThreadImageDto) => void>()
+  return {
+    answer: (call) => new Promise<ThreadImageDto>((resolve) => { pending.set((call.body as File).name, resolve) }),
+    settle: (name, id) => pending.get(name)?.(uploaded(id)),
+  }
+}
+
+/** A send the test settles itself, so an attachment can be added while the POST is on the wire. */
+function deferredSend(): { send: jest.Mock, settle: () => void } {
+  let release: ((result: ThreadActionResult) => void) | undefined
+  const answer = new Promise<ThreadActionResult>((resolve) => { release = resolve })
+  return { send: jest.fn(() => answer), settle: () => release?.({ ok: true }) }
+}
+
+describe('US-014 AC-5 (B2): a send clears the images it carried and nothing else', () => {
+  test('B2: an upload still running when the send succeeded keeps its chip and its id', async () => {
+    const uploads = deferredUploads()
+    const gate = deferredSend()
+    const m = mountComposer({ send: gate.send, answer: uploads.answer })
+
+    paste(m.app, [imageFile('first.png')])
+    await settle()
+    uploads.settle('first.png', 'i1')
+    await settle()
+    typeText(m.app, 'hi')
+    pressEnter(m.app)
+    await settle()
+    expect(gate.send).toHaveBeenCalledWith('hi', ['i1'])
+
+    // A second image is added while the POST runs; its upload has not answered, so it has no id yet.
+    paste(m.app, [imageFile('second.png')])
+    await settle()
+    expect(chips(m.app)).toHaveLength(2)
+
+    gate.settle()
+    await settle()
+    // Only the chip the message carried goes: the unfinished one stays, so its answer still lands.
+    expect(chips(m.app)).toHaveLength(1)
+    uploads.settle('second.png', 'i2')
+    await settle()
+    expect(chips(m.app)).toHaveLength(1)
+
+    pressEnter(m.app)
+    await settle()
+    expect(gate.send).toHaveBeenLastCalledWith('', ['i2'])
+    m.app.unmount()
+  })
+
+  test('B2: an upload that finished before the send succeeded leaves only its own chip in the draft', async () => {
+    const uploads = deferredUploads()
+    const gate = deferredSend()
+    const m = mountComposer({ send: gate.send, answer: uploads.answer })
+
+    paste(m.app, [imageFile('first.png')])
+    await settle()
+    uploads.settle('first.png', 'i1')
+    await settle()
+    typeText(m.app, 'hi')
+    pressEnter(m.app)
+    await settle()
+    expect(gate.send).toHaveBeenCalledWith('hi', ['i1'])
+
+    paste(m.app, [imageFile('second.png')])
+    await settle()
+    uploads.settle('second.png', 'i2')
+    await settle()
+    expect(chips(m.app)).toHaveLength(2)
+
+    gate.settle()
+    await settle()
+    // The submitted image is gone even though the newer one answered first, so the next send cannot name it again.
+    expect(chips(m.app)).toHaveLength(1)
+    pressEnter(m.app)
+    await settle()
+    expect(gate.send).toHaveBeenLastCalledWith('', ['i2'])
+    m.app.unmount()
+  })
+
+  test('B2: a text-only send leaves an image added while it was on the wire alone', async () => {
+    const uploads = deferredUploads()
+    const gate = deferredSend()
+    const m = mountComposer({ send: gate.send, answer: uploads.answer })
+
+    typeText(m.app, 'hi')
+    pressEnter(m.app)
+    await settle()
+    expect(gate.send).toHaveBeenCalledWith('hi', [])
+
+    paste(m.app, [imageFile('late.png')])
+    await settle()
+    gate.settle()
+    await settle()
+    // The message carried no image, so nothing on the control was part of it.
+    expect(chips(m.app)).toHaveLength(1)
+    uploads.settle('late.png', 'i2')
+    await settle()
+
+    pressEnter(m.app)
+    await settle()
+    expect(gate.send).toHaveBeenLastCalledWith('', ['i2'])
+    m.app.unmount()
+  })
+})
+
 describe('US-014 AC-6, AC-11: paste and drop reach the attach control behind the permission', () => {
   test('AC-6: a paste carrying an image file uploads it to the composer uploadPath prop', async () => {
     const m = mountComposer()

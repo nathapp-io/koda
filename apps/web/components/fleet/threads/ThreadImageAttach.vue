@@ -181,7 +181,28 @@ function remove(key: string): void {
 }
 
 /**
- * Forgets every image: a successful send clears the draft message's attachments.
+ * Forgets the chips the message that just sent carried, and only those: the send named their ids, so they must not
+ * travel again. Every other chip stays — one added while the send was on the wire, and one whose upload had not
+ * answered when the send left (it has no id yet, so no send can have named it). Identity is the chip's own key, never
+ * its id, so an unfinished upload can never be mistaken for a sent one.
+ *
+ * Nothing is emitted when no chip matched, so a text-only send leaves the control exactly as it was.
+ */
+function clearSent(sentIds: readonly string[]): void {
+  const sent = new Set(sentIds)
+  const kept: DraftImage[] = []
+  for (const image of images.value) {
+    if (image.id !== null && sent.has(image.id)) releasePreview(image.previewUrl)
+    else kept.push(image)
+  }
+  // Unchanged: no emit, no busy re-read. A removed chip had an id, so its upload had already settled.
+  if (kept.length === images.value.length) return
+  images.value = kept
+  emitImages()
+}
+
+/**
+ * Forgets every image: the whole draft message's attachments, sent or not.
  *
  * Uploads still on the wire keep running (nothing here cancels a request), so the control stays busy
  * until each one settles — a cleared chip is not an idle control.
@@ -223,9 +244,9 @@ onBeforeUnmount(() => {
   for (const image of images.value) releasePreview(image.previewUrl)
 })
 
-// The seam US-014 (composer) and US-016 (new-thread pages) drive: paste and drop they receive, and
-// the reset a successful send needs.
-defineExpose({ addFiles, handlePaste, handleDrop, reset })
+// The seam US-014 (composer) and US-016 (new-thread pages) drive: paste and drop they receive, the chips one sent
+// message takes with it (`clearSent`), and a whole reset.
+defineExpose({ addFiles, handlePaste, handleDrop, clearSent, reset })
 </script>
 
 <template>
