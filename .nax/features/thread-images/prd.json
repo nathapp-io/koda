@@ -3,7 +3,7 @@
   "feature": "thread-images",
   "branchName": "feat/thread-images",
   "createdAt": "2026-12-02T12:36:35.952Z",
-  "updatedAt": "2026-12-02T15:39:28.531Z",
+  "updatedAt": "2026-12-02T16:20:10.265Z",
   "userStories": [
     {
       "id": "US-001",
@@ -752,14 +752,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Two paged storage/DB cleanup passes have race and failure-order invariants; system-writer permissions invoke the security override."
+        "reasoning": "Two paged storage/DB cleanup passes have race and failure-order invariants; system-writer permissions invoke the security override.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/approvals/approval-retention.processor.ts",
@@ -802,7 +805,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "810a296e36b91b4d0a8838372b1ac5a367bdbd3b"
     },
     {
       "id": "US-011",
