@@ -3,7 +3,7 @@
   "feature": "thread-images",
   "branchName": "feat/thread-images",
   "createdAt": "2026-12-02T12:36:35.952Z",
-  "updatedAt": "2026-12-02T13:55:32.748Z",
+  "updatedAt": "2026-12-02T14:15:44.436Z",
   "userStories": [
     {
       "id": "US-001",
@@ -320,14 +320,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Cross-repository transactional attachment and deduplication feed live and initial sessions; session and caller-scope behavior require strict isolation."
+        "reasoning": "Cross-repository transactional attachment and deduplication feed live and initial sessions; session and caller-scope behavior require strict isolation.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/thread-input.spec.ts",
@@ -390,7 +393,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "eef8b7fcd9edc66b9d15aea2e47cc90738db84d6"
     },
     {
       "id": "US-006",
