@@ -2,6 +2,7 @@ import { Injectable, Inject, Optional } from '@nestjs/common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { Logger } from '@nestjs/common';
 import { PrismaCodeIntelRepository } from './prisma-code-intel.repository';
+import type { CodeIntelIndexStatus } from './domain/code-intel.domain';
 
 export interface SymbolData {
   id: string;
@@ -131,6 +132,11 @@ export class SymbolStore {
 
   async deleteByFile(projectId: string, repoId: string, file: string): Promise<void> {
     await this.codeIntelRepository.deleteSymbolsByFile(projectId, repoId, file);
+  }
+
+  /** US-005: the project's symbol index, per repo. Reads only; the store adds no rule of its own. */
+  async indexStatus(projectId: string): Promise<CodeIntelIndexStatus> {
+    return this.codeIntelRepository.indexStatus(projectId);
   }
 
   private async findSymbolRecord(projectId: string, symbolId: string) {

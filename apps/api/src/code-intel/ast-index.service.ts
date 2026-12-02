@@ -4,6 +4,7 @@ import { SymbolStore, SymbolData, CallerInfo, CalleeInfo } from './symbol-store'
 import { symbolFullId } from './symbol-id';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { CodeExtractor } from './code-extractor';
+import type { CodeIntelStatusDto } from './dto/code-intel-status.dto';
 
 export type { CallerInfo, CalleeInfo } from './symbol-store';
 
@@ -166,6 +167,24 @@ export class AstIndexService {
 
   async getCallees(projectId: string, symbolId: string): Promise<CalleeInfo[]> {
     return this.symbolStore.findCallees(projectId, symbolId);
+  }
+
+  /**
+   * US-005 (R3-42): the AST symbol index the project holds — the total and one entry per repo,
+   * newest indexing run first. `lastIndexedAt` leaves the service as an ISO-8601 string so the
+   * response shape does not depend on the transport's Date serialization.
+   */
+  async indexStatus(projectId: string): Promise<CodeIntelStatusDto> {
+    const status = await this.symbolStore.indexStatus(projectId);
+    return {
+      symbolCount: status.symbolCount,
+      repos: status.repos.map((repo) => ({
+        repoId: repo.repoId,
+        symbolCount: repo.symbolCount,
+        lastIndexedAt: repo.lastIndexedAt.toISOString(),
+        commitHash: repo.commitHash,
+      })),
+    };
   }
 
   private assignSymbolIds(symbols: ResolvedSymbol[]): void {

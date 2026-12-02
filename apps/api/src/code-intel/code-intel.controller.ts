@@ -22,6 +22,7 @@ import { Requires } from '../permissions/requires.decorator';
 import { AstIndexService } from './ast-index.service';
 import { IndexCommitDto } from './dto/index-commit.dto';
 import { SearchSymbolsQueryDto } from './dto/search-symbols.dto';
+import { CodeIntelStatusDto } from './dto/code-intel-status.dto';
 import { ProjectMembershipGuard } from '../projects/project-membership.guard';
 import { ProjectSlugFrom } from '../projects/project-slug-from.decorator';
 import { CurrentProject } from '../projects/current-project.decorator';
@@ -82,6 +83,20 @@ export class CodeIntelController {
 
     const { items, total } = await this.astIndexService.searchSymbols(ctx.project.id, { q, file, page, limit });
     return JsonResponse.Ok({ items, total });
+  }
+
+  @Get('status')
+  @ApiOperation({ summary: 'Read the project AST symbol index status' })
+  @ApiResponse({ status: 200, description: 'Symbol count and per-repo index status', type: CodeIntelStatusDto })
+  @ApiResponse({ status: 403, description: 'Forbidden' })
+  @ApiResponse({ status: 404, description: 'Project not found' })
+  @ApiQuery({ name: 'projectSlug', required: true, type: String })
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @ProjectSlugFrom('query', 'projectSlug')
+  @Requires('codeintel.read')
+  async indexStatus(@CurrentProject() ctx: ProjectContext) {
+    const status = await this.astIndexService.indexStatus(ctx.project.id);
+    return JsonResponse.Ok(status);
   }
 
   @Get('symbols/:symbolId')

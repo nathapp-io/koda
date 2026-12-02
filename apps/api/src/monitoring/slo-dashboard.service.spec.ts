@@ -1,5 +1,6 @@
 import type { Mocked } from 'vitest';
 import { SloDashboardService, MemoryQueryMetricInput, SloMetrics } from './slo-dashboard.service';
+import { SLO_TARGETS } from './slo-targets';
 import { PrismaMonitoringRepository } from './prisma-monitoring.repository';
 
 function createMockRepository(): Mocked<PrismaMonitoringRepository> {
@@ -273,6 +274,34 @@ describe('SloDashboardService', () => {
       expect(callData.resultCount).toBe(1);
       expect(callData.hadProvenance).toBe(true);
       expect(callData.latencyMs).toBe(0);
+    });
+  });
+
+  /**
+   * US-005 (R3-45): every SLO answer carries the targets it is judged by, whether the window holds
+   * records or not — the page has no other source for them.
+   */
+  describe('getSloMetrics targets (US-005)', () => {
+    const timeWindow = { from: new Date('2026-05-01T00:00:00Z'), to: new Date('2026-05-08T00:00:00Z') };
+
+    it('AC-8: answers the SLO targets when the window has no metric records', async () => {
+      repo.findQueryMetrics.mockResolvedValue([]);
+      repo.countMemoryItems.mockResolvedValue(0);
+
+      const result = await service.getSloMetrics(timeWindow);
+
+      expect(result.targets).toEqual(SLO_TARGETS);
+      expect(result.retrievalLatency.sampleCount).toBe(0);
+    });
+
+    it('AC-9: answers the SLO targets when the window has metric records', async () => {
+      repo.findQueryMetrics.mockResolvedValue([makeRecord({ latencyMs: 200 })] as any);
+      repo.countMemoryItems.mockResolvedValue(3);
+
+      const result = await service.getSloMetrics(timeWindow);
+
+      expect(result.targets).toEqual(SLO_TARGETS);
+      expect(result.retrievalLatency.sampleCount).toBe(1);
     });
   });
 });

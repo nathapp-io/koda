@@ -249,4 +249,35 @@ describe('AstIndexService', () => {
       expect(result).toHaveLength(0);
     });
   });
+
+  describe('indexStatus()', () => {
+    it('AC-4: answers { symbolCount: 0, repos: [] } for a project with no symbols', async () => {
+      symbolStore.indexStatus.mockResolvedValue({ symbolCount: 0, repos: [] });
+
+      const status = await service.indexStatus('proj-1');
+
+      expect(symbolStore.indexStatus).toHaveBeenCalledWith('proj-1');
+      expect(status).toEqual({ symbolCount: 0, repos: [] });
+    });
+
+    it('answers the repo entries with lastIndexedAt as an ISO-8601 string', async () => {
+      const lastIndexedAt = new Date('2026-12-01T09:12:00.000Z');
+      symbolStore.indexStatus.mockResolvedValue({
+        symbolCount: 412,
+        repos: [{ repoId: 'repo_1', symbolCount: 412, lastIndexedAt, commitHash: '4eb5539c2' }],
+      });
+
+      const status = await service.indexStatus('proj-1');
+
+      expect(status).toEqual({
+        symbolCount: 412,
+        repos: [{
+          repoId: 'repo_1',
+          symbolCount: 412,
+          lastIndexedAt: '2026-12-01T09:12:00.000Z',
+          commitHash: '4eb5539c2',
+        }],
+      });
+    });
+  });
 });

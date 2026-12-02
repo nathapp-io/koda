@@ -2,6 +2,7 @@ import type { Mocked } from 'vitest';
 import { REQUIRES_METADATA } from '../permissions/requires.decorator';
 import { SloDashboardController } from './slo-dashboard.controller';
 import { SloDashboardService, SloMetrics } from './slo-dashboard.service';
+import { SLO_TARGETS } from './slo-targets';
 
 function createMockSloDashboardService() {
   return {
@@ -22,6 +23,8 @@ const sampleMetrics: SloMetrics = {
   provenanceCoverage: 0.99,
   leakageIncidents: 0,
   memoryGrowthRate: 12.5,
+  // US-005: the route passes the service answer through, targets included.
+  targets: SLO_TARGETS,
 };
 
 describe('SloDashboardController', () => {

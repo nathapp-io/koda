@@ -29,6 +29,14 @@ export interface RoleDomain {
   permissions: string[];
 }
 
+/**
+ * US-005 (R3-54): a role as `GET /roles` lists it — the stored role plus how many distinct
+ * principals hold it, counted across every scope (a user bound in two projects counts once).
+ */
+export interface RoleListEntry extends RoleDomain {
+  memberCount: number;
+}
+
 /** A role given to a principal, in one project (`projectId`) or globally (`projectId` null). */
 export interface RoleBindingDomain {
   id: string;

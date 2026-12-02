@@ -142,6 +142,21 @@ describe('RoleAdminService', () => {
       expect(error.prefix).toBe('permissions');
       expect(store.calls).not.toContain('find-roles');
     });
+
+    it('US-005 AC-13: a principal without role.read is refused and the member counts are never read', async () => {
+      const error = await thrown(() => service.listRoles(member));
+
+      expect(error).toBeInstanceOf(ForbiddenAppException);
+      expect(error.prefix).toBe('permissions');
+      expect(store.calls).not.toContain('count-members');
+    });
+
+    it('US-005: a caller holding role.read answers every role with a member count', async () => {
+      const roles = await service.listRoles(owner);
+
+      expect(store.calls).toContain('count-members');
+      expect(roles.every((entry) => typeof entry.memberCount === 'number')).toBe(true);
+    });
   });
 
   describe('listProjectRoles (US-003)', () => {

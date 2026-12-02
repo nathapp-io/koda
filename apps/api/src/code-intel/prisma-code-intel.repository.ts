@@ -7,6 +7,7 @@ import {
   GraphNodeRow,
   EntityNodeRow,
   EntityLinkRow,
+  CodeIntelIndexStatus,
 } from './domain/code-intel.domain';
 import type { SymbolData } from './symbol-store';
 
@@ -65,6 +66,44 @@ export class PrismaCodeIntelRepository implements ICodeIntelRepository {
 
   async countSymbols(projectId: string): Promise<number> {
     return this.prisma.client.symbol.count({ where: { projectId } });
+  }
+
+  /**
+   * US-005: the project's symbol total plus one entry per repo, newest indexing run first.
+   *
+   * Two reads, both project-filtered: the per-repo counts (one grouped read) and the latest row of
+   * every repo (`DISTINCT ON ("repoId")`, ordered `updatedAt` descending and `id` descending so a
+   * tie resolves to the same row every time). A repo with symbols always has a latest row, so the
+   * entries are the repos of the count read; a project with no symbols answers no entries at all.
+   */
+  async indexStatus(projectId: string): Promise<CodeIntelIndexStatus> {
+    const [counts, latestRows] = await Promise.all([
+      this.prisma.client.symbol.groupBy({
+        by: ['repoId'],
+        where: { projectId },
+        _count: { _all: true },
+      }),
+      this.prisma.client.$queryRaw<Array<{ repoId: string; updatedAt: Date; commitHash: string }>>`
+        SELECT DISTINCT ON ("repoId") "repoId", "updatedAt", "commitHash"
+        FROM "Symbol"
+        WHERE "projectId" = ${projectId}
+        ORDER BY "repoId" ASC, "updatedAt" DESC, "id" DESC`,
+    ]);
+
+    const countByRepo = new Map(counts.map((group) => [group.repoId, group._count._all]));
+    const repos = latestRows
+      .map((row) => ({
+        repoId: row.repoId,
+        symbolCount: countByRepo.get(row.repoId) ?? 0,
+        lastIndexedAt: row.updatedAt,
+        commitHash: row.commitHash,
+      }))
+      .sort((left, right) => right.lastIndexedAt.getTime() - left.lastIndexedAt.getTime());
+
+    return {
+      symbolCount: counts.reduce((total, group) => total + group._count._all, 0),
+      repos,
+    };
   }
 
   async countEntityNodesByTypes(projectId: string, entityTypes: string[]): Promise<number> {
