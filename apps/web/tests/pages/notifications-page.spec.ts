@@ -9,7 +9,7 @@ import { formatDateTime } from '~/lib/format-date-time'
 const page = webFile('pages', 'notifications.vue')
 const row = (id: string, readAt: string | null = null): NotificationDto => ({
   id, category: 'WATCHED_ACTIVITY', kind: 'ticket_commented', title: 't', body: 'nice fix', link: `/koda/tickets/KODA-${id}`,
-  params: { ref: `KODA-${id}`, ticketTitle: 'x', actorName: 'Bo' }, projectId: 'p1', actorId: 'u2', readAt,
+  params: { ref: `KODA-${id}`, ticketTitle: 'x', actorName: 'Bo' }, projectId: 'p1', actorId: 'u2', readAt, resolvedAt: null,
   createdAt: '2026-10-08T00:00:00.000Z',
 })
 const pageOf = (records: NotificationDto[], over: Partial<NotificationPage> = {}): NotificationPage =>
@@ -51,6 +51,15 @@ describe('/notifications (S4a §5)', () => {
     const time = p.app.find('time')[0]
     expect(time.props.datetime).toBe(createdAt)
     expect(p.app.textOf(time)).toBe(formatDateTime(createdAt, 'en'))
+    p.app.unmount()
+  })
+
+  test('AC-3 renders the resolved badge on resolved history rows', async () => {
+    const resolved = Object.assign(row('resolved'), { resolvedAt: '2026-10-09T00:00:00.000Z' }) as NotificationDto
+    const p = mountPage(jest.fn(async () => pageOf([resolved])))
+    await p.settle()
+    expect(p.app.textOf(p.byId('notifications-row')[0])).toContain('Resolved')
+    expect(p.byId('notification-resolved')).toHaveLength(1)
     p.app.unmount()
   })
 

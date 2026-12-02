@@ -110,6 +110,7 @@ onBeforeUnmount(() => liveReload.cancel())
           <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full" :class="item.readAt ? 'bg-transparent' : 'bg-primary'" aria-hidden="true" />
           <span class="min-w-0 flex-1">
             <span class="block text-sm" :class="item.readAt ? '' : 'font-medium'">{{ notificationText(item, i18n) }}</span>
+            <span v-if="item.resolvedAt" class="mt-1 inline-block rounded border border-border px-1.5 py-0.5 text-xs font-normal text-muted-foreground" data-testid="notification-resolved">{{ t('notifications.resolved') }}</span>
             <span v-if="notificationDetail(item, i18n)" class="block truncate text-xs text-muted-foreground">{{ notificationDetail(item, i18n) }}</span>
           </span>
           <time class="shrink-0 text-xs text-muted-foreground" :datetime="item.createdAt">{{ dates.dateTime(item.createdAt) }}</time>

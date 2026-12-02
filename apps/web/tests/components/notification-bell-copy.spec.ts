@@ -10,7 +10,7 @@ const bell = webFile('components', 'NotificationBell.vue')
 const longTitle: NotificationDto = {
   id: 'n1', category: 'ASSIGNED', kind: 'ticket_assigned', title: 'fallback', body: null,
   link: '/koda/tickets/KODA-1', params: { ref: 'KODA-1', ticketTitle: 'A long ticket title that should wrap onto a second line', actorName: 'Ann' },
-  projectId: 'p1', actorId: 'u2', readAt: null, createdAt: '2026-10-08T09:30:00.000Z',
+  projectId: 'p1', actorId: 'u2', readAt: null, resolvedAt: null, createdAt: '2026-10-08T09:30:00.000Z',
 }
 
 function mountOpen() {

@@ -8,7 +8,7 @@ import type { NotificationDto } from '~/lib/notification-types'
 const bell = webFile('components', 'NotificationBell.vue')
 const row = (id: string, readAt: string | null = null, link = `/koda/tickets/KODA-${id}`): NotificationDto => ({
   id, category: 'ASSIGNED', kind: 'ticket_assigned', title: 'fallback', body: null, link,
-  params: { ref: `KODA-${id}`, ticketTitle: 'Fix', actorName: 'Ann' }, projectId: 'p1', actorId: 'u2', readAt,
+  params: { ref: `KODA-${id}`, ticketTitle: 'Fix', actorName: 'Ann' }, projectId: 'p1', actorId: 'u2', readAt, resolvedAt: null,
   createdAt: '2026-10-08T00:00:00.000Z',
 })
 
@@ -94,6 +94,30 @@ describe('NotificationBell (S4a §5)', () => {
     ;(root.props.onKeydown as (e: unknown) => void)({ key: 'Escape' })
     await m.settle()
     expect(m.byId('notification-panel')).toHaveLength(0)
+    m.app.unmount()
+  })
+
+  test('AC-1 renders the resolved badge for a resolved notification', async () => {
+    const resolved = Object.assign(row('resolved'), { resolvedAt: '2026-10-09T00:00:00.000Z' }) as NotificationDto
+    const m = mount({ count: 1, latest: [resolved] })
+    await m.settle()
+    ;(m.byId('notification-bell')[0].props.onClick as () => void)()
+    await m.settle()
+    expect(m.app.textOf(m.byId('notification-item')[0])).toContain('Resolved')
+    expect(m.byId('notification-resolved')).toHaveLength(1)
+    m.app.unmount()
+  })
+
+  test('AC-2 renders no resolved badge for a null timestamp alongside a resolved item', async () => {
+    const resolved = Object.assign(row('resolved'), { resolvedAt: '2026-10-09T00:00:00.000Z' }) as NotificationDto
+    const unresolved = Object.assign(row('unresolved'), { resolvedAt: null }) as NotificationDto
+    const m = mount({ count: 1, latest: [resolved, unresolved] })
+    await m.settle()
+    ;(m.byId('notification-bell')[0].props.onClick as () => void)()
+    await m.settle()
+    expect(m.byId('notification-resolved')).toHaveLength(1)
+    expect(m.app.textOf(m.byId('notification-item')[0])).toContain('Resolved')
+    expect(m.app.textOf(m.byId('notification-item')[1])).not.toContain('Resolved')
     m.app.unmount()
   })
 

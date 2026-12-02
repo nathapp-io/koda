@@ -3067,6 +3067,7 @@
     "subtitle": "你关注的工单以及需要你处理的集群任务。",
     "empty": "没有新通知。",
     "emptyUnread": "没有未读通知。",
+    "resolved": "已解决",
     "markAllRead": "全部标为已读",
     "viewAll": "查看全部",
     "settings": "通知设置",

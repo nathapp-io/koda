@@ -6,7 +6,7 @@ import type { NotificationDto, NotificationPage } from '~/lib/notification-types
 const g = globalThis as Record<string, unknown>
 const row = (id: string, readAt: string | null = null): NotificationDto => ({
   id, category: 'ASSIGNED', kind: 'ticket_assigned', title: 't', body: null, link: '/k/tickets/K-1', params: {},
-  projectId: 'p1', actorId: 'u2', readAt, createdAt: '2026-10-08T00:00:00.000Z',
+  projectId: 'p1', actorId: 'u2', readAt, resolvedAt: null, createdAt: '2026-10-08T00:00:00.000Z',
 })
 const page = (records: NotificationDto[], over: Partial<NotificationPage> = {}): NotificationPage =>
   ({ records, total: records.length, size: 10, current: 1, hasNext: false, ...over })

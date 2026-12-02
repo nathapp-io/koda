@@ -3067,6 +3067,7 @@
     "subtitle": "Tickets you follow and fleet work that needs you.",
     "empty": "You're all caught up.",
     "emptyUnread": "No unread notifications.",
+    "resolved": "Resolved",
     "markAllRead": "Mark all read",
     "viewAll": "View all",
     "settings": "Notification settings",

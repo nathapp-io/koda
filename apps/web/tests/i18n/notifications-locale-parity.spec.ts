@@ -17,6 +17,13 @@ describe('S4a locale parity (notifications)', () => {
     for (const [, value] of zhLeaves) expect(value.trim()).not.toBe('')
   })
 
+  test('AC-4 defines the resolved badge label in both locales', () => {
+    expect(en.notifications?.resolved).toEqual(expect.any(String))
+    expect(zh.notifications?.resolved).toEqual(expect.any(String))
+    expect((en.notifications?.resolved as string).trim()).not.toBe('')
+    expect((zh.notifications?.resolved as string).trim()).not.toBe('')
+  })
+
   test('every category has a label and a description', () => {
     for (const c of ['ASSIGNED', 'MENTIONED', 'WATCHED_ACTIVITY', 'FLEET_NEEDS_YOU', 'FLEET_HEALTH']) {
       expect((en.notifications?.categories as Tree)[c]).toEqual(expect.objectContaining({ label: expect.any(String), description: expect.any(String) }))
