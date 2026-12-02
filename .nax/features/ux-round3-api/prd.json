@@ -1,0 +1,978 @@
+{
+  "project": "koda",
+  "feature": "ux-round3-api",
+  "branchName": "feat/ux-round3-api",
+  "createdAt": "2026-12-02T03:10:49.250Z",
+  "updatedAt": "2026-12-02T03:10:49.250Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Ticket type is editable through PATCH",
+      "description": "**Goal** \u2014 Persist ticket type edits through the existing PATCH route, including atomic patches that also transition status.\n\n**Motivation** \u2014 R3-18: ticket edit mode cannot change the ticket type; a `type` in the PATCH body is silently dropped.\n\n**Approach** \u2014 `UpdateTicketDto` (`apps/api/src/tickets/dto/update-ticket.dto.ts`) and `UpdateTicketData` (`tickets/domain/ticket.domain.ts`). Baseline: `title`, `description`, `priority`, `status`. Target: also `type?: TicketType`, validated with `@IsEnum(TicketType, { message: 'common.validation.isEnum' })`.\n`TicketsService.toUpdateData(dto)`. Baseline: copies `title`, `description`, `priority`. Target: also copies `type` when defined; both the direct path (`applyUpdate`) and the with-status path (`fieldPatch`) use it, so the `TICKET_UPDATED` event data and the `ticket.update` audit summary include `type`.\nR3-18: `type` is editable through the existing `PATCH /projects/:slug/tickets/:ref` and its existing `ticket.update` key; no new permission.\n`fieldsSummary(patch)` in `apps/api/src/audit/audit-summary.ts`: `\"fields: a, b\"` over the defined keys, sorted.\n\n**Scope** \u2014 In: DTO/domain field, shared update mapping, persisted value, event and audit behavior, existing permission/transition checks, unit and gated-route integration assertions, regenerated openapi.json via `bun run api:export-spec`. Out: web type select/save consumption (US-008); endpoint-suite additions (US-007). A permission key for changing ticket type separate from `ticket.update`. Changing ticket status from edit mode; status changes stay with the workflow. Keep existing no-type inputs' exact expectations unchanged.\n\n**Interface** \u2014 `type?: TicketType`; `TicketType`: `BUG | ENHANCEMENT | TASK | QUESTION`; `@IsEnum(TicketType, { message: 'common.validation.isEnum' })`. Test the direct update and the status-transition fieldPatch path without bypassing the workflow transaction.",
+      "acceptanceCriteria": [
+        "[unit] Validating an UpdateTicketDto built from { type: 'BUG' } with class-validator yields no errors.",
+        "[unit] Validating an UpdateTicketDto built from { type: 'EPIC' } yields one error on type whose message is common.validation.isEnum.",
+        "[unit] TicketsService.update with body { type: 'TASK' } (no status) calls the ticket repository's updateTicket with data { type: 'TASK' }.",
+        "[unit] TicketsService.update with body { type: 'TASK' } records the ticket.update audit entry with summary 'fields: type'.",
+        "[unit] TicketsService.update with body { type: 'TASK' } records a TICKET_UPDATED ticket event whose data is { type: 'TASK' }.",
+        "[unit] TicketsService.update with body { status: 'IN_PROGRESS', type: 'QUESTION' } passes the transition a field patch whose updateTicket call carries { type: 'QUESTION' }.",
+        "[integration] PATCH /api/projects/<slug>/tickets/<ref> with { type: 'ENHANCEMENT' } by a user holding ticket.update answers 200 and a following GET of the ticket returns type ENHANCEMENT.",
+        "[integration] PATCH /api/projects/<slug>/tickets/<ref> with { type: 'EPIC' } answers 400 common.validation.isEnum and the stored type is unchanged, with nothing written.",
+        "[unit] TicketsService.update with body { title: 'Renamed' } and no type still calls updateTicket with exactly { title: 'Renamed' }, preserving the existing no-type update data shape."
+      ],
+      "tags": [
+        "api",
+        "tickets",
+        "audit",
+        "permissions"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Small additive field change across existing DTO/domain/service patterns, but the write is permission-gated and must preserve atomic status-transition access checks; security override applies."
+      },
+      "contextFiles": [
+        "apps/api/src/tickets/tickets.service.ts",
+        "apps/api/src/tickets/dto/update-ticket.dto.ts",
+        "apps/api/src/tickets/domain/ticket.domain.ts",
+        "apps/api/src/common/enums.ts",
+        "apps/api/test/integration/tickets/gated-ticket-write-routes.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/tickets/dto/update-ticket.dto.ts",
+          "reason": "adds the optional `type` field with the `TicketType` enum validator."
+        },
+        {
+          "path": "apps/api/src/tickets/domain/ticket.domain.ts",
+          "reason": "`UpdateTicketData` gains `type?: TicketType`."
+        },
+        {
+          "path": "apps/api/src/tickets/tickets.service.ts",
+          "reason": "`toUpdateData` copies `type`."
+        },
+        {
+          "path": "apps/api/src/tickets/tickets.service.spec.ts",
+          "reason": "any expectation that pins the `TICKET_UPDATED` event data or the update data object to exactly `title`, `description`, `priority` may now see `type` when the input sets it; existing inputs without `type` keep their exact expectations."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for `UpdateTicketDto.type`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Deleted activity flags and timeline status changes",
+      "description": "**Goal** \u2014 Supply a deleted-ticket flag on dashboard activity and structured status from/to on timeline events.\n\n**Motivation** \u2014 R3-8: dashboard activity rows for a deleted ticket link to \"Ticket not found\". R3-44: timeline rows say \"Status changed\" without from/to; the `TicketEvent.data` column is never mapped.\n\n**Approach** \u2014 `TicketLabel` and `readTicketLabels` (`apps/api/src/common/utils/event-labels.ts`). Baseline: `{ ref, title }`, select without `deletedAt`. Target: `{ ref, title, deleted: boolean }`, `deleted` true when the ticket's `deletedAt` is set.\n`HomeActivityRow`, `HomeActivityView` (`apps/api/src/home/home.types.ts`) and `HomeActivityDto` (`home/dto/home-dashboard.dto.ts`). Target: add `ticketDeleted: boolean` (false for agent and decision events and for an unknown ticket), set in `PrismaHomeRepository.findRecentActivity` and carried by `buildHomeView`.\n`TimelineEvent` (`apps/api/src/memory/timeline.service.ts`) and `TicketEventRow` (`memory/prisma-timeline.repository.ts`). Target: the row carries `data: string`; the event gains `statusChange: { from: string; to: string } | null`, set from `data.fromStatus` / `data.newStatus` when `action` is `status_changed` and both are non-empty strings, else null. Every mapper that builds a `TimelineEvent` (ticket, agent and decision events in `getProjectTimeline`, and `getTicketHistory`) sets it: null except on `status_changed` ticket events.\n`recordStatusChangedEvent` in `ticket-transitions.service.ts` writes a `TicketEvent` with action `status_changed` and data `{ fromStatus, newStatus }`; `PrismaEventsRepository.createTicketEvent` stores `data` as a JSON string.\nBaseline naming note: the service's project entry is currently getProjectTimeline; getTimeline is its controller entry. Apply the specified getTimeline behavior to that existing flow, preserving callers and cursor ordering. Invalid JSON must not drop a row or fail the request.\n\n**Scope** \u2014 In: label read/select, all home row/view/DTO mappers, timeline row and every event mapper, required-field fixtures, unit and home integration tests, regenerated openapi.json. Out: deleted-row and timeline UI (US-008); ticket PATCH (US-001). Hiding activity rows of deleted tickets; they stay listed, unlinked. Preserve all existing assertions while adding fields to event-labels.spec.ts (including its label map and select expectations), home.types.spec.ts and prisma-home.repository.activity.spec.ts fixtures, timeline.service.spec.ts and the assistant knowledge-tools TimelineEvent fixture (`statusChange: null`).\n\n**Interface** \u2014 `TicketLabel { ref: string; title: string; deleted: boolean }`; `ticketDeleted: boolean`; `TicketEventRow.data: string`; `TimelineEvent.statusChange: { from: string; to: string } | null`.",
+      "acceptanceCriteria": [
+        "[unit] readTicketLabels for a ticket row whose deletedAt is set returns a label with deleted true.",
+        "[unit] readTicketLabels for a ticket row whose deletedAt is null returns a label with deleted false.",
+        "[unit] PrismaHomeRepository.findRecentActivity sets ticketDeleted true on a ticket event whose ticket label is deleted.",
+        "[unit] PrismaHomeRepository.findRecentActivity sets ticketDeleted false on every agent event and decision event.",
+        "[unit] PrismaHomeRepository.findRecentActivity sets ticketDeleted false and ticketRef null on a ticket event whose ticket id has no label (unchanged unknown-ticket ref behavior).",
+        "[unit] buildHomeView copies ticketDeleted from an activity row onto the matching HomeActivityView.",
+        "[integration] GET /api/home for a user whose project has a soft-deleted ticket with a recent event returns that event's activity item with ticketDeleted true and the ticket's ticketRef.",
+        "[unit] TimelineService.getProjectTimeline maps a ticket event with action status_changed and data '{\"fromStatus\":\"CREATED\",\"newStatus\":\"IN_PROGRESS\"}' to statusChange { from: 'CREATED', to: 'IN_PROGRESS' }.",
+        "[unit] TimelineService.getProjectTimeline maps a ticket event with action status_changed and data 'not json' to statusChange null, and the row still lists.",
+        "[unit] TimelineService.getProjectTimeline maps a ticket event with action status_changed and data '{\"fromStatus\":\"CREATED\"}' to statusChange null, and the row still lists.",
+        "[unit] TimelineService.getProjectTimeline maps a ticket event with action TICKET_UPDATED to statusChange null.",
+        "[unit] TimelineService.getTicketHistory maps a status_changed event with data '{\"fromStatus\":\"IN_PROGRESS\",\"newStatus\":\"VERIFIED\"}' to statusChange { from: 'IN_PROGRESS', to: 'VERIFIED' }.",
+        "[unit] When a timeline event's ticket id has no row, its ticketRef remains null and the event still lists."
+      ],
+      "tags": [
+        "api",
+        "home",
+        "timeline",
+        "soft-delete"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Existing batched label reads and event mappers need additive fields plus guarded JSON decoding; fixture fan-out adds breadth but no new abstraction, permission rule or data pipeline."
+      },
+      "contextFiles": [
+        "apps/api/src/common/utils/event-labels.ts",
+        "apps/api/src/home/prisma-home.repository.ts",
+        "apps/api/src/home/home.types.ts",
+        "apps/api/src/memory/timeline.service.ts",
+        "apps/api/src/memory/prisma-timeline.repository.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/common/utils/event-labels.ts",
+          "reason": "`TicketLabel` gains `deleted`; the select reads `deletedAt`."
+        },
+        {
+          "path": "apps/api/src/common/utils/event-labels.spec.ts",
+          "reason": "its AC-8 label map expectation gains `deleted: false` and its AC-9 select literal gains `deletedAt: true`; adds the `deleted` cases; every other assertion stays."
+        },
+        {
+          "path": "apps/api/src/home/prisma-home.repository.ts",
+          "reason": "every activity row gets `ticketDeleted`."
+        },
+        {
+          "path": "apps/api/src/home/home.types.ts",
+          "reason": "`HomeActivityRow` and `HomeActivityView` gain `ticketDeleted`; `buildHomeView` carries it."
+        },
+        {
+          "path": "apps/api/src/home/dto/home-dashboard.dto.ts",
+          "reason": "`HomeActivityDto` gains `ticketDeleted`."
+        },
+        {
+          "path": "apps/api/src/home/home.types.spec.ts",
+          "reason": "its activity fixtures and exact view expectations lack `ticketDeleted`; fixtures gain `ticketDeleted: false` and the expectations gain the same field, every other assertion stays."
+        },
+        {
+          "path": "apps/api/src/home/prisma-home.repository.activity.spec.ts",
+          "reason": "its mocked ticket label rows and exact activity row expectations lack `deletedAt` / `ticketDeleted`; they gain them, every other assertion stays."
+        },
+        {
+          "path": "apps/api/src/memory/prisma-timeline.repository.ts",
+          "reason": "`TicketEventRow` gains `data`."
+        },
+        {
+          "path": "apps/api/src/memory/timeline.service.ts",
+          "reason": "`TimelineEvent` gains `statusChange`; both mappers set it."
+        },
+        {
+          "path": "apps/api/src/memory/timeline.service.spec.ts",
+          "reason": "adds the `statusChange` cases; existing cases stay."
+        },
+        {
+          "path": "apps/api/src/fleet/assistant/tools/knowledge-tools.spec.ts",
+          "reason": "its `event(): TimelineEvent` fixture literal lacks the new required `statusChange`; it gains `statusChange: null`, every assertion stays."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for `HomeActivityDto.ticketDeleted`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Fleet job thread identifiers and cron preview API",
+      "description": "**Goal** \u2014 Expose linkable thread ids on fleet job reads and a non-persisting three-fire schedule preview.\n\n**Motivation** \u2014 R3-30: the job detail names the thread as plain text; the job DTO carries `threadTitle` but no `threadId` to link. R3-22: the schedule dialog has no next-run preview; the web app has no cron library and the API computes `nextFireAt` only after saving.\n\n**Approach** \u2014 `FleetJobDto` (`apps/api/src/fleet/jobs/dto/fleet-job.dto.ts`). Target: adds `threadId: string | null`, set wherever `threadTitle` is set (`FleetJobsService` list and `get`) and null exactly when `threadTitle` is null.\n`SchedulesService` gains `preview(cron: string, timezone: string, now: Date): { cron: string; timezone: string; nextFires: string[] }`; `ProjectFleetSchedulesController` gains `POST /projects/:slug/fleet/schedules/preview`.\n`POST /projects/:slug/fleet/schedules/preview` (key `fleet.schedule.read`, guards `ProjectMembershipGuard, RequiresGuard`, not approval-gated). Body `PreviewScheduleDto { cron: string; timezone: string }` with the same validators as `CreateScheduleDto`'s `cron` and `timezone`. Answer `JsonResponse.Ok(SchedulePreviewDto)`.\n`preview` runs `assertCronAllowed(cron, timezone, now)` and then three chained `nextFireAfter` calls from `now` on the normalized values; a `CronInputError` maps through `cronProblem` to the same 400s as create.\n`CronInputError` (`failure: 'syntax' | 'timezone' | 'too_frequent'`), `assertCronAllowed(cron, timezone, now): { cron; timezone }` and `nextFireAfter(cron, timezone, after): Date` in `apps/api/src/fleet/schedules/cron-schedule.ts`; `cronProblem(error)` in `schedules.service.ts` maps a `CronInputError` to `ValidationAppException` (`fleet.scheduleCronTooFrequent` for `too_frequent`, else `fleet.scheduleInput`).\nExample answer: `{ \"cron\": \"0 9 * * 1-5\", \"timezone\": \"Asia/Singapore\", \"nextFires\": [\"2026-12-03T01:00:00.000Z\", \"2026-12-04T01:00:00.000Z\", \"2026-12-07T01:00:00.000Z\"] }`. Explicitly return HTTP 200 for this POST; it creates no JobSchedule row (the spec calls this FleetSchedule), and the preview's now argument comes from the controller's server clock, not a request-body field.\n\n**Scope** \u2014 In: job DTO/summary mapper null default, list/get enrichment, DTOs in preview-schedule.dto.ts, schedules service/controller, permission and no-write tests, regenerated openapi.json. Out: job link/label preservation and preview composable/UI (US-009); endpoint-suite cases (US-007). Previewing more than three fires, or a preview on the schedule list rows. Add threadId beside existing threadTitle assertions in fleet-jobs.labels.spec.ts without removing existing cases.\n\n**Interface** \u2014 `threadId: string | null`; `preview(cron: string, timezone: string, now: Date): { cron: string; timezone: string; nextFires: string[] }`; `PreviewScheduleDto { cron: string; timezone: string }`; `SchedulePreviewDto { cron: string; timezone: string; nextFires: string[] }`.",
+      "acceptanceCriteria": [
+        "[unit] FleetJobsService.get for a job whose threadId is t1 and whose thread label resolves returns threadId t1.",
+        "[unit] FleetJobsService.get for a job whose thread label does not resolve (thread deleted) returns threadId null and threadTitle null.",
+        "[unit] FleetJobsService.list sets threadId on each record to the job's threadId when its thread label resolves, and null otherwise.",
+        "[unit] SchedulesService.preview('0 9 * * *', 'UTC', new Date('2026-12-02T10:00:00Z')) returns nextFires ['2026-12-03T09:00:00.000Z', '2026-12-04T09:00:00.000Z', '2026-12-05T09:00:00.000Z'].",
+        "[unit] SchedulesService.preview('0 9 * * *', 'UTC', now) returns cron '0 9 * * *' and timezone 'UTC'.",
+        "[unit] SchedulesService.preview('0 9 * *', 'UTC', now) throws a ValidationAppException whose i18n key is fleet.scheduleInput.",
+        "[unit] SchedulesService.preview('0 9 * * *', 'Mars/Base', now) throws a ValidationAppException whose i18n key is fleet.scheduleInput.",
+        "[unit] SchedulesService.preview('*/5 * * * *', 'UTC', now) throws a ValidationAppException whose i18n key is fleet.scheduleCronTooFrequent.",
+        "[integration] POST /api/projects/<slug>/fleet/schedules/preview with { cron: '0 9 * * 1-5', timezone: 'Asia/Singapore' } by a member holding fleet.schedule.read answers 200 with nextFires of length 3, each an ISO-8601 string later than the previous one.",
+        "[integration] POST /api/projects/<slug>/fleet/schedules/preview by a caller without fleet.schedule.read answers 403.",
+        "[integration] POST /api/projects/<slug>/fleet/schedules/preview with a valid body creates no schedule row in the existing Prisma JobSchedule model.",
+        "[integration] POST /api/projects/<slug>/fleet/schedules/preview rejects a bad cron or unknown zone with HTTP 400 fleet.scheduleInput and a too-frequent cron with HTTP 400 fleet.scheduleCronTooFrequent, matching create's error codes."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "schedules",
+        "permissions"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Job label enrichment is additive and preview reuses the existing cron validator, next-fire helper and controller pattern; the new fleet.schedule.read guard still requires the strict security override."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+        "apps/api/src/fleet/jobs/dto/fleet-job.dto.ts",
+        "apps/api/src/fleet/schedules/cron-schedule.ts",
+        "apps/api/src/fleet/schedules/schedules.service.ts",
+        "apps/api/src/fleet/schedules/project-fleet-schedules.controller.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/schedules/dto/preview-schedule.dto.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/jobs/dto/fleet-job.dto.ts",
+          "reason": "`FleetJobDto` gains `threadId`; the summary mapper sets it to null beside `threadTitle`."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+          "reason": "the list and `get` set `threadId` where they set `threadTitle`."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/fleet-jobs.labels.spec.ts",
+          "reason": "adds the `threadId` cases beside the `threadTitle` ones; existing cases stay."
+        },
+        {
+          "path": "apps/api/src/fleet/schedules/schedules.service.ts",
+          "reason": "adds `preview`."
+        },
+        {
+          "path": "apps/api/src/fleet/schedules/project-fleet-schedules.controller.ts",
+          "reason": "adds the preview route."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for `FleetJobDto.threadId` and the preview route."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Split Active and Closed thread lists by session state",
+      "description": "**Goal** \u2014 Make Active and Closed query views reflect whether a not-archived thread's session has ended.\n\n**Motivation** \u2014 R3-23: the threads \"Active\" tab lists threads whose runner session has closed, because Active means only \"not archived\".\n\n**Approach** \u2014 R3-23: on both thread lists (project and workspace), \"Active\" means not archived and the session has not ended (no session yet, or session state `live`). A new \"Closed\" tab lists not-archived threads whose session state is `closed` or `failed`. \"Archived\" is unchanged.\n`ChatThreadRepository.list(scope, status, skip, take)` (`prisma-chat-thread.repository.ts`) and the two list routes (`threads.controller.ts`, `workspace-threads.controller.ts`). Baseline: `status` is `ACTIVE | ARCHIVED` and filters the column only. Target: `status` is `ACTIVE | CLOSED | ARCHIVED`; `ACTIVE` = column `ACTIVE` and session null or `session.state = 'live'`; `CLOSED` = column `ACTIVE` and `session.state` in `closed`, `failed`; `ARCHIVED` and omitted are unchanged.\n`ThreadSession.state: 'live' | 'closed' | 'failed'` in `apps/api/src/fleet/threads/domain/chat-thread.domain.ts`; `ChatThread.session` is `Json?` (null until a session starts).\nUse the JSON/session predicate before skip/take, retaining scopeWhere visibility, list ordering and current pagination. Accept CLOSED in both controllers and reject OPEN with the unchanged threads.input error. CLOSED is a filter, not a persisted ChatThread.status value.\n\n**Scope** \u2014 In: repository list filtering, both controller accepted sets, required type propagation, DB-backed state matrix and existing controller specs. Out: tabs/composable unions/empty states and workspace first message (US-010); endpoint-suite cases (US-007). Moving a thread between Active and Closed by a new THREAD job that is still queued after its session closed; the tab follows `session.state` only. Thread list counts per tab.\n\n**Interface** \u2014 `ChatThreadRepository.list(scope, status, skip, take)` accepts `ACTIVE | CLOSED | ARCHIVED | undefined`; existing GET /projects/:slug/threads and GET /threads use `status=CLOSED` without changing their response shape.",
+      "acceptanceCriteria": [
+        "[integration] ChatThreadRepository.list with status ACTIVE returns a thread whose column status is ACTIVE and whose session is null.",
+        "[integration] ChatThreadRepository.list with status ACTIVE returns a thread whose session.state is live.",
+        "[integration] ChatThreadRepository.list with status ACTIVE does not return a thread whose session.state is closed.",
+        "[integration] ChatThreadRepository.list with status CLOSED returns threads whose column status is ACTIVE and whose session.state is closed or failed.",
+        "[integration] ChatThreadRepository.list with status CLOSED does not return a thread whose session is null.",
+        "[integration] ChatThreadRepository.list with status CLOSED does not return an archived thread whose session.state is closed.",
+        "[integration] ChatThreadRepository.list with status ARCHIVED returns an archived thread regardless of its session state.",
+        "[integration] ChatThreadRepository.list with no status returns threads of every column status and session state.",
+        "[unit] The project thread list handler with query status=CLOSED calls ThreadsService.list with status CLOSED.",
+        "[unit] The project thread list handler with query status=OPEN throws a ValidationAppException with i18n key threads.input.",
+        "[unit] The workspace thread list handler with query status=CLOSED passes status CLOSED to its service list call.",
+        "[unit] The workspace thread list handler with query status=OPEN throws a ValidationAppException with i18n key threads.input."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "threads",
+        "sessions"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Established list endpoints need JSON session-state predicates with SQL-null semantics while preserving scoped visibility; session/access-control override applies."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/threads.controller.ts",
+        "apps/api/src/fleet/threads/workspace-threads.controller.ts",
+        "apps/api/src/fleet/threads/domain/chat-thread.domain.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "`list` filters by session state for `ACTIVE` and `CLOSED`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.controller.ts",
+          "reason": "the list accepts `CLOSED`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/workspace-threads.controller.ts",
+          "reason": "the list accepts `CLOSED`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.controller.spec.ts",
+          "reason": "adds the project list `CLOSED` and `OPEN` cases; existing cases stay."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/workspace-threads.controller.spec.ts",
+          "reason": "adds the workspace list `CLOSED` and `OPEN` cases; existing cases stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Expose Code Intel index status, SLO targets and role member counts",
+      "description": "**Goal** \u2014 Supply the three read-only API contracts needed for index context, SLO evaluation and role membership totals.\n\n**Motivation** \u2014 R3-42: Code Intel's empty state cannot say which repo is indexed or when; the index route is POST-only. R3-45: the SLO page shows values with no target. R3-54: the roles list has no member count.\n\n**Approach** \u2014 `AstIndexService`, `SymbolStore` and the concrete `PrismaCodeIntelRepository` gain `indexStatus(projectId)` (`ICodeIntelRepository` is unchanged: `SymbolStore` already depends on the concrete class); `CodeIntelController` gains `GET /code-intel/status`.\n`GET /code-intel/status?projectSlug=<slug>` (key `codeintel.read`, guards `ProjectMembershipGuard, RequiresGuard`, slug from the query as on `GET /code-intel/symbols`). Answer `JsonResponse.Ok(CodeIntelStatusDto)`:\n```json\n{ \"symbolCount\": 412, \"repos\": [ { \"repoId\": \"repo_1\", \"symbolCount\": 412, \"lastIndexedAt\": \"2026-12-01T09:12:00.000Z\", \"commitHash\": \"4eb5539c2\" } ] }\n```\n`repos` has one entry per `repoId` with symbols in the project, ordered by `lastIndexedAt` descending; `lastIndexedAt` is the latest `Symbol.updatedAt` of that repo and `commitHash` is the `commitHash` of that latest row, ties on `updatedAt` broken by `id` descending (a grouped count plus one `DISTINCT ON (\"repoId\")` raw read, or a second read per repo, both fit). A project with no symbols answers `{ \"symbolCount\": 0, \"repos\": [] }`.\n`SloMetrics` (`apps/api/src/monitoring/slo-dashboard.service.ts`). Target: adds `targets: SloTargets` from the exported `SLO_TARGETS` in a new `apps/api/src/monitoring/slo-targets.ts`.\n`GET /roles` (`roles.controller.ts`, `RoleAdminService.listRoles`, `PrismaRoleRepository`). Target: answers `RoleListItemDto` (all `RoleDto` fields plus `memberCount: number`); `listRoles` reads the counts through a new repository method `countMembersByRole(): Promise<Map<string, number>>` (role id to distinct principals; a role with no bindings is absent and counts 0), called only after the `role.read` check passes. `RoleDto` itself is unchanged, so every other route keeps its shape.\nCount distinct (principalType, principalId) across all scopes by one grouped read, not bindings or projects. Keep the status route project-scoped through CurrentProject/ProjectSlugFrom like symbols.\n\n**Scope** \u2014 In: Code Intel concrete repository/store/service/controller/DTOs, exported SLO constants and metrics, role list DTO/service/repository/controller serialization, regression fixtures/tests and regenerated openapi.json. Out: consuming pages/KB scope note (US-011); endpoint-suite additions (US-007); changing RoleDto/create/update responses. A per-repo knowledge-index status (`KnowledgeRepoIndex`) on the Code Intel page; it reports the AST symbol index only. Configurable SLO targets (env or admin setting); they are constants. Per-scope (per-project) role member counts; `memberCount` counts principals across all scopes. Add countMembersByRole to the existing in-memory roleRepo double, returning an empty map and pushing 'count-members' onto calls. Update the SLO controller's sampleMetrics with targets: SLO_TARGETS while preserving all other assertions.\n\n**Interface** \u2014\n```ts\nexport interface SloTargets { retrievalLatencyP95MaxMs: number; staleHitRateMax: number; provenanceCoverageMin: number; leakageIncidentsMax: number }\nexport const SLO_TARGETS: SloTargets = { retrievalLatencyP95MaxMs: 500, staleHitRateMax: 0.05, provenanceCoverageMin: 0.99, leakageIncidentsMax: 0 };\n```\n`countMembersByRole(): Promise<Map<string, number>>`; `RoleListItemDto` contains all RoleDto fields plus `memberCount: number`; `CodeIntelStatusDto` contains `symbolCount: number` and `repos: CodeIntelRepoStatusDto[]` with `repoId`, `symbolCount`, ISO `lastIndexedAt`, and `commitHash`.",
+      "acceptanceCriteria": [
+        "[integration] PrismaCodeIntelRepository.indexStatus for a project with symbols in repos r1 (2 symbols) and r2 (1 symbol) returns symbolCount 3 and two repo entries with symbol counts 2 and 1.",
+        "[integration] PrismaCodeIntelRepository.indexStatus returns, for a repo, lastIndexedAt equal to the latest updatedAt of its symbols and commitHash of that latest symbol.",
+        "[integration] PrismaCodeIntelRepository.indexStatus orders repo entries by lastIndexedAt descending.",
+        "[unit] AstIndexService.indexStatus for a project with no symbols returns { symbolCount: 0, repos: [] }.",
+        "[integration] GET /api/code-intel/status?projectSlug=<slug> by a member holding codeintel.read answers 200 with a body that has symbolCount and a repos array.",
+        "[integration] GET /api/code-intel/status?projectSlug=<slug> by a caller without codeintel.read answers 403.",
+        "[unit] SLO_TARGETS equals { retrievalLatencyP95MaxMs: 500, staleHitRateMax: 0.05, provenanceCoverageMin: 0.99, leakageIncidentsMax: 0 }.",
+        "[unit] SloDashboardService.getSloMetrics returns targets equal to SLO_TARGETS when the window has no metric records.",
+        "[unit] SloDashboardService.getSloMetrics returns targets equal to SLO_TARGETS when the window has metric records.",
+        "[integration] GET /api/roles by a caller holding role.read returns each role with a numeric memberCount.",
+        "[integration] GET /api/roles returns memberCount 2 for a custom role bound to one user in two projects and to one agent globally.",
+        "[integration] GET /api/roles returns memberCount 0 for a custom role with no bindings.",
+        "[unit] RoleAdminService.listRoles by a principal without role.read throws ForbiddenAppException and the role repository's countMembersByRole is not called.",
+        "[integration] Role create and update responses contain no memberCount field, preserving their existing RoleDto shape."
+      ],
+      "tags": [
+        "api",
+        "code-intel",
+        "monitoring",
+        "roles",
+        "permissions"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Three read pipelines span AST aggregation, metrics and role DTO serialization; project authorization and role.read-before-count are security-critical."
+      },
+      "contextFiles": [
+        "apps/api/src/code-intel/code-intel.controller.ts",
+        "apps/api/src/code-intel/symbol-store.ts",
+        "apps/api/src/monitoring/slo-dashboard.service.ts",
+        "apps/api/src/permissions/prisma-role.repository.ts",
+        "apps/api/src/permissions/dto/role.dto.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/code-intel/dto/code-intel-status.dto.ts",
+        "apps/api/src/monitoring/slo-targets.ts",
+        "apps/api/src/permissions/dto/role-list-item.dto.ts"
+      ],
+      "suggestedCriteria": [
+        "PrismaCodeIntelRepository.indexStatus selects the commitHash of the symbol with the greatest id when two symbols in the same repo have identical latest updatedAt values.",
+        "PrismaCodeIntelRepository.indexStatus for one project excludes symbols belonging to another project even when their repoId values match."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/code-intel/code-intel.controller.ts",
+          "reason": "adds the status route."
+        },
+        {
+          "path": "apps/api/src/code-intel/ast-index.service.ts",
+          "reason": "adds `indexStatus`."
+        },
+        {
+          "path": "apps/api/src/code-intel/symbol-store.ts",
+          "reason": "adds `indexStatus`."
+        },
+        {
+          "path": "apps/api/src/code-intel/prisma-code-intel.repository.ts",
+          "reason": "adds the grouped symbol read behind `indexStatus`."
+        },
+        {
+          "path": "apps/api/src/monitoring/slo-dashboard.service.ts",
+          "reason": "`SloMetrics` gains `targets`."
+        },
+        {
+          "path": "apps/api/src/monitoring/slo-dashboard.service.spec.ts",
+          "reason": "adds the `targets` cases; existing cases stay."
+        },
+        {
+          "path": "apps/api/src/monitoring/slo-dashboard.controller.spec.ts",
+          "reason": "its `sampleMetrics: SloMetrics` literal lacks the now-required `targets`; it gains `targets: SLO_TARGETS`, every assertion stays."
+        },
+        {
+          "path": "apps/api/src/permissions/roles.controller.ts",
+          "reason": "the role list route answers `RoleListItemDto[]`."
+        },
+        {
+          "path": "apps/api/src/permissions/role-admin.service.ts",
+          "reason": "`listRoles` returns the roles with member counts."
+        },
+        {
+          "path": "apps/api/src/permissions/prisma-role.repository.ts",
+          "reason": "adds the grouped member count read."
+        },
+        {
+          "path": "apps/api/src/permissions/test-helpers/in-memory-permissions.ts",
+          "reason": "its `roleRepo()` double has no `countMembersByRole`, so every `listRoles` call in the role admin service spec would throw; it gains `countMembersByRole` answering an empty map and pushing `'count-members'` onto `calls`."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for the status route and `RoleListItemDto`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Resolve notifications when fleet health alerts close",
+      "description": "**Goal** \u2014 Mark a closed fleet health alert's notifications read and resolved, including notifications delivered after the alert closes.\n\n**Motivation** \u2014 R3-52: \"Runner wk-mac is offline\" stays in the notification list after the runner is back, because closing the health alert never touches its notifications.\n\n**Approach** \u2014 R3-52: when a fleet health alert closes, its notifications are marked read and get a `resolvedAt`; they stay in the list as history, shown as resolved.\n`Notification` gains `resolvedAt DateTime?` (migration); `NotificationRow`, `ROW_SELECT` and `NotificationDto` carry `resolvedAt` (`string | null` in the DTO). `NotificationsRepository` gains `resolveBySource(sourceType, sourceIds, now): Promise<number>`. `FleetHealthDetector`'s close path calls it inside the same `audit.audited` callback as `repo.close`, and only when `repo.close` returned a count above 0 (a close another replica already made writes no audit entry here, so it must write no notification either; the audit coverage contract counts that write). Because the notification rows are written later, by `FleetHealthAlertSubscriber` from the outbox, an alert can close before its notifications exist: `FleetHealthAlertsRepository` gains `isClosed(id): Promise<boolean>`, which reads the alert row with `SELECT \"closedAt\" ... FOR SHARE` (so it waits for an in-flight close transaction and sees its committed state) and answers true for a closed row and for an absent row (closed alerts are purged by retention). The subscriber, after `writer.deliver` commits, runs `isClosed` and, when true, `resolveBySource('fleet_health_alert', [alertId], new Date())` inside one `txManager.run`. `resolveBySource` is two `updateMany` calls: `resolvedAt` where `resolvedAt` is null, then `readAt` where `readAt` is null.\n`AuditRecorder.audited(fn, entriesOf)` runs `fn` and the audit entries inside one `txManager.run`.\n`Notification` has `@@unique([userId, sourceType, sourceId, kind])`; fleet health notifications use `sourceType` `fleet_health_alert` and `sourceId` = the alert id (`fleet-notification-drafts.ts`, `healthDrafts`).\nA close without notifications still commits and resolves 0 rows; a resolution exception rolls back the close and its audit entry so a later detect tick retries. Never overwrite earlier readAt or resolvedAt. The subscriber also needs TRANSACTION_MANAGER injection for its post-delivery reconciliation transaction. Keep writer.deliver as the sole insert path and do not add resolution live signals.\n\n**Scope** \u2014 In: schema and migration 20261202000000_notification_resolved_at/migration.sql, repository selector/rows/DTO/service ISO conversion, detector close callback, isClosed lock read, subscriber reconciliation and constructor/DI doubles, OpenAPI regeneration and concurrency/rollback tests. Out: resolved badges/web type (US-012); endpoint-suite additions (US-007); deletion of history. A live push (`notification` bus event) when notifications are resolved; the bell picks the change up on its next fetch. Resolving notifications of anything other than fleet health alerts (`sourceType` `fleet_health_alert`). Email or CLI changes for resolved notifications. Update detector/subscriber constructor doubles, me-notifications DTO expectations (resolvedAt: null), and notifications-openapi.contract.spec.ts sorted property expectation additively, preserving existing assertions.\n\n**Interface** \u2014 `resolvedAt DateTime?`; `NotificationDto.resolvedAt: string | null`; `resolveBySource(sourceType, sourceIds, now): Promise<number>`; `isClosed(id): Promise<boolean>`. Verify the named migration matches the Prisma schema with the installed Prisma CLI's migrate diff against a disposable test/shadow database; schema-push-only tests are not migration verification.",
+      "acceptanceCriteria": [
+        "[integration] NotificationsRepository.resolveBySource('fleet_health_alert', ['a1'], now) sets resolvedAt to now where it is null and readAt to now where it is null, on every notification with that source type and source id.",
+        "[integration] NotificationsRepository.resolveBySource keeps the earlier readAt of a notification that was already read.",
+        "[integration] NotificationsRepository.resolveBySource('fleet_health_alert', ['a1'], now) leaves a notification with source id a2 unchanged.",
+        "[integration] NotificationsRepository.resolveBySource('fleet_health_alert', [], now) returns 0 and writes nothing.",
+        "[unit] FleetHealthDetector.detect with an open runner-offline alert a1 whose runner is online again calls NotificationsRepository.resolveBySource with 'fleet_health_alert', ['a1'] and the detect's now.",
+        "[unit] FleetHealthDetector.detect with no alert to close does not call resolveBySource.",
+        "[integration] After FleetHealthDetector.detect closes alert a1, GET /api/me/notifications for an admin who had its runner-offline notification returns that item with a non-null resolvedAt and a non-null readAt.",
+        "[unit] MeNotificationsService maps a row with resolvedAt null to a DTO with resolvedAt null, and a row with a date to its ISO string.",
+        "[unit] FleetHealthAlertSubscriber.handle for an alert payload whose alert isClosed answers true calls isClosed and then resolveBySource with 'fleet_health_alert' and [alertId] inside one txManager.run, after writer.deliver.",
+        "[unit] FleetHealthAlertSubscriber.handle for an alert whose isClosed answers false does not call resolveBySource.",
+        "[unit] FleetHealthDetector.detect with a planned close whose repo.close returns 0 does not call resolveBySource.",
+        "[integration] FleetHealthAlertsRepository.isClosed answers true for an alert id with no row.",
+        "[integration] FleetHealthDetector.detect closing an alert that has no notification rows commits the close (closedAt set) and writes no notification.",
+        "[integration] When resolveBySource throws during a detector close, FleetHealthDetector.detect rejects, the stored alert closedAt remains null and no close audit entry is committed, proving the close and audit rolled back together.",
+        "[integration] When an alert closes before its outbox notification is delivered, the subscriber's post-delivery reconciliation leaves that notification with non-null resolvedAt and readAt."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "notifications",
+        "transactions",
+        "migration",
+        "audit"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "expert",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Cross-module nullable schema evolution plus conditional audited writes, multi-replica close races, delayed outbox delivery and FOR SHARE reconciliation require strict transactional/concurrency verification."
+      },
+      "contextFiles": [
+        "apps/api/src/notifications/fleet/fleet-health.detector.ts",
+        "apps/api/src/notifications/fleet/fleet-health-alerts.repository.ts",
+        "apps/api/src/notifications/notifications.repository.ts",
+        "apps/api/src/notifications/me-notifications.service.ts",
+        "apps/api/src/notifications/fleet/fleet-notification-drafts.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20261202000000_notification_resolved_at/migration.sql"
+      ],
+      "suggestedCriteria": [
+        "NotificationsRepository.resolveBySource called again with a later now preserves the notification's earlier resolvedAt.",
+        "FleetHealthAlertsRepository.isClosed waits for an in-flight close transaction and returns true after that transaction commits.",
+        "NotificationsRepository.resolveBySource leaves notifications of another sourceType unchanged even when their sourceId matches."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "`Notification` gains `resolvedAt DateTime?`."
+        },
+        {
+          "path": "apps/api/src/notifications/notifications.repository.ts",
+          "reason": "`ROW_SELECT` gains `resolvedAt`; adds `resolveBySource`."
+        },
+        {
+          "path": "apps/api/src/notifications/notification.types.ts",
+          "reason": "`NotificationRow` gains `resolvedAt`."
+        },
+        {
+          "path": "apps/api/src/notifications/dto/notification.dto.ts",
+          "reason": "`NotificationDto` gains `resolvedAt`."
+        },
+        {
+          "path": "apps/api/src/notifications/me-notifications.service.ts",
+          "reason": "`toDto` maps `resolvedAt`."
+        },
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-health.detector.ts",
+          "reason": "injects `NotificationsRepository`; the close callback resolves the closed alerts' notifications."
+        },
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-health.detector.spec.ts",
+          "reason": "its constructor calls pass the existing collaborators only; they gain a `NotificationsRepository` double, every assertion stays."
+        },
+        {
+          "path": "apps/api/src/notifications/me-notifications.service.spec.ts",
+          "reason": "exact DTO expectations lack `resolvedAt`; they gain `resolvedAt: null`, every other assertion stays."
+        },
+        {
+          "path": "apps/api/src/notifications/notifications-openapi.contract.spec.ts",
+          "reason": "its sorted `NotificationDto` property list gains `resolvedAt`, every other assertion stays."
+        },
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-health-alerts.repository.ts",
+          "reason": "adds `isClosed`."
+        },
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-health-alert.subscriber.ts",
+          "reason": "injects `NotificationsRepository` and `FleetHealthAlertsRepository`; resolves after delivering when the alert is already closed."
+        },
+        {
+          "path": "apps/api/src/notifications/fleet/fleet-health-alert.subscriber.spec.ts",
+          "reason": "its constructor calls pass the existing collaborators only; they gain the two repository doubles (alert open by default), every assertion stays."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerate with bun run api:export-spec for `NotificationDto.resolvedAt`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Exercise new routes and changed contracts in endpoint e2e",
+      "description": "**Goal** \u2014 Extend the existing real-HTTP endpoint suite with the new routes, CLOSED filter and changed response fields.\n\n**Motivation** \u2014 Each item is a visible defect on a live page today; endpoint coverage pins the API contracts the shipped web work consumes.\n\n**Approach** \u2014 Adds a happy path and one error case for `POST /projects/:slug/fleet/schedules/preview`, `GET /code-intel/status` and the `CLOSED` thread list filter, and one case each for the changed shapes (ticket `type` on PATCH, `memberCount` on `GET /roles`, `resolvedAt` on `GET /me/notifications`) to `test/e2e/api-endpoint/endpoint.e2e.spec.ts`, as the api-testing rule requires.\nThe binding spec explicitly keeps this endpoint e2e story separate. Extend that existing suite using its shared application, DB gate, body() envelope helper, suite project/user/admin tokens and binding-based permission fixtures. Seed actual rows for array-field assertions, especially notifications; retain all existing cases. Run DB-backed checks on the host via the scoped test command; sandbox skips are not verification. Do not add another listener or reset the database mid-suite.\n\n**Scope** \u2014 In: the named endpoint suite's executable cases for preview, AST status, CLOSED filter, type PATCH, role counts and notification resolution shape. Out: implementation of API behavior (US-001, US-003, US-004, US-005, US-006); home/timeline coverage (US-002); all web work (US-008\u2013US-012).\n\n**Interface** \u2014 Exercise the existing JsonResponse.Ok `{ ret: 0, data: T }` HTTP envelope at `/api` paths and the exact methods/query/body/status values below; preserve the suite's established authentication and authorization fixtures.",
+      "acceptanceCriteria": [
+        "[integration] In the endpoint e2e suite, POST /api/projects/<suite project>/fleet/schedules/preview with { cron: '0 9 * * *', timezone: 'UTC' } and the suite's user token answers 200 with three nextFires.",
+        "[integration] In the endpoint e2e suite, POST /api/projects/<suite project>/fleet/schedules/preview with { cron: 'bad', timezone: 'UTC' } answers 400.",
+        "[integration] In the endpoint e2e suite, GET /api/code-intel/status?projectSlug=<suite project> with the suite's user token answers 200.",
+        "[integration] In the endpoint e2e suite, GET /api/code-intel/status?projectSlug=<suite project> without an Authorization header answers 401.",
+        "[integration] In the endpoint e2e suite, GET /api/projects/<suite project>/threads?status=CLOSED with the suite's user token answers 200.",
+        "[integration] In the endpoint e2e suite, GET /api/projects/<suite project>/threads?status=OPEN answers 400.",
+        "[integration] In the endpoint e2e suite, PATCH /api/projects/<suite project>/tickets/<a suite ticket> with { type: 'QUESTION' } answers 200 with type QUESTION.",
+        "[integration] In the endpoint e2e suite, GET /api/roles with the suite's admin token answers 200 and every item has a numeric memberCount.",
+        "[integration] In the endpoint e2e suite, GET /api/me/notifications with the suite's user token answers 200 and every item has a resolvedAt key."
+      ],
+      "tags": [
+        "api",
+        "e2e",
+        "contracts",
+        "permissions"
+      ],
+      "dependencies": [
+        "US-001",
+        "US-003",
+        "US-004",
+        "US-005",
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Nine cases extend one existing endpoint suite using its established application and fixtures, not a new harness; authentication/authorization assertions retain strict security isolation."
+      },
+      "contextFiles": [
+        "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+        "apps/api/src/fleet/schedules/project-fleet-schedules.controller.ts",
+        "apps/api/src/code-intel/code-intel.controller.ts",
+        "apps/api/src/fleet/threads/threads.controller.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "adds cases for the preview route, the code-intel status route, the `CLOSED` thread filter, the ticket `type` patch, the role `memberCount` and the notification `resolvedAt`; existing cases stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Web ticket type editing and readable activity history",
+      "description": "**Goal** \u2014 Consume ticket type editing, deleted activity flags and structured timeline status changes in the existing pages.\n\n**Motivation** \u2014 R3-18: ticket edit mode cannot change the ticket type; a `type` in the PATCH body is silently dropped. R3-8: dashboard activity rows for a deleted ticket link to \"Ticket not found\". R3-44: timeline rows say \"Status changed\" without from/to; the `TicketEvent.data` column is never mapped.\n\n**Approach** \u2014 Ticket page (`TicketHeader.vue` edit mode, saved by `pages/[project]/tickets/[ref].vue`): a type select (the four `TicketType` values, labels from the existing ticket type i18n keys) next to priority; save sends `type` in the PATCH body.\n`HomeActivityList.vue`: when `ticketDeleted` is true the ref and title render as plain text followed by a `home.activity.deleted` label, and no link.\nTimeline (`pages/[project]/timeline.vue`, `useTimelineEvents` type): a row with `statusChange` shows `t('timeline.statusChange', { from, to })` with humanized status names instead of the bare action.\nEvery new string has `en` and `zh` keys.\nWiden the ticket page's existing BUG|ENHANCEMENT type to include TASK and QUESTION, add edit type state/prop/update emit, and initialize it at startEdit so an unchanged type is still sent. Update lib/home-types.ts and useTimelineEvents.ts with their API fields; preserve humanized action rendering for statusChange null and preserve existing read/save/keyboard behavior. Add home.activity.deleted, timeline.statusChange and tickets.fields.type if absent in both locales.\n\n**Scope** \u2014 In: ticket/header/page state and request, home type/rendering, timeline type/rendering, locale keys and behavioral mounted tests asserting the PATCH payload and DOM links/text. Out: API data contracts (US-001, US-002); other fleet/page/notification changes (US-009\u2013US-012). Changing ticket status from edit mode; status changes stay with the workflow. Hiding activity rows of deleted tickets; they stay listed, unlinked.\n\n**Interface** \u2014 PATCH `/projects/<slug>/tickets/<ref>` body includes `type` in `BUG | ENHANCEMENT | TASK | QUESTION`; HomeActivity gains `ticketDeleted: boolean`; web TimelineEvent gains `statusChange: { from: string; to: string } | null`.",
+      "acceptanceCriteria": [
+        "[unit] TicketHeader in edit mode renders a type select whose options are BUG, ENHANCEMENT, TASK and QUESTION, selected to the ticket's current type.",
+        "[unit] Saving the ticket page after choosing type QUESTION sends PATCH to the ticket path with a body whose type is QUESTION.",
+        "[unit] Saving the ticket page without changing the type sends a body whose type equals the ticket's current type.",
+        "[unit] HomeActivityList renders an item with ticketDeleted true and ticketRef KODA-7 as text containing KODA-7 with no link to /<slug>/tickets/KODA-7.",
+        "[unit] HomeActivityList renders the home.activity.deleted label on an item with ticketDeleted true.",
+        "[unit] HomeActivityList renders a link to /<slug>/tickets/KODA-7 for an item with ticketDeleted false and ticketRef KODA-7.",
+        "[unit] The timeline page renders a row with statusChange { from: 'CREATED', to: 'IN_PROGRESS' } using timeline.statusChange with the humanized from and to.",
+        "[unit] The timeline page renders a row with statusChange null using the humanized action, as before.",
+        "[unit] The en and zh locale files both define home.activity.deleted and timeline.statusChange."
+      ],
+      "tags": [
+        "web",
+        "tickets",
+        "home",
+        "timeline",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-001",
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "The ticket select mirrors existing priority edit bindings, and activity/timeline rendering adds straightforward branches over supplied fields using the existing Jest mount harness."
+      },
+      "contextFiles": [
+        "apps/web/components/TicketHeader.vue",
+        "apps/web/pages/[project]/tickets/[ref].vue",
+        "apps/web/components/home/HomeActivityList.vue",
+        "apps/web/pages/[project]/timeline.vue",
+        "apps/web/composables/useTimelineEvents.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/TicketHeader.vue",
+          "reason": "edit mode gains the type select."
+        },
+        {
+          "path": "apps/web/pages/[project]/tickets/[ref].vue",
+          "reason": "edit state and save carry `type`."
+        },
+        {
+          "path": "apps/web/components/home/HomeActivityList.vue",
+          "reason": "deleted rows render unlinked with the label."
+        },
+        {
+          "path": "apps/web/lib/home-types.ts",
+          "reason": "`HomeActivity` gains `ticketDeleted`."
+        },
+        {
+          "path": "apps/web/composables/useTimelineEvents.ts",
+          "reason": "`TimelineEvent` gains `statusChange`."
+        },
+        {
+          "path": "apps/web/pages/[project]/timeline.vue",
+          "reason": "renders `statusChange`."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds the US-008 keys."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the US-008 keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "Web job thread links and debounced schedule preview",
+      "description": "**Goal** \u2014 Link jobs to their threads and display the API's next three schedule fires while editing.\n\n**Motivation** \u2014 R3-30: the job detail names the thread as plain text; the job DTO carries `threadTitle` but no `threadId` to link. R3-22: the schedule dialog has no next-run preview; the web app has no cron library and the API computes `nextFireAt` only after saving.\n\n**Approach** \u2014 Job detail (`pages/[project]/fleet/jobs/[id]/index.vue`): the thread row links to `/<slug>/threads/<threadId>` when `threadId` is set; it stays plain text when only `threadTitle` is set. Mutation responses (cancel, requeue, config) send `threadId` null like `threadTitle`, so `preserveJobLabels` (`lib/fleet-job-labels.ts`) carries `threadId` over too.\n`ScheduleEditDialog.vue`: after the cron and timezone inputs settle (debounced 400 ms) the dialog posts to the preview route and lists the three fires in the browser's local time; a 400 shows the API error under the cron field; the preview never blocks Save.\nUS-009 consumes `FleetJobDto.threadId` and `POST /projects/:slug/fleet/schedules/preview` answering `{ cron, timezone, nextFires: string[] }` (US-003); the composable test asserts the exact path and the body `{ cron, timezone }`.\nCreate useSchedulePreview(slug) with useApi/$api instantiated at setup, POST via apiPath and return the answer's nextFires. Update lib/fleet-types.ts, preserve same-job label semantics, and keep preview errors/pending independent of the save submission state. Show network failures inline under cron too, using extractApiError and localized fallback/error copy, not a toast that blocks submission. Debounce both inputs and clean up timers; discard overtaken preview responses. Every new string has en and zh keys.\n\n**Scope** \u2014 In: job row/type/label preservation, new preview composable, dialog debounce/local-time list/inline errors, paired locale keys and composable/mounted tests with fake timers. Out: API DTO/route/cron computation (US-003); thread list changes (US-010). A cron library in the web app; the preview comes only from the API route. Previewing more than three fires, or a preview on the schedule list rows.\n\n**Interface** \u2014 `useSchedulePreview(slug).preview('0 9 * * *', 'UTC')` posts to `/projects/<slug>/fleet/schedules/preview` with `{ cron: '0 9 * * *', timezone: 'UTC' }` and resolves to `nextFires: string[]`; web `FleetJobDto.threadId: string | null`.",
+      "acceptanceCriteria": [
+        "[unit] The job detail page renders the thread row as a link to /<slug>/threads/t1 when the job has threadId t1 and a threadTitle.",
+        "[unit] The job detail page renders the thread row as plain text when the job has a threadTitle and threadId null.",
+        "[unit] preserveJobLabels(next, previous) for the same job id with next.threadId null and previous.threadId t1 returns threadId t1.",
+        "[unit] useSchedulePreview(slug).preview('0 9 * * *', 'UTC') posts to /projects/<slug>/fleet/schedules/preview with body { cron: '0 9 * * *', timezone: 'UTC' } and resolves to the answer's nextFires.",
+        "[unit] ScheduleEditDialog with a cron and timezone entered lists three preview fires from the stubbed preview answer.",
+        "[unit] ScheduleEditDialog sends one preview request for several cron edits made within 400 ms.",
+        "[unit] ScheduleEditDialog shows the extracted API error under the cron field when the preview request rejects with a 400.",
+        "[unit] ScheduleEditDialog keeps the Save button enabled while the preview request is pending or has failed.",
+        "[unit] The en and zh locale files both define the preview heading and preview error keys the dialog uses.",
+        "[unit] When a preview request fails because of a network error, ScheduleEditDialog shows a message under the cron field and Save stays enabled."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "schedules",
+        "composables",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A small useApi wrapper and standard Vue watch/timer state implement preview inside an existing tested dialog; the thread link and null-label carryover extend existing patterns without new infrastructure."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/fleet/jobs/[id]/index.vue",
+        "apps/web/components/fleet/ScheduleEditDialog.vue",
+        "apps/web/composables/useApi.ts",
+        "apps/web/lib/fleet-job-labels.ts",
+        "apps/web/tests/components/fleet-schedule-edit-dialog.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useSchedulePreview.ts",
+        "apps/web/tests/composables/useSchedulePreview.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "preserveJobLabels does not copy a previous threadId when previous.id differs from next.id."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/fleet/jobs/[id]/index.vue",
+          "reason": "the thread row links by `threadId`."
+        },
+        {
+          "path": "apps/web/components/fleet/ScheduleEditDialog.vue",
+          "reason": "shows the preview."
+        },
+        {
+          "path": "apps/web/lib/fleet-job-labels.ts",
+          "reason": "`preserveJobLabels` carries `threadId`."
+        },
+        {
+          "path": "apps/web/lib/fleet-types.ts",
+          "reason": "the web `FleetJobDto` type gains `threadId`."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds the US-009 keys."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the US-009 keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "Web Closed thread tabs and workspace first message",
+      "description": "**Goal** \u2014 Add Closed tabs to both thread lists and let a workspace thread start with an optional first message.\n\n**Motivation** \u2014 R3-23: the threads \"Active\" tab lists threads whose runner session has closed, because Active means only \"not archived\". R3-27: the workspace New thread page has no first-message field (the project page has one since #560).\n\n**Approach** \u2014 Thread lists (`pages/[project]/threads/index.vue`, `pages/threads/index.vue`, `components/fleet/threads/ThreadListTable.vue`): tabs Active, Closed, Archived, each sending its `status`; the table's `status` prop gains `CLOSED` with its own empty state. New keys `fleet.threads.list.closed` and `fleet.threads.list.emptyClosed`.\nWorkspace New thread (`pages/threads/new.vue`): an optional first-message textarea; after a create that returns a thread the page posts the message to `POST /threads/:id/messages` (body from `firstMessageBody`) before navigating; a 202 approval answer to the create shows `fleet.threads.new.createApproval` and navigates to `/approvals?id=<id>`, and sends no message.\nWeb: `useApi()` / `$api`, `apiPath`, `extractApiError`, `useAppToast()` (`success`, `error`), `pendingApproval(answer, key)` in `apps/web/lib/approval-requests.ts`, `firstMessageBody(value)` in `apps/web/lib/thread-create.ts`.\nWorkspace first-message post fails after create: the thread is kept; error toast `fleet.threads.new.firstMessageFailed`; navigation proceeds.\nWiden useThreads/useWorkspaceThreads list status unions and the list table prop, preserve request-race and pagination behavior, and recognize status=CLOSED on initial route parsing. Extend the workspace form schema/values/defaults with optional firstMessage without adding it to POST /threads' create payload. Use an empty-string schema/form default so the existing firstMessageBody(value: string) never receives undefined; its null return means no message post. Mirror the project create page's approval branch using pendingApproval(answer, 'thread.create'), and do not send a message before a thread actually exists. Every new string has en and zh keys.\n\n**Scope** \u2014 In: both list pages/composables, table empty state, workspace form/schema/submit flow, locale keys and page/table tests asserting queries and ordered requests. Out: API session filtering (US-004); job links/preview (US-009); changes to the already-shipped project first-message behavior. Moving a thread between Active and Closed by a new THREAD job that is still queued after its session closed; the tab follows `session.state` only. Thread list counts per tab.\n\n**Interface** \u2014 `status: 'ACTIVE' | 'CLOSED' | 'ARCHIVED'`; GET `/projects/<slug>/threads` and GET `/threads` send selected status; successful create sends optional message via `firstMessageBody(value)` to `/threads/<id>/messages`; pending create navigates to `/approvals?id=<request id>` instead.",
+      "acceptanceCriteria": [
+        "[unit] The project threads page renders three tabs whose labels are the Active, Closed and Archived keys.",
+        "[unit] Selecting the Closed tab on the project threads page requests the thread list with status CLOSED.",
+        "[unit] Selecting the Active tab on the project threads page requests the thread list with status ACTIVE.",
+        "[unit] Selecting the Closed tab on the workspace threads page requests /threads with status CLOSED.",
+        "[unit] Opening the project threads page with route query status=CLOSED loads the Closed tab first.",
+        "[unit] The workspace New thread form renders an optional first-message textarea.",
+        "[unit] Submitting the workspace New thread form with first message hello after a create that answers { id: 't9' } posts to /threads/t9/messages with a body whose text is hello.",
+        "[unit] Submitting the workspace New thread form with an empty first message posts no message.",
+        "[unit] Submitting the workspace New thread form after a create that answers an approval request for thread.create posts no message and navigates to /approvals?id=<request id>.",
+        "[unit] Submitting the workspace New thread form when the message post rejects shows the fleet.threads.new.firstMessageFailed toast and still navigates to /threads/t9, keeping the created thread.",
+        "[unit] The en and zh locale files both define fleet.threads.list.closed and fleet.threads.list.emptyClosed.",
+        "[unit] ThreadListTable with status CLOSED and no threads renders the fleet.threads.list.emptyClosed text."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "threads",
+        "approvals",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "List/query state spans both scopes and workspace creation gains an ordered create/message flow with a security-sensitive approval-pending branch; strict override applies."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/threads/index.vue",
+        "apps/web/pages/threads/index.vue",
+        "apps/web/pages/threads/new.vue",
+        "apps/web/pages/[project]/threads/new.vue",
+        "apps/web/lib/thread-create.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/threads/index.vue",
+          "reason": "Active, Closed, Archived tabs."
+        },
+        {
+          "path": "apps/web/pages/threads/index.vue",
+          "reason": "Active, Closed, Archived tabs."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadListTable.vue",
+          "reason": "the `status` prop gains `CLOSED` and the Closed empty state."
+        },
+        {
+          "path": "apps/web/composables/useThreads.ts",
+          "reason": "the list status type gains `CLOSED`."
+        },
+        {
+          "path": "apps/web/composables/useWorkspaceThreads.ts",
+          "reason": "the list status type gains `CLOSED`."
+        },
+        {
+          "path": "apps/web/pages/threads/new.vue",
+          "reason": "first-message field, post and approval branch."
+        },
+        {
+          "path": "apps/web/lib/workspace-thread-create.ts",
+          "reason": "the workspace form schema gains the optional `firstMessage` field."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds the US-010 keys."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the US-010 keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-011",
+      "title": "Web index context, SLO targets, role counts and KB scope",
+      "description": "**Goal** \u2014 Render index status, SLO target outcomes, role member counts and an accurate KB coverage note.\n\n**Motivation** \u2014 R3-42: Code Intel's empty state cannot say which repo is indexed or when; the index route is POST-only. R3-45: the SLO page shows values with no target. R3-54: the roles list has no member count. R3-6: KB search for \"negate\" misses an open ticket because only closed tickets are indexed; the page does not say so.\n\n**Approach** \u2014 Code Intel (`pages/[project]/code-intel.vue`): the empty state lists each indexed repo with its symbol count and last indexed time, or says nothing is indexed yet.\nSLOs (`pages/admin/slos.vue`): each targeted metric shows its target and a met / missed marker. Met means p95 latency `<` `retrievalLatencyP95MaxMs`, stale hit rate `<` `staleHitRateMax`, provenance coverage `>=` `provenanceCoverageMin`, leakage incidents `<=` `leakageIncidentsMax` (SPEC-005). With `sampleCount` 0 every marker reads \"no data\" instead. `memoryGrowthRate` has no target and shows none.\nRoles (`pages/admin/roles.vue`): a Members column with `memberCount`.\nKB (`pages/[project]/kb.vue`): a muted line under the search box: `kb.scopeNote` (\"Searches documents and closed tickets.\").\nR3-6: KB indexing stays close-only (`project.autoIndexOnClose`). The KB page says it covers closed tickets and documents; no indexing change.\nCode-intel status request fails: the empty state keeps its current text; no toast.\nEvery new string has `en` and `zh` keys.\nRead status from GET /code-intel/status with query projectSlug equal to the route's project. Preserve existing search/detail behavior and errors; failure of this additional read must not fabricate a not-indexed state. Consume the API's targets, not duplicated client constants; sampleCount is retrievalLatency.sampleCount. Compare unformatted values before display formatting and add no target to p50, p99, sample count or memoryGrowthRate. Extend useRoles.Role with optional memberCount?: number because create/update answers intentionally have none.\n\n**Scope** \u2014 In: four pages, client response/types/formatting, Members column, muted scope note, paired locale keys and page tests with stubbed $api. Out: API status/targets/count calculations (US-005); notifications (US-012). Indexing open tickets into the KB, or changing `autoIndexOnClose`; R3-6 is only a page note. A per-repo knowledge-index status (`KnowledgeRepoIndex`) on the Code Intel page; it reports the AST symbol index only. Configurable SLO targets (env or admin setting); they are constants. Per-scope (per-project) role member counts; `memberCount` counts principals across all scopes.\n\n**Interface** \u2014 GET `/code-intel/status?projectSlug=<slug>` returns `{ symbolCount, repos: [{ repoId, symbolCount, lastIndexedAt, commitHash }] }`; SloMetrics.targets is `{ retrievalLatencyP95MaxMs: 500, staleHitRateMax: 0.05, provenanceCoverageMin: 0.99, leakageIncidentsMax: 0 }`; `Role.memberCount?: number`. Use the received target values for all comparisons.",
+      "acceptanceCriteria": [
+        "[unit] The Code Intel page with no search results and a status answer of one repo r1 with 12 symbols renders r1, 12 and that repo's last indexed time.",
+        "[unit] The Code Intel page with a status answer { symbolCount: 0, repos: [] } renders the not-indexed message.",
+        "[unit] The Code Intel page requests /code-intel/status with query projectSlug set to the route's project slug.",
+        "[unit] The Code Intel page keeps its current empty-state text and shows no toast when the status request rejects.",
+        "[unit] The SLO page renders the target '500 ms' beside the p95 latency.",
+        "[unit] The SLO page marks p95 latency 620 as missed against target retrievalLatencyP95MaxMs 500.",
+        "[unit] The SLO page marks provenance coverage 0.995 as met against target provenanceCoverageMin 0.99.",
+        "[unit] The SLO page marks p95 latency exactly 500 as missed against retrievalLatencyP95MaxMs 500.",
+        "[unit] The SLO page with sampleCount 0 renders the no-data marker instead of met or missed for every targeted metric.",
+        "[unit] The roles page renders a Members column with the memberCount of each role.",
+        "[unit] The KB page renders the kb.scopeNote text under the search box.",
+        "[unit] The en and zh locale files both define the US-011 keys (kb.scopeNote, the Code Intel status keys, the SLO target keys and the roles Members key)."
+      ],
+      "tags": [
+        "web",
+        "code-intel",
+        "monitoring",
+        "roles",
+        "kb",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Four existing read-only pages need an additional status request, target comparisons, a numeric column and copy; their existing useApi and page-test patterns suffice, with no permission decision changes."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/code-intel.vue",
+        "apps/web/pages/admin/slos.vue",
+        "apps/web/pages/admin/roles.vue",
+        "apps/web/pages/[project]/kb.vue",
+        "apps/web/composables/useRoles.ts"
+      ],
+      "suggestedCriteria": [
+        "The SLO page marks staleHitRate exactly 0.05 as missed against staleHitRateMax 0.05.",
+        "The SLO page marks provenanceCoverage exactly 0.99 as met against provenanceCoverageMin 0.99.",
+        "The SLO page marks leakageIncidents 0 as met against leakageIncidentsMax 0.",
+        "The SLO page renders no target or met/missed marker for memoryGrowthRate."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/code-intel.vue",
+          "reason": "the empty state reads the status route."
+        },
+        {
+          "path": "apps/web/pages/admin/slos.vue",
+          "reason": "targets and markers."
+        },
+        {
+          "path": "apps/web/pages/admin/roles.vue",
+          "reason": "Members column."
+        },
+        {
+          "path": "apps/web/composables/useRoles.ts",
+          "reason": "`Role` gains optional `memberCount?: number` (create and update answers carry none)."
+        },
+        {
+          "path": "apps/web/pages/[project]/kb.vue",
+          "reason": "scope note."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds the US-011 keys."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the US-011 keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-012",
+      "title": "Show resolved notifications in bell and history",
+      "description": "**Goal** \u2014 Distinguish resolved fleet health notifications while retaining them as visible history.\n\n**Motivation** \u2014 R3-52: \"Runner wk-mac is offline\" stays in the notification list after the runner is back, because closing the health alert never touches its notifications.\n\n**Approach** \u2014 Notifications (`components/NotificationBell.vue`, `pages/notifications.vue`): an item with `resolvedAt` shows a `notifications.resolved` badge.\n`resolvedAt` on the web `NotificationDto` type (`lib/notification-types.ts`); a resolved badge in the bell popover and on the notifications page.\nR3-52: when a fleet health alert closes, its notifications are marked read and get a `resolvedAt`; they stay in the list as history, shown as resolved.\nEvery new string has `en` and `zh` keys.\nExtend the shared DTO with resolvedAt: string | null, render the badge independently of existing unread/read styling and localized kind copy, and add notifications.resolved to both locale files. Update required-field fixtures in existing notification tests additively. Do not change mark-read controls, list filtering or notification navigation. The existing fetch/poll refresh observes resolution; no new resolution bus event is introduced.\n\n**Scope** \u2014 In: web DTO, bell/list badges, paired locale key and mounted rendering tests. Out: schema/close/subscriber resolution (US-006); endpoint-suite assertions (US-007); other UI changes (US-008\u2013US-011); removal of resolved history. A live push (`notification` bus event) when notifications are resolved; the bell picks the change up on its next fetch. Email or CLI changes for resolved notifications.\n\n**Interface** \u2014 `NotificationDto.resolvedAt: string | null`; non-null selects the `notifications.resolved` badge and null selects no resolved badge.",
+      "acceptanceCriteria": [
+        "[unit] NotificationBell renders the notifications.resolved badge on an item with a non-null resolvedAt.",
+        "[unit] NotificationBell renders no resolved badge on an item with resolvedAt null.",
+        "[unit] The notifications page renders the notifications.resolved badge on an item with a non-null resolvedAt.",
+        "[unit] The en and zh locale files both define notifications.resolved."
+      ],
+      "tags": [
+        "web",
+        "notifications",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Additive shared DTO field and conditional badge rendering in two established components with paired locales; no authentication or notification write logic changes."
+      },
+      "contextFiles": [
+        "apps/web/components/NotificationBell.vue",
+        "apps/web/pages/notifications.vue",
+        "apps/web/lib/notification-types.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/notification-types.ts",
+          "reason": "`NotificationDto` gains `resolvedAt`."
+        },
+        {
+          "path": "apps/web/components/NotificationBell.vue",
+          "reason": "resolved badge."
+        },
+        {
+          "path": "apps/web/pages/notifications.vue",
+          "reason": "resolved badge."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds `notifications.resolved`."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds `notifications.resolved`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "Existing-system enhancement, not greenfield. This PRD completes exactly the twelve binding stories for Round 3 items R3-6, R3-8, R3-18, R3-22, R3-23, R3-27, R3-30, R3-42, R3-44, R3-45, R3-52 and R3-54. Done means the API supplies the specified fields, filters and routes, the web consumes them, late-delivered fleet health notifications are reconciled, and the behavioral acceptance criteria are exercised. No implementation or test execution was performed while drafting this PRD. Navigation tools: codebase-memory and nathapp-nestjs-docs MCP tools are not exposed in this session; direct reads and text search were used as the documented fallback. All citations below refer to the inspected baseline, not proposed code.\n\nArchitecture and conventions: the supplied context incorrectly calls apps/web Next.js; it is Nuxt 4 SSR with Vue SFCs, hand-written composables, Jest and Playwright (.nax/mono/apps/web/context.md:17, :22, :54). The API is NestJS with Fastify, Prisma 7/PostgreSQL, Vitest and oxlint (.nax/mono/apps/api/context.md:24). Keep persistence, workflow, permissions and cron computation in the API. Continue Nathapp JsonResponse.Ok, ValidationAppException, AuditRecorder and transaction-manager patterns; consult the capability catalog and package docs before implementation (.nax/rules/nathapp-packages.md:9). Use generated Prisma imports and existing adapter/test-client factories, not @prisma/client. Web useApi already unwraps the JSON envelope, preserves HTTP status in ApiError and forwards SSR cookies and locale; call its $api methods with paths relative to its /api base, not another /api prefix (apps/web/composables/useApi.ts:47, :84, :260, :292, :350). Instantiate new composables in setup, not asynchronous callbacks: the workspace page documents this useI18n lifecycle hazard (apps/web/pages/threads/new.vue:25). Preserve apiPath encoding conventions. English and Chinese web locales are separate from API locales. No generated web client. Root guidance requires API contract export and CLI generation where contracts affect the CLI; run root bun run api:export-spec as specified and bun run generate for affected CLI contracts, never hand-edit openapi.json or apps/cli/src/generated. The binding API workdirs remain apps/api even when their generated root OpenAPI artifact changes.\n\nUS-001 impact: UpdateTicketDto currently accepts title, description, priority and status, using optional enum validation with common.validation.isEnum (apps/api/src/tickets/dto/update-ticket.dto.ts:1, :26, :36). TicketsService.update separates status transitions from direct field writes (apps/api/src/tickets/tickets.service.ts:300). The status branch performs assertTransitionAllowed before constructing fieldPatch; fieldPatch writes fields, audit and TICKET_UPDATED inside the transition transaction (:310, :347). Both branches use toUpdateData, which currently copies only title, description and priority (:373); adding type there is the narrowest seam. The direct path treats an empty patch as a read and records update/event/audit inside txManager.run (:392, :403, :410). Do not bypass workflow, weaken edge checks or lose previousDescription used for mention diffing. Modify the domain UpdateTicketData as well as the DTO, leaving inputs without type and existing exact event expectations unchanged. Extend tickets.service.spec.ts and the existing gated-ticket-write-routes integration suite; validate persisted type and rejection before writes. This touches an existing permission-gated write, so strict three-session TDD applies.\n\nUS-002 impact: readTicketLabels already deliberately includes soft-deleted tickets and supports an optional project fence; it currently selects no deletedAt and maps only ref/title (apps/api/src/common/utils/event-labels.ts:5, :40, :54). Preserve the visibility fence and add deleted rather than filtering rows out. Home activity reads three tables and enriches labels in one batch, with separate ticket/agent/decision mappers (apps/api/src/home/prisma-home.repository.ts:173, :202, :211). Carry ticketDeleted through HomeActivityRow, HomeActivityView, buildHomeView and HomeActivityDto; unknown tickets and non-ticket rows get false. The current required interfaces omit it (apps/api/src/home/home.types.ts:82, :141). The timeline repository already retrieves full ticket-event rows but TicketEventRow does not declare data (apps/api/src/memory/prisma-timeline.repository.ts:14, :51). Add data: string and safely decode stringified JSON only for status_changed. All event constructors need explicit statusChange, including agent/decision and ticket history. Important naming discrepancy: the spec calls the service method getTimeline; the actual project-timeline service entry is getProjectTimeline (apps/api/src/memory/timeline.service.ts:49), called by TimelineController.getTimeline (apps/api/src/memory/timeline.controller.ts:82). Preserve the existing callable route/service relationship; apply all spec getTimeline assertions to this project-timeline path without an unnecessary rename. The merged stream has deterministic sorting/keyset cursors and post-page label enrichment (:92, :132); preserve ordering, limits and cursors. getTicketHistory has a separate mapper (:154). Update event-labels.spec.ts, home.types.spec.ts, prisma-home.repository.activity.spec.ts, timeline.service.spec.ts, home-api.integration.spec.ts, and the TimelineEvent fixture in fleet/assistant/tools/knowledge-tools.spec.ts:436; retain every existing assertion except additive required-field fixture updates specified by the spec.\n\nUS-003 impact: FleetJobsService.list and get set requesterName/threadTitle after DTO conversion (apps/api/src/fleet/jobs/fleet-jobs.service.ts:214, :531); set threadId beside threadTitle only when that label resolves, while the base/summary mapper emits null for both on mutations. Extend fleet-jobs.labels.spec.ts. ProjectFleetSchedulesController already uses ProjectMembershipGuard then RequiresGuard with fleet.schedule.read on reads, while mutations are approval-gated (apps/api/src/fleet/schedules/project-fleet-schedules.controller.ts:44, :54, :64). The new read-permission POST preview must explicitly return HTTP 200, not Nest's POST default 201; it creates no row and is not approval-gated. Mirror cron/timezone string/length validators exactly from CreateScheduleDto (apps/api/src/fleet/schedules/dto/create-schedule.dto.ts:12). cron-schedule.ts is the sole cron-parser integration: five-field normalization, canonical IANA zones, a minimum 15-minute gap, next fire strictly after its argument, and assertCronAllowed returning normalized cron/timezone (apps/api/src/fleet/schedules/cron-schedule.ts:28, :37, :55, :81). Reuse assertCronAllowed, three chained nextFireAfter calls and the existing schedules.service cronProblem mapping. Preview takes explicit now for deterministic unit tests and has no scheduling side effects. Use schedules service/controller specs plus existing schedules integration patterns and the US-007 endpoint suite.\n\nUS-004 impact: PrismaChatThreadRepository.list presently applies only the column status before pagination and preserves scopeWhere and lastActivityAt/id ordering (apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:66, :163). Project scope excludes WORKSPACE; workspace scope is createdById plus WORKSPACE. Apply the new session JSON predicate in the database before skip/take; never post-filter a fetched page. Distinguish SQL null/Prisma DbNull from a JSON object's state as required by the stored Json? column. ACTIVE and CLOSED are query views over column ACTIVE, not new stored statuses. ARCHIVED and an omitted filter remain unchanged; queued job state does not determine tabs. Both controllers manually reject any value other than ACTIVE/ARCHIVED today (apps/api/src/fleet/threads/threads.controller.ts:78; workspace-threads.controller.ts:71). Widen both accepted sets and any required list signatures while preserving scope/access checks. Extend both controller specs and DB-backed thread-scope/project/workspace suites. The story directly handles session state and scoped access, so strict three-session TDD applies.\n\nUS-005 impact: CodeIntelController symbols reads resolve projectSlug from the query with ProjectSlugFrom and guard order membership then permission (apps/api/src/code-intel/code-intel.controller.ts:67). Mirror that for status, under codeintel.read with a Swagger DTO. PrismaCodeIntelRepository implements ICodeIntelRepository but already exposes concrete SymbolStore operations and project-scoped symbol reads (apps/api/src/code-intel/prisma-code-intel.repository.ts:21, :24, :64, :80); add indexStatus through concrete repository, SymbolStore and AstIndexService without expanding ICodeIntelRepository. Count only AST Symbol rows, not KnowledgeRepoIndex, and select each repo's latest row by updatedAt DESC then id DESC; use parameterized SQL for DISTINCT ON if chosen. Convert counts to JSON-safe numbers and dates to ISO strings, sort repos by lastIndexedAt descending and return the specified empty shape. SloDashboardService currently always builds one metrics object and has sampleCount under retrievalLatency (apps/api/src/monitoring/slo-dashboard.service.ts:15, :63, :85); add exported constants and targets in this return for both empty/nonempty windows without changing measurement definitions. RoleAdminService.listRoles checks role.read before findRoles, while listProjectRoles is a different path (apps/api/src/permissions/role-admin.service.ts:116, :130). RolesController currently serializes each list row through RoleDto.from (apps/api/src/permissions/roles.controller.ts:38); a service-only memberCount addition would be dropped unless the controller uses RoleListItemDto. Keep RoleDto and other routes unchanged. PrismaRoleRepository is the central role repository (apps/api/src/permissions/prisma-role.repository.ts:25); add one grouped count read keyed by roleId. Distinct principal identity is the pair (principalType, principalId), not binding count or principalId alone: the schema stores those separately and projectId is nullable (apps/api/prisma/schema.prisma:1889). Default absent counts to 0. Update roleRepo test double to return an empty Map and record count-members, preserving permission-check-first tests. Extend existing code-intel permissions/project-scoping integration tests and roles-api.integration.spec.ts, plus monitoring service/controller specs and role-admin.service.spec.ts. This combines three established read pipelines and access-control rules, warranting complex/strict TDD.\n\nUS-006 impact and race analysis: Notification currently has readAt but no resolvedAt and uses unique (userId, sourceType, sourceId, kind) (apps/api/prisma/schema.prisma:428). Add only a nullable DateTime column via the named migration; existing rows remain null with no backfill. Update ROW_SELECT, NotificationRow, NotificationDto and service ISO conversion; read models currently select readAt/createdAt centrally (apps/api/src/notifications/notifications.repository.ts:6). resolveBySource must scope both writes to the specified sourceType/ids, set resolvedAt only if null and then readAt only if null, preserving earlier timestamps; empty ids return 0. FleetHealthDetector plans closes and wraps repo.close in audit.audited, whose count==0 produces no audit (apps/api/src/notifications/fleet/fleet-health.detector.ts:56, :89). Put close and notification resolution in that same audited callback, and resolve only when close returns a positive count. Exceptions must propagate so close, resolution and audit roll back together. FleetHealthAlertsRepository.close is a conditional updateMany on closedAt:null and returns count (apps/api/src/notifications/fleet/fleet-health-alerts.repository.ts:44). A zero-count replica must perform neither notification write nor audit. FleetHealthAlertSubscriber currently only parses, finds admins and calls writer.deliver (apps/api/src/notifications/fleet/fleet-health-alert.subscriber.ts:15, :25). NotificationWriter.deliver commits insertion in its own txManager.run before publishing its existing creation signals (apps/api/src/notifications/notification-writer.ts:41). Inject TRANSACTION_MANAGER as well as both repositories into the subscriber: after deliver, use one new transaction for isClosed and conditional resolve. isClosed must SELECT closedAt FOR SHARE and answer true for a closed or absent row, waiting for an in-flight close; retention can delete closed alerts. Do not move that check ahead of delivery, put delivery in the reconciliation transaction, swallow DB failures or add resolution push events. NotificationsModule already provides detector, subscriber and both repositories (apps/api/src/notifications/notifications.module.ts:41, :62), but constructor doubles and module wiring still need verification. Preserve SystemWriter/audit-coverage behavior. Extend detector, subscriber, me-notifications and OpenAPI contract unit tests plus existing notifications-repository, fleet-health-notifications and schema integration specs; include real rollback/locking tests rather than mocks alone. Expert risk is concurrency/transactional audit consistency, not auth redesign.\n\nUS-007 is deliberately a separate endpoint e2e story under the binding structure, overriding the generic no-test-only-story rule. The existing 7,946-line suite uses a real Postgres, shared app and fixtures, permission fixture helpers, canRunDbTests, and a body() helper asserting the Nathapp envelope (apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts:1, :25, :65, :69). Add cases within that suite's lifecycle, not an independent reset or app listener. Keep all existing cases. Seed at least one notification for the resolvedAt assertion so every-item checks cannot succeed vacuously. Reuse binding-based user/admin fixtures and existing ticket/thread/project IDs; the schedule preview and status routes need happy and specified error cases. Do not reinterpret the story as documentation or a new test framework.\n\nWeb seams: US-008 modifies TicketHeader edit props/emits/select, page edit state/start/save, HomeActivity type/rendering, and TimelineEvent type/rendering. TicketHeader already declares the four types but the page's Ticket interface is incorrectly limited to BUG|ENHANCEMENT (apps/web/components/TicketHeader.vue:6, :22; apps/web/pages/[project]/tickets/[ref].vue:43). Widen the page type to all four, initialize edit type from the ticket and PATCH it even unchanged. Preserve priority/title keyboard behavior and existing chip helpers. HomeActivityList currently links every labeled ticket (apps/web/components/home/HomeActivityList.vue:23); deleted is an additive branch, not a removed event. Timeline currently renders humanizeCode(event.action) (apps/web/pages/[project]/timeline.vue:125); use the structured statusChange with humanized statuses and retain the action fallback and title tooltip. The composable's existing latest-request/cursor mechanics must remain intact (apps/web/composables/useTimelineEvents.ts:5, :38).\n\nUS-009 modifies the detail thread row, web FleetJobDto and preserveJobLabels; the latter already carries null mutation labels only for the same job (apps/web/lib/fleet-job-labels.ts:34). Carry threadId independently and preserve the plain-title fallback. The current detail row is conditionally hidden when threadTitle equals jobTitle, which is relevant for THREAD jobs (apps/web/pages/[project]/fleet/jobs/[id]/index.vue:397); ensure the required thread link is visible whenever that row should identify a thread, including a THREAD job. ScheduleEditDialog already has reactive vee-validate cron/timezone inputs and Save disabled only by isSubmitting (apps/web/components/fleet/ScheduleEditDialog.vue:38, :60, :174). Keep preview pending/error state separate from save validation/submission. Debounce both inputs by 400 ms, show browser-local times, clear timers on disposal and avoid a stale response overriding newer inputs. Network and API failures remain inline; the preview must not block otherwise-valid Save. The new composable uses $api.post and returns nextFires, not an envelope.\n\nUS-010 adds CLOSED across both composables, list pages and ThreadListTable, plus the workspace first-message field/schema. The project page already persists status in the route and uses pageLoad to prevent old responses from changing the new selection (apps/web/pages/[project]/threads/index.vue:18, :25, :54, :60). Widen unions and initial route parsing without losing race-safe pagination. The workspace create page currently assumes every POST /threads answer is a thread and navigates immediately (apps/web/pages/threads/new.vue:147). Reuse project create's firstMessageBody and pendingApproval(answer, 'thread.create'), branching on approval before sending a message. Schema/body helpers are separated (apps/web/lib/workspace-thread-create.ts:23, :41, :67); the optional message belongs in form values, not the create payload. Preserve eligible-agent and readiness logic. A successful create is never undone because the subsequent message fails: toast then navigate to the retained thread.\n\nUS-011 adds status only to Code Intel's empty-state context, keeping existing search/detail errors and stale-response protection (apps/web/pages/[project]/code-intel.vue:57, :85, :154). A status read failure is silent and must not replace current empty text with a false not-indexed claim. The SLO page currently flattens nested latency/rate values into display cards and has no targets (apps/web/pages/admin/slos.vue:22, :52). Attach targets only to p95, staleHitRate, provenanceCoverage and leakageIncidents, compare raw values with the specified strict/inclusive inequalities, and use retrievalLatency.sampleCount==0 to suppress every met/missed marker. No target for memoryGrowthRate (nor p50/p99/sample count). Role counts are list-only, so useRoles.Role.memberCount stays optional for create/update responses. Add the muted KB scope note without changing indexing. US-012 extends the shared web notification DTO (apps/web/lib/notification-types.ts:6) and adds badges in both bell and full list without deleting history, changing read controls or sending bus events. The bell already styles rows by readAt and renders localized notification copy (apps/web/components/NotificationBell.vue:51); resolution is a separate label.\n\nTests and migration/rollout: extend existing behavioral tests rather than replacing assertions. Web Jest provides mountSfc, uiStubs, enI18n, toastRecorder and stubbed $api; the schedule dialog and workspace create suites already exercise real vee-validate (apps/web/tests/components/fleet-schedule-edit-dialog.spec.ts:1, :46; apps/web/tests/pages/workspace-threads-new-page.spec.ts:16, :47). Relevant existing suites include tests/lib/fleet-job-labels.spec.ts, pages/threads-page.spec.ts, workspace-threads-page.spec.ts, workspace-threads-new-page.spec.ts, admin-slos-mount.spec.ts, admin-slos-units.spec.ts, admin-roles.spec.ts, code-intel-mount.spec.ts, code-intel-empty-scope.spec.ts, timeline-readable.spec.ts, notifications-page.spec.ts and components/notification-bell.spec.ts; update their typed fixtures additively. API pure unit tests use vi, not jest, and DI/module tests must be co-located and DB-free. DB suites use canRunDbTests, KODA_DB_TESTS=1 and host testScoped; sandbox skips are not verification. DB runs reset the test database and must not overlap on one DB. Testcontainers/private DB is needed for a second checkout. Generated acceptance files remain under each app's .nax/features and must not be edited/copied. Apply the nullable migration and regenerate Prisma before deploying the API; deploy API contracts before the dependent web UI. Verify migration/schema equivalence using Prisma 7-compatible migrate diff flags from the installed CLI (the spec's --to-schema-datamodel/--shadow-database-url invocation may need version adjustment), against a disposable test/shadow database, never production. No data rewrite or new dependency is required. Preserve partial indexes maintained by migrations/test helpers. API DTO additions are backward-compatible for JSON clients, but required TypeScript fields will force fixture updates; ACTIVE semantics intentionally narrow, and CLOSED is only a filter. Independent API stories all regenerate openapi.json, so coordinate/regenerate the final combined artifact rather than hand-merging generated blocks. Shared locale files and API artifacts are likely merge hotspots. Read MASTER-PLAN before UI/navigation edits and update its status/decisions within the implementing PR as repository guidance requires (docs/ux/redesign/MASTER-PLAN.md:3, :34); the Round 3 AUDIT row updates themselves are explicitly deferred until after merge. Security/session/approval-sensitive stories retain strict three-session TDD; standard additive mappings and UI extensions use tdd-simple despite fixture fan-out. US-006 remains expert because it joins audited close writes with delayed outbox reconciliation and multi-replica row-lock behavior. No story is added for planning, docs, CLI or rollout beyond the exact binding twelve.\n\nSecond-pass adversarial audit: compared all 126 numbered spec criteria against the draft. Enumeration/preservation map (each number is the original spec AC ordinal and maps to the same ordinal in that story's acceptanceCriteria): US-001 [1,2,3,4,5,6,7,8]; US-002 [1,2,3,4,5,6,7,8,9,10,11,12]; US-003 [1,2,3,4,5,6,7,8,9,10,11]; US-004 [1,2,3,4,5,6,7,8,9,10,11,12]; US-005 [1,2,3,4,5,6,7,8,9,10,11,12,13]; US-006 [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]; US-007 [1,2,3,4,5,6,7,8,9]; US-008 [1,2,3,4,5,6,7,8,9]; US-009 [1,2,3,4,5,6,7,8,9]; US-010 [1,2,3,4,5,6,7,8,9,10,11,12]; US-011 [1,2,3,4,5,6,7,8,9,10,11,12]; US-012 [1,2,3,4]. New failure-table and required regression assertions are appended, not substituted for those originals. Parentheticals and regression anchors remain, including no status, deleted thread, null otherwise, unchanged stored type/source row, already-read timestamps, after writer.deliver, same job id, current type and timeline humanized action as before. The getTimeline service alias is corrected to the existing getProjectTimeline name without changing its input/data-flow assertion. The spec's FleetSchedule name is resolved to the actual JobSchedule model (apps/api/prisma/schema.prisma:1168); the preview must create no row, not introduce a new model. Explicit firstMessageBody's string input is respected with an empty-string form default (apps/web/lib/thread-create.ts:285).\n\nNegative-path audit: US-001 invalid enum; US-002 missing ticket and malformed/incomplete JSON fallback; US-003 missing thread, invalid cron/zone/frequency and permission denial; US-004 invalid status and excluded session/archive rows; US-005 empty index and denied role/codeintel reads; US-006 missing notifications, zero-count close, repository failure/rollback and late delivery; US-007 bad input, absent auth and invalid filter; US-008 deleted ticket has no link and missing status change uses the existing action fallback; US-009 absent thread id and failed preview; US-010 empty message, pending approval and failed message; US-011 failed status read and no samples; US-012 null resolvedAt has no badge. All are observable through calls, return values, HTTP errors, rendered output, file contents or DB state. The resolution retry assertion now requires an actual subsequent detect call, not an unobservable claim that it could retry. Regression coverage is retained for legacy fields/labels, missing tickets, archived/unfiltered lists, already-read timestamps, action fallbacks, plain thread labels, Active queries and silent empty-state behavior; an explicit no-type ticket patch and unchanged role create/update DTO regression are also required.\n\nFailure-table coverage by spec row: invalid ticket type -> US-001/8; missing ticket -> US-002/5,13; malformed/incomplete status data -> US-002/9,10; cron/zone/frequency refusal -> US-003/6,7,8,12; invalid thread status -> US-004/10,12 (the existing ValidationAppException maps to HTTP 400); no symbols -> US-005/4; no alert notification -> US-006/15,16; alert closes before delivery -> US-006/11,18; resolution throw/rollback/retry -> US-006/8,17,19; preview failure -> US-009/7,8,10; first-message failure -> US-010/10; status read failure -> US-011/4. Context lists now include every spec-recommended file within the five-file cap; US-006 restores fleet-notification-drafts.ts, while subscriber.ts remains an explicitly named implementation read/change in its description and this analysis. All binding dependencies and workdirs remain exactly unchanged. All 17 feature exclusions remain verbatim at the top level, with nearby boundaries echoed in story scopes. No story-local exclusion was promoted to the feature level. Reclassified mechanical field/UI additions and the existing endpoint-suite extension as medium rather than complex; strict security overrides and the high-risk notification transaction story remain intact. Optional hardening ideas remain suggestedCriteria rather than silently expanding the original spec AC set.",
+  "outOfScope": [
+    "Indexing open tickets into the KB, or changing `autoIndexOnClose`; R3-6 is only a page note.",
+    "A permission key for changing ticket type separate from `ticket.update`.",
+    "Changing ticket status from edit mode; status changes stay with the workflow.",
+    "Hiding activity rows of deleted tickets; they stay listed, unlinked.",
+    "A cron library in the web app; the preview comes only from the API route.",
+    "Previewing more than three fires, or a preview on the schedule list rows.",
+    "Moving a thread between Active and Closed by a new THREAD job that is still queued after its session closed; the tab follows `session.state` only.",
+    "Thread list counts per tab.",
+    "A per-repo knowledge-index status (`KnowledgeRepoIndex`) on the Code Intel page; it reports the AST symbol index only.",
+    "Configurable SLO targets (env or admin setting); they are constants.",
+    "Per-scope (per-project) role member counts; `memberCount` counts principals across all scopes.",
+    "A live push (`notification` bus event) when notifications are resolved; the bell picks the change up on its next fetch.",
+    "Resolving notifications of anything other than fleet health alerts (`sourceType` `fleet_health_alert`).",
+    "Email or CLI changes for resolved notifications.",
+    "R3-35 (escalation metric definition) and R3-34 (identical looping/expensive lists); ruled no API change.",
+    "R3-32 runner configuration detail on the fleet overview, and the other partly fixed Round 3 rows not named in the Summary.",
+    "Updating the Round 3 rows in `docs/ux/redesign/AUDIT-2026-11.md`; done by hand after merge with the PR number."
+  ],
+  "routingProfile": "native-codex-ds"
+}
