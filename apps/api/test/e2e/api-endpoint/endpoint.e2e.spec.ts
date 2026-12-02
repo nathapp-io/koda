@@ -1507,6 +1507,16 @@ describeIntegration('API Integration Tests', () => {
       expect(data.priority).toBe('HIGH');
     });
 
+    it('AC-7: PATCH ticket type returns the updated type', async () => {
+      const res = await request(httpServer)
+        .patch(`/api/projects/${projectSlug}/tickets/${updateTicketRef}`)
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .send({ type: 'QUESTION' })
+        .expect(200);
+
+      expect(body<{ type: string }>(res).type).toBe('QUESTION');
+    });
+
     it('DELETE .../tickets/:ref — soft-deletes ticket', async () => {
       const requestsBefore = await prismaClient().approvalRequest.count();
       const res = await request(httpServer)
@@ -6727,6 +6737,75 @@ describeIntegration('API Integration Tests', () => {
     });
   });
 
+  describe('US-007 endpoint contract additions', () => {
+    it('AC-1: schedule preview returns three next fires', async () => {
+      const res = await request(httpServer)
+        .post(`/api/projects/${projectSlug}/fleet/schedules/preview`)
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .send({ cron: '0 9 * * *', timezone: 'UTC' })
+        .expect(200);
+
+      expect(body<{ nextFires: string[] }>(res).nextFires).toHaveLength(3);
+    });
+
+    it('AC-2: schedule preview rejects an invalid cron', async () => {
+      await request(httpServer)
+        .post(`/api/projects/${projectSlug}/fleet/schedules/preview`)
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .send({ cron: 'bad', timezone: 'UTC' })
+        .expect(400);
+    });
+
+    it('AC-3: code-intel status answers for a project member', async () => {
+      await request(httpServer)
+        .get('/api/code-intel/status')
+        .query({ projectSlug })
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .expect(200);
+    });
+
+    it('AC-4: code-intel status requires authentication', async () => {
+      await request(httpServer).get('/api/code-intel/status').query({ projectSlug }).expect(401);
+    });
+
+    it('AC-5: CLOSED is accepted by the project thread list filter', async () => {
+      await request(httpServer)
+        .get(`/api/projects/${projectSlug}/threads?status=CLOSED`)
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .expect(200);
+    });
+
+    it('AC-6: an unsupported thread status is rejected', async () => {
+      await request(httpServer)
+        .get(`/api/projects/${projectSlug}/threads?status=OPEN`)
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .expect(400);
+    });
+
+    it('AC-9: notification list items include resolvedAt', async () => {
+      const notification = await prismaClient().notification.create({
+        data: {
+          userId: adminUserId,
+          category: 'FLEET_HEALTH',
+          kind: 'runner_offline',
+          title: 'Endpoint fixture',
+          link: `/projects/${projectSlug}`,
+          sourceType: 'fleet_health_alert',
+          sourceId: randomUUID(),
+        },
+      });
+      expect(notification.id).toBeTruthy();
+
+      const res = await request(httpServer)
+        .get('/api/me/notifications')
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .expect(200);
+      const list = body<{ records: Array<{ id: string; resolvedAt?: string | null }> }>(res);
+      expect(list.records.map((item) => item.id)).toContain(notification.id);
+      expect(list.records.every((item) => Object.hasOwn(item, 'resolvedAt'))).toBe(true);
+    });
+  });
+
   // ─────────────────────────────────────────────────────────────────
   // Permissions P1a US-005 — the roles lifecycle
   // ─────────────────────────────────────────────────────────────────
@@ -6763,10 +6842,12 @@ describeIntegration('API Integration Tests', () => {
       return body<{ id: string }>(res).id;
     };
 
-    it('GET /api/roles — lists the system roles for the installation owner', async () => {
+    it('AC-8: GET /api/roles includes a numeric memberCount on every role', async () => {
       const res = await roles(roleOwnerToken).expect(200);
-      const list = body<Array<{ key: string; system: boolean; permissions: string[] }>>(res);
+      const list = body<Array<{ key: string; system: boolean; permissions: string[]; memberCount: number }>>(res);
 
+      expect(list.length).toBeGreaterThan(0);
+      expect(list.every((role) => typeof role.memberCount === 'number')).toBe(true);
       expect(list.map((role) => role.key)).toContain('owner');
       expect(list.find((role) => role.key === 'owner')).toEqual(
         expect.objectContaining({ system: true, permissions: ['*'] }),
