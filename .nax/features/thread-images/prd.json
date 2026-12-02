@@ -3,7 +3,7 @@
   "feature": "thread-images",
   "branchName": "feat/thread-images",
   "createdAt": "2026-12-02T12:36:35.952Z",
-  "updatedAt": "2026-12-02T17:01:54.624Z",
+  "updatedAt": "2026-12-02T17:19:54.429Z",
   "userStories": [
     {
       "id": "US-001",
@@ -987,14 +987,17 @@
         "US-004",
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Asynchronous upload UI crosses common API transport and error/session refresh behavior; extending authenticated transport invokes the security override."
+        "reasoning": "Asynchronous upload UI crosses common API transport and error/session refresh behavior; extending authenticated transport invokes the security override.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadComposer.vue",
@@ -1031,7 +1034,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c6bc5a7821e21518701ba59554700af87c612292"
     },
     {
       "id": "US-014",
