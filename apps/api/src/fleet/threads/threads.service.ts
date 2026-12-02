@@ -266,7 +266,10 @@ export class ThreadsService {
 
   /** Resolve external context before the deferred execution transaction; the repository rechecks under its lock. */
   async prepareSendMessage(projectId: string, threadId: string, userId: string, input: SendMessageDto, canOperate = false): Promise<() => Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }>> {
-    if (typeof input.text !== 'string' || input.text.length === 0 || Buffer.byteLength(input.text, 'utf8') > 32768 ||
+    // thread-images US-005: empty text is valid when the message carries an image; the images themselves are the
+    // repository's check (US-006 refuses the ineligible ones inside the send transaction).
+    const imageIds = input.imageIds ?? [];
+    if (typeof input.text !== 'string' || (input.text.length === 0 && imageIds.length === 0) || Buffer.byteLength(input.text, 'utf8') > 32768 ||
         typeof input.clientMessageId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(input.clientMessageId)) {
       throw new ValidationAppException({ reason: 'message' }, 'threads.input');
     }
@@ -274,7 +277,7 @@ export class ThreadsService {
     // run inside it. A missing thread skips the resolution entirely: the repository answers its own not-found.
     const thread = await this.threads.get({ kind: 'project', projectId }, threadId);
     const repoContext = thread ? await this.projectBrief.resolveRepoContext(await this.repoIdForThread(projectId, thread)) : undefined;
-    return () => this.threads.sendMessage({ scope: { kind: 'project', projectId }, threadId, userId, text: input.text, clientMessageId: input.clientMessageId, repoContext, canOperate, assertServed: need => this.assertThreadServed(need) });
+    return () => this.threads.sendMessage({ scope: { kind: 'project', projectId }, threadId, userId, text: input.text, clientMessageId: input.clientMessageId, imageIds, repoContext, canOperate, assertServed: need => this.assertThreadServed(need) });
   }
 
   /**

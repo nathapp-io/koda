@@ -51,7 +51,7 @@ describe('ThreadsService.prepareSendMessage', () => {
     expect(brief.resolveRepoContext).toHaveBeenCalledExactlyOnceWith('r1');
     expect(threads.sendMessage).not.toHaveBeenCalled();
     await mutate();
-    expect(threads.sendMessage).toHaveBeenCalledExactlyOnceWith({ scope: { kind: 'project', projectId: 'p1' }, threadId: 't1', userId: 'u1', text: 'hi', clientMessageId: 'c1', repoContext: 'ctx', canOperate: true, assertServed: expect.any(Function) });
+    expect(threads.sendMessage).toHaveBeenCalledExactlyOnceWith({ scope: { kind: 'project', projectId: 'p1' }, threadId: 't1', userId: 'u1', text: 'hi', clientMessageId: 'c1', imageIds: [], repoContext: 'ctx', canOperate: true, assertServed: expect.any(Function) });
     expect(brief.resolveRepoContext).toHaveBeenCalledOnce();
   });
 });
@@ -511,7 +511,7 @@ describe('ThreadsService.sendMessage repository context (S5b US-003)', () => {
     expect(findAnchor).toHaveBeenCalledWith('p1');
     expect(resolveRepoContext).toHaveBeenCalledTimes(1);
     expect(resolveRepoContext).toHaveBeenCalledWith('r-anchor');
-    expect(sendMessage).toHaveBeenCalledWith({ scope: { kind: 'project', projectId: 'p1' }, threadId: 't1', userId: 'u1', text: 'hi', clientMessageId: 'c1', repoContext: SECTION, canOperate: false, assertServed: expect.any(Function) });
+    expect(sendMessage).toHaveBeenCalledWith({ scope: { kind: 'project', projectId: 'p1' }, threadId: 't1', userId: 'u1', text: 'hi', clientMessageId: 'c1', imageIds: [], repoContext: SECTION, canOperate: false, assertServed: expect.any(Function) });
     expect(order).toEqual(['resolve:r-anchor', `send:${SECTION}`]);
   });
 

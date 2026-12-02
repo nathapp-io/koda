@@ -27085,6 +27085,45 @@
           "queuedTurn"
         ]
       },
+      "ChatMessageImageDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The image id the read route takes"
+          },
+          "mime": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/gif",
+              "image/webp"
+            ],
+            "description": "The type the bytes sniffed as at upload"
+          },
+          "width": {
+            "type": "number",
+            "nullable": true,
+            "description": "Null for JPEG, whose header the sniffer does not read"
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "The image bytes were removed after its window closed; the message still lists it"
+          }
+        },
+        "required": [
+          "id",
+          "mime",
+          "width",
+          "height",
+          "expired"
+        ]
+      },
       "ChatMessageDto": {
         "type": "object",
         "properties": {
@@ -27142,6 +27181,13 @@
           "createdAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "images": {
+            "description": "The message's images in send order; empty when it carries none",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMessageImageDto"
+            }
           }
         },
         "required": [
@@ -27159,7 +27205,8 @@
           "usage",
           "costUsd",
           "costSource",
-          "createdAt"
+          "createdAt",
+          "images"
         ]
       },
       "ChatMessageListDto": {
@@ -27181,12 +27228,19 @@
         "properties": {
           "text": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 32768
+            "maxLength": 32768,
+            "description": "The message text; empty only when imageIds carries at least one image"
           },
           "clientMessageId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "imageIds": {
+            "description": "Ids of the caller's uploaded, unattached images to attach to this message, in send order",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

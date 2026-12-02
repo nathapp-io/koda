@@ -29,6 +29,7 @@ import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { sendRefusal, type ThreadSendRefusal } from './thread-send-rules';
 import { allocateThreadSeq, repoThreadFields, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus } from './domain/chat-thread.domain';
+import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
 import type { ThreadSkillSource } from '../../skills/skill-catalog.domain';
 import { MAX_PENDING_ACTIONS } from '../assistant/requests/assistant-action-request.domain';
@@ -236,7 +237,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   async messages(threadId: string, afterSeq: number, limit: number): Promise<ChatMessageRecord[]> {
-    const rows = await this.prisma.client.chatMessage.findMany({ where: { threadId, seq: { gt: afterSeq } }, orderBy: { seq: 'asc' }, take: limit });
+    const rows = await this.prisma.client.chatMessage.findMany({ where: { threadId, seq: { gt: afterSeq } }, orderBy: { seq: 'asc' }, take: limit, include: { images: MESSAGE_IMAGES_INCLUDE } });
     return rows.map((row) => this.mapMessage(row));
   }
 
@@ -547,17 +548,20 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return result;
   }
 
-  async sendMessage(input: { scope: ThreadScope; threadId: string; userId: string; text: string; clientMessageId: string; repoContext?: string; canOperate?: boolean; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }> {
+  async sendMessage(input: { scope: ThreadScope; threadId: string; userId: string; text: string; clientMessageId: string; imageIds?: readonly string[]; repoContext?: string; canOperate?: boolean; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }> {
     // Permissions P1 US-002: ownership comes from the keys. An any-row `thread.message.send` holder sends into
     // another creator's thread; a `.own` holder (or the unchanged workspace callers, which pass no flag) keeps the
     // creator compare.
     const canOperate = input.canOperate === true;
+    const imageIds = input.imageIds ?? [];
+    // The scope's project, not the thread's: a workspace thread stores its images with no project (US-006 checks it).
+    const imageProjectId = input.scope.kind === 'workspace' ? null : input.scope.projectId;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const outcome = await this.txManager.run(async () => {
         const threadBefore = await this.prisma.client.chatThread.findFirst({ where: { id: input.threadId, ...scopeWhere(input.scope) } });
         if (!threadBefore) throw new NotFoundAppException({}, 'threads.notFound');
         if (!canOperate && threadBefore.createdById !== input.userId) throw new ForbiddenAppException({}, 'permissions');
-        const duplicate = await this.prisma.client.chatMessage.findUnique({ where: { threadId_clientMessageId: { threadId: input.threadId, clientMessageId: input.clientMessageId } } });
+        const duplicate = await this.prisma.client.chatMessage.findUnique({ where: { threadId_clientMessageId: { threadId: input.threadId, clientMessageId: input.clientMessageId } }, include: { images: MESSAGE_IMAGES_INCLUDE } });
         if (duplicate) return { kind: 'done' as const, result: { message: this.mapMessage(duplicate), jobId: null, deduplicated: true } };
 
         const currentJob = await this.currentThreadJob(input.threadId);
@@ -568,7 +572,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         const currentAfterLock = await this.currentThreadJob(input.threadId);
         if ((currentJob?.id ?? null) !== (currentAfterLock?.id ?? null)) return { kind: 'retry' as const };
         if (!canOperate && thread.createdById !== input.userId) throw new ForbiddenAppException({}, 'permissions');
-        const duplicateAfterLock = await this.prisma.client.chatMessage.findUnique({ where: { threadId_clientMessageId: { threadId: input.threadId, clientMessageId: input.clientMessageId } } });
+        // A resend answers the original message and its own images before any image is read or written.
+        const duplicateAfterLock = await this.prisma.client.chatMessage.findUnique({ where: { threadId_clientMessageId: { threadId: input.threadId, clientMessageId: input.clientMessageId } }, include: { images: MESSAGE_IMAGES_INCLUDE } });
         if (duplicateAfterLock) return { kind: 'done' as const, result: { message: this.mapMessage(duplicateAfterLock), jobId: null, deduplicated: true } };
 
         const refused = await this.sendRefusalFor(thread, currentAfterLock);
@@ -595,13 +600,19 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
           clientMessageId: input.clientMessageId, content: input.text,
         } });
         await this.prisma.client.chatThread.update({ where: { id: thread.id }, data: { lastActivityAt: new Date() } });
-        const message = this.mapMessage(messageRow);
+        // thread-images US-005: the images attach in this transaction, after the message row exists and before the
+        // command or the job, so the message and its images commit together.
+        const attached = await attachImages(this.prisma.client, {
+          threadId: thread.id, messageId: messageRow.id, projectId: imageProjectId, senderId: input.userId, imageIds,
+        });
+        const message: ChatMessageRecord = { ...this.mapMessage(messageRow), images: attached.map(toMessageImage) };
         // 2aw-D3: the outcome hand-off, inside the same transaction, after the message exists and before either
         // branch. The stored message keeps the plain `input.text`.
         const handoffText = await this.deliverOutcomeNotes(thread.id, message.id, input.text);
         // The refusal gate passed, so a RUNNING job here is a live session with no turn in flight.
         if (currentAfterLock?.state === 'RUNNING' && currentAfterLock.runnerId) {
-          await this.jobs.createCommand({ runnerId: currentAfterLock.runnerId, jobId: currentAfterLock.id, type: FleetCommandType.THREAD_INPUT, leaseEpoch: currentAfterLock.leaseEpoch, payload: { messageId: message.id, text: handoffText } });
+          const images = attached.map(toThreadImageRef);
+          await this.jobs.createCommand({ runnerId: currentAfterLock.runnerId, jobId: currentAfterLock.id, type: FleetCommandType.THREAD_INPUT, leaseEpoch: currentAfterLock.leaseEpoch, payload: { messageId: message.id, text: handoffText, ...(images.length > 0 ? { images } : {}) } });
           await this.audit.record({ key: threadAuditKey('message', input.scope.kind === 'workspace'), resourceType: 'thread', resourceId: thread.id, projectId: thread.projectId, summary: `message ${message.id}` });
           return { kind: 'done' as const, result: { message, jobId: null, deduplicated: false }, notifyRunnerId: currentAfterLock.runnerId };
         }
@@ -819,10 +830,15 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     throw new ConflictAppException({}, 'threads.sessionOtherPrincipal');
   }
 
-  /** Strips the fold-internal columns (`threadId`, `streamRound`, `streamRoundStart`) that never leave the API. */
-  private mapMessage(row: Prisma.ChatMessageGetPayload<object>): ChatMessageRecord {
-    const { threadId: _threadId, streamRound: _streamRound, streamRoundStart: _streamRoundStart, ...message } = row;
-    return { ...message, costUsd: row.costUsd?.toString() ?? null };
+  /**
+   * Strips the fold-internal columns (`threadId`, `streamRound`, `streamRoundStart`) that never leave the API.
+   *
+   * thread-images US-005: a row read without its `images` relation (a stub, or a write that returns no include) maps
+   * to `images: []`, and one read with it lists the images in `position` order.
+   */
+  private mapMessage(row: Prisma.ChatMessageGetPayload<object> & { images?: readonly MessageImageRow[] }): ChatMessageRecord {
+    const { threadId: _threadId, streamRound: _streamRound, streamRoundStart: _streamRoundStart, images, ...message } = row;
+    return { ...message, costUsd: row.costUsd?.toString() ?? null, images: (images ?? []).map(toMessageImage) };
   }
 
   private mapThread(row: Prisma.ChatThreadGetPayload<object> & { project?: { slug: string; name: string } }, activeJob: { id: string; state: string; requestedByType: string; requestedById: string } | null): ChatThreadRecord {

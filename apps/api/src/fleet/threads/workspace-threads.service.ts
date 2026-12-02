@@ -182,7 +182,9 @@ export class WorkspaceThreadsService {
   }
 
   async sendMessage(principal: UserPrincipal | AgentPrincipal, id: string, input: SendMessageDto): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }> {
-    if (typeof input.text !== 'string' || input.text.length === 0 || Buffer.byteLength(input.text, 'utf8') > 32768 ||
+    // thread-images US-005: empty text is valid when the message carries an image.
+    const imageIds = input.imageIds ?? [];
+    if (typeof input.text !== 'string' || (input.text.length === 0 && imageIds.length === 0) || Buffer.byteLength(input.text, 'utf8') > 32768 ||
         typeof input.clientMessageId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(input.clientMessageId)) {
       throw new ValidationAppException({ reason: 'message' }, 'threads.input');
     }
@@ -193,7 +195,7 @@ export class WorkspaceThreadsService {
     if (!reachable.some(project => project.id === thread.projectId) || !await this.canHost(thread.projectId, principal)) {
       throw new ForbiddenAppException({}, 'permissions');
     }
-    return this.threads.sendMessage({ scope: { kind: 'workspace', userId: principal.id }, threadId: id, userId: principal.id, text: input.text, clientMessageId: input.clientMessageId, repoContext: undefined, assertServed: need => this.assertThreadServed(need) });
+    return this.threads.sendMessage({ scope: { kind: 'workspace', userId: principal.id }, threadId: id, userId: principal.id, text: input.text, clientMessageId: input.clientMessageId, imageIds, repoContext: undefined, assertServed: need => this.assertThreadServed(need) });
   }
 
   async archive(principal: UserPrincipal | AgentPrincipal, id: string): Promise<void> {
