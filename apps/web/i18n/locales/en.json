@@ -285,7 +285,7 @@
       "adminOnly": "You do not have permission to view roles.",
       "deleteConfirm": "Delete the role \"{name}\"?",
       "deleteConfirmBody": "This action cannot be undone.",
-      "table": { "name": "Name", "key": "Key", "scope": "Scope" },
+      "table": { "name": "Name", "key": "Key", "scope": "Scope", "members": "Members" },
       "scope": { "GLOBAL": "Global", "PROJECT": "Project" },
       "badge": { "system": "System", "locked": "Locked" },
       "risk": { "low": "Low", "medium": "Medium", "high": "High", "critical": "Critical" },
@@ -546,6 +546,7 @@
       "TASK": "Task",
       "QUESTION": "Question"
     },
+    "fields": { "type": "Type" },
     "form": {
       "title": "Create Ticket",
       "titleLabel": "Title",
@@ -681,6 +682,7 @@
       "to": "To",
       "dateHint": "Dates are your local days. The date pickers follow your browser's date format."
     },
+    "statusChange": "Status changed from {from} to {to}",
     "columns": {
       "eventType": "Event",
       "actorId": "Actor",
@@ -743,6 +745,7 @@
     }
   },
   "codeIntel": {
+    "status": { "notIndexed": "No repositories are indexed yet.", "symbols": "symbols", "lastIndexed": "Last indexed:" },
     "prompt": "Enter a search query to find symbols.",
     "search": {
       "placeholder": "Search symbols by name...",
@@ -920,6 +923,7 @@
       "none": "No match"
     },
     "pageDescription": "Search and manage documents for the {project} project.",
+    "scopeNote": "Searches documents and closed tickets.",
     "verdict": {
       "likelyDuplicate": "Likely Duplicate",
       "likelyDuplicateDesc": "A very similar issue already exists.",
@@ -1106,6 +1110,8 @@
   },
   "slos": {
     "title": "SLO Dashboard",
+    "target": "Target",
+    "outcome": { "met": "Met", "missed": "Missed", "noData": "No data", "noTarget": "None" },
     "empty": "No SLO metrics available for the selected window.",
     "adminOnly": "Admin only operation",
     "window": {
@@ -1146,6 +1152,7 @@
     "activity": {
       "title": "Recent activity",
       "empty": "No recent activity",
+      "deleted": "Deleted",
       "eventType": { "ticket_event": "Ticket", "agent_event": "Agent", "decision_event": "Decision" }
     }
   },
@@ -1316,9 +1323,11 @@
         "title": "Threads",
         "status": "Thread status",
         "active": "Active",
+        "closed": "Closed",
         "archived": "Archived",
         "newThread": "New thread",
         "emptyActive": "No active threads",
+        "emptyClosed": "No closed threads",
         "emptyArchived": "No archived threads",
         "creator": "Creator",
         "feature": "Feature",
@@ -2033,6 +2042,9 @@
         "thisBrowser": "{zone} (this browser)",
         "otherZone": "Other zone...",
         "timezoneHint": "The IANA zone the cron is read in, for example Asia/Singapore.",
+        "previewHeading": "Next three fires (local time)",
+        "previewLoading": "Calculating preview...",
+        "previewError": "Could not load the schedule preview. Check your connection and try again.",
         "ref": "Git ref",
         "refHintCreate": "Blank uses the repo default branch.",
         "refHintEdit": "The ref each run checks out.",
@@ -3055,6 +3067,7 @@
     "subtitle": "Tickets you follow and fleet work that needs you.",
     "empty": "You're all caught up.",
     "emptyUnread": "No unread notifications.",
+    "resolved": "Resolved",
     "markAllRead": "Mark all read",
     "viewAll": "View all",
     "settings": "Notification settings",

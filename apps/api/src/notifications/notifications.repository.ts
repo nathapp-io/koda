@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, PrismaClient } from '../generated/prisma/client';
 import { PrismaService } from '@nathapp/nestjs-prisma';
-import type { NotificationDraft, NotificationInserted, NotificationParams, NotificationRow } from './notification.types';
+import type { NotificationDraft, NotificationInserted, NotificationParams, NotificationRow, NotificationSourceType } from './notification.types';
 
 const ROW_SELECT = {
   id: true, userId: true, projectId: true, category: true, kind: true, title: true, body: true, link: true,
-  params: true, actorId: true, readAt: true, createdAt: true,
+  params: true, actorId: true, readAt: true, resolvedAt: true, createdAt: true,
 } as const;
 
 type RawRow = Prisma.NotificationGetPayload<{ select: typeof ROW_SELECT }>;
@@ -71,6 +71,17 @@ export class NotificationsRepository {
       where: { userId, readAt: null, createdAt: { lte: cutoff } },
       data: { readAt: cutoff },
     });
+    return count;
+  }
+
+  /** Returns newly resolved rows; preserves both timestamps. Call within the owning transaction. */
+  async resolveBySource(sourceType: NotificationSourceType, sourceIds: readonly string[], now: Date): Promise<number> {
+    if (sourceIds.length === 0) return 0;
+    const source = { sourceType, sourceId: { in: [...sourceIds] } };
+    const { count } = await this.db.notification.updateMany({
+      where: { ...source, resolvedAt: null }, data: { resolvedAt: now },
+    });
+    await this.db.notification.updateMany({ where: { ...source, readAt: null }, data: { readAt: now } });
     return count;
   }
 

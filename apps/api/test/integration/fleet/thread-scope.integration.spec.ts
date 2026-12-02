@@ -1,7 +1,7 @@
 import { canRunDbTests } from '../../helpers/test-environment';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
-import { PrismaClient } from '../../../src/generated/prisma/client';
+import { Prisma, PrismaClient } from '../../../src/generated/prisma/client';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data } from '../../helpers/http-app';
 import { FleetHttpWorld, seedFleetHttpWorld, enrollRunner } from '../../helpers/fleet-fixtures';
@@ -23,6 +23,8 @@ describeDb('thread scope isolation', () => {
   let repo: PrismaChatThreadRepository;
   let workspace: string;
   let projectThread: string;
+  const listStatusPrefix = 'US-004-list-status-';
+  const listStatusScope = () => ({ kind: 'project', projectId: world.projectId } as const);
   const projectScope = () => ({ kind: 'project', projectId: world.projectId } as const);
   const userScope = (userId = world.ids.dev) => ({ kind: 'workspace', userId } as const);
   const server = () => app.getHttpServer();
@@ -48,8 +50,60 @@ describeDb('thread scope isolation', () => {
     workspace = (await seed('WORKSPACE', world.ids.dev, 2000)).id;
     projectThread = (await seed('PROJECT', world.ids.dev, 3000)).id;
     await seed('WORKSPACE', world.ids.root, 4000);
+    const listStatusSeed = async (suffix: string, status: string, session: unknown) => prisma.chatThread.create({ data: {
+      projectId: world.projectId, kind: 'PROJECT', createdById: world.ids.dev, title: `${listStatusPrefix}${suffix}`,
+      backend: { kind: 'native', model: 'm1' }, skills: [], status, session: session as never,
+    } });
+    await Promise.all([
+      listStatusSeed('null', 'ACTIVE', Prisma.DbNull),
+      listStatusSeed('live', 'ACTIVE', { jobId: 'j-live', state: 'live', resumed: false, contextReset: false, reason: null, at: 'now' }),
+      listStatusSeed('closed', 'ACTIVE', { jobId: 'j-closed', state: 'closed', resumed: false, contextReset: false, reason: null, at: 'now' }),
+      listStatusSeed('failed', 'ACTIVE', { jobId: 'j-failed', state: 'failed', resumed: false, contextReset: false, reason: null, at: 'now' }),
+      listStatusSeed('archived-closed', 'ARCHIVED', { jobId: 'j-archived', state: 'closed', resumed: false, contextReset: false, reason: null, at: 'now' }),
+    ]);
   }, 60_000);
   afterAll(async () => { await app?.close(); });
+
+  describe('US-004 session-aware thread list filters', () => {
+    const listedTitles = async (status?: string) => (await repo.list(listStatusScope(), status, 0, 100))
+      .filter((thread) => thread.title.startsWith(listStatusPrefix)).map((thread) => thread.title);
+
+    it('AC-1: ACTIVE includes a thread with a null session and excludes ended sessions', async () => {
+      const titles = await listedTitles('ACTIVE');
+      expect(titles).toContain(`${listStatusPrefix}null`);
+      expect(titles).not.toContain(`${listStatusPrefix}closed`);
+    });
+    it('AC-2: ACTIVE includes a live session and excludes ended sessions', async () => {
+      const titles = await listedTitles('ACTIVE');
+      expect(titles).toContain(`${listStatusPrefix}live`);
+      expect(titles).not.toContain(`${listStatusPrefix}failed`);
+    });
+    it('AC-3: ACTIVE excludes a closed session', async () => {
+      expect(await listedTitles('ACTIVE')).not.toContain(`${listStatusPrefix}closed`);
+    });
+    it('AC-4: CLOSED includes closed and failed active-column threads', async () => {
+      const titles = await listedTitles('CLOSED');
+      expect(titles).toEqual(expect.arrayContaining([`${listStatusPrefix}closed`, `${listStatusPrefix}failed`]));
+    });
+    it('AC-5: CLOSED includes ended sessions but excludes a thread with no session', async () => {
+      const titles = await listedTitles('CLOSED');
+      expect(titles).toContain(`${listStatusPrefix}closed`);
+      expect(titles).not.toContain(`${listStatusPrefix}null`);
+    });
+    it('AC-6: CLOSED includes an active closed thread but excludes archived closed threads', async () => {
+      const titles = await listedTitles('CLOSED');
+      expect(titles).toContain(`${listStatusPrefix}closed`);
+      expect(titles).not.toContain(`${listStatusPrefix}archived-closed`);
+    });
+    it('AC-7: ARCHIVED includes archived threads regardless of session state', async () => {
+      expect(await listedTitles('ARCHIVED')).toContain(`${listStatusPrefix}archived-closed`);
+    });
+    it('AC-8: omitted status includes every column status and session state', async () => {
+      expect(await listedTitles()).toEqual(expect.arrayContaining([
+        `${listStatusPrefix}null`, `${listStatusPrefix}live`, `${listStatusPrefix}closed`, `${listStatusPrefix}failed`, `${listStatusPrefix}archived-closed`,
+      ]));
+    });
+  });
 
   it('writes need an action context', async () => {
     await expect(expectGuardActive(app)).resolves.toBeUndefined();

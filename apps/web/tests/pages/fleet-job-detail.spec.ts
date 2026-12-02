@@ -512,6 +512,50 @@ describe('review and config job headers', () => {
     thread.app.unmount()
   })
 
+  test('AC-1: links the thread row to the project thread when threadId is present', async () => {
+    const m = mountEnginePage({ job: jobFixture({ threadTitle: 'Fix login flow', threadId: 't1' }), records: [] })
+    await m.settle()
+    expect(m.byId('fleet-job-thread')).toHaveLength(1)
+    expect(m.app.find('[data-stub="nuxt-link"]').some(link => link.props.to === '/koda/threads/t1')).toBe(true)
+    m.app.unmount()
+  })
+
+  test('AC-2: renders the thread title as plain text when threadId is null', async () => {
+    const m = mountEnginePage({ job: jobFixture({ threadTitle: 'Fix login flow', threadId: null }), records: [] })
+    await m.settle()
+    const row = m.byId('fleet-job-thread')[0]
+    expect(row).toBeDefined()
+    expect(m.app.find('[data-stub="nuxt-link"]').some(link => link.props.to === '/koda/threads/t1')).toBe(false)
+    expect(row && m.app.textOf(row)).toContain('Fix login flow')
+    m.app.unmount()
+  })
+
+  // B2: a THREAD job is titled by its thread, so the title repeats the page title — the row used to be
+  // hidden by that repetition even when the job carried a threadId, leaving the thread unreachable.
+  test('AC-1: a THREAD job still links its thread although its title already names it', async () => {
+    const m = mountEnginePage({
+      job: jobFixture({ command: 'THREAD', feature: 'thread-t1', threadTitle: 'Fix login flow', threadId: 't1' }),
+      records: [],
+    })
+    await m.settle()
+    expect(m.app.one('[data-stub="page-header"]')?.props.title).toBe('Fix login flow')
+    const row = m.byId('fleet-job-thread')[0]
+    expect(row).toBeDefined()
+    expect(row && m.app.textOf(row)).toContain('Fix login flow')
+    expect(m.app.find('[data-stub="nuxt-link"]').some(link => link.props.to === '/koda/threads/t1')).toBe(true)
+    m.app.unmount()
+  })
+
+  test('AC-2: a THREAD job with no threadId keeps the row hidden, since the title already carries the name', async () => {
+    const m = mountEnginePage({
+      job: jobFixture({ command: 'THREAD', feature: 'thread-t1', threadTitle: 'Fix login flow', threadId: null }),
+      records: [],
+    })
+    await m.settle()
+    expect(m.byId('fleet-job-thread')).toHaveLength(0)
+    m.app.unmount()
+  })
+
   test('REVIEW header shows PR #42 and config header keeps the translated nax config label', async () => {
     const review = mountEnginePage({ job: jobFixture({ command: 'REVIEW', feature: 'review-pr-42' }), records: [] })
     await review.settle()

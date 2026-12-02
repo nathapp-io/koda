@@ -10,6 +10,21 @@ import { validateCreateWorkspaceThread } from './thread-input';
 import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
 
 // Principal injection reads request.user, as CombinedAuthGuard does in production.
+describe('WorkspaceThreadsController list status (US-004)', () => {
+  const controller = (threads: { list: ReturnType<typeof vi.fn> }) => new WorkspaceThreadsController(threads as unknown as WorkspaceThreadsService, {} as unknown as ApprovalRouteGate);
+  const principal = { actorType: 'user', id: 'u1' } as never;
+
+  it('AC-11: accepts CLOSED and passes it to WorkspaceThreadsService.list', async () => {
+    const threads = { list: vi.fn().mockResolvedValue([]) };
+    await controller(threads).list({ status: 'CLOSED' }, principal);
+    expect(threads.list).toHaveBeenCalledWith('u1', 'CLOSED', 0, 20);
+  });
+
+  it('AC-12: rejects OPEN with threads.input', async () => {
+    await expect(controller({ list: vi.fn() }).list({ status: 'OPEN' }, principal)).rejects.toMatchObject({ prefix: 'threads.input' });
+  });
+});
+
 describe('WorkspaceThreadsController gated stop', () => {
   it('AC-8: pre-reads the owned thread and gates stop in its home project', async () => {
     const thread = { id: 't1', projectId: 'p1' };

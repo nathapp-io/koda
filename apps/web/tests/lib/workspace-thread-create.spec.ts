@@ -69,3 +69,30 @@ describe('toCreateWorkspaceThreadBody (US-004 AC-12-AC-13)', () => {
     expect(body.homeProject).toBe('web')
   })
 })
+
+/**
+ * R3-23 (US-010): the form's optional first message. It is form state only — `firstMessageBody` reads
+ * it after create and it must never reach the POST /threads body. A default of the empty string is what
+ * keeps that helper from ever receiving `undefined`.
+ */
+describe('US-010: the first message belongs to the form, not to the create body', () => {
+  test('an omitted first message defaults to the empty string, never undefined', () => {
+    expect(schema.parse(valid()).firstMessage).toBe('')
+  })
+
+  test('a first message travels through the schema unchanged', () => {
+    expect(schema.parse(valid({ firstMessage: 'hello' })).firstMessage).toBe('hello')
+  })
+
+  test('a first message longer than the API message limit is rejected', () => {
+    expect(issueKeys(valid({ firstMessage: 'a'.repeat(32769) }))).toContain(t('fleet.threads.message.tooLong'))
+    expect(issueKeys(valid({ firstMessage: 'a'.repeat(32768) }))).toEqual([])
+  })
+
+  test('the create body carries no firstMessage, even when the form holds one', () => {
+    const body = toCreateWorkspaceThreadBody(schema.parse(valid({ firstMessage: 'hello' })))
+
+    expect(body).not.toHaveProperty('firstMessage')
+    expect(body).toEqual({ title: 'Plan the rollout', maxCostUsd: 5, backend: { kind: 'native', model: 'm1' } })
+  })
+})

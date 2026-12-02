@@ -25,6 +25,7 @@ import type {
   PrincipalType,
   RoleBindingView,
   RoleDomain,
+  RoleListEntry,
   RoleScope,
 } from './permissions.types';
 import type { PrismaRoleBindingRepository } from './prisma-role-binding.repository';
@@ -113,9 +114,18 @@ export class RoleAdminService {
     if (!decision.allowed) throw new ForbiddenAppException({}, 'permissions');
   }
 
-  async listRoles(principal: KodaPrincipal): Promise<RoleDomain[]> {
+  /**
+   * `GET /roles`: every role, system roles first, each with how many distinct principals hold it
+   * (US-005 / R3-54). The counts are read only once `role.read` has passed, and in parallel with the
+   * role list — neither read depends on the other.
+   */
+  async listRoles(principal: KodaPrincipal): Promise<RoleListEntry[]> {
     await this.assertCan(principal, 'role.read');
-    return this.roles.findRoles();
+    const [roles, memberCounts] = await Promise.all([
+      this.roles.findRoles(),
+      this.roles.countMembersByRole(),
+    ]);
+    return roles.map((role) => ({ ...role, memberCount: memberCounts.get(role.id) ?? 0 }));
   }
 
   /**

@@ -37,6 +37,24 @@ export interface EntityLinkRow {
   relation: string;
 }
 
+/**
+ * R3-42 / US-005: what the AST symbol index holds for one repo of a project. `lastIndexedAt` is the
+ * latest `Symbol.updatedAt` of that repo and `commitHash` the commit of that same latest row, so the
+ * two fields always describe one indexing run.
+ */
+export interface CodeIntelRepoIndexStatus {
+  repoId: string;
+  symbolCount: number;
+  lastIndexedAt: Date;
+  commitHash: string;
+}
+
+/** The project's whole AST index: the symbol total plus one entry per repo that has symbols. */
+export interface CodeIntelIndexStatus {
+  symbolCount: number;
+  repos: CodeIntelRepoIndexStatus[];
+}
+
 export interface ICodeIntelRepository {
   findSymbolsByFiles(projectId: string, files: string[]): Promise<SymbolRow[]>;
   findGraphNodesByType(projectId: string, type: string): Promise<GraphNodeRow[]>;

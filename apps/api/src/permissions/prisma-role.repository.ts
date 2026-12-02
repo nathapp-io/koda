@@ -120,6 +120,22 @@ export class PrismaRoleRepository
     return [...system, ...custom];
   }
 
+  /**
+   * US-005 (R3-54): how many **distinct principals** hold each role — role id to count, with a role
+   * nobody holds simply absent (the caller reads that as 0).
+   *
+   * One grouped read over `RoleBinding`, counting distinct `(principalType, principalId)` pairs: a
+   * user bound in two projects, or bound twice in one, is one member, and an agent with the same id as
+   * a user is a different member. Bindings and projects are never the unit here — only principals.
+   */
+  async countMembersByRole(): Promise<Map<string, number>> {
+    const rows = await this.db.$queryRaw<Array<{ roleId: string; count: bigint }>>`
+      SELECT "roleId", COUNT(DISTINCT ("principalType", "principalId")) AS "count"
+      FROM "RoleBinding"
+      GROUP BY "roleId"`;
+    return new Map(rows.map((row) => [row.roleId, Number(row.count)]));
+  }
+
   /** One `(scope?, system)` group, keyset-paged on `key` until a short page ends it. */
   private async readRolesOfScope(scope: RoleScope | undefined, system: boolean): Promise<RoleDomain[]> {
     const roles: RoleDomain[] = [];

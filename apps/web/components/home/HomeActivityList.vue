@@ -21,11 +21,15 @@ const { t } = useI18n()
           <span data-testid="home-activity-actor" class="truncate font-medium">{{ event.actorName ?? t('common.formerMember') }}</span>
           <span class="truncate" :title="event.action">{{ humanizeCode(event.action) }}</span>
           <NuxtLink
-            v-if="event.ticketRef && event.projectSlug"
+            v-if="event.ticketRef && event.projectSlug && !event.ticketDeleted"
             :to="`/${event.projectSlug}/tickets/${event.ticketRef}`"
             data-testid="home-activity-ticket"
             class="truncate text-link hover:underline"
           >{{ event.ticketTitle ? `${event.ticketRef} ${event.ticketTitle}` : event.ticketRef }}</NuxtLink>
+          <span v-else-if="event.ticketRef && event.ticketDeleted" class="truncate">
+            {{ event.ticketTitle ? `${event.ticketRef} ${event.ticketTitle}` : event.ticketRef }}
+            <span class="ml-1 text-muted-foreground">{{ t('home.activity.deleted') }}</span>
+          </span>
           <span class="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{{ event.projectSlug }}</span>
           <FleetAge class="shrink-0 text-xs text-muted-foreground" :iso="event.createdAt" :now="now" mode="ago" />
         </li>

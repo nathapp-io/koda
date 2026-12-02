@@ -12,7 +12,7 @@ import { ApprovalGated } from '../../approvals/route/approval-gated.decorator';
 import { ApprovalPending } from '../../approvals/route/approval-pending';
 import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
 import { WORKSPACE_THREAD_ROUTE_VARIANTS } from './workspace-thread-route.commands';
-import type { ChatThreadRecord, ChatThreadDetail } from './domain/chat-thread.domain';
+import type { ChatThreadRecord, ChatThreadDetail, ThreadListStatus } from './domain/chat-thread.domain';
 import { validateCreateWorkspaceThread } from './thread-input';
 
 /** A query integer (same rules as the project route): only digits, so `Number('1e3')` or `Number('')` never pass. */
@@ -67,8 +67,9 @@ export class WorkspaceThreadsController {
   @ApiResponse({ status: 200, type: WorkspaceThreadListDto })
   @ApiResponse({ status: 403, description: 'thread.workspace.read is missing' })
   async list(@Query() query: Record<string, string | undefined>, @Principal() principal: UserPrincipal | AgentPrincipal) {
-    const status = query.status;
-    if (status !== undefined && status !== 'ACTIVE' && status !== 'ARCHIVED') throw new ValidationAppException({ reason: 'status' }, 'threads.input');
+    const rawStatus = query.status;
+    if (rawStatus !== undefined && rawStatus !== 'ACTIVE' && rawStatus !== 'CLOSED' && rawStatus !== 'ARCHIVED') throw new ValidationAppException({ reason: 'status' }, 'threads.input');
+    const status = rawStatus as ThreadListStatus | undefined;
     const page = intParam(query.page, 1, Number.MAX_SAFE_INTEGER);
     const size = intParam(query.size, 1, 100);
     if ((query.page !== undefined && page === null) || (query.size !== undefined && size === null)) throw new ValidationAppException({ reason: query.page !== undefined && page === null ? 'page' : 'size' }, 'threads.input');

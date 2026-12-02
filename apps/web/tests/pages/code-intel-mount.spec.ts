@@ -159,8 +159,9 @@ describe('Code-intel AC1 (Behavioral SFC mount): handleSearch calls $api.get wit
     await handleSearch()
     await new Promise(resolve => setTimeout(resolve, 20))
 
-    expect(fetchCalls).toHaveLength(1)
-    const call = fetchCalls[0]
+    const symbolCalls = fetchCalls.filter(call => call.url === '/code-intel/symbols')
+    expect(symbolCalls).toHaveLength(1)
+    const call = symbolCalls[0]
     expect(call.url).toBe('/code-intel/symbols')
     const query = (call.opts?.query ?? {}) as Record<string, string>
     expect(query.projectSlug).toBe('acme')
@@ -182,11 +183,10 @@ describe('Code-intel AC1 (Behavioral SFC mount): handleSearch calls $api.get wit
     await handleSearch()
     await new Promise(resolve => setTimeout(resolve, 10))
 
-    expect(fetchCalls).toHaveLength(2)
-    expect(fetchCalls[0].url).toBe('/code-intel/symbols')
-    expect(fetchCalls[1].url).toBe('/code-intel/symbols')
-    const q0 = (fetchCalls[0].opts?.query ?? {}) as Record<string, string>
-    const q1 = (fetchCalls[1].opts?.query ?? {}) as Record<string, string>
+    const symbolCalls = fetchCalls.filter(call => call.url === '/code-intel/symbols')
+    expect(symbolCalls).toHaveLength(2)
+    const q0 = (symbolCalls[0].opts?.query ?? {}) as Record<string, string>
+    const q1 = (symbolCalls[1].opts?.query ?? {}) as Record<string, string>
     expect(q0.projectSlug).toBe('proj-1')
     expect(q0.q).toBe('alpha')
     expect(q1.projectSlug).toBe('proj-1')

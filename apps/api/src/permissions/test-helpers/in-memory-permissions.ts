@@ -88,6 +88,15 @@ export class InMemoryPermissionStore {
         return [...this.roles];
       },
       /**
+       * US-005: the member counts `GET /roles` shows. The double keeps no principal index, so it
+       * answers an empty map (every role reads as 0) and records the call, which is what the specs
+       * assert on: a refused caller must never reach this read.
+       */
+      countMembersByRole: async () => {
+        this.calls.push('count-members');
+        return new Map<string, number>();
+      },
+      /**
        * US-003: the PROJECT-scope listing read to exhaustion. The double has every row in memory, so it
        * answers the same order the repository's keyset pages produce: system roles first, then by key.
        */

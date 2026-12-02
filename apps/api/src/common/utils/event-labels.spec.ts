@@ -80,11 +80,11 @@ describe('readTicketLabels', () => {
   it('AC-8: returns the project ticket ref and title', async () => {
     const fake = fakeClient();
     fake.ticketFindMany.mockResolvedValue([
-      { id: 't1', number: 34, title: 'Fix login', project: { key: 'SB' } },
+      { id: 't1', number: 34, title: 'Fix login', deletedAt: null, project: { key: 'SB' } },
     ]);
 
     await expect(readTicketLabels(fake.client, ['t1'])).resolves.toEqual(
-      new Map([['t1', { ref: 'SB-34', title: 'Fix login' }]]),
+      new Map([['t1', { ref: 'SB-34', title: 'Fix login', deleted: false }]]),
     );
   });
 
@@ -96,8 +96,26 @@ describe('readTicketLabels', () => {
     expect(fake.ticketFindMany).toHaveBeenCalledTimes(1);
     expect(fake.ticketFindMany).toHaveBeenCalledWith({
       where: { id: { in: ['t1'] } },
-      select: { id: true, number: true, title: true, project: { select: { key: true } } },
+      select: { id: true, number: true, title: true, deletedAt: true, project: { select: { key: true } } },
     });
+  });
+
+  it('AC-1: marks a soft-deleted ticket label as deleted', async () => {
+    const fake = fakeClient();
+    fake.ticketFindMany.mockResolvedValue([{ id: 't1', number: 34, title: 'Fix login', deletedAt: new Date(), project: { key: 'SB' } }]);
+
+    await expect(readTicketLabels(fake.client, ['t1'])).resolves.toEqual(
+      new Map([['t1', { ref: 'SB-34', title: 'Fix login', deleted: true }]]),
+    );
+  });
+
+  it('AC-2: marks a live ticket label as not deleted', async () => {
+    const fake = fakeClient();
+    fake.ticketFindMany.mockResolvedValue([{ id: 't1', number: 34, title: 'Fix login', deletedAt: null, project: { key: 'SB' } }]);
+
+    await expect(readTicketLabels(fake.client, ['t1'])).resolves.toEqual(
+      new Map([['t1', { ref: 'SB-34', title: 'Fix login', deleted: false }]]),
+    );
   });
 
   it('AC-10: returns an empty map without querying for empty input', async () => {

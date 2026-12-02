@@ -7,7 +7,7 @@ import type { NotificationDto } from '~/lib/notification-types'
 const base: NotificationDto = {
   id: 'n1', category: 'ASSIGNED', kind: 'ticket_assigned', title: 'Ann assigned you KODA-1: Fix login',
   body: null, link: '/koda/tickets/KODA-1', params: { ref: 'KODA-1', ticketTitle: 'Fix login', actorName: 'Ann' },
-  projectId: 'p1', actorId: 'u2', readAt: null, createdAt: '2026-10-08T00:00:00.000Z',
+  projectId: 'p1', actorId: 'u2', readAt: null, resolvedAt: null, createdAt: '2026-10-08T00:00:00.000Z',
 }
 
 describe('notificationText (S4a §5: web renders from kind + params)', () => {

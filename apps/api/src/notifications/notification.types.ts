@@ -66,6 +66,7 @@ export interface NotificationRow {
   params: NotificationParams;
   actorId: string | null;
   readAt: Date | null;
+  resolvedAt: Date | null;
   createdAt: Date;
 }
 

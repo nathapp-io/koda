@@ -439,6 +439,7 @@ model Notification {
   sourceId   String
   actorId    String?
   readAt     DateTime?
+  resolvedAt DateTime?
   createdAt  DateTime  @default(now())
 
   user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -447,6 +448,7 @@ model Notification {
   emailSchedule EmailSchedule?
 
   @@unique([userId, sourceType, sourceId, kind])
+  @@index([sourceType, sourceId])
   @@index([userId, readAt, createdAt])
   @@index([userId, createdAt])
 }

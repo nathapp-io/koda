@@ -4,7 +4,7 @@
  * Thin client over the top-level GET /threads (workspace-threads.controller.ts): the API is the
  * authority on which threads exist and whether threads are enabled at all, and it already scopes
  * the list to the caller's own threads, so there is no project slug and no membership question.
- * The page owns the ACTIVE/ARCHIVED toggle via `status`.
+ * The page owns the ACTIVE/CLOSED/ARCHIVED tabs via `status` (R3-23).
  *
  * A user can own more threads than one page holds, so the list pages like the member list does:
  * `load()` replaces the list with page 1 (and resets pagination), `loadMore()` appends the next
@@ -12,6 +12,7 @@
  * back full is the signal that older threads may sit behind it (B2).
  */
 import { ref } from 'vue'
+import type { ThreadListStatus } from '~/lib/thread-list'
 import type { ThreadDto } from '~/lib/thread-types'
 import type { Ref } from 'vue'
 
@@ -24,7 +25,7 @@ interface ThreadPage {
   threadsEnabled: boolean
 }
 
-type ThreadStatus = 'ACTIVE' | 'ARCHIVED'
+type ThreadStatus = ThreadListStatus
 
 export interface WorkspaceThreadList {
   threads: Ref<ThreadDto[]>

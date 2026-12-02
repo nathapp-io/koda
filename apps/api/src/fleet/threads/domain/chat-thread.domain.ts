@@ -160,6 +160,7 @@ export interface ChatMessageRecord {
 
 /** Which threads a lookup may see: a project's REPO and PROJECT threads, or one user's WORKSPACE threads. */
 export type ThreadScope = { kind: 'project'; projectId: string } | { kind: 'workspace'; userId: string };
+export type ThreadListStatus = 'ACTIVE' | 'CLOSED' | 'ARCHIVED';
 
 export interface ChatThreadRepository {
   lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord | null>;
@@ -173,7 +174,7 @@ export interface ChatThreadRepository {
    */
   threadServeMisfit(need: ThreadServeNeed): Promise<ThreadCapabilityMisfit | null>;
   create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string }): Promise<ChatThreadRecord>;
-  list(scope: ThreadScope, status: string | undefined, skip: number, take: number): Promise<ChatThreadRecord[]>;
+  list(scope: ThreadScope, status: ThreadListStatus | undefined, skip: number, take: number): Promise<ChatThreadRecord[]>;
   get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null>;
   handoff(threadId: string): Promise<ChatThreadHandoff>;
   /**

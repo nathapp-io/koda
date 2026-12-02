@@ -41,7 +41,7 @@ const listItem = (overrides: Record<string, unknown> = {}): ThreadDto => ({
  */
 function mountTable(
   threads: ThreadDto[],
-  over: { status?: 'ACTIVE' | 'ARCHIVED'; nameOf?: (userId: string) => string | null } = {},
+  over: { status?: 'ACTIVE' | 'CLOSED' | 'ARCHIVED'; nameOf?: (userId: string) => string | null } = {},
 ) {
   return mountSfc(threadListTableFile, {
     props: {
@@ -155,6 +155,19 @@ describe('US-004 AC5-AC10: ThreadListTable row rendering', () => {
     const app = mountTable([], { status: 'ARCHIVED' })
 
     expect(app.text()).toContain('fleet.threads.list.emptyArchived')
+  })
+
+  /**
+   * R3-23 (US-010 AC-12): the Closed tab has its own empty copy. An empty Closed list must not claim
+   * there are no active threads — that is the other tab's answer.
+   */
+  test('AC-12: with no threads and status CLOSED the empty state is fleet.threads.list.emptyClosed', () => {
+    const app = mountTable([], { status: 'CLOSED' })
+
+    expect(app.text()).toContain('fleet.threads.list.emptyClosed')
+    expect(app.text()).not.toContain('fleet.threads.list.emptyActive')
+    expect(app.text()).not.toContain('fleet.threads.list.emptyArchived')
+    app.unmount()
   })
 })
 

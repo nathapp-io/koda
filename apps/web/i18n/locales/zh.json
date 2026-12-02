@@ -285,7 +285,7 @@
       "adminOnly": "你没有查看角色的权限。",
       "deleteConfirm": "确定删除角色“{name}”？",
       "deleteConfirmBody": "此操作不可撤销。",
-      "table": { "name": "名称", "key": "标识", "scope": "范围" },
+      "table": { "name": "名称", "key": "标识", "scope": "范围", "members": "成员数" },
       "scope": { "GLOBAL": "全局", "PROJECT": "项目" },
       "badge": { "system": "系统", "locked": "已锁定" },
       "risk": { "low": "低", "medium": "中", "high": "高", "critical": "严重" },
@@ -546,6 +546,7 @@
       "TASK": "任务",
       "QUESTION": "问题"
     },
+    "fields": { "type": "类型" },
     "form": {
       "title": "创建工单",
       "titleLabel": "标题",
@@ -681,6 +682,7 @@
       "to": "结束",
       "dateHint": "日期为你所在时区的本地日期，选择器按浏览器的日期格式显示。"
     },
+    "statusChange": "状态从{from}变更为{to}",
     "columns": {
       "eventType": "事件",
       "actorId": "操作者",
@@ -743,6 +745,7 @@
     }
   },
   "codeIntel": {
+    "status": { "notIndexed": "尚无已索引的代码仓库。", "symbols": "个符号", "lastIndexed": "最后索引时间：" },
     "prompt": "输入搜索关键词以查找符号。",
     "search": {
       "placeholder": "按名称搜索符号...",
@@ -920,6 +923,7 @@
       "none": "无匹配"
     },
     "pageDescription": "搜索并管理 {project} 项目的文档。",
+    "scopeNote": "搜索范围包括文档和已关闭的工单。",
     "verdict": {
       "likelyDuplicate": "可能重复",
       "likelyDuplicateDesc": "已存在非常相似的工单。",
@@ -1106,6 +1110,8 @@
   },
   "slos": {
     "title": "SLO 仪表盘",
+    "target": "目标",
+    "outcome": { "met": "达标", "missed": "未达标", "noData": "无数据", "noTarget": "无目标" },
     "empty": "所选时间范围内没有可用的 SLO 指标。",
     "adminOnly": "仅限管理员操作",
     "window": {
@@ -1146,6 +1152,7 @@
     "activity": {
       "title": "最近动态",
       "empty": "暂无最近动态",
+      "deleted": "已删除",
       "eventType": { "ticket_event": "工单", "agent_event": "代理", "decision_event": "决策" }
     }
   },
@@ -1316,9 +1323,11 @@
         "title": "线程",
         "status": "线程状态",
         "active": "进行中",
+        "closed": "已关闭",
         "archived": "已归档",
         "newThread": "新建线程",
         "emptyActive": "没有进行中的线程",
+        "emptyClosed": "没有已关闭的线程",
         "emptyArchived": "没有已归档的线程",
         "creator": "创建者",
         "feature": "功能",
@@ -2033,6 +2042,9 @@
         "thisBrowser": "{zone}（本浏览器）",
         "otherZone": "其他时区...",
         "timezoneHint": "解读 cron 所用的 IANA 时区，例如 Asia/Singapore。",
+        "previewHeading": "接下来三次触发（本地时间）",
+        "previewLoading": "正在计算预览...",
+        "previewError": "无法加载定时计划预览。请检查网络连接后重试。",
         "ref": "Git 引用",
         "refHintCreate": "留空则使用仓库默认分支。",
         "refHintEdit": "每次运行检出的引用。",
@@ -3055,6 +3067,7 @@
     "subtitle": "你关注的工单以及需要你处理的集群任务。",
     "empty": "没有新通知。",
     "emptyUnread": "没有未读通知。",
+    "resolved": "已解决",
     "markAllRead": "全部标为已读",
     "viewAll": "查看全部",
     "settings": "通知设置",

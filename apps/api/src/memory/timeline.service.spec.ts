@@ -27,6 +27,31 @@ describe('TimelineService', () => {
     vi.clearAllMocks();
   });
 
+  describe('getProjectTimeline status changes', () => {
+    it.each([
+      ['AC-8: maps valid status data', '{"fromStatus":"CREATED","newStatus":"IN_PROGRESS"}', { from: 'CREATED', to: 'IN_PROGRESS' }],
+      ['AC-9: retains rows with invalid JSON', 'not json', null],
+      ['AC-10: retains rows missing a status', '{"fromStatus":"CREATED"}', null],
+    ])('%s', async (_name, data, statusChange) => {
+      mockTimelineRepo.findTicketEvents.mockResolvedValue([
+        { id: 'status-1', actorId: 'u1', action: 'status_changed', ticketId: 'gone', data, createdAt: new Date('2026-01-01') },
+      ]);
+
+      const result = await service.getProjectTimeline({ projectId: 'p1' });
+
+      expect(result.events).toHaveLength(1);
+      expect(result.events[0]).toMatchObject({ statusChange, ticketRef: null });
+    });
+
+    it('AC-11: maps non-status ticket events to no status change', async () => {
+      mockTimelineRepo.findTicketEvents.mockResolvedValue([
+        { id: 'updated', actorId: 'u1', action: 'TICKET_UPDATED', ticketId: null, data: '{}', createdAt: new Date('2026-01-01') },
+      ]);
+      const result = await service.getProjectTimeline({ projectId: 'p1' });
+      expect(result.events[0]).toMatchObject({ statusChange: null });
+    });
+  });
+
   describe('getProjectTimeline', () => {
     test('AC-36: getProjectTimeline is called when getProjectContext({intent: diagnose}) is invoked', async () => {
       mockTimelineRepo.findTicketEvents.mockResolvedValue([]);
@@ -216,6 +241,24 @@ describe('TimelineService', () => {
   });
 
   describe('getTicketHistory', () => {
+    it('AC-12: maps status data on ticket history', async () => {
+      mockTimelineRepo.findTicketEvents.mockResolvedValue([
+        { id: 'history', actorId: 'u1', action: 'status_changed', ticketId: 't1', data: '{"fromStatus":"IN_PROGRESS","newStatus":"VERIFIED"}', createdAt: new Date() },
+      ]);
+
+      const result = await service.getTicketHistory('t1');
+
+      expect(result.events[0]?.statusChange).toEqual({ from: 'IN_PROGRESS', to: 'VERIFIED' });
+    });
+
+    it('AC-13: retains event without a ticket row and leaves its ref null', async () => {
+      mockTimelineRepo.findTicketEvents.mockResolvedValue([
+        { id: 'orphan', actorId: 'u1', action: 'status_changed', ticketId: 'gone', data: '{}', createdAt: new Date() },
+      ]);
+      const result = await service.getProjectTimeline({ projectId: 'p1' });
+      expect(result.events).toHaveLength(1);
+      expect(result.events[0]).toMatchObject({ ticketRef: null });
+    });
     test('AC-35: returns status change history for a specific ticket', async () => {
       const ticketEvents = [
         { id: '1', ticketId: 'ticket-123', actorId: 'actor-1', action: 'STATUS_CHANGE', createdAt: new Date() },

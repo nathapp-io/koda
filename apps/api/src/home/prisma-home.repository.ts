@@ -208,14 +208,14 @@ export class PrismaHomeRepository {
     return {
       ticketEvents: ticketEvents.map((e) => {
         const label = ticketLabel(e.ticketId);
-        return { ...e, eventType: 'ticket_event' as const, actorName: actorName(e.actorId), ticketRef: label?.ref ?? null, ticketTitle: label?.title ?? null };
+        return { ...e, eventType: 'ticket_event' as const, actorName: actorName(e.actorId), ticketRef: label?.ref ?? null, ticketTitle: label?.title ?? null, ticketDeleted: label?.deleted ?? false };
       }),
       agentEvents: agentEvents.map((e) => ({
-        ...e, eventType: 'agent_event' as const, ticketId: null, actorName: actorName(e.actorId), ticketRef: null, ticketTitle: null,
+        ...e, eventType: 'agent_event' as const, ticketId: null, actorName: actorName(e.actorId), ticketRef: null, ticketTitle: null, ticketDeleted: false,
       })),
       decisionEvents: decisionEvents.map((e) => ({
         id: e.id, projectId: e.projectId, eventType: 'decision_event' as const, action: e.action,
-        actorId: e.agentId, ticketId: null, actorName: actorName(e.agentId), ticketRef: null, ticketTitle: null, createdAt: e.createdAt,
+        actorId: e.agentId, ticketId: null, actorName: actorName(e.agentId), ticketRef: null, ticketTitle: null, ticketDeleted: false, createdAt: e.createdAt,
       })),
     };
   }

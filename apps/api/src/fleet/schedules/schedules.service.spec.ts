@@ -45,6 +45,31 @@ const input = (over: Record<string, unknown> = {}) => ({
   name: ' nightly ', repoId: 'r1', feature: 'login', cron: ' 0  9 * * * ', timezone: 'asia/singapore', maxCostUsd: 5, ...over,
 }) as never;
 
+describe('SchedulesService.preview', () => {
+  const now = new Date('2026-12-02T10:00:00Z');
+
+  it('AC-4/5: returns three future fires and normalized cron/timezone', async () => {
+    const result = build().svc.preview('0 9 * * *', 'UTC', now);
+    expect(result).toEqual({
+      cron: '0 9 * * *', timezone: 'UTC',
+      nextFires: ['2026-12-03T09:00:00.000Z', '2026-12-04T09:00:00.000Z', '2026-12-05T09:00:00.000Z'],
+    });
+  });
+
+  it.each([
+    ['bad cron', '0 9 * *', 'UTC', 'fleet.scheduleInput'],
+    ['unknown timezone', '0 9 * * *', 'Mars/Base', 'fleet.scheduleInput'],
+    ['too-frequent cron', '*/5 * * * *', 'UTC', 'fleet.scheduleCronTooFrequent'],
+  ])('AC-6/7/8: maps %s to %s', (_label, cron, timezone, key) => {
+    expect(() => build().svc.preview(cron, timezone, now)).toThrow(ValidationAppException);
+    try {
+      build().svc.preview(cron, timezone, now);
+    } catch (error) {
+      expect(error).toMatchObject({ prefix: key });
+    }
+  });
+});
+
 describe('SchedulesService.create', () => {
   it('stores the normalised template: trimmed name, canonical zone, repo default branch as ref, next fire from now', async () => {
     const h = build();

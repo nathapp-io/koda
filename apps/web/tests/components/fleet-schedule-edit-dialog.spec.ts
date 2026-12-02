@@ -1,6 +1,7 @@
 import { describe, test, expect, afterEach, jest } from '@jest/globals'
 import * as Vue from 'vue'
-import { ref, computed, watch, nextTick } from 'vue'
+import { defineComponent, ref, computed, watch, nextTick } from 'vue'
+import { useField } from 'vee-validate'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { uiStubs, enI18n, toastRecorder } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
@@ -8,6 +9,17 @@ import { ApiError } from '../../composables/useApi'
 import type { ScheduleDto } from '../../lib/fleet-types'
 
 const dialog = webFile('components', 'fleet', 'ScheduleEditDialog.vue')
+const formFieldStub = defineComponent({
+  props: { name: { type: String, required: true } },
+  setup(props, { slots }) {
+    const field = useField(props.name)
+    return () => slots.default?.({ componentField: {
+      name: props.name, modelValue: field.value.value,
+      'onUpdate:modelValue': field.handleChange, onBlur: field.handleBlur,
+    } }) as never
+  },
+})
+
 const tokenListStub = {
   props: { modelValue: Array, suggestions: Array, placeholder: String, testId: String, groupByPrefix: Boolean },
   render(this: { $props: Record<string, unknown> }) {
@@ -49,7 +61,7 @@ function harness(over: Partial<Api> = {}) {
 
 function mountDialog(props: Record<string, unknown>, api: Api, toasts: ReturnType<typeof toastRecorder>) {
   return mountSfc(dialog, {
-    components: uiStubs,
+    components: { ...uiStubs, FormField: formFieldStub },
     props: { slug: 'koda', repoOptions: [{ value: 'r1', label: 'acme/app' }], runnerOptions: [{ value: 'run1', label: 'mac-1' }], ...props },
     alias: { '~/composables/useApi': apiModule, '~/components/fleet/FleetTokenListInput.vue': tokenListStub },
     globals: {
@@ -70,7 +82,7 @@ const testids = (app: ReturnType<typeof mountDialog>): string[] =>
   [...app.find('[data-stub="fleet-select"]').map((n) => n.props.testid), ...app.find('[data-stub="input"]').map((n) => n.props['data-testid'])]
     .filter((id): id is string => typeof id === 'string')
 
-afterEach(() => { delete (globalThis as Record<string, unknown>).useApi })
+afterEach(() => { delete (globalThis as Record<string, unknown>).useApi; jest.useRealTimers() })
 
 describe('FleetScheduleEditDialog (behaviour)', () => {
   test('profile token list receives grouping and label token list does not', async () => {
@@ -185,6 +197,135 @@ describe('FleetScheduleEditDialog (behaviour)', () => {
     expect(app.emitted('failed')).toHaveLength(1)
     expect(app.emitted('update:open')).toEqual([])
     app.unmount()
+  })
+})
+
+describe('FleetScheduleEditDialog schedule preview (US-009)', () => {
+  async function changeField(app: ReturnType<typeof mountDialog>, id: string, value: string): Promise<void> {
+    const input = app.one(`[data-testid="${id}"]`)
+    ;(input?.props['onUpdate:modelValue'] as ((value: string) => void) | undefined)?.(value)
+    await Vue.nextTick()
+  }
+
+  async function drainPromises(): Promise<void> {
+    for (let i = 0; i < 8; i += 1) await Promise.resolve()
+    await Vue.nextTick()
+  }
+
+  test('B3: opening an existing schedule previews its stored cron and zone without touching a field', async () => {
+    jest.useFakeTimers()
+    const post = jest.fn(async (path: string) => path.endsWith('/preview')
+      ? { cron: '0 9 * * 1-5', timezone: 'Asia/Singapore', nextFires: ['2026-12-03T01:00:00.000Z', '2026-12-04T01:00:00.000Z', '2026-12-07T01:00:00.000Z'] }
+      : schedule())
+    const api: Api = { post, patch: jest.fn(async () => schedule()) }
+    const app = mountDialog({ open: true, schedule: schedule() }, api, toastRecorder())
+    expect(post).not.toHaveBeenCalled()
+    jest.advanceTimersByTime(400)
+    await drainPromises()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('/projects/koda/fleet/schedules/preview', { cron: '0 9 * * 1-5', timezone: 'Asia/Singapore' })
+    expect(app.find('[data-testid="fleet-schedule-preview"] > ol > li')).toHaveLength(3)
+    app.unmount()
+    jest.useRealTimers()
+  })
+
+  test('B3: reopening the same dialog previews the stored values again', async () => {
+    jest.useFakeTimers()
+    const post = jest.fn(async (path: string) => path.endsWith('/preview')
+      ? { cron: '', timezone: '', nextFires: ['2026-12-03T01:00:00.000Z'] }
+      : schedule())
+    const api: Api = { post, patch: jest.fn(async () => schedule()) }
+    const app = mountDialog({ open: false, schedule: schedule() }, api, toastRecorder())
+    jest.advanceTimersByTime(400)
+    await drainPromises()
+    expect(post).not.toHaveBeenCalled()
+
+    app.setProps({ open: true })
+    await drainPromises()
+    jest.advanceTimersByTime(400)
+    await drainPromises()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('/projects/koda/fleet/schedules/preview', { cron: '0 9 * * 1-5', timezone: 'Asia/Singapore' })
+    app.unmount()
+    jest.useRealTimers()
+  })
+
+  test('AC-5: lists three fires returned by the preview API', async () => {
+    jest.useFakeTimers()
+    const post = jest.fn(async (path: string) => path.endsWith('/preview')
+      ? { cron: '0 9 * * *', timezone: 'UTC', nextFires: ['2026-12-03T09:00:00.000Z', '2026-12-04T09:00:00.000Z', '2026-12-05T09:00:00.000Z'] }
+      : schedule())
+    const api: Api = { post, patch: jest.fn(async () => schedule()) }
+    const app = mountDialog({ open: true, schedule: schedule() }, api, toastRecorder())
+    await changeField(app, 'fleet-schedule-cron', '0 9 * * *')
+    await changeField(app, 'fleet-schedule-timezone', 'UTC')
+    jest.advanceTimersByTime(400)
+    await drainPromises()
+    expect(app.text()).toContain('Dec 3, 2026')
+    expect(app.text()).toContain('Dec 4, 2026')
+    expect(app.text()).toContain('Dec 5, 2026')
+    app.unmount()
+    jest.useRealTimers()
+  })
+
+  test('AC-6: debounces multiple cron edits into one preview request', async () => {
+    jest.useFakeTimers()
+    const post = jest.fn(async () => ({ cron: '', timezone: 'UTC', nextFires: [] }))
+    const api: Api = { post, patch: jest.fn(async () => schedule()) }
+    const app = mountDialog({ open: true, schedule: schedule({ timezone: 'UTC' }) }, api, toastRecorder())
+    await changeField(app, 'fleet-schedule-cron', '0 8 * * *')
+    jest.advanceTimersByTime(200)
+    await changeField(app, 'fleet-schedule-cron', '0 9 * * *')
+    jest.advanceTimersByTime(399)
+    expect(post).not.toHaveBeenCalled()
+    jest.advanceTimersByTime(1)
+    await drainPromises()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('/projects/koda/fleet/schedules/preview', { cron: '0 9 * * *', timezone: 'UTC' })
+    app.unmount()
+    jest.useRealTimers()
+  })
+
+  test('AC-7: shows a 400 API message under the cron field and leaves Save enabled', async () => {
+    jest.useFakeTimers()
+    const post = jest.fn(async () => { throw new ApiError(400, 'Invalid cron expression') })
+    const app = mountDialog({ open: true, schedule: schedule() }, { post, patch: jest.fn() }, toastRecorder())
+    await changeField(app, 'fleet-schedule-cron', 'bad cron')
+    jest.advanceTimersByTime(400)
+    await drainPromises()
+    expect(app.text()).toContain('Invalid cron expression')
+    expect(app.one('[data-testid="fleet-schedule-submit"]')?.props.disabled).not.toBe(true)
+    app.unmount()
+    jest.useRealTimers()
+  })
+
+  test('AC-8: Save stays enabled while preview is pending and after it fails', async () => {
+    jest.useFakeTimers()
+    let rejectPreview: ((error: Error) => void) | undefined
+    const post = jest.fn(() => new Promise<never>((_resolve, reject) => { rejectPreview = reject }))
+    const app = mountDialog({ open: true, schedule: schedule() }, { post, patch: jest.fn() }, toastRecorder())
+    await changeField(app, 'fleet-schedule-cron', '0 8 * * *')
+    jest.advanceTimersByTime(400)
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(app.one('[data-testid="fleet-schedule-submit"]')?.props.disabled).not.toBe(true)
+    rejectPreview?.(new Error('Preview failed'))
+    await drainPromises()
+    expect(app.one('[data-testid="fleet-schedule-submit"]')?.props.disabled).not.toBe(true)
+    app.unmount()
+    jest.useRealTimers()
+  })
+
+  test('AC-10: shows network failure inline and leaves Save enabled', async () => {
+    jest.useFakeTimers()
+    const post = jest.fn(async () => { throw new Error('Network unavailable') })
+    const app = mountDialog({ open: true, schedule: schedule() }, { post, patch: jest.fn() }, toastRecorder())
+    await changeField(app, 'fleet-schedule-cron', '0 8 * * *')
+    jest.advanceTimersByTime(400)
+    await drainPromises()
+    expect(app.text()).toContain('Network unavailable')
+    expect(app.one('[data-testid="fleet-schedule-submit"]')?.props.disabled).not.toBe(true)
+    app.unmount()
+    jest.useRealTimers()
   })
 })
 

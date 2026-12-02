@@ -21,7 +21,7 @@ describe('notifications OpenAPI contract (S4a §3)', () => {
 
   it('pins the NotificationDto fields the web and CLI read', () => {
     expect(Object.keys(spec.components.schemas['NotificationDto']?.properties ?? {}).sort()).toEqual(
-      ['actorId', 'body', 'category', 'createdAt', 'id', 'kind', 'link', 'params', 'projectId', 'readAt', 'title'],
+      ['actorId', 'body', 'category', 'createdAt', 'id', 'kind', 'link', 'params', 'projectId', 'readAt', 'resolvedAt', 'title'],
     );
   });
 

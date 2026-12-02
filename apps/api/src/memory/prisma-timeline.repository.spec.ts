@@ -39,12 +39,12 @@ describe('PrismaTimelineRepository', () => {
   it('AC-6: reads actor names and ticket labels through the shared event readers', async () => {
     mockUser.findMany.mockResolvedValue([{ id: 'u1', name: 'Alice', email: 'a@x.io' }]);
     mockAgent.findMany.mockResolvedValue([]);
-    mockTicket.findMany.mockResolvedValue([{ id: 't1', number: 3, title: 'Fix login', project: { key: 'SB' } }]);
+    mockTicket.findMany.mockResolvedValue([{ id: 't1', number: 3, title: 'Fix login', deletedAt: null, project: { key: 'SB' } }]);
 
     const labels = await repository.findEventLabels(['u1'], ['t1']);
 
     expect(labels.names.get('u1')).toBe('Alice');
-    expect(labels.tickets.get('t1')).toEqual({ ref: 'SB-3', title: 'Fix login' });
+    expect(labels.tickets.get('t1')).toEqual({ ref: 'SB-3', title: 'Fix login', deleted: false });
   });
 
   describe('findTicketEvents', () => {

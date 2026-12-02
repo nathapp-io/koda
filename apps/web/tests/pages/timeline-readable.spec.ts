@@ -4,13 +4,17 @@ import { useProjectMemberNames } from '../../composables/useProjectMemberNames'
 import { uiStubs } from '../helpers/fleet-harness'
 
 const page = webFile('pages', '[project]', 'timeline.vue')
-type Row = { id: string; eventType: string; actorId: string; action: string; createdAt: string; actorName: string | null; ticketRef: string | null; ticketTitle: string | null }
-const event: Row = { id: 'e1', eventType: 'ticket_event', actorId: 'u1', action: 'TICKET_CREATED', createdAt: '2026-01-01T00:00:00Z', actorName: null, ticketRef: null, ticketTitle: null }
-const t = (key: string) => ({
+type Row = { id: string; eventType: string; actorId: string; action: string; createdAt: string; actorName: string | null; ticketRef: string | null; ticketTitle: string | null; statusChange: { from: string; to: string } | null }
+const event: Row = { id: 'e1', eventType: 'ticket_event', actorId: 'u1', action: 'TICKET_CREATED', createdAt: '2026-01-01T00:00:00Z', actorName: null, ticketRef: null, ticketTitle: null, statusChange: null }
+const t = (key: string, params?: { from?: string; to?: string }) => {
+  if (key === 'timeline.statusChange') return `${params?.from} → ${params?.to}`
+  return ({
   'timeline.filter.eventType': 'Event Type', 'timeline.filter.from': 'From', 'timeline.filter.to': 'To',
   'timeline.filter.all': 'All', 'home.activity.eventType.ticket_event': 'Ticket',
   'common.formerMember': 'Former member', 'timeline.columns.ticket': 'Ticket',
+  'tickets.status.CREATED': 'Created', 'tickets.status.IN_PROGRESS': 'In progress',
 }[key] ?? key)
+}
 const setupPage = (opts: { memberName?: string | null; rejectMembers?: boolean; row?: typeof event } = {}) => {
   const load = jest.fn(async () => { if (opts.rejectMembers) throw new Error('offline') })
   const nameOf = jest.fn((id: string) => id === 'u1' ? opts.memberName ?? null : null)
@@ -33,6 +37,17 @@ const setupPage = (opts: { memberName?: string | null; rejectMembers?: boolean; 
 }
 
 describe('Timeline readable labels', () => {
+  test('AC-7: status change action shows localized humanized from and to statuses', () => {
+    const { mounted } = setupPage({ row: { ...event, action: 'STATUS_CHANGE', statusChange: { from: 'CREATED', to: 'IN_PROGRESS' } } })
+    expect(mounted.textOf(mounted.find('td')[2])).toBe('Created → In progress')
+    mounted.unmount()
+  })
+
+  test('AC-8: a null status change keeps the humanized action', () => {
+    const { mounted } = setupPage({ row: { ...event, action: 'STATUS_CHANGED', statusChange: null } })
+    expect(mounted.textOf(mounted.find('td')[2])).toBe('Status changed')
+    mounted.unmount()
+  })
   test('renders member actor, localized event type, humanized action and event filter', () => {
     const { mounted } = setupPage({ memberName: 'Ann' })
     const cells = mounted.find('td')

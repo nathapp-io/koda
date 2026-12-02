@@ -54,6 +54,7 @@
             @click="onOpen(item)"
           >
             <span class="line-clamp-2 break-words">{{ notificationText(item, i18n) }}</span>
+            <span v-if="item.resolvedAt" class="mt-1 inline-block rounded border border-border px-1.5 py-0.5 text-xs font-normal text-muted-foreground" data-testid="notification-resolved">{{ t('notifications.resolved') }}</span>
             <span v-if="notificationDetail(item, i18n)" class="line-clamp-2 break-words text-xs text-muted-foreground">{{ notificationDetail(item, i18n) }}</span>
             <span class="block text-xs text-muted-foreground" data-testid="notification-time">{{ dates.dateTime(item.createdAt) }}</span>
           </button>

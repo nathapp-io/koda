@@ -9,7 +9,7 @@ const base: NotificationDto = {
   id: 'n1', category: 'FLEET_NEEDS_YOU', kind: 'flow_stopped', title: 'Flow stopped',
   body: 'SPEC_REVIEW job cmw82: no verdict JSON', link: '/acme/flows/f12',
   params: { flowId: 'f12', feature: 'f12-max', stopReason: 'verdict_unreadable' },
-  projectId: 'p1', actorId: null, readAt: null, createdAt: '2026-10-08T00:00:00.000Z',
+  projectId: 'p1', actorId: null, readAt: null, resolvedAt: null, createdAt: '2026-10-08T00:00:00.000Z',
 }
 
 describe('notificationDetail', () => {

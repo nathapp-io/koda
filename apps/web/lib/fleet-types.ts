@@ -380,6 +380,7 @@ export interface FleetJobDto {
   requestedById: string
   requesterName: string | null
   threadTitle: string | null
+  threadId: string | null
   queuedAt: string
   assignedAt: string | null
   startedAt: string | null

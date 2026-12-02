@@ -5,7 +5,7 @@ import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, uiStubs } from '../helpers/fleet-harness'
 import type { NotificationDto, NotificationPage } from '~/lib/notification-types'
 
-const record: NotificationDto = { id: 'n1', category: 'FLEET_NEEDS_YOU', kind: 'flow_stopped', title: 'Flow stopped', body: 'SPEC_REVIEW job cmw82: no verdict JSON', link: '/acme/flows/f12', params: { flowId: 'f12', feature: 'f12-max', stopReason: 'verdict_unreadable' }, projectId: 'p1', actorId: null, readAt: null, createdAt: '2026-10-08T00:00:00Z' }
+const record: NotificationDto = { id: 'n1', category: 'FLEET_NEEDS_YOU', kind: 'flow_stopped', title: 'Flow stopped', body: 'SPEC_REVIEW job cmw82: no verdict JSON', link: '/acme/flows/f12', params: { flowId: 'f12', feature: 'f12-max', stopReason: 'verdict_unreadable' }, projectId: 'p1', actorId: null, readAt: null, resolvedAt: null, createdAt: '2026-10-08T00:00:00Z' }
 const page: NotificationPage = { records: [record], total: 1, size: 20, current: 1, hasNext: false }
 
 describe('flow notification wording', () => {

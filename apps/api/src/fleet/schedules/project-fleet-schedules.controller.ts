@@ -13,6 +13,7 @@ import { CurrentProject } from '../../projects/current-project.decorator';
 import type { ProjectContext } from '../../projects/project-context';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import { CreateScheduleDto } from './dto/create-schedule.dto';
+import { PreviewScheduleDto, SchedulePreviewDto } from './dto/preview-schedule.dto';
 import { ScheduleDto } from './dto/schedule.dto';
 import { UpdateScheduleDto } from './dto/update-schedule.dto';
 import { SchedulesService } from './schedules.service';
@@ -38,6 +39,18 @@ export class ProjectFleetSchedulesController {
     private readonly schedules: SchedulesService,
     private readonly routeGate: ApprovalRouteGate,
   ) {}
+
+  @Post('preview')
+  @HttpCode(200)
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('fleet.schedule.read')
+  @ApiOperation({ summary: 'Preview the next three fires of a cron schedule (fleet.schedule.read)' })
+  @ApiResponse({ status: 200, type: SchedulePreviewDto })
+  @ApiResponse({ status: 400, description: 'Invalid cron or timezone, or fleet.scheduleCronTooFrequent' })
+  @ApiResponse({ status: 403, description: 'fleet.schedule.read is missing' })
+  async preview(@Body() dto: PreviewScheduleDto) {
+    return JsonResponse.Ok(this.schedules.preview(dto.cron, dto.timezone, new Date()));
+  }
 
   @Get()
   @UseGuards(ProjectMembershipGuard, RequiresGuard)

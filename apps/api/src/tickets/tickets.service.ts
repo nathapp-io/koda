@@ -14,7 +14,7 @@ import { buildGitUrl } from '../common/utils/git-url.util';
 import { actorForeignKeys } from '../auth/principal/actor-foreign-keys';
 import { actorKind, KodaPrincipal } from '../auth/principal/koda-principal.types';
 import { runWithTicketNumberRetry } from '../common/utils/ticket-number-retry';
-import { TICKET_REPOSITORY, ITicketRepository, TicketDomain, AssignTicketData } from './domain/ticket.domain';
+import { TICKET_REPOSITORY, ITicketRepository, TicketDomain, AssignTicketData, UpdateTicketData } from './domain/ticket.domain';
 import { TicketEventService } from '../events/ticket-event.service';
 import { buildTicketEventOutboxPayload } from '../events/outbox-envelope.util';
 import { OutboxService as NathappOutboxService } from '@nathapp/nestjs-outbox';
@@ -370,8 +370,8 @@ export class TicketsService {
   }
 
   /** The writable columns of a PATCH body; `status` is never one of them (the transitions own it). */
-  private static toUpdateData(dto: UpdateTicketDto): UpdateTicketDto {
-    const updateData: UpdateTicketDto = {};
+  private static toUpdateData(dto: UpdateTicketDto): UpdateTicketData {
+    const updateData: UpdateTicketData = {};
     if (dto.title !== undefined) {
       updateData.title = dto.title;
     }
@@ -380,6 +380,9 @@ export class TicketsService {
     }
     if (dto.priority !== undefined) {
       updateData.priority = dto.priority;
+    }
+    if (dto.type !== undefined) {
+      updateData.type = dto.type;
     }
     return updateData;
   }

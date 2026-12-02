@@ -7,6 +7,7 @@ import { ApprovalPending } from '../approvals/route/approval-pending';
 import { ApprovalRouteGate } from '../approvals/route/approval-route-gate';
 import type { KodaPrincipal } from '../auth/principal/koda-principal.types';
 import { RoleDto, CreateRoleDto, UpdateRoleDto } from './dto/role.dto';
+import { RoleListItemDto } from './dto/role-list-item.dto';
 import { PERMISSION_ROUTE_VARIANTS } from './permission-route.commands';
 import type { RoleDomain } from './permissions.types';
 import { RoleAdminService } from './role-admin.service';
@@ -37,12 +38,12 @@ export class RolesController {
 
   @Get()
   @Requires('role.read', { enforcedBy: 'service' })
-  @ApiOperation({ summary: 'List every role, system roles first' })
-  @ApiResponse({ status: 200, type: [RoleDto] })
+  @ApiOperation({ summary: 'List every role, system roles first, with its member count' })
+  @ApiResponse({ status: 200, type: [RoleListItemDto] })
   @ApiResponse({ status: 403, description: 'role.read permission required' })
   async list(@Principal() principal: KodaPrincipal) {
     const roles = await this.roles.listRoles(principal);
-    return JsonResponse.Ok(roles.map((role) => RoleDto.from(role)));
+    return JsonResponse.Ok(roles.map((role) => RoleListItemDto.from(role)));
   }
 
   @Post()

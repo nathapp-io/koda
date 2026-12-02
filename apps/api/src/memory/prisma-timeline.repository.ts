@@ -16,6 +16,7 @@ export interface TicketEventRow {
   actorId: string;
   action: string;
   ticketId: string | null;
+  data: string;
   createdAt: Date;
 }
 

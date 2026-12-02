@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaMonitoringRepository } from './prisma-monitoring.repository';
+import { SLO_TARGETS, type SloTargets } from './slo-targets';
 
 export interface MemoryQueryMetricInput {
   projectId: string;
@@ -23,6 +24,8 @@ export interface SloMetrics {
   provenanceCoverage: number;
   leakageIncidents: number;
   memoryGrowthRate: number;
+  /** US-005 (R3-45): the constants the values above are judged by. */
+  targets: SloTargets;
 }
 
 const STALE_HIT_THRESHOLD_DAYS = 7;
@@ -69,6 +72,7 @@ export class SloDashboardService {
       provenanceCoverage: this.computeProvenanceCoverage(records),
       leakageIncidents: this.computeLeakageIncidents(records),
       memoryGrowthRate: await this.computeMemoryGrowthRate(timeWindow),
+      targets: SLO_TARGETS,
     };
   }
 

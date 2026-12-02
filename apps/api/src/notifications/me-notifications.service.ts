@@ -8,6 +8,7 @@ import type { NotificationDto } from './dto/notification.dto';
 const toDto = (r: NotificationRow): NotificationDto => ({
   id: r.id, category: r.category as NotificationDto['category'], kind: r.kind, title: r.title, body: r.body, link: r.link,
   params: { ...r.params }, projectId: r.projectId, actorId: r.actorId,
+  resolvedAt: r.resolvedAt ? r.resolvedAt.toISOString() : null,
   readAt: r.readAt ? r.readAt.toISOString() : null, createdAt: r.createdAt.toISOString(),
 });
 

@@ -24,6 +24,14 @@ function eventTypeLabel(eventType: string): string {
 function actorName(event: TimelineEvent): string {
   return event.actorName ?? memberNames.nameOf(event.actorId) ?? agentNames.nameOf(event.actorId) ?? t('common.formerMember')
 }
+
+function actionLabel(event: TimelineEvent): string {
+  if (!event.statusChange) return humanizeCode(event.action)
+  return t('timeline.statusChange', {
+    from: t(`tickets.status.${event.statusChange.from}`),
+    to: t(`tickets.status.${event.statusChange.to}`),
+  })
+}
 const toast = useAppToast()
 
 const {
@@ -122,7 +130,7 @@ function formatDate(dateStr: string) {
           <tr v-for="event in events" :key="event.id" class="hover:bg-muted/30">
             <td class="px-4 py-3 font-mono text-xs">{{ eventTypeLabel(event.eventType) }}</td>
             <td class="px-4 py-3 text-muted-foreground">{{ actorName(event) }}</td>
-            <td class="px-4 py-3" :title="event.action">{{ humanizeCode(event.action) }}</td>
+            <td class="px-4 py-3" :title="event.action">{{ actionLabel(event) }}</td>
             <td class="px-4 py-3">
               <NuxtLink
                 v-if="event.ticketRef"

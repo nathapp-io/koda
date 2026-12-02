@@ -60,6 +60,8 @@ function mountPage(over: {
   api?: { get: jest.Mock }
   /** When given, the members read is settled by the test instead of answering at once. */
   membersLoad?: jest.Mock
+  /** The route query the page opens with (R3-23: `?status=CLOSED` opens the Closed tab). */
+  query?: Record<string, string>
 } = {}) {
   // `useThreads` resolves true once its read applied (koda#294); the default stub reports that.
   const load: jest.Mock<() => Promise<boolean>> = over.load ?? jest.fn<() => Promise<boolean>>(async () => true)
@@ -67,7 +69,7 @@ function mountPage(over: {
   const stubList = {
     threads: ref(over.threads ?? [listItem()]),
     threadsEnabled: ref(over.threadsEnabled ?? true),
-    status: ref<'ACTIVE' | 'ARCHIVED'>('ACTIVE'),
+    status: ref<'ACTIVE' | 'CLOSED' | 'ARCHIVED'>('ACTIVE'),
     current: ref(1),
     hasNext: ref(false),
     loadingMore: ref(false),
@@ -91,7 +93,7 @@ function mountPage(over: {
       useI18n: () => i18nStub(),
       useAppToast: () => toastRecorder(),
       useApi: () => ({ $api: { get } }),
-      useRoute: () => ({ params: { project: 'web' }, query: {} }),
+      useRoute: () => ({ params: { project: 'web' }, query: over.query ?? {} }),
       useRouter: () => ({ replace }),
       useAuth: () => ({ user: ref({ id: 'me', email: 'a@k.t', role: 'MEMBER' }) }),
       useProjectPermissions: () => projectPermissionsStub(over.projectPermissions ?? NO_KEYS),
@@ -140,6 +142,70 @@ function pressed(app: Mounted, label: string): unknown {
 
 afterEach(() => {
   delete g.useApi
+})
+
+/**
+ * R3-23 (US-010): the list's status switch has three tabs, not two. Active means "not archived", which
+ * included threads whose runner session had already closed; Closed is the tab those belong to. The
+ * labels are asserted through the key-echo i18n stub, so a wrong key shows up as a wrong label.
+ */
+const TAB_LABELS = ['fleet.threads.list.active', 'fleet.threads.list.closed', 'fleet.threads.list.archived'] as const
+
+describe('US-010 AC-1..AC-3, AC-5: the project threads page status tabs', () => {
+  /** The status group's three native buttons, in render order (`<Button>` stubs are a different tag). */
+  const tabLabels = (app: Mounted): string[] => app.find('button').map(node => app.textOf(node))
+
+  test('AC-1: the status group renders the Active, Closed and Archived labels in that order', async () => {
+    const m = mountPage({ projectPermissions: CAN_CREATE })
+    await m.settle()
+
+    expect(tabLabels(m.app)).toEqual([...TAB_LABELS])
+    m.app.unmount()
+  })
+
+  test('AC-2: clicking the Closed tab loads the thread list with the status CLOSED', async () => {
+    const m = mountPage({ projectPermissions: CAN_CREATE })
+    await m.settle()
+    // The mount's own Active read must not stand in for the click's read.
+    m.load.mockClear()
+
+    clickByLabel(m.app, 'fleet.threads.list.closed')
+    await m.settle()
+
+    expect(m.load.mock.calls).toEqual([['CLOSED']])
+    m.app.unmount()
+  })
+
+  test('AC-3: clicking the Active tab loads the thread list with the status ACTIVE', async () => {
+    const m = mountPage({ projectPermissions: CAN_CREATE })
+    await m.settle()
+    m.load.mockClear()
+
+    // Closed first, so the Active read this asserts is the switch back, not the mount's own read.
+    clickByLabel(m.app, 'fleet.threads.list.closed')
+    await m.settle()
+    clickByLabel(m.app, 'fleet.threads.list.active')
+    await m.settle()
+
+    expect(m.load.mock.calls).toEqual([['CLOSED'], ['ACTIVE']])
+    m.app.unmount()
+  })
+
+  test('AC-5: opening the page with ?status=CLOSED loads the Closed tab first, and never Active', async () => {
+    const m = mountPage({ projectPermissions: CAN_CREATE, query: { status: 'CLOSED' } })
+    await m.settle()
+
+    expect(m.load.mock.calls).toEqual([['CLOSED']])
+    m.app.unmount()
+  })
+
+  test('AC-5 (edge): a query status that is not a tab still opens the Active list', async () => {
+    const m = mountPage({ projectPermissions: CAN_CREATE, query: { status: 'NOPE' } })
+    await m.settle()
+
+    expect(m.load.mock.calls).toEqual([['ACTIVE']])
+    m.app.unmount()
+  })
 })
 
 describe('US-004 AC11-AC15: the project threads list page', () => {

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { MessagesSquare } from 'lucide-vue-next'
+import { THREAD_LIST_TABS, threadStatusFromQuery, threadStatusQuery } from '~/lib/thread-list'
+import type { ThreadListStatus } from '~/lib/thread-list'
 
 const route = useRoute()
 const router = typeof useRouter === 'function' ? useRouter() : null
@@ -14,6 +16,8 @@ const canCreate = computed(() => permissions.value.has('thread.create') && threa
 const pending = ref(true)
 const loadFailed = ref(false)
 const loadMoreFailed = ref(false)
+/** R3-23: Active, Closed and Archived, in the order they render. */
+const tabs = THREAD_LIST_TABS
 
 /**
  * Bumped by every `loadPage()`. Only the newest read may settle `pending` or `loadFailed`: an
@@ -22,7 +26,7 @@ const loadMoreFailed = ref(false)
  */
 let pageLoad = 0
 
-async function loadPage(status: 'ACTIVE' | 'ARCHIVED' = threadsList.status.value): Promise<boolean> {
+async function loadPage(status: ThreadListStatus = threadsList.status.value): Promise<boolean> {
   const mine = ++pageLoad
   pending.value = true
   loadFailed.value = false
@@ -51,14 +55,16 @@ async function loadMore(): Promise<void> {
   }
 }
 
-async function selectStatus(status: 'ACTIVE' | 'ARCHIVED'): Promise<void> {
+async function selectStatus(status: ThreadListStatus): Promise<void> {
   if (await loadPage(status)) {
-    await router?.replace({ query: { ...(route.query ?? {}), status: status === 'ACTIVE' ? undefined : status } })
+    // Active is the default tab, so its URL carries no `status` (lib/thread-list.ts).
+    await router?.replace({ query: { ...(route.query ?? {}), status: threadStatusQuery(status) } })
   }
 }
 
 onMounted(() => {
-  void loadPage(route.query?.status === 'ARCHIVED' ? 'ARCHIVED' : 'ACTIVE')
+  // R3-23: the URL decides the first tab, so a link to ?status=CLOSED opens the Closed list.
+  void loadPage(threadStatusFromQuery(route.query?.status))
 })
 </script>
 
@@ -75,19 +81,14 @@ onMounted(() => {
 
     <div class="inline-flex rounded-md border border-border p-1" role="group" :aria-label="t('fleet.threads.list.status')">
       <button
+        v-for="tab in tabs"
+        :key="tab.status"
         type="button"
         class="rounded px-3 py-1.5 text-sm"
-        :class="threadsList.status.value === 'ACTIVE' ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'"
-        :aria-pressed="threadsList.status.value === 'ACTIVE'"
-        @click="selectStatus('ACTIVE')"
-      >{{ t('fleet.threads.list.active') }}</button>
-      <button
-        type="button"
-        class="rounded px-3 py-1.5 text-sm"
-        :class="threadsList.status.value === 'ARCHIVED' ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'"
-        :aria-pressed="threadsList.status.value === 'ARCHIVED'"
-        @click="selectStatus('ARCHIVED')"
-      >{{ t('fleet.threads.list.archived') }}</button>
+        :class="threadsList.status.value === tab.status ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'"
+        :aria-pressed="threadsList.status.value === tab.status"
+        @click="selectStatus(tab.status)"
+      >{{ t(tab.labelKey) }}</button>
     </div>
 
     <LoadingState v-if="pending" />

@@ -3,7 +3,7 @@ import { MeNotificationsService } from './me-notifications.service';
 
 const row = {
   id: 'n1', userId: 'u1', projectId: 'p1', category: 'ASSIGNED', kind: 'ticket_assigned', title: 'T', body: null,
-  link: '/koda/tickets/KODA-1', params: { ref: 'KODA-1' }, actorId: 'u2', readAt: null, createdAt: new Date('2026-10-09T01:00:00Z'),
+  link: '/koda/tickets/KODA-1', params: { ref: 'KODA-1' }, actorId: 'u2', readAt: null, resolvedAt: null, createdAt: new Date('2026-10-09T01:00:00Z'),
 };
 
 function setup() {
@@ -25,9 +25,17 @@ describe('MeNotificationsService (S4a §3)', () => {
       total: 21, current: 2, size: 10, hasNext: true, hasPrev: true,
       records: [{
         id: 'n1', category: 'ASSIGNED', kind: 'ticket_assigned', title: 'T', body: null, link: '/koda/tickets/KODA-1',
-        params: { ref: 'KODA-1' }, projectId: 'p1', actorId: 'u2', readAt: null, createdAt: '2026-10-09T01:00:00.000Z',
+        params: { ref: 'KODA-1' }, projectId: 'p1', actorId: 'u2', readAt: null, resolvedAt: null, createdAt: '2026-10-09T01:00:00.000Z',
       }],
     });
+  });
+
+  it('AC-8: maps null and resolved dates to nullable ISO strings', async () => {
+    const { service, repo } = setup();
+    const resolvedAt = new Date('2026-12-02T10:00:00Z');
+    repo.page.mockResolvedValueOnce({ items: [row, { ...row, id: 'n2', resolvedAt }], total: 2 });
+    const page = await service.list('u1', { current: 1, size: 10, unreadOnly: false });
+    expect(page.records.map((r) => r.resolvedAt)).toEqual([null, resolvedAt.toISOString()]);
   });
 
   it('counts unread', async () => {

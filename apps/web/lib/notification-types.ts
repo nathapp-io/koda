@@ -17,6 +17,7 @@ export interface NotificationDto {
   projectId: string | null
   actorId: string | null
   readAt: string | null
+  resolvedAt: string | null
   createdAt: string
 }
 

@@ -5,7 +5,7 @@ import { ApprovalGated } from '../../approvals/route/approval-gated.decorator';
 import { ApprovalPending } from '../../approvals/route/approval-pending';
 import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
 import { THREAD_ROUTE_VARIANTS } from './thread-route.commands';
-import type { ChatThreadRecord, ChatThreadDetail } from './domain/chat-thread.domain';
+import type { ChatThreadRecord, ChatThreadDetail, ThreadListStatus } from './domain/chat-thread.domain';
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal } from '@nathapp/nestjs-auth';
@@ -74,8 +74,9 @@ export class ThreadsController {
   @ApiResponse({ status: 200, type: ThreadListDto })
   @ApiResponse({ status: 403, description: 'thread.read is missing' })
   async list(@Query() query: Record<string, string | undefined>, @CurrentProject() ctx: ProjectContext) {
-    const status = query.status;
-    if (status !== undefined && status !== 'ACTIVE' && status !== 'ARCHIVED') throw new ValidationAppException({ reason: 'status' }, 'threads.input');
+    const rawStatus = query.status;
+    if (rawStatus !== undefined && rawStatus !== 'ACTIVE' && rawStatus !== 'CLOSED' && rawStatus !== 'ARCHIVED') throw new ValidationAppException({ reason: 'status' }, 'threads.input');
+    const status = rawStatus as ThreadListStatus | undefined;
     // A query string is only digits here, so `Number('1e3')` or `Number('')` never become a page.
     const intParam = (raw: string | undefined, min: number, max: number): number | null => {
       if (raw === undefined || !/^\d+$/.test(raw)) return null;

@@ -88,6 +88,40 @@ describeIntegration('fleet schedules API (PG)', () => {
     expect(await prisma.fleetActivity.count({ where: { entityType: 'schedule', entityId: row.id, action: 'schedule.created', projectId: world.projectId } })).toBe(1);
   });
 
+  it('AC-9: a schedule reader previews three ordered ISO fires without creating a schedule', async () => {
+    const before = await prisma.jobSchedule.count();
+    const preview = data<{ cron: string; timezone: string; nextFires: string[] }>(
+      await request(server).post(`${BASE}/preview`).set(tok('dev')).send({ cron: '0 9 * * 1-5', timezone: 'Asia/Singapore' }).expect(200),
+    );
+    expect(preview.nextFires).toHaveLength(3);
+    expect(preview.nextFires.every((fire) => !Number.isNaN(Date.parse(fire)))).toBe(true);
+    expect(new Date(preview.nextFires[0]).getTime()).toBeLessThan(new Date(preview.nextFires[1]).getTime());
+    expect(new Date(preview.nextFires[1]).getTime()).toBeLessThan(new Date(preview.nextFires[2]).getTime());
+    expect(await prisma.jobSchedule.count()).toBe(before);
+  });
+
+  it('AC-10: a caller without fleet.schedule.read cannot preview', async () => {
+    await request(server).post(`${BASE}/preview`).set(tok('outsider')).send({ cron: '0 9 * * *', timezone: 'UTC' }).expect(403);
+  });
+
+  it('AC-11: preview never persists a JobSchedule row', async () => {
+    const before = await prisma.jobSchedule.count();
+    await request(server).post(`${BASE}/preview`).set(tok('dev')).send({ cron: '0 9 * * *', timezone: 'UTC' }).expect(200);
+    expect(await prisma.jobSchedule.count()).toBe(before);
+  });
+
+  it.each([
+    ['bad cron', { cron: '0 9 * * 99' }],
+    ['unknown zone', { timezone: 'Mars/Base' }],
+    ['too frequent', { cron: '*/5 * * * *' }],
+  ])('AC-12: preview rejects %s with its create error code', async (_label, over) => {
+    const invalidBody = { cron: '0 9 * * *', timezone: 'UTC', ...over };
+    const res = await request(server).post(`${BASE}/preview`).set(tok('dev')).send(invalidBody).expect(400);
+    const createError = await request(server).post(BASE).set(tok('dev')).send(payload(over)).expect(400);
+    expect(res.body.ret).toBe(createError.body.ret);
+    expect(res.body.message).toBe(createError.body.message);
+  });
+
   it('a viewer reads but cannot create; an outsider cannot read', async () => {
     const row = await create();
     await request(server).post(BASE).set(tok('viewer')).send(payload()).expect(403);

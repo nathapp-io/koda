@@ -9,6 +9,20 @@ export const MAX_TIMELINE_LIMIT = 100;
 const TIMELINE_EVENT_TYPES = ['ticket_event', 'agent_event', 'decision_event'] as const;
 type TimelineEventType = (typeof TIMELINE_EVENT_TYPES)[number];
 
+function statusChange(action: string, data: string): TimelineEvent['statusChange'] {
+  if (action !== 'status_changed') return null;
+  try {
+    const parsed: unknown = JSON.parse(data);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const { fromStatus, newStatus } = parsed as Record<string, unknown>;
+    return typeof fromStatus === 'string' && fromStatus.length > 0 && typeof newStatus === 'string' && newStatus.length > 0
+      ? { from: fromStatus, to: newStatus }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface TimelineQuery {
   projectId: string;
   actorId?: string;
@@ -30,6 +44,7 @@ export interface TimelineEvent {
   actorName: string | null;
   ticketRef: string | null;
   ticketTitle: string | null;
+  statusChange: { from: string; to: string } | null;
 }
 
 export interface TimelineResponse {
@@ -99,6 +114,7 @@ export class TimelineService {
         actorName: null,
         ticketRef: null,
         ticketTitle: null,
+        statusChange: statusChange(e.action, e.data),
       })));
     }
 
@@ -113,6 +129,7 @@ export class TimelineService {
         actorName: null,
         ticketRef: null,
         ticketTitle: null,
+        statusChange: null,
       })));
     }
 
@@ -127,6 +144,7 @@ export class TimelineService {
         actorName: null,
         ticketRef: null,
         ticketTitle: null,
+        statusChange: null,
       })));
     }
 
@@ -167,6 +185,7 @@ export class TimelineService {
         actorName: null,
         ticketRef: null,
         ticketTitle: null,
+        statusChange: statusChange(e.action, e.data),
       })),
       ticketId,
     };

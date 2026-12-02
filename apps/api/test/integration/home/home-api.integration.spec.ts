@@ -30,7 +30,7 @@ interface HomeSnapshot {
     jobsTotal: number;
   };
   projects: Array<{ slug: string; openTickets: number; attentionJobs: number }>;
-  activity: Array<{ eventType: string; projectSlug: string; action: string; actorName: string | null; ticketRef: string | null; ticketTitle: string | null }>;
+  activity: Array<{ eventType: string; projectSlug: string; action: string; actorName: string | null; ticketRef: string | null; ticketTitle: string | null; ticketDeleted: boolean }>;
 }
 
 describeIntegration('home dashboard API (PG)', () => {
@@ -313,12 +313,12 @@ describeIntegration('home dashboard API (PG)', () => {
     }
   });
 
-  it('AC-10: home activity retains ticket labels after soft deletion', async () => {
+  it('AC-7: GET /home marks soft-deleted ticket activity and retains its ref', async () => {
     const created = await activityTicket(world.ids.dev);
     try {
       await prisma.ticket.update({ where: { id: created.created.id }, data: { deletedAt: new Date() } });
       const row = (await home('dev')).activity.find((activity) => activity.ticketTitle === created.created.title);
-      expect(row).toMatchObject({ ticketRef: created.ref, ticketTitle: created.created.title });
+      expect(row).toMatchObject({ ticketDeleted: true, ticketRef: created.ref, ticketTitle: created.created.title });
     } finally {
       await cleanupActivityTicket(created.eventId, created.created.id);
     }
