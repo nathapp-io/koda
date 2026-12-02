@@ -14759,6 +14759,158 @@
         ]
       }
     },
+    "/api/projects/{slug}/threads/{id}/images/{imageId}": {
+      "get": {
+        "operationId": "ThreadImageReadController_readProjectImage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Raw image bytes; private cache and nosniff headers",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership or thread.read is missing"
+          },
+          "404": {
+            "description": "threads.notFound or threads.imageNotFound"
+          },
+          "410": {
+            "description": "threads.imageExpired"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read an image attached to a project chat thread (thread.read)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
+    "/api/threads/{id}/images/{imageId}": {
+      "get": {
+        "operationId": "ThreadImageReadController_readWorkspaceImage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Raw image bytes; private cache and nosniff headers",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "thread.workspace.read is missing"
+          },
+          "404": {
+            "description": "threads.notFound or threads.imageNotFound"
+          },
+          "410": {
+            "description": "threads.imageExpired"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read an image attached to one of the caller’s workspace chat threads (thread.workspace.read)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
     "/api/admin/skills/sources": {
       "get": {
         "operationId": "AdminSkillsController_list",

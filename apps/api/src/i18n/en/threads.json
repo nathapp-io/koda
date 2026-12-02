@@ -36,5 +36,7 @@
   "imageTooLarge": { "413": "An image must be at most 3932160 bytes" },
   "imageType": { "415": "Only PNG, JPEG, GIF and WebP images are accepted" },
   "imageInvalid": { "-2": "One or more images cannot be attached to this message", "400": "One or more images cannot be attached to this message" },
-  "imagesTooLarge": { "-2": "The images in this message total more than 15728640 bytes", "400": "The images in this message total more than 15728640 bytes" }
+  "imagesTooLarge": { "-2": "The images in this message total more than 15728640 bytes", "400": "The images in this message total more than 15728640 bytes" },
+  "imageNotFound": { "404": "Image not found" },
+  "imageExpired": { "410": "Image expired" }
 }

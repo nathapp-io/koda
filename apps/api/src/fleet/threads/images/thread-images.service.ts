@@ -1,6 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
+import { NotFoundAppException } from '@nathapp/nestjs-common';
+import type { KodaPrincipal } from '../../../auth/principal/koda-principal.types';
+import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository, type ThreadScope } from '../domain/chat-thread.domain';
 import { AuditRecorder } from '../../../audit/audit-recorder.service';
 import { readCappedBody } from '../../logs/read-capped-body';
 import { THREAD_IMAGE_LIMITS } from '../../common/thread-jobs';
@@ -23,11 +26,11 @@ export interface ThreadImageUpload {
   height: number | null;
 }
 
-/** The artifact-store operations an upload uses; the read paths (US-008/009) add `get`/`stat`. */
-type UploadStore = Pick<ArtifactStore, 'put' | 'delete'>;
+/** Artifact-store operations used by upload and human image reads; the runner read also uses `stat`. */
+type ThreadImageArtifactStore = Pick<ArtifactStore, 'put' | 'delete' | 'get'>;
 
 /**
- * thread-images US-004: the thread image upload.
+ * Thread image lifecycle entry point: uploads (US-004) and human thread reads (US-008).
  *
  * The order is the spec's, and it is load-bearing:
  * 1. the quota (`countUnattached`) is asked first, so a caller at the cap costs no read of the body;
@@ -38,16 +41,40 @@ type UploadStore = Pick<ArtifactStore, 'put' | 'delete'>;
  * 5. the row is written last, and a failed insert deletes the object it stored: the store holds no
  *    bytes no row names.
  *
- * The read methods (`readForThread`, `readForRunner`) belong to the read stories (US-008, US-009) and
- * are not part of this upload service.
+ * Project and workspace reads first resolve the thread through its visibility scope, then look up
+ * the image attached to that thread. Runner reads remain part of US-009.
  */
 @Injectable()
 export class ThreadImagesService {
   constructor(
     @Inject(CHAT_IMAGE_REPOSITORY) private readonly images: ChatImageRepository,
-    @Inject(ARTIFACT_STORE) private readonly store: UploadStore,
+    @Inject(ARTIFACT_STORE) private readonly store: ThreadImageArtifactStore,
     @Inject(AuditRecorder) private readonly audit: Pick<AuditRecorder, 'audited'>,
+    @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: ChatThreadRepository,
   ) {}
+
+  /**
+   * Resolve visibility with the same repository scope as the message-list routes before looking up
+   * an image. In particular, workspace scope is fenced to the caller id; project admins do not gain
+   * visibility into another user's workspace thread.
+   */
+  async readForThread(
+    scope: ThreadScope,
+    caller: KodaPrincipal,
+    threadId: string,
+    imageId: string,
+  ): Promise<{ mime: string; body: Readable }> {
+    // The route guard has already checked the caller's required permission. Reassert the workspace
+    // caller fence here so a future caller cannot use this service with a different user's scope.
+    if (scope.kind === 'workspace' && scope.userId !== caller.id) throw new NotFoundAppException({}, 'threads.notFound');
+    const thread = await this.threads.get(scope, threadId);
+    if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
+
+    const image = await this.images.findAttachedForThread(thread.id, imageId);
+    if (!image) throw new ThreadImageException(404, 'threads.imageNotFound');
+    if (image.expiredAt !== null) throw new ThreadImageException(410, 'threads.imageExpired');
+    return { mime: image.mime, body: await this.store.get(image.storageKey) };
+  }
 
   async upload(scope: ThreadImageScope, callerId: string, contentType: string | undefined, body: Readable): Promise<ThreadImageUpload> {
     if ((await this.images.countUnattached(callerId)) >= THREAD_IMAGE_LIMITS.maxUnattachedPerUser) {
