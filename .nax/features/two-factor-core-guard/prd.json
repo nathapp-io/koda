@@ -3,7 +3,7 @@
   "feature": "two-factor-core-guard",
   "branchName": "feat/two-factor-core-guard",
   "createdAt": "2026-12-02T08:55:05.372Z",
-  "updatedAt": "2026-12-02T09:32:17.276Z",
+  "updatedAt": "2026-12-02T09:50:32.335Z",
   "userStories": [
     {
       "id": "US-001",
@@ -153,14 +153,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Core recovery integration moves DI ownership and pre-interceptor write attribution across modules while preserving cryptographic hashes and single-use behavior; security override requires isolated TDD."
+        "reasoning": "Core recovery integration moves DI ownership and pre-interceptor write attribution across modules while preserving cryptographic hashes and single-use behavior; security override requires isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/auth/two-factor/recovery-code.service.ts",
@@ -220,6 +223,7 @@
       "priorErrors": [],
       "priorFailures": [],
       "storyPoints": 1,
+      "storyGitRef": "290ef99bcd070361cac96a499307dc15d81590db",
       "outOfScope": [
         "US-002 only: routes keep `TwoFactorCodeGuard` until US-003; recovery-code behaviour over HTTP is pinned there."
       ]
