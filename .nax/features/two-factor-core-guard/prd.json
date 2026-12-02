@@ -3,7 +3,7 @@
   "feature": "two-factor-core-guard",
   "branchName": "feat/two-factor-core-guard",
   "createdAt": "2026-12-02T08:55:05.372Z",
-  "updatedAt": "2026-12-02T09:50:32.335Z",
+  "updatedAt": "2026-12-02T10:03:08.316Z",
   "userStories": [
     {
       "id": "US-001",
@@ -258,14 +258,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Four production files extract a small existing principal fence and swap ordered route guards using the stores already wired by US-001/US-002; this is bounded standard-pattern work, but authentication-boundary changes still require the security override's isolated TDD."
+        "reasoning": "Four production files extract a small existing principal fence and swap ordered route guards using the stores already wired by US-001/US-002; this is bounded standard-pattern work, but authentication-boundary changes still require the security override's isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/auth/two-factor/two-factor-code.guard.ts",
@@ -317,6 +320,7 @@
       "priorErrors": [],
       "priorFailures": [],
       "storyPoints": 1,
+      "storyGitRef": "1b22f2c051af91e010cb84fbae66ef73dc6335a1",
       "outOfScope": [
         "US-003 only: the core per-user `attempts` store is not configured; brute force on the account routes stays bounded by the route throttle and on sign-in by the challenge attempt cap (pinned in US-001's existing suites). Agent keys and session-less tokens on the account routes are refused by `CurrentPasswordGuard` before `TwoFactorStepUpGuard` (existing suites); the step-up guard's checks are unit-tested only."
       ]
