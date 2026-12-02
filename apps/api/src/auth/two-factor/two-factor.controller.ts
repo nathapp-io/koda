@@ -24,7 +24,8 @@ import {
   TwoFactorSetupDto,
   TwoFactorStatusDto,
 } from './dto/two-factor.dto';
-import { TwoFactorCodeGuard } from './two-factor-code.guard';
+import { TwoFactorStepUpGuard } from './two-factor-step-up.guard';
+import { TwoFactorForceGuard } from '@nathapp/nestjs-auth-2fa';
 import { TwoFactorService } from './two-factor.service';
 
 /**
@@ -36,9 +37,9 @@ import { TwoFactorService } from './two-factor.service';
  * use. Setup additionally proves the account password with `CurrentPasswordGuard`, and carries the login
  * throttle because it is a password-guessing surface like `POST /auth/login`.
  *
- * US-004 adds recovery-code regeneration. It is the first route with a step-up chain: the password
- * (`CurrentPasswordGuard`) and then the second factor (`TwoFactorCodeGuard`), in that order, so a wrong
- * password never consumes a code. US-005 adds disable here.
+ * Recovery-code regeneration and disable both prove the password (`CurrentPasswordGuard`) before the
+ * read-only `TwoFactorStepUpGuard` and the core `TwoFactorForceGuard`, so a wrong password never consumes
+ * a factor. Both remain throttled like password/code guessing surfaces.
  */
 @ApiTags('auth')
 @ApiBearerAuth()
@@ -96,7 +97,7 @@ export class TwoFactorController {
   @ApiResponse({ status: 200, type: TwoFactorEnableDto })
   @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
   @ApiResponse({ status: 403, description: 'The current password or the two-factor code is incorrect' })
-  @UseGuards(RequiresGuard, CurrentPasswordGuard, TwoFactorCodeGuard)
+  @UseGuards(RequiresGuard, CurrentPasswordGuard, TwoFactorStepUpGuard, TwoFactorForceGuard)
   @Requires('auth.twoFactor.manage')
   @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
   async regenerateRecoveryCodes(
@@ -113,7 +114,7 @@ export class TwoFactorController {
   @ApiResponse({ status: 200, description: 'Two-factor authentication disabled' })
   @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
   @ApiResponse({ status: 403, description: 'The current password or the two-factor code is incorrect' })
-  @UseGuards(RequiresGuard, CurrentPasswordGuard, TwoFactorCodeGuard)
+  @UseGuards(RequiresGuard, CurrentPasswordGuard, TwoFactorStepUpGuard, TwoFactorForceGuard)
   @Requires('auth.twoFactor.manage')
   @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
   async disable(
@@ -132,8 +133,7 @@ export class TwoFactorController {
  *
  * Setup proves the account password (`CurrentPasswordGuard`) because it hands out the secret; enable only
  * presents the code of the pending secret it completes, and carries the login throttle because it is a
- * code-guessing surface (US-003). Regeneration (US-004) proves the password and then a factor, and disable
- * (US-005) does the same.
+ * code-guessing surface. Regeneration and disable prove the password and then a factor.
  */
 function ownUser(principal: KodaPrincipal): UserPrincipal {
   if (!isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');

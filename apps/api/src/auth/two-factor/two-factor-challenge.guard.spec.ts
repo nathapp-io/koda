@@ -1,9 +1,10 @@
-import { SetMetadata, type ExecutionContext } from '@nestjs/common';
+import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AppException, AuthException } from '@nathapp/nestjs-common';
+import type { TwoFactorChallenge } from '@nathapp/nestjs-auth-2fa';
 import { currentContext } from '../../action-context/action-context';
-import { TwoFactorChallengeGuard } from './two-factor-challenge.guard';
-import type { TwoFactorChallengeStore, ClaimedChallenge } from './two-factor-challenge.store';
+import type { PrismaTwoFactorChallengeStore } from './two-factor-challenge.store';
+import { TwoFactorChallengeGuard, TwoFactorChallengeKind, type ChallengeKind } from './two-factor-challenge.guard';
 
 /**
  * account-2fa — the sign-in challenge guard, without a database.
@@ -11,15 +12,21 @@ import type { TwoFactorChallengeStore, ClaimedChallenge } from './two-factor-cha
  * The guard is the request's only credential check on the code step: it claims one attempt against the
  * presented token and names the user the rest of the request runs for. What the store decides (unknown,
  * expired, consumed, other kind, out of attempts) is its own subject; this spec pins the guard's
- * contract — the token it presents, the four refusals collapsing into one 401, the principal and the
- * challenge it leaves on the request, and the action context the claim write needs.
+ * contract — the token, kind and budget it presents, the refusals collapsing into one 401, the principal
+ * and the challenge it leaves on the request, and the action context the claim write needs.
+ *
+ * The claimed challenge is the core `TwoFactorChallenge`, and `ChallengeKind` is re-exported by the guard
+ * so the route decorators and their readers keep one spelling of the two kinds.
  */
 
-const claimed: ClaimedChallenge = {
+const SIGN_IN_KIND: ChallengeKind = 'signIn';
+const ENROLLMENT_KIND: ChallengeKind = 'enrollment';
+
+const claimed: TwoFactorChallenge = {
   id: 'challenge-1',
   userId: 'u1',
-  passwordFingerprint: 'fingerprint',
-  enrollment: false,
+  kind: SIGN_IN_KIND,
+  binding: 'fingerprint',
   attempts: 1,
   expiresAt: new Date('2030-01-01T00:00:00.000Z'),
 };
@@ -40,9 +47,9 @@ describe('TwoFactorChallengeGuard', () => {
 
   /** The request as the guard reads it; `request` is reused so the spec can assert what it left behind. */
   class Routes {
-    @SetMetadata('koda:two-factor-challenge-kind', 'signIn')
+    @TwoFactorChallengeKind('signIn')
     signIn() {}
-    @SetMetadata('koda:two-factor-challenge-kind', 'enrollment')
+    @TwoFactorChallengeKind('enrollment')
     enrollment() {}
     undeclared() {}
   }
@@ -55,22 +62,33 @@ describe('TwoFactorChallengeGuard', () => {
 
   beforeEach(() => {
     claimAttempt = vi.fn(async () => claimed);
-    guard = new TwoFactorChallengeGuard({ claimAttempt } as unknown as TwoFactorChallengeStore, new Reflector());
+    guard = new TwoFactorChallengeGuard({ claimAttempt } as unknown as PrismaTwoFactorChallengeStore, new Reflector());
   });
 
-  it('claims the presented token as a sign-in challenge and allows the request', async () => {
+  it('claims the presented token as a sign-in challenge with the bounded attempt budget', async () => {
     await expect(guard.canActivate(contextFor({ challengeToken: 'tok-1' }))).resolves.toBe(true);
 
-    expect(claimAttempt.mock.calls).toEqual([['tok-1', false]]);
+    expect(claimAttempt.mock.calls).toEqual([['tok-1', 'signIn', 5]]);
   });
 
-  it('names the user the challenge belongs to and leaves the challenge on the request', async () => {
-    const request: Record<string, unknown> = { body: { challengeToken: 'tok-1' } };
+  it('AC-10: claims an enrollment route as the enrollment kind, not as a boolean the route could flip', async () => {
+    await expect(guard.canActivate(contextFor({ challengeToken: 'enrollment-token' }, undefined, 'enrollment')))
+      .resolves.toBe(true);
 
-    await guard.canActivate(contextFor(undefined, request));
+    expect(claimAttempt.mock.calls).toEqual([['enrollment-token', 'enrollment', 5]]);
+  });
 
-    expect(request['user']).toEqual({ id: claimed.userId });
-    expect(request['twoFactorChallenge']).toBe(claimed);
+  it('AC-11: names the user the challenge belongs to and leaves that very challenge on the request', async () => {
+    const enrollmentChallenge: TwoFactorChallenge = {
+      ...claimed, kind: ENROLLMENT_KIND, binding: 'fp-2', attempts: 2,
+    };
+    claimAttempt.mockResolvedValueOnce(enrollmentChallenge);
+    const request: Record<string, unknown> = { body: { challengeToken: 'enrollment-token' } };
+
+    await guard.canActivate(contextFor(undefined, request, 'enrollment'));
+
+    expect(request['user']).toEqual({ id: enrollmentChallenge.userId });
+    expect(request['twoFactorChallenge']).toBe(enrollmentChallenge);
   });
 
   it('refuses an unknown, expired, consumed or spent-out challenge with the 401 challenge key', async () => {
@@ -96,15 +114,8 @@ describe('TwoFactorChallengeGuard', () => {
 
     const error = await thrown(() => guard.canActivate(contextFor(body)));
 
-    expect(claimAttempt.mock.calls).toEqual([['', false]]);
+    expect(claimAttempt.mock.calls).toEqual([['', 'signIn', 5]]);
     expect(error.httpStatus).toBe(401);
-  });
-
-  it('claims enrollment routes against the same bounded enrollment challenge', async () => {
-    const ctx = contextFor({ challengeToken: 'enrollment-token' });
-    vi.spyOn(ctx, 'getHandler').mockReturnValue(Routes.prototype.enrollment);
-    await guard.canActivate(ctx);
-    expect(claimAttempt).toHaveBeenCalledWith('enrollment-token', true);
   });
 
   it('fails closed when a route declares no challenge kind', async () => {

@@ -187,7 +187,7 @@ describeIntegration('member, roster and agent responses carry no legacy fields (
     expect(res.status).toBe(403);
     expect(res.body.ret).toBe(40003);
     // The refusal prefix is what distinguishes "no access to the project" from a missing key.
-    expect(res.body.message).toBe('projects.40003');
+    expect(res.body.message).toBe('Access denied');
     await expect(
       db.roleBinding.count({ where: { projectId, principalType: 'USER', principalId: userIds.outsider as string } }),
     ).resolves.toBe(0);

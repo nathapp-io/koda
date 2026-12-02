@@ -287,8 +287,9 @@ describe('Graphify KB Validation - Schema, DTO & i18n Extensions', () => {
       const json = JSON.parse(content);
 
       expect(json).toHaveProperty('graphifyDisabled');
-      expect(typeof json.graphifyDisabled).toBe('string');
-      expect(json.graphifyDisabled.length).toBeGreaterThan(0);
+      // Keyed by exception code: the API answers `rag.graphifyDisabled.-2` (ValidationAppException).
+      expect(typeof json.graphifyDisabled['-2']).toBe('string');
+      expect(json.graphifyDisabled['-2'].length).toBeGreaterThan(0);
     });
 
     it('should have graphifyDisabled key in Chinese i18n file', () => {
@@ -300,8 +301,9 @@ describe('Graphify KB Validation - Schema, DTO & i18n Extensions', () => {
       const json = JSON.parse(content);
 
       expect(json).toHaveProperty('graphifyDisabled');
-      expect(typeof json.graphifyDisabled).toBe('string');
-      expect(json.graphifyDisabled.length).toBeGreaterThan(0);
+      // Keyed by exception code: the API answers `rag.graphifyDisabled.-2` (ValidationAppException).
+      expect(typeof json.graphifyDisabled['-2']).toBe('string');
+      expect(json.graphifyDisabled['-2'].length).toBeGreaterThan(0);
     });
 
     it('should have both English and Chinese translations', () => {

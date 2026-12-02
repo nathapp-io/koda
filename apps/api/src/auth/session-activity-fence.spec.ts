@@ -11,7 +11,7 @@ import { AuthService } from './auth.service';
 import { TwoFactorService } from './two-factor/two-factor.service';
 import { AuthSessionService } from './sessions/auth-session.service';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
-import { TwoFactorChallengeStore } from './two-factor/two-factor-challenge.store';
+import { PrismaTwoFactorChallengeStore } from './two-factor/two-factor-challenge.store';
 import { InstanceSecurityService } from './two-factor/instance-security.service';
 import { TWO_FACTOR_CFG } from '../config/two-factor.config';
 import { JwtAuthProvider } from './jwt-auth.provider';
@@ -103,7 +103,7 @@ describe('session activity cache fence', () => {
         // auth-passwords US-003: `changePassword` takes the reset-token store; this suite never uses it.
         { provide: PasswordResetTokenStore, useValue: { discardUnusedFor: vi.fn(async () => 0) } },
         // account-2fa: the challenge store `completeTwoFactorLogin` spends; this suite never signs in.
-        { provide: TwoFactorChallengeStore, useValue: { create: vi.fn(), claimAttempt: vi.fn(), consume: vi.fn() } },
+        { provide: PrismaTwoFactorChallengeStore, useValue: { issue: vi.fn(), claimAttempt: vi.fn(), consume: vi.fn() } },
         { provide: AuditRecorder, useValue: mockAuditRecorder },
         { provide: MembershipService, useValue: mockMembership },
         { provide: AUTH_CFG, useValue: mockAuthConfig },

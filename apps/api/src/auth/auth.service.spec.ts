@@ -8,7 +8,8 @@ import { AuthService } from './auth.service';
 import { TwoFactorService } from './two-factor/two-factor.service';
 import { AuthSessionService } from './sessions/auth-session.service';
 import { PasswordResetTokenStore } from './password-reset/password-reset-token.store';
-import { TwoFactorChallengeStore, passwordFingerprint } from './two-factor/two-factor-challenge.store';
+import type { TwoFactorChallenge } from '@nathapp/nestjs-auth-2fa';
+import { PrismaTwoFactorChallengeStore, passwordFingerprint } from './two-factor/two-factor-challenge.store';
 import { InstanceSecurityService } from './two-factor/instance-security.service';
 import { TWO_FACTOR_CFG } from '../config/two-factor.config';
 import { PrismaAuthRepository } from './prisma-auth.repository';
@@ -136,7 +137,7 @@ describe('AuthService', () => {
 
   /** account-2fa: `completeTwoFactorLogin` spends the claimed challenge before it issues anything. */
   const mockTwoFactorChallenges = {
-    create: vi.fn(),
+    issue: vi.fn(),
     claimAttempt: vi.fn(),
     consume: vi.fn(),
     lockEnabledFactor: vi.fn(),
@@ -198,7 +199,7 @@ describe('AuthService', () => {
         { provide: CacheManager, useValue: mockCacheManager },
         { provide: AuthSessionService, useValue: mockAuthSessions },
         { provide: PasswordResetTokenStore, useValue: mockPasswordResetTokens },
-        { provide: TwoFactorChallengeStore, useValue: mockTwoFactorChallenges },
+        { provide: PrismaTwoFactorChallengeStore, useValue: mockTwoFactorChallenges },
       ],
     }).compile();
 
@@ -230,7 +231,7 @@ describe('AuthService', () => {
     mockAuthRepository.findUserByEmail.mockResolvedValue({ ...mockUser, passwordHash });
     let enabled = false;
     mockTwoFactorService.isEnabled.mockImplementation(async () => enabled);
-    mockTwoFactorChallenges.create.mockResolvedValue({ token: 'challenge', expiresAt: new Date() });
+    mockTwoFactorChallenges.issue.mockResolvedValue({ token: 'challenge', expiresAt: new Date() });
     let announce!: () => void;
     let release!: () => void;
     const reachedLock = new Promise<void>((resolve) => { announce = resolve; });
@@ -249,6 +250,13 @@ describe('AuthService', () => {
       release();
       await expect(signingIn).resolves.toMatchObject({ twoFactorRequired: true, enrollmentRequired: false });
       expect(mockAuthSessions.start).not.toHaveBeenCalled();
+      // The challenge is issued on the core contract: the sign-in kind, the one lifetime the sign-in
+      // contract states, and the fingerprint of the very hash this login verified.
+      expect(mockTwoFactorChallenges.issue).toHaveBeenCalledExactlyOnceWith(mockUser.id, {
+        kind: 'signIn',
+        ttlSeconds: 300,
+        binding: passwordFingerprint(passwordHash),
+      });
     } finally {
       release();
       await signingIn;
@@ -1316,11 +1324,11 @@ describe('AuthService', () => {
    * attempt; the completion spends the challenge and issues the session behind the password fence.
    */
   describe('completeTwoFactorLogin', () => {
-    const challenge = {
+    const challenge: TwoFactorChallenge = {
       id: 'challenge-1',
       userId: mockUser.id,
-      passwordFingerprint: 'fingerprint-of-stored-hash',
-      enrollment: false,
+      kind: 'signIn',
+      binding: 'fingerprint-of-stored-hash',
       attempts: 1,
       expiresAt: new Date('2030-01-01T00:00:00.000Z'),
     };
@@ -1360,7 +1368,7 @@ describe('AuthService', () => {
       const fence = mockAuthSessions.start.mock.calls[0][1] as () => Promise<boolean>;
       // The stored hash is unchanged since the password step, so its fingerprint is the one the challenge
       // carries — the value the password step itself wrote.
-      expect(passwordFingerprint(mockUser.passwordHash)).not.toBe(challenge.passwordFingerprint);
+      expect(passwordFingerprint(mockUser.passwordHash)).not.toBe(challenge.binding);
       await expect(fence()).resolves.toBe(false);
     });
 
@@ -1369,7 +1377,7 @@ describe('AuthService', () => {
       mockAuthRepository.lockUser.mockResolvedValue({ passwordHash: mockUser.passwordHash, disabled: false });
 
       await service.completeTwoFactorLogin(
-        { ...challenge, passwordFingerprint: passwordFingerprint(mockUser.passwordHash) },
+        { ...challenge, binding: passwordFingerprint(mockUser.passwordHash) },
         SESSION_CLIENT,
       );
 
@@ -1386,7 +1394,7 @@ describe('AuthService', () => {
       mockAuthSessions.start.mockImplementationOnce(async (_input, fence) => await fence());
 
       await expect(service.completeTwoFactorLogin(
-        { ...challenge, passwordFingerprint: passwordFingerprint(mockUser.passwordHash) },
+        { ...challenge, binding: passwordFingerprint(mockUser.passwordHash) },
         SESSION_CLIENT,
       )).rejects.toBeInstanceOf(AuthException);
       expect(mockTwoFactorChallenges.lockEnabledFactor).toHaveBeenCalledExactlyOnceWith(mockUser.id);
@@ -1399,7 +1407,7 @@ describe('AuthService', () => {
       mockAuthRepository.lockUser.mockResolvedValue(null);
 
       await service.completeTwoFactorLogin(
-        { ...challenge, passwordFingerprint: passwordFingerprint(mockUser.passwordHash) },
+        { ...challenge, binding: passwordFingerprint(mockUser.passwordHash) },
         SESSION_CLIENT,
       );
 
@@ -1414,11 +1422,11 @@ describe('AuthService', () => {
    * of that state is written, and the session must commit with it rather than after it.
    */
   describe('completeTwoFactorEnrollment', () => {
-    const enrollment = {
+    const enrollment: TwoFactorChallenge = {
       id: 'challenge-2',
       userId: mockUser.id,
-      passwordFingerprint: passwordFingerprint(mockUser.passwordHash),
-      enrollment: true,
+      kind: 'enrollment',
+      binding: passwordFingerprint(mockUser.passwordHash),
       attempts: 1,
       expiresAt: new Date('2030-01-01T00:00:00.000Z'),
     };

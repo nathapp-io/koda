@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   OtpLibTwoFactorAuthProvider,
   TwoFactorAuthProvider,
+  hashRecoveryCode,
 } from '@nathapp/nestjs-auth-2fa';
 import { TwoFactorInvalidException } from '@nathapp/nestjs-common';
 import { bookkeeping } from '../../action-context/audit-coverage';
@@ -14,7 +15,6 @@ import { InstanceSecurityService } from './instance-security.service';
 import { twoFactorUnavailable } from './koda-two-factor-setting.provider';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { RecoveryCodeService } from './recovery-code.service';
-import { hashRecoveryCode } from './recovery-codes';
 
 /**
  * account-2fa US-002 — what the account page reads, and the pending enrollment it starts.
@@ -205,7 +205,7 @@ export class TwoFactorService {
    * Replaces the account's recovery codes and answers the ten new ones in the clear (US-004).
    *
    * The route's guards have already decided the two things this method must not re-decide: the password
-   * (`CurrentPasswordGuard`) and the second factor (`TwoFactorCodeGuard`, which consumed a TOTP step or a
+   * (`CurrentPasswordGuard`) and the second factor (`TwoFactorForceGuard`, which consumed a TOTP step or a
    * recovery code before the handler ran). What is left is the one transaction the spec asks for — the
    * replacement and its audit entry commit together, so a client never receives codes that a failed audit
    * rolled back.

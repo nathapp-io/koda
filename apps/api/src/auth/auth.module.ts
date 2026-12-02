@@ -11,6 +11,7 @@ import { AuthRepositoryModule } from './auth-repository.module';
 import { AuthSessionsModule } from './sessions/auth-sessions.module';
 import { PasswordResetStoreModule } from './password-reset/password-reset-store.module';
 import { TwoFactorModule } from './two-factor/two-factor.module';
+import { TwoFactorStoreModule } from './two-factor/two-factor-store.module';
 import { TwoFactorController } from './two-factor/two-factor.controller';
 
 type JwtFromRequestFunction = (req: unknown) => string | null;
@@ -113,6 +114,12 @@ export { KODA_TOKEN_COOKIE, KODA_REFRESH_COOKIE };
     // account-2fa US-001: registers @nathapp/nestjs-auth-2fa. US-002 wires the account routes
     // (`TwoFactorController`); the sign-in step and the library's guards arrive in US-003..US-008.
     TwoFactorModule,
+    // two-factor core-guard US-002: `TwoFactorForceGuard` is applied by this module's controllers, so Nest
+    // instantiates it in *this* module's injector and resolves its constructor here. Its recovery store now
+    // belongs to the leaf store module (the library's `recoveryCodes` registration injects it there), so the
+    // store module is imported for the guard alone. US-003 replaces the guard on these routes and US-004
+    // deletes it; this import goes with it.
+    TwoFactorStoreModule,
     NathappAuthModule.forRootAsync({
       imports: [ConfigModule, AuthRepositoryModule, AuthSessionsModule],
       inject: [ConfigService],

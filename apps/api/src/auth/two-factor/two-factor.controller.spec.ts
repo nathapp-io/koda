@@ -6,7 +6,8 @@ import { TwoFactorController } from './two-factor.controller';
 import type { TwoFactorEnableDto, TwoFactorSetupDto, TwoFactorStatusDto } from './dto/two-factor.dto';
 import type { TwoFactorService } from './two-factor.service';
 import { CurrentPasswordGuard } from './current-password.guard';
-import { TwoFactorCodeGuard } from './two-factor-code.guard';
+import { TwoFactorStepUpGuard } from './two-factor-step-up.guard';
+import { TwoFactorForceGuard } from '@nathapp/nestjs-auth-2fa';
 import { REQUIRES_METADATA } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { AUTH_LOGIN_LIMIT, AUTH_LOGIN_TTL_MS } from '../auth-throttle';
@@ -157,11 +158,11 @@ describe('TwoFactorController', () => {
     expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
   });
 
-  it('disable: carries the manage key, ordered password and factor guards, and returns an empty envelope', async () => {
+  it('AC-5: disable orders RequiresGuard, CurrentPasswordGuard, step-up fence and core force guard', async () => {
     const handler = TwoFactorController.prototype.disable as unknown as object;
     expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({ keys: ['auth.twoFactor.manage'], mode: 'all', enforcedBy: 'guard' });
     const guards = Reflect.getMetadata(GUARDS_METADATA, handler) as unknown[];
-    expect(guards).toEqual([RequiresGuard, CurrentPasswordGuard, TwoFactorCodeGuard]);
+    expect(guards).toEqual([RequiresGuard, CurrentPasswordGuard, TwoFactorStepUpGuard, TwoFactorForceGuard]);
     expect(Reflect.getMetadata('__httpCode__', handler)).toBe(200);
 
     const result = await controller.disable(user, { password: 'secret', '2fa': '123456' });
@@ -187,19 +188,15 @@ describe('TwoFactorController', () => {
     expect(Reflect.getMetadata(TTL_KEY, handler)).toBe(AUTH_LOGIN_TTL_MS);
   });
 
-  it('declares the manage key on recovery codes behind RequiresGuard, CurrentPasswordGuard and TwoFactorCodeGuard in that order', () => {
+  it('AC-6: declares recovery codes behind RequiresGuard, CurrentPasswordGuard, TwoFactorStepUpGuard and TwoFactorForceGuard in order', () => {
     const handler = TwoFactorController.prototype.regenerateRecoveryCodes as unknown as object;
 
     expect(reflector.get(REQUIRES_METADATA, handler)).toEqual({
       keys: ['auth.twoFactor.manage'], mode: 'all', enforcedBy: 'guard',
     });
     const guards = Reflect.getMetadata(GUARDS_METADATA, handler) as unknown[];
-    expect(guards).toContain(RequiresGuard);
-    expect(guards).toContain(CurrentPasswordGuard);
-    expect(guards).toContain(TwoFactorCodeGuard);
-    // The password is proved first, so a wrong one never reaches the code guard and never consumes a code.
-    expect(guards.indexOf(RequiresGuard)).toBeLessThan(guards.indexOf(CurrentPasswordGuard));
-    expect(guards.indexOf(CurrentPasswordGuard)).toBeLessThan(guards.indexOf(TwoFactorCodeGuard));
+    expect(guards).toEqual([RequiresGuard, CurrentPasswordGuard, TwoFactorStepUpGuard, TwoFactorForceGuard]);
+    // The password is proved first, before the read-only principal fence and core factor verification.
     expect(Reflect.getMetadata(IS_PUBLIC_KEY, handler)).toBeUndefined();
     expect(Reflect.getMetadata('__httpCode__', handler)).toBe(200);
   });

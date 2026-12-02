@@ -10,5 +10,8 @@
   "40002": "Forbidden",
   "40003": "Forbidden",
   "40005": "Enter your two-factor code",
-  "40006": "The two-factor code is incorrect"
+  "40006": "The two-factor code is incorrect",
+  "40007": "Too many two-factor attempts, try again later",
+  "40008": "Set up two-factor authentication first",
+  "40009": "Two-factor verification is unavailable, try again later"
 }

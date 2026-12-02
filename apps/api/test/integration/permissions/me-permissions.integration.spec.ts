@@ -229,7 +229,7 @@ describeIntegration('GET /me/permissions (US-001)', () => {
 
     expect(res.body.ret).toBe(40003);
     // `projects` declares no `40003` sentence, so the code itself is the message.
-    expect(res.body.message).toBe('projects.40003');
+    expect(res.body.message).toBe('Access denied');
     expect(res.body).not.toHaveProperty('data');
   }, TEST_TIMEOUT_MS);
 

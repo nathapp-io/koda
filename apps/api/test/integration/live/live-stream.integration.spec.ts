@@ -188,7 +188,8 @@ describeIntegration('GET /projects/:slug/events (PG)', () => {
   });
 
   it('refuses a non-member (403), an agent (403) and no token (401)', async () => {
-    await expectRefused(await stream('outsider'), 403, /forbidden/i);
+    // The error frame carries the exception's message, which is its i18n key since nathapp 4.9.
+    await expectRefused(await stream('outsider'), 403, /^projects\.40003$/);
     // The agent check throws before any await, so its rejection always beats
     // the header commit and maps to a real 403 status.
     expect((await stream('agent')).status).toBe(403);
@@ -202,7 +203,7 @@ describeIntegration('GET /projects/:slug/events (PG)', () => {
     await Promise.all(full.map((c) => c.next((m) => m.event === 'ready')));
 
     const extra = await stream('capper');
-    await expectRefused(extra, 429, /throttle/i);
+    await expectRefused(extra, 429, /^live\.429$/);
 
     full[0].close();
     await waitFor(() => registry.activeFor(ids.capper) === MAX_LIVE_STREAMS_PER_USER - 1);

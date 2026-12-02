@@ -1,11 +1,14 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcrypt';
 import { authenticator } from 'otplib';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
+import { JwtStrategyProvider } from '@nathapp/nestjs-auth';
+import { AUTH_CFG } from '../../../src/config/auth.config';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
-import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
-import { TwoFactorChallengeStore, hashChallengeToken, passwordFingerprint } from '../../../src/auth/two-factor/two-factor-challenge.store';
+import { generateRecoveryCodes, hashRecoveryCode } from '@nathapp/nestjs-auth-2fa';
+import { PrismaTwoFactorChallengeStore, hashChallengeToken, passwordFingerprint } from '../../../src/auth/two-factor/two-factor-challenge.store';
+import { RecoveryCodeService } from '../../../src/auth/two-factor/recovery-code.service';
 import { AuthSessionService } from '../../../src/auth/sessions/auth-session.service';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
@@ -85,8 +88,44 @@ describeDb('account 2FA disable (PG)', () => {
     expect(data(await request(server).get('/api/auth/2fa').set(auth()).expect(200))).toMatchObject({ enabled: false });
   });
 
-  it('AC-4: correct password and unused recovery code answer 200', async () => {
-    await disable({ password: TEST_PASSWORD, recoveryCode: recoveryCodes[0] }).expect(200);
+  it('AC-7: core force guard consumes the caller recovery code through the registered store', async () => {
+    const recoveryStore = app.get(RecoveryCodeService);
+    const consume = vi.spyOn(recoveryStore, 'consume');
+    try {
+      await disable({ password: TEST_PASSWORD, recoveryCode: recoveryCodes[0] }).expect(200);
+      expect(consume).toHaveBeenCalledTimes(1);
+      expect(consume).toHaveBeenCalledWith(expect.objectContaining({ id: userId }), recoveryCodes[0]);
+    } finally {
+      consume.mockRestore();
+    }
+  });
+
+  it('AC-9: recovery-code regeneration preserves the used row and deletes other old codes', async () => {
+    const preservedHash = hashRecoveryCode(recoveryCodes[0]);
+    const response = await request(server).post('/api/auth/2fa/recovery-codes').set(auth())
+      .send({ password: TEST_PASSWORD, recoveryCode: recoveryCodes[0] }).expect(200);
+    const newCodes = data<{ recoveryCodes: string[] }>(response).recoveryCodes;
+    expect(newCodes).toHaveLength(10);
+    const preserved = await db.twoFactorRecoveryCode.findUniqueOrThrow({ where: { userId_codeHash: { userId, codeHash: preservedHash } } });
+    expect(preserved.usedAt).toBeInstanceOf(Date);
+    expect(await db.twoFactorRecoveryCode.count({ where: { userId, codeHash: { not: preservedHash } } })).toBe(10);
+    const oldOther = await db.twoFactorRecoveryCode.findMany({ where: { userId, codeHash: { in: recoveryCodes.slice(1).map((code) => hashRecoveryCode(code)) } } });
+    expect(oldOther).toHaveLength(0);
+  });
+
+  it('AC-10: recoveryCode with 2fa is invalid and mutates neither factor nor code', async () => {
+    const response = await disable({ password: TEST_PASSWORD, recoveryCode: recoveryCodes[0], '2fa': authenticator.generate(secret) }).expect(403);
+    expect(response.body.ret).toBe(40006);
+    expect(await db.userTwoFactor.findUnique({ where: { userId } })).not.toBeNull();
+    const code = await db.twoFactorRecoveryCode.findUniqueOrThrow({ where: { userId_codeHash: { userId, codeHash: hashRecoveryCode(recoveryCodes[0]) } } });
+    expect(code.usedAt).toBeNull();
+  });
+
+  it('AC-11: recovery-code regeneration without an enabled factor answers 403/40008', async () => {
+    await db.userTwoFactor.delete({ where: { userId } });
+    const response = await request(server).post('/api/auth/2fa/recovery-codes').set(auth())
+      .send({ password: TEST_PASSWORD, recoveryCode: recoveryCodes[0] }).expect(403);
+    expect(response.body.ret).toBe(40008);
   });
 
   it('AC-5: wrong password answers 403 and leaves the factor', async () => {
@@ -169,7 +208,7 @@ describeDb('account 2FA disable (PG)', () => {
     const token = randomUUID();
     const challenge = await signInChallenge(token);
     const sessionCount = await db.authSession.count({ where: { userId } });
-    const store = app.get(TwoFactorChallengeStore);
+    const store = app.get(PrismaTwoFactorChallengeStore);
     const consume = store.consume.bind(store);
     const consumed = Promise.withResolvers<void>();
     const resume = Promise.withResolvers<void>();
@@ -240,6 +279,28 @@ describeDb('account 2FA disable (PG)', () => {
       await Promise.all([completion, disabling]);
       spy.mockRestore();
     }
+  });
+
+  it('AC-12: agent API keys are refused on disable and regeneration by CurrentPasswordGuard', async () => {
+    const rawKey = `agent-${randomUUID()}`;
+    const config = app.get<{ apiKeySecret: string }>(AUTH_CFG);
+    const agent = await db.agent.create({ data: {
+      name: 'Two factor agent', slug: randomUUID(), status: 'ACTIVE',
+      apiKeyHash: createHmac('sha256', config.apiKeySecret).update(rawKey).digest('hex'),
+    } });
+    await grantBaseline(db, { type: 'AGENT', id: agent.id });
+    await request(server).post('/api/auth/2fa/disable').set('Authorization', `Bearer ${rawKey}`)
+      .send({ password: TEST_PASSWORD, recoveryCode: recoveryCodes[0] }).expect(401);
+    await request(server).post('/api/auth/2fa/recovery-codes').set('Authorization', `Bearer ${rawKey}`)
+      .send({ password: TEST_PASSWORD, recoveryCode: recoveryCodes[0] }).expect(401);
+  });
+
+  it('AC-13: session-less user tokens are refused on disable and regeneration by CurrentPasswordGuard', async () => {
+    const legacy = app.get(JwtStrategyProvider).sign({ sub: userId, email, role: 'MEMBER', tokenVersion: 0 });
+    await request(server).post('/api/auth/2fa/disable').set('Authorization', `Bearer ${legacy}`)
+      .send({ password: TEST_PASSWORD, recoveryCode: recoveryCodes[0] }).expect(401);
+    await request(server).post('/api/auth/2fa/recovery-codes').set('Authorization', `Bearer ${legacy}`)
+      .send({ password: TEST_PASSWORD, recoveryCode: recoveryCodes[0] }).expect(401);
   });
 
   it('AC-11: missing password answers 403 without consuming the recovery code', async () => {

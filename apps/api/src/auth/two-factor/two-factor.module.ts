@@ -3,6 +3,7 @@ import {
   TwoFactorAuthModule,
   TwoFactorForceGuard,
   TwoFactorType,
+  recoveryCodeIsWellFormed,
   type TwoFactorAuthModuleOptionsWithoutProvider,
 } from '@nathapp/nestjs-auth-2fa';
 import { ApprovalEngineModule } from '../../approvals/approval-engine.module';
@@ -14,9 +15,9 @@ import { InstanceSecurityService } from './instance-security.service';
 import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider';
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { RecoveryCodeService } from './recovery-code.service';
-import { TwoFactorCodeGuard } from './two-factor-code.guard';
+import { TwoFactorStepUpGuard } from './two-factor-step-up.guard';
 import { TwoFactorChallengeGuard } from './two-factor-challenge.guard';
-import { TwoFactorChallengeStore } from './two-factor-challenge.store';
+import { PrismaTwoFactorChallengeStore } from './two-factor-challenge.store';
 import { TwoFactorStoreModule } from './two-factor-store.module';
 import { TwoFactorService } from './two-factor.service';
 
@@ -38,12 +39,16 @@ import { TwoFactorService } from './two-factor.service';
  * `AuthRepositoryModule` is the guard's one dependency — the same module `AuthModule` already imports, so
  * this adds no layer between auth and its repository.
  *
- * US-004 adds the two library-shaped guards the code routes list. The library module provides its guards
- * nowhere, so `TwoFactorForceGuard` is a provider here — its four tokens come from the dynamic module
- * above, which exports them — and `TwoFactorCodeGuard` wraps it with recovery-code consumption. Both are
- * exported for the same reason the others are: the controller that applies them lives in `AuthModule`.
+ * two-factor core-guard US-002 moves `RecoveryCodeService` down to `TwoFactorStoreModule` — the library's
+ * `recoveryCodes` registration injects it, and that factory sees only what its own `imports` export — and
+ * registers it as the library's recovery store. The service and the library guard use the instance exported
+ * by `TwoFactorStoreModule`; this module neither declares nor re-exports it.
  *
- * US-005 adds the sign-in challenge the disable route deletes: `TwoFactorChallengeStore` (its writes) and
+ * US-004 routes the code checks through the library's `TwoFactorForceGuard`; it is provided here because
+ * the library module provides no guards, and its four tokens come from the dynamic module above. It is
+ * exported for the same reason as the other route guards: the controller that applies it lives in `AuthModule`.
+ *
+ * US-005 adds the sign-in challenge the disable route deletes: `PrismaTwoFactorChallengeStore` (its writes) and
  * `TwoFactorChallengeGuard` (the claim a sign-in route makes before checking a code). They live here, not
  * in `AuthModule`, because they are two-factor data access like the rest; US-006 completes the sign-in
  * that reads them.
@@ -61,8 +66,11 @@ import { TwoFactorService } from './two-factor.service';
     ApprovalEngineModule,
     TwoFactorAuthModule.registerAsync({
       imports: [TwoFactorStoreModule],
-      inject: [PrismaTotpReplayStore],
-      useFactory: (replayStore: PrismaTotpReplayStore): TwoFactorAuthModuleOptionsWithoutProvider => ({
+      inject: [PrismaTotpReplayStore, RecoveryCodeService],
+      useFactory: (
+        replayStore: PrismaTotpReplayStore,
+        recoveryCodeService: RecoveryCodeService,
+      ): TwoFactorAuthModuleOptionsWithoutProvider => ({
         enabled: true,
         type: TwoFactorType.TOTP,
         issuer: 'Koda',
@@ -70,23 +78,31 @@ import { TwoFactorService } from './two-factor.service';
         replayProtection: true,
         replayStore,
         guardOptions: { from: 'body', field: '2fa' },
+        // two-factor core-guard US-002: the library's force guard consumes a recovery code through this
+        // registration. `recoveryCode` is the body field `TwoFactorCodeDto` names (and the one the guard
+        // wrapping it reads until US-003 replaces it), and `isWellFormed` refuses anything that is not one of
+        // the printed `XXXXX-XXXXX` codes before a database round trip.
+        recoveryCodes: {
+          store: recoveryCodeService,
+          field: 'recoveryCode',
+          isWellFormed: recoveryCodeIsWellFormed(),
+        },
       }),
       twoFactorSettingProvider: { useExisting: KodaTwoFactorSettingProvider },
     }),
   ],
   controllers: [InstanceSecurityController],
   providers: [
-    TwoFactorService, RecoveryCodeService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorCodeGuard,
-    TwoFactorChallengeStore, TwoFactorChallengeGuard, InstanceSecurityService, InstanceSecurityRouteCommands,
+    TwoFactorService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorStepUpGuard,
+    PrismaTwoFactorChallengeStore, TwoFactorChallengeGuard, InstanceSecurityService, InstanceSecurityRouteCommands,
   ],
   exports: [
     TwoFactorAuthModule,
     TwoFactorService,
-    RecoveryCodeService,
     CurrentPasswordGuard,
     TwoFactorForceGuard,
-    TwoFactorCodeGuard,
-    TwoFactorChallengeStore,
+    TwoFactorStepUpGuard,
+    PrismaTwoFactorChallengeStore,
     TwoFactorChallengeGuard,
     InstanceSecurityService,
   ],

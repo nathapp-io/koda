@@ -21,7 +21,7 @@ const PASSWORD_FIELD = 'password';
  * carries and compares it with the stored hash; a missing or wrong one is the same 403 that
  * `ChangePassword` answers, so the client shows one message.
  *
- * It only reads, and it runs before `TwoFactorCodeGuard` (US-004): a wrong password must never consume a
+ * It only reads, and it runs before `TwoFactorForceGuard` (US-004): a wrong password must never consume a
  * TOTP step or a recovery code.
  *
  * The guards run before the validation pipe, so the body read here is the parsed JSON as the client sent

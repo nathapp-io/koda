@@ -222,7 +222,7 @@ describeIntegration('webhook route permission keys (US-005)', () => {
 
     expect(res.status).toBe(403);
     expect(res.body.ret).toBe(40003);
-    expect(res.body.message).toBe('projects.40003');
+    expect(res.body.message).toBe('Access denied');
   }, TIMEOUT);
 
   it('AC-11: project-admin binding gets 404 for a webhook belonging to another project', async () => {

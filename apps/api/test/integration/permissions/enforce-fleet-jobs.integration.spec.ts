@@ -457,6 +457,6 @@ describeIntegration('fleet job and ticket fleet-job route keys (US-003)', () => 
     expect(res.status).toBe(403);
     expect(res.body.ret).toBe(40003);
     // `projects` has no 40003 sentence, so the i18n lookup answers the key itself.
-    expect(res.body.message).toBe('projects.40003');
+    expect(res.body.message).toBe('Access denied');
   }, TIMEOUT);
 });

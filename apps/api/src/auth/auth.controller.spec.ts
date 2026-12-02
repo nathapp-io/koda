@@ -10,11 +10,14 @@ import {
 import { IS_PUBLIC_KEY } from '@nathapp/nestjs-auth';
 import { PermissionService } from '../permissions/permission.service';
 import { REQUIRES_METADATA } from '../permissions/requires.decorator';
+import { RequiresGuard } from '../permissions/requires.guard';
+import { TwoFactorChallengeGuard } from './two-factor/two-factor-challenge.guard';
 import { refreshClientOf, sessionClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
 import { TRUSTED_PROXIES } from '../common/trusted-proxies';
-import { TwoFactorForceGuard } from '@nathapp/nestjs-auth-2fa';
+import { TwoFactorForceGuard, type TwoFactorChallenge } from '@nathapp/nestjs-auth-2fa';
+import { TwoFactorStepUpGuard } from './two-factor/two-factor-step-up.guard';
 import { RecoveryCodeService } from './two-factor/recovery-code.service';
-import { TwoFactorChallengeStore } from './two-factor/two-factor-challenge.store';
+import { PrismaTwoFactorChallengeStore } from './two-factor/two-factor-challenge.store';
 import { TwoFactorEnrollmentResponseDto } from './two-factor/dto/two-factor.dto';
 import { AUTH_LOGIN_LIMIT, AUTH_LOGIN_TTL_MS } from './auth-throttle';
 
@@ -84,13 +87,17 @@ const mockUser = {
           useValue: { can: vi.fn(async () => ({ allowed: true, reason: 'granted' })) },
         },
         // account-2fa: the sign-in completion route lists `TwoFactorChallengeGuard` and
-        // `TwoFactorCodeGuard`, so the module context instantiates both and their dependencies have to
+        // `TwoFactorForceGuard`, so the module context instantiates both and their dependencies have to
         // resolve here. This suite asserts the controller's metadata and handlers, never a 2FA decision.
-        { provide: TwoFactorChallengeStore, useValue: { create: vi.fn(), claimAttempt: vi.fn(), consume: vi.fn() } },
+        { provide: PrismaTwoFactorChallengeStore, useValue: { issue: vi.fn(), claimAttempt: vi.fn(), consume: vi.fn() } },
         { provide: RecoveryCodeService, useValue: { consume: vi.fn(async () => true), replace: vi.fn(), remaining: vi.fn() } },
+        { provide: TwoFactorStepUpGuard, useValue: { canActivate: vi.fn(() => true) } },
         { provide: TwoFactorForceGuard, useValue: { canActivate: vi.fn(async () => true) } },
       ],
-    }).compile();
+    })
+      .overrideGuard(TwoFactorStepUpGuard).useValue({ canActivate: vi.fn(() => true) })
+      .overrideGuard(TwoFactorForceGuard).useValue({ canActivate: vi.fn(async () => true) })
+      .compile();
 
     controller = moduleRef.get<AuthController>(AuthController);
     authService = moduleRef.get<AuthService>(AuthService);
@@ -134,6 +141,12 @@ const mockUser = {
   });
 
   describe('POST /auth/login/2fa', () => {
+    it('AC-4: orders RequiresGuard, challenge claim, step-up fence, then core force verification', () => {
+      expect(Reflect.getMetadata('__guards__', AuthController.prototype.completeTwoFactorLogin)).toEqual([
+        RequiresGuard, TwoFactorChallengeGuard, TwoFactorStepUpGuard, TwoFactorForceGuard,
+      ]);
+    });
+
     it('AC-2: carries the configured login throttle limit and ttl', () => {
       const handler = AuthController.prototype.completeTwoFactorLogin;
       expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(AUTH_LOGIN_LIMIT);
@@ -145,7 +158,14 @@ const mockUser = {
     });
 
     it('completes the sign-in for the challenge the guard claimed, with the presented client', async () => {
-      const challenge = { id: 'challenge-1', userId: mockUser.id };
+      const challenge: TwoFactorChallenge = {
+        id: 'challenge-1',
+        userId: mockUser.id,
+        kind: 'signIn',
+        binding: 'fingerprint-of-stored-hash',
+        attempts: 1,
+        expiresAt: new Date('2030-01-01T00:00:00.000Z'),
+      };
 
       const result = await controller.completeTwoFactorLogin(
         { challengeToken: 'tok-1', '2fa': '123456' },
@@ -165,7 +185,14 @@ const mockUser = {
 
   describe('US-008 enrollment at sign-in', () => {
     /** The challenge `TwoFactorChallengeGuard` claims and puts on the request for these routes. */
-    const ENROLLMENT_CHALLENGE = { id: 'challenge-2', userId: mockUser.id, enrollment: true };
+    const ENROLLMENT_CHALLENGE: TwoFactorChallenge = {
+      id: 'challenge-2',
+      userId: mockUser.id,
+      kind: 'enrollment',
+      binding: 'fingerprint-of-stored-hash',
+      attempts: 1,
+      expiresAt: new Date('2030-01-01T00:00:00.000Z'),
+    };
 
     it.each([
       ['startTwoFactorEnrollment', 'session.login'],

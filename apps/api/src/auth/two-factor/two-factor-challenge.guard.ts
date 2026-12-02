@@ -1,11 +1,19 @@
 import { type CanActivate, type ExecutionContext, Injectable, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import type { TwoFactorChallenge } from '@nathapp/nestjs-auth-2fa';
 import { AuthException } from '@nathapp/nestjs-common';
 import { runWithActionContext } from '../../action-context/action-context';
 import { bookkeeping } from '../../action-context/audit-coverage';
-import { TwoFactorChallengeStore, type ClaimedChallenge } from './two-factor-challenge.store';
+import {
+  MAX_CHALLENGE_ATTEMPTS,
+  PrismaTwoFactorChallengeStore,
+  type ChallengeKind,
+} from './two-factor-challenge.store';
 
-export type ChallengeKind = 'signIn' | 'enrollment';
+// The kind lives with the store that maps it onto the enrollment column; re-exported here so the route
+// decorators and their readers keep importing it from this file.
+export type { ChallengeKind } from './two-factor-challenge.store';
+
 export const TWO_FACTOR_CHALLENGE_KIND = 'koda:two-factor-challenge-kind';
 export const TwoFactorChallengeKind = (kind: ChallengeKind) => SetMetadata(TWO_FACTOR_CHALLENGE_KIND, kind);
 
@@ -13,7 +21,7 @@ export const TwoFactorChallengeKind = (kind: ChallengeKind) => SetMetadata(TWO_F
 export interface TwoFactorChallengedRequest {
   user?: { id: string };
   body?: unknown;
-  twoFactorChallenge?: ClaimedChallenge;
+  twoFactorChallenge?: TwoFactorChallenge;
 }
 
 /**
@@ -24,7 +32,7 @@ export interface TwoFactorChallengedRequest {
 @Injectable()
 export class TwoFactorChallengeGuard implements CanActivate {
   constructor(
-    private readonly challenges: TwoFactorChallengeStore,
+    private readonly challenges: PrismaTwoFactorChallengeStore,
     private readonly reflector: Reflector,
   ) {}
 
@@ -38,7 +46,8 @@ export class TwoFactorChallengeGuard implements CanActivate {
       { actor: { type: 'SYSTEM', id: 'anonymous' }, origin: 'rest' },
       () => bookkeeping('auth.two-factor-verify', () => this.challenges.claimAttempt(
         typeof presented === 'string' ? presented : '',
-        kind === 'enrollment',
+        kind,
+        MAX_CHALLENGE_ATTEMPTS,
       )),
     );
     if (challenge === null) throw new AuthException({}, 'auth.twoFactorChallengeInvalid');

@@ -314,7 +314,7 @@ describeIntegration('project access and project lists read bindings (US-002, PG)
 
     expect(res.status).toBe(403);
     expect(res.body.ret).toBe(40003);
-    expect(res.body.message).toBe('projects.40003');
+    expect(res.body.message).toBe('Access denied');
   }, TEST_TIMEOUT_MS);
 
   it('US-001 AC-12: a global admin with no source in p1 lists the members through project.read', async () => {

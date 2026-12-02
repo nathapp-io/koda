@@ -1,4 +1,5 @@
 import { Prisma } from '../../generated/prisma/client';
+import { currentContext, runWithActionContext, type ActionContext } from '../../action-context/action-context';
 import { currentBookkeepingReason, type BookkeepingReason } from '../../action-context/audit-coverage';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
@@ -86,5 +87,50 @@ describe('PrismaTotpReplayStore', () => {
     // check from reading it as an unaudited write.
     expect(reasonDuringDelete).toBe('auth.two-factor-verify');
     expect(reasonDuringInsert).toBe('auth.two-factor-verify');
+  });
+
+  /**
+   * two-factor-core-guard US-002 — the claim is written from inside a guard, where no request context
+   * exists yet (guards run before the interceptor that opens it), and a write with no action context is
+   * refused in test and dev. The store therefore opens a system context of its own, and only when there is
+   * none to inherit.
+   */
+  it('AC-5: claims under the SYSTEM anonymous context when the caller has none', async () => {
+    let contextDuringDelete: ActionContext | undefined;
+    let contextDuringInsert: ActionContext | undefined;
+    deleteExpiredReplayClaim.mockImplementation(async () => {
+      contextDuringDelete = currentContext();
+      return 0;
+    });
+    insertReplayClaim.mockImplementation(async () => {
+      contextDuringInsert = currentContext();
+    });
+
+    await store.consume('k1', 60_000);
+
+    // Both statements of the claim, not just the insert: a context that ended before the delete would
+    // leave the first write of the pair refused.
+    expect(contextDuringDelete).toMatchObject({ actor: { type: 'SYSTEM', id: 'anonymous' }, origin: 'rest' });
+    expect(contextDuringInsert).toMatchObject({ actor: { type: 'SYSTEM', id: 'anonymous' }, origin: 'rest' });
+  });
+
+  it('AC-6: claims inside the caller’s action context when it has one', async () => {
+    const callerContext = { actor: { type: 'USER', id: 'u1' }, origin: 'rest' } as const;
+    let contextDuringInsert: ActionContext | undefined;
+    let callerSeen: ActionContext | undefined;
+    insertReplayClaim.mockImplementation(async () => {
+      contextDuringInsert = currentContext();
+    });
+
+    await runWithActionContext(callerContext, async () => {
+      callerSeen = currentContext();
+      await store.consume('k1', 60_000);
+    });
+
+    // The very same context, not a copy of it: re-opening one would also reset the correlation id the
+    // enclosing request shares with its other writes.
+    expect(contextDuringInsert).toBe(callerSeen);
+    expect(contextDuringInsert?.actor).toEqual({ type: 'USER', id: 'u1' });
+    expect(contextDuringInsert?.origin).toBe('rest');
   });
 });
