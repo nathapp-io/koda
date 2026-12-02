@@ -3,6 +3,7 @@ import { PrismaModule } from '@nathapp/nestjs-prisma';
 import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider';
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
+import { RecoveryCodeService } from './recovery-code.service';
 
 /**
  * account-2fa US-001 — the 2FA data layer, a leaf module.
@@ -18,10 +19,25 @@ import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
  *
  * The repository is exported so the library module can reach the two providers built on it; it is never
  * imported by a consumer module (spec §"US-001": do not expose it as a business interface).
+ *
+ * `RecoveryCodeService` lives here rather than in `TwoFactorModule` from two-factor core-guard US-002 on:
+ * the library's recovery store is one of the things the `registerAsync` factory has to inject, and that
+ * factory resolves only what this module exports. `TwoFactorModule` imports it from here — it neither
+ * declares nor re-exports it.
  */
 @Module({
   imports: [PrismaModule],
-  providers: [PrismaTwoFactorRepository, PrismaTotpReplayStore, KodaTwoFactorSettingProvider],
-  exports: [PrismaTwoFactorRepository, PrismaTotpReplayStore, KodaTwoFactorSettingProvider],
+  providers: [
+    PrismaTwoFactorRepository,
+    PrismaTotpReplayStore,
+    KodaTwoFactorSettingProvider,
+    RecoveryCodeService,
+  ],
+  exports: [
+    PrismaTwoFactorRepository,
+    PrismaTotpReplayStore,
+    KodaTwoFactorSettingProvider,
+    RecoveryCodeService,
+  ],
 })
 export class TwoFactorStoreModule {}

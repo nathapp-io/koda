@@ -1,6 +1,21 @@
+import { createHash } from 'node:crypto';
+import type { IPrincipal } from '@nathapp/nestjs-auth';
+import * as twoFactorCore from '@nathapp/nestjs-auth-2fa';
+import { currentContext, type ActionContext } from '../../action-context/action-context';
+import { currentBookkeepingReason, type BookkeepingReason } from '../../action-context/audit-coverage';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { RecoveryCodeService } from './recovery-code.service';
 import { hashRecoveryCode } from './recovery-codes';
+
+/**
+ * two-factor-core-guard US-002 — the library's helper is *wrapped*, not replaced: it answers the same
+ * sha256 hex, but the wrap is observable, so a test can tell the library helper from the app's own copy of
+ * it. Nothing else about the package changes for this spec.
+ */
+vi.mock('@nathapp/nestjs-auth-2fa', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@nathapp/nestjs-auth-2fa')>();
+  return { ...actual, hashRecoveryCode: vi.fn((code: string) => actual.hashRecoveryCode(code)) };
+});
 
 /**
  * account-2fa US-003 — the plaintext/hash split of `replace`.
@@ -67,14 +82,44 @@ describe('RecoveryCodeService.replace', () => {
       ['u1', codes.map(hashRecoveryCode), hashRecoveryCode(authorizing)],
     ]);
   });
+
+  /**
+   * two-factor-core-guard US-002 — `replace` draws and hashes with the library's helpers now, so the set a
+   * client is handed is the set the library would hand it and every stored row is the library's hash.
+   */
+  it('AC-4: replaces the set with ten distinct codes of the printed shape', async () => {
+    const codes = await service.replace('u1');
+
+    expect(codes).toHaveLength(10);
+    expect(new Set(codes).size).toBe(10);
+    for (const code of codes) expect(code).toMatch(/^[A-Z2-7]{5}-[A-Z2-7]{5}$/);
+  });
+
+  it('AC-4: stores the library hash of each returned code, in the order it returned them', async () => {
+    const codes = await service.replace('u1');
+
+    expect(repo.replaceRecoveryCodes.mock.calls).toEqual([
+      ['u1', codes.map((code) => twoFactorCore.hashRecoveryCode(code)), undefined],
+    ]);
+  });
+
+  it('AC-4: hashes through the library helper, once per code', async () => {
+    const hashSpy = vi.mocked(twoFactorCore.hashRecoveryCode);
+    hashSpy.mockClear();
+
+    const codes = await service.replace('u1');
+
+    expect(hashSpy.mock.calls.map(([code]) => code)).toEqual(codes);
+  });
 });
 
 /**
- * account-2fa US-004 — consuming a recovery code.
+ * two-factor-core-guard US-002 — the recovery store the library's force guard calls.
  *
- * The consumption is one conditional statement in the repository (`{ userId, codeHash, usedAt: null }`),
- * so the service's whole job is the hash and the answer: the plaintext never leaves it, and only a changed
- * row means the code was still unused.
+ * `consume(user, code)` is the core `TwoFactorRecoveryStore` method: the principal is the guard's, not a
+ * bare id, and the call opens the action context a guard has none of (guards run before the interceptor
+ * that opens the request's) and the bookkeeping reason a verification writes under. The hash stays the
+ * one an earlier set stored, so existing codes keep verifying.
  */
 describe('RecoveryCodeService.consume', () => {
   let repo: {
@@ -93,15 +138,55 @@ describe('RecoveryCodeService.consume', () => {
     service = new RecoveryCodeService(repo as unknown as PrismaTwoFactorRepository);
   });
 
-  it('AC-2 guard: marks the code used through its stored hash, for the user it was given', async () => {
-    const accepted = await service.consume('u1', 'abcde fghij');
+  it('AC-1: spends the sha256 hex of the normalized code, for the principal’s user id', async () => {
+    await service.consume({ id: 'u1' } as IPrincipal, 'abcde fghij');
 
-    expect(accepted).toBe(true);
-    expect(repo.consumeRecoveryCode.mock.calls).toEqual([['u1', hashRecoveryCode('ABCDE-FGHIJ')]]);
+    expect(repo.consumeRecoveryCode.mock.calls).toEqual([
+      ['u1', createHash('sha256').update('ABCDEFGHIJ').digest('hex')],
+    ]);
+  });
+
+  it('AC-1: resolves the boolean the repository answered', async () => {
+    repo.consumeRecoveryCode.mockResolvedValueOnce(false);
+    await expect(service.consume({ id: 'u1' } as IPrincipal, 'abcde fghij')).resolves.toBe(false);
+
+    repo.consumeRecoveryCode.mockResolvedValueOnce(true);
+    await expect(service.consume({ id: 'u1' } as IPrincipal, 'abcde fghij')).resolves.toBe(true);
+  });
+
+  it('AC-2: spends the code inside the user’s action context, from the rest entry point', async () => {
+    let seen: ActionContext | undefined;
+    repo.consumeRecoveryCode.mockImplementationOnce(async () => {
+      seen = currentContext();
+      return true;
+    });
+
+    await service.consume({ id: 'u1' } as IPrincipal, 'ABCDE-FGHIJ');
+
+    expect(seen).toMatchObject({ actor: { type: 'USER', id: 'u1' }, origin: 'rest' });
+  });
+
+  it('AC-2: spends the code under the auth.two-factor-verify bookkeeping reason', async () => {
+    let seen: BookkeepingReason | undefined;
+    repo.consumeRecoveryCode.mockImplementationOnce(async () => {
+      seen = currentBookkeepingReason();
+      return true;
+    });
+
+    await service.consume({ id: 'u1' } as IPrincipal, 'ABCDE-FGHIJ');
+
+    // The consume is bookkeeping, not an audited action: the reason keeps it out of the scope tally.
+    expect(seen).toBe('auth.two-factor-verify');
+  });
+
+  it('AC-3: answers false for a principal with no id, without touching the repository', async () => {
+    await expect(service.consume({ id: undefined } as unknown as IPrincipal, 'ABCDE-FGHIJ')).resolves.toBe(false);
+
+    expect(repo.consumeRecoveryCode).not.toHaveBeenCalled();
   });
 
   it('never hands the repository a plaintext code', async () => {
-    await service.consume('u1', 'ABCDE-FGHIJ');
+    await service.consume({ id: 'u1' } as IPrincipal, 'ABCDE-FGHIJ');
 
     const [, stored] = repo.consumeRecoveryCode.mock.calls[0] as [string, string];
     expect(stored).not.toBe('ABCDE-FGHIJ');
@@ -111,12 +196,12 @@ describe('RecoveryCodeService.consume', () => {
   it('answers false when the code was already used, unknown, or another user’s', async () => {
     repo.consumeRecoveryCode.mockResolvedValueOnce(false);
 
-    await expect(service.consume('u1', 'ABCDE-FGHIJ')).resolves.toBe(false);
+    await expect(service.consume({ id: 'u1' } as IPrincipal, 'ABCDE-FGHIJ')).resolves.toBe(false);
   });
 
   it('propagates a failed write instead of reporting a consumed code', async () => {
     repo.consumeRecoveryCode.mockRejectedValueOnce(new Error('dead connection'));
 
-    await expect(service.consume('u1', 'ABCDE-FGHIJ')).rejects.toThrow('dead connection');
+    await expect(service.consume({ id: 'u1' } as IPrincipal, 'ABCDE-FGHIJ')).rejects.toThrow('dead connection');
   });
 });

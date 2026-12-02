@@ -1,4 +1,5 @@
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
+import type { IPrincipal } from '@nathapp/nestjs-auth';
 import { TwoFactorForceGuard, type TwoFactorChallenge } from '@nathapp/nestjs-auth-2fa';
 import { AuthException, TwoFactorInvalidException } from '@nathapp/nestjs-common';
 import { runWithActionContext } from '../../action-context/action-context';
@@ -67,8 +68,10 @@ export class TwoFactorCodeGuard implements CanActivate {
   private async verify(ctx: ExecutionContext, userId: string, recoveryCode: unknown): Promise<boolean> {
     if (typeof recoveryCode === 'string' && recoveryCode.length > 0) {
       // True means this request won the single use: a used, unknown or malformed code is one refusal, so
-      // a client that guesses cannot tell a code it already spent from one that never existed.
-      if (!(await this.recoveryCodes.consume(userId, recoveryCode))) throw new TwoFactorInvalidException();
+      // a client that guesses cannot tell a code it already spent from one that never existed. The store
+      // takes the library's `IPrincipal` now (two-factor core-guard US-002); only the id is read.
+      const user = { id: userId } as IPrincipal;
+      if (!(await this.recoveryCodes.consume(user, recoveryCode))) throw new TwoFactorInvalidException();
       return true;
     }
 

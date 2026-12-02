@@ -8,6 +8,7 @@ import {
   TwoFactorSettingProvider,
   TwoFactorType,
   type TwoFactorAuthModuleOptions,
+  type TwoFactorRecoveryOptions,
 } from '@nathapp/nestjs-auth-2fa';
 import { GlobalStubsModule } from '../../common/test-helpers/global-stubs.module';
 import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../../config/two-factor.config';
@@ -19,6 +20,7 @@ import { TwoFactorModule } from './two-factor.module';
 import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider';
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
+import { RecoveryCodeService } from './recovery-code.service';
 import { TwoFactorCodeGuard } from './two-factor-code.guard';
 import { PrismaTwoFactorChallengeStore } from './two-factor-challenge.store';
 
@@ -51,6 +53,13 @@ describe('TwoFactorModule', () => {
   afterEach(async () => {
     await moduleRef?.close();
   });
+
+  /** The recovery registration the factory built; a module that registered none fails here, not in a guard. */
+  const recoveryOptions = (): TwoFactorRecoveryOptions => {
+    const recovery = moduleRef.get<TwoFactorAuthModuleOptions>(TWO_FACTOR_AUTH_MODULE_OPTIONS).recoveryCodes;
+    if (recovery === undefined) throw new Error('TwoFactorModule registered no recoveryCodes options');
+    return recovery;
+  };
 
   it('AC-5: resolves TWO_FACTOR_AUTH_PROVIDER to the otplib TOTP provider', () => {
     expect(moduleRef.get(TWO_FACTOR_AUTH_PROVIDER)).toBeInstanceOf(OtpLibTwoFactorAuthProvider);
@@ -92,6 +101,42 @@ describe('TwoFactorModule', () => {
     const options = moduleRef.get<TwoFactorAuthModuleOptions>(TWO_FACTOR_AUTH_MODULE_OPTIONS);
 
     expect(options.replayStore).toBe(moduleRef.get(PrismaTotpReplayStore));
+  });
+
+  /**
+   * two-factor-core-guard US-002 — the recovery codes are the library's recovery store now: the force guard
+   * calls `recoveryCodes.store.consume(user, code)`, so the registered store has to be the account
+   * service's very instance (not a second one two-factoring the same table differently), and the body field
+   * it reads has to be the one koda's recovery-code DTO uses.
+   */
+  it('AC-7: registers the injected RecoveryCodeService as the recovery store', () => {
+    expect(recoveryOptions().store).toBe(moduleRef.get(RecoveryCodeService, { strict: false }));
+    expect(recoveryOptions().store).toBeInstanceOf(RecoveryCodeService);
+  });
+
+  it('AC-7: reads the recovery code from the recoveryCode body field', () => {
+    expect(recoveryOptions().field).toBe('recoveryCode');
+  });
+
+  it('AC-8: the registered isWellFormed accepts a printed recovery code', () => {
+    const isWellFormed = recoveryOptions().isWellFormed;
+
+    expect(isWellFormed).toBeTypeOf('function');
+    expect(isWellFormed?.('ABCDE-FGHIJ')).toBe(true);
+  });
+
+  it('AC-8: the registered isWellFormed refuses a code that is not one of ours', () => {
+    expect(recoveryOptions().isWellFormed?.('abc')).toBe(false);
+  });
+
+  /**
+   * The store moved to the leaf module, so this module neither declares nor exports it (Nest refuses to
+   * export a provider a module does not have, and nothing outside imports it from here).
+   */
+  it('AC-9: exports no RecoveryCodeService', () => {
+    const exported: unknown[] = Reflect.getMetadata('exports', TwoFactorModule) ?? [];
+
+    expect(exported).not.toContain(RecoveryCodeService);
   });
 
   it('keeps the repository module-private: it resolves inside the store module only', () => {

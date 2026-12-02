@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto';
 import * as bcrypt from 'bcrypt';
 import { authenticator } from 'otplib';
 import request from 'supertest';
+import type { IPrincipal } from '@nathapp/nestjs-auth';
 import { NathApplication } from '@nathapp/nestjs-app';
+import { hashRecoveryCode as coreHashRecoveryCode } from '@nathapp/nestjs-auth-2fa';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
 import { RecoveryCodeService } from '../../../src/auth/two-factor/recovery-code.service';
+import { TwoFactorModule } from '../../../src/auth/two-factor/two-factor.module';
 import { TwoFactorService } from '../../../src/auth/two-factor/two-factor.service';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
@@ -239,8 +242,8 @@ describeDb('account 2FA recovery-code regeneration (PG)', () => {
     const actor = { type: 'USER' as const, id: userId };
 
     const answers = await Promise.all([
-      withTestActor(actor, () => recoveryCodes.consume(userId, before[0])),
-      withTestActor(actor, () => recoveryCodes.consume(userId, before[0])),
+      withTestActor(actor, () => recoveryCodes.consume({ id: userId } as IPrincipal, before[0])),
+      withTestActor(actor, () => recoveryCodes.consume({ id: userId } as IPrincipal, before[0])),
     ]);
 
     expect(answers.filter(Boolean)).toHaveLength(1);
@@ -289,5 +292,38 @@ describeDb('account 2FA recovery-code regeneration (PG)', () => {
 
     expect(answer).toMatchObject({ httpStatus: 409 });
     expect(await codeRows()).toEqual([]);
+  });
+
+  /**
+   * two-factor-core-guard US-002 — the recovery store belongs to the leaf store module now, so the running
+   * application must boot without `TwoFactorModule` exporting it, and the regeneration path it serves must
+   * keep storing exactly the core hash of every code it printed.
+   */
+  it('US-002 AC-10: boots without exporting the recovery store and stores core-hashed codes', async () => {
+    // The app booted in `beforeAll`; the module is the one it booted with.
+    expect(Reflect.getMetadata('exports', TwoFactorModule) ?? []).not.toContain(RecoveryCodeService);
+    // …and the store the module registered is reachable, so it is provided somewhere in the graph.
+    expect(app.get(RecoveryCodeService, { strict: false })).toBeInstanceOf(RecoveryCodeService);
+
+    const secret = await enrol();
+    const totp = await regenerate({ password: TEST_PASSWORD, '2fa': authenticator.generate(secret) }).expect(200);
+
+    const codes = data<RecoveryCodesBody>(totp).recoveryCodes;
+    expect(codes).toHaveLength(10);
+    expect((await codeRows()).map(({ codeHash }) => codeHash).sort()).toEqual(
+      codes.map((code) => coreHashRecoveryCode(code)).sort(),
+    );
+
+    resetThrottle(app);
+    const before = await seedRecoveryCodes();
+    const byCode = await regenerate({ password: TEST_PASSWORD, recoveryCode: before[0] }).expect(200);
+
+    const replaced = data<RecoveryCodesBody>(byCode).recoveryCodes;
+    // The authorizing code's row survives with the core hash of the code the client presented…
+    expect((await codeRow(before[0]))?.codeHash).toBe(coreHashRecoveryCode(before[0]));
+    expect((await codeRow(before[0]))?.usedAt).toBeInstanceOf(Date);
+    // …and only the new set is usable, stored under the core hash of each returned code.
+    const usable = (await codeRows()).filter(({ usedAt }) => usedAt === null).map(({ codeHash }) => codeHash).sort();
+    expect(usable).toEqual(replaced.map((code) => coreHashRecoveryCode(code)).sort());
   });
 });

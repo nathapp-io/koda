@@ -77,7 +77,8 @@ describe('TwoFactorCodeGuard', () => {
 
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
 
-    expect(consume.mock.calls).toEqual([[user.id, 'ABCDE-FGHIJ']]);
+    // The store is the library's now (two-factor core-guard US-002): it takes the principal, not a bare id.
+    expect(consume.mock.calls).toEqual([[{ id: user.id }, 'ABCDE-FGHIJ']]);
     expect(canActivate).not.toHaveBeenCalled();
   });
 

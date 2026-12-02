@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   OtpLibTwoFactorAuthProvider,
   TwoFactorAuthProvider,
+  hashRecoveryCode,
 } from '@nathapp/nestjs-auth-2fa';
 import { TwoFactorInvalidException } from '@nathapp/nestjs-common';
 import { bookkeeping } from '../../action-context/audit-coverage';
@@ -14,7 +15,6 @@ import { InstanceSecurityService } from './instance-security.service';
 import { twoFactorUnavailable } from './koda-two-factor-setting.provider';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { RecoveryCodeService } from './recovery-code.service';
-import { hashRecoveryCode } from './recovery-codes';
 
 /**
  * account-2fa US-002 — what the account page reads, and the pending enrollment it starts.
