@@ -105,6 +105,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    *
    * #399: with no thread-capable runner enrolled, the fleet is not set up yet and there is nothing to judge against;
    * the thread is accepted and queues as before. Stored capabilities were validated by parseCapabilities at enroll/sync.
+   *
+   * thread-images US-007: `images` adds the image rule to the same judgement, so a turn whose images no candidate
+   * runner can receive is refused before it writes anything.
    */
   async threadServeMisfit(need: ThreadServeNeed): Promise<ThreadCapabilityMisfit | null> {
     const select = { capabilities: true, enabled: true } as const;
@@ -121,7 +124,10 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (need.enabledOnly && !runner.enabled && pinned.length > 0) return 'thread_backend';
       const misfit = need.modesOnly
         ? threadModeMisfit(need.mode, capabilities)
-        : threadCapabilityMisfit({ backend: need.backend, kind: need.kind, mode: need.mode, enabled: true, action: 'SESSION' }, capabilities);
+        : threadCapabilityMisfit({
+          backend: need.backend, kind: need.kind, mode: need.mode, enabled: true, action: 'SESSION',
+          ...(need.images ? { images: true as const } : {}),
+        }, capabilities);
       // One runner that can host the thread is enough.
       if (misfit === null) return null;
       if (furthest === null || THREAD_MISFIT_ORDER[misfit] > THREAD_MISFIT_ORDER[furthest]) furthest = misfit;
@@ -589,7 +595,17 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         // #436: a send that would queue a new turn is refused when no runner can host the thread's backend, mode or kind.
         // Like every refusal above it runs before the sequence is allocated, so a refused send writes nothing.
         const feedsLiveSession = currentAfterLock?.state === 'RUNNING' && Boolean(currentAfterLock.runnerId);
-        if (input.assertServed && !feedsLiveSession) await input.assertServed(serveNeedOf(thread));
+        // thread-images US-007: a send with images needs a runner that can receive them, and that holds for a live
+        // session too — the image is handed to the hosting runner, which would refuse it after the message was
+        // written. The turn is judged on the live job's own runner, exactly where the THREAD_INPUT goes.
+        if (input.assertServed) {
+          if (imageIds.length > 0) {
+            const liveRunnerId = feedsLiveSession ? currentAfterLock?.runnerId ?? null : null;
+            await input.assertServed({ ...serveNeedOf(thread), images: true, ...(liveRunnerId ? { runnerId: liveRunnerId } : {}) });
+          } else if (!feedsLiveSession) {
+            await input.assertServed(serveNeedOf(thread));
+          }
+        }
 
         // A completed out-of-band message can sit at or above the counter, so the shared allocator takes the higher.
         const seq = await allocateThreadSeq(this.prisma.client, thread.id);

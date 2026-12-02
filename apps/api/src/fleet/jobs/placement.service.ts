@@ -14,7 +14,7 @@ import { kodaToolDescriptorsFor } from '../assistant/koda-tool-descriptors';
 import { buildAssignPayload, carriesRuleOverride, gitIdentityFor } from './assign-payload';
 import { FleetJobLivePublisher } from './fleet-job-live.publisher';
 import { JobTransitionsService, SYSTEM_ACTOR } from './job-transitions.service';
-import { addJobToLoad, EMPTY_LOAD, evaluateRunners, firstMisfit, jobScopePause, MAX_QUEUED_SCAN_PAGES, MisfitReason, orderCandidates, PlacementJob, QUEUED_SCAN_LIMIT, toLoads, toPlacementJob, withVaultProviders } from './placement-rules';
+import { addJobToLoad, EMPTY_LOAD, evaluateRunners, firstMisfit, jobScopePause, MAX_QUEUED_SCAN_PAGES, MisfitReason, orderCandidates, PlacementJob, placementThreadOf, QUEUED_SCAN_LIMIT, toLoads, toPlacementJob, withVaultProviders } from './placement-rules';
 import { judgeUnplaceable, type UnplaceableVerdict } from './unplaceable-verdict';
 import { isThreadKind, type ThreadAssign } from '../common/thread-jobs';
 import { withProjectRepos } from './project-repos-assign';
@@ -106,10 +106,7 @@ export class PlacementService {
     const loads = toLoads(await this.repo.findActiveLoads(runners.map((runner) => runner.id)));
     const threadAssign = isThreadKind(job.command) ? await this.repo.findThreadAssign(job.id) : null;
     if (isThreadKind(job.command) && !threadAssign) return null;
-    const placementJob = toPlacementJob(job, repo, threadAssign ? {
-      backend: threadAssign.backend, enabled: this.fleetConfig.threadsEnabled, action: threadAssign.action,
-      kind: threadAssign.kind, mode: threadAssign.mode,
-    } : undefined);
+    const placementJob = toPlacementJob(job, repo, threadAssign ? placementThreadOf(threadAssign, this.fleetConfig.threadsEnabled) : undefined);
     const judged = await this.judgedJob(placementJob, runners, new Map());
     const judgement = judgeUnplaceable({
       job: judged, scopePaused: paused, pool: runners, loads,
@@ -168,7 +165,7 @@ export class PlacementService {
       const runners = await this.repo.findPlacementRunners(ids);
       const loads = toLoads(await this.repo.findActiveLoads(ids));
       const threadAssign = isThreadKind(job.command) ? await this.repo.findThreadAssign(job.id) : null;
-      const placementJob = toPlacementJob(job, repo, isThreadKind(job.command) && threadAssign ? { backend: threadAssign.backend, enabled: this.fleetConfig.threadsEnabled, action: threadAssign.action, kind: threadAssign.kind, mode: threadAssign.mode } : undefined);
+      const placementJob = toPlacementJob(job, repo, isThreadKind(job.command) && threadAssign ? placementThreadOf(threadAssign, this.fleetConfig.threadsEnabled) : undefined);
       const evaluated = evaluateRunners(await this.judgedJob(placementJob, runners, new Map()), runners, loads, (id) => pauses.runnerPaused(id), now, this.fleetConfig.runnerOfflineSec);
       const misfits = evaluated
         .filter((e) => e.reason !== null)
@@ -250,7 +247,7 @@ export class PlacementService {
         // sync: skip it the way fillRunner skips a missing repo (one failing job in a sync is
         // logged and skipped, never allowed to fail the request).
         if (!repo || !thread) return;
-        const placementJob = toPlacementJob(job, repo, { backend: thread.backend, enabled: this.fleetConfig.threadsEnabled, action: thread.action, kind: thread.kind, mode: thread.mode });
+        const placementJob = toPlacementJob(job, repo, placementThreadOf(thread, this.fleetConfig.threadsEnabled));
         if (firstMisfit(placementJob, candidate, load, now, this.fleetConfig.runnerOfflineSec) !== null) return;
         const done = await this.assign(job, repo, runner, now);
         if (!done) return;

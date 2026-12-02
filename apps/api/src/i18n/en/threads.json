@@ -28,6 +28,7 @@
   "projectThreadsUnavailable": { "409": "No enabled runner can host a project thread, so this thread could never run" },
   "workspaceThreadsUnavailable": { "409": "No enabled runner can host a workspace thread, so this thread could never run" },
   "modeUnavailable": { "409": "No enabled runner can host threads in mode {mode}, so this thread could never run" },
+  "imagesUnsupported": { "409": "No enabled runner can receive images for this thread, so the message cannot be sent" },
   "notCreator": { "403": "Only the thread creator can perform this action", "40003": "Only the thread creator can perform this action" },
   "notPublished": { "409": "Publish the thread's spec before planning" },
   "notPlanned": { "409": "The thread's latest plan has not completed" },

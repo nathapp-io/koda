@@ -56,4 +56,19 @@ describe('assertThreadServed (#399, US-001)', () => {
     expect(error).toBeInstanceOf(ConflictAppException);
     expect(error).toMatchObject({ code: 409, prefix: 'threads.modeUnavailable', args: { mode: 'full' } });
   });
+
+  it('thread-images US-007: refuses a thread whose images no runner can receive with 409 threads.imagesUnsupported', async () => {
+    const { error } = await refusal('thread_images', need({ images: true }));
+    expect(error).toBeInstanceOf(ConflictAppException);
+    expect(error).toMatchObject({ code: 409, prefix: 'threads.imagesUnsupported' });
+    expect(error).not.toMatchObject({ args: expect.objectContaining({ field: expect.anything() }) });
+  });
+
+  it('thread-images US-007: hands the images flag to the serve check and passes a served thread through', async () => {
+    const { threads, error } = await refusal(null, need({ images: true }));
+    expect(error).toBeNull();
+    expect(threads.threadServeMisfit).toHaveBeenCalledWith({
+      backend: { kind: 'native', model: 'opencode-go/deepseek-v4.1-flash' }, kind: 'REPO', mode: 'read', images: true,
+    });
+  });
 });

@@ -128,6 +128,11 @@ export interface ThreadServeNeed {
   modesOnly?: true;
   /** #436: a disabled `runnerId` runner is unserved whatever it offers (a send's turn is never placed on one). */
   enabledOnly?: true;
+  /**
+   * thread-images US-007: the turn carries images, so the runner must advertise `threadImages`. Absent means a
+   * text-only need, which every runner hosting the session satisfies.
+   */
+  images?: true;
 }
 
 /**
