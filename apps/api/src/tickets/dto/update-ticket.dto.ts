@@ -1,6 +1,6 @@
 import { IsString, IsOptional, IsEnum, MinLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
-import { Priority, TicketStatus } from '../../common/enums';
+import { Priority, TicketStatus, TicketType } from '../../common/enums';
 
 export class UpdateTicketDto {
   @ApiProperty({
@@ -32,6 +32,16 @@ export class UpdateTicketDto {
   @IsOptional()
   @IsEnum(Priority, { message: 'common.validation.isEnum' })
   priority?: Priority;
+
+  @ApiProperty({
+    description: 'Ticket type',
+    enum: TicketType,
+    example: 'BUG',
+    required: false,
+  })
+  @IsOptional()
+  @IsEnum(TicketType, { message: 'common.validation.isEnum' })
+  type?: TicketType;
 
   @ApiProperty({
     description: 'Ticket status',

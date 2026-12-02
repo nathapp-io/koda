@@ -718,6 +718,50 @@ describe('TicketsService', () => {
   });
 
   describe('update', () => {
+    it('US-001 AC-3/4/5: persists type and records its audit summary and event data', async () => {
+      mockTicketRepo.findProjectBySlug.mockResolvedValue(mockProject);
+      mockTicketRepo.findTicketScoped.mockResolvedValue(mockTicket);
+      mockTicketRepo.updateTicket.mockImplementation(async (_id, data) => ({ ...mockTicket, ...data }));
+
+      await service.update('koda', 'KODA-1', { type: TicketType.TASK }, mockUserPrincipal);
+
+      expect(mockTicketRepo.updateTicket).toHaveBeenCalledWith(mockTicket.id, { type: TicketType.TASK });
+      expect(mockAudit.record).toHaveBeenCalledWith(expect.objectContaining({ key: 'ticket.update', summary: 'fields: type' }));
+      expect(mockTicketEventService.create).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'TICKET_UPDATED', data: { type: TicketType.TASK },
+      }));
+    });
+
+    it('US-001 AC-9: title-only update keeps the exact existing update data shape', async () => {
+      mockTicketRepo.findProjectBySlug.mockResolvedValue(mockProject);
+      mockTicketRepo.findTicketScoped.mockResolvedValue(mockTicket);
+      mockTicketRepo.updateTicket.mockResolvedValue({ ...mockTicket, title: 'Renamed' });
+
+      await service.update('koda', 'KODA-1', { title: 'Renamed' }, mockUserPrincipal);
+
+      expect(mockTicketRepo.updateTicket).toHaveBeenCalledTimes(1);
+      expect(mockTicketRepo.updateTicket).toHaveBeenCalledWith(mockTicket.id, { title: 'Renamed' });
+    });
+
+    it('US-001 AC-6: carries type through the status transition field patch', async () => {
+      mockTicketRepo.findProjectBySlug.mockResolvedValue(mockProject);
+      mockTicketRepo.findTicketScoped.mockResolvedValue(mockTicket);
+      mockTicketRepo.updateTicket.mockResolvedValue({ ...mockTicket, type: TicketType.QUESTION });
+      mockTransitionsService.executeTransitionPublic.mockImplementation(
+        async (_slug: string, _ref: string, _status: string, _principal: unknown, fields?: (context: { ticketId: string; projectId: string; previous: unknown }) => Promise<unknown>) => {
+          const ticket = await fields?.({ ticketId: mockTicket.id, projectId: mockProject.id, previous: mockTicket });
+          return { ticket: ticket ?? mockTicket };
+        },
+      );
+
+      await service.update('koda', 'KODA-1', { status: TicketStatus.IN_PROGRESS, type: TicketType.QUESTION }, mockUserPrincipal);
+
+      expect(mockTicketRepo.updateTicket).toHaveBeenCalledWith(mockTicket.id, { type: TicketType.QUESTION });
+      expect(mockTicketEventService.create).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'TICKET_UPDATED', data: { type: TicketType.QUESTION },
+      }));
+    });
+
     it('should update ticket by ref', async () => {
       const updateDto: UpdateTicketDto = {
         title: 'Updated title',

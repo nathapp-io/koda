@@ -20733,6 +20733,17 @@
             "description": "Ticket priority",
             "example": "HIGH"
           },
+          "type": {
+            "enum": [
+              "BUG",
+              "ENHANCEMENT",
+              "TASK",
+              "QUESTION"
+            ],
+            "type": "string",
+            "description": "Ticket type",
+            "example": "BUG"
+          },
           "status": {
             "enum": [
               "CREATED",

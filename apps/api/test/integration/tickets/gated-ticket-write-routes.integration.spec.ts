@@ -90,7 +90,31 @@ describeIntegration('gated ticket write routes', () => {
     expect(await db.ticket.count({ where: { projectId: project.id, title } })).toBe(1);
   });
 
-  it('AC-7: root creates immediately under an agent wait policy', async () => {
+  it('AC-7: PATCH persists a valid type and GET returns the changed type', async () => {
+    const created = data<{ id: string; ref: string }>(await create(`type update ${++counter}`, world.tokens.root).expect(201));
+
+    await request(server()).patch(`${path()}/${created.ref}`).set(rootAuth()).send({ type: 'ENHANCEMENT' }).expect(200);
+
+    const read = data<{ type: string }>(await request(server()).get(`${path()}/${created.ref}`).set(rootAuth()).expect(200));
+    expect(read.type).toBe('ENHANCEMENT');
+    expect((await db.ticket.findUniqueOrThrow({ where: { id: created.id } })).type).toBe('ENHANCEMENT');
+  });
+
+  it('AC-8: invalid type returns 400 without changing the ticket or writing an event', async () => {
+    const created = data<{ id: string; ref: string }>(await create(`invalid type ${++counter}`, world.tokens.root).expect(201));
+    const before = await db.ticket.findUniqueOrThrow({ where: { id: created.id } });
+    const eventCount = await db.ticketEvent.count({ where: { ticketId: created.id } });
+
+    const response = await request(server()).patch(`${path()}/${created.ref}`).set(rootAuth()).send({ type: 'EPIC' }).expect(400);
+
+    expect(response.body.errors.type).toEqual(['Invalid value']);
+    const after = await db.ticket.findUniqueOrThrow({ where: { id: created.id } });
+    expect(after.type).toBe(before.type);
+    expect(after.updatedAt).toEqual(before.updatedAt);
+    expect(await db.ticketEvent.count({ where: { ticketId: created.id } })).toBe(eventCount);
+  });
+
+  it('root creates immediately under an agent wait policy', async () => {
     await seedWaitPolicy(db, 'ticket.create', project.id);
     await create(`root direct ${++counter}`, world.tokens.root).expect(201);
     expect(await db.approvalRequest.count()).toBe(0);

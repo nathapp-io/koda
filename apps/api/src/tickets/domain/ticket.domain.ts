@@ -102,6 +102,7 @@ export interface UpdateTicketData {
   title?: string;
   description?: string;
   priority?: string;
+  type?: TicketType;
   status?: string;
 }
 
