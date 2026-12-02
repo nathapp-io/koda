@@ -3,7 +3,7 @@
   "feature": "two-factor-core-guard",
   "branchName": "feat/two-factor-core-guard",
   "createdAt": "2026-12-02T08:55:05.372Z",
-  "updatedAt": "2026-12-02T10:03:08.316Z",
+  "updatedAt": "2026-12-02T10:14:22.537Z",
   "userStories": [
     {
       "id": "US-001",
@@ -353,14 +353,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Four production files extract a small existing principal fence and swap ordered route guards using the stores already wired by US-001/US-002; this is bounded standard-pattern work, but authentication-boundary changes still require the security override's isolated TDD."
+        "reasoning": "Four production files extract a small existing principal fence and swap ordered route guards using the stores already wired by US-001/US-002; this is bounded standard-pattern work, but authentication-boundary changes still require the security override's isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/test/integration/auth/two-factor-login.integration.spec.ts",
@@ -380,6 +383,7 @@
       "priorErrors": [],
       "priorFailures": [],
       "storyPoints": 1,
+      "storyGitRef": "738872db0e8f7833eb9e224689fd3f7f8470a743",
       "outOfScope": [
         "US-004 only: no production code changes; US-003 already routes POST /auth/login/2fa through TwoFactorForceGuard, so these ACs pin core behaviour over HTTP. The core per-user `attempts` store is not configured."
       ]
