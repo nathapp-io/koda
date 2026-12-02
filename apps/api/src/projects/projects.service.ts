@@ -17,6 +17,12 @@ import { AfterCommitService } from '../permissions/after-commit.service';
 import { PROJECT_SOFT_DELETED, type ProjectSoftDeletedEvent } from './project-events';
 import { isUniqueViolation } from '../common/utils/prisma-errors';
 
+/**
+ * thread-web-tools US-002: the one backend that owns a project-configured search base URL. The full
+ * list of accepted backends lives in `UpdateProjectDto`.
+ */
+const SEARXNG_SEARCH_BACKEND = 'searxng';
+
 @Injectable()
 export class ProjectsService {
   private readonly logger = new Logger(ProjectsService.name);
@@ -170,22 +176,36 @@ export class ProjectsService {
       }
     }
 
-    // Update project
+    // thread-web-tools US-002 (review B3): the searxng rule depends on the *stored* backend, so the
+    // read it decides from, the decision and the write have to be one transaction over the same
+    // locked row. Without the lock two concurrent PATCHes both validate against the pre-state — a
+    // URL-only patch and a switch to tavily that clears the URL — and the URL write lands last,
+    // leaving tavily holding a base URL. `resolveWebSearchPatch` therefore runs inside the audited
+    // write, against the row read under `FOR UPDATE`.
     let updatedProject: ProjectDomain;
     try {
       updatedProject = await this.audit.audited(
-        () => this.projectRepo.updateBySlug(slug, {
-          name: updateProjectDto.name,
-          slug: updateProjectDto.slug,
-          key: updateProjectDto.key,
-          description: updateProjectDto.description,
-          brief: updateProjectDto.brief,
-          gitRemoteUrl: updateProjectDto.gitRemoteUrl,
-          autoIndexOnClose: updateProjectDto.autoIndexOnClose,
-          autoAssign: updateProjectDto.autoAssign,
-          ciWebhookToken: updateProjectDto.ciWebhookToken,
-          graphifyEnabled: updateProjectDto.graphifyEnabled,
-        }),
+        async () => {
+          const webSearchBaseUrl = this.resolveWebSearchPatch(
+            updateProjectDto,
+            await this.webSettingsSource(slug, updateProjectDto, currentProject),
+          );
+          return this.projectRepo.updateBySlug(slug, {
+            name: updateProjectDto.name,
+            slug: updateProjectDto.slug,
+            key: updateProjectDto.key,
+            description: updateProjectDto.description,
+            brief: updateProjectDto.brief,
+            gitRemoteUrl: updateProjectDto.gitRemoteUrl,
+            autoIndexOnClose: updateProjectDto.autoIndexOnClose,
+            autoAssign: updateProjectDto.autoAssign,
+            ciWebhookToken: updateProjectDto.ciWebhookToken,
+            graphifyEnabled: updateProjectDto.graphifyEnabled,
+            webEnabled: updateProjectDto.webEnabled,
+            webSearchBackend: updateProjectDto.webSearchBackend,
+            webSearchBaseUrl,
+          });
+        },
         (project) => ({ key: 'project.update', resourceType: 'project', resourceId: project.id, projectId: project.id, summary: fieldsSummary(updateProjectDto) }),
       );
     } catch (error) {
@@ -216,6 +236,56 @@ export class ProjectsService {
     }
 
     return ProjectResponseDto.from(updatedProject);
+  }
+
+  /**
+   * Review B3: the project row the searxng rule decides from, read under the write transaction's row
+   * lock, so a concurrent settings patch cannot change the stored backend between this decision and
+   * its write. A patch that carries neither search field rewrites neither column, so it keeps the
+   * pre-read — there is nothing to serialise.
+   */
+  private async webSettingsSource(
+    slug: string,
+    patch: UpdateProjectDto,
+    currentProject: ProjectDomain,
+  ): Promise<ProjectDomain> {
+    if (patch.webSearchBackend === undefined && patch.webSearchBaseUrl === undefined) return currentProject;
+
+    const locked = await this.projectRepo.lockBySlug(slug);
+    if (!locked || locked.deletedAt) throw new NotFoundAppException({}, 'projects');
+    return locked;
+  }
+
+  /**
+   * thread-web-tools US-002: the base URL a patch stores for the project's search backend.
+   *
+   * The rules apply only to a patch that carries `webSearchBackend` or `webSearchBaseUrl`, so an
+   * unrelated patch — the settings switch included — leaves all three columns as they are:
+   *  - a non-null base URL needs the effective backend (the patch's own, else the stored one) to be
+   *    `searxng`, and that conflict is refused *before* anything is cleared;
+   *  - a patch that sets the backend to anything else (null included) also stores the base URL null.
+   *
+   * Answers `undefined` when the patch carries neither field, which keeps the column untouched.
+   */
+  private resolveWebSearchPatch(
+    patch: UpdateProjectDto,
+    currentProject: ProjectDomain,
+  ): string | null | undefined {
+    if (patch.webSearchBackend === undefined && patch.webSearchBaseUrl === undefined) return undefined;
+
+    const effectiveBackend = patch.webSearchBackend !== undefined
+      ? patch.webSearchBackend
+      : currentProject.webSearchBackend ?? null;
+    if (
+      patch.webSearchBaseUrl !== undefined &&
+      patch.webSearchBaseUrl !== null &&
+      effectiveBackend !== SEARXNG_SEARCH_BACKEND
+    ) {
+      throw new ValidationAppException({}, 'projects.webSearchBaseUrlNeedsSearxng');
+    }
+
+    if (patch.webSearchBackend !== undefined && patch.webSearchBackend !== SEARXNG_SEARCH_BACKEND) return null;
+    return patch.webSearchBaseUrl;
   }
 
   private throwUniqueProjectConflict(error: unknown): void {

@@ -225,6 +225,9 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         // descriptors to the ASSIGN. The tools themselves are defined and executed on the server.
         kodaTools: true,
         projectCode: true,
+        // thread-web-tools US-006: this runner serves native threads' web tools through nax-agent's public web
+        // entry, so the API may send a `web` block with a native SESSION ASSIGN.
+        threadWeb: true,
         // C10 US-010: this machine's nax asks koda for provider keys, so a job here needs no `nax auth` per provider.
         // The key is always present while `boundReport` measures, so the byte budget (and therefore every trimming
         // decision) is the same with and without a helper; it is stripped again below when there is none.

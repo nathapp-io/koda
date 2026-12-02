@@ -400,8 +400,15 @@ export interface QueuedCursor {
   queuedAt: Date;
 }
 
+export interface ProjectWebSettings {
+  webEnabled: boolean;
+  webSearchBackend: string | null;
+  webSearchBaseUrl: string | null;
+}
+
 export interface IFleetJobRepository {
   findRepo(repoId: string): Promise<FleetRepoRef | null>;
+  findProjectWeb(projectId: string): Promise<ProjectWebSettings | null>;
   /**
    * US-008 (#370): the repo's stored rule override, with its rule bodies, as the ASSIGN carries it. Null when
    * the repo has no override. Read at assignment time, inside the placement transaction.

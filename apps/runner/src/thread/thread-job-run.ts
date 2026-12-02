@@ -18,13 +18,15 @@ import { ThreadLivePublish, publishInputMutex } from './thread-live-publish';
 import { runThreadAction, type ThreadDiscardInput, type ThreadDiscardResult } from './thread-action-run';
 import { isTerminalState } from '../supervisor/transitions';
 import { ensureSkills as defaultEnsureSkills, type EnsureSkillsOptions } from './skill-fetch';
-import type { OpenThreadSessionOptions, ThreadProviderKeys } from './session-factory';
+import type { OpenThreadSessionOptions, ThreadProviderKeys, ThreadWebInput } from './session-factory';
 import type { ThreadWorktreeLease, ThreadWorktreeOwners } from './thread-worktree-owners';
 import { ThreadEventWriter } from './thread-event-writer';
 import { prepareThreadWorktree as defaultPrepareThreadWorktree, type PrepareThreadWorktreeInput } from './thread-worktree';
 import { threadScratchDir } from './thread-paths';
 import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies';
 import { buildProjectThreadTools, buildThreadTools } from './tools';
+import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
+import { prepareThreadWeb, trackThreadWeb, type TrackedThreadWeb, type ThreadWebOpened } from './web/thread-web-run';
 
 /** The thread stream file, inside the job's own `.jobs/<jobId>` directory. */
 export const THREAD_EVENTS_FILE = 'thread-events.jsonl';
@@ -57,7 +59,7 @@ export type ThreadSkillsResult = { ok: true } | { ok: false; reason: string };
 
 /** What `open` answers, widened the same way. */
 export type ThreadOpenResult =
-  | { ok: true; session: AgentSession; resumed: boolean }
+  | { ok: true; session: AgentSession; resumed: boolean; web?: ThreadWebOpened }
   | { ok: false; reason: string };
 
 /** `ThreadSessionFactory`'s `open`, with its input re-spelled through `Seam`. */
@@ -86,6 +88,11 @@ export interface ThreadHostDeps {
   /** An alternate publisher must check `publishedLineFits` before committing; the writer's size guard only runs afterwards. */
   readonly publish?: (input: ThreadPublishInput) => Promise<ThreadPublishResult>;
   readonly discard?: (input: ThreadDiscardInput) => Promise<ThreadDiscardResult>;
+  /**
+   * US-011: the thread's exposure store. Production creates the one over `<homeDir>/threads/<threadId>/transcript`;
+   * a spec supplies its own so it can hold a write open and see whether the run really awaits the flush.
+   */
+  readonly exposureStore?: (homeDir: string, now: () => Date, warn: (message: string) => void) => ThreadExposureStore;
   /** The skills remote's base URL; the default fetches from `https://github.com`. */
   readonly skillOrigin?: string;
   /**
@@ -261,6 +268,12 @@ export class ThreadJobRun {
    * run ends, and the final release still needs the job it releases.
    */
   private providerKeyRow: JobRow | null = null;
+  /** US-010: the thread's stored exposure, over the runner's home; opened on the first web-aware open. */
+  private exposureStore: ThreadExposureStore | null = null;
+  /** US-011: the opened web session's exposure, persisted until the session closes; null when the open had no web. */
+  private trackedWeb: TrackedThreadWeb | null = null;
+  /** US-011: the flush `stopTrackedWeb` started, kept so a synchronous halt's caller can still await it. */
+  private trackedWebStop: Promise<void> | null = null;
   /** Cost is the sum of `usage.costUsd` over the whole job (a `turn_end.costUsd` repeats its turn's usage). */
   private spent = 0;
   private maxCostUsd = Number.POSITIVE_INFINITY;
@@ -301,6 +314,9 @@ export class ThreadJobRun {
       this.worktreeLease?.release();
       // Every exit gives up the job's log streams, including a halt, an abandon and a failure whose own recording failed.
       this.deps.logs.stopJob(this.jobId, this.leaseEpoch);
+      // US-011: and the session's exposure, which is flushed here for every exit — a failSafe, an abandon, or a close
+      // that gave up waiting. The session close owns it in the ordinary case, so this is usually a no-op.
+      await this.stopTrackedWeb();
       // US-011: and its provider-key socket. It outlives the git socket by design (a model call needs it to the last
       // turn), so it is released here rather than with the checkout — after a still-pending `open` has settled, which
       // is what closes a lookup that raced an abandon. `abandon` releases it too; a second release on a socket that is
@@ -386,6 +402,7 @@ export class ThreadJobRun {
     // Step 6: the session, on the prepared worktree. A cancel or halt that lands while it opens ends the run
     // as above, and the session `open` then resolved is closed rather than dropped.
     const providerKeys = await this.providerKeysFor(row);
+    const web = await this.threadWeb(thread, prepared.worktree);
     const opened = await this.deps.host.sessions.open({
       jobId: this.jobId,
       thread,
@@ -408,6 +425,7 @@ export class ThreadJobRun {
       ],
       approvalTimeoutSec: row.assign.approvalTimeoutSec,
       ...(providerKeys === undefined ? {} : { providerKeys }),
+      ...(web === undefined ? {} : { web }),
     });
     if (this.halted) {
       // There is no close of the run's own to await: the session `open` resolved is closed then, unawaited, so a
@@ -428,6 +446,8 @@ export class ThreadJobRun {
     // Steps 7-8: the row goes RUNNING, the stream is created and announced, the heartbeat starts and the first
     // turn (or, with no initial message, the idle timer) begins.
     this.session = opened.session;
+    // US-011: the exposure is tracked before the first turn, so the initial message's URLs are recorded with it.
+    this.trackWeb(thread, opened.web);
     this.maxCostUsd = Number(row.assign.maxCostUsd);
     // The window opens before the row goes RUNNING: a cancel that lands at the RUNNING notification finds it open
     // and waits for the stream, instead of sealing one that does not exist yet.
@@ -469,6 +489,9 @@ export class ThreadJobRun {
     // US-011: a PROJECT or WORKSPACE session gets the same provider keys a REPO one does — the key is the model's, and
     // neither kind has a checkout to serve it from.
     const providerKeys = await this.providerKeysFor(row);
+    // US-010: a PROJECT thread's web input (a WORKSPACE thread has none). It reads its hosts from `projectRepos`, so
+    // the scratch directory it opens on is never asked for git remotes.
+    const web = await this.threadWeb(thread, scratch);
     const opened = await this.deps.host.sessions.open({
       jobId: this.jobId,
       thread,
@@ -489,6 +512,7 @@ export class ThreadJobRun {
       ],
       approvalTimeoutSec: row.assign.approvalTimeoutSec,
       ...(providerKeys === undefined ? {} : { providerKeys }),
+      ...(web === undefined ? {} : { web }),
     });
     if (this.halted) {
       if (opened.ok) this.startSessionClose(opened.session);
@@ -504,6 +528,8 @@ export class ThreadJobRun {
       return;
     }
     this.session = opened.session;
+    // US-011: a PROJECT thread's exposure is tracked exactly as a REPO thread's: the session is the one that read the web.
+    this.trackWeb(thread, opened.web);
     this.maxCostUsd = Number(row.assign.maxCostUsd);
     // The window opens before the row goes RUNNING: a cancel that lands at the RUNNING notification finds it open
     // and waits for the stream, instead of sealing one that does not exist yet.
@@ -627,6 +653,76 @@ export class ThreadJobRun {
   }
 
   /**
+   * US-010: the web input a native REPO or PROJECT open carries, or `undefined` when the thread has nothing to expose.
+   * A WORKSPACE (personal) thread has no web tools, so it opens exactly as it did before.
+   */
+  private async threadWeb(thread: ThreadAssign, worktree: string): Promise<ThreadWebInput | undefined> {
+    if (thread.kind === 'WORKSPACE') return undefined;
+    return prepareThreadWeb({
+      thread,
+      worktree,
+      git: this.deps.host.git,
+      store: this.exposureStoreFor(),
+      warn: (message) => this.warnOperator(message),
+    });
+  }
+
+  /** US-010: the thread's exposure, beside its transcript in the runner's home, on this run's injected clock. */
+  private exposureStoreFor(): ThreadExposureStore {
+    const create = this.deps.host.exposureStore ?? createThreadExposureStore;
+    this.exposureStore ??= create(
+      this.deps.host.homeDir,
+      () => this.deps.now(),
+      (message) => this.warnOperator(message),
+    );
+    return this.exposureStore;
+  }
+
+  /**
+   * US-011: an opened session that carries web pieces keeps its exposure for the rest of the run, persists every change
+   * of it beside the thread's transcript, and tells the person once when search had no key. A session the open gave no
+   * web (a thread with nothing to expose, a WORKSPACE thread, an ACP backend whose agent brings its own) tracks nothing.
+   */
+  private trackWeb(thread: ThreadAssign, opened: ThreadWebOpened | undefined): void {
+    if (opened === undefined) return;
+    this.trackedWeb = trackThreadWeb({
+      threadId: thread.threadId,
+      backend: thread.web?.search?.backend,
+      web: opened,
+      store: this.exposureStoreFor(),
+      warn: (message) => this.events.lifecycle('warn', message),
+    });
+  }
+
+  /**
+   * US-011: the run's hold on the exposure goes with the session — the unsubscribe is synchronous, so a change that
+   * lands right after this call is already too late to be written. A second call is a no-op, and a failed flush is
+   * reported by the store itself rather than thrown at the run that is ending.
+   *
+   * The promise is retained: `halt` is synchronous by contract and so cannot await the flush itself, and dropping the
+   * promise there would let the run (and the daemon behind it) finish with a queued snapshot still unwritten — a later
+   * session would then read an exposed thread as unexposed. Every later caller, the session close's chain and the
+   * `start` cleanup included, awaits this same flush.
+   */
+  private stopTrackedWeb(): Promise<void> {
+    const tracked = this.trackedWeb;
+    this.trackedWeb = null;
+    if (tracked !== null) {
+      this.trackedWebStop = tracked.stop();
+      return this.trackedWebStop;
+    }
+    return this.trackedWebStop ?? Promise.resolve();
+  }
+
+  /**
+   * US-010: the runner's own line for this job — an operator log line, never a job-log line. Web exposure problems are
+   * the runner's observations about a checkout, not something the person in the thread has to read.
+   */
+  private warnOperator(message: string): void {
+    this.deps.log.warn(message, { jobId: this.jobId });
+  }
+
+  /**
    * US-011: what a session `open` needs to read this job epoch's provider keys — the socket a per-session exec helper
    * asks, and the credential provider's own lookup deciding whether koda holds a key for a provider (the same lookup
    * the socket answers, so the decision and the hand-out cannot disagree). A credential provider that serves no
@@ -646,10 +742,19 @@ export class ThreadJobRun {
     const credentials = this.deps.host.credentials;
     const serve = credentials.serveProviderKeys;
     const granted = credentials.providerKeyGranted;
+    const providerKey = credentials.providerKey;
     if (serve === undefined || granted === undefined) return undefined;
     try {
       const socket = await serve.call(credentials, row);
-      return { socket, granted: (providerId) => (this.halted ? Promise.resolve(false) : granted.call(credentials, row, providerId)) };
+      return {
+        socket,
+        granted: (providerId) => (this.halted ? Promise.resolve(false) : granted.call(credentials, row, providerId)),
+        // US-010: a search backend's key, asked once per search. A halted run serves none, and asks the broker nothing,
+        // so an abandoned job's search cannot leave a provider request behind (the receiver is the broker itself).
+        ...(providerKey === undefined ? {} : {
+          key: (providerId: string) => (this.halted ? Promise.resolve(undefined) : providerKey.call(credentials, row, providerId)),
+        }),
+      };
     } catch (error) {
       this.deps.log.warn('provider-key socket unavailable', { jobId: this.jobId, error: errorMessage(error) });
       return undefined;
@@ -913,6 +1018,10 @@ export class ThreadJobRun {
     let failure: unknown = null;
     try {
       writer.inputConsumed(messageId);
+      // US-011: the URLs this message names are seen before the turn reads them, so the thread may fetch one it was
+      // just given without asking. Only message text reaches here — model output and tool results never do — and a
+      // thread with no exposure records nothing.
+      this.trackedWeb?.recordMessage(text);
       // Session adapters may return the stream directly or resolve it asynchronously; await handles both forms.
       // A resolved void means the adapter has no more events for this turn, not a failed session.
       const stream = await session.send(text);
@@ -1282,6 +1391,10 @@ export class ThreadJobRun {
     this.toolLifetime.abort();
     this.worktreeLease?.revoke();
     this.transcriptLifetime.abort();
+    // US-011: the exposure is unsubscribed at once, so a daemon that is stopping writes no further snapshot. The flush
+    // itself is awaited where a halt can be: `stopTrackedWeb` retains it, and `start`'s cleanup awaits the same promise,
+    // so a snapshot queued just before this halt is on disk before the run is done (fix round 1, F1).
+    void this.stopTrackedWeb();
     this.stopIdle();
     this.stopHeartbeat();
     // A bounded close wait races this, so a halt never leaves a timer behind for a row nobody will read.
@@ -1305,9 +1418,13 @@ export class ThreadJobRun {
   /** `session.close()` is called once per run; a throw is logged and the stored promise still resolves. */
   private startSessionClose(session: AgentSession): void {
     if (this.sessionClose !== null) return;
-    this.sessionClose = session.close().catch((error: unknown) => {
-      this.deps.log.warn('thread session close failed', { jobId: this.jobId, error: errorMessage(error) });
-    });
+    // US-011: the exposure's persistence ends with the session it belongs to, after the close has let any last web
+    // tool finish — so the close promise the run waits on is also the one that has flushed the last snapshot.
+    this.sessionClose = session.close()
+      .catch((error: unknown) => {
+        this.deps.log.warn('thread session close failed', { jobId: this.jobId, error: errorMessage(error) });
+      })
+      .then(() => this.stopTrackedWeb());
   }
 
   /**

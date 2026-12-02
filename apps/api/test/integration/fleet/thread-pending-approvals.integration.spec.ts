@@ -26,7 +26,8 @@ const EXPIRES_AT = '2026-11-24T01:00:00.000Z';
 
 /** One pending entry as the thread DTO answers it. */
 interface PendingApproval {
-  requestId: string; tool: string; summary: string; command?: string; reason?: string; expiresAt: string; unsandboxed?: true;
+  requestId: string; tool: string; summary: string; command?: string; reason?: string; expiresAt: string;
+  unsandboxed?: true; webExposure?: true;
 }
 
 describeIntegration('fleet thread pending approvals (PG, US-007)', () => {
@@ -85,6 +86,25 @@ describeIntegration('fleet thread pending approvals (PG, US-007)', () => {
       requestId: 'r1', tool: 'bash', summary: 'Run the test suite', command: 'bun run test',
       reason: 'reads the worktree', expiresAt: EXPIRES_AT, unsandboxed: true,
     }]);
+  });
+
+  it('US-005 AC-4: ingests and reads webExposure true through the thread API', async () => {
+    const s = await fresh('approvals-web-exposure');
+    await put(s, [approval({ webExposure: true })]);
+    const res = await request(server).get(`/api/projects/web/threads/${s.threadId}`)
+      .set('Authorization', `Bearer ${world.tokens.dev}`).expect(200);
+    const thread = data<{ pendingApprovals: PendingApproval[] }>(res);
+    expect(thread.pendingApprovals).toEqual([expect.objectContaining({ requestId: 'r1', webExposure: true })]);
+  });
+
+  it('US-005 AC-5: approval without webExposure is read back without the property', async () => {
+    const s = await fresh('approvals-no-web-exposure');
+    await put(s, [approval({ webExposure: undefined })]);
+    const res = await request(server).get(`/api/projects/web/threads/${s.threadId}`)
+      .set('Authorization', `Bearer ${world.tokens.dev}`).expect(200);
+    const thread = data<{ pendingApprovals: PendingApproval[] }>(res);
+    expect(thread.pendingApprovals).toHaveLength(1);
+    expect(thread.pendingApprovals[0]).not.toHaveProperty('webExposure');
   });
 
   it('US-007 AC-6: an answerable false request leaves pendingApprovals unchanged', async () => {

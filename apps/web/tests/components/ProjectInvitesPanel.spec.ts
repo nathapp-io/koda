@@ -15,7 +15,7 @@ import { describe, test, expect, jest, beforeEach } from '@jest/globals'
 import { existsSync } from 'fs'
 import { h, ref, nextTick } from 'vue'
 import { mountSfc, webFile, type Mounted, type FakeNode } from '../helpers/mount-sfc'
-import { uiStubs, enI18n, enLocale } from '../helpers/fleet-harness'
+import { uiStubs, enI18n, enLocale, settingsWebCardStub } from '../helpers/fleet-harness'
 import { projectPermissionsStub } from '../helpers/permission-nav'
 
 const ORIGIN = 'http://localhost:3101'
@@ -293,6 +293,7 @@ describe('ProjectInvitesPanel (US-007)', () => {
           },
         },
       },
+      alias: settingsWebCardStub,
       globals: {
         useRoute: () => ({ params: { project: 'my-project' } }), useRouter: () => ({ replace: async () => undefined }),
         useApi: () => ({ $api: { get: jest.fn(async () => ({})) } }),

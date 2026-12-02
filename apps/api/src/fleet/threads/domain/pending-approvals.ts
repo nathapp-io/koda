@@ -47,6 +47,8 @@ export interface ThreadPendingApproval {
   expiresAt: string;
   /** Set when the request would leave the session's sandbox. */
   unsandboxed?: true;
+  /** Set when the approval is for a web-exposure guard action. */
+  webExposure?: true;
   /** The runner's outcome for the last decision sent for this request; absent until one is acknowledged. */
   delivery?: ThreadApprovalDelivery;
 }
@@ -80,6 +82,7 @@ function toEntry(value: unknown): ThreadPendingApproval | null {
     ...(isNonEmptyString(row.command, command) ? { command: row.command } : {}),
     ...(isNonEmptyString(row.reason, reason) ? { reason: row.reason } : {}),
     ...(row.unsandboxed === true ? { unsandboxed: true as const } : {}),
+    ...(row.webExposure === true ? { webExposure: true as const } : {}),
     ...(delivery ? { delivery } : {}),
   };
 }

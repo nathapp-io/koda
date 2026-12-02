@@ -174,6 +174,24 @@ describeIntegration('fleet project thread placement (PG, US-005)', () => {
     expect(payload.repo.name).not.toBe(project.laterRepoName);
   });
 
+  it('AC-14: assigns the project web block to a capable native REPO SESSION', async () => {
+    await prisma.project.update({
+      where: { id: world.projectId },
+      data: { webEnabled: true, webSearchBackend: 'tavily' },
+    });
+    const feature = `web-placement-${++seq}`;
+    const threadId = await createRepoThread(feature);
+    const runner = await enrollRunner(server, world.tokens.root, `web-assign-${++seq}`, {
+      capabilities: threadCaps({ threadWeb: true }),
+    });
+    await send('web', threadId, `cm-${++seq}`).expect(201);
+    const job = await jobOfThread(threadId);
+
+    const res = await sync(runner.apiKey, { capabilities: threadCaps({ projectThreads: true, threadWeb: true }) });
+
+    expect(assignOf(res, job.id).thread?.web).toEqual({ search: { backend: 'tavily' } });
+  });
+
   it('AC-4/AC-5: a REPO thread send then the same sync returns a REPO ASSIGN with the thread feature', async () => {
     const feature = `repo-placement-${++seq}`;
     const threadId = await createRepoThread(feature);

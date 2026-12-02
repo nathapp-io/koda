@@ -100,12 +100,17 @@ afterEach(async () => {
 describe('US-006 Supervisor and CommandHandler THREAD routing', () => {
   test('the running fixture waits for command readiness, not just the RUNNING row', async () => {
     const b = setup();
+    // The steps before RUNNING include the thread's stored exposure and the worktree's `git remote -v` (US-010), so
+    // they no longer resolve in microtasks alone. The pre-stream window is still observable, and its own journal
+    // notification is where it is caught: the RUNNING row is written before the stream exists.
+    let early: Promise<{ result: string; detail?: string }> | undefined;
+    b.journal.onWrite(() => {
+      if (early !== undefined || b.journal.getJob('j1', 1)?.state !== 'RUNNING') return;
+      early = b.supervisor.threadCommand(cmd('THREAD_INPUT', 'probe-early'));
+    });
     await b.handler.handle([assignCommand()]);
-    // Only drain microtasks: reach the RUNNING transition before openStream's filesystem awaits finish.
-    for (let i = 0; i < 1_000 && b.journal.getJob('j1', 1)?.state !== 'RUNNING'; i += 1) await Promise.resolve();
-    expect(b.journal.getJob('j1', 1)?.state, 'the fixture must reach the pre-stream RUNNING window').toBe('RUNNING');
-    const early = await b.supervisor.threadCommand(cmd('THREAD_INPUT', 'probe-early'));
-    expect(early, 'RUNNING alone must not be mistaken for command readiness').toMatchObject({ detail: 'session_not_ready' });
+    await waitFor(() => early !== undefined, { timeoutMs: 1_500, intervalMs: 5, message: 'the RUNNING write was never observed' });
+    expect(await early, 'RUNNING alone must not be mistaken for command readiness').toMatchObject({ detail: 'session_not_ready' });
     await ready(b);
     const probe = await b.supervisor.threadCommand(cmd('THREAD_INPUT', 'probe-ready'));
     expect(probe, 'the ready fixture must have a writer; an empty input must reach payload validation').toMatchObject({ detail: 'invalid payload' });

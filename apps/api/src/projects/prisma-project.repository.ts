@@ -27,6 +27,9 @@ export class PrismaProjectRepository {
       graphifyEnabled: m.graphifyEnabled,
       graphifyLastImportedAt: m.graphifyLastImportedAt,
       ciWebhookToken: m.ciWebhookToken,
+      webEnabled: m.webEnabled,
+      webSearchBackend: m.webSearchBackend,
+      webSearchBaseUrl: m.webSearchBaseUrl,
       deletedAt: m.deletedAt,
       createdAt: m.createdAt,
       updatedAt: m.updatedAt,
@@ -46,6 +49,19 @@ export class PrismaProjectRepository {
   async findBySlug(slug: string): Promise<ProjectDomain | null> {
     const model = await this.prisma.client.project.findUnique({ where: { slug } });
     return model ? this.toDomain(model) : null;
+  }
+
+  /**
+   * thread-web-tools US-002 (review B3): the project read under `SELECT … FOR UPDATE`, so the stored
+   * web settings a patch validates against cannot be changed by a concurrent PATCH before that patch
+   * writes. Call it inside `txManager.run` — the lock is held until the transaction ends, and the
+   * read after it is the state the writer commits from.
+   */
+  async lockBySlug(slug: string): Promise<ProjectDomain | null> {
+    const rows = await this.prisma.client.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "Project" WHERE "slug" = ${slug} FOR UPDATE`;
+    if (rows.length === 0) return null;
+    return this.findBySlug(slug);
   }
 
   async findByKey(key: string): Promise<ProjectDomain | null> {

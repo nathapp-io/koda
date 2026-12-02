@@ -12,6 +12,8 @@ import {
   type TranscriptStore,
 } from '@nathapp/nax-agent';
 import { acpBackend, type AcpBackendOptions } from '@nathapp/nax-agent-acp/client';
+import { createSearchBackend, createSessionWeb, type WebExposure } from '@nathapp/nax-agent/web';
+import { buildThreadWeb, selectSearchBackend, type SearchBackendFactory, type ThreadSearchStatus, type ThreadWebPieces } from './web/session-web';
 import type { ThreadAssign, ThreadBackend, ThreadFailReason } from '@nathapp/fleet-protocol';
 import type { ProcessRecorder } from '../daemon/owned-processes';
 import { selfCommand as defaultSelfCommand } from '../self-command';
@@ -23,6 +25,9 @@ type AcpThreadBackend = Extract<ThreadBackend, { kind: 'acp' }>;
 
 interface AgentSessionFactory {
   createAgentSession: typeof createAgentSession;
+  /** Optional seam for session web wiring; production uses nax-agent's public web factories. */
+  createSessionWeb?: typeof createSessionWeb;
+  createSearchBackend?: SearchBackendFactory;
   resumeAgentSession: typeof resumeAgentSession;
   nativeBackend: typeof nativeBackend;
   /** thread-agents-modes US-003: the ACP backend factory. Absent in a spec: production's factory is used. */
@@ -55,6 +60,13 @@ interface ThreadSessionFactoryOptions {
 export interface ThreadProviderKeys {
   readonly socket: string;
   granted(providerId: string): Promise<boolean>;
+  /** Resolves the current key only when a search is performed; never retain key bytes at session open. */
+  key?(providerId: string): Promise<string | undefined>;
+}
+
+export interface ThreadWebInput {
+  remoteHosts: readonly string[];
+  snapshot?: import('@nathapp/nax-agent/web').WebExposureSnapshot;
 }
 
 export interface OpenThreadSessionOptions {
@@ -72,10 +84,11 @@ export interface OpenThreadSessionOptions {
    * credentials — serves the session.
    */
   providerKeys?: ThreadProviderKeys;
+  web?: ThreadWebInput;
 }
 
 export type OpenThreadSessionResult =
-  | { ok: true; session: AgentSession; resumed: boolean }
+  | { ok: true; session: AgentSession; resumed: boolean; web?: { exposure: WebExposure; search: ThreadSearchStatus } }
   | { ok: false; reason: ThreadFailReason };
 
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -178,6 +191,19 @@ export class ThreadSessionFactory {
       // US-011: the provider lookup comes after every existing validation, so an unknown model, an invalid effort
       // or an unusable thread id fails exactly as before and never waits on the vault.
       const credentials = await this.credentialSource(model, input.providerKeys);
+      // Search selection follows model credential resolution: a namespaced model and the search backend can
+      // independently query grants, while a key is only requested later by nax-agent for an actual search.
+      const selectedSearch = input.web === undefined ? undefined : await selectSearchBackend(
+        thread.web,
+        input.providerKeys,
+        this.agent.createSearchBackend ?? createSearchBackend,
+      );
+      const web = input.web === undefined || selectedSearch === undefined ? undefined : buildThreadWeb(
+        input.web,
+        selectedSearch,
+        thread.web,
+        this.agent.createSessionWeb ?? createSessionWeb,
+      );
       const backendOptions = {
         ...(thread.mode === 'ask' || thread.mode === 'full' ? { allowUnsandboxed: true } : {}),
         // thread-agents-modes (branch fix B2): nax-agent resolves `bashApproval` to `gated` whatever the profile, so
@@ -192,10 +218,15 @@ export class ThreadSessionFactory {
             gitIgnorePatterns: [],
             credentialDir: this.options.naxHome,
           },
+          ...(web === undefined ? {} : { webExposure: web.guard }),
         },
+        ...(web === undefined ? {} : {
+          sandbox: web.sandbox,
+          ...(thread.web === undefined ? {} : { toolProviders: [web.provider] }),
+        }),
         ...(credentials === undefined ? {} : { credentials }),
       } satisfies NativeBackendOptions;
-      return await this.start(input, this.agent.nativeBackend(backendOptions));
+      return await this.start(input, this.agent.nativeBackend(backendOptions), web);
     } catch (error) {
       return { ok: false, reason: failureReason(error) };
     }
@@ -267,7 +298,7 @@ export class ThreadSessionFactory {
    * The session itself, on a backend the caller built: one set of options for native and ACP alike, then the
    * resume/create fallback. Errors escape to `open`, which maps the agent-session codes to a failure reason.
    */
-  private async start(input: OpenThreadSessionOptions, backend: SessionBackend): Promise<OpenThreadSessionResult> {
+  private async start(input: OpenThreadSessionOptions, backend: SessionBackend, web?: ThreadWebPieces): Promise<OpenThreadSessionResult> {
     const { thread } = input;
     const sessionOptions: CreateAgentSessionOptions = {
       backend: input.worktreeLease?.backend(backend, input.transcriptSignal) ?? backend,
@@ -288,21 +319,21 @@ export class ThreadSessionFactory {
     if (thread.resume) {
       try {
         const session = await this.agent.resumeAgentSession(thread.threadId, sessionOptions);
-        return { ok: true, session, resumed: true };
+        return { ok: true, session, resumed: true, ...(web === undefined ? {} : { web: { exposure: web.exposure, search: web.searchStatus } }) };
       } catch (error) {
         if (agentSessionCode(error) !== 'AGENT_SESSION_NOT_FOUND') throw error;
         const session = await this.agent.createAgentSession({ ...sessionOptions, sessionId: thread.threadId });
-        return { ok: true, session, resumed: false };
+        return { ok: true, session, resumed: false, ...(web === undefined ? {} : { web: { exposure: web.exposure, search: web.searchStatus } }) };
       }
     }
 
     try {
       const session = await this.agent.createAgentSession({ ...sessionOptions, sessionId: thread.threadId });
-      return { ok: true, session, resumed: false };
+      return { ok: true, session, resumed: false, ...(web === undefined ? {} : { web: { exposure: web.exposure, search: web.searchStatus } }) };
     } catch (error) {
       if (agentSessionCode(error) !== 'AGENT_SESSION_EXISTS') throw error;
       const session = await this.agent.resumeAgentSession(thread.threadId, sessionOptions);
-      return { ok: true, session, resumed: true };
+      return { ok: true, session, resumed: true, ...(web === undefined ? {} : { web: { exposure: web.exposure, search: web.searchStatus } }) };
     }
   }
 }

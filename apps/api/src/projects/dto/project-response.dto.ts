@@ -87,6 +87,26 @@ export class ProjectResponseDto {
   })
   graphifyLastImportedAt?: Date | null;
 
+  @ApiProperty({
+    description: 'Web tools enabled for this project’s native threads',
+    example: false,
+  })
+  webEnabled!: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Search backend for web tools: tavily, brave, exa or searxng (null when unset)',
+    example: 'searxng',
+    nullable: true,
+  })
+  webSearchBackend?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Base URL of the project’s searxng instance; only kept while the backend is searxng',
+    example: 'http://searx.lan:8080',
+    nullable: true,
+  })
+  webSearchBaseUrl?: string | null;
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   static from(project: any): ProjectResponseDto {
     return {
@@ -104,6 +124,9 @@ export class ProjectResponseDto {
       autoAssign: project.autoAssign,
       graphifyEnabled: project.graphifyEnabled,
       graphifyLastImportedAt: project.graphifyLastImportedAt,
+      webEnabled: project.webEnabled ?? false,
+      webSearchBackend: project.webSearchBackend ?? null,
+      webSearchBaseUrl: project.webSearchBaseUrl ?? null,
     };
   }
 

@@ -170,6 +170,44 @@ describe('US-012 AC-6..AC-9, AC-12: ThreadApprovalCard', () => {
     m.app.unmount()
   })
 
+  test('AC-1: web exposure true renders the translated web exposure badge', async () => {
+    const webApproval = approval({ webExposure: true })
+    const m = mountCard({ approval: webApproval })
+    await settle()
+
+    expect(m.byId('thread-approval-web-exposure')).toBeDefined()
+    expect(m.textOf('thread-approval-web-exposure')).toBe('web exposure')
+    m.app.unmount()
+  })
+
+  test('AC-2: approval without web exposure renders no web exposure badge', async () => {
+    const m = mountCard()
+    await settle()
+
+    expect(m.byId('thread-approval-web-exposure')).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('AC-3: unsandboxed and web exposure render both badges', async () => {
+    const webApproval = approval({ unsandboxed: true, webExposure: true })
+    const m = mountCard({ approval: webApproval })
+    await settle()
+
+    expect(m.textOf('thread-approval-unsandboxed')).toBe('Unsandboxed')
+    expect(m.textOf('thread-approval-web-exposure')).toBe('web exposure')
+    m.app.unmount()
+  })
+
+  test('AC-4: English locale defines the web exposure label', () => {
+    expect((enLocale.fleet as { threads: { approval: { webExposure: string } } }).threads.approval.webExposure)
+      .toBe('web exposure')
+  })
+
+  test('AC-5: Chinese locale defines the web exposure label', () => {
+    expect((zhLocale.fleet as { threads: { approval: { webExposure: string } } }).threads.approval.webExposure)
+      .toBe('网页暴露')
+  })
+
   test('AC-7: unsandboxed true renders the Unsandboxed badge', async () => {
     const m = mountCard({ approval: approval({ unsandboxed: true }) })
     await settle()

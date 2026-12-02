@@ -11,6 +11,10 @@ describeDb('thread modes migration over the preceding schema', () => {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error('Test database URL missing');
     scratch = await scratchSchemaBefore(url, `thread_modes_${randomUUID().replaceAll('-', '')}`, MIGRATION);
+    // `seedFleetBase` writes its Project row through the generated client, which selects every Project
+    // scalar, so this chain also needs the three web columns the later project_web_settings migration
+    // adds. The assertions below only cover what the thread_modes migration writes.
+    await applyMigration(scratch.db, '20261221120000_project_web_settings');
   }, 120_000);
   afterAll(async () => { await scratch?.drop(); });
   it('AC-6: applies the full migration, defaults old threads/turns to read and backfills developer once', async () => {

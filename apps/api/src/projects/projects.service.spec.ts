@@ -60,6 +60,8 @@ describe('ProjectsService', () => {
       findAll: vi.fn(),
       createProject: vi.fn(),
       updateBySlug: vi.fn(),
+      // Review B3: the settings decision reads the project under the write transaction's row lock.
+      lockBySlug: vi.fn(),
       softDeleteById: vi.fn(),
       findAllIds: vi.fn(),
       findMembershipRole: vi.fn(),
@@ -580,6 +582,179 @@ describe('ProjectsService', () => {
 
       expect(events.emitAsync).toHaveBeenCalledTimes(1);
       expect(events.emitAsync).toHaveBeenCalledWith(PROJECT_SOFT_DELETED, { projectId: 'p1' });
+    });
+  });
+
+  // thread-web-tools US-002: the three project web columns and the cross-field searxng rule.
+  // The rule is applied only when the patch carries `webSearchBackend` or `webSearchBaseUrl`, so an
+  // unrelated patch — the settings switch included — never rewrites a stored search base URL.
+  describe('thread-web-tools US-002: project web settings', () => {
+    const webProject = {
+      id: 'project-web',
+      slug: 'web-project',
+      name: 'Web Project',
+      key: 'WEB',
+      description: null,
+      gitRemoteUrl: null,
+      autoIndexOnClose: true,
+      autoAssign: 'OFF',
+      ciWebhookToken: null,
+      graphifyEnabled: false,
+      graphifyLastImportedAt: null,
+      webEnabled: false,
+      webSearchBackend: null as string | null,
+      webSearchBaseUrl: null as string | null,
+      deletedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    /** The patch `updateBySlug` received on the last update. */
+    const patchedData = (): Record<string, unknown> => {
+      const [, data] = mockProjectRepo.updateBySlug.mock.calls[0] as [string, Record<string, unknown>];
+      return data;
+    };
+
+    const given = (overrides: Record<string, unknown> = {}) => {
+      const project = { ...webProject, ...overrides };
+      mockProjectRepo.findBySlug.mockResolvedValue(project);
+      mockProjectRepo.lockBySlug.mockResolvedValue(project);
+      mockProjectRepo.updateBySlug.mockResolvedValue(project);
+      return project;
+    };
+
+    it('forwards the three web fields and answers with them', async () => {
+      given({ webEnabled: true, webSearchBackend: 'tavily', webSearchBaseUrl: null });
+
+      const result = await service.update('web-project', {
+        webEnabled: true,
+        webSearchBackend: 'tavily',
+        webSearchBaseUrl: null,
+      });
+
+      expect(patchedData()).toMatchObject({
+        webEnabled: true,
+        webSearchBackend: 'tavily',
+        webSearchBaseUrl: null,
+      });
+      expect(result).toMatchObject({ webEnabled: true, webSearchBackend: 'tavily', webSearchBaseUrl: null });
+    });
+
+    it('leaves both search columns undefined for a webEnabled-only patch', async () => {
+      given({ webEnabled: false });
+
+      await service.update('web-project', { webEnabled: true });
+
+      expect(patchedData().webEnabled).toBe(true);
+      expect(patchedData().webSearchBackend).toBeUndefined();
+      expect(patchedData().webSearchBaseUrl).toBeUndefined();
+    });
+
+    it('leaves all three web columns undefined for an unrelated patch', async () => {
+      given({ webSearchBackend: 'searxng', webSearchBaseUrl: 'https://search.example.com' });
+
+      await service.update('web-project', { name: 'Renamed' });
+
+      expect(patchedData().webEnabled).toBeUndefined();
+      expect(patchedData().webSearchBackend).toBeUndefined();
+      expect(patchedData().webSearchBaseUrl).toBeUndefined();
+    });
+
+    it.each([
+      ['the patch sets another backend', { webSearchBackend: 'tavily', webSearchBaseUrl: 'https://search.example.com' }],
+      ['the stored backend is another one', { webSearchBaseUrl: 'https://search.example.com' }],
+    ])('answers 400 projects.webSearchBaseUrlNeedsSearxng when %s', async (_label, patch) => {
+      given({ webSearchBackend: 'tavily' });
+
+      const error = await rejectionOf(service.update('web-project', patch));
+
+      expect(error).toBeInstanceOf(ValidationAppException);
+      expect(error?.getStatus()).toBe(400);
+      expect(error).toMatchObject({ prefix: 'projects.webSearchBaseUrlNeedsSearxng' });
+      expect(mockProjectRepo.updateBySlug).not.toHaveBeenCalled();
+    });
+
+    it('accepts a base URL when the stored backend is searxng', async () => {
+      given({ webSearchBackend: 'searxng', webSearchBaseUrl: 'https://old.example.com' });
+
+      const result = await service.update('web-project', { webSearchBaseUrl: 'https://search.example.com' });
+
+      expect(patchedData().webSearchBaseUrl).toBe('https://search.example.com');
+      expect(patchedData().webSearchBackend).toBeUndefined();
+      expect(result.webSearchBaseUrl).toBe('https://old.example.com');
+    });
+
+    it.each([
+      ['another backend', { webSearchBackend: 'brave' }],
+      ['null', { webSearchBackend: null }],
+    ])('clears the stored base URL when the patch sets the backend to %s', async (_label, patch) => {
+      given({ webSearchBackend: 'searxng', webSearchBaseUrl: 'https://search.example.com' });
+
+      await service.update('web-project', patch);
+
+      expect(patchedData().webSearchBackend).toBe((patch as { webSearchBackend: string | null }).webSearchBackend);
+      expect(patchedData().webSearchBaseUrl).toBeNull();
+    });
+
+    it('keeps the base URL when the patch keeps the searxng backend', async () => {
+      given({ webSearchBackend: 'searxng', webSearchBaseUrl: 'https://search.example.com' });
+
+      await service.update('web-project', {
+        webSearchBackend: 'searxng',
+        webSearchBaseUrl: 'https://search.example.com',
+      });
+
+      expect(patchedData().webSearchBaseUrl).toBe('https://search.example.com');
+    });
+
+    // Review B3: two concurrent PATCHes could both validate the stored backend against the pre-read,
+    // so a URL-only patch and a switch to tavily that clears the URL both passed and the URL write
+    // landed last — tavily with a base URL. The decision now reads the row the write transaction has
+    // locked, so the loser of that race sees the newer backend and is refused.
+    it('decides from the locked re-read, so a switch that committed first refuses the URL patch', async () => {
+      const before = given({ webSearchBackend: 'searxng', webSearchBaseUrl: null });
+      mockProjectRepo.lockBySlug.mockResolvedValue({ ...before, webSearchBackend: 'tavily', webSearchBaseUrl: null });
+
+      const error = await rejectionOf(service.update('web-project', { webSearchBaseUrl: 'http://searx.lan:8080' }));
+
+      expect(error).toBeInstanceOf(ValidationAppException);
+      expect(error).toMatchObject({ prefix: 'projects.webSearchBaseUrlNeedsSearxng' });
+      expect(mockProjectRepo.updateBySlug).not.toHaveBeenCalled();
+    });
+
+    it('takes the lock inside the audited write, before the update it decides', async () => {
+      const project = given({ webSearchBackend: 'searxng', webSearchBaseUrl: null });
+      let insideAudited = false;
+      let lockTakenInside = false;
+      mockAudit.audited.mockImplementation(async (fn: () => Promise<unknown>, entriesOf: (result: unknown) => unknown) => {
+        insideAudited = true;
+        try {
+          const result = await fn();
+          recordedEntries.push(entriesOf(result));
+          return result;
+        } finally {
+          insideAudited = false;
+        }
+      });
+      mockProjectRepo.lockBySlug.mockImplementation(async () => {
+        lockTakenInside = insideAudited;
+        return project;
+      });
+
+      await service.update('web-project', { webSearchBaseUrl: 'https://search.example.com' });
+
+      expect(lockTakenInside).toBe(true);
+      expect(mockProjectRepo.lockBySlug).toHaveBeenCalledWith('web-project');
+      expect(mockProjectRepo.lockBySlug.mock.invocationCallOrder[0])
+        .toBeLessThan(mockProjectRepo.updateBySlug.mock.invocationCallOrder[0]);
+    });
+
+    it('does not take the row lock for a patch that carries no search field', async () => {
+      given({ webSearchBackend: 'searxng', webSearchBaseUrl: 'https://search.example.com' });
+
+      await service.update('web-project', { name: 'Renamed' });
+
+      expect(mockProjectRepo.lockBySlug).not.toHaveBeenCalled();
     });
   });
 

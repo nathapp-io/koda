@@ -26,7 +26,7 @@ const withProjectThreads = (runner: PlacementRunnerRow): PlacementRunnerRow =>
   ({ ...runner, capabilities: { ...runner.capabilities, projectThreads: true } });
 
 /** Fake collaborators for one QUEUED THREAD job whose turn names `kind`. */
-function fixture(kind: 'REPO' | 'PROJECT', mode: 'read' | 'ask' | 'full' = 'read') {
+function fixture(kind: 'REPO' | 'PROJECT', mode: 'read' | 'ask' | 'full' = 'read', backendKind: 'native' | 'acp' = 'native') {
   const job = {
     id: 'j1', projectId: 'p1', repoId: 'repo1', command: 'THREAD', state: FleetJobState.QUEUED, pinnedRunnerId: null,
     selectorLabels: [], profiles: [], bashMode: 'raw', threadId: 't1', feature: `thread-t1`, ref: 'trunk', maxCostUsd: '5',
@@ -34,7 +34,7 @@ function fixture(kind: 'REPO' | 'PROJECT', mode: 'read' | 'ask' | 'full' = 'read
   };
   const threadAssign = {
     threadId: 't1', action: 'SESSION', kind, mode, feature: kind === 'PROJECT' ? 'thread-t1' : 'auth', resume: false,
-    instructions: 'go', backend: { kind: 'native', model: 'm1' }, skills: [], initialMessage: null,
+    instructions: 'go', backend: backendKind === 'native' ? { kind: 'native', model: 'm1' } : { kind: 'acp', agent: 'claude' }, skills: [], initialMessage: null,
   };
   const repo = {
     findRepo: vi.fn(async () => ({ id: 'repo1', projectId: 'p1', provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'trunk', githubInstallationId: null })),
@@ -44,6 +44,7 @@ function fixture(kind: 'REPO' | 'PROJECT', mode: 'read' | 'ask' | 'full' = 'read
     findActiveLoads: vi.fn(async () => []),
     findQueuedPage: vi.fn(async () => [{ id: 'j1', queuedAt: NOW }]),
     findThreadAssign: vi.fn(async () => threadAssign),
+    findProjectWeb: vi.fn(async () => ({ webEnabled: true, webSearchBackend: 'tavily', webSearchBaseUrl: null })),
     createCommand: vi.fn(async (c: { type: FleetCommandType; payload: unknown }) => c),
     casAssign: vi.fn(async () => 1),
     findById: vi.fn(async () => job),
@@ -84,6 +85,18 @@ describe('US-005: placeJob carries the thread kind into placement', () => {
     expect(repo.createCommand).toHaveBeenCalledWith(expect.objectContaining({
       runnerId: 'r1', type: FleetCommandType.ASSIGN, payload: expect.objectContaining({ thread: expect.objectContaining({ kind: 'PROJECT' }) }),
     }));
+  });
+
+  it('AC-15: does not read project web settings for an ACP SESSION', async () => {
+    const { service, repo, setRunners } = fixture('REPO', 'read', 'acp');
+    const runner = runnerRow();
+    setRunners([{
+      ...runner,
+      capabilities: { ...runner.capabilities, threadWeb: true, threadBackends: { native: [], acp: ['claude'] } },
+    }]);
+
+    expect(await service.placeJob('j1', NOW)).toMatchObject({ assigned: true });
+    expect(repo.findProjectWeb).not.toHaveBeenCalled();
   });
 
   it('AC-10: still places a REPO THREAD job on a runner without projectThreads', async () => {

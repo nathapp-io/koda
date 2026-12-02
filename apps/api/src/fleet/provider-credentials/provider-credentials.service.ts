@@ -78,6 +78,12 @@ export class ProviderCredentialsService {
     return Boolean(this.config.encryptionKey);
   }
 
+  async keyStatus(projectId: string, providerId: string): Promise<'available' | 'missing' | 'vault_off'> {
+    if (!this.isEnabled()) return 'vault_off';
+    const credential = await this.resolve({ projectId, repoId: null, providerId });
+    return credential ? 'available' : 'missing';
+  }
+
   async resolve(lookup: ProviderCredentialLookup): Promise<ProviderCredential | null> {
     if (!this.isEnabled()) return null;
     const candidates = await this.repository.findActiveCandidates(lookup);

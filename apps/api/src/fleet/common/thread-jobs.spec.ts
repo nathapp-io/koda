@@ -77,6 +77,18 @@ describe('thread limits (US-001)', () => {
   });
 });
 
+describe('thread web search backends (thread-web-tools US-001)', () => {
+  it('AC-1: the API mirror deep-equals the fleet protocol backend list', () => {
+    expect(apiThreads.THREAD_WEB_SEARCH_BACKENDS).toBeDefined();
+    expect(pkg.THREAD_WEB_SEARCH_BACKENDS).toBeDefined();
+    expect(apiThreads.THREAD_WEB_SEARCH_BACKENDS).toEqual(pkg.THREAD_WEB_SEARCH_BACKENDS);
+  });
+
+  it("AC-2: the API backend list equals ['tavily', 'brave', 'exa', 'searxng']", () => {
+    expect(apiThreads.THREAD_WEB_SEARCH_BACKENDS).toEqual(['tavily', 'brave', 'exa', 'searxng']);
+  });
+});
+
 describe('project code limits (US-001 AC1)', () => {
   it('US-001 AC1: the API PROJECT_CODE_LIMITS deep-equals the package PROJECT_CODE_LIMITS', () => {
     expect(apiThreads.PROJECT_CODE_LIMITS).toEqual(pkg.PROJECT_CODE_LIMITS);

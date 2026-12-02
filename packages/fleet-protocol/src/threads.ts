@@ -100,6 +100,14 @@ export interface ProjectRepoUnavailable {
   reason: 'not a GitHub repository' | 'no installation' | 'limit';
 }
 
+export type ThreadWebSearchBackend = 'tavily' | 'brave' | 'exa' | 'searxng';
+
+export interface ThreadWebAssign {
+  search?: { backend: ThreadWebSearchBackend; baseUrl?: string };
+}
+
+export const THREAD_WEB_SEARCH_BACKENDS: readonly ThreadWebSearchBackend[] = ['tavily', 'brave', 'exa', 'searxng'];
+
 export interface ThreadSkill { name: string; dir: string; description: string }
 export interface ThreadSkillSource { sourceId: string; owner: string; repo: string; sha: string; skills: ThreadSkill[] }
 
@@ -125,6 +133,8 @@ export interface ThreadAssign {
   initialMessage: { messageId: string; text: string } | null;
   /** At most 200 characters; absent when the thread has no title. */
   title?: string;
+  /** Optional web tools configuration for native thread sessions. */
+  web?: ThreadWebAssign;
   /** Fleet S5b §1: the koda tools the session exposes; present only for a SESSION on a runner advertising `kodaTools`. */
   kodaTools?: KodaToolDescriptor[];
   /**

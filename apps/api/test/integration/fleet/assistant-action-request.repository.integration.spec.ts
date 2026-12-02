@@ -28,6 +28,9 @@ describeDb('AssistantActionRequest committed migration (PG)', () => {
     // Same reason again: the client selects every ChatThread scalar, so this chain also needs
     // `preApproval`, which the fleet_flows migration adds.
     await applyMigration(scratch.db, '20261125090000_fleet_flows');
+    // Same reason for Project: its three web columns only arrive with the later
+    // project_web_settings migration, and the client selects them too.
+    await applyMigration(scratch.db, '20261221120000_project_web_settings');
   }, 120_000);
   afterAll(async () => { await scratch?.drop(); });
 

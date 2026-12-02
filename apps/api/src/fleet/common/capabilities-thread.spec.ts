@@ -22,6 +22,24 @@ function rejection(raw: unknown): unknown {
 
 const models = (count: number): string[] => Array.from({ length: count }, (_, i) => `model-${i}`);
 
+describe('parseCapabilitiesCore threadWeb (thread-web-tools US-001)', () => {
+  it('AC-3: keeps threadWeb when exactly true', () => {
+    expect(parseCapabilitiesCore({ ...valid, threadWeb: true })).toHaveProperty('threadWeb', true);
+  });
+
+  it('AC-4: omits threadWeb when absent', () => {
+    const parsed = parseCapabilitiesCore(valid);
+    expect(parsed).not.toHaveProperty('threadWeb');
+    expect(parseCapabilitiesCore({ ...valid, threadWeb: true })).toHaveProperty('threadWeb', true);
+  });
+
+  it("AC-5: rejects threadWeb: 'yes' naming threadWeb", () => {
+    const err = rejection({ ...valid, threadWeb: 'yes' });
+    expect(err).toBeInstanceOf(CapabilityValidationError);
+    expect(err).toMatchObject({ reason: 'threadWeb' });
+  });
+});
+
 describe('parseCapabilitiesCore threadBackends (US-001)', () => {
   it('AC-4: keeps threadModes only when exactly true', () => {
     expect(parseCapabilitiesCore({ ...valid, threadModes: true })).toHaveProperty('threadModes', true);

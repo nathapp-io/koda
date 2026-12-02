@@ -20,7 +20,7 @@ import type { FlowStep } from '../flows/flow-steps';
 import {
   ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
   FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobRuleOverrideSummary, NewFleetJob,
-  PlacementRunnerRow, QueuedCursor, QueuedScanFilter,
+  PlacementRunnerRow, ProjectWebSettings, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -93,6 +93,13 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
   /** Transaction-scoped inside txManager.run (nestjs-prisma ALS proxy). */
   private get db() {
     return this.prisma.client;
+  }
+
+  async findProjectWeb(projectId: string): Promise<ProjectWebSettings | null> {
+    return this.db.project.findUnique({
+      where: { id: projectId },
+      select: { webEnabled: true, webSearchBackend: true, webSearchBaseUrl: true },
+    });
   }
 
   async findRepo(repoId: string): Promise<FleetRepoRef | null> {

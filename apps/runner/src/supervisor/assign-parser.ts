@@ -1,9 +1,10 @@
-import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, THREAD_LIMITS, KODA_TOOL_LIMITS, PROJECT_CODE_LIMITS, THREAD_MODEL_ID_RE, isConfigKind, type AgentAssign, type AssignPayload, type BashMode, type FleetCommandOut, type FleetJobKindName, type HandoffAssign, type KodaToolDescriptor, type ProjectRepoAssign, type ProjectRepoUnavailable, type RuleOverrideAssign, type ThreadAgent, type ThreadAssign, type ThreadBackend, type ThreadSkillSource, type ReviewDecision, type CallerRuling } from '@nathapp/fleet-protocol';
+import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, THREAD_LIMITS, KODA_TOOL_LIMITS, PROJECT_CODE_LIMITS, THREAD_MODEL_ID_RE, isConfigKind, type AgentAssign, type AssignPayload, type BashMode, type FleetCommandOut, type FleetJobKindName, type HandoffAssign, type KodaToolDescriptor, type ProjectRepoAssign, type ProjectRepoUnavailable, type RuleOverrideAssign, type ThreadAgent, type ThreadAssign, type ThreadBackend, type ThreadSkillSource, type ThreadWebAssign, type ReviewDecision, type CallerRuling } from '@nathapp/fleet-protocol';
 import { validateHandoffRecord } from '../executor/handoff-record';
 import { assertCloneUrl, type CloneUrlPolicy } from '../executor/workspace';
 import { COST_RE, isValidBotLogin, PROFILE_NAME, RESERVED_PREFIX } from '../executor/nax-process';
 import { PathError, assertFeature, assertOwner, assertRelativePath, assertSegment } from '../paths/safe-segment';
 import { cleanAgentAssign } from './agent-assign';
+import { cleanThreadWeb } from './assign-web';
 
 export type ParsedAssign = { ok: true; assign: AssignPayload } | { ok: false; detail: string };
 
@@ -23,6 +24,8 @@ const bad = (what: string): ParsedAssign => ({ ok: false, detail: `invalid ${wha
  */
 const badAgent = (): ParsedAssign => ({ ok: false, detail: 'agent' });
 const badAgentBashMode = (): ParsedAssign => ({ ok: false, detail: 'bashMode' });
+/** thread-web-tools US-006: the ASSIGN's web block is refused with the bare `web` detail the design names. */
+const badWeb = (): ParsedAssign => ({ ok: false, detail: 'web' });
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 const hasControl = (v: string): boolean => [...v].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127);
 const plain = (v: unknown, max: number): v is string => text(v, max) && !hasControl(v);
@@ -404,6 +407,15 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
   if (!backend) return bad('backend');
   const skills = cleanSkills(t['skills']);
   if (!skills) return bad('skills');
+  // thread-web-tools US-006: web tools are native-only and reach a fetch exemption, so the block is re-validated
+  // against the thread it would run on and refused whole when it does not fit that thread.
+  const rawWeb = t['web'];
+  let web: ThreadWebAssign | undefined;
+  if (rawWeb !== undefined) {
+    const cleaned = cleanThreadWeb(rawWeb, { kind: rawKind, backendKind: backend.kind, action });
+    if (cleaned === null) return badWeb();
+    web = cleaned;
+  }
   const rawInitial = t['initialMessage'];
   let initialMessage: ThreadAssign['initialMessage'];
   if (rawInitial === null) {
@@ -446,6 +458,7 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
     initialMessage,
     ...(rawTitle !== undefined ? { title: rawTitle as string } : {}),
     ...(kodaTools === undefined ? {} : { kodaTools }),
+    ...(web === undefined ? {} : { web }),
     ...(projectRepos === undefined ? {} : { projectRepos }),
     ...(projectReposUnavailable === undefined ? {} : { projectReposUnavailable }),
   };

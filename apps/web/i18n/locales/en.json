@@ -426,7 +426,21 @@
       "deleted": "Project deleted successfully",
       "deleteConfirm": "Delete this project?",
       "deleteConfirmBody": "This action cannot be undone.",
-      "noChanges": "No changes to save"
+      "noChanges": "No changes to save",
+      "web": {
+        "title": "Web access",
+        "description": "Web search applies to native threads only.",
+        "exposure": "A thread that has read the web asks before pushing, running unsandboxed commands, and opening unseen URLs.",
+        "enabled": "Enable web tools",
+        "backend": "Search provider",
+        "none": "None",
+        "baseUrl": "SearXNG base URL",
+        "baseUrlInvalid": "Enter a valid HTTP or HTTPS URL.",
+        "keyAvailable": "A search key is available.",
+        "keyMissing": "No search key is configured.",
+        "providerKeysLink": "Manage provider keys",
+        "vaultOff": "The credential vault is unavailable."
+      }
     },
     "members": {
       "title": "Members",
@@ -1448,6 +1462,7 @@
       },
       "approval": {
         "unsandboxed": "Unsandboxed",
+        "webExposure": "web exposure",
         "command": "Command",
         "reason": "Why",
         "approve": "Approve",

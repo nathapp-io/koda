@@ -28,6 +28,10 @@ export interface ProjectDomain {
   graphifyEnabled: boolean;
   graphifyLastImportedAt: Date | null;
   ciWebhookToken: string | null;
+  /** thread-web-tools US-002: optional so existing project literals in tests stay valid. */
+  webEnabled?: boolean;
+  webSearchBackend?: string | null;
+  webSearchBaseUrl?: string | null;
   deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;

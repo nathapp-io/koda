@@ -88,6 +88,8 @@ export interface RunnerCapabilities {
   kodaTools?: true;
   /** Fleet S5b: the runner fetches a PROJECT session's repositories and hosts code tools over them. Absent on older runners. */
   projectCode?: true;
+  /** thread-web-tools: the runner supports web tools on native thread sessions. */
+  threadWeb?: true;
   /** Fleet S5b 1d: the runner hosts WORKSPACE threads with no checkout. Absent on older runners. */
   workspaceThreads?: true;
   /** Fleet PR review: nax supports injected bot forge identity and `nax bot review`. */

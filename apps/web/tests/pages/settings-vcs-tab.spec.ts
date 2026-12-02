@@ -2,7 +2,7 @@ import { describe, test, expect, jest } from '@jest/globals'
 import { defineComponent, h, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
-import { uiStubs, i18nStub, toastRecorder } from '../helpers/fleet-harness'
+import { uiStubs, i18nStub, settingsWebCardStub, toastRecorder } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
@@ -297,7 +297,7 @@ describe('US-013 settings integration', () => {
     const project = { id: 'p1', name: 'Project', slug: 'web', key: 'WEB' }
     const app: Mounted = mountSfc(webFile('pages', '[project]', 'settings.vue'), {
       components: { ...uiStubs, SettingsVcsCard: VcsCardStub },
-      alias: { '~/composables/useApi': apiModule },
+      alias: { '~/composables/useApi': apiModule, ...settingsWebCardStub },
       globals: {
         useApi: () => ({ $api: { get: async () => null } }),
         useI18n: () => i18nStub(), useAppToast: () => toastRecorder(),

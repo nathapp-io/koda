@@ -239,7 +239,7 @@ describe('Fleet locale parity (en and zh)', () => {
   test('the thread page mode and approval keys cover exactly what the controls render (US-012)', () => {
     const modeKeys = ['read', 'ask', 'full']
     const modeHintKeys = ['readHint', 'askHint', 'fullHint']
-    const approvalKeys = ['unsandboxed', 'command', 'reason', 'approve', 'deny', 'awaiting', 'queued', 'retry', 'rejected', 'rejectedNoDetail', 'invisible']
+    const approvalKeys = ['unsandboxed', 'webExposure', 'command', 'reason', 'approve', 'deny', 'awaiting', 'queued', 'retry', 'rejected', 'rejectedNoDetail', 'invisible']
     for (const locale of [en, zh]) {
       const modes = at(locale, 'fleet.threads.mode') as Tree | undefined
       expect(Object.keys(modes ?? {}).sort()).toEqual(['label', 'noPermission', ...modeKeys, ...modeHintKeys].sort())

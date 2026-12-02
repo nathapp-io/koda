@@ -1,6 +1,9 @@
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import { UpdateProjectDto } from './update-project.dto';
+// The runner re-parses every assignment (`cleanThreadWeb`); importing it here keeps the two URL rules
+// from drifting apart (review B2). Cross-app spec import, as `fleet/jobs/assign-payload.rulings.spec.ts` does.
+import { cleanThreadWeb } from '../../../../runner/src/supervisor/assign-web';
 
 describe('UpdateProjectDto', () => {
   it('accepts ciWebhookToken with length >= 32', async () => {
@@ -59,6 +62,97 @@ describe('UpdateProjectDto', () => {
 
     it('keeps accepting an update that omits the brief', async () => {
       expect(await validate(plainToInstance(UpdateProjectDto, { description: 'x' }))).toHaveLength(0);
+    });
+  });
+
+  /**
+   * thread-web-tools US-002: the three project web settings. The route-level rules (the searxng
+   * base-URL conflict) live in `ProjectsService.update`; these pin the pipe contract — a web field
+   * that is not declared here is whitelisted away instead of rejected, so each one needs its own
+   * constraint.
+   */
+  describe('web settings (US-002)', () => {
+    const constraintsOn = async (patch: Record<string, unknown>, property: string): Promise<string[]> => {
+      const errors = await validate(plainToInstance(UpdateProjectDto, patch));
+      const error = errors.find((candidate) => candidate.property === property);
+      return Object.keys(error?.constraints ?? {});
+    };
+
+    it('accepts a full web patch, including null for both search fields', async () => {
+      for (const patch of [
+        { webEnabled: true, webSearchBackend: 'tavily', webSearchBaseUrl: null },
+        { webEnabled: false, webSearchBackend: 'searxng', webSearchBaseUrl: 'http://searx.lan:8080' },
+        { webSearchBackend: null, webSearchBaseUrl: null },
+      ]) {
+        expect(await validate(plainToInstance(UpdateProjectDto, patch))).toHaveLength(0);
+      }
+    });
+
+    it('rejects a backend outside the list with isIn', async () => {
+      expect(await constraintsOn({ webSearchBackend: 'google' }, 'webSearchBackend')).toEqual(['isIn']);
+    });
+
+    it.each([null, 'yes', 0, 1, {}, []].map((webEnabled) => ({ webEnabled })))(
+      'rejects webEnabled $webEnabled with the boolean validation key',
+      async ({ webEnabled }) => {
+        const errors = await validate(plainToInstance(UpdateProjectDto, { webEnabled }));
+
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toMatchObject({
+          property: 'webEnabled',
+          constraints: { isBoolean: 'common.validation.isBoolean' },
+        });
+      },
+    );
+
+    it.each([{}, { webEnabled: undefined }, { webEnabled: true }, { webEnabled: false }])(
+      'accepts an omitted webEnabled or a boolean: %j',
+      async (patch) => {
+        expect(await validate(plainToInstance(UpdateProjectDto, patch))).toHaveLength(0);
+      },
+    );
+
+    it('rejects a non-http(s) base URL with isUrl', async () => {
+      expect(await constraintsOn({ webSearchBaseUrl: 'ftp://searx.lan' }, 'webSearchBaseUrl')).toEqual(['isUrl']);
+    });
+
+    it('accepts a base URL of exactly 2048 characters and rejects 2049 with maxLength', async () => {
+      const prefix = 'https://search.example.com/';
+      const baseUrl = (length: number): string => prefix + 'a'.repeat(length - prefix.length);
+
+      expect(await validate(plainToInstance(UpdateProjectDto, { webSearchBaseUrl: baseUrl(2048) }))).toHaveLength(0);
+      expect(await constraintsOn({ webSearchBaseUrl: baseUrl(2049) }, 'webSearchBaseUrl')).toEqual(['maxLength']);
+    });
+
+    // Review B2: the pipe and the runner have to agree on what a base URL is. `validator.js` accepts a
+    // host with no protocol unless asked for one, so `search.example.com` passed here and was stored,
+    // and every later native SESSION whose web block carried it failed the runner's `cleanThreadWeb`
+    // (an absolute http/https URL) — the thread never opened. The protocol is now required.
+    it.each(['search.example.com', 'searx.lan:8080', 'search.example.com/searxng'])(
+      'rejects the schemeless base URL %s with isUrl',
+      async (baseUrl) => {
+        expect(await constraintsOn({ webSearchBaseUrl: baseUrl }, 'webSearchBaseUrl')).toEqual(['isUrl']);
+      },
+    );
+
+    it('accepts exactly the base URLs the runner parser accepts', async () => {
+      const prefix = 'https://search.example.com/';
+      const accepted = [
+        'http://searx.lan:8080',
+        'https://search.example.com',
+        'http://localhost:8080',
+        'https://search.example.com/searxng?format=json',
+        prefix + 'a'.repeat(2048 - prefix.length),
+      ];
+      const ctx = { kind: 'REPO', backendKind: 'native', action: 'SESSION' } as const;
+
+      for (const baseUrl of accepted) {
+        expect(await validate(plainToInstance(UpdateProjectDto, { webSearchBackend: 'searxng', webSearchBaseUrl: baseUrl })))
+          .toHaveLength(0);
+        // The runner re-validates the placement block; a URL the API stores but it refuses never opens a thread.
+        expect(cleanThreadWeb({ search: { backend: 'searxng', baseUrl } }, ctx))
+          .toEqual({ search: { backend: 'searxng', baseUrl } });
+      }
     });
   });
 });

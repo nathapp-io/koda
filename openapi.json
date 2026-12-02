@@ -8840,6 +8840,57 @@
         ]
       }
     },
+    "/api/projects/{slug}/provider-credentials/status/{providerId}": {
+      "get": {
+        "operationId": "ProjectProviderCredentialsController_keyStatus",
+        "parameters": [
+          {
+            "name": "providerId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyStatusDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid providerId"
+          },
+          "403": {
+            "description": "project.credential.read is missing in this project"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read whether a search provider key is available to this project",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/provider-credentials": {
       "get": {
         "operationId": "ProjectProviderCredentialsController_list",
@@ -19738,6 +19789,31 @@
             "type": "boolean",
             "description": "Enable graphify feature for this project",
             "example": false
+          },
+          "webEnabled": {
+            "type": "boolean",
+            "description": "Enable web tools for this project’s native threads",
+            "example": true
+          },
+          "webSearchBackend": {
+            "enum": [
+              "tavily",
+              "brave",
+              "exa",
+              "searxng"
+            ],
+            "type": "string",
+            "description": "Search backend for web tools: tavily, brave, exa or searxng; null clears it",
+            "example": "searxng",
+            "nullable": true
+          },
+          "webSearchBaseUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 2048,
+            "format": "uri",
+            "description": "Base URL of the project’s searxng instance (http or https, at most 2048 characters); null clears it",
+            "example": "http://searx.lan:8080"
           }
         }
       },
@@ -22663,6 +22739,22 @@
             "description": "Whether the credential is disabled"
           }
         }
+      },
+      "ProviderKeyStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "available",
+              "missing",
+              "vault_off"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ]
       },
       "CreateProjectProviderCredentialDto": {
         "type": "object",
@@ -25992,6 +26084,10 @@
           "unsandboxed": {
             "type": "boolean",
             "description": "Set when the request would leave the session sandbox"
+          },
+          "webExposure": {
+            "type": "boolean",
+            "description": "Set when the request is for a web-exposure guard action"
           },
           "delivery": {
             "description": "The runner's outcome for the last decision sent for this request",
