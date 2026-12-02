@@ -3,7 +3,7 @@
   "feature": "thread-images",
   "branchName": "feat/thread-images",
   "createdAt": "2026-12-02T12:36:35.952Z",
-  "updatedAt": "2026-12-02T12:51:09.633Z",
+  "updatedAt": "2026-12-02T13:02:37.451Z",
   "userStories": [
     {
       "id": "US-001",
@@ -91,14 +91,17 @@
         "validation"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Pure bounded byte parsing with several format-specific header layouts and no I/O or new dependencies."
+        "reasoning": "Pure bounded byte parsing with several format-specific header layouts and no I/O or new dependencies.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/artifacts/local-disk-artifact.store.ts"
@@ -111,7 +114,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "8df37aa25b8ce12517824b1e26f0b77f0b23a7dc"
     },
     {
       "id": "US-003",
