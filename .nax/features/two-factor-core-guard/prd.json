@@ -1,0 +1,457 @@
+{
+  "project": "koda",
+  "feature": "two-factor-core-guard",
+  "branchName": "feat/two-factor-core-guard",
+  "createdAt": "2026-12-02T08:55:05.372Z",
+  "updatedAt": "2026-12-02T08:55:05.372Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Adapt sign-in challenges to the core store interface",
+      "description": "**Goal** — Replace the app-specific challenge contract with PrismaTwoFactorChallengeStore implementing the core TwoFactorChallengeStore while preserving sign-in and enrollment outcomes.\n\n**Motivation** — koda #565: one second-factor check, the library's, instead of an app wrapper that re-implements the recovery branch and the request bookkeeping.\n\n**Approach** — Renames `TwoFactorChallengeStore` to `PrismaTwoFactorChallengeStore` and makes it implement the core `TwoFactorChallengeStore`: `issue(userId, { kind, ttlSeconds, binding })` maps `kind` to the `enrollment` column and stores `binding` as `passwordFingerprint`; `claimAttempt(token, kind, maxAttempts)` returns a core `TwoFactorChallenge`; `consume(id)` is unchanged; `lockEnabledFactor` stays. `ChallengeKind` moves into the store file and the guard re-exports it. `AuthService`, `TwoFactorChallengeGuard`, `TwoFactorModule` and every spec that names the old class or calls `create(...)` move to the new names and read `challenge.binding` where they read `passwordFingerprint`. Sign-in outcomes do not change.\n\nTarget: `class PrismaTwoFactorChallengeStore implements TwoFactorChallengeStore` (the core interface) with `issue(userId, { kind, ttlSeconds, binding }, now?)`, `claimAttempt(token, kind, maxAttempts, now?): Promise<TwoFactorChallenge | null>`, `consume(id, now?)`, plus koda's `lockEnabledFactor(userId)`. Owns and exports `ChallengeKind = 'signIn' | 'enrollment'` (moved from the guard file; `two-factor-challenge.guard.ts` imports it and re-exports it so existing imports keep working), `CHALLENGE_TTL_SECONDS = 300`, `MAX_CHALLENGE_ATTEMPTS = 5`, `hashChallengeToken`, `passwordFingerprint`. A claimed challenge is the core `TwoFactorChallenge` whose `kind` is the row's kind and whose `binding` is the row's `passwordFingerprint`.\n\n`AuthService` target: same methods taking the core `TwoFactorChallenge`, reading `challenge.binding`, issuing with `issue(user.id, { kind, ttlSeconds: CHALLENGE_TTL_SECONDS, binding: passwordFingerprint(user.passwordHash) })`. `TwoFactorChallengeGuard` target: `claimAttempt(presented, kind, MAX_CHALLENGE_ATTEMPTS)`, `req.twoFactorChallenge: TwoFactorChallenge`.\n\n**Interface** — Core contract notation, verbatim from the spec (not compilable TypeScript to copy into source): `TwoFactorChallengeStore { issue(userId, { kind, ttlSeconds, binding? }): Promise<{ token; expiresAt }>; claimAttempt(token, kind, maxAttempts): Promise<TwoFactorChallenge | null>; consume(id): Promise<boolean> }`; `TwoFactorChallenge { id; userId; kind; binding?; attempts; expiresAt }`. Import these types from `@nathapp/nestjs-auth-2fa` rather than redeclaring them. Retain the optional deterministic `now` argument only on the Prisma adapter. `ChallengeKind = 'signIn' | 'enrollment'`; `CHALLENGE_TTL_SECONDS = 300`; `MAX_CHALLENGE_ATTEMPTS = 5`. Reject `issue` with an unsupported kind or absent binding using TypeError before storage; reject an empty token or unknown claim kind with null before claiming. Keep token entropy/hashing and repository conditional statements unchanged.\n\n**Scope** — In: edit the store in place, its guard/request type and compatibility type re-export, AuthService public/private challenge consumers, module provider/export token, temporary wrapper request type, controller request fixtures, and all old token/create call sites in source and existing unit/integration specs. Include auth.service.spec.ts, session-activity-fence.spec.ts, auth.controller.spec.ts, two-factor.module.spec.ts, two-factor-challenge.guard.spec.ts, and login/disable/enable/enrollment-login integration fixtures. AuthService hashes the password hash once when issuing; the adapter persists that binding unchanged. Keep user/factor locks, enrollment atomicity, session fence, attempt cap, expiry and outcomes. Add the wrong-kind setup-route assertion in the existing enrollment-login suite. Out: recovery-store registration and context changes belong to US-002; route guard replacement and deliberate HTTP edge-case changes belong to US-003; wrapper/helper deletion belongs to US-004. US-001 only: TOTP replay and recovery-code single use are untouched by this story and pinned in US-003. Database schema: no migration; the challenge row keeps its `enrollment` boolean and `passwordFingerprint` columns. The core `createChallengePrincipalResolver` and the module `principalResolver` option are not used; `TwoFactorChallengeGuard` stays the claim step on the three sign-in routes.\n\nVerification: preserve existing sign-in challenge issue, binding fence, attempt cap, expiry and kind mismatch outcomes in two-factor-login, two-factor-enrollment-login and two-factor-disable integration suites. Use isolated security TDD for unit/store/guard changes and run DB-backed specs on the host, not as sandbox skips.",
+      "acceptanceCriteria": [
+        "[unit] PrismaTwoFactorChallengeStore.issue('u1', { kind: 'signIn', ttlSeconds: 300, binding: 'fp' }, now) calls createChallenge with { userId: 'u1', enrollment: false, passwordFingerprint: 'fp', expiresAt: new Date(now.getTime() + 300000), tokenHash: hashChallengeToken(returnedToken) }.",
+        "[unit] PrismaTwoFactorChallengeStore.issue('u1', { kind: 'enrollment', ttlSeconds: 300, binding: 'fp' }) calls createChallenge with enrollment: true.",
+        "[unit] PrismaTwoFactorChallengeStore.issue('u1', { kind: 'reset', ttlSeconds: 300, binding: 'fp' }) rejects with TypeError; and When issue receives kind: 'reset', then createChallenge is not called.",
+        "[unit] PrismaTwoFactorChallengeStore.issue('u1', { kind: 'signIn', ttlSeconds: 300 }) without binding rejects with TypeError; and When issue receives no binding, then createChallenge is not called.",
+        "[unit] PrismaTwoFactorChallengeStore.claimAttempt(token, 'enrollment', 5, now) calls claimChallengeAttempt(hashChallengeToken(token), true, now, 5).",
+        "[unit] When claimChallengeAttempt returns { id: 'c1', userId: 'u1', passwordFingerprint: 'fp', enrollment: false, attempts: 2, expiresAt }, then claimAttempt(token, 'signIn', 5) resolves { id: 'c1', userId: 'u1', kind: 'signIn', binding: 'fp', attempts: 2, expiresAt }.",
+        "[unit] PrismaTwoFactorChallengeStore.claimAttempt('', 'signIn', 5) resolves null; and When claimAttempt receives an empty token, then claimChallengeAttempt is not called.",
+        "[unit] PrismaTwoFactorChallengeStore.claimAttempt(token, 'reset', 5) resolves null; and When claimAttempt receives kind: 'reset', then claimChallengeAttempt is not called.",
+        "[unit] A typed fixture can pass a PrismaTwoFactorChallengeStore instance without a cast to a parameter declared as the imported core TwoFactorChallengeStore interface, demonstrating the required assignability.",
+        "[unit] When TwoFactorChallengeGuard runs on a route marked TwoFactorChallengeKind('enrollment'), then it calls claimAttempt(presentedToken, 'enrollment', 5).",
+        "[unit] When the enrollment route's claimAttempt returns a challenge, then TwoFactorChallengeGuard sets req.twoFactorChallenge to that returned challenge; and When the enrollment route's claimAttempt returns a challenge, then TwoFactorChallengeGuard sets req.user to { id: challenge.userId }.",
+        "[integration] Given a signIn challenge, when its token is presented to POST /api/auth/login/2fa/setup, then the response is 401; and Given a signIn challenge, when its token is presented to POST /api/auth/login/2fa/setup, then the challenge row's attempts is unchanged."
+      ],
+      "tags": [
+        "api",
+        "auth",
+        "security",
+        "two-factor",
+        "prisma"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Core-interface migration crosses challenge persistence, guard metadata, AuthService session/enrollment fences and DI tokens; authentication and token binding require isolated security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/two-factor/two-factor-challenge.store.ts",
+        "apps/api/src/auth/two-factor/two-factor-challenge.guard.ts",
+        "apps/api/src/auth/auth.service.ts",
+        "apps/api/src/auth/two-factor/prisma-two-factor.repository.ts",
+        "apps/api/src/auth/two-factor/two-factor-challenge.store.spec.ts"
+      ],
+      "outOfScope": [
+        "US-001 only: TOTP replay and recovery-code single use are untouched by this story and pinned in US-003."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor-challenge.store.ts",
+          "reason": "the class becomes `PrismaTwoFactorChallengeStore implements TwoFactorChallengeStore` (core) with `issue`/`claimAttempt(token, kind, maxAttempts)`/`consume`; owns `ChallengeKind`; `CHALLENGE_TTL_MS` becomes `CHALLENGE_TTL_SECONDS = 300`; `IssuedChallenge` and `ClaimedChallenge` are replaced by the core return types."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor-challenge.store.spec.ts",
+          "reason": "expectations on `create(userId, passwordHash, enrollment)` and `claimAttempt(token, enrollment)` move to `issue(userId, { kind, ttlSeconds, binding })` and `claimAttempt(token, kind, maxAttempts)`; a claimed row is asserted as `{ id, userId, kind, binding, attempts, expiresAt }` instead of the raw row."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor-challenge.guard.ts",
+          "reason": "imports `ChallengeKind` from the store and re-exports it; calls `claimAttempt(presented, kind, MAX_CHALLENGE_ATTEMPTS)`; types `twoFactorChallenge` as the core `TwoFactorChallenge`."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor-challenge.guard.spec.ts",
+          "reason": "the store double's `claimAttempt` is asserted with `(token, 'signIn' | 'enrollment', 5)` instead of `(token, boolean)`."
+        },
+        {
+          "path": "apps/api/src/auth/auth.service.ts",
+          "reason": "issues with `issue(user.id, { kind, ttlSeconds: CHALLENGE_TTL_SECONDS, binding: passwordFingerprint(user.passwordHash) })` and compares the password fingerprint against `challenge.binding`."
+        },
+        {
+          "path": "apps/api/src/auth/auth.service.spec.ts",
+          "reason": "the provided store token becomes `PrismaTwoFactorChallengeStore`; challenge doubles and fixtures carry `kind` and `binding` instead of `enrollment` and `passwordFingerprint`; expectations on `create(...)` move to `issue(...)` with the same user and kind; every assertion on which sign-ins succeed or are refused keeps its outcome."
+        },
+        {
+          "path": "apps/api/src/auth/session-activity-fence.spec.ts",
+          "reason": "the provided store token becomes `PrismaTwoFactorChallengeStore`; its expectations are unchanged."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.module.ts",
+          "reason": "provides and exports `PrismaTwoFactorChallengeStore` in place of `TwoFactorChallengeStore`."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor-code.guard.ts",
+          "reason": "its request type's `twoFactorChallenge` becomes the core `TwoFactorChallenge` (the `ClaimedChallenge` type it imported is removed); behaviour unchanged."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.module.spec.ts",
+          "reason": "resolves `PrismaTwoFactorChallengeStore` where it resolved `TwoFactorChallengeStore`."
+        },
+        {
+          "path": "apps/api/src/auth/auth.controller.ts",
+          "reason": "`TwoFactorChallengedRequest` now carries the core `TwoFactorChallenge`; route behaviour unchanged."
+        },
+        {
+          "path": "apps/api/src/auth/auth.controller.spec.ts",
+          "reason": "the provided store token becomes `PrismaTwoFactorChallengeStore`; request fixtures carry a core `TwoFactorChallenge` (`kind`, `binding`) instead of the row shape."
+        },
+        {
+          "path": "apps/api/test/integration/auth/two-factor-login.integration.spec.ts",
+          "reason": "imports `PrismaTwoFactorChallengeStore`; its direct `create(userId, passwordHash, true)` call becomes `issue(userId, { kind: 'enrollment', ttlSeconds: CHALLENGE_TTL_SECONDS, binding: passwordFingerprint(passwordHash) })`; expectations unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/auth/two-factor-disable.integration.spec.ts",
+          "reason": "imports `PrismaTwoFactorChallengeStore` for its `consume` spy; expectations unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/auth/two-factor-enable.integration.spec.ts",
+          "reason": "resolves `PrismaTwoFactorChallengeStore` with `app.get`; expectations unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/auth/two-factor-enrollment-login.integration.spec.ts",
+          "reason": "imports `PrismaTwoFactorChallengeStore`; its `create(userId, passwordHash, false)` call becomes `issue(userId, { kind: 'signIn', ttlSeconds: CHALLENGE_TTL_SECONDS, binding: passwordFingerprint(passwordHash) })`; gains US-001 AC-11; existing expectations unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Register core recovery storage and guard-safe write contexts",
+      "description": "**Goal** — Implement and register the core recovery store and make verification writes independently context-safe before switching route guards.\n\n**Motivation** — The wrapper (`apps/api/src/auth/two-factor/two-factor-code.guard.ts`) and the local helpers (`recovery-codes.ts`) duplicate what core 4.9 ships, and every future core fix to the guard (outcome events, attempt limits, enrollment answers) would have to be mirrored by hand.\n\n**Approach** — `RecoveryCodeService` implements the core `TwoFactorRecoveryStore` (`consume(user, code)` in its own USER action context, false for an undefined id) and uses the core helpers; `TwoFactorStoreModule` provides and exports it; `TwoFactorModule` drops it from its providers and exports, and its factory registers it under `recoveryCodes` with `field: 'recoveryCode'` and `isWellFormed: recoveryCodeIsWellFormed()`. `PrismaTotpReplayStore.consume` opens a SYSTEM `anonymous` action context when none exists. `TwoFactorService.regenerateRecoveryCodes` hashes the preserved code with the core `hashRecoveryCode`. The routes still use `TwoFactorCodeGuard` in this story; its recovery call becomes `consume({ id: principal.id } as IPrincipal, code)`.\n\nTarget: `class RecoveryCodeService implements TwoFactorRecoveryStore` with `consume(user: IPrincipal, code: string): Promise<boolean>` (resolves false without touching the repository when `user.id` is undefined), helpers from `@nathapp/nestjs-auth-2fa`, provided and exported by `TwoFactorStoreModule` so the module factory can inject it. `TwoFactorModule` drops it from its own `providers` and from its `exports` (Nest refuses to export a provider a module neither declares nor gets from an exported import; nothing outside `TwoFactorModule` injects it). Tests build the `IPrincipal` argument as `{ id: userId } as IPrincipal`.\n\nThe recovery store opens its own action context because guards run before the interceptor that opens the request's, and core calls the store from inside its guard: `consume(user, code)` runs `runWithActionContext({ actor: { type: 'USER', id: user.id }, origin: 'rest' }, () => bookkeeping('auth.two-factor-verify', () => repo.consumeRecoveryCode(user.id, hashRecoveryCode(code))))`.\n\n`PrismaTotpReplayStore.consume(key, ttlMs)` target: also opens an action context with actor `{ type: 'SYSTEM', id: 'anonymous' }` and origin `rest` when `currentContext()` is undefined, and keeps the caller's context when one exists. The TOTP replay claim written during a code check is attributed to the SYSTEM `anonymous` actor (the replay store opens that context because no request context exists inside a guard); it is bookkeeping, not an audited action, so no audit entry changes. Keep the existing `bookkeeping('auth.two-factor-verify', fn)`, deletion-before-insert sequence, TTL, unique-violation false result and fail-closed propagation. Do not introduce a transaction around expected replay collisions.\n\n`TwoFactorModule` factory target: injects `PrismaTotpReplayStore` and `RecoveryCodeService` and adds `recoveryCodes: { store: recoveryCodeService, field: 'recoveryCode', isWellFormed: recoveryCodeIsWellFormed() }`. `registerAsync` must import the leaf `TwoFactorStoreModule` to resolve both. Keep KodaTwoFactorSettingProvider and the existing TOTP/replay options.\n\n**Interface** — Core contract notation, verbatim from the spec: `TwoFactorRecoveryStore { consume(user: IPrincipal, code: string): Promise<boolean> }`; `TwoFactorRecoveryOptions { store; field?; isWellFormed? }` on `TwoFactorAuthModuleOptions.recoveryCodes`. Import these exported types rather than copying the spec's abbreviated notation into TypeScript source.\n`generateRecoveryCodes(options?)` (defaults: 10 codes, 2 groups of 5, alphabet `ABCDEFGHIJKLMNOPQRSTUVWXYZ234567`, separator `-`); `hashRecoveryCode(code, hasher?)` (default sha256 hex of `normalizeRecoveryCode(code)`); `normalizeRecoveryCode(input)` (removes whitespace and `-`, upper-cases); `recoveryCodeIsWellFormed(options?)`. Use exported library types for the options. The recovery store's public method is `consume(user: IPrincipal, code: string): Promise<boolean>`; `replace(userId, preserveCodeHash?)` and `remaining(userId)` retain their current contracts.\n\n**Scope** — In: recovery-code.service.ts and its existing unit spec, two-factor-store.module.ts, two-factor.module.ts and its DB-free module spec, prisma-totp-replay.store.ts and its unit spec, two-factor.service.ts's preserved-code hash import, temporary two-factor-code.guard.ts/.spec.ts principal arguments, and direct consume races in two-factor-recovery-codes.integration.spec.ts. The module compilation must prove the registered recovery store is the same injected service and that the parent module does not export it. Verify application boot and the existing password-plus-TOTP regeneration path against Postgres. Out: route replacement and new StepUpGuard belong to US-003; removal of wrapper and remaining local-helper files/imports belongs to US-004. US-002 only: routes keep `TwoFactorCodeGuard` until US-003; recovery-code behaviour over HTTP is pinned there. The core `attempts` option (per-user attempt store) is not configured; the challenge attempt cap (`MAX_CHALLENGE_ATTEMPTS`) and the route throttles stay the brute-force limits. The recovery-code format (10 codes, `XXXXX-XXXXX`, base32) and stored hashes (sha256 hex of the normalized code) are unchanged; existing codes keep verifying. The core `outcomeListener` and `requirementResolver` options are not used; koda keeps `KodaTwoFactorSettingProvider` and no outcome events are recorded.\n\nVerification: isolated security TDD covers principal input, missing-id early return, context/bookkeeping observations, core helper compatibility and DI identity/exports. Preserve existing replacement/error/single-use/replay assertions, update direct callers to IPrincipal objects, and run the existing regeneration integration test on the host. When adopting a helper with an optional second hasher parameter, avoid accidentally passing an Array.map index as that parameter.",
+      "acceptanceCriteria": [
+        "[unit] RecoveryCodeService.consume({ id: 'u1' } as IPrincipal, 'abcde fghij') calls consumeRecoveryCode('u1', createHash('sha256').update('ABCDEFGHIJ').digest('hex')), preserving the existing sha256 hex of the normalized code; and RecoveryCodeService.consume({ id: 'u1' } as IPrincipal, 'abcde fghij') resolves the boolean returned by consumeRecoveryCode.",
+        "[unit] When RecoveryCodeService.consume({ id: 'u1' } as IPrincipal, code) calls consumeRecoveryCode, then currentContext() has actor { type: 'USER', id: 'u1' } and origin 'rest'; and When RecoveryCodeService.consume({ id: 'u1' } as IPrincipal, code) calls consumeRecoveryCode, then currentBookkeepingReason() is 'auth.two-factor-verify'.",
+        "[unit] RecoveryCodeService.consume({ id: undefined } as unknown as IPrincipal, code) resolves false; and When RecoveryCodeService.consume receives a principal with undefined id, then consumeRecoveryCode is not called.",
+        "[unit] RecoveryCodeService.replace('u1') resolves ten distinct codes matching ^[A-Z2-7]{5}-[A-Z2-7]{5}$; and When RecoveryCodeService.replace('u1') returns codes, then replaceRecoveryCodes receives those codes' core hashRecoveryCode values in the same order.",
+        "[unit] When PrismaTotpReplayStore.consume(key, ttl) runs with no current action context, then its repository writes observe actor { type: 'SYSTEM', id: 'anonymous' } and origin 'rest'.",
+        "[unit] When PrismaTotpReplayStore.consume(key, ttl) runs inside a USER context, then its repository writes observe that same context.",
+        "[unit] Compiling TwoFactorModule resolves TwoFactorAuthModule options whose recoveryCodes.store is the injected RecoveryCodeService instance; and Compiling TwoFactorModule resolves TwoFactorAuthModule options whose recoveryCodes.field equals 'recoveryCode'.",
+        "[unit] The compiled recoveryCodes.isWellFormed('ABCDE-FGHIJ') returns true; and The compiled recoveryCodes.isWellFormed('abc') returns false.",
+        "[unit] Reflect.getMetadata('exports', TwoFactorModule) returns an array containing no RecoveryCodeService element.",
+        "[integration] The Nest application boots with TwoFactorModule exporting no RecoveryCodeService; and POST /api/auth/2fa/recovery-codes with the right password and a current TOTP answers 200 with ten codes, preserving the existing regeneration path that hashes the preserved code with the core hashRecoveryCode."
+      ],
+      "tags": [
+        "api",
+        "auth",
+        "security",
+        "two-factor",
+        "action-context",
+        "dependency-injection"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Core recovery integration moves DI ownership and pre-interceptor write attribution across modules while preserving cryptographic hashes and single-use behavior; security override requires isolated TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/two-factor/recovery-code.service.ts",
+        "apps/api/src/auth/two-factor/two-factor-store.module.ts",
+        "apps/api/src/auth/two-factor/two-factor.module.ts",
+        "apps/api/src/auth/two-factor/prisma-totp-replay.store.ts",
+        "apps/api/src/auth/two-factor/two-factor-code.guard.ts"
+      ],
+      "outOfScope": [
+        "US-002 only: routes keep `TwoFactorCodeGuard` until US-003; recovery-code behaviour over HTTP is pinned there."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/two-factor/recovery-code.service.ts",
+          "reason": "implements `TwoFactorRecoveryStore`; `consume(user: IPrincipal, code)` opens a USER action context and `bookkeeping('auth.two-factor-verify')`, and resolves false for an undefined id; helpers come from the core package."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/recovery-code.service.spec.ts",
+          "reason": "`consume(userId, code)` calls become `consume({ id: userId } as IPrincipal, code)`; the repository is still asserted to receive `(userId, sha256-hex of the normalized code)`."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor-store.module.ts",
+          "reason": "provides and exports `RecoveryCodeService`."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.module.ts",
+          "reason": "the factory injects `RecoveryCodeService` and sets `recoveryCodes`; `RecoveryCodeService` leaves this module's `providers` and `exports`."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.module.spec.ts",
+          "reason": "the asserted factory options now include `recoveryCodes` with `field: 'recoveryCode'`; gains an assertion that `TwoFactorModule`'s exports do not include `RecoveryCodeService`."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/prisma-totp-replay.store.ts",
+          "reason": "opens the SYSTEM `anonymous` action context when none exists."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/prisma-totp-replay.store.spec.ts",
+          "reason": "gains the context cases; existing claim/replay expectations unchanged."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor-code.guard.ts",
+          "reason": "its recovery call becomes `consume({ id: principal.id } as IPrincipal, recoveryCode)` so it compiles until US-004 deletes it."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor-code.guard.spec.ts",
+          "reason": "the recovery double is asserted with a first argument whose `id` is the user id."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.service.ts",
+          "reason": "`regenerateRecoveryCodes` hashes the preserved code with the core `hashRecoveryCode`."
+        },
+        {
+          "path": "apps/api/test/integration/auth/two-factor-recovery-codes.integration.spec.ts",
+          "reason": "the direct `RecoveryCodeService.consume(userId, code)` race calls become `consume({ id: userId } as IPrincipal, code)`; existing status-code expectations unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Route second-factor checks directly through the core force guard",
+      "description": "**Goal** — Apply TwoFactorForceGuard directly on the three code routes, retaining only a read-only Koda principal fence and adopting core failure semantics.\n\n**Motivation** — The wrapper (`apps/api/src/auth/two-factor/two-factor-code.guard.ts`) and the local helpers (`recovery-codes.ts`) duplicate what core 4.9 ships, and every future core fix to the guard (outcome events, attempt limits, enrollment answers) would have to be mirrored by hand.\n\n**Approach** — New `TwoFactorStepUpGuard`. `POST /auth/login/2fa` lists `RequiresGuard, TwoFactorChallengeGuard, TwoFactorStepUpGuard, TwoFactorForceGuard`; `POST /auth/2fa/disable` and `POST /auth/2fa/recovery-codes` list `RequiresGuard, CurrentPasswordGuard, TwoFactorStepUpGuard, TwoFactorForceGuard`. `TwoFactorModule` provides and exports `TwoFactorStepUpGuard`. `TwoFactorCodeGuard` is no longer applied to any route and is deleted by US-005.\n\nNew: `TwoFactorStepUpGuard` (`two-factor-step-up.guard.ts`), the principal check the wrapper did before verifying: no `req.user` → `AuthException({}, 'auth')` (401); a `req.twoFactorChallenge` whose `userId` differs from `req.user.id` → 401; no challenge and a principal that is not a user principal with a `sessionId` (an agent key, a token without a session) → 401; otherwise true. It reads only and writes nothing.\n\n**Interface** —\n```ts\n@Injectable()\nexport class TwoFactorStepUpGuard implements CanActivate {\n  canActivate(ctx: ExecutionContext): boolean {\n    const req = ctx.switchToHttp().getRequest<{ user?: KodaPrincipal | { id: string }; twoFactorChallenge?: TwoFactorChallenge }>();\n    const principal = req.user;\n    if (!principal) throw new AuthException({}, 'auth');\n    if (req.twoFactorChallenge !== undefined) {\n      if (req.twoFactorChallenge.userId !== principal.id) throw new AuthException({}, 'auth');\n      return true;\n    }\n    if (!('actorType' in principal) || !isUserPrincipal(principal) || !principal.sessionId) throw new AuthException({}, 'auth');\n    return true;\n  }\n}\n```\n\nCore guard behaviour relied on: with `recoveryCodes` configured and the user enrolled, a present `recoveryCode` field goes to `store.consume(user, code)`; the field present together with a `2fa` value, an empty or blank value, or a value `isWellFormed` rejects answers `TwoFactorInvalidException` (403 `40006`) without calling `consume`; `consume` returning false answers 403 `40006`; `consume` throwing answers `TwoFactorUnavailableException` (503 `40009`). No `recoveryCode` field: the `2fa` value is verified as TOTP (missing → 403 `40005`, wrong → 403 `40006`). A user with no enabled factor answers 403 `40008`.\n\nAdopt core behaviour on the two edge cases where it differs from the wrapper: a body carrying both `recoveryCode` and `2fa` answers 403 `40006`, an empty-string `recoveryCode` answers 403 `40006`, and a non-string `recoveryCode` (`null`, a number) answers 403 `40006` (the wrapper used the recovery code in the first case and fell through to the TOTP check in the second). Following from \"adopt core\": a sign-in whose factor was removed between the two steps (disable or admin reset) and that then presents a recovery code answers 403 `40008` from `TwoFactorForceGuard` instead of the 401 the handler's factor fence gave; no session is issued either way. Apply this to a still-valid challenge, as the existing factor-only deletion fixture does: full disable that already deletes an unconsumed challenge still fails in the challenge guard with 401, and factor removal after core verification still meets the existing handler fence.\n\n**Scope** — In: create two-factor-step-up.guard.ts and its co-located unit spec; update both controllers' imports/ordered metadata and controller specs/doubles; provide/export the new guard in TwoFactorModule and update its module spec; extend real login/disable integration suites and retain recovery regeneration regressions. Update two-factor-login.integration.spec.ts AC-14 to 403/40008 with no session for factor deletion between steps. Keep RequiresGuard, CurrentPasswordGuard, route throttles, public/catalog declarations, request DTOs, response shapes, session fences, setup/enroll service flow and existing audits. Out: challenge adapter migration and recovery-store/context registration are prerequisites from US-001/US-002; deleting the now-unused wrapper and helpers belongs to US-005. The core per-user `attempts` store is not configured; brute force on the account routes stays bounded by the route throttle and on sign-in by the challenge attempt cap (pinned in US-001's existing suites). Agent keys and session-less tokens on the account routes are refused by `CurrentPasswordGuard` before `TwoFactorStepUpGuard` (existing suites); the step-up guard's checks are unit-tested only. The sign-in reply keeps its 200 challenge shape (`twoFactorRequired`, `enrollmentRequired`, `challengeToken`, `expiresAt`); adopting the core `toTwoFactorChallengeResponse` helper (core #175, unreleased) is a follow-up once it ships, and no 403 `40005` challenge reply is built.\n\nSeams: US-003 consumes `PrismaTwoFactorChallengeStore` and the core `TwoFactorChallenge` from US-001 through `TwoFactorChallengeGuard` on `POST /auth/login/2fa`; its integration ACs enter at that route. US-003 consumes the `recoveryCodes` registration of US-002: `RecoveryCodeService.consume(user, code)` is reached only by the core `TwoFactorForceGuard`. The seam AC enters at `POST /auth/2fa/disable` with a recovery code, spies `consume`, and asserts it was called once with a user whose `id` is the caller's and the presented code. Do not replace core verification with a mock guard in these HTTP cases.\n\nVerification: use isolated security TDD for the new read-only principal fence, exact ordered route metadata, and HTTP semantics/state. The sign-in edge cases (conflicting, blank, malformed, non-string, unknown, spent, other-account codes; replay; 503/40009) are pinned by US-004. Assert authorizing-row usedAt preservation during regeneration, and factor/session state on failed calls. Existing agent/sessionless HTTP cases remain CurrentPasswordGuard regressions, not StepUpGuard integration tests. Run DB-backed specs outside the sandbox, restore spies and clocks, reset route throttles as needed, and preserve existing concurrent sign-in/disable fences.",
+      "acceptanceCriteria": [
+        "[unit] TwoFactorStepUpGuard.canActivate throws AuthException when req.user is undefined; and TwoFactorStepUpGuard.canActivate throws AuthException when req.twoFactorChallenge.userId differs from req.user.id.",
+        "[unit] TwoFactorStepUpGuard.canActivate throws AuthException when no challenge exists and req.user is an agent principal; and TwoFactorStepUpGuard.canActivate throws AuthException when no challenge exists and req.user is a user principal without sessionId.",
+        "[unit] TwoFactorStepUpGuard.canActivate returns true for a user principal with sessionId and no challenge; and TwoFactorStepUpGuard.canActivate returns true when the challenge's userId equals req.user.id.",
+        "[unit] Reflect.getMetadata('__guards__', AuthController.prototype.completeTwoFactorLogin) equals [RequiresGuard, TwoFactorChallengeGuard, TwoFactorStepUpGuard, TwoFactorForceGuard] in that order.",
+        "[unit] Reflect.getMetadata('__guards__', TwoFactorController.prototype.disable) equals [RequiresGuard, CurrentPasswordGuard, TwoFactorStepUpGuard, TwoFactorForceGuard] in that order.",
+        "[unit] Reflect.getMetadata('__guards__', TwoFactorController.prototype.regenerateRecoveryCodes) equals [RequiresGuard, CurrentPasswordGuard, TwoFactorStepUpGuard, TwoFactorForceGuard] in that order.",
+        "[integration] POST /api/auth/2fa/disable with the right password and an unused recovery code answers 200; and When POST /api/auth/2fa/disable receives the right password and an unused recovery code, then the real RecoveryCodeService.consume spy records exactly one call with a first argument having the caller's id and a second argument equal to the presented code, connecting the US-002 registration to the core TwoFactorForceGuard.",
+        "[integration] POST /api/auth/login/2fa with a valid challenge and an unused recovery code answers 200 with session tokens; and When a valid challenge and an unused recovery code complete sign-in, then that code's row has a usedAt.",
+        "[integration] POST /api/auth/2fa/recovery-codes with the right password and an unused recovery code answers 200 with ten new codes; and When POST /api/auth/2fa/recovery-codes succeeds using an unused recovery code, then the presented code's row keeps its usedAt; and When POST /api/auth/2fa/recovery-codes succeeds using an unused recovery code, then every other old code is deleted.",
+        "[integration] POST /api/auth/2fa/disable with the right password, an unused recovery code and a 2fa value answers 403 with ret 40006; and When POST /api/auth/2fa/disable receives the right password, an unused recovery code and a 2fa value, then the factor stays enabled; and When POST /api/auth/2fa/disable receives the right password, an unused recovery code and a 2fa value, then the recovery code's row has no usedAt.",
+        "[integration] POST /api/auth/2fa/recovery-codes by a session-bearing user with no enabled factor and the right password answers 403 with ret 40008.",
+        "[integration] POST /api/auth/2fa/disable and POST /api/auth/2fa/recovery-codes authenticated with an agent key each answer 401 from CurrentPasswordGuard, which runs first; TwoFactorStepUpGuard repeats this check only as unit-tested defence in depth.",
+        "[integration] POST /api/auth/2fa/disable and POST /api/auth/2fa/recovery-codes authenticated with a session-less user token each answer 401 from CurrentPasswordGuard, which runs first; TwoFactorStepUpGuard repeats this check only as unit-tested defence in depth.",
+        "[integration] Given a still-valid sign-in challenge whose enabled factor was removed between the password and code steps, when a recovery code is presented to POST /api/auth/login/2fa, then the response is 403 with ret 40008 instead of the previous 401; and Given a still-valid sign-in challenge whose enabled factor was removed between steps, when a recovery code is presented, then no session is issued, preserving the existing refusal to create a session."
+      ],
+      "tags": [
+        "api",
+        "auth",
+        "security",
+        "two-factor",
+        "guards"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Four production files extract a small existing principal fence and swap ordered route guards using the stores already wired by US-001/US-002; this is bounded standard-pattern work, but authentication-boundary changes still require the security override's isolated TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/two-factor/two-factor-code.guard.ts",
+        "apps/api/src/auth/two-factor/two-factor.controller.ts",
+        "apps/api/src/auth/auth.controller.ts",
+        "apps/api/test/integration/auth/two-factor-login.integration.spec.ts",
+        "apps/api/test/integration/auth/two-factor-disable.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/auth/two-factor/two-factor-step-up.guard.ts",
+        "apps/api/src/auth/two-factor/two-factor-step-up.guard.spec.ts"
+      ],
+      "outOfScope": [
+        "US-003 only: the core per-user `attempts` store is not configured; brute force on the account routes stays bounded by the route throttle and on sign-in by the challenge attempt cap (pinned in US-001's existing suites). Agent keys and session-less tokens on the account routes are refused by `CurrentPasswordGuard` before `TwoFactorStepUpGuard` (existing suites); the step-up guard's checks are unit-tested only."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/auth.controller.ts",
+          "reason": "the sign-in completion route lists `RequiresGuard, TwoFactorChallengeGuard, TwoFactorStepUpGuard, TwoFactorForceGuard`."
+        },
+        {
+          "path": "apps/api/src/auth/auth.controller.spec.ts",
+          "reason": "provides or overrides `TwoFactorStepUpGuard` and `TwoFactorForceGuard` in place of `TwoFactorCodeGuard`; any guard-list assertion for `completeTwoFactorLogin` expects the new list; the comment naming `TwoFactorCodeGuard` follows."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.controller.ts",
+          "reason": "disable and recovery-codes list `RequiresGuard, CurrentPasswordGuard, TwoFactorStepUpGuard, TwoFactorForceGuard`."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.controller.spec.ts",
+          "reason": "guard-list assertions expect `TwoFactorStepUpGuard, TwoFactorForceGuard` in place of `TwoFactorCodeGuard`; overridden guards in the testing module follow the new list."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.module.ts",
+          "reason": "provides and exports `TwoFactorStepUpGuard`."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.module.spec.ts",
+          "reason": "the asserted provider and export lists gain `TwoFactorStepUpGuard`."
+        },
+        {
+          "path": "apps/api/test/integration/auth/two-factor-login.integration.spec.ts",
+          "reason": "AC-14 (factor deleted between steps, recovery code presented) now expects 403 with `ret` 40008 instead of 401, still with no session (owner decision: adopt core); gains the US-003 sign-in seam AC."
+        },
+        {
+          "path": "apps/api/test/integration/auth/two-factor-disable.integration.spec.ts",
+          "reason": "gains the US-003 ACs; existing expectations unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Sign-in recovery-code and code-field edge cases through the core force guard",
+      "description": "**Goal** — Pin, over HTTP on `POST /api/auth/login/2fa`, every recovery-code and code-field edge case the core `TwoFactorForceGuard` now decides, after US-003 put it on the route.\n\n**Approach** — Integration tests only, in `apps/api/test/integration/auth/two-factor-login.integration.spec.ts`, against the real guard chain (`RequiresGuard, TwoFactorChallengeGuard, TwoFactorStepUpGuard, TwoFactorForceGuard`) and the real `RecoveryCodeService` registered as the core recovery store (spy on `consume`, never replace the guard). No production code is expected to change; if an AC fails, the fix belongs in the US-002/US-003 wiring, not in a new wrapper.\n\nCore guard behaviour relied on: with `recoveryCodes` configured and the user enrolled, a present `recoveryCode` field goes to `store.consume(user, code)`; the field present together with a `2fa` value, an empty or blank value, a non-string value, or a value `isWellFormed` rejects answers `TwoFactorInvalidException` (403 `40006`) without calling `consume`; `consume` returning false answers 403 `40006`; `consume` throwing answers `TwoFactorUnavailableException` (503 `40009`). No `recoveryCode` field: the `2fa` value is verified as TOTP (missing → 403 `40005`, wrong or replayed → 403 `40006`).\n\nVerification: run DB-backed specs outside the sandbox through `testScoped`; restore spies; reset route throttles between cases as the suite already does; assert no session is issued on every refusal.",
+      "acceptanceCriteria": [
+        "[integration] When a recovery code spent in a completed sign-in is presented to POST /api/auth/login/2fa with a new valid challenge, then the response is 403 with ret 40006; and When a recovery code spent in a completed sign-in is presented with a new valid challenge, then no session is issued.",
+        "[integration] POST /api/auth/login/2fa with a valid challenge, an unused recovery code and a 2fa value answers 403 with ret 40006; and When POST /api/auth/login/2fa receives a valid challenge, an unused recovery code and a 2fa value, then the recovery code's row has no usedAt; and When POST /api/auth/login/2fa receives a valid challenge, recoveryCode and a 2fa value together, then RecoveryCodeService.consume is not called.",
+        "[integration] POST /api/auth/login/2fa with a valid challenge and recoveryCode: '' answers 403 with ret 40006; and When POST /api/auth/login/2fa receives a valid challenge and recoveryCode: '', then RecoveryCodeService.consume is not called.",
+        "[integration] POST /api/auth/login/2fa with a valid challenge and blank recoveryCode: '   ' answers 403 with ret 40006; and When POST /api/auth/login/2fa receives a valid challenge and blank recoveryCode: '   ', then RecoveryCodeService.consume is not called.",
+        "[integration] POST /api/auth/login/2fa with a valid challenge and recoveryCode: 'not-a-code' answers 403 with ret 40006; and When POST /api/auth/login/2fa receives a valid challenge and recoveryCode: 'not-a-code', then a spy on RecoveryCodeService.consume records no call.",
+        "[integration] POST /api/auth/login/2fa with a valid challenge and a recoveryCode that is not ten base32 characters after normalization, including normalized lengths nine or eleven or a ten-character value containing '1', answers 403 with ret 40006 for each value; and When POST /api/auth/login/2fa receives a valid challenge and a recoveryCode that is not ten base32 characters after normalization, then RecoveryCodeService.consume is not called.",
+        "[integration] POST /api/auth/login/2fa with a valid challenge and an unknown well-formed recovery code answers 403 with ret 40006.",
+        "[integration] POST /api/auth/login/2fa with a valid challenge and another account's unused recovery code answers 403 with ret 40006.",
+        "[integration] POST /api/auth/login/2fa with a valid challenge and neither recoveryCode nor 2fa answers 403 with ret 40005.",
+        "[integration] POST /api/auth/login/2fa with a valid challenge and the same correct TOTP code used by a completed sign-in on an earlier challenge answers 403 with ret 40006, refusing replay.",
+        "[integration] POST /api/auth/login/2fa with a valid challenge and a well-formed recovery code while RecoveryCodeService.consume rejects with an error answers 503 with ret 40009, failing closed; and When RecoveryCodeService.consume rejects during POST /api/auth/login/2fa with a valid challenge and a well-formed recovery code, then no session is issued.",
+        "[integration] POST /api/auth/login/2fa with a valid challenge and recoveryCode: null answers 403 with ret 40006; and POST /api/auth/login/2fa with a valid challenge and a numeric recoveryCode answers 403 with ret 40006; and When POST /api/auth/login/2fa receives a valid challenge and a null or numeric recoveryCode, then RecoveryCodeService.consume is not called."
+      ],
+      "tags": [
+        "api",
+        "auth",
+        "security",
+        "two-factor",
+        "guards"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Four production files extract a small existing principal fence and swap ordered route guards using the stores already wired by US-001/US-002; this is bounded standard-pattern work, but authentication-boundary changes still require the security override's isolated TDD."
+      },
+      "contextFiles": [
+        "apps/api/test/integration/auth/two-factor-login.integration.spec.ts",
+        "apps/api/src/auth/auth.controller.ts",
+        "apps/api/src/auth/two-factor/recovery-code.service.ts",
+        "apps/api/src/auth/two-factor/two-factor.module.ts"
+      ],
+      "expectedFiles": [],
+      "outOfScope": [
+        "US-004 only: no production code changes; US-003 already routes POST /auth/login/2fa through TwoFactorForceGuard, so these ACs pin core behaviour over HTTP. The core per-user `attempts` store is not configured."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/test/integration/auth/two-factor-login.integration.spec.ts",
+          "reason": "gains the US-004 edge-case ACs (spent, conflicting, blank, malformed, unknown, other-account, null and numeric recovery codes; missing code; TOTP replay; recovery store failure); existing expectations unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Remove the obsolete wrapper and local recovery helpers",
+      "description": "**Goal** — Delete unused verification code and finish moving recovery-helper consumers to the core package without changing runtime behavior.\n\n**Motivation** — The wrapper (`apps/api/src/auth/two-factor/two-factor-code.guard.ts`) and the local helpers (`recovery-codes.ts`) duplicate what core 4.9 ships, and every future core fix to the guard (outcome events, attempt limits, enrollment answers) would have to be mirrored by hand.\n\n**Approach** — **No-test:** deletion and import moves only; the type-check gate (`bun run type-check` and `bun run type-check:spec` in `apps/api`) proves nothing references the removed files, and the existing integration suites run unchanged.\n\nDeletes `two-factor-code.guard.ts`, `two-factor-code.guard.spec.ts`, `recovery-codes.ts` and `recovery-codes.spec.ts`, removes `TwoFactorCodeGuard` from `TwoFactorModule` providers and exports, and moves every remaining import of `generateRecoveryCodes`, `hashRecoveryCode` or `normalizeRecoveryCode` from the local file to the core package.\n\n**Interface** — The retained helper surface comes only from `@nathapp/nestjs-auth-2fa`: `generateRecoveryCodes(options?)` (defaults: 10 codes, 2 groups of 5, alphabet `ABCDEFGHIJKLMNOPQRSTUVWXYZ234567`, separator `-`); `hashRecoveryCode(code, hasher?)` (default sha256 hex of `normalizeRecoveryCode(code)`); `normalizeRecoveryCode(input)` (removes whitespace and `-`, upper-cases). There is no replacement local guard/helper API or compatibility shim.\n\n**Scope** — In: remove the four files; remove obsolete imports, providers, exports and wrapper references in two-factor.module.ts/.spec.ts and controller specs; move remaining helper imports in recovery-code.service.spec.ts and existing integration specs auth/two-factor-disable, auth/two-factor-enable, auth/two-factor-login, auth/two-factor-recovery-codes, and users/admin-two-factor-reset to the core package. Retain existing fixture hashes/behavior and handle optional helper callback arity mechanically where needed. Out: all challenge adapter, registered-store/context behavior and route failure changes are already complete in US-001/US-002/US-003 and must not be reimplemented here. Do not introduce new behavioral tests or alter existing integration expectations. The `@nathapp/nestjs-*` 4.9 bump and its i18n and test fixes are in the branch's seed commit; no story changes `package.json`, `bun.lock` or the i18n files. The recovery-code format (10 codes, `XXXXX-XXXXX`, base32) and stored hashes (sha256 hex of the normalized code) are unchanged; existing codes keep verifying.\n\nVerification: review deletion and remaining core imports, run `bun run type-check` and `bun run type-check:spec` in apps/api with the files absent, and run existing integration suites unchanged. This is the binding spec's no-test cleanup story: runtime changes would violate its scope and belong to its predecessors, not justify new behavior in this story.",
+      "acceptanceCriteria": [
+        "[review] apps/api/src/auth/two-factor/two-factor-code.guard.ts and apps/api/src/auth/two-factor/two-factor-code.guard.spec.ts are deleted.",
+        "[review] apps/api/src/auth/two-factor/recovery-codes.ts and apps/api/src/auth/two-factor/recovery-codes.spec.ts are deleted.",
+        "[review] TwoFactorModule in two-factor.module.ts lists no TwoFactorCodeGuard in providers or exports.",
+        "[review] Every remaining import of generateRecoveryCodes, hashRecoveryCode or normalizeRecoveryCode under apps/api names @nathapp/nestjs-auth-2fa.",
+        "[review] With the four obsolete files deleted, no source or spec under apps/api retains an import or re-export resolving to the removed two-factor-code.guard or recovery-codes module."
+      ],
+      "tags": [
+        "api",
+        "auth",
+        "two-factor",
+        "cleanup",
+        "refactor"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "no-test",
+        "reasoning": "Mechanical multi-file deletion/import cleanup with no new abstraction or runtime change; the binding story's explicit no-test instruction applies rather than repeating the preceding security implementation tests.",
+        "noTestJustification": "Explicitly mandated by US-004 in the binding specification: only delete already-unused wrapper/helper files, remove obsolete DI declarations and move imports after US-003 has completed the behavioral switch. No runtime behavior changes; review, both production/spec type-check gates and unchanged existing integration suites verify cleanup. Any authentication behavior change must remain in the preceding security-TDD stories."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/two-factor/two-factor.module.ts",
+        "apps/api/src/auth/two-factor/recovery-code.service.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.module.ts",
+          "reason": "drops `TwoFactorCodeGuard` from providers and exports."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.module.spec.ts",
+          "reason": "the asserted provider and export lists drop `TwoFactorCodeGuard`."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.controller.spec.ts",
+          "reason": "drops the `TwoFactorCodeGuard` import and its override if any remain."
+        },
+        {
+          "path": "apps/api/src/auth/auth.controller.spec.ts",
+          "reason": "drops any remaining `TwoFactorCodeGuard` import."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/recovery-code.service.spec.ts",
+          "reason": "imports the recovery-code helpers from the core package."
+        },
+        {
+          "path": "apps/api/test/integration/auth/two-factor-disable.integration.spec.ts",
+          "reason": "imports the recovery-code helpers from the core package."
+        },
+        {
+          "path": "apps/api/test/integration/auth/two-factor-enable.integration.spec.ts",
+          "reason": "imports the recovery-code helpers from the core package."
+        },
+        {
+          "path": "apps/api/test/integration/auth/two-factor-login.integration.spec.ts",
+          "reason": "imports the recovery-code helpers from the core package."
+        },
+        {
+          "path": "apps/api/test/integration/auth/two-factor-recovery-codes.integration.spec.ts",
+          "reason": "imports the recovery-code helpers from the core package."
+        },
+        {
+          "path": "apps/api/test/integration/users/admin-two-factor-reset.integration.spec.ts",
+          "reason": "imports the recovery-code helpers from the core package."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "outOfScope": []
+    }
+  ],
+  "analysis": "Goal and completion: migrate the API's second-factor verification to @nathapp/nestjs-auth-2fa 4.9 without changing the password-step 200 challenge response, recovery-code format, stored hashes, database schema, clients, or existing session/security fences. Completion means PrismaTwoFactorChallengeStore implements the core challenge interface, RecoveryCodeService is the registered core recovery store, the three code routes directly apply TwoFactorForceGuard behind a read-only principal check, and the wrapper and local helpers are gone. Preserve the binding chain US-001 -> US-002 -> US-003 -> US-004, all scoped to apps/api. This is an enhancement/refactor of existing NestJS/Fastify/Prisma code, not a greenfield subsystem. The supplied web stack detection is irrelevant to this API-only feature; repository guidance identifies web as Nuxt, not Next.js.\n\nExploration and authority: codebase-memory and nathapp-nestjs-docs MCP tools are unavailable in this session, so discovery used direct reads and targeted text searches. Core 4.9 interface and guard behavior below come from the supplied verified specification, not a new inspection of installed package source. The capability catalog identifies @nathapp/nestjs-auth-2fa as the preferred implementation (.nax/rules/nathapp-packages.md:34-41). Implementation agents should consult available Nathapp documentation before writing NestJS code. App guidance is .nax/mono/apps/api/context.md; do not edit generated AGENTS.md. apps/api/package.json:43-61 already pins the applicable Nathapp packages to ~4.9.0. The seed dependency/i18n/test fixes are prerequisites already present, not work to redo. The specification reports all seed suites passing; this drafting session did not execute tests.\n\nUS-001 baseline and impact: apps/api/src/auth/two-factor/two-factor-challenge.store.ts:5-19 exports CHALLENGE_TTL_MS, MAX_CHALLENGE_ATTEMPTS, IssuedChallenge and ClaimedChallenge; :44-100 defines TwoFactorChallengeStore.create, claimAttempt, lockEnabledFactor and consume. It generates 32 random bytes as a base64url token, stores sha256(token), hashes the password hash, and delegates atomic attempt/single-use operations. Rename the class in place, not the file, to PrismaTwoFactorChallengeStore; alias/type-import the core interface to avoid a class/interface naming collision. Replace create with issue, move ChallengeKind from the guard into the store, replace the millisecond constant with CHALLENGE_TTL_SECONDS = 300, and return a mapped core challenge rather than the raw row. issue stores the provided binding directly; AuthService is responsible for passwordFingerprint(user.passwordHash), avoiding double hashing. Map row.enrollment to the returned kind rather than trusting the caller's kind. Convert ttlSeconds to milliseconds once when calculating expiresAt. Reject unsupported kinds and absent binding before token persistence; empty token or unknown claim kind returns null without repository access. Existing repository columns remain unchanged. apps/api/src/auth/two-factor/prisma-two-factor.repository.ts:26-43 defines row/insert shapes; :208-259 owns challenge insert, conditional attempt update filtered by kind/expiry/consumption/budget, and conditional consumption. Do not replace these database decisions with read-then-write application checks. The caller-provided maxAttempts must reach claimChallengeAttempt unchanged.\n\nChallenge consumers: apps/api/src/auth/two-factor/two-factor-challenge.guard.ts:7-16 currently owns ChallengeKind and the raw request challenge type; :34-47 claims under SYSTEM anonymous/rest bookkeeping and sets req.user = { id: challenge.userId }. Retain this claim step and context, re-export ChallengeKind for compatibility, and pass (token, kind, MAX_CHALLENGE_ATTEMPTS). apps/api/src/auth/auth.service.ts:175 and :320-328 issue sign-in and enrollment challenges; :232-367 carries the challenge through login completion, enrollment setup/completion, password-binding checks, consumption and session issuance. Replace every raw challenge.passwordFingerprint access with challenge.binding, including private helpers and fixtures; passwordFingerprint remains the hashing utility. Preserve user locking, disabled-user checks, challenge single-use, enrollment's single transaction, and the lockEnabledFactor session fence. apps/api/src/auth/auth.controller.ts:33 and :111-187 use TwoFactorChallengedRequest on all three sign-in routes; setup/enroll retain their existing guard chains. The temporary wrapper's raw challenge import also needs the core type in US-001 (apps/api/src/auth/two-factor/two-factor-code.guard.ts:8-15). Provider/export token migration is in apps/api/src/auth/two-factor/two-factor.module.ts:19,78-91. Search found dependent doubles/fixtures in apps/api/src/auth/auth.service.spec.ts:11,201,1318-1465; apps/api/src/auth/auth.controller.spec.ts:17,86-89,167; apps/api/src/auth/session-activity-fence.spec.ts:14,106; apps/api/src/auth/two-factor/two-factor-challenge.guard.spec.ts:6-24,58-108; and apps/api/src/auth/two-factor/two-factor-challenge.store.spec.ts:3-89. two-factor.module.spec.ts currently focuses on the core/provider/wrapper tokens (:54-112); extend it to resolve the renamed challenge store. Direct integration dependencies are apps/api/test/integration/auth/two-factor-login.integration.spec.ts:8,177; two-factor-enrollment-login.integration.spec.ts:8,108-115; two-factor-disable.integration.spec.ts:8,172; and two-factor-enable.integration.spec.ts:7,317. Keep their outcomes unchanged in US-001 and add the wrong-kind enrollment-setup attempt-count assertion.\n\nUS-002 baseline and DI seam: apps/api/src/auth/two-factor/recovery-code.service.ts:2,17-50 imports local helpers, generates/replaces hashes in caller-owned transactions, and currently consumes by userId without opening context. Make it implement TwoFactorRecoveryStore with consume(user: IPrincipal, code), false before any repository access if user.id is undefined. Consumption must open USER/rest action context and auth.two-factor-verify bookkeeping because core invokes it before interceptors. Preserve remaining and replace behavior; do not make replacement open a new transaction. apps/api/src/auth/two-factor/two-factor-store.module.ts:9-25 is deliberately a leaf module imported both by the enclosing module and registerAsync. Move RecoveryCodeService's provider/export here so registerAsync can inject it. apps/api/src/auth/two-factor/two-factor.module.ts:62-75 currently injects replayStore only and :79-90 locally provides/exports RecoveryCodeService. Register recoveryCodes.store/field/isWellFormed from that same leaf-module instance and remove the enclosing module's RecoveryCodeService declaration AND export; re-exporting the provider directly without proper module visibility would make Nest reject application boot. TwoFactorService remains able to inject it through the imported leaf module. Unit module compilation with mocked external collaborators must prove options identity and export metadata without Postgres; apps/api/src/auth/two-factor/two-factor.module.spec.ts:40-89 is the existing harness. No outside consumer module should gain a new direct dependency on the leaf repository. The direct test lookup app.get(RecoveryCodeService, { strict: false }) remains possible.\n\nAction-context/replay seam: apps/api/src/auth/two-factor/two-factor-code.guard.ts:43-76 currently performs principal checks, opens USER/rest bookkeeping and either consumes recovery or delegates TOTP to core. That context disappears when routes stop applying the wrapper. apps/api/src/auth/two-factor/prisma-totp-replay.store.ts:24-40 currently provides bookkeeping only; it must supply SYSTEM anonymous/rest context only when currentContext() is undefined, preserving the exact caller context otherwise. apps/api/src/action-context/action-context.ts:86-110 implements AsyncLocalStorage context opening/currentContext; :115-122 preserves enclosing correlation identity. apps/api/src/action-context/audit-coverage.ts:56-57 uses separate storage for bookkeeping, so both context and bookkeeping are necessary. Replay writes remain two ordinary statements, not a transaction: the unique conflict is the expected false result and would abort an enclosing transaction. Preserve deletion-before-insert, TTL, isUniqueViolation(error, 'key'), and propagation of other failures. This anonymous actor is verification bookkeeping, not a new audit entry. Existing replay unit cases are apps/api/src/auth/two-factor/prisma-totp-replay.store.spec.ts:37-88; add absent/current context observations inside both repository calls. Recovery unit cases live in apps/api/src/auth/two-factor/recovery-code.service.spec.ts:30-67,97-120. apps/api/src/auth/two-factor/two-factor.service.ts:226-250 hashes the preserved authorizing code before an audited/locked replacement; switch its import to the core helper without altering locks/audit. During US-002 only, adapt the wrapper to consume({ id: principal.id } as IPrincipal, code), and adapt its spy assertions; routing still uses the wrapper until US-003. apps/api/test/integration/auth/two-factor-recovery-codes.integration.spec.ts:125-135 covers TOTP regeneration/returned hashes; :235-251 races direct consume calls, which must switch to principal arguments without weakening the exactly-once outcome.\n\nUS-003 routing and security: apps/api/src/auth/auth.controller.ts:94-119 applies RequiresGuard, TwoFactorChallengeGuard, TwoFactorCodeGuard to sign-in completion; apps/api/src/auth/two-factor/two-factor.controller.ts:93-129 applies RequiresGuard, CurrentPasswordGuard, TwoFactorCodeGuard to regeneration/disable. Replace only the wrapper position with TwoFactorStepUpGuard then core TwoFactorForceGuard, preserving exact order, route public/catalog declarations and throttles. Enrollment setup/enroll continue using their service-level pending-factor flow, not the force guard. New TwoFactorStepUpGuard copies only the wrapper's read-only principal fence: missing user, challenge/user mismatch, or non-session user without a challenge throws AuthException({}, 'auth'); matching challenge credentials or a session-bearing user passes. Use isUserPrincipal from apps/api/src/auth/principal/koda-principal.types.ts:8-16,38-41, recognizing actorType is lower-case 'user' while action-context actors use uppercase 'USER'. No challenge principalResolver/attempts/outcome options are added. apps/api/src/auth/two-factor/current-password.guard.ts:31-48 rejects agent/sessionless/deleted/disabled users before bcrypt verification and before code consumption; keep it first on account routes. Update controller doubles and metadata expectations in apps/api/src/auth/auth.controller.spec.ts:86-89 and apps/api/src/auth/two-factor/two-factor.controller.spec.ts:164,190-202; provide/export the new step-up guard and retain the existing core force-guard provider. The disable seam must spy on the actual registered RecoveryCodeService, prove exactly one call with caller id and plaintext presented code, and still exercise real core verification, not override it away.\n\nBehavior changes and regression risks: adopt core's 403/40006 for both fields, empty/blank/non-string recoveryCode, malformed normalized code and unknown/spent/other-user recovery codes; malformed/conflicting fields must never reach consume. A thrown recovery store maps to 503/40009, never a session. Missing both fields remains 403/40005. No enabled factor is 403/40008. The existing deletion-between-steps fixture in apps/api/test/integration/auth/two-factor-login.integration.spec.ts:168-173 deletes only the factor while leaving a valid challenge and currently pins 401; update only this early-core recovery case to 403/40008 with no session. Do not change the distinct full-disable case that deletes unconsumed challenges (apps/api/test/integration/auth/two-factor-disable.integration.spec.ts:134-150), which still returns 401 from claim. Do not change the later disable-after-consumption race (:167-202), which still returns 401 from the handler's session fence. Preserve concurrent completion and recovery single-use, challenge cap/expiry/binding/disabled-user fences, and replay refusal. Core's enrollment check now runs before recovery consumption, unlike the wrapper. The failure table's agent/sessionless account-route cases belong to CurrentPasswordGuard HTTP regression checks; direct StepUpGuard checks are unit-only. No new audit outcome listener is needed.\n\nUS-004 cleanup and import inventory: delete apps/api/src/auth/two-factor/two-factor-code.guard.ts and its existing spec, plus recovery-codes.ts and recovery-codes.spec.ts. The latter implements ten distinct base32 XXXXX-XXXXX codes and sha256 after whitespace/dash removal and uppercasing (apps/api/src/auth/two-factor/recovery-codes.ts:4-18,40-58); core defaults must be wire/hash compatible with existing rows. Remove wrapper imports/providers/exports and stale comments/doubles in module/controller specs. Remaining local-helper consumers found by search are recovery-code.service.ts/.spec.ts, two-factor.service.ts, and integration specs two-factor-disable, two-factor-enable, two-factor-login, two-factor-recovery-codes, and users/admin-two-factor-reset. US-002 moves production helper imports; US-004 moves the remaining spec/fixture imports. Watch callback arity when substituting core hashRecoveryCode(code, hasher?): old codes.map(hashRecoveryCode) call sites such as recovery-code.service.ts:36 and fixtures pass an array index as a second argument, so verify core helper tolerance or use code => hashRecoveryCode(code) to preserve the default hasher. This is a mechanical compatibility concern, not a new hashing algorithm. Do not keep a local compatibility shim. US-004 is explicitly no-test in the binding spec: deletion/import moves only after the behavior-changing predecessors, so no new behavioral test story is introduced.\n\nVerification and migration: US-001/002/003 are authentication-critical and require three-session-tdd with isolated test-writing, implementation and verification; US-004 uses the explicitly mandated no-test structural cleanup exception. Vitest globals/vi and async imports apply, not Jest or require('.ts'). Keep unit files adjacent to source and DI compilation database-free. Extend existing integration suites rather than creating story folders or a parallel harness. Existing two-factor-login.integration.spec.ts:67-188 covers challenge issuance, TOTP/recovery completion, single-use, cap, expiry, password/disabled-user fences, factor deletion, wrong kind and concurrency; disable.integration.spec.ts:75-251 covers real step-up/audits/deletion and lock races; enrollment-login covers enrollment transaction/binding/kind; recovery-codes.integration.spec.ts:125-251 covers regeneration, spent-code preservation, replay, missing code, no enabled factor and consume races. Run targeted integration paths with bun run test:scoped outside the sandbox using the shared canRunDbTests gate (KODA_DB_TESTS=1, not NAX_SANDBOXED=1), serially against the test-only Postgres. A skipped DB suite is not verification. Reuse bootHttpApp's existing server/listener, reset throttles where appropriate, isolate/restore spies and fake time, and do not weaken stored-state or session-count assertions. Check existing unit/integration/e2e regressions at the final seam; US-004 verification includes bun run type-check and bun run type-check:spec (apps/api/package.json:17,35) with files absent, plus unchanged integration expectations. These commands are verification notes, not acceptance criteria. No schema/data migration, code rotation, API client generation, dependency edit, or i18n edit is required. The ordered adapter -> registration/context -> route switch -> deletion path keeps intermediate stories compilable and avoids a temporary contextless-write hole.\n\nRefine-pass self-audit: re-read spec.md:87-112,137-159,219-279 and the existing challenge/recovery/replay stores, leaf/enclosing modules, controllers and login/regeneration integration cases. All 37 numbered spec criteria remain in the correct stories. The following ledger maps each original spec AC to one-based positions in that story's acceptanceCriteria array; compound criteria were split into observable assertions without dropping any clause. US-001: spec 1 (issue signIn persistence/hash/expiry) -> 1; 2 (enrollment mapping) -> 2; 3 (unknown issue kind TypeError/no insert) -> 3-4; 4 (absent binding TypeError/no insert) -> 5-6; 5 (enrollment claim arguments/budget/time) -> 7; 6 (row-to-core kind/binding mapping) -> 8; 7 (empty token null/no claim) -> 9-10; 8 (unknown claim kind null/no claim) -> 11-12; 9 (core type assignability) -> 13; 10 (enrollment guard call/request challenge/principal) -> 14-16; 11 (wrong-kind setup 401/attempts unchanged) -> 17-18. US-002: spec 1 (normalized sha256 argument/result forwarding) -> 1-2; 2 (USER context/bookkeeping) -> 3-4; 3 (undefined-id false/no repository) -> 5-6; 4 (ten distinct format-matching codes/ordered hashes) -> 7-8; 5 (anonymous fallback/existing USER context preservation) -> 9-10; 6 (registered store identity/field/validator true/validator false/no parent export) -> 11-15; 7 (boot without parent export/200 ten-code TOTP regeneration) -> 16-17, retaining the qualifying clause about the existing preserved-code hashing path. US-003: spec 1 (missing user/mismatched challenge) -> 1-2; 2 (agent/sessionless user) -> 3-4; 3 (session-bearing user/matching challenge success) -> 5-6; 4 (disable 200/one real recovery-store call seam) -> 7-8; 5 (sign-in tokens/code usedAt) -> 9-10; 6 (spent code 403/40006/no session) -> 11-12; 7 (conflicting fields 403/40006/code unspent) -> 13-14; 8 (empty recovery field) -> 16; 9 (malformed field 403/40006/no consume) -> 18-19; 10 (missing both fields 403/40005) -> 20; 11 (earlier correct TOTP replay refused) -> 21; 12 (store rejection 503/40009/no session) -> 22-23; 13 (regeneration ten codes/preserved usedAt/other old codes deleted) -> 24-26; 14 (disable conflicting fields 403/40006/factor stays on/code unspent) -> 27-29; 15 (three exact ordered route guard lists) -> 30-32. US-004: spec 1 (wrapper/source-spec deletion) -> 1; 2 (local-helper/source-spec deletion) -> 2; 3 (no wrapper DI declaration/export) -> 3; 4 (remaining helper imports all core) -> 4. No deprecated grep/file/verbatim AC tags occur. Matching-code-format, ordered hashes, existing-context identity, unchanged attempts, earlier-use replay and existing-regeneration qualifiers all survive with their assertions.\n\nFailure-table cross-check: conflicting fields -> US-003 positions 13-15 and 27-29; empty/blank -> 16-17 and 33-34; normalized length/alphabet rejection -> 18-19 and 35-36; unknown/spent/other-account -> 37,11-12,38; undefined user id -> US-002 5-6; store throws -> US-003 22-23; missing both -> 20; no enabled factor -> 39; agent/sessionless account credentials rejected by the earlier password guard -> 40-41; factor removed on a still-valid challenge -> 42-43; unsupported issue kind/absent binding -> US-001 3-6; empty/unknown-kind claim -> US-001 9-12. Owner-decision non-string recovery fields are explicitly covered by US-003 44-46. The extra no-consume assertions describe the table's no-consumption guarantee, not a new verification branch.\n\nAudit corrections and consistency: remove the draft's invented sha256Hex shorthand in favor of node:crypto createHash('sha256').update('ABCDEFGHIJ').digest('hex'); express core assignability as a concrete no-cast typed fixture; label abbreviated spec interface notation as notation rather than presenting invalid TypeScript implementations. US-001 already has negative issue/claim cases and an unchanged-attempt regression anchor; US-002 has missing-id/malformed-validator negative cases and format/hash/context plus existing-regeneration regression anchors; US-003 has refusal cases and unchanged successful recovery/sign-in/regeneration outcomes. US-004 has no new runtime behavior, so its additional negative-path review criterion (position 5) prohibits dangling source/spec imports or re-exports to deleted modules, instead of inventing a runtime failure or a new behavioral test. All four contextFiles arrays exactly match the spec's recommended lists, contain at most five existing files, and exclude the two files created by US-003. Dependencies remain exactly the binding chain and reference only existing story IDs. US-003 is medium complexity: only four production files perform a small principal-fence extraction and standard ordered guard replacements; authentication still mandates three-session-tdd. US-001/US-002 remain complex because the former migrates the multi-consumer core challenge contract and the latter crosses DI ownership and guard-time AsyncLocalStorage boundaries. US-004 remains medium/no-test as explicitly bound. All eight feature exclusions remain verbatim at the top level (deferred sign-in envelope, unchanged clients, per-user attempts, outcome/requirement options, principal resolver options, seeded dependency/i18n work, schema, and recovery-code compatibility); the three story-local deferrals remain only in their own outOfScope arrays. Relevant resolver/outcome boundaries are also echoed into the adjacent story descriptions. No source change, runtime test run or installed-library verification is claimed by this PRD audit.",
+  "outOfScope": [
+    "The sign-in reply keeps its 200 challenge shape (`twoFactorRequired`, `enrollmentRequired`, `challengeToken`, `expiresAt`); adopting the core `toTwoFactorChallengeResponse` helper (core #175, unreleased) is a follow-up once it ships, and no 403 `40005` challenge reply is built.",
+    "Web (`apps/web`) and CLI (`apps/cli`) are unchanged; no client sends both `recoveryCode` and `2fa`.",
+    "The core `attempts` option (per-user attempt store) is not configured; the challenge attempt cap (`MAX_CHALLENGE_ATTEMPTS`) and the route throttles stay the brute-force limits.",
+    "The core `outcomeListener` and `requirementResolver` options are not used; koda keeps `KodaTwoFactorSettingProvider` and no outcome events are recorded.",
+    "The core `createChallengePrincipalResolver` and the module `principalResolver` option are not used; `TwoFactorChallengeGuard` stays the claim step on the three sign-in routes.",
+    "The `@nathapp/nestjs-*` 4.9 bump and its i18n and test fixes are in the branch's seed commit; no story changes `package.json`, `bun.lock` or the i18n files.",
+    "Database schema: no migration; the challenge row keeps its `enrollment` boolean and `passwordFingerprint` columns.",
+    "The recovery-code format (10 codes, `XXXXX-XXXXX`, base32) and stored hashes (sha256 hex of the normalized code) are unchanged; existing codes keep verifying."
+  ],
+  "routingProfile": "native-codex-ds"
+}
