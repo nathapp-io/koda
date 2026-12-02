@@ -396,7 +396,10 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
         <!-- A THREAD job is titled by its thread, so the row shows only when the name adds something to the title. -->
         <div v-if="job.threadTitle && job.threadTitle !== jobTitle" data-testid="fleet-job-thread">
           <dt class="text-muted-foreground">{{ t('fleet.jobs.detail.thread') }}</dt>
-          <dd class="break-all">{{ job.threadTitle }}</dd>
+          <dd class="break-all">
+            <NuxtLink v-if="job.threadId" :to="`/${slug}/threads/${job.threadId}`" class="text-link underline-offset-4 hover:underline">{{ job.threadTitle }}</NuxtLink>
+            <template v-else>{{ job.threadTitle }}</template>
+          </dd>
         </div>
         <div v-if="job.tickets && job.tickets.length > 0" class="sm:col-span-3" data-testid="fleet-job-tickets">
           <dt class="text-muted-foreground">{{ t('fleet.jobs.detail.tickets') }}</dt>

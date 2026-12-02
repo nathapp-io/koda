@@ -43,5 +43,6 @@ export function preserveJobLabels(next: FleetJobDto, previous: FleetJobDto | nul
     ...next,
     requesterName: next.requesterName ?? previous.requesterName,
     threadTitle: next.threadTitle ?? previous.threadTitle,
+    threadId: next.threadId ?? previous.threadId,
   }
 }

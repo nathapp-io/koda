@@ -65,6 +65,12 @@ describe('jobRequesterLabel', () => {
 })
 
 describe('preserveJobLabels (B1)', () => {
+  it('AC-3: preserves threadId when a same-job mutation response omits it', () => {
+    const previous = job({ id: 'j1', threadId: 't1' })
+    const next = job({ id: 'j1', threadId: null })
+    expect(preserveJobLabels(next, previous).threadId).toBe('t1')
+  })
+
   it('keeps the requester and thread labels a mutation response sends as null', () => {
     const shown = job({ command: 'THREAD', id: 'j1', feature: 'thread-cm1', threadTitle: 'Fix login flow', requesterName: 'codex-bot' })
     // The cancel/requeue routes answer with the same job and both label fields null (spec, Out of Scope).
