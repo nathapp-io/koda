@@ -261,6 +261,7 @@
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
     "system.approval.retention": ["non-role-key","non-role-key"],
+    "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["granted","granted"],
     "instance.security.update": ["granted","granted"]
   },
@@ -526,6 +527,7 @@
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
     "system.approval.retention": ["non-role-key","non-role-key"],
+    "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["granted","granted"],
     "instance.security.update": ["granted","granted"]
   },
@@ -791,6 +793,7 @@
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
     "system.approval.retention": ["non-role-key","non-role-key"],
+    "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"]
   },
@@ -1056,6 +1059,7 @@
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
     "system.approval.retention": ["non-role-key","non-role-key"],
+    "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"]
   },
@@ -1321,6 +1325,7 @@
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
     "system.approval.retention": ["non-role-key","non-role-key"],
+    "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"]
   },
@@ -1586,6 +1591,7 @@
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
     "system.approval.retention": ["non-role-key","non-role-key"],
+    "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"]
   },
@@ -1851,6 +1857,7 @@
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
     "system.approval.retention": ["non-role-key","non-role-key"],
+    "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"]
   },
@@ -2116,6 +2123,7 @@
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
     "system.approval.retention": ["non-role-key","non-role-key"],
+    "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"]
   },
@@ -2381,6 +2389,7 @@
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
     "system.approval.retention": ["non-role-key","non-role-key"],
+    "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"]
   },
@@ -2646,6 +2655,7 @@
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
     "system.approval.retention": ["non-role-key","non-role-key"],
+    "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"]
   },
@@ -2911,6 +2921,7 @@
     "system.webhook-delivery.retention": ["non-role-key","non-role-key"],
     "system.audit.retention": ["non-role-key","non-role-key"],
     "system.approval.retention": ["non-role-key","non-role-key"],
+    "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
     "instance.security.update": ["not-granted","not-granted"]
   }

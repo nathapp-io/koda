@@ -107,6 +107,13 @@ describe('env validation', () => {
     expect(() => validate({ ...REQUIRED, APPROVAL_RETENTION_DAYS: '4000' })).toThrow('APPROVAL_RETENTION_DAYS');
   });
 
+  // thread-images US-010: THREAD_IMAGE_RETENTION_DAYS is validated like the other retention windows,
+  // so a nonsense value refuses boot instead of surprising the nightly purge.
+  it('AC-11 (thread-images US-010): validates the thread image retention window', () => {
+    expect(() => validate({ ...REQUIRED, THREAD_IMAGE_RETENTION_DAYS: '4000' })).toThrow('THREAD_IMAGE_RETENTION_DAYS');
+    expect(() => validate({ ...REQUIRED, THREAD_IMAGE_RETENTION_DAYS: '90' })).not.toThrow();
+  });
+
   it('accepts empty SMTP_URL / EMAIL_FROM / WEB_PUBLIC_URL as "email off" (S4b review I1)', () => {
     expect(() => validate({ ...REQUIRED, SMTP_URL: '', EMAIL_FROM: '', WEB_PUBLIC_URL: '' })).not.toThrow();
   });

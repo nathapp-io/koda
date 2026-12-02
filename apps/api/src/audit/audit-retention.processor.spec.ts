@@ -8,6 +8,7 @@ const config = (auditDays: number | null): IRetentionConfig => ({
   webhookDeliveryDays: 30,
   approvalDays: 180,
   auditDays,
+  threadImageDays: 90,
 });
 
 /** The processor, its collaborators and the entries the recorder would have written. */

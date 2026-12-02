@@ -70,6 +70,8 @@ const envSchema = Joi.object({
   WEBHOOK_DELIVERY_RETENTION_DAYS: Joi.number().integer().min(0).max(3_650).optional(),
   APPROVAL_RETENTION_DAYS: Joi.number().integer().min(0).max(3_650).optional(),
   AUDIT_RETENTION_DAYS: Joi.number().integer().min(0).max(3_650).optional(),
+  // thread-images US-010: the attached-image window of the nightly thread-image purge.
+  THREAD_IMAGE_RETENTION_DAYS: Joi.number().integer().min(0).max(3_650).optional(),
   NOTIFICATION_RETENTION_DAYS: Joi.number()
     .integer()
     .min(0)

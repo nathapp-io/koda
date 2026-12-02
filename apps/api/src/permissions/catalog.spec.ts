@@ -175,6 +175,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'system.audit.retention': 'any',
   // review-1119 US-003: the nightly settled-approval-request purge.
   'system.approval.retention': 'any',
+  // thread-images US-010: the nightly thread-image purge.
+  'system.thread-image.retention': 'any',
   // account-2fa US-007: the instance-wide security setting's read and write.
   'instance.security.read': 'global',
   'instance.security.update': 'global',
@@ -463,6 +465,19 @@ describe('PERMISSION_CATALOG', () => {
   it('system.flow.advance is a live system key declared by the flow ticker', () => {
     expect(findCatalogEntry('system.flow.advance')).toMatchObject({ access: 'system', scope: 'any' });
     expect(PENDING_SURFACE_KEYS.has('system.flow.advance')).toBe(false);
+  });
+
+  /**
+   * thread-images US-010: the nightly image purge's key is a system key with exactly the shape of the
+   * settled-approval purge's — `any` scope, medium risk, never approvable, and live (its processor
+   * declares it), so no `PENDING_SURFACE_KEYS` entry.
+   */
+  it('US-010: system.thread-image.retention matches system.approval.retention', () => {
+    expect(findCatalogEntry('system.thread-image.retention')).toEqual({
+      ...findCatalogEntry('system.approval.retention'),
+      key: 'system.thread-image.retention',
+    });
+    expect(PENDING_SURFACE_KEYS.has('system.thread-image.retention')).toBe(false);
   });
 
   it('US-001 AC-13: the four surviving agent-management keys are scoped globally', () => {

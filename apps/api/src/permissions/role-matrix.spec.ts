@@ -221,7 +221,7 @@ describe('the seeded-role allow/deny matrix', () => {
 
     for (const row of rows) {
       expect(Object.keys(row.cells)).toEqual(PERMISSION_CATALOG.map((entry) => entry.key));
-      expect(Object.keys(row.cells)).toHaveLength(263);
+      expect(Object.keys(row.cells)).toHaveLength(264);
     }
   });
 
@@ -344,6 +344,19 @@ describe('the seeded-role allow/deny matrix', () => {
       expect(row.cells['runner.sync']).toEqual(['non-role-key', 'non-role-key']);
       expect(row.cells['system.outbox.dispatch']).toEqual(['non-role-key', 'non-role-key']);
       expect(row.cells['runner.image.read']).toEqual(row.cells['runner.config.read']);
+    }
+  });
+
+  /**
+   * thread-images US-010: the nightly image purge's key behaves exactly like the settled-approval
+   * purge's in every seeded role, so the two stay non-role keys side by side.
+   */
+  it('US-010: system.thread-image.retention holds the same cells as system.approval.retention', () => {
+    for (const row of rows) {
+      expect([row.roleKey, row.cells['system.thread-image.retention']]).toEqual([
+        row.roleKey,
+        row.cells['system.approval.retention'],
+      ]);
     }
   });
 

@@ -188,6 +188,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'system.audit.retention': 'any',
   // review-1119 US-003: the nightly settled-request purge, whose actor id is `approval`.
   'system.approval.retention': 'any',
+  // thread-images US-010: the nightly thread-image purge, whose actor id is `thread-image`.
+  'system.thread-image.retention': 'any',
   // account-2fa US-007: the instance-wide security setting. `read` is the admin page's status,
   // `update` the gated write an approval policy may hold back.
   'instance.security.read': 'global',
