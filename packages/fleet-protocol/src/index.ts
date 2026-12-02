@@ -90,6 +90,8 @@ export interface RunnerCapabilities {
   projectCode?: true;
   /** thread-web-tools: the runner supports web tools on native thread sessions. */
   threadWeb?: true;
+  /** thread-images: the runner accepts image inputs on thread sessions. */
+  threadImages?: true;
   /** Fleet S5b 1d: the runner hosts WORKSPACE threads with no checkout. Absent on older runners. */
   workspaceThreads?: true;
   /** Fleet PR review: nax supports injected bot forge identity and `nax bot review`. */
