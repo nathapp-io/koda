@@ -11,7 +11,7 @@ describe('FleetHealthDetector (S4a §2.4, D507, D515)', () => {
     findRunners: vi.fn(async () => [{ id: 'rn1', name: 'wk-mac', enabled: true, lastSeenAt: new Date(T0 - 600_000), capabilities: caps }]),
     findOpen: vi.fn(async () => []),
     open: vi.fn(async () => 'al1'),
-    close: vi.fn(async () => 0),
+    close: vi.fn(async (): Promise<string[]> => []),
   };
   const notifications = { resolveBySource: vi.fn(async () => 1) };
   const outbox = { record: vi.fn(async () => undefined) };
@@ -56,7 +56,7 @@ describe('FleetHealthDetector (S4a §2.4, D507, D515)', () => {
   it('closes alerts of a runner that came back', async () => {
     repo.findRunners.mockResolvedValueOnce([{ id: 'rn1', name: 'wk-mac', enabled: true, lastSeenAt: new Date(T0 + 119_000), capabilities: caps }]);
     repo.findOpen.mockResolvedValueOnce([{ id: 'al1', kind: 'runner_offline', subjectKey: 'rn1' }]);
-    repo.close.mockResolvedValueOnce(1);
+    repo.close.mockResolvedValueOnce(['al1']);
     expect(await detector.detect(new Date(T0 + 120_000))).toEqual({ opened: 0, closed: 1 });
     expect(repo.close).toHaveBeenCalledWith(['al1'], new Date(T0 + 120_000));
   });
@@ -65,7 +65,7 @@ describe('FleetHealthDetector (S4a §2.4, D507, D515)', () => {
     const now = new Date(T0 + 120_000);
     repo.findRunners.mockResolvedValueOnce([{ id: 'rn1', name: 'wk-mac', enabled: true, lastSeenAt: now, capabilities: caps }]);
     repo.findOpen.mockResolvedValueOnce([{ id: 'a1', kind: 'runner_offline', subjectKey: 'rn1' }]);
-    repo.close.mockResolvedValueOnce(1);
+    repo.close.mockResolvedValueOnce(['a1']);
     await detector.detect(now);
     expect(notifications.resolveBySource).toHaveBeenCalledExactlyOnceWith('fleet_health_alert', ['a1'], now);
   });
@@ -75,7 +75,7 @@ describe('FleetHealthDetector (S4a §2.4, D507, D515)', () => {
     const now = new Date(T0 + 120_000);
     repo.findRunners.mockResolvedValueOnce([{ id: 'rn1', name: 'wk-mac', enabled: true, lastSeenAt: now, capabilities: caps }]);
     repo.findOpen.mockResolvedValueOnce([{ id: 'a1', kind: 'runner_offline', subjectKey: 'rn1' }]);
-    repo.close.mockResolvedValueOnce(1);
+    repo.close.mockResolvedValueOnce(['a1']);
     await detector.detect(now);
     expect(notifications.resolveBySource).toHaveBeenCalledTimes(1);
     notifications.resolveBySource.mockClear();
@@ -89,17 +89,30 @@ describe('FleetHealthDetector (S4a §2.4, D507, D515)', () => {
     const now = new Date(T0 + 120_000);
     repo.findRunners.mockResolvedValueOnce([{ id: 'rn1', name: 'wk-mac', enabled: true, lastSeenAt: now, capabilities: caps }]);
     repo.findOpen.mockResolvedValueOnce([{ id: 'a1', kind: 'runner_offline', subjectKey: 'rn1' }]);
-    repo.close.mockResolvedValueOnce(1);
+    repo.close.mockResolvedValueOnce(['a1']);
     await detector.detect(now);
     expect(notifications.resolveBySource).toHaveBeenCalledTimes(1);
     notifications.resolveBySource.mockClear();
     repo.close.mockClear();
     repo.findRunners.mockResolvedValueOnce([{ id: 'rn1', name: 'wk-mac', enabled: true, lastSeenAt: now, capabilities: caps }]);
     repo.findOpen.mockResolvedValueOnce([{ id: 'a1', kind: 'runner_offline', subjectKey: 'rn1' }]);
-    repo.close.mockResolvedValueOnce(0);
+    repo.close.mockResolvedValueOnce([]);
     expect(await detector.detect(now)).toEqual({ opened: 0, closed: 0 });
     expect(repo.close).toHaveBeenCalledExactlyOnceWith(['a1'], now);
     expect(notifications.resolveBySource).not.toHaveBeenCalled();
+  });
+
+  it('F1: resolves only the successful subset of a planned close batch', async () => {
+    const now = new Date(T0 + 120_000);
+    repo.findRunners.mockResolvedValueOnce([]);
+    repo.findOpen.mockResolvedValueOnce([
+      { id: 'lost', kind: 'runner_offline', subjectKey: 'rn-lost' },
+      { id: 'won', kind: 'runner_offline', subjectKey: 'rn-won' },
+    ]);
+    repo.close.mockResolvedValueOnce(['won']);
+    expect(await detector.detect(now)).toEqual({ opened: 0, closed: 1 });
+    expect(repo.close).toHaveBeenCalledExactlyOnceWith(['lost', 'won'], now);
+    expect(notifications.resolveBySource).toHaveBeenCalledExactlyOnceWith('fleet_health_alert', ['won'], now);
   });
 
   it('does not start a timer when the sweep is disabled', () => {

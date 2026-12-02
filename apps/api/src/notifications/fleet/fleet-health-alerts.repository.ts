@@ -42,10 +42,15 @@ export class FleetHealthAlertsRepository {
     return rows[0]?.id ?? null;
   }
 
-  async close(ids: readonly string[], now: Date): Promise<number> {
-    if (ids.length === 0) return 0;
-    const { count } = await this.db.fleetHealthAlert.updateMany({ where: { id: { in: [...ids] }, closedAt: null }, data: { closedAt: now } });
-    return count;
+  /** Return only IDs changed by this close, excluding episodes already closed by another replica. */
+  async close(ids: readonly string[], now: Date): Promise<string[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.db.fleetHealthAlert.updateManyAndReturn({
+      where: { id: { in: [...ids] }, closedAt: null },
+      data: { closedAt: now },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
   }
 
   /** Wait for an in-flight close; a purged episode is closed too. Call inside txManager.run. */

@@ -177,6 +177,54 @@ describeIntegration('fleet health notifications (PG)', () => {
       .toMatchObject({ resolvedAt: expect.any(Date), readAt: expect.any(Date) });
   });
 
+  it('F1: a mixed close race resolves only the alert closed by this detector', async () => {
+    const now = later();
+    const recovered = await insertRunner(prisma, { lastSeenAt: now, createdById: world.ids.root });
+    const stillOffline = await insertRunner(prisma, { lastSeenAt: new Date(0), createdById: world.ids.root });
+    const lost = await prisma.fleetHealthAlert.create({ data: { kind: 'runner_offline', subjectKey: recovered.id } });
+    const won = await prisma.fleetHealthAlert.create({ data: { kind: 'credential_expiring', subjectKey: `${recovered.id}:old-provider` } });
+    const open = await prisma.fleetHealthAlert.create({ data: { kind: 'runner_offline', subjectKey: stillOffline.id } });
+    const lostNote = await seedNotification(lost.id);
+    const wonNote = await seedNotification(won.id);
+    const openNote = await seedNotification(open.id);
+    const close = alerts.close.bind(alerts);
+    let release!: () => void;
+    let reached!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const planned = new Promise<void>((resolve) => { reached = resolve; });
+    vi.spyOn(alerts, 'close').mockImplementationOnce(async (ids, at) => {
+      expect([...ids].sort()).toEqual([lost.id, won.id].sort());
+      reached();
+      await hold;
+      return close(ids, at);
+    });
+    const resolve = vi.spyOn(app.get(NotificationsRepository), 'resolveBySource');
+    const auditsBefore = await prisma.auditEntry.count({ where: { key: 'system.health.detect', summary: 'closed 1' } });
+    const detecting = detector.detect(now);
+    await planned;
+    const competingAt = new Date(now.getTime() - 1_000);
+    let result: { opened: number; closed: number } | undefined;
+    try {
+      // A separate transaction wins one ID after this detector planned its batch, before its close SQL.
+      await app.get<ITransactionManager>(TRANSACTION_MANAGER).run(async () => {
+        await prisma.fleetHealthAlert.update({ where: { id: lost.id }, data: { closedAt: competingAt } });
+      });
+    } finally {
+      release();
+      result = await detecting;
+    }
+    expect(result).toEqual({ opened: 0, closed: 1 });
+    expect(resolve).toHaveBeenCalledExactlyOnceWith('fleet_health_alert', [won.id], now);
+    expect(await prisma.notification.findUniqueOrThrow({ where: { id: wonNote.id } })).toMatchObject({ readAt: now, resolvedAt: now });
+    for (const id of [lostNote.id, openNote.id]) {
+      expect(await prisma.notification.findUniqueOrThrow({ where: { id } })).toMatchObject({ readAt: null, resolvedAt: null });
+    }
+    expect(await prisma.fleetHealthAlert.findUniqueOrThrow({ where: { id: lost.id } })).toMatchObject({ closedAt: competingAt });
+    expect(await prisma.fleetHealthAlert.findUniqueOrThrow({ where: { id: won.id } })).toMatchObject({ closedAt: now });
+    expect(await prisma.fleetHealthAlert.findUniqueOrThrow({ where: { id: open.id } })).toMatchObject({ closedAt: null });
+    expect(await prisma.auditEntry.count({ where: { key: 'system.health.detect', summary: 'closed 1' } })).toBe(auditsBefore + 1);
+  });
+
   it('isClosed waits for an in-flight close and sees the committed state', async () => {
     const alert = await prisma.fleetHealthAlert.create({ data: { kind: 'runner_offline', subjectKey: 'lock-test' } });
     expect(await alerts.isClosed(alert.id)).toBe(false);

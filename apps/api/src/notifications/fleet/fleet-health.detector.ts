@@ -92,10 +92,10 @@ export class FleetHealthDetector implements OnModuleInit, OnModuleDestroy {
     const closed = plan.close.length > 0
       ? await this.audit.audited(
         async () => {
-          const count = await this.repo.close(plan.close, now);
-          // A replica that lost the close CAS must not write notifications without a close audit.
-          if (count > 0) await this.notifications.resolveBySource('fleet_health_alert', plan.close, now);
-          return count;
+          const closedIds = await this.repo.close(plan.close, now);
+          // Resolve only this transaction's successful closes, even when a replica won part of the batch.
+          if (closedIds.length > 0) await this.notifications.resolveBySource('fleet_health_alert', closedIds, now);
+          return closedIds.length;
         },
         (count) => count === 0 ? [] : [{
           key: 'system.health.detect',
