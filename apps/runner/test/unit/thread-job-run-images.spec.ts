@@ -40,10 +40,18 @@ function ref(id: string, mime: string, bytes: Uint8Array, sha = sha256(bytes)): 
 
 interface SentCall { readonly text: string; readonly argCount: number; readonly input: SendInput | undefined }
 
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 function setup(options: {
   /** What `session.acceptsImages()` answers; `hasAcceptsImages: false` opens a session without the method. */
   acceptsImages?: boolean;
   hasAcceptsImages?: boolean;
+  /** Holds `acceptsImages()` open, so a test can stop the run while that answer is pending (fix round 1, F1). */
+  holdAcceptsImages?: boolean;
   /** The bytes the image transport answers per image id; an id it does not know rejects, as a 404 read does. */
   bytes?: Record<string, Uint8Array>;
   /** Every fetch rejects, as a lease or transport refusal does. */
@@ -69,13 +77,25 @@ function setup(options: {
 
   const sent: SentCall[] = [];
   const fetches: Array<{ jobId: string; leaseEpoch: number; imageId: string }> = [];
+  const acceptsStarted = deferred();
+  const acceptsGate = deferred();
+  let acceptsCalls = 0;
   const session: AgentSession = {
     id: 'thread-1', backend: { kind: 'native', capabilities: {} }, lastTurn: undefined,
     async *send(...args: [message: string, input?: SendInput]) {
       sent.push({ text: args[0], argCount: args.length, input: args[1] });
       yield completed;
     },
-    ...(options.hasAcceptsImages === false ? {} : { acceptsImages: async () => options.acceptsImages ?? true }),
+    ...(options.hasAcceptsImages === false ? {} : {
+      acceptsImages: async () => {
+        acceptsCalls += 1;
+        if (options.holdAcceptsImages === true) {
+          acceptsStarted.resolve();
+          await acceptsGate.promise;
+        }
+        return options.acceptsImages ?? true;
+      },
+    }),
     answer: () => 'accepted', cancel: () => undefined, close: async () => undefined,
   };
   const host = {
@@ -104,7 +124,10 @@ function setup(options: {
     logs: { register() {}, wake() {}, async drain() { return 'drained' as const; }, stopJob() {} },
     host, tuning,
   }, jobId, leaseEpoch);
-  return { journal, clock, jobDir, run, sent, fetches };
+  return {
+    journal, clock, jobDir, run, sent, fetches,
+    acceptsStarted: acceptsStarted.promise, acceptsGate, acceptsCalls: () => acceptsCalls,
+  };
 }
 
 type Context = ReturnType<typeof setup>;
@@ -327,5 +350,30 @@ describe('ThreadJobRun images on the turn (US-012)', () => {
     } finally {
       context.run.halt(); await started; context.journal.close();
     }
+  });
+});
+
+/**
+ * Fix round 1 (F1): the accepting fence used to be checked only after the whole plan, so a run that stopped while
+ * `acceptsImages()` was pending still read every image and only then discarded the turn.
+ */
+describe('ThreadJobRun images stop with the run (US-012 fix round 1)', () => {
+  test('US-012 F1: a halt while acceptsImages is pending fetches nothing and writes no turn lines', async () => {
+    const context = setup({ holdAcceptsImages: true, bytes: { 'img-1': PNG } });
+    const { started } = await running(context);
+    context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'look', images: [ref('img-1', 'image/png', PNG)] });
+    // The turn is inside acceptsImages; the daemon stops right there and the answer arrives after the stop.
+    await context.acceptsStarted;
+    context.run.halt();
+    context.acceptsGate.resolve();
+    await started;
+    // The turn had its answer, so nothing but the fence keeps it from reading: give a fetch every chance to happen.
+    await Bun.sleep(20);
+    expect(context.acceptsCalls()).toBeGreaterThan(0);
+    expect(context.fetches).toEqual([]);
+    expect(context.sent).toEqual([]);
+    const lines = (await streamLines(context)) ?? [];
+    expect(lines.filter((line) => line.type === 'turn_start' || line.type === 'turn_end')).toEqual([]);
+    context.journal.close();
   });
 });

@@ -54,6 +54,10 @@ function sha256Hex(bytes: Uint8Array): string {
 export async function prepareTurnImages(input: PrepareTurnImagesInput): Promise<PrepareTurnImagesResult> {
   const images: ImageAttachment[] = [];
   for (const ref of input.refs) {
+    // Fix round 1 (F1): the read carries the run's lifetime, and a run that has already stopped must not read the
+    // next image — the turn it was for can no longer be sent. A read abandoned between refs is the same answer as a
+    // read the transport refused; the run that aborted it drops the result instead of writing it.
+    if (input.signal?.aborted === true) return { ok: false, reason: IMAGES_FETCH_FAILED_REASON };
     const fetcher = input.fetcher;
     if (fetcher === undefined) return { ok: false, reason: IMAGES_FETCH_FAILED_REASON };
     let bytes: Uint8Array;

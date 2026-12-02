@@ -82,3 +82,54 @@ describe('prepareTurnImages (US-012)', () => {
     expect(calls.map(([, imageId]) => imageId)).toEqual(['img-1']);
   });
 });
+
+/**
+ * Fix round 1 (F1): a run that stops while its images are being read must not keep reading them. The read carries the
+ * run's lifetime signal, so an abort between two refs ends the preparation there.
+ */
+describe('prepareTurnImages aborts with the run (US-012 fix round 1)', () => {
+  test('US-012 F1: an aborted signal stops the read before the next ref', async () => {
+    const controller = new AbortController();
+    const fetched: string[] = [];
+    const refs = [ref('img-1', 'image/png', PNG), ref('img-2', 'image/gif', GIF)];
+    const result = await prepareTurnImages({
+      jobId: 'job-1', leaseEpoch: 7, refs, signal: controller.signal,
+      fetcher: {
+        async fetch(args) {
+          fetched.push(args.imageId);
+          controller.abort();
+          return args.imageId === 'img-1' ? PNG : GIF;
+        },
+      },
+    });
+    expect(fetched).toEqual(['img-1']);
+    expect(result).toEqual({ ok: false, reason: IMAGES_FETCH_FAILED_REASON });
+  });
+
+  test('US-012 F1: a signal already aborted reads nothing at all', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetched: string[] = [];
+    const result = await prepareTurnImages({
+      jobId: 'job-1', leaseEpoch: 7, refs: [ref('img-1', 'image/png', PNG)], signal: controller.signal,
+      fetcher: { async fetch(args) { fetched.push(args.imageId); return PNG; } },
+    });
+    expect(fetched).toEqual([]);
+    expect(result).toEqual({ ok: false, reason: IMAGES_FETCH_FAILED_REASON });
+  });
+
+  test('US-012 F1: a live signal reads every ref in order', async () => {
+    const controller = new AbortController();
+    const fetched: string[] = [];
+    const result = await prepareTurnImages({
+      jobId: 'job-1', leaseEpoch: 7, signal: controller.signal,
+      refs: [ref('img-1', 'image/png', PNG), ref('img-2', 'image/gif', GIF)],
+      fetcher: { async fetch(args) { fetched.push(args.imageId); return args.imageId === 'img-1' ? PNG : GIF; } },
+    });
+    expect(fetched).toEqual(['img-1', 'img-2']);
+    expect(result).toEqual({ ok: true, images: [
+      { mimeType: 'image/png', data: Buffer.from(PNG).toString('base64') },
+      { mimeType: 'image/gif', data: Buffer.from(GIF).toString('base64') },
+    ] });
+  });
+});

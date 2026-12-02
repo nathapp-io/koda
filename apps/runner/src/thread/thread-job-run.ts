@@ -162,10 +162,12 @@ type ThreadCloseReason = 'idle' | 'closed' | 'cost_cap' | 'stream_cap' | 'cancel
 /** The one reason a turn's own failure ends the run with. */
 const SESSION_ERROR = 'session_error';
 
-/** What a turn sends: the text alone (`input` undefined) or the text with the images it may read. */
+/** What a turn sends: the text alone (`input` undefined), the text with the images it may read, or nothing at all
+ * because the run stopped before the turn could be planned. */
 type TurnSendPlan =
   | { readonly ok: true; readonly input?: SendInput }
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly reason: string }
+  | { readonly stopped: true };
 
 /** The ask transport's request-id rule: 1..200 printable ASCII characters. */
 const REQUEST_ID_RE = /^[\x20-\x7e]{1,200}$/;
@@ -1046,6 +1048,9 @@ export class ThreadJobRun {
       // US-012: the images are read before the session is asked to send, so a model that cannot read them, a read
       // the API refuses and bytes that do not match their checksum all refuse the turn instead of dropping them.
       const plan = await this.turnSendPlan(session, images);
+      // Fix round 1 (F1): the plan itself reports a run that stopped while it was being made — nothing was read for it
+      // — and the fence below covers a stop that landed after the read.
+      if ('stopped' in plan) return;
       // A halt, a close or a cancel that landed during the read fences the turn: nothing is sent and nothing written.
       if (this.accepting()) {
         if (plan.ok) {
@@ -1084,6 +1089,10 @@ export class ThreadJobRun {
   private async turnSendPlan(session: AgentSession, images: readonly ThreadImageRef[] | undefined): Promise<TurnSendPlan> {
     if (images === undefined || images.length === 0) return { ok: true };
     if (!((await session.acceptsImages?.()) ?? false)) return { ok: false, reason: IMAGES_UNSUPPORTED_REASON };
+    // Fix round 1 (F1): that answer is awaited, so the run may have stopped while it was pending. A stopped run reads
+    // nothing: the images would be fetched for a turn that can no longer be sent, and a long read would outlive the
+    // halt that made it pointless.
+    if (!this.accepting()) return { stopped: true };
     const prepared = await prepareTurnImages({
       jobId: this.jobId,
       leaseEpoch: this.leaseEpoch,
