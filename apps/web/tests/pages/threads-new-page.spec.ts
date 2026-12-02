@@ -101,6 +101,7 @@ type PageOver = {
   repos?: Record<string, unknown>[]
   skills?: Record<string, unknown>[]
   post?: jest.Mock
+  postRaw?: jest.Mock
   settled?: boolean
 }
 
@@ -112,6 +113,7 @@ const acpOffer = (agent: string, over: Record<string, unknown> = {}) => ({
 function mountPage(over: PageOver = {}) {
   const g = globalThis as Record<string, unknown>
   const post = over.post ?? jest.fn(async () => ({ id: 'th9' }))
+  const postRaw = over.postRaw ?? jest.fn(async () => ({ id: 'image-1' }))
   const paths: string[] = []
   // The transport answers the two fleet lists the dispatch form reads (so the real
   // `useFleetDispatchOptions` can reload), and `{}` everywhere else.
@@ -126,7 +128,7 @@ function mountPage(over: PageOver = {}) {
   const nav = jest.fn(async () => undefined)
   const push = jest.fn(async () => undefined)
   const runners = over.models ? [runnerWithModels(over.models, { projectThreads: over.projectThreads ?? false }, over.acp ?? {})] : []
-  const api = () => ({ $api: { get, post } })
+  const api = () => ({ $api: { get, post, postRaw } })
   // The real `useFleetDispatchOptions` (US-009 AC-10) resolves `useApi` as an auto-import, which in
   // this harness lives on globalThis rather than on the mount globals.
   g.useApi = api
@@ -686,6 +688,36 @@ describe('R3-27: pages/[project]/threads/new.vue explains its fields and takes a
     // Review: a held message is reported as waiting, never as failed.
     expect(m.app.text()).not.toContain('first message was not sent')
     m.app.unmount()
+  })
+
+  test('AC-4: project new-thread uploads to its scoped route and sends the image id after create', async () => {
+    const post = jest.fn(async (path: string) => path.endsWith('/messages') ? {} : { id: 'th9' })
+    const postRaw = jest.fn(async () => ({ id: 'image-1' }))
+    const m = mountPage({ models: ['m1'], permissions: ['thread.create', 'thread.image.upload'], post, postRaw })
+    await m.settle()
+    const input = must(m.app.one('[data-testid="thread-image-input"]'), 'project image file input')
+    const file = new File(['x'], 'one.png', { type: 'image/png' })
+    ;(input.props.onChange as (event: unknown) => void)({ target: { files: [file], value: '' } })
+    await m.settle()
+    await fillAndSubmit(m.app)
+    await m.settle()
+    expect(postRaw.mock.calls[0][0]).toBe('/projects/web/thread-images')
+    expect(post.mock.calls.map(call => call[0])).toEqual(['/projects/web/threads', '/projects/web/threads/th9/messages'])
+    expect(post.mock.calls[0][1]).not.toHaveProperty('imageIds')
+    expect(post.mock.calls[1][1]).toMatchObject({ text: '', imageIds: ['image-1'] })
+    m.app.unmount()
+  })
+
+  test('AC-6: project new-thread shows attachment only with the upload permission', async () => {
+    const allowed = mountPage({ models: ['m1'], permissions: ['thread.create', 'thread.image.upload'] })
+    await allowed.settle()
+    expect(allowed.app.one('[data-testid="thread-image-attach"]')).toBeDefined()
+    allowed.app.unmount()
+
+    const denied = mountPage({ models: ['m1'], permissions: ['thread.create'] })
+    await denied.settle()
+    expect(denied.app.one('[data-testid="thread-image-attach"]')).toBeUndefined()
+    denied.app.unmount()
   })
 
   test('a blank first message sends no second request', async () => {

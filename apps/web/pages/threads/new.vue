@@ -9,6 +9,7 @@ import type { AgentChoiceKey } from '~/lib/thread-create'
 import { buildWorkspaceThreadCreateSchema, toCreateWorkspaceThreadBody } from '~/lib/workspace-thread-create'
 import type { WorkspaceThreadCreateFormValues } from '~/lib/workspace-thread-create'
 import AgentReadinessNotice from '~/components/fleet/threads/AgentReadinessNotice.vue'
+import ThreadImageAttach from '~/components/fleet/threads/ThreadImageAttach.vue'
 import { useAgentRecheck } from '~/composables/useAgentRecheck'
 
 definePageMeta({ layout: 'default' })
@@ -71,6 +72,9 @@ const readinessNotices = computed(() => agents.value.filter(choice => choice.pro
 /** The global Re-check gate: it is the key `POST /fleet/runners/:id/reprobe` requires. */
 const { permissions: globalPermissions } = useGlobalPermissions()
 const canRecheck = computed(() => globalPermissions.value.has('fleet.runner.update'))
+const canUploadImages = computed(() => globalPermissions.value.has('thread.workspace.image.upload'))
+const firstMessageImageIds = ref<string[]>([])
+const firstMessageImageBusy = ref(false)
 /**
  * US-009: the slug the last `loadRunners` read. A Re-check must re-read the same project's summaries
  * *without* `loadRunners` — that blanks the list first, which would move the chosen agent.
@@ -152,7 +156,7 @@ onMounted(async () => {
  * reported as waiting, never as sent.
  */
 async function sendFirstMessage(threadId: string, value: string): Promise<void> {
-  const body = firstMessageBody(value)
+  const body = firstMessageBody(value, firstMessageImageIds.value)
   if (body === null) return
   try {
     const answer = await $api.post<unknown>(apiPath`/threads/${threadId}/messages`, body)
@@ -251,8 +255,14 @@ const submit = handleSubmit(async (formValues: WorkspaceThreadCreateFormValues) 
           <FormMessage />
         </FormItem>
       </FormField>
+      <ThreadImageAttach
+        v-if="canUploadImages"
+        upload-path="/thread-images"
+        @update:images="firstMessageImageIds = $event"
+        @busy="firstMessageImageBusy = $event"
+      />
       <p v-if="submitError" class="text-sm" role="alert">{{ submitError }}</p>
-      <Button type="submit" :disabled="isSubmitting || !canSubmit">{{ t('fleet.threads.new.create') }}</Button>
+      <Button type="submit" :disabled="isSubmitting || firstMessageImageBusy || !canSubmit">{{ t('fleet.threads.new.create') }}</Button>
     </form>
   </div>
 </template>

@@ -11,6 +11,7 @@ import type { ChatThreadKind } from '~/lib/thread-types'
 import { repoChoices } from '~/lib/fleet-repo-choices'
 import { apiPath } from '~/lib/api-path'
 import AgentReadinessNotice from '~/components/fleet/threads/AgentReadinessNotice.vue'
+import ThreadImageAttach from '~/components/fleet/threads/ThreadImageAttach.vue'
 import ThreadModeHints from '~/components/fleet/threads/ThreadModeHints.vue'
 import { useAgentRecheck } from '~/composables/useAgentRecheck'
 
@@ -27,6 +28,9 @@ const skillsApi = useProjectSkills()
 // permissions fetch leaves the key absent, so the form stays closed.
 const { permissions } = useProjectPermissions(slug)
 const canCreate = computed(() => permissions.value.has('thread.create'))
+const canUploadImages = computed(() => permissions.value.has('thread.image.upload'))
+const firstMessageImageIds = ref<string[]>([])
+const firstMessageImageBusy = ref(false)
 const skills = ref<ProjectSkillDto[]>([])
 const loadFailed = ref(false)
 const submitError = ref('')
@@ -143,7 +147,7 @@ onMounted(async () => {
  * says so; a message the API holds for approval is reported as waiting, never as sent.
  */
 async function sendFirstMessage(threadId: string, value: string): Promise<void> {
-  const body = firstMessageBody(value)
+  const body = firstMessageBody(value, firstMessageImageIds.value)
   if (body === null) return
   try {
     const answer = await $api.post<unknown>(apiPath`/projects/${slug}/threads/${threadId}/messages`, body)
@@ -269,6 +273,12 @@ const submit = handleSubmit(async (formValues: ThreadCreateFormValues) => {
           <FormMessage />
         </FormItem>
       </FormField>
+      <ThreadImageAttach
+        v-if="canUploadImages"
+        :upload-path="`/projects/${slug}/thread-images`"
+        @update:images="firstMessageImageIds = $event"
+        @busy="firstMessageImageBusy = $event"
+      />
       <section class="space-y-2" :aria-label="t('fleet.threads.new.skills')">
         <h2 class="text-sm font-medium">{{ t('fleet.threads.new.skills') }}</h2>
         <ul class="space-y-1 text-sm text-muted-foreground">
@@ -278,7 +288,7 @@ const submit = handleSubmit(async (formValues: ThreadCreateFormValues) => {
       </section>
       <p v-if="submitError" class="text-sm" role="alert">{{ submitError }}</p>
       <p v-if="showAgentUnavailable" class="text-sm text-muted-foreground" data-testid="thread-new-unavailable">{{ t('fleet.threads.new.agentUnavailable') }}</p>
-      <Button type="submit" :disabled="isSubmitting || !canSubmit">{{ t('fleet.threads.new.create') }}</Button>
+      <Button type="submit" :disabled="isSubmitting || firstMessageImageBusy || !canSubmit">{{ t('fleet.threads.new.create') }}</Button>
     </form>
   </div>
 </template>

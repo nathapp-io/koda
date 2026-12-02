@@ -75,6 +75,7 @@ interface PageOver {
   projects?: unknown[]
   runners?: FleetRunnerSummary[]
   post?: jest.Mock
+  postRaw?: jest.Mock
   projectsFail?: boolean
   /** Mirrors production `useApi()`: it reads i18n state, so it only works with a component instance. */
   setupOnlyApi?: boolean
@@ -97,6 +98,7 @@ function mountPage(over: PageOver = {}) {
     return {}
   })
   const post = over.post ?? jest.fn(async () => ({ id: 'th9' }))
+  const postRaw = over.postRaw ?? jest.fn(async () => ({ id: 'image-1' }))
   const nav = jest.fn(async () => undefined)
   // One recorder for the whole mount: the page reports a first message that did not go out through it
   // (`fleet.threads.new.firstMessageFailed`), and the test reads what an admin would have been told.
@@ -107,9 +109,9 @@ function mountPage(over: PageOver = {}) {
     // page that builds an API-dependent composable there, so this guard reproduces it.
     ? () => {
         if (Vue.getCurrentInstance() === null) throw new Error('useApi() was called outside setup')
-        return { $api: { get, post } }
+        return { $api: { get, post, postRaw } }
       }
-    : () => ({ $api: { get, post } })
+    : () => ({ $api: { get, post, postRaw } })
   g.useApi = api
   const app = mountSfc(pageFile, {
     components: { ...stubs, FormField, Input, FleetThreadsBackendPicker: backendPicker },
@@ -576,6 +578,25 @@ describe('US-010 AC-6..AC-10: the workspace new-thread form takes an optional fi
 
     expect(post.mock.calls[0][0]).toBe('/threads')
     expect(post.mock.calls[0][1]).not.toHaveProperty('firstMessage')
+    m.app.unmount()
+  })
+
+  test('AC-5: workspace new-thread uploads at /thread-images and posts image-only first message', async () => {
+    const post = createThenMessage()
+    const postRaw = jest.fn(async () => ({ id: 'image-1' }))
+    const m = mountPage({ runners: [readyRunner()], globalKeys: ['thread.workspace.image.upload'], post, postRaw })
+    await m.settle()
+    const input = must(m.app.one('[data-testid="thread-image-input"]'), 'workspace image file input')
+    const file = new File(['x'], 'one.png', { type: 'image/png' })
+    ;(input.props.onChange as (event: unknown) => void)({ target: { files: [file], value: '' } })
+    await m.settle()
+    typeInto(m.app, 'title', 't')
+    await submit(m.app)
+    await m.settle()
+    expect(postRaw.mock.calls[0][0]).toBe('/thread-images')
+    expect(post.mock.calls.map(call => call[0])).toEqual(['/threads', '/threads/t9/messages'])
+    expect(post.mock.calls[0][1]).not.toHaveProperty('imageIds')
+    expect(post.mock.calls[1][1]).toMatchObject({ text: '', imageIds: ['image-1'] })
     m.app.unmount()
   })
 

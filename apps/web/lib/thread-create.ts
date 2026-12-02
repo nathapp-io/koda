@@ -299,9 +299,14 @@ export function buildThreadMessageSchema(t: Translate, options: ThreadMessageOpt
  * R3-27: the body of the first message a new thread gets after create, or null when the field is blank. The client
  * message id is the composer's own (base-36, within the API's `^[A-Za-z0-9_-]{1,64}$`), so it needs no secure context.
  */
-export function firstMessageBody(value: string): { text: string; clientMessageId: string } | null {
+export function firstMessageBody(value: string, imageIds: string[] = []): { text: string; clientMessageId: string; imageIds?: string[] } | null {
   const text = value.trim()
-  return text === '' ? null : { text, clientMessageId: newClientMessageId() }
+  if (text === '' && imageIds.length === 0) return null
+  return {
+    text,
+    clientMessageId: newClientMessageId(),
+    ...(imageIds.length > 0 ? { imageIds } : {}),
+  }
 }
 
 export function toCreateThreadBody(values: ThreadCreateValues): CreateThreadBody {
