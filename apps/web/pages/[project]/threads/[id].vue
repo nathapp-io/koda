@@ -49,6 +49,7 @@ const toast = useAppToast()
 
 /** thread-images US-014: the project-scoped upload route the composer's attach control POSTs to. */
 const uploadPath = apiPath`/projects/${slug}/thread-images`
+const imageBasePath = apiPath`/projects/${slug}/threads/${threadId}/images`
 /**
  * thread-images US-014: an image upload needs `thread.image.upload` in this project (the key the upload route
  * declares). It is never ownable, so `has` is the right question; the read fails closed while pending.
@@ -184,6 +185,7 @@ const onDiscard = (): Promise<void> => runAction(() => controller.discard())
         :can-answer="canAnswer"
         :jobs="handoffJobs.jobs.value"
         :slug="slug"
+        :image-base-path="imageBasePath"
         @answer="onAnswer"
       />
       <div v-if="pendingApprovals.length > 0" class="space-y-3" data-testid="thread-approvals">

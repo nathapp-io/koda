@@ -216,6 +216,7 @@ function mountPage(over: {
    * upload wiring is observable without mounting the upload control. Default false keeps the real composer.
    */
   composerMarker?: boolean
+  timelineMarker?: boolean
 } = {}) {
   const thread = ref(over.thread === undefined ? threadDetail({ createdById: over.creatorId ?? 'u1' }) : over.thread)
   const permissionKeys = ref(over.permissions ?? ['thread.archive'])
@@ -242,7 +243,9 @@ function mountPage(over: {
   // The real thread components under both the contract names (explicit imports) and the Nuxt
   // auto-import names a sub-directory component receives, so the page's wiring is what a test sees.
   const header = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadHeader.vue'), { useI18n: () => i18nStub() })
-  const timeline = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), { useI18n: () => i18nStub() })
+  const timeline = over.timelineMarker
+    ? { props: ['imageBasePath'], template: '<div data-testid="page-timeline-image-path" :data-image-base-path="imageBasePath" />' }
+    : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), { useI18n: () => i18nStub() })
   const threadMessage = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadMessage.vue'), { useI18n: () => i18nStub() })
   const toolChip = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadToolChip.vue'), { useI18n: () => i18nStub() })
   const questionCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadQuestionCard.vue'), { useI18n: () => i18nStub() })
@@ -540,6 +543,12 @@ describe('US-006 AC14-AC15: pages/[project]/threads/[id].vue', () => {
     const panel = m.app.one('[data-testid="thread-flows-panel"]')
     expect(panel?.props['data-slug']).toBe('web')
     expect(panel?.props['data-thread-id']).toBe('th1')
+    m.app.unmount()
+  })
+
+  test('US-015 AC-6: project page passes the project-scoped image endpoint to ThreadTimeline', async () => {
+    const m = mountPage({ timelineMarker: true })
+    expect(m.app.one('[data-testid="page-timeline-image-path"]')?.props['data-image-base-path']).toBe('/projects/web/threads/th1/images')
     m.app.unmount()
   })
 

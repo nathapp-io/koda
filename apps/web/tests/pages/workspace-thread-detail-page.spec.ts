@@ -146,8 +146,8 @@ const MARKERS: Record<string, Component> = {
   FleetThreadsThreadControls: marker('page-thread-controls', ['isCreator', 'maxCostUsd']),
   ThreadKodaToolsNotice: marker('page-thread-koda-tools-notice'),
   FleetThreadsThreadKodaToolsNotice: marker('page-thread-koda-tools-notice'),
-  ThreadTimeline: marker('page-thread-timeline', ['slug']),
-  FleetThreadsThreadTimeline: marker('page-thread-timeline', ['slug']),
+  ThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath']),
+  FleetThreadsThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath']),
   ThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages']),
   FleetThreadsThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages']),
   ThreadActionBar: marker('page-thread-action-bar'),
@@ -159,11 +159,13 @@ const MARKERS: Record<string, Component> = {
 }
 
 /** The real thread components, registered under both their contract and Nuxt auto-import names. */
-function realComponents(): Record<string, Component> {
+function realComponents(timelineMarker = false): Record<string, Component> {
   const globals = { useI18n: () => i18nStub() }
   const inert = defineComponent({ name: 'InertChild', setup: () => () => h('div', '') })
   const header = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadHeader.vue'), globals)
-  const timeline = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), globals)
+  const timeline = timelineMarker
+    ? MARKERS.ThreadTimeline
+    : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), globals)
   const controls = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), globals)
   const composer = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadComposer.vue'), globals)
   // thread-agents-modes US-012: the session approval cards are the page's own children.
@@ -240,6 +242,7 @@ function mountPage(over: {
   sendAnswer?: () => unknown
   /** true registers the real thread components (the composer/controls interaction specs). */
   real?: boolean
+  timelineMarker?: boolean
   /** The keys `GET /me/permissions?project=acme` answers with (US-012 F2: the home project's permission set). */
   permissionKeys?: string[]
   /** 'resolve' (default) | 'pending' | 'reject': how the home project's permissions answer. */
@@ -312,7 +315,7 @@ function mountPage(over: {
   }))
 
   const app = mountSfc(pageFile, {
-    components: over.real === true ? { ...uiStubs, ...realComponents() } : { ...uiStubs, ...MARKERS },
+    components: over.real === true ? { ...uiStubs, ...realComponents(over.timelineMarker === true) } : { ...uiStubs, ...MARKERS },
     alias: { '~/composables/useApi': apiModule },
     globals: {
       ref, computed, watch, nextTick,
@@ -506,6 +509,12 @@ describe('US-006 AC-1..AC-6: pages/threads/[id].vue — the loaded thread', () =
 
     expect(markerProp(m.app, 'page-thread-composer', 'composerState')).toEqual({ canSend: true, reason: null })
     expect(markerProp(m.app, 'page-thread-composer', 'showStop')).toBe(false)
+    m.app.unmount()
+  })
+
+  test('US-015 AC-6: workspace page passes the workspace image endpoint to ThreadTimeline', async () => {
+    const m = mountPage({ thread: workspaceThread({ id: 'workspace-1' }) })
+    expect(Object.values(m.app.one('[data-testid="page-thread-timeline"]')?.props ?? {})).toContain('"/threads/t1/images"')
     m.app.unmount()
   })
 

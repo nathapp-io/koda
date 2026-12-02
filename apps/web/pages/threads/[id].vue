@@ -54,6 +54,7 @@ const canDecideApprovals = computed(() => isCreator.value && homePermissions.per
 const globalPermissions = useGlobalPermissions()
 const canUploadImages = computed(() => globalPermissions.permissions.value.has('thread.workspace.image.upload'))
 const uploadPath = '/thread-images'
+const imageBasePath = `/threads/${encodeURIComponent(threadId)}/images`
 
 let queuedRefreshTimer: ReturnType<typeof setInterval> | null = null
 watch(() => controller.thread.value?.activeJob?.state === 'QUEUED', (queued) => {
@@ -131,6 +132,7 @@ const onArchive = (): Promise<void> => runAction(() => controller.archive())
         :is-creator="isCreator"
         :can-answer="canDecideApprovals"
         :slug="controller.thread.value.homeProject?.slug ?? ''"
+        :image-base-path="imageBasePath"
         @answer="onAnswer"
       />
       <div v-if="pendingApprovals.length > 0" class="space-y-3" data-testid="thread-approvals">
