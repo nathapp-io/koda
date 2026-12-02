@@ -32,6 +32,7 @@ const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 const LOG_PUT_TIMEOUT_MS = 60_000;
 /** S5b §1: a proxied koda tool call that has not answered in 30 s is over; the proxy reports it as unavailable. */
 const KODA_TOOL_TIMEOUT_MS = 30_000;
+const THREAD_IMAGE_TIMEOUT_MS = 30_000;
 const LOG_OUTCOMES: ReadonlySet<string> = new Set(['appended', 'duplicate', 'offset', 'complete', 'stream_cap', 'rate_limited']);
 const isAbort = (error: unknown): boolean => error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
 
@@ -119,6 +120,17 @@ export class ServerClient {
     const url = `${this.url(`/fleet/runner/jobs/${encodeURIComponent(jobId)}/config-edit`)}?leaseEpoch=${leaseEpoch}`;
     const response = await this.send(url, { method: 'GET', headers: { ...this.bearer(), 'accept-language': 'en' } }, this.options.requestTimeoutMs ?? 15_000, signal);
     return this.json<ConfigEditPayload>(response);
+  }
+
+  /** Fetch one image attached to this job's thread; a non-200 response is a lease or transport refusal. */
+  async getThreadImage(args: { jobId: string; leaseEpoch: number; imageId: string; signal?: AbortSignal }): Promise<Uint8Array> {
+    const url = `${this.url(`/fleet/runner/jobs/${encodeURIComponent(args.jobId)}/thread-images/${encodeURIComponent(args.imageId)}`)}?leaseEpoch=${args.leaseEpoch}`;
+    const response = await this.send(url, { method: 'GET', headers: this.bearer() }, THREAD_IMAGE_TIMEOUT_MS, args.signal);
+    if (response.status !== 200) {
+      const body = await response.text().catch(() => '');
+      throw new ServerError(response.status, body || response.statusText, body || null);
+    }
+    return new Uint8Array(await response.arrayBuffer());
   }
 
   sync(request: SyncRequest, signal?: AbortSignal): Promise<SyncResponse> {

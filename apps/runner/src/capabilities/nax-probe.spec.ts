@@ -11,6 +11,14 @@ const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
 const clock = () => new Date('2026-10-01T00:00:00.000Z');
 const NATIVE: FakeRequirements = { transport: 'native', providers: [], sandbox: false };
+
+describe('NaxCapabilityProbe thread images (US-011)', () => {
+  test('AC-8 advertises thread image support', async () => {
+    const home = await naxHome([]);
+    const { capabilities } = await probeWith(home, new FakeNaxCli()).run();
+    expect(capabilities.threadImages).toBe(true);
+  });
+});
 const TG_FAILED = { plugin: 'telegram', status: 'failed', code: 'TELEGRAM_NOT_CONFIGURED', message: 'Telegram plugin requires botToken and chatId' };
 
 async function naxHome(profiles: readonly string[]): Promise<string> {
@@ -229,6 +237,7 @@ describe('NaxCapabilityProbe (design §3.2, D98-D101)', () => {
       kodaTools: true,
       projectCode: true,
       threadWeb: true,
+      threadImages: true,
       approvals: { relay: true },
     });
     expect(warnings).toEqual([]);
@@ -520,6 +529,7 @@ describe('NaxCapabilityProbe provider vault (C10 US-010)', () => {
       kodaTools: true,
       projectCode: true,
       threadWeb: true,
+      threadImages: true,
       approvals: { relay: true },
     });
   });

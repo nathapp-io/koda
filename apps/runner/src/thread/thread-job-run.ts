@@ -1,7 +1,7 @@
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AgentSession, EmbedderTool, SessionEvent } from '@nathapp/nax-agent';
-import { THREAD_LIMITS, type ChatThreadKind, type StateEventPayload, type ThreadAssign, type ThreadCommandType } from '@nathapp/fleet-protocol';
+import { THREAD_LIMITS, type ChatThreadKind, type StateEventPayload, type ThreadAssign, type ThreadCommandType, type ThreadImageRef } from '@nathapp/fleet-protocol';
 import type { CredentialProvider, RepoCredentialProvider } from '../credentials/broker';
 import { buildProjectCodeTools, type ProjectCodePin } from './project-code/code-tools';
 import { projectCodeDirFor, refreshMirror } from './project-code/mirror-store';
@@ -23,6 +23,7 @@ import type { ThreadWorktreeLease, ThreadWorktreeOwners } from './thread-worktre
 import { ThreadEventWriter } from './thread-event-writer';
 import { prepareThreadWorktree as defaultPrepareThreadWorktree, type PrepareThreadWorktreeInput } from './thread-worktree';
 import { threadScratchDir } from './thread-paths';
+import { cleanThreadImageRefs } from './image-refs';
 import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies';
 import { buildProjectThreadTools, buildThreadTools } from './tools';
 import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
@@ -178,11 +179,14 @@ function isSafeSegment(value: unknown): value is string {
   }
 }
 
-/** The `THREAD_INPUT` payload, or null when it is not exactly `{ messageId, text }` with a usable id and text. */
-function readInput(payload: unknown): { messageId: string; text: string } | null {
-  if (typeof payload !== 'object' || payload === null) return null;
-  const { messageId, text } = payload as { messageId?: unknown; text?: unknown };
-  return isSafeSegment(messageId) && isMessageText(text) ? { messageId, text } : null;
+/** The `THREAD_INPUT` payload, or null when its text, id or optional image refs are unusable. */
+function readInput(payload: unknown): { messageId: string; text: string; images?: ThreadImageRef[] } | null {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return null;
+  const { messageId, text, images } = payload as { messageId?: unknown; text?: unknown; images?: unknown };
+  if (!isSafeSegment(messageId) || !isMessageText(text)) return null;
+  if (images === undefined) return { messageId, text };
+  const refs = cleanThreadImageRefs(images);
+  return refs === null ? null : { messageId, text, images: refs };
 }
 
 /** The `THREAD_ANSWER` payload, or null when its request id and text/decision are unusable. */

@@ -5,6 +5,7 @@ import { COST_RE, isValidBotLogin, PROFILE_NAME, RESERVED_PREFIX } from '../exec
 import { PathError, assertFeature, assertOwner, assertRelativePath, assertSegment } from '../paths/safe-segment';
 import { cleanAgentAssign } from './agent-assign';
 import { cleanThreadWeb } from './assign-web';
+import { cleanThreadImageRefs } from '../thread/image-refs';
 
 export type ParsedAssign = { ok: true; assign: AssignPayload } | { ok: false; detail: string };
 
@@ -427,7 +428,14 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
     if (!checked(() => assertSegment('messageId', rawInitial['messageId']))) return bad('initialMessage');
     const initialText = rawInitial['text'];
     if (typeof initialText !== 'string' || initialText.length > THREAD_LIMITS.messageMaxBytes || utf8Bytes(initialText) > THREAD_LIMITS.messageMaxBytes) return bad('initialMessage');
-    initialMessage = { messageId: rawInitial['messageId'] as string, text: initialText };
+    const rawImages = rawInitial['images'];
+    if (rawImages === undefined) {
+      initialMessage = { messageId: rawInitial['messageId'] as string, text: initialText };
+    } else {
+      const images = cleanThreadImageRefs(rawImages);
+      if (images === null) return { ok: false, detail: 'initialMessage' };
+      initialMessage = { messageId: rawInitial['messageId'] as string, text: initialText, images };
+    }
   }
   // The title is optional; the API bounds it at 200 characters (thread-input.ts), so it is copied only when present.
   const rawTitle = t['title'];
