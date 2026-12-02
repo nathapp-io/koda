@@ -514,7 +514,8 @@ describe('US-006 AC-1..AC-6: pages/threads/[id].vue — the loaded thread', () =
 
   test('US-015 AC-6: workspace page passes the workspace image endpoint to ThreadTimeline', async () => {
     const m = mountPage({ thread: workspaceThread({ id: 'workspace-1' }) })
-    expect(Object.values(m.app.one('[data-testid="page-thread-timeline"]')?.props ?? {})).toContain('"/threads/t1/images"')
+    await m.settle()
+    expect(markerProp(m.app, 'page-thread-timeline', 'imageBasePath')).toBe('/threads/t1/images')
     m.app.unmount()
   })
 
