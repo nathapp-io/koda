@@ -3,7 +3,7 @@
   "feature": "ux-round3-api",
   "branchName": "feat/ux-round3-api",
   "createdAt": "2026-12-02T03:10:49.250Z",
-  "updatedAt": "2026-12-02T03:52:23.509Z",
+  "updatedAt": "2026-12-02T04:02:27.851Z",
   "userStories": [
     {
       "id": "US-001",
@@ -282,14 +282,17 @@
         "sessions"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Established list endpoints need JSON session-state predicates with SQL-null semantics while preserving scoped visibility; session/access-control override applies."
+        "reasoning": "Established list endpoints need JSON session-state predicates with SQL-null semantics while preserving scoped visibility; session/access-control override applies.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
@@ -323,7 +326,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "5096226ae43a8d8a9475ef73ffc2006d4a01027a"
     },
     {
       "id": "US-005",
