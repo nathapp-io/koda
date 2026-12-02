@@ -3,7 +3,7 @@
   "feature": "thread-images",
   "branchName": "feat/thread-images",
   "createdAt": "2026-12-02T12:36:35.952Z",
-  "updatedAt": "2026-12-02T15:15:53.558Z",
+  "updatedAt": "2026-12-02T15:39:28.531Z",
   "userStories": [
     {
       "id": "US-001",
@@ -670,14 +670,17 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "One binary GET follows RunnerConfigEditController's existing controller/service pattern with catalog pins; runner authentication and lease/thread authorization still require strict security TDD."
+        "reasoning": "One binary GET follows RunnerConfigEditController's existing controller/service pattern with catalog pins; runner authentication and lease/thread authorization still require strict security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/repo-config/runner-config-edit.controller.ts",
@@ -720,7 +723,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "b0e179f4d3aee8a1a81f3b1b4e16aa1a047d381b"
     },
     {
       "id": "US-010",
