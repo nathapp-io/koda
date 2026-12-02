@@ -24,6 +24,7 @@ const props = defineProps<{
   editing: boolean
   editTitle: string
   editPriority: TicketPriority
+  editType: TicketType
   /** C9 D461: where Dispatch leads; null hides it (no permission, no fleet repo, or a closed ticket). */
   dispatchHref?: { path: string; query: Record<string, string> } | null
 }>()
@@ -31,6 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:editTitle', value: string): void
   (e: 'update:editPriority', value: TicketPriority): void
+  (e: 'update:editType', value: TicketType): void
   (e: 'start-edit'): void
   (e: 'cancel-edit'): void
   (e: 'save'): void
@@ -133,6 +135,21 @@ function onTitleInput(value: string | number): void {
 
     <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
       <span :class="chipClass" data-testid="ticket-status-chip" :data-status="ticket.status"><span :class="[dotClass, STATUS_DOT[ticket.status]]" aria-hidden="true" />{{ t(`tickets.status.${ticket.status}`) }}</span>
+      <Select
+        v-if="editing"
+        :model-value="editType"
+        @update:model-value="emit('update:editType', $event as TicketType)"
+      >
+        <SelectTrigger class="w-[140px]" :aria-label="t('tickets.fields.type')">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="BUG">{{ t('tickets.type.BUG') }}</SelectItem>
+          <SelectItem value="ENHANCEMENT">{{ t('tickets.type.ENHANCEMENT') }}</SelectItem>
+          <SelectItem value="TASK">{{ t('tickets.type.TASK') }}</SelectItem>
+          <SelectItem value="QUESTION">{{ t('tickets.type.QUESTION') }}</SelectItem>
+        </SelectContent>
+      </Select>
       <Select
         v-if="editing"
         :model-value="editPriority"

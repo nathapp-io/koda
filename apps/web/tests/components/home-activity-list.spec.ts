@@ -11,7 +11,7 @@ const NOW = new Date('2026-10-06T12:00:00Z')
 const event = (over: Partial<HomeActivity> = {}): HomeActivity => ({
   id: 'e1', eventType: 'ticket_event', projectSlug: 'acme', action: 'STATUS_CHANGE',
   actorId: 'u1', actorName: 'Alice', ticketId: 't1', ticketRef: 'ACME-12', ticketTitle: 'Fix login',
-  createdAt: '2026-10-06T11:00:00Z', ...over,
+  createdAt: '2026-10-06T11:00:00Z', ticketDeleted: false, ...over,
 })
 
 function mount(activity: HomeActivity[]) {
@@ -59,6 +59,25 @@ describe('HomeActivityList', () => {
     const app = mount([event({ ticketTitle: null })])
     const link = app.one('[data-testid="home-activity-ticket"]')
     expect(app.textOf(link)).toBe('ACME-12')
+    app.unmount()
+  })
+
+  test('AC-4: deleted ticket ref is plain text and is not linked', () => {
+    const app = mount([event({ ticketRef: 'KODA-7', ticketDeleted: true })])
+    expect(app.text()).toContain('KODA-7')
+    expect(app.find('[data-testid="home-activity-ticket"]')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('AC-5: deleted ticket activity has the deleted label', () => {
+    const app = mount([event({ ticketRef: 'KODA-7', ticketDeleted: true })])
+    expect(app.text()).toContain('Deleted')
+    app.unmount()
+  })
+
+  test('AC-6: live ticket activity still links to its ticket', () => {
+    const app = mount([event({ ticketRef: 'KODA-7', ticketDeleted: false })])
+    expect(app.one('[data-testid="home-activity-ticket"]')?.props.to).toBe('/acme/tickets/KODA-7')
     app.unmount()
   })
 

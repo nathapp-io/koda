@@ -8,6 +8,7 @@ export interface TimelineEvent {
   actorId: string
   actorName: string | null
   action: string
+  statusChange: { from: string; to: string } | null
   ticketId?: string
   ticketRef: string | null
   ticketTitle: string | null

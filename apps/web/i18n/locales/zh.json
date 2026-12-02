@@ -546,6 +546,7 @@
       "TASK": "任务",
       "QUESTION": "问题"
     },
+    "fields": { "type": "类型" },
     "form": {
       "title": "创建工单",
       "titleLabel": "标题",
@@ -681,6 +682,7 @@
       "to": "结束",
       "dateHint": "日期为你所在时区的本地日期，选择器按浏览器的日期格式显示。"
     },
+    "statusChange": "状态从{from}变更为{to}",
     "columns": {
       "eventType": "事件",
       "actorId": "操作者",
@@ -1146,6 +1148,7 @@
     "activity": {
       "title": "最近动态",
       "empty": "暂无最近动态",
+      "deleted": "已删除",
       "eventType": { "ticket_event": "工单", "agent_event": "代理", "decision_event": "决策" }
     }
   },

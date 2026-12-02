@@ -329,9 +329,10 @@ describe('Timeline AC9: each row renders eventType, actorId, action', () => {
     expect(source).toMatch(/\{\{[^}]*actorName\(event\)[^}]*\}\}/)
   })
 
-  test('the v-for body interpolates {{ event.action }} (binds the data field)', () => {
+  test('the v-for action cell uses the readable action label and keeps the raw action as its tooltip', () => {
     const source = readFileSync(pagePath, 'utf-8')
-    expect(source).toMatch(/\{\{[^}]*event\.action[^}]*\}\}/)
+    expect(source).toMatch(/\{\{\s*actionLabel\(event\)\s*\}\}/)
+    expect(source).toContain(':title="event.action"')
   })
 
   test('eventType, actorId, action bindings are inside the v-for loop body', () => {
@@ -349,7 +350,8 @@ describe('Timeline AC9: each row renders eventType, actorId, action', () => {
     const rowBody = source.slice(trStart, trEnd)
     expect(rowBody).toMatch(/\{\{[^}]*event\.eventType[^}]*\}\}/)
     expect(rowBody).toMatch(/\{\{[^}]*actorName\(event\)[^}]*\}\}/)
-    expect(rowBody).toMatch(/\{\{[^}]*event\.action[^}]*\}\}/)
+    expect(rowBody).toMatch(/\{\{\s*actionLabel\(event\)\s*\}\}/)
+    expect(rowBody).toContain(':title="event.action"')
   })
 })
 
@@ -503,6 +505,7 @@ function createRenderContext(overrides: Record<string, unknown> = {}) {
     // Readable Timeline labels
     eventTypeLabel: (code: string) => code,
     actorName: (event: TimelineEvent) => event.actorId,
+    actionLabel: (event: TimelineEvent) => event.statusChange ? `timeline.statusChange ${event.statusChange.from} ${event.statusChange.to}` : event.action,
     humanizeCode: (code: string) => code,
 
     // Utility
@@ -524,6 +527,7 @@ interface TimelineEvent {
   actorName: string | null
   ticketRef: string | null
   ticketTitle: string | null
+  statusChange: { from: string; to: string } | null
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -538,9 +542,9 @@ describe('Timeline AC1/AC3/AC4/AC5 (Behavioral SSR): page renders correctly with
   test('AC1: renders one <tr> per event showing eventType, actorId, and action columns', async () => {
     const ctx = createRenderContext({
       events: VueFull.ref([
-        { id: 'e1', eventType: 'ticket_event', actorId: 'user-1', action: 'created ticket #42', createdAt: '2026-01-01T00:00:00Z', actorName: null, ticketRef: null, ticketTitle: null },
-        { id: 'e2', eventType: 'agent_event', actorId: 'agent-7', action: 'paused', createdAt: '2026-01-02T00:00:00Z', actorName: null, ticketRef: null, ticketTitle: null },
-        { id: 'e3', eventType: 'decision_event', actorId: 'admin', action: 'approved', createdAt: '2026-01-03T00:00:00Z', actorName: null, ticketRef: null, ticketTitle: null },
+        { id: 'e1', eventType: 'ticket_event', actorId: 'user-1', action: 'created ticket #42', createdAt: '2026-01-01T00:00:00Z', actorName: null, ticketRef: null, ticketTitle: null, statusChange: null },
+        { id: 'e2', eventType: 'agent_event', actorId: 'agent-7', action: 'paused', createdAt: '2026-01-02T00:00:00Z', actorName: null, ticketRef: null, ticketTitle: null, statusChange: null },
+        { id: 'e3', eventType: 'decision_event', actorId: 'admin', action: 'approved', createdAt: '2026-01-03T00:00:00Z', actorName: null, ticketRef: null, ticketTitle: null, statusChange: null },
       ]),
       isLoading: VueFull.ref(false),
       error: VueFull.ref(null),
@@ -694,7 +698,7 @@ describe('Timeline AC3/AC5 composable contract (SSR-verified reactive transition
     const ctx = createRenderContext({
       isLoading: VueFull.ref(false),
       events: VueFull.ref([
-        { id: 'e1', eventType: 't', actorId: 'a', action: 'x', createdAt: 'now', actorName: null, ticketRef: null, ticketTitle: null },
+        { id: 'e1', eventType: 't', actorId: 'a', action: 'x', createdAt: 'now', actorName: null, ticketRef: null, ticketTitle: null, statusChange: null },
       ]),
       error: VueFull.ref(null),
     })
@@ -736,7 +740,7 @@ describe('Timeline AC6/AC7 (Behavioral SSR): filter UI renders with correct bind
       toFilter: VueFull.ref(to),
       isLoading: VueFull.ref(false),
       events: VueFull.ref([
-        { id: 'e1', eventType: 'x', actorId: 'a', action: 'y', createdAt: 'now', actorName: null, ticketRef: null, ticketTitle: null },
+        { id: 'e1', eventType: 'x', actorId: 'a', action: 'y', createdAt: 'now', actorName: null, ticketRef: null, ticketTitle: null, statusChange: null },
       ]),
       error: VueFull.ref(null),
     })

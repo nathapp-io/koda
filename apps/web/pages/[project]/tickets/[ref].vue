@@ -40,7 +40,7 @@ interface Ticket {
   ref: string
   title: string
   description?: string | null
-  type: 'BUG' | 'ENHANCEMENT'
+  type: 'BUG' | 'ENHANCEMENT' | 'TASK' | 'QUESTION'
   priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'
   status: 'CREATED' | 'VERIFIED' | 'IN_PROGRESS' | 'VERIFY_FIX' | 'CLOSED' | 'REJECTED'
   assignee?: Assignee | null
@@ -197,6 +197,7 @@ const editState = reactive({
   title: '',
   description: '',
   priority: 'MEDIUM' as 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW',
+  type: 'BUG' as Ticket['type'],
 })
 
 function startEdit() {
@@ -204,6 +205,7 @@ function startEdit() {
   editState.title = ticket.value.title
   editState.description = ticket.value.description ?? ''
   editState.priority = ticket.value.priority
+  editState.type = ticket.value.type
   editState.isEditing = true
 }
 
@@ -218,6 +220,7 @@ async function saveEdit() {
       title: editState.title,
       description: editState.description,
       priority: editState.priority,
+      type: editState.type,
     })
     await refresh()
     editState.isEditing = false
@@ -322,12 +325,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           :editing="editState.isEditing"
           :edit-title="editState.title"
           :edit-priority="editState.priority"
+          :edit-type="editState.type"
           :dispatch-href="dispatchHref"
           @start-edit="startEdit"
           @cancel-edit="cancelEdit"
           @save="saveEdit"
           @update:edit-title="editState.title = $event"
           @update:edit-priority="editState.priority = $event"
+          @update:edit-type="editState.type = $event"
         />
         <TicketFleetRuns
           :project-slug="slug"

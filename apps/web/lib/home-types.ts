@@ -65,6 +65,7 @@ export interface HomeActivity {
   ticketId: string | null
   ticketRef: string | null
   ticketTitle: string | null
+  ticketDeleted: boolean
   createdAt: string
 }
 

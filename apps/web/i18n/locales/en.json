@@ -546,6 +546,7 @@
       "TASK": "Task",
       "QUESTION": "Question"
     },
+    "fields": { "type": "Type" },
     "form": {
       "title": "Create Ticket",
       "titleLabel": "Title",
@@ -681,6 +682,7 @@
       "to": "To",
       "dateHint": "Dates are your local days. The date pickers follow your browser's date format."
     },
+    "statusChange": "Status changed from {from} to {to}",
     "columns": {
       "eventType": "Event",
       "actorId": "Actor",
@@ -1146,6 +1148,7 @@
     "activity": {
       "title": "Recent activity",
       "empty": "No recent activity",
+      "deleted": "Deleted",
       "eventType": { "ticket_event": "Ticket", "agent_event": "Agent", "decision_event": "Decision" }
     }
   },
