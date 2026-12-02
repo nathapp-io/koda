@@ -16,6 +16,7 @@ import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { RecoveryCodeService } from './recovery-code.service';
 import { TwoFactorCodeGuard } from './two-factor-code.guard';
+import { TwoFactorStepUpGuard } from './two-factor-step-up.guard';
 import { TwoFactorChallengeGuard } from './two-factor-challenge.guard';
 import { PrismaTwoFactorChallengeStore } from './two-factor-challenge.store';
 import { TwoFactorStoreModule } from './two-factor-store.module';
@@ -94,7 +95,7 @@ import { TwoFactorService } from './two-factor.service';
   ],
   controllers: [InstanceSecurityController],
   providers: [
-    TwoFactorService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorCodeGuard,
+    TwoFactorService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorCodeGuard, TwoFactorStepUpGuard,
     PrismaTwoFactorChallengeStore, TwoFactorChallengeGuard, InstanceSecurityService, InstanceSecurityRouteCommands,
   ],
   exports: [
@@ -103,6 +104,7 @@ import { TwoFactorService } from './two-factor.service';
     CurrentPasswordGuard,
     TwoFactorForceGuard,
     TwoFactorCodeGuard,
+    TwoFactorStepUpGuard,
     PrismaTwoFactorChallengeStore,
     TwoFactorChallengeGuard,
     InstanceSecurityService,

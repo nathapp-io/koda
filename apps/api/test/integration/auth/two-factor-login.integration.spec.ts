@@ -5,6 +5,7 @@ import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
+import { RecoveryCodeService } from '../../../src/auth/two-factor/recovery-code.service';
 import {
   CHALLENGE_TTL_SECONDS,
   PrismaTwoFactorChallengeStore,
@@ -114,6 +115,66 @@ describeDb('two-step sign-in (PG)', () => {
     expect(code.usedAt).toBeInstanceOf(Date);
   });
 
+  it('AC-6: a spent recovery code is rejected on a new challenge without issuing a session', async () => {
+    await complete({ challengeToken: (await challenge()).challengeToken, recoveryCode: recoveryCodes[0] }).expect(200);
+    resetThrottle(app);
+    const response = await complete({ challengeToken: (await challenge()).challengeToken, recoveryCode: recoveryCodes[0] }).expect(403);
+    expect(response.body.ret).toBe(40006);
+    expect(await sessions()).toBe(1);
+  });
+
+  it('AC-7: recoveryCode and 2fa together are refused without spending the recovery code', async () => {
+    const { challengeToken } = await challenge();
+    const response = await complete({ challengeToken, recoveryCode: recoveryCodes[0], '2fa': authenticator.generate(secret) }).expect(403);
+    expect(response.body.ret).toBe(40006);
+    const code = await db.twoFactorRecoveryCode.findUniqueOrThrow({ where: { userId_codeHash: { userId, codeHash: hashRecoveryCode(recoveryCodes[0]) } } });
+    expect(code.usedAt).toBeNull();
+  });
+
+  it('AC-8: an empty recovery code is refused as invalid', async () => {
+    const { challengeToken } = await challenge();
+    const response = await complete({ challengeToken, recoveryCode: '' }).expect(403);
+    expect(response.body.ret).toBe(40006);
+  });
+
+  it('AC-9: malformed recovery code is refused before the recovery store is called', async () => {
+    const { challengeToken } = await challenge();
+    const consume = vi.spyOn(app.get(RecoveryCodeService), 'consume');
+    try {
+      const response = await complete({ challengeToken, recoveryCode: 'not-a-code' }).expect(403);
+      expect(response.body.ret).toBe(40006);
+      expect(consume).not.toHaveBeenCalled();
+    } finally {
+      consume.mockRestore();
+    }
+  });
+
+  it('AC-10: no code answers 403/40005', async () => {
+    const { challengeToken } = await challenge();
+    const response = await complete({ challengeToken }).expect(403);
+    expect(response.body.ret).toBe(40005);
+  });
+
+  it('AC-11: a TOTP already used on another challenge is refused as replay', async () => {
+    const totp = authenticator.generate(secret);
+    await complete({ challengeToken: (await challenge()).challengeToken, '2fa': totp }).expect(200);
+    resetThrottle(app);
+    const response = await complete({ challengeToken: (await challenge()).challengeToken, '2fa': totp }).expect(403);
+    expect(response.body.ret).toBe(40006);
+  });
+
+  it('AC-12: recovery store failure answers 503/40009 without issuing a session', async () => {
+    const { challengeToken } = await challenge();
+    const consume = vi.spyOn(app.get(RecoveryCodeService), 'consume').mockRejectedValueOnce(new Error('store unavailable'));
+    try {
+      const response = await complete({ challengeToken, recoveryCode: recoveryCodes[0] }).expect(503);
+      expect(response.body.ret).toBe(40009);
+      expect(await sessions()).toBe(0);
+    } finally {
+      consume.mockRestore();
+    }
+  });
+
   it('AC-7: a completed challenge cannot issue another session even with a fresh TOTP', async () => {
     const { challengeToken } = await challenge();
     await complete({ challengeToken, '2fa': authenticator.generate(secret) }).expect(200);
@@ -171,10 +232,11 @@ describeDb('two-step sign-in (PG)', () => {
     expect(await sessions()).toBe(0);
   });
 
-  it('AC-14: deleting the factor between steps refuses a still-current recovery code', async () => {
+  it('AC-14: factor deletion between steps answers 403/40008 and issues no session', async () => {
     const { challengeToken } = await challenge();
     await db.userTwoFactor.delete({ where: { userId } });
-    await complete({ challengeToken, recoveryCode: recoveryCodes[0] }).expect(401);
+    const response = await complete({ challengeToken, recoveryCode: recoveryCodes[0] }).expect(403);
+    expect(response.body.ret).toBe(40008);
     expect(await sessions()).toBe(0);
   });
 

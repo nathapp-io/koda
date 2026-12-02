@@ -10,9 +10,12 @@ import {
 import { IS_PUBLIC_KEY } from '@nathapp/nestjs-auth';
 import { PermissionService } from '../permissions/permission.service';
 import { REQUIRES_METADATA } from '../permissions/requires.decorator';
+import { RequiresGuard } from '../permissions/requires.guard';
+import { TwoFactorChallengeGuard } from './two-factor/two-factor-challenge.guard';
 import { refreshClientOf, sessionClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
 import { TRUSTED_PROXIES } from '../common/trusted-proxies';
 import { TwoFactorForceGuard, type TwoFactorChallenge } from '@nathapp/nestjs-auth-2fa';
+import { TwoFactorStepUpGuard } from './two-factor/two-factor-step-up.guard';
 import { RecoveryCodeService } from './two-factor/recovery-code.service';
 import { PrismaTwoFactorChallengeStore } from './two-factor/two-factor-challenge.store';
 import { TwoFactorEnrollmentResponseDto } from './two-factor/dto/two-factor.dto';
@@ -88,9 +91,13 @@ const mockUser = {
         // resolve here. This suite asserts the controller's metadata and handlers, never a 2FA decision.
         { provide: PrismaTwoFactorChallengeStore, useValue: { issue: vi.fn(), claimAttempt: vi.fn(), consume: vi.fn() } },
         { provide: RecoveryCodeService, useValue: { consume: vi.fn(async () => true), replace: vi.fn(), remaining: vi.fn() } },
+        { provide: TwoFactorStepUpGuard, useValue: { canActivate: vi.fn(() => true) } },
         { provide: TwoFactorForceGuard, useValue: { canActivate: vi.fn(async () => true) } },
       ],
-    }).compile();
+    })
+      .overrideGuard(TwoFactorStepUpGuard).useValue({ canActivate: vi.fn(() => true) })
+      .overrideGuard(TwoFactorForceGuard).useValue({ canActivate: vi.fn(async () => true) })
+      .compile();
 
     controller = moduleRef.get<AuthController>(AuthController);
     authService = moduleRef.get<AuthService>(AuthService);
@@ -134,6 +141,12 @@ const mockUser = {
   });
 
   describe('POST /auth/login/2fa', () => {
+    it('AC-4: orders RequiresGuard, challenge claim, step-up fence, then core force verification', () => {
+      expect(Reflect.getMetadata('__guards__', AuthController.prototype.completeTwoFactorLogin)).toEqual([
+        RequiresGuard, TwoFactorChallengeGuard, TwoFactorStepUpGuard, TwoFactorForceGuard,
+      ]);
+    });
+
     it('AC-2: carries the configured login throttle limit and ttl', () => {
       const handler = AuthController.prototype.completeTwoFactorLogin;
       expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(AUTH_LOGIN_LIMIT);

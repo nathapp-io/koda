@@ -22,6 +22,7 @@ import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { RecoveryCodeService } from './recovery-code.service';
 import { TwoFactorCodeGuard } from './two-factor-code.guard';
+import { TwoFactorStepUpGuard } from './two-factor-step-up.guard';
 import { PrismaTwoFactorChallengeStore } from './two-factor-challenge.store';
 
 /**
@@ -162,12 +163,12 @@ describe('TwoFactorModule', () => {
     expect(guard).toBe(moduleRef.get(TwoFactorForceGuard));
   });
 
-  it('AC-4 DI: resolves TwoFactorCodeGuard and exports both guards for the controller in AuthModule', () => {
-    expect(moduleRef.get(TwoFactorCodeGuard, { strict: false })).toBeInstanceOf(TwoFactorCodeGuard);
+  it('AC-4 DI: resolves and exports TwoFactorStepUpGuard for the controller in AuthModule', () => {
+    expect(moduleRef.get(TwoFactorStepUpGuard, { strict: false })).toBeInstanceOf(TwoFactorStepUpGuard);
 
     const exported: unknown[] = Reflect.getMetadata('exports', TwoFactorModule) ?? [];
     expect(exported).toContain(TwoFactorForceGuard);
-    expect(exported).toContain(TwoFactorCodeGuard);
+    expect(exported).toContain(TwoFactorStepUpGuard);
   });
 
   /**

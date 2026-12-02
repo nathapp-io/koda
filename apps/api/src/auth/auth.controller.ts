@@ -31,7 +31,8 @@ import { KodaPrincipal, isUserPrincipal } from './principal/koda-principal.types
 import { refreshClientFrom, sessionClientFrom, type RefreshRequestLike } from './sessions/refresh-client';
 import { TwoFactorChallengeDto, TwoFactorEnrollmentRequestDto, TwoFactorEnrollmentResponseDto, TwoFactorEnrollmentSetupRequestDto, TwoFactorLoginRequestDto, TwoFactorSetupDto } from './two-factor/dto/two-factor.dto';
 import { TwoFactorChallengeGuard, TwoFactorChallengeKind, type TwoFactorChallengedRequest } from './two-factor/two-factor-challenge.guard';
-import { TwoFactorCodeGuard } from './two-factor/two-factor-code.guard';
+import { TwoFactorStepUpGuard } from './two-factor/two-factor-step-up.guard';
+import { TwoFactorForceGuard } from '@nathapp/nestjs-auth-2fa';
 
 /**
  * Permissions P1 (US-010): every auth route states its catalog key. The four session-starting routes
@@ -95,10 +96,10 @@ export class AuthController {
   /**
    * @design The code step of a two-factor sign-in: public like `login`, because its only credential is the
    * challenge token the password step answered. The guards run in order — `TwoFactorChallengeGuard` claims
-   * one attempt and names the user, `TwoFactorCodeGuard` then checks the TOTP code or consumes a recovery
-   * code against that user — and the handler spends the challenge and issues the session. A challenge
-   * created before the factor was turned off no longer exists (US-005 deletes it with the factor), so the
-   * first guard answers 401 `auth.twoFactorChallengeInvalid` and no session is written.
+   * one attempt and names the user, `TwoFactorStepUpGuard` fences the principal to that challenge, and
+   * `TwoFactorForceGuard` verifies the TOTP or recovery code before the handler spends the challenge and
+   * issues the session. If the factor was removed while a still-valid challenge remains, the core force
+   * guard answers 403/40008; no session is written.
    */
   @Post('login/2fa')
   @HttpCode(HttpStatus.OK)
@@ -108,7 +109,7 @@ export class AuthController {
   @ApiResponse({ status: 403, description: 'Missing or wrong two-factor code' })
   @Public()
   @TwoFactorChallengeKind('signIn')
-  @UseGuards(RequiresGuard, TwoFactorChallengeGuard, TwoFactorCodeGuard)
+  @UseGuards(RequiresGuard, TwoFactorChallengeGuard, TwoFactorStepUpGuard, TwoFactorForceGuard)
   @Requires('session.login')
   @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })
   async completeTwoFactorLogin(
