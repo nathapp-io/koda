@@ -31,8 +31,9 @@ describeIntegration('FleetHealthAlert (PG)', () => {
     expect(first).toEqual(expect.any(String));
     expect(await repo.open('runner_offline', 'rn1', now)).toBeNull();
     expect(await repo.open('credential_expiring', 'rn1', now)).toEqual(expect.any(String));
-    expect(await repo.close([first as string], now)).toBe(1);
-    expect(await repo.close([first as string], now)).toBe(0);
+    // close answers the IDs it actually changed, so a replica that lost the close CAS resolves no notification.
+    expect(await repo.close([first as string], now)).toEqual([first as string]);
+    expect(await repo.close([first as string], now)).toEqual([]);
     const second = await repo.open('runner_offline', 'rn1', now);
     expect(second).toEqual(expect.any(String));
     expect(second).not.toBe(first);
