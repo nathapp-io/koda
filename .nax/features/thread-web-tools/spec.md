@@ -106,7 +106,9 @@ Symbols this feature changes. The baseline only locates the code; implement the 
   - A non-null `webSearchBaseUrl` whose effective backend (the patch's, else the stored one) is not `searxng` answers 400 with message key `projects.webSearchBaseUrlNeedsSearxng` (en + zh).
   - A patch that sets `webSearchBackend` to a value other than `searxng` (including `null`) also stores `webSearchBaseUrl` null.
 
-  A patch carrying neither field leaves all three web columns as they are.
+  A patch carrying neither `webSearchBackend` nor `webSearchBaseUrl` leaves those two columns unchanged.
+  `webEnabled` is updated independently when supplied and otherwise remains unchanged. A patch carrying
+  none of the three web fields leaves all three columns unchanged.
 - `GET /projects/:slug` and the PATCH response carry the three fields.
 
 ### API: search key status (US-003)
