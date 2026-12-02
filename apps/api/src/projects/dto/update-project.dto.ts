@@ -1,4 +1,4 @@
-import { IsString, MinLength, Matches, IsOptional, IsUrl, IsBoolean, IsIn, MaxLength } from 'class-validator';
+import { IsString, MinLength, Matches, IsOptional, IsUrl, IsBoolean, IsIn, MaxLength, ValidateIf } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateProjectDto {
@@ -113,7 +113,8 @@ export class UpdateProjectDto {
     example: true,
     required: false,
   })
-  @IsOptional()
+  // Omission leaves the setting unchanged; explicit null is not a boolean.
+  @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean({ message: 'common.validation.isBoolean' })
   webEnabled?: boolean;
 

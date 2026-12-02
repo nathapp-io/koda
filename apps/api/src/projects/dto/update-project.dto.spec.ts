@@ -92,9 +92,25 @@ describe('UpdateProjectDto', () => {
       expect(await constraintsOn({ webSearchBackend: 'google' }, 'webSearchBackend')).toEqual(['isIn']);
     });
 
-    it('rejects a non-boolean webEnabled with isBoolean', async () => {
-      expect(await constraintsOn({ webEnabled: 'yes' }, 'webEnabled')).toEqual(['isBoolean']);
-    });
+    it.each([null, 'yes', 0, 1, {}, []].map((webEnabled) => ({ webEnabled })))(
+      'rejects webEnabled $webEnabled with the boolean validation key',
+      async ({ webEnabled }) => {
+        const errors = await validate(plainToInstance(UpdateProjectDto, { webEnabled }));
+
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toMatchObject({
+          property: 'webEnabled',
+          constraints: { isBoolean: 'common.validation.isBoolean' },
+        });
+      },
+    );
+
+    it.each([{}, { webEnabled: undefined }, { webEnabled: true }, { webEnabled: false }])(
+      'accepts an omitted webEnabled or a boolean: %j',
+      async (patch) => {
+        expect(await validate(plainToInstance(UpdateProjectDto, patch))).toHaveLength(0);
+      },
+    );
 
     it('rejects a non-http(s) base URL with isUrl', async () => {
       expect(await constraintsOn({ webSearchBaseUrl: 'ftp://searx.lan' }, 'webSearchBaseUrl')).toEqual(['isUrl']);
