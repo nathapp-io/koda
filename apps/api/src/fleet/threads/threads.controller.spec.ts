@@ -10,6 +10,20 @@ const ctx = { project: { id: 'p1', slug: 'web' } };
 /** #399, US-001: the create route asks the service whether some runner can host the thread before the gate. */
 const served = () => ({ assertThreadServed: vi.fn(async () => undefined), assertModeServed: vi.fn(async () => undefined), assertModeAllowed: vi.fn(async () => undefined) }) as unknown as ThreadsService;
 
+describe('ThreadsController list status (US-004)', () => {
+  const c = (threads: { list: ReturnType<typeof vi.fn> }) => new ThreadsController(threads as unknown as ThreadsService, {} as unknown as ApprovalRouteGate);
+
+  it('AC-9: accepts CLOSED and passes it to ThreadsService.list', async () => {
+    const threads = { list: vi.fn().mockResolvedValue([]) };
+    await c(threads).list({ status: 'CLOSED' }, ctx);
+    expect(threads.list).toHaveBeenCalledWith('p1', 'CLOSED', 0, 20);
+  });
+
+  it('AC-10: rejects OPEN with threads.input', async () => {
+    await expect(c({ list: vi.fn() }).list({ status: 'OPEN' }, ctx)).rejects.toMatchObject({ prefix: 'threads.input' });
+  });
+});
+
 describe('ThreadsController approval gate', () => {
   it.each([false, true])('message projects raw results and sets 200 only for duplicates (%s)', async (deduplicated) => {
     const result = { message: { id: 'm1' }, jobId: null, deduplicated };

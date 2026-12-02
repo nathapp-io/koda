@@ -11,7 +11,7 @@ import { ProjectAccessService } from '../../projects/project-access.service';
 import { ProjectsService } from '../../projects/projects.service';
 import { SkillsService } from '../../skills/skills.service';
 import { FLEET_REPO_REPOSITORY, type IFleetRepoRepository } from '../repos/domain/fleet-repo.domain';
-import { CHAT_THREAD_REPOSITORY, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadRecord, type ChatThreadRepository, type ThreadServeNeed } from './domain/chat-thread.domain';
+import { CHAT_THREAD_REPOSITORY, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadRecord, type ChatThreadRepository, type ThreadServeNeed, type ThreadListStatus } from './domain/chat-thread.domain';
 import { isMaxCostUsd, validateCreateWorkspaceThread, type CreateWorkspaceThreadInput } from './thread-input';
 import { decisionPayload, validateAnswerRequestId, validateApprovalDecision } from './thread-decision';
 import type { AnswerQuestionDto, SendMessageDto } from './dto/thread.dto';
@@ -114,7 +114,7 @@ export class WorkspaceThreadsService {
     return thread;
   }
 
-  async list(userId: string, status: string | undefined, skip: number, take: number): Promise<{ items: ChatThreadRecord[]; threadsEnabled: boolean }> {
+  async list(userId: string, status: ThreadListStatus | undefined, skip: number, take: number): Promise<{ items: ChatThreadRecord[]; threadsEnabled: boolean }> {
     return { items: await this.threads.list({ kind: 'workspace', userId }, status, skip, take), threadsEnabled: this.config.threadsEnabled };
   }
 

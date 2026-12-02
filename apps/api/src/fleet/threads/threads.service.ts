@@ -10,7 +10,7 @@ import { FLEET_CFG, fleetConfig } from '../../config/fleet.config';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { SkillsService } from '../../skills/skills.service';
 import { FLEET_REPO_REPOSITORY, type IFleetRepoRepository } from '../repos/domain/fleet-repo.domain';
-import { CHAT_THREAD_REPOSITORY, repoThreadFields, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type ThreadServeNeed } from './domain/chat-thread.domain';
+import { CHAT_THREAD_REPOSITORY, repoThreadFields, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type ThreadServeNeed, type ThreadListStatus } from './domain/chat-thread.domain';
 import { isMaxCostUsd, validateCreateThread, type CreateThreadInput } from './thread-input';
 import { assertThreadServed } from './thread-backend-served';
 import { ProjectBriefService } from './project-brief.service';
@@ -98,7 +98,7 @@ export class ThreadsService {
     }
   }
 
-  async list(projectId: string, status: string | undefined, skip: number, take: number): Promise<{ items: ChatThreadRecord[]; threadsEnabled: boolean }> {
+  async list(projectId: string, status: ThreadListStatus | undefined, skip: number, take: number): Promise<{ items: ChatThreadRecord[]; threadsEnabled: boolean }> {
     return { items: await this.threads.list({ kind: 'project', projectId }, status, skip, take), threadsEnabled: this.config.threadsEnabled };
   }
   async get(projectId: string, id: string): Promise<ChatThreadDetail> {

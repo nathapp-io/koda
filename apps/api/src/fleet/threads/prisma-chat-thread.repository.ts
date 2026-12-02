@@ -28,7 +28,7 @@ import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { sendRefusal, type ThreadSendRefusal } from './thread-send-rules';
-import { allocateThreadSeq, repoThreadFields, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult } from './domain/chat-thread.domain';
+import { allocateThreadSeq, repoThreadFields, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus } from './domain/chat-thread.domain';
 import { readPendingApprovals } from './domain/pending-approvals';
 import type { ThreadSkillSource } from '../../skills/skill-catalog.domain';
 import { MAX_PENDING_ACTIONS } from '../assistant/requests/assistant-action-request.domain';
@@ -160,8 +160,13 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return this.mapThread(row, null);
   }
 
-  async list(scope: ThreadScope, status: string | undefined, skip: number, take: number): Promise<ChatThreadRecord[]> {
-    const rows = await this.prisma.client.chatThread.findMany({ where: { ...scopeWhere(scope), ...(status ? { status } : {}) }, include: homeProjectInclude(scope), skip, take, orderBy: [{ lastActivityAt: 'desc' }, { id: 'desc' }] });
+  async list(scope: ThreadScope, status: ThreadListStatus | undefined, skip: number, take: number): Promise<ChatThreadRecord[]> {
+    const statusWhere = status === 'ACTIVE'
+      ? { status: 'ACTIVE', OR: [{ session: { equals: Prisma.DbNull } }, { session: { path: ['state'], equals: 'live' } }] }
+      : status === 'CLOSED'
+        ? { status: 'ACTIVE', OR: [{ session: { path: ['state'], equals: 'closed' } }, { session: { path: ['state'], equals: 'failed' } }] }
+        : status === 'ARCHIVED' ? { status: 'ARCHIVED' } : {};
+    const rows = await this.prisma.client.chatThread.findMany({ where: { ...scopeWhere(scope), ...statusWhere }, include: homeProjectInclude(scope), skip, take, orderBy: [{ lastActivityAt: 'desc' }, { id: 'desc' }] });
     const jobs = rows.length ? await this.prisma.client.fleetJob.findMany({ where: { threadId: { in: rows.map((row) => row.id) }, command: 'THREAD', state: { notIn: TERMINAL_JOB_STATES } }, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }], select: { id: true, state: true, threadId: true, requestedById: true, requestedByType: true } }) : [];
     const active = new Map<string, (typeof jobs)[number]>();
     for (const job of jobs) if (job.threadId && !active.has(job.threadId)) active.set(job.threadId, job);
