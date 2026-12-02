@@ -39,7 +39,25 @@ describe('fleet job readable labels', () => {
     const result = await build([job()], { read }).list({ projectId: 'p1' } as never, { current: 1, size: 20 });
     expect(read).toHaveBeenCalledTimes(1);
     expect(read).toHaveBeenCalledWith([{ requestedById: 'u1', threadId: 'th1' }]);
-    expect(result.records[0]).toMatchObject({ requesterName: 'Alice', threadTitle: 'Fix login flow' });
+    expect(result.records[0]).toMatchObject({ requesterName: 'Alice', threadTitle: 'Fix login flow', threadId: 'th1' });
+  });
+
+  it('AC-1: get returns the thread id when its thread label resolves', async () => {
+    const read = vi.fn().mockResolvedValue({ names: new Map(), threads: new Map([['th1', 'Fix login flow']]) });
+    const result = await build([job()], { read }).get('p1', 'j1');
+    expect(result).toMatchObject({ threadId: 'th1', threadTitle: 'Fix login flow' });
+  });
+
+  it('AC-2: get returns null thread id and title when its thread label is missing', async () => {
+    const read = vi.fn().mockResolvedValue({ names: new Map(), threads: new Map() });
+    const result = await build([job()], { read }).get('p1', 'j1');
+    expect(result).toMatchObject({ threadId: null, threadTitle: null });
+  });
+
+  it('AC-3: list returns null thread id when its thread label is missing', async () => {
+    const read = vi.fn().mockResolvedValue({ names: new Map(), threads: new Map() });
+    const result = await build([job()], { read }).list({} as never, { current: 1, size: 20 });
+    expect(result.records[0]).toMatchObject({ threadId: null, threadTitle: null });
   });
 
   it('AC-4/5: missing optional labels yield null despite unrelated thread labels', async () => {
@@ -53,6 +71,7 @@ describe('fleet job readable labels', () => {
     const result = await build([job({ requestedById: 'a1', threadId: null })], { read }).get('p1', 'j1');
     expect(read).toHaveBeenCalledExactlyOnceWith([{ requestedById: 'a1', threadId: null }]);
     expect(result.requesterName).toBe('codex-bot');
+    expect(result.threadId).toBeNull();
   });
 
   it('AC-7: a PLAN job with a thread gets the thread title', async () => {

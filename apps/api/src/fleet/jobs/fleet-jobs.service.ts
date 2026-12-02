@@ -216,6 +216,7 @@ export class FleetJobsService {
       const threadId = pageResult.records[index].threadId;
       dto.requesterName = labels.names.get(dto.requestedById) ?? null;
       dto.threadTitle = threadId ? (labels.threads.get(threadId) ?? null) : null;
+      dto.threadId = dto.threadTitle === null ? null : threadId;
     });
     return dtos;
   }
@@ -531,6 +532,7 @@ export class FleetJobsService {
     const labels = await this.labels.read([{ requestedById: job.requestedById, threadId: job.threadId }]);
     dto.requesterName = labels.names.get(job.requestedById) ?? null;
     dto.threadTitle = job.threadId ? (labels.threads.get(job.threadId) ?? null) : null;
+    dto.threadId = dto.threadTitle === null ? null : job.threadId;
     return dto;
   }
 

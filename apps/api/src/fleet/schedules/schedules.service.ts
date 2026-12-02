@@ -78,6 +78,23 @@ export class SchedulesService {
     private readonly audit: AuditRecorder,
   ) {}
 
+  preview(cron: string, timezone: string, now: Date): { cron: string; timezone: string; nextFires: string[] } {
+    let normalized: { cron: string; timezone: string };
+    try {
+      normalized = assertCronAllowed(cron, timezone, now);
+    } catch (error) {
+      throw cronProblem(error);
+    }
+    const nextFires: string[] = [];
+    let after = now;
+    for (let i = 0; i < 3; i += 1) {
+      const fire = nextFireAfter(normalized.cron, normalized.timezone, after);
+      nextFires.push(fire.toISOString());
+      after = fire;
+    }
+    return { ...normalized, nextFires };
+  }
+
   async list(projectId: string): Promise<ScheduleDto[]> {
     const rows = await this.repo.findByProject(projectId);
     const costs = await this.repo.sumCostBySchedule(rows.map((r) => r.id));

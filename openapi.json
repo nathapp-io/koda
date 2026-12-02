@@ -9187,6 +9187,58 @@
         ]
       }
     },
+    "/api/projects/{slug}/fleet/schedules/preview": {
+      "post": {
+        "operationId": "ProjectFleetSchedulesController_preview",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewScheduleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchedulePreviewDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cron or timezone, or fleet.scheduleCronTooFrequent"
+          },
+          "403": {
+            "description": "fleet.schedule.read is missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Preview the next three fires of a cron schedule (fleet.schedule.read)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/fleet/schedules": {
       "get": {
         "operationId": "ProjectFleetSchedulesController_list",
@@ -22359,6 +22411,11 @@
             "nullable": true,
             "description": "Display name of the requester; null when the user or agent no longer exists"
           },
+          "threadId": {
+            "type": "string",
+            "nullable": true,
+            "description": "ID of the thread the job was dispatched from; null when the thread has no resolvable title"
+          },
           "threadTitle": {
             "type": "string",
             "nullable": true,
@@ -22796,6 +22853,50 @@
           "providerId",
           "name",
           "key"
+        ]
+      },
+      "PreviewScheduleDto": {
+        "type": "object",
+        "properties": {
+          "cron": {
+            "type": "string",
+            "minLength": 9,
+            "maxLength": 100,
+            "description": "Five-field cron, for example \"0 9 * * 1-5\"; consecutive fires at least 15 minutes apart"
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "IANA timezone the cron is read in, for example Asia/Singapore"
+          }
+        },
+        "required": [
+          "cron",
+          "timezone"
+        ]
+      },
+      "SchedulePreviewDto": {
+        "type": "object",
+        "properties": {
+          "cron": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "nextFires": {
+            "description": "The next three scheduled fire times as ISO-8601 timestamps",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "cron",
+          "timezone",
+          "nextFires"
         ]
       },
       "ScheduleDto": {
