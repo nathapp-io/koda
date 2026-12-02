@@ -36,6 +36,10 @@ export const SYSTEM_ROLES: readonly RoleSeed[] = [
       'agent.read',
       'thread.workspace.read.own',
       'thread.workspace.create',
+      // thread-images US-003: a member's workspace thread sends through
+      // `thread.workspace.message.send.own`, which expands only over ownable keys, so the upload key
+      // has to be named — an upload row has no owner to compare.
+      'thread.workspace.image.upload',
       'thread.workspace.message.send.own',
       'thread.workspace.archive.own',
     ],
@@ -91,6 +95,9 @@ export const SYSTEM_ROLES: readonly RoleSeed[] = [
       'thread.create',
       'thread.mode.ask',
       'thread.*.own',
+      // thread-images US-003: `thread.*.own` expands only over ownable keys, and an upload has no owner
+      // row to compare, so the project upload key is named here (spec §"API: upload").
+      'thread.image.upload',
       'kb.document.add',
       'kb.document.delete.own',
       'kb.search',

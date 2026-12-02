@@ -68,6 +68,10 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'fleet.job.shell.escalate',
   'fleet.budget.override',
   'fleet.flow.start',
+  // thread-images US-003 adds the two image upload keys; their routes ship with US-004, which takes
+  // both entries out of this list.
+  'thread.image.upload',
+  'thread.workspace.image.upload',
   // C10 US-004 declared the two GLOBAL credential update and delete routes, so
   // `fleet.credential.update` and `fleet.credential.delete` left this list; US-005's project routes
   // declare `project.credential.*` from the start, so no credential key waits for a surface.
@@ -153,6 +157,11 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'fleet.repo.rules.configure': 'global',
   'thread.mode.ask': 'project',
   'thread.mode.full': 'project',
+  // thread-images US-003: the two image upload keys. The project one is granted to a project's
+  // developer; the workspace one to a GLOBAL role, because a workspace thread's images belong to no
+  // project. Both are `NON_APPROVABLE_KEYS`.
+  'thread.image.upload': 'project',
+  'thread.workspace.image.upload': 'global',
   // C10 US-003: the GLOBAL provider key writes. Their surface arrives in two steps — the create route
   // ships now, the update and delete routes with US-004 — which is why the two later keys are also
   // listed in `PENDING_SURFACE_KEYS` until those routes declare them.
@@ -517,6 +526,16 @@ export const TEST_HOOK_KEYS: ReadonlySet<string> = new Set([
   'testhook.nax-files.seed',
 ]);
 
+/**
+ * thread-images US-003: writes that are never approved, beside the test-hook keys. An image upload is
+ * a `medium`-risk write by name, which the risk-derived formula alone would make approvable — but an
+ * upload stores bytes and nothing else, and neither upload route is approval-gated (spec §"API: upload").
+ */
+export const NON_APPROVABLE_KEYS: ReadonlySet<string> = new Set([
+  'thread.image.upload',
+  'thread.workspace.image.upload',
+]);
+
 /** Keys whose decision needs the decider's input, so nobody-asked (`none`) cannot run them. */
 const DECIDER_INPUT_KEYS: ReadonlySet<string> = new Set(['fleet.budget.override']);
 
@@ -524,7 +543,7 @@ function buildEntry(key: string): PermissionCatalogEntry {
   const access = classifyAccess(key);
   const ownable = access === 'role' && OWNABLE_KEYS.has(key);
   const risk = classifyRisk(key);
-  const approvable = access === 'role' && risk !== 'low' && !isReadKey(key) && !TEST_HOOK_KEYS.has(key);
+  const approvable = access === 'role' && risk !== 'low' && !isReadKey(key) && !TEST_HOOK_KEYS.has(key) && !NON_APPROVABLE_KEYS.has(key);
 
   return {
     key,

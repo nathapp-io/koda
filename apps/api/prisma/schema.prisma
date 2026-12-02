@@ -1509,6 +1509,7 @@ model ChatThread {
   repo           FleetRepo?        @relation(fields: [repoId], references: [id], onDelete: Cascade)
   runner         Runner?           @relation("ChatThreadRunner", fields: [runnerId], references: [id], onDelete: SetNull)
   messages       ChatMessage[]
+  images         ChatImage[]
   turns          FleetThreadTurn[]
   jobs           FleetJob[]
   assistantActionRequests AssistantActionRequest[]
@@ -1541,9 +1542,39 @@ model ChatMessage {
   createdAt        DateTime @default(now())
 
   thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  images ChatImage[]
 
   @@unique([threadId, seq])
   @@unique([threadId, clientMessageId])
+}
+
+/// thread-images US-003: one uploaded image. An upload writes it unattached (`threadId`, `messageId`,
+/// `position` and `attachedAt` stay null); the send transaction (US-005) attaches it to a message of a
+/// thread. `uploaderId` is a User or an Agent id (no foreign key, as on ChatThread), `projectId` is null
+/// for an image uploaded into a workspace thread, and `storageKey` names the object in the artifact store.
+model ChatImage {
+  id         String    @id @default(cuid())
+  uploaderId String
+  projectId  String?
+  threadId   String?
+  messageId  String?
+  position   Int?
+  mime       String
+  sizeBytes  Int
+  sha256     String
+  width      Int?
+  height     Int?
+  storageKey String
+  createdAt  DateTime  @default(now())
+  attachedAt DateTime?
+  expiredAt  DateTime?
+
+  thread  ChatThread?  @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  message ChatMessage? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([uploaderId, attachedAt])
+  @@index([attachedAt, expiredAt])
 }
 
 /// Fleet S5a §1: one THREAD job's input (1:1, like FleetConfigEdit for config jobs).

@@ -9,6 +9,9 @@ describe('permission contract checker', () => {
     'fleet.job.shell.escalate',
     'fleet.budget.override',
     'fleet.flow.start',
+    // thread-images US-003 adds the two upload keys; US-004 declares their routes and removes them.
+    'thread.image.upload',
+    'thread.workspace.image.upload',
   ]);
   const requires = (keys: readonly string[], enforcedBy: 'guard' | 'service' = 'guard'): RequiresMetadata => ({
     keys,

@@ -19,12 +19,16 @@ import { WorkspaceThreadsService } from './workspace-threads.service';
 import { WorkspaceThreadRouteCommands } from './workspace-thread-route.commands';
 import { WorkspaceThreadsController } from './workspace-threads.controller';
 import { WorkspaceThreadEventsController, WorkspaceThreadEventsGuard } from './workspace-thread-events.controller';
+import { CHAT_IMAGE_REPOSITORY } from './images/chat-image.repository';
+import { PrismaChatImageRepository } from './images/prisma-chat-image.repository';
 
 @Module({
   // GitBrokerModule exports GitHubAppClient, which ProjectBriefService reads the repository context with (1c-D3).
   imports: [ApprovalEngineModule, AuthRepositoryModule, ProjectsModule, ProjectAccessModule, SkillsModule, FleetReposModule, ThreadStoreModule, FleetJobsModule, GitBrokerModule, AuthModule, LiveModule],
   controllers: [WorkspaceThreadsController, WorkspaceThreadEventsController, ThreadsController, ThreadEventsController],
-  providers: [ThreadRouteCommands, WorkspaceThreadRouteCommands, WorkspaceThreadsService, WorkspaceThreadEventsGuard, ThreadsService, ThreadEventsGuard, ProjectBriefService],
+  // CHAT_IMAGE_REPOSITORY is module-internal on purpose: the image service (US-004) is provided here too,
+  // and no other module may read images through the repository (`api-data.md`).
+  providers: [ThreadRouteCommands, WorkspaceThreadRouteCommands, WorkspaceThreadsService, WorkspaceThreadEventsGuard, ThreadsService, ThreadEventsGuard, ProjectBriefService, PrismaChatImageRepository, { provide: CHAT_IMAGE_REPOSITORY, useExisting: PrismaChatImageRepository }],
   exports: [ThreadsService],
 })
 export class ThreadsModule {}

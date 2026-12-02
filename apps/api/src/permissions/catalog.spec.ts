@@ -4,6 +4,7 @@ import {
   CREDENTIAL_KEYS,
   findCatalogEntry,
   IMPLICIT_KEYS,
+  NON_APPROVABLE_KEYS,
   OWNABLE_KEYS,
   PERMISSION_CATALOG,
   PENDING_SURFACE_KEYS,
@@ -147,6 +148,9 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.repo.rules.configure': 'global',
   'thread.mode.ask': 'project',
   'thread.mode.full': 'project',
+  // thread-images US-003: the two image upload keys.
+  'thread.image.upload': 'project',
+  'thread.workspace.image.upload': 'global',
   // C10 US-003: the GLOBAL provider key writes (the create route ships with US-003).
   'fleet.credential.create': 'global',
   'fleet.credential.update': 'global',
@@ -560,7 +564,12 @@ describe('PERMISSION_CATALOG', () => {
       const ownable = access === 'role' && OWNABLE_KEY_LIST.includes(key);
       const risk = expectedRisk(key);
       // Reads are never approvable (design §4); nothing unapprovable carries a floor or default.
-      const approvable = access === 'role' && risk !== 'low' && !isReadKey(key) && !TEST_HOOK_KEYS.has(key);
+      const approvable =
+        access === 'role' &&
+        risk !== 'low' &&
+        !isReadKey(key) &&
+        !TEST_HOOK_KEYS.has(key) &&
+        !NON_APPROVABLE_KEYS.has(key);
       return {
         access,
         scope: expectedScope(key, access, ownable),
@@ -864,5 +873,37 @@ describe('instance.security keys', () => {
       risk: 'medium',
       approval: { approvable: true, floor: 'none', default: 'none' },
     });
+  });
+});
+/**
+ * thread-images US-003: the two image upload keys. Both are `upload` writes, so the name-derived risk
+ * is `medium` and the approval formula alone would make them approvable — but an upload is not an
+ * action a human waits on, and neither upload route is approval-gated. `NON_APPROVABLE_KEYS` is the
+ * second exclusion beside the test-hook keys.
+ */
+describe('thread image upload keys', () => {
+  it('AC-10: both upload keys are non-approvable and carry no floor or default', () => {
+    for (const key of ['thread.image.upload', 'thread.workspace.image.upload']) {
+      expect(findCatalogEntry(key)).toMatchObject({
+        key,
+        access: 'role',
+        risk: 'medium',
+        approval: { approvable: false, floor: 'none', default: 'none' },
+      });
+    }
+    expect(NON_APPROVABLE_KEYS).toEqual(
+      new Set(['thread.image.upload', 'thread.workspace.image.upload']),
+    );
+  });
+
+  it('AC-10: the project upload key is project-scoped and the workspace one global', () => {
+    expect(findCatalogEntry('thread.image.upload')?.scope).toBe('project');
+    expect(findCatalogEntry('thread.workspace.image.upload')?.scope).toBe('global');
+  });
+
+  it('AC-10: neither upload key reaches the list an approval policy may pick', () => {
+    const keys = approvableKeys().map((entry) => entry.key);
+    expect(keys).not.toContain('thread.image.upload');
+    expect(keys).not.toContain('thread.workspace.image.upload');
   });
 });
