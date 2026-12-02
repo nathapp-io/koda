@@ -12,6 +12,28 @@ describe('PrismaHomeRepository.findRecentActivity labels', () => {
     expect(events.ticket).toHaveBeenCalledTimes(1);
   });
 
+  it('AC-3: marks ticket activity as deleted when its ticket label is deleted', async () => {
+    const { repository, calls } = fixture();
+    calls.ticket.mockResolvedValue([{ id: 't1', number: 12, title: 'Fix login', deletedAt: new Date(), project: { key: 'WEB' } }]);
+
+    const result = await repository.findRecentActivity(['p1'], 25);
+
+    expect(result.ticketEvents.find((event) => event.id === 'te1')).toMatchObject({ ticketDeleted: true, ticketRef: 'WEB-12' });
+  });
+
+  it('AC-4: keeps agent and decision activity not deleted', async () => {
+    const { repository } = fixture();
+    const result = await repository.findRecentActivity(['p1'], 25);
+    expect(result.agentEvents[0]).toMatchObject({ ticketDeleted: false });
+    expect(result.decisionEvents[0]).toMatchObject({ ticketDeleted: false });
+  });
+
+  it('AC-5: an unknown ticket remains unlinked and not deleted', async () => {
+    const { repository } = fixture();
+    const result = await repository.findRecentActivity(['p1'], 25);
+    expect(result.ticketEvents.find((event) => event.id === 'te2')).toMatchObject({ ticketDeleted: false, ticketRef: null });
+  });
+
   it('AC-2: labels agent events and keeps their ticket labels null', async () => {
     const { repository } = fixture();
     const result = await repository.findRecentActivity(['p1'], 25);
@@ -62,7 +84,7 @@ function fixture() {
   const calls = {
     user: vi.fn().mockResolvedValue([{ id: 'u1', name: 'Alice', email: 'alice@example.com' }]),
     agent: vi.fn().mockResolvedValue([{ id: 'a1', name: 'codex-bot' }]),
-    ticket: vi.fn().mockResolvedValue([{ id: 't1', number: 12, title: 'Fix login', project: { key: 'WEB' } }]),
+    ticket: vi.fn().mockResolvedValue([{ id: 't1', number: 12, title: 'Fix login', deletedAt: null, project: { key: 'WEB' } }]),
   };
   const client = {
     ticketEvent: { findMany: events.ticket },

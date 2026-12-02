@@ -68,6 +68,7 @@ export class HomeActivityDto implements HomeActivityView {
   @ApiProperty({ ...NULLABLE_STRING, description: 'Display name of the actor; null when the user or agent no longer exists' }) actorName: string | null;
   @ApiProperty({ ...NULLABLE_STRING, description: 'Project key + number of the ticket the event is about' }) ticketRef: string | null;
   @ApiProperty({ ...NULLABLE_STRING, description: 'Title of that ticket' }) ticketTitle: string | null;
+  @ApiProperty({ description: 'Whether the referenced ticket is soft-deleted' }) ticketDeleted: boolean;
   @ApiProperty(DATE) createdAt: Date;
 }
 

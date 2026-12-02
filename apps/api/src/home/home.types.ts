@@ -90,6 +90,7 @@ export interface HomeActivityRow {
   actorName: string | null;
   ticketRef: string | null;
   ticketTitle: string | null;
+  ticketDeleted: boolean;
   createdAt: Date;
 }
 
@@ -149,6 +150,7 @@ export interface HomeActivityView {
   actorName: string | null;
   ticketRef: string | null;
   ticketTitle: string | null;
+  ticketDeleted: boolean;
   createdAt: Date;
 }
 
@@ -279,6 +281,7 @@ export function buildHomeView(input: HomeSnapshotInput): HomeView {
       actorName: e.actorName,
       ticketRef: e.ticketRef,
       ticketTitle: e.ticketTitle,
+      ticketDeleted: e.ticketDeleted,
       createdAt: e.createdAt,
     }));
 

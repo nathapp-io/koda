@@ -443,6 +443,7 @@ const event = (over: Partial<TimelineEvent> = {}): TimelineEvent => ({
   actorName: null,
   ticketRef: null,
   ticketTitle: null,
+  statusChange: null,
   ...over,
 });
 

@@ -28513,6 +28513,10 @@
             "nullable": true,
             "description": "Title of that ticket"
           },
+          "ticketDeleted": {
+            "type": "boolean",
+            "description": "Whether the referenced ticket is soft-deleted"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -28528,6 +28532,7 @@
           "actorName",
           "ticketRef",
           "ticketTitle",
+          "ticketDeleted",
           "createdAt"
         ]
       },
