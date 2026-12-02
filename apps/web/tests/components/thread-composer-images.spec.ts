@@ -151,11 +151,28 @@ function paste(app: Mounted, files: File[]): void {
   ;(onPaste as (event: unknown) => void)({ clipboardData: { files }, preventDefault: () => undefined })
 }
 
-/** Drops image files on the composer's own container (`dataTransfer.files`). */
-function drop(app: Mounted, files: File[], prevented = false): void {
+/** A drop event as a browser delivers it: `preventDefault()` flips `defaultPrevented`, which modifiers read. */
+interface DropEvent {
+  dataTransfer: { files: File[] }
+  defaultPrevented: boolean
+  preventDefault: () => void
+}
+
+/**
+ * Drops image files on the composer's own container (`dataTransfer.files`), through the handler the template
+ * actually bound — modifier wrappers included, so a `@drop.prevent` would show up as `defaultPrevented` being set
+ * before the handler body runs (which is exactly what the browser does).
+ */
+function drop(app: Mounted, files: File[], alreadyHandled = false): DropEvent {
   const onDrop = app.one('[data-testid="thread-composer"]')?.props.onDrop
   if (typeof onDrop !== 'function') throw new Error('the composer has no drop handler')
-  ;(onDrop as (event: unknown) => void)({ dataTransfer: { files }, preventDefault: () => undefined, defaultPrevented: prevented })
+  const event: DropEvent = {
+    dataTransfer: { files },
+    defaultPrevented: alreadyHandled,
+    preventDefault() { event.defaultPrevented = true },
+  }
+  ;(onDrop as (event: unknown) => void)(event)
+  return event
 }
 
 /** The draft chips the attach control renders under the textarea. */
@@ -280,11 +297,13 @@ describe('US-014 AC-6, AC-11: paste and drop reach the attach control behind the
     const m = mountComposer()
     const file = imageFile('dropped.png')
 
-    drop(m.app, [file])
+    const event = drop(m.app, [file])
     await settle()
 
     expect(m.calls).toHaveLength(1)
     expect(m.calls[0]).toEqual({ path: UPLOAD_PATH, body: file, contentType: 'image/png' })
+    // Taking the drop means the browser must not navigate to the file instead.
+    expect(event.defaultPrevented).toBe(true)
     m.app.unmount()
   })
 
@@ -300,15 +319,18 @@ describe('US-014 AC-6, AC-11: paste and drop reach the attach control behind the
     m.app.unmount()
   })
 
-  test('AC-11: without the upload permission there is no attach control and a pasted image uploads nothing', async () => {
+  test('AC-11: without the upload permission there is no attach control and a pasted or dropped image uploads nothing', async () => {
     const m = mountComposer({ canUploadImages: false })
 
     expect(m.app.one('[data-testid="thread-image-attach-button"]')).toBeUndefined()
     paste(m.app, [imageFile('shot.png')])
+    const event = drop(m.app, [imageFile('dropped.png')])
     await settle()
 
     expect(m.postRaw).not.toHaveBeenCalled()
     expect(chips(m.app)).toHaveLength(0)
+    // An ignored drop is still not a browser navigation.
+    expect(event.defaultPrevented).toBe(true)
     m.app.unmount()
   })
 })

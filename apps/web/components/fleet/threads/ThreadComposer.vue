@@ -98,12 +98,19 @@ function handlePaste(event: ClipboardEvent): void {
   attach.value?.handlePaste(event)
 }
 
-/** Feeds a dropped file in the same way; the container prevents the browser's own file navigation. */
+/**
+ * Feeds a dropped file in to the attach control.
+ *
+ * No `.prevent` modifier on the listener on purpose: Vue applies the modifier *before* the handler runs, so the event
+ * would arrive already `defaultPrevented` and the guard below could not tell the composer's own drop apart from one
+ * the attach control (which sits inside this container) already handled. Preventing here instead keeps both
+ * behaviours: a handled drop is not fed in twice, and an accepted one does not make the browser navigate to the file.
+ */
 function handleDrop(event: DragEvent): void {
-  if (!props.canUploadImages) return
-  // A drop on the attach control (which sits inside this container) is handled there and marked handled by its own
-  // `.prevent`; feeding the bubbled event in again would upload the same file twice.
   if (event.defaultPrevented === true) return
+  event.preventDefault()
+  // Ignoring a drop without the permission must still not navigate away from the page.
+  if (!props.canUploadImages) return
   attach.value?.handleDrop(event)
 }
 
@@ -162,7 +169,7 @@ function stop(): void {
 </script>
 
 <template>
-  <div class="space-y-2" data-testid="thread-composer" @dragover.prevent @drop.prevent="handleDrop">
+  <div class="space-y-2" data-testid="thread-composer" @dragover.prevent @drop="handleDrop">
     <p v-if="props.composerState.reason === 'readOnly'" class="text-sm text-muted-foreground">
       {{ t('fleet.threads.composer.readOnly') }}
     </p>
