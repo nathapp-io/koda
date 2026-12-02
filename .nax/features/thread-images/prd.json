@@ -3,7 +3,7 @@
   "feature": "thread-images",
   "branchName": "feat/thread-images",
   "createdAt": "2026-12-02T12:36:35.952Z",
-  "updatedAt": "2026-12-02T17:19:54.429Z",
+  "updatedAt": "2026-12-02T17:51:02.334Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1067,14 +1067,17 @@
         "US-005",
         "US-013"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Permission-gated UI coordinates async uploads, computed validation and retry-safe sends; explicit role checks invoke the security override."
+        "reasoning": "Permission-gated UI coordinates async uploads, computed validation and retry-safe sends; explicit role checks invoke the security override.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadImageAttach.vue",
@@ -1116,7 +1119,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "26be66d23e6e682147d6ba7e0fbc1789f94aeae2"
     },
     {
       "id": "US-015",
