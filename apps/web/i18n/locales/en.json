@@ -285,7 +285,7 @@
       "adminOnly": "You do not have permission to view roles.",
       "deleteConfirm": "Delete the role \"{name}\"?",
       "deleteConfirmBody": "This action cannot be undone.",
-      "table": { "name": "Name", "key": "Key", "scope": "Scope" },
+      "table": { "name": "Name", "key": "Key", "scope": "Scope", "members": "Members" },
       "scope": { "GLOBAL": "Global", "PROJECT": "Project" },
       "badge": { "system": "System", "locked": "Locked" },
       "risk": { "low": "Low", "medium": "Medium", "high": "High", "critical": "Critical" },
@@ -745,6 +745,7 @@
     }
   },
   "codeIntel": {
+    "status": { "notIndexed": "No repositories are indexed yet.", "symbols": "symbols", "lastIndexed": "Last indexed:" },
     "prompt": "Enter a search query to find symbols.",
     "search": {
       "placeholder": "Search symbols by name...",
@@ -922,6 +923,7 @@
       "none": "No match"
     },
     "pageDescription": "Search and manage documents for the {project} project.",
+    "scopeNote": "Searches documents and closed tickets.",
     "verdict": {
       "likelyDuplicate": "Likely Duplicate",
       "likelyDuplicateDesc": "A very similar issue already exists.",
@@ -1108,6 +1110,8 @@
   },
   "slos": {
     "title": "SLO Dashboard",
+    "target": "Target",
+    "outcome": { "met": "Met", "missed": "Missed", "noData": "No data", "noTarget": "None" },
     "empty": "No SLO metrics available for the selected window.",
     "adminOnly": "Admin only operation",
     "window": {

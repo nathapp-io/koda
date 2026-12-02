@@ -150,6 +150,33 @@ async function mountSlosPage(opts: MountOptions) {
 //       returned metric with its label and value.
 // ─────────────────────────────────────────────────────────────────────────────
 
+describe('US-011 SLO targets and outcomes', () => {
+  const makeResponse = (p95: number, sampleCount: number) => ({ data: {
+    retrievalLatency: { p50: 20, p95, p99: 700, sampleCount }, staleHitRate: 0.01,
+    provenanceCoverage: 0.995, leakageIncidents: 0, memoryGrowthRate: 0.02,
+    targets: { retrievalLatencyP95MaxMs: 500, staleHitRateMax: 0.05, provenanceCoverageMin: 0.99, leakageIncidentsMax: 0 },
+  } })
+
+  test('uses API targets, marks boundary latency missed, marks provenance met, and marks targeted metrics no-data at zero samples', async () => {
+    const fetchMock = jest.fn(async () => makeResponse(500, 100))
+    const { bindings } = await mountSlosPage({ fetchMock })
+    const metrics = (bindings.metrics as { value: Array<{ label: string; display: string; target?: string; outcome?: string }> }).value
+    expect(metrics.find(m => m.label === 'slos.metrics.retrievalLatencyP95')).toMatchObject({ display: '500 ms', target: '500 ms', outcome: 'missed' })
+    expect(metrics.find(m => m.label === 'slos.metrics.provenanceCoverage')?.outcome).toBe('met')
+
+    const noData = await mountSlosPage({ fetchMock: jest.fn(async () => makeResponse(0, 0)) })
+    const noDataMetrics = (noData.bindings.metrics as { value: Array<{ outcome?: string }> }).value
+    expect(noDataMetrics.filter(m => m.outcome !== undefined && m.outcome !== 'noTarget')).toHaveLength(4)
+    expect(noDataMetrics.filter(m => m.outcome !== undefined && m.outcome !== 'noTarget').every(m => m.outcome === 'noData')).toBe(true)
+  })
+
+  test('p95 above target is missed', async () => {
+    const { bindings } = await mountSlosPage({ fetchMock: jest.fn(async () => makeResponse(620, 4)) })
+    const metrics = (bindings.metrics as { value: Array<{ label: string; outcome?: string }> }).value
+    expect(metrics.find(m => m.label === 'slos.metrics.retrievalLatencyP95')?.outcome).toBe('missed')
+  })
+})
+
 describe('US-006 AC1 (Behavioral SFC mount): page renders one metric card per returned metric', () => {
   test('mounting with a SloMetrics payload produces one card per flattened metric with label and value bindings', async () => {
     const fetchMock = jest.fn(async () => ({
@@ -598,7 +625,7 @@ function stubDiv(tag: string): VueFull.Component {
   }
 }
 
-interface SloMetric { label: string; value: number }
+interface SloMetric { label: string; value: number; display?: string; target?: string; outcome?: string }
 
 function createRenderContext(overrides: Record<string, unknown> = {}) {
   const { ref } = VueFull
@@ -649,6 +676,19 @@ describe('US-006 AC1 (Behavioral SSR): template renders one metric card per metr
     expect(html).toContain('99.95%')
     expect(html).toContain('Latency p95')
     expect(html).toContain('120 ms')
+  })
+
+  test('renders the API target and target outcome beside p95 latency', async () => {
+    const ctx = createRenderContext({ metrics: VueFull.ref([{ label: 'Latency p95', value: 500, display: '500 ms', target: '500 ms', outcome: 'missed' }]) })
+    const app = VueFull.createSSRApp({
+      template: pageTemplate, setup: () => ctx,
+      components: { PageHeader: stubDiv('PageHeader'), LoadingState: stubDiv('LoadingState') },
+      directives: { model: {} },
+    })
+    const html = await renderToString(app)
+    expect(html).toContain('500 ms')
+    expect(html).toContain('slos.target')
+    expect(html).toContain('slos.outcome.missed')
   })
 
   test('rendering with an empty metrics list produces zero metric cards and the empty-state copy', async () => {

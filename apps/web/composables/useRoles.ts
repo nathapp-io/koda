@@ -17,6 +17,8 @@ export interface Role {
   scope: RoleScope
   system: boolean
   locked: boolean
+  /** Present on role-list responses; create/update responses intentionally omit it. */
+  memberCount?: number
   /** The stored entry list: wildcards, exclusions and `X.own` forms included. */
   permissions: string[]
   /** The keys those entries stand for. */

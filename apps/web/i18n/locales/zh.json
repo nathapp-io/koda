@@ -285,7 +285,7 @@
       "adminOnly": "你没有查看角色的权限。",
       "deleteConfirm": "确定删除角色“{name}”？",
       "deleteConfirmBody": "此操作不可撤销。",
-      "table": { "name": "名称", "key": "标识", "scope": "范围" },
+      "table": { "name": "名称", "key": "标识", "scope": "范围", "members": "成员数" },
       "scope": { "GLOBAL": "全局", "PROJECT": "项目" },
       "badge": { "system": "系统", "locked": "已锁定" },
       "risk": { "low": "低", "medium": "中", "high": "高", "critical": "严重" },
@@ -745,6 +745,7 @@
     }
   },
   "codeIntel": {
+    "status": { "notIndexed": "尚无已索引的代码仓库。", "symbols": "个符号", "lastIndexed": "最后索引时间：" },
     "prompt": "输入搜索关键词以查找符号。",
     "search": {
       "placeholder": "按名称搜索符号...",
@@ -922,6 +923,7 @@
       "none": "无匹配"
     },
     "pageDescription": "搜索并管理 {project} 项目的文档。",
+    "scopeNote": "搜索范围包括文档和已关闭的工单。",
     "verdict": {
       "likelyDuplicate": "可能重复",
       "likelyDuplicateDesc": "已存在非常相似的工单。",
@@ -1108,6 +1110,8 @@
   },
   "slos": {
     "title": "SLO 仪表盘",
+    "target": "目标",
+    "outcome": { "met": "达标", "missed": "未达标", "noData": "无数据", "noTarget": "无目标" },
     "empty": "所选时间范围内没有可用的 SLO 指标。",
     "adminOnly": "仅限管理员操作",
     "window": {

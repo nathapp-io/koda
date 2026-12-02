@@ -93,6 +93,7 @@ onMounted(() => reload())
             <TableHead>{{ t('admin.roles.table.name') }}</TableHead>
             <TableHead>{{ t('admin.roles.table.key') }}</TableHead>
             <TableHead>{{ t('admin.roles.table.scope') }}</TableHead>
+            <TableHead>{{ t('admin.roles.table.members') }}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
@@ -106,6 +107,7 @@ onMounted(() => reload())
             </TableCell>
             <TableCell data-testid="role-key-cell"><code>{{ role.key }}</code></TableCell>
             <TableCell data-testid="role-scope-cell">{{ t(`admin.roles.scope.${role.scope}`) }}</TableCell>
+            <TableCell data-testid="role-member-count">{{ role.memberCount ?? 0 }}</TableCell>
             <TableCell class="text-right">
               <Button v-if="canManage" size="sm" variant="outline" data-testid="role-edit" @click="openEdit(role)">
                 <Eye v-if="role.locked" class="mr-1 h-3.5 w-3.5" /><Pencil v-else class="mr-1 h-3.5 w-3.5" />{{ role.locked ? t('admin.roles.view') : t('admin.roles.edit') }}

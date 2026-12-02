@@ -18,6 +18,12 @@ function mountKb() {
 }
 
 describe('KB empty states', () => {
+  test('US-011 shows the KB coverage note beneath the search controls', () => {
+    const app = mountKb()
+    expect(app.text()).toContain('Searches documents and closed tickets.')
+    app.unmount()
+  })
+
   test('AC-9 shows an instructional pre-search prompt without repeating the input placeholder', () => {
     const app = mountKb()
     expect(app.text()).toContain("Search this project's knowledge")

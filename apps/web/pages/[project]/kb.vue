@@ -148,6 +148,7 @@ async function deleteDocument(sourceId: string) {
             {{ optimizing ? t('common.loading') : t('kb.documents.optimize') }}
           </Button>
         </div>
+        <p class="text-xs text-muted-foreground">{{ t('kb.scopeNote') }}</p>
 
         <!-- Verdict banner -->
         <KbVerdictBanner

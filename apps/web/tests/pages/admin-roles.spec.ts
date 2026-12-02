@@ -53,6 +53,15 @@ const copy = (key: string): string => {
 
 beforeEach(() => { (globalThis as Record<string, unknown>).useApi = undefined })
 
+describe('US-011: role member counts', () => {
+  test('renders a Members column with each role memberCount', async () => {
+    const m = await mountPage([SYSTEM, role({ id: 'qa', key: 'qa', name: 'QA', memberCount: 7 })])
+    expect(m.app.text()).toContain('Members')
+    expect(m.app.text()).toContain('7')
+    m.app.unmount()
+  })
+})
+
 describe('AC-1: the list shows name, key, scope and the system and locked badges', () => {
   test('two roles list their name, key and scope; only the system role has a system badge, only the locked a locked badge', async () => {
     const m = await mountPage([SYSTEM, LOCKED])

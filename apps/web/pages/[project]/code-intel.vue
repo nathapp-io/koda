@@ -34,6 +34,18 @@ interface CallerInfo {
   file: string
 }
 
+interface CodeIntelRepoStatus {
+  repoId: string
+  symbolCount: number
+  lastIndexedAt: string
+  commitHash: string
+}
+
+interface CodeIntelIndexStatus {
+  symbolCount: number
+  repos: CodeIntelRepoStatus[]
+}
+
 interface CodeIntelDetailState {
   detail: CodeIntelSymbolDetail | null
   callers: CallerInfo[]
@@ -46,6 +58,7 @@ const searchedQuery = ref('')
 const isSearching = ref(false)
 const hasSearched = ref(false)
 const symbols = ref<CodeIntelSymbol[]>([])
+const indexStatus = ref<CodeIntelIndexStatus | null>(null)
 const expandedSymbolId = ref<string | null>(null)
 const detailState = ref<CodeIntelDetailState | null>(null)
 const isLoadingDetail = ref(false)
@@ -69,6 +82,16 @@ async function handleSearch() {
     )
     if (requestId !== searchRequestId) return
     symbols.value = res.items ?? []
+    if (symbols.value.length === 0) {
+      try {
+        const status = await $api.get<CodeIntelIndexStatus>('/code-intel/status', { query: { projectSlug: slug } })
+        if (requestId === searchRequestId) indexStatus.value = status
+      }
+      catch {
+        // Status is supplemental context: keep the existing search empty state without a toast.
+        if (requestId === searchRequestId) indexStatus.value = null
+      }
+    }
   }
   catch (err) {
     if (requestId !== searchRequestId) return
@@ -156,6 +179,12 @@ const expandedCallees = computed(() => detailState.value?.callees ?? [])
     >
       <p class="text-sm font-medium text-muted-foreground">{{ t('codeIntel.empty', { query: searchedQuery }) }}</p>
       <p class="mx-auto mt-2 max-w-md text-xs text-muted-foreground" data-testid="code-intel-empty-hint">{{ t('codeIntel.emptyHint') }}</p>
+      <p v-if="indexStatus && indexStatus.repos.length === 0" class="mt-3 text-xs text-muted-foreground">{{ t('codeIntel.status.notIndexed') }}</p>
+      <ul v-else-if="indexStatus" class="mx-auto mt-3 max-w-md space-y-1 text-xs text-muted-foreground" data-testid="code-intel-index-status">
+        <li v-for="repo in indexStatus.repos" :key="repo.repoId">
+          {{ repo.repoId }} · {{ repo.symbolCount }} {{ t('codeIntel.status.symbols') }} · {{ t('codeIntel.status.lastIndexed') }} {{ repo.lastIndexedAt }}
+        </li>
+      </ul>
     </div>
 
     <div v-else class="space-y-3">

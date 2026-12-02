@@ -16,6 +16,8 @@ interface SloMetric {
   /** The value with its unit, ready to show. */
   display: string
   hint?: string
+  target?: string
+  outcome?: 'met' | 'missed' | 'noData' | 'noTarget'
 }
 
 type SloTranslate = (key: string, named?: Record<string, unknown>) => string
@@ -31,6 +33,12 @@ interface SloResponse {
   provenanceCoverage: number
   leakageIncidents: number
   memoryGrowthRate: number
+  targets?: {
+    retrievalLatencyP95MaxMs: number
+    staleHitRateMax: number
+    provenanceCoverageMin: number
+    leakageIncidentsMax: number
+  }
 }
 
 /** A rate arrives as a 0-1 fraction and reads as a percentage with one decimal at most. */
@@ -55,18 +63,25 @@ function flattenSloMetrics(response: SloResponse, t: SloTranslate): SloMetric[] 
   const latencyHint = lat.sampleCount === 0
     ? t('slos.hint.noSamples')
     : t('slos.hint.samples', { count: lat.sampleCount })
-  const metric = (label: string, value: number, unit: SloUnit, hint?: string): SloMetric => ({
-    label, value, display: formatSloValue(value, unit, t), ...(hint === undefined ? {} : { hint }),
+  const metric = (label: string, value: number, unit: SloUnit, hint?: string, target?: number, meetsTarget?: boolean, showNoTarget = false): SloMetric => ({
+    label, value, display: formatSloValue(value, unit, t),
+    ...(hint === undefined ? {} : { hint }),
+    ...(target === undefined ? {} : {
+      target: formatSloValue(target, unit, t),
+      outcome: lat.sampleCount === 0 ? 'noData' : meetsTarget ? 'met' : 'missed',
+    }),
+    ...(showNoTarget ? { outcome: 'noTarget' as const } : {}),
   })
+  const targets = response.targets
   return [
     metric(t('slos.metrics.retrievalLatencyP50'), lat.p50, 'ms', latencyHint),
-    metric(t('slos.metrics.retrievalLatencyP95'), lat.p95, 'ms', latencyHint),
+    metric(t('slos.metrics.retrievalLatencyP95'), lat.p95, 'ms', latencyHint, targets?.retrievalLatencyP95MaxMs, targets !== undefined && lat.p95 < targets.retrievalLatencyP95MaxMs),
     metric(t('slos.metrics.retrievalLatencyP99'), lat.p99, 'ms', latencyHint),
     metric(t('slos.metrics.retrievalLatencySamples'), lat.sampleCount, 'queries'),
-    metric(t('slos.metrics.staleHitRate'), response.staleHitRate, 'percent'),
-    metric(t('slos.metrics.provenanceCoverage'), response.provenanceCoverage, 'percent'),
-    metric(t('slos.metrics.leakageIncidents'), response.leakageIncidents, 'incidents'),
-    metric(t('slos.metrics.memoryGrowthRate'), response.memoryGrowthRate, 'itemsPerDay'),
+    metric(t('slos.metrics.staleHitRate'), response.staleHitRate, 'percent', undefined, targets?.staleHitRateMax, targets !== undefined && response.staleHitRate < targets.staleHitRateMax),
+    metric(t('slos.metrics.provenanceCoverage'), response.provenanceCoverage, 'percent', undefined, targets?.provenanceCoverageMin, targets !== undefined && response.provenanceCoverage >= targets.provenanceCoverageMin),
+    metric(t('slos.metrics.leakageIncidents'), response.leakageIncidents, 'incidents', undefined, targets?.leakageIncidentsMax, targets !== undefined && response.leakageIncidents <= targets.leakageIncidentsMax),
+    metric(t('slos.metrics.memoryGrowthRate'), response.memoryGrowthRate, 'itemsPerDay', undefined, undefined, undefined, true),
   ]
 }
 
@@ -172,6 +187,10 @@ onMounted(reload)
       >
         <p class="text-xs font-medium text-muted-foreground">{{ metric.label }}</p>
         <p class="mt-2 text-2xl font-semibold text-foreground">{{ metric.display }}</p>
+        <p v-if="metric.target" class="mt-1 text-xs text-muted-foreground">{{ t('slos.target') }}: {{ metric.target }}</p>
+        <p v-if="metric.outcome" class="mt-1 text-xs font-medium" :data-outcome="metric.outcome">
+          {{ t(`slos.outcome.${metric.outcome}`) }}
+        </p>
         <p v-if="metric.hint" class="mt-1 text-xs text-muted-foreground">{{ metric.hint }}</p>
       </div>
     </div>
