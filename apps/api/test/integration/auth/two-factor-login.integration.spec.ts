@@ -207,8 +207,9 @@ describeDb('two-step sign-in (PG)', () => {
   it('AC-7: an unknown well-formed recovery code is refused', async () => {
     const { challengeToken } = await challenge();
     const unknownCode = generateRecoveryCodes().find(code => !recoveryCodes.includes(code));
+    if (unknownCode === undefined) throw new Error('Expected a generated code not provisioned for this account');
     expect(unknownCode).toMatch(/^[A-Z2-7]{5}-[A-Z2-7]{5}$/);
-    const response = await complete({ challengeToken, recoveryCode: unknownCode! }).expect(403);
+    const response = await complete({ challengeToken, recoveryCode: unknownCode }).expect(403);
     expect(response.body.ret).toBe(40006);
     expect(await sessions()).toBe(0);
   });
