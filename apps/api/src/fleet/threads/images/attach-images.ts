@@ -1,19 +1,29 @@
 /**
- * thread-images US-005: the attach a send performs inside its own transaction.
+ * thread-images US-005/US-006: the attach a send performs inside its own transaction.
  *
  * `PrismaChatThreadRepository.sendMessage` calls this after the message row exists and before the
  * `THREAD_INPUT` command or the turn's job, so the message and its images commit together: a send that
  * fails afterwards leaves neither. Position comes from the caller's array order, never from `createdAt`,
  * so a client that names B before A gets B first in the message and for the runner.
  *
- * One row is taken by one message: every update matches `attachedAt` still null, so a row another send
- * already attached is left alone and is not answered as this message's image. The two projections at the
- * bottom are the only shapes that leave this module — the public message image (no bytes, no storage key)
- * and the runner's ref (id, mime, digest and size; never bytes, never the storage key).
+ * US-006 owns the refusals, and every one of them is thrown from inside that transaction so the message
+ * row it already wrote rolls back with it:
+ * - `validateImageIds` is the shape rule (an array of at most ten distinct ids in the upload id shape),
+ *   and both the project and the workspace send run it before their send transaction opens;
+ * - every named id must be the sender's own upload, unattached, unexpired, and in the thread's scope
+ *   (the thread's project, or no project for a workspace thread);
+ * - the images must total at most `THREAD_IMAGE_LIMITS.maxMessageBytes`;
+ * - one conditional `updateMany` takes every row at once, matching `attachedAt` still null, and a count
+ *   below the number of ids refuses the send. Two sends to different threads naming one image both read
+ *   it as free; only the first update matches, so exactly one send commits and the other rolls back.
+ * Positions are written after that counted update, in input order: `updateMany` sets one value for the
+ * whole set, so the per-row position needs its own write inside the same transaction.
  *
- * The eligibility rules (shape, ownership, scope, expiry, total size and the single counted update that
- * replaces the per-image updates below) are US-006's; this story is the valid attach path.
+ * The two projections at the bottom are the only shapes that leave this module — the public message image
+ * (no bytes, no storage key) and the runner's ref (id, mime, digest and size; never bytes, never the
+ * storage key).
  */
+import { ValidationAppException } from '@nathapp/nestjs-common';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { THREAD_IMAGE_LIMITS, type ThreadImageRef } from '../../common/thread-jobs';
 import type { ChatMessageImage } from '../domain/chat-thread.domain';
@@ -50,6 +60,27 @@ export const MESSAGE_IMAGES_INCLUDE = {
   select: { id: true, mime: true, width: true, height: true, expiredAt: true },
 } as const;
 
+/** The id shape an upload's id takes: `^[a-z0-9]{1,40}$`. */
+const IMAGE_ID = /^[a-z0-9]{1,40}$/;
+
+/**
+ * US-006: the shape of a send's `imageIds` — absent (or null) is the text-only send, otherwise an array of
+ * at most `THREAD_IMAGE_LIMITS.maxImages` distinct ids in the upload id shape.
+ *
+ * A malformed list is refused as `threads.input` with `reason: 'images'` before the send transaction opens,
+ * so nothing is read or written for it. The rule lives here, next to the attach that consumes the list, and
+ * both send services call it: the project route and the workspace route share one shape rule.
+ */
+export function validateImageIds(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  const invalid = (): ValidationAppException => new ValidationAppException({ reason: 'images' }, 'threads.input');
+  if (!Array.isArray(value)) throw invalid();
+  if (value.length > THREAD_IMAGE_LIMITS.maxImages) throw invalid();
+  if (value.some((id) => typeof id !== 'string' || !IMAGE_ID.test(id))) throw invalid();
+  if (new Set(value).size !== value.length) throw invalid();
+  return value as string[];
+}
+
 /** The public projection of one attached image, as every message read answers it. */
 export function toMessageImage(row: MessageImageRow): ChatMessageImage {
   return { id: row.id, mime: row.mime, width: row.width, height: row.height, expired: row.expiredAt !== null };
@@ -60,35 +91,60 @@ export function toThreadImageRef(row: AttachedImage): ThreadImageRef {
   return { id: row.id, mime: row.mime, sha256: row.sha256, sizeBytes: row.sizeBytes };
 }
 
+/** An image this send may not take: unknown, another uploader's, already attached, expired, or another scope's. */
+const imageInvalid = (): ValidationAppException => new ValidationAppException({}, 'threads.imageInvalid');
+
 /**
  * Attaches `input.imageIds` to `input.messageId`, in array order, and answers the images it attached.
  *
- * No ids is the plain text send: nothing is read and nothing is written. An id the fleet does not know
- * (or one this send could not take) is skipped rather than failing the send, which is what keeps a
- * malformed request US-006's refusal to make.
+ * No ids is the plain text send: nothing is read and nothing is written. Any refusal throws, which is what
+ * makes the caller's transaction roll back the message row it already created — the thread is left with no
+ * message and no command.
  */
 export async function attachImages(client: PrismaClient, input: AttachImagesInput): Promise<AttachedImage[]> {
   if (input.imageIds.length === 0) return [];
-  const wanted = [...new Set(input.imageIds)];
+  const wanted = [...input.imageIds];
+  // One read for the whole request: existence, ownership, scope, attach state, expiry and size come from the
+  // same snapshot, so a refusal below is judged on what the send actually named. `take` bounds the read to
+  // the most ids a legal message may carry (the shape rule refuses anything longer before this point).
   const rows = await client.chatImage.findMany({
-    where: { id: { in: wanted }, attachedAt: null },
-    // The per-message cap bounds the read: a request naming more ids than a message may carry reads no more
-    // than a legal message can hold (US-006 refuses the oversized request itself).
+    where: { id: { in: wanted } },
     take: THREAD_IMAGE_LIMITS.maxImages,
-    select: { id: true, mime: true, sha256: true, sizeBytes: true, width: true, height: true, expiredAt: true },
+    select: { id: true, uploaderId: true, projectId: true, attachedAt: true, mime: true, sha256: true, sizeBytes: true, width: true, height: true, expiredAt: true },
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const attachedAt = new Date();
-  const attached: AttachedImage[] = [];
-  for (const [position, id] of input.imageIds.entries()) {
+  // A missing row is an unknown id, an id of another uploader, one already attached, an expired one, or one
+  // uploaded into another scope: every one of them is the same refusal, and none of them is attachable.
+  if (rows.length !== wanted.length) throw imageInvalid();
+  let totalBytes = 0;
+  for (const id of wanted) {
     const row = byId.get(id);
-    if (!row) continue;
-    const { count } = await client.chatImage.updateMany({
-      where: { id, attachedAt: null },
-      data: { threadId: input.threadId, messageId: input.messageId, position, attachedAt },
-    });
-    if (count === 0) continue;
-    attached.push(row);
+    if (!row || row.uploaderId !== input.senderId || row.attachedAt !== null || row.expiredAt !== null || row.projectId !== input.projectId) {
+      throw imageInvalid();
+    }
+    totalBytes += row.sizeBytes;
+  }
+  if (totalBytes > THREAD_IMAGE_LIMITS.maxMessageBytes) throw new ValidationAppException({}, 'threads.imagesTooLarge');
+
+  // The single counted update: it takes every row at once and only while the row is still unattached, so a
+  // send that loses a race to another thread's send matches fewer rows than it named and is refused here.
+  const attachedAt = new Date();
+  const { count } = await client.chatImage.updateMany({
+    where: { id: { in: wanted }, attachedAt: null },
+    data: { threadId: input.threadId, messageId: input.messageId, attachedAt },
+  });
+  if (count !== wanted.length) throw imageInvalid();
+  // The counted update cannot vary a column per row, so position (the client's array order) is written after it,
+  // still inside the send's transaction: the rows are this message's own by now, so nothing can take them again.
+  for (const [position, id] of wanted.entries()) {
+    await client.chatImage.update({ where: { id }, data: { position } });
+  }
+  const attached: AttachedImage[] = [];
+  for (const id of wanted) {
+    const row = byId.get(id);
+    // Unreachable: every id has a row (the length check above) and the shape rule refuses duplicates.
+    if (!row) throw imageInvalid();
+    attached.push({ id: row.id, mime: row.mime, width: row.width, height: row.height, expiredAt: row.expiredAt, sha256: row.sha256, sizeBytes: row.sizeBytes });
   }
   return attached;
 }
