@@ -87,7 +87,7 @@ const mockUser = {
           useValue: { can: vi.fn(async () => ({ allowed: true, reason: 'granted' })) },
         },
         // account-2fa: the sign-in completion route lists `TwoFactorChallengeGuard` and
-        // `TwoFactorCodeGuard`, so the module context instantiates both and their dependencies have to
+        // `TwoFactorForceGuard`, so the module context instantiates both and their dependencies have to
         // resolve here. This suite asserts the controller's metadata and handlers, never a 2FA decision.
         { provide: PrismaTwoFactorChallengeStore, useValue: { issue: vi.fn(), claimAttempt: vi.fn(), consume: vi.fn() } },
         { provide: RecoveryCodeService, useValue: { consume: vi.fn(async () => true), replace: vi.fn(), remaining: vi.fn() } },

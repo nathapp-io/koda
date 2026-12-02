@@ -5,7 +5,7 @@ import { currentContext, type ActionContext } from '../../action-context/action-
 import { currentBookkeepingReason, type BookkeepingReason } from '../../action-context/audit-coverage';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { RecoveryCodeService } from './recovery-code.service';
-import { hashRecoveryCode } from './recovery-codes';
+import { hashRecoveryCode } from '@nathapp/nestjs-auth-2fa';
 
 /**
  * two-factor-core-guard US-002 — the library's helper is *wrapped*, not replaced: it answers the same
@@ -49,7 +49,7 @@ describe('RecoveryCodeService.replace', () => {
     expect(new Set(codes).size).toBe(10);
     for (const code of codes) expect(code).toMatch(/^[A-Z2-7]{5}-[A-Z2-7]{5}$/);
     // Nothing is preserved on the enable path (US-003): the replacement is blanket.
-    expect(repo.replaceRecoveryCodes.mock.calls).toEqual([['u1', codes.map(hashRecoveryCode), undefined]]);
+    expect(repo.replaceRecoveryCodes.mock.calls).toEqual([['u1', codes.map((code) => hashRecoveryCode(code)), undefined]]);
   });
 
   it('never hands the repository a plaintext code', async () => {
@@ -79,7 +79,7 @@ describe('RecoveryCodeService.replace', () => {
 
     expect(codes).toHaveLength(10);
     expect(repo.replaceRecoveryCodes.mock.calls).toEqual([
-      ['u1', codes.map(hashRecoveryCode), hashRecoveryCode(authorizing)],
+      ['u1', codes.map((code) => hashRecoveryCode(code)), hashRecoveryCode(authorizing)],
     ]);
   });
 

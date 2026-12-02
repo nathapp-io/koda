@@ -114,7 +114,7 @@ export { KODA_TOKEN_COOKIE, KODA_REFRESH_COOKIE };
     // account-2fa US-001: registers @nathapp/nestjs-auth-2fa. US-002 wires the account routes
     // (`TwoFactorController`); the sign-in step and the library's guards arrive in US-003..US-008.
     TwoFactorModule,
-    // two-factor core-guard US-002: `TwoFactorCodeGuard` is applied by this module's controllers, so Nest
+    // two-factor core-guard US-002: `TwoFactorForceGuard` is applied by this module's controllers, so Nest
     // instantiates it in *this* module's injector and resolves its constructor here. Its recovery store now
     // belongs to the leaf store module (the library's `recoveryCodes` registration injects it there), so the
     // store module is imported for the guard alone. US-003 replaces the guard on these routes and US-004

@@ -21,7 +21,6 @@ import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { PrismaTwoFactorRepository } from './prisma-two-factor.repository';
 import { RecoveryCodeService } from './recovery-code.service';
-import { TwoFactorCodeGuard } from './two-factor-code.guard';
 import { TwoFactorStepUpGuard } from './two-factor-step-up.guard';
 import { PrismaTwoFactorChallengeStore } from './two-factor-challenge.store';
 

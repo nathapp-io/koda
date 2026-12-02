@@ -5,7 +5,7 @@ import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { grantKeys, seedWaitPolicy } from '../../../src/approvals/test-helpers/approval-fixtures';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
-import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
+import { generateRecoveryCodes, hashRecoveryCode } from '@nathapp/nestjs-auth-2fa';
 import { TwoFactorService } from '../../../src/auth/two-factor/two-factor.service';
 import { AUTH_CFG } from '../../../src/config/auth.config';
 import { AuditRecorder } from '../../../src/audit/audit-recorder.service';

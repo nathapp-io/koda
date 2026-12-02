@@ -3,7 +3,7 @@ import * as bcrypt from 'bcrypt';
 import { authenticator } from 'otplib';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
-import { hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
+import { hashRecoveryCode } from '@nathapp/nestjs-auth-2fa';
 import { PrismaTwoFactorChallengeStore } from '../../../src/auth/two-factor/two-factor-challenge.store';
 import { PrismaTwoFactorRepository } from '../../../src/auth/two-factor/prisma-two-factor.repository';
 import { PrismaAuthRepository } from '../../../src/auth/prisma-auth.repository';
@@ -165,7 +165,7 @@ describeDb('account 2FA enable (PG)', () => {
 
     const rows = await recoveryCodes();
     expect(rows).toHaveLength(10);
-    expect(rows.map(({ codeHash }) => codeHash).sort()).toEqual(codes.map(hashRecoveryCode).sort());
+    expect(rows.map(({ codeHash }) => codeHash).sort()).toEqual(codes.map((code) => hashRecoveryCode(code)).sort());
     expect(rows.every(({ usedAt }) => usedAt === null)).toBe(true);
   });
 
@@ -205,7 +205,7 @@ describeDb('account 2FA enable (PG)', () => {
 
     expect(response.body).toMatchObject({ ret: 409, message: 'Two-factor authentication is already on' });
     expect(await storedHashes()).toEqual(before);
-    expect(await storedHashes()).toEqual(first.map(hashRecoveryCode).sort());
+    expect(await storedHashes()).toEqual(first.map((code) => hashRecoveryCode(code)).sort());
   });
 
   it('AC-8: two concurrent enables with adjacent-step codes answer one 200 and one 409', async () => {
@@ -227,7 +227,7 @@ describeDb('account 2FA enable (PG)', () => {
     const winner = responses.find(({ status: code }) => code === 200);
     expect(winner).toBeDefined();
     const codes = data<EnableBody>(winner as request.Response).recoveryCodes;
-    expect(await storedHashes()).toEqual(codes.map(hashRecoveryCode).sort());
+    expect(await storedHashes()).toEqual(codes.map((code) => hashRecoveryCode(code)).sort());
   });
 
   it('AC-10: enable records one audit entry with the manage key and the account as its resource', async () => {
@@ -345,7 +345,7 @@ describeDb('account 2FA enable (PG)', () => {
       // never a 500 from a deadlock, which is what the factor-row-first order produced.
       expect([enrollment.status, activation.status].sort()).toEqual([200, 409]);
       const winner = enrollment.status === 200 ? data<EnableBody>(enrollment) : data<EnableBody>(activation);
-      expect(await storedHashes()).toEqual(winner.recoveryCodes.map(hashRecoveryCode).sort());
+      expect(await storedHashes()).toEqual(winner.recoveryCodes.map((code) => hashRecoveryCode(code)).sort());
       expect((await row())?.enabledAt).toBeInstanceOf(Date);
     }
     finally {

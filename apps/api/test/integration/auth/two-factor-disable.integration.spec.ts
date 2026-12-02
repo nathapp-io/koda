@@ -6,7 +6,7 @@ import { NathApplication } from '@nathapp/nestjs-app';
 import { JwtStrategyProvider } from '@nathapp/nestjs-auth';
 import { AUTH_CFG } from '../../../src/config/auth.config';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
-import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
+import { generateRecoveryCodes, hashRecoveryCode } from '@nathapp/nestjs-auth-2fa';
 import { PrismaTwoFactorChallengeStore, hashChallengeToken, passwordFingerprint } from '../../../src/auth/two-factor/two-factor-challenge.store';
 import { RecoveryCodeService } from '../../../src/auth/two-factor/recovery-code.service';
 import { AuthSessionService } from '../../../src/auth/sessions/auth-session.service';
@@ -109,7 +109,7 @@ describeDb('account 2FA disable (PG)', () => {
     const preserved = await db.twoFactorRecoveryCode.findUniqueOrThrow({ where: { userId_codeHash: { userId, codeHash: preservedHash } } });
     expect(preserved.usedAt).toBeInstanceOf(Date);
     expect(await db.twoFactorRecoveryCode.count({ where: { userId, codeHash: { not: preservedHash } } })).toBe(10);
-    const oldOther = await db.twoFactorRecoveryCode.findMany({ where: { userId, codeHash: { in: recoveryCodes.slice(1).map(hashRecoveryCode) } } });
+    const oldOther = await db.twoFactorRecoveryCode.findMany({ where: { userId, codeHash: { in: recoveryCodes.slice(1).map((code) => hashRecoveryCode(code)) } } });
     expect(oldOther).toHaveLength(0);
   });
 

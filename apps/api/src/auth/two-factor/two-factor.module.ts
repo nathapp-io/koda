@@ -15,7 +15,6 @@ import { InstanceSecurityService } from './instance-security.service';
 import { KodaTwoFactorSettingProvider } from './koda-two-factor-setting.provider';
 import { PrismaTotpReplayStore } from './prisma-totp-replay.store';
 import { RecoveryCodeService } from './recovery-code.service';
-import { TwoFactorCodeGuard } from './two-factor-code.guard';
 import { TwoFactorStepUpGuard } from './two-factor-step-up.guard';
 import { TwoFactorChallengeGuard } from './two-factor-challenge.guard';
 import { PrismaTwoFactorChallengeStore } from './two-factor-challenge.store';
@@ -42,13 +41,12 @@ import { TwoFactorService } from './two-factor.service';
  *
  * two-factor core-guard US-002 moves `RecoveryCodeService` down to `TwoFactorStoreModule` — the library's
  * `recoveryCodes` registration injects it, and that factory sees only what its own `imports` export — and
- * registers it as the library's recovery store. `TwoFactorService` and `TwoFactorCodeGuard` still receive
- * it, as one of this module's imports' exports; this module neither declares nor re-exports it.
+ * registers it as the library's recovery store. The service and the library guard use the instance exported
+ * by `TwoFactorStoreModule`; this module neither declares nor re-exports it.
  *
- * US-004 adds the two library-shaped guards the code routes list. The library module provides its guards
- * nowhere, so `TwoFactorForceGuard` is a provider here — its four tokens come from the dynamic module
- * above, which exports them — and `TwoFactorCodeGuard` wraps it with recovery-code consumption. Both are
- * exported for the same reason the others are: the controller that applies them lives in `AuthModule`.
+ * US-004 routes the code checks through the library's `TwoFactorForceGuard`; it is provided here because
+ * the library module provides no guards, and its four tokens come from the dynamic module above. It is
+ * exported for the same reason as the other route guards: the controller that applies it lives in `AuthModule`.
  *
  * US-005 adds the sign-in challenge the disable route deletes: `PrismaTwoFactorChallengeStore` (its writes) and
  * `TwoFactorChallengeGuard` (the claim a sign-in route makes before checking a code). They live here, not
@@ -95,7 +93,7 @@ import { TwoFactorService } from './two-factor.service';
   ],
   controllers: [InstanceSecurityController],
   providers: [
-    TwoFactorService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorCodeGuard, TwoFactorStepUpGuard,
+    TwoFactorService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorStepUpGuard,
     PrismaTwoFactorChallengeStore, TwoFactorChallengeGuard, InstanceSecurityService, InstanceSecurityRouteCommands,
   ],
   exports: [
@@ -103,7 +101,6 @@ import { TwoFactorService } from './two-factor.service';
     TwoFactorService,
     CurrentPasswordGuard,
     TwoFactorForceGuard,
-    TwoFactorCodeGuard,
     TwoFactorStepUpGuard,
     PrismaTwoFactorChallengeStore,
     TwoFactorChallengeGuard,

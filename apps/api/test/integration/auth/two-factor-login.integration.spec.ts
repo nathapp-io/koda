@@ -4,7 +4,7 @@ import { authenticator } from 'otplib';
 import request from 'supertest';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
-import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
+import { generateRecoveryCodes, hashRecoveryCode } from '@nathapp/nestjs-auth-2fa';
 import { RecoveryCodeService } from '../../../src/auth/two-factor/recovery-code.service';
 import {
   CHALLENGE_TTL_SECONDS,

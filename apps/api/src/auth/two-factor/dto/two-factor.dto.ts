@@ -97,7 +97,7 @@ export class TwoFactorEnableDto {
  * `password` and `recoveryCode` are read by guards, which run before the validation pipe; the decorators
  * only keep them on the whitelisted body the handler receives and describe the contract. Neither is
  * `@IsNotEmpty()`: a missing password is `CurrentPasswordGuard`'s 403 and a missing code is
- * `TwoFactorCodeGuard`'s 403/40005, and a field validation 400 would answer first.
+ * `TwoFactorForceGuard`'s 403/40005, and a field validation 400 would answer first.
  */
 export class TwoFactorRecoveryCodesRequestDto {
   @ApiProperty({

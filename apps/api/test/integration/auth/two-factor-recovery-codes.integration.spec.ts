@@ -6,7 +6,7 @@ import type { IPrincipal } from '@nathapp/nestjs-auth';
 import { NathApplication } from '@nathapp/nestjs-app';
 import { hashRecoveryCode as coreHashRecoveryCode } from '@nathapp/nestjs-auth-2fa';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
-import { generateRecoveryCodes, hashRecoveryCode } from '../../../src/auth/two-factor/recovery-codes';
+import { generateRecoveryCodes, hashRecoveryCode } from '@nathapp/nestjs-auth-2fa';
 import { RecoveryCodeService } from '../../../src/auth/two-factor/recovery-code.service';
 import { TwoFactorModule } from '../../../src/auth/two-factor/two-factor.module';
 import { TwoFactorService } from '../../../src/auth/two-factor/two-factor.service';
@@ -22,7 +22,7 @@ import { fixtureDb, withTestActor } from '../../helpers/action-context';
  *
  * Every case goes through the booted API (real guards, pipes, filters, i18n and the Prisma write guard) and
  * a real authenticator, so what is exercised is the whole chain the account page uses: `RequiresGuard`, then
- * `CurrentPasswordGuard`, then `TwoFactorCodeGuard` — which consumes a recovery code or delegates to the
+ * `CurrentPasswordGuard`, then `TwoFactorForceGuard` — which consumes a recovery code or delegates to the
  * library force guard — and then the regeneration itself.
  *
  * The enrolled account is seeded rather than enrolled through `POST /auth/2fa/enable`: the secret is the test's
@@ -135,7 +135,7 @@ describeDb('account 2FA recovery-code regeneration (PG)', () => {
     expect(new Set(codes).size).toBe(10);
     for (const code of codes) expect(code).toMatch(CODE_PATTERN);
     // The set the client was handed is the set the account can use.
-    expect(await storedHashes()).toEqual(codes.map(hashRecoveryCode).sort());
+    expect(await storedHashes()).toEqual(codes.map((code) => hashRecoveryCode(code)).sort());
   });
 
   it('AC-6: after a regeneration a code from the set before it is refused with 403 and 40006', async () => {
@@ -162,7 +162,7 @@ describeDb('account 2FA recovery-code regeneration (PG)', () => {
     const rows = await codeRows();
     expect(rows).toHaveLength(11);
     expect(rows.filter(({ usedAt }) => usedAt === null).map(({ codeHash }) => codeHash).sort()).toEqual(
-      codes.map(hashRecoveryCode).sort(),
+      codes.map((code) => hashRecoveryCode(code)).sort(),
     );
   });
 
@@ -186,7 +186,7 @@ describeDb('account 2FA recovery-code regeneration (PG)', () => {
     expect(response.body).toMatchObject({ ret: 40003, message: 'The current password is incorrect' });
     expect((await codeRow(before[0]))?.usedAt).toBeNull();
     // Nothing was replaced either: the printed set is exactly the one seeded.
-    expect(await storedHashes()).toEqual(before.map(hashRecoveryCode).sort());
+    expect(await storedHashes()).toEqual(before.map((code) => hashRecoveryCode(code)).sort());
   });
 
   it('AC-9: neither a TOTP nor a recovery code answers 403 with 40005', async () => {
@@ -280,7 +280,7 @@ describeDb('account 2FA recovery-code regeneration (PG)', () => {
     const usable = rows.filter(({ usedAt }) => usedAt === null).map(({ codeHash }) => codeHash).sort();
     expect(usable).toHaveLength(10);
     // Exactly one of the two answered sets is the usable one — never a mix of the two.
-    const candidates = [first.recoveryCodes.map(hashRecoveryCode).sort(), second.recoveryCodes.map(hashRecoveryCode).sort()];
+    const candidates = [first.recoveryCodes.map((code) => hashRecoveryCode(code)).sort(), second.recoveryCodes.map((code) => hashRecoveryCode(code)).sort()];
     expect(candidates).toContainEqual(usable);
   });
 
