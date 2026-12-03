@@ -129,6 +129,12 @@ describe('readRepoMcp', () => {
     expect(result.servers).not.toHaveProperty('graph');
   });
 
+  test('unlocked command server named constructor is not inherited from the lock object', async () => {
+    const result = await readRepoMcp(input(setup({ mcp: { servers: { constructor: commandServer } } }, { version: 1, servers: {} })));
+    expect(result.unlocked).toEqual(['constructor']);
+    expect(Object.hasOwn(result.servers, 'constructor')).toBe(false);
+  });
+
   test('AC-13: retains command servers pinned by the lock', async () => {
     const result = await readRepoMcp(input(setup({ mcp: { servers: { graph: commandServer } } }, pinnedLock)));
     expect(result.servers).toHaveProperty('graph');

@@ -82,7 +82,7 @@ export async function readRepoMcp({ git, repoDir, baseRef }: ReadRepoMcpInput): 
       warnings.push(`MCP: repository server ${id} uses a reserved id; skipped`);
       continue;
     }
-    if (server.command !== undefined && lock?.servers[id] === undefined) {
+    if (server.command !== undefined && !(lock && Object.hasOwn(lock.servers, id))) {
       unlocked.push(id);
       continue;
     }
