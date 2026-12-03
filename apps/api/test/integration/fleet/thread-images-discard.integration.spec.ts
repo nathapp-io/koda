@@ -108,8 +108,10 @@ describeIntegration('thread image discard (PG, pre-release review R5)', () => {
   it('R5-3: another user cannot remove an upload that is not theirs (404, kept)', async () => {
     const { id } = data<{ id: string }>(await upload(PROJECT_PATH, world.tokens.dev).expect(201));
 
-    await discard(`${PROJECT_PATH}/${id}`, world.tokens.root).expect(404);
+    const res = await discard(`${PROJECT_PATH}/${id}`, world.tokens.root).expect(404);
 
+    // The same message the image read routes answer.
+    expect(res.body.message).toBe('Image not found');
     expect(await db.chatImage.findUnique({ where: { id } })).not.toBeNull();
     expect(stored(id)).toBe(true);
   });

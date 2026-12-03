@@ -187,7 +187,8 @@ function mcpStatusLine(
     description: cutTo(entry.description, MCP_DESCRIPTION_MAX_CHARS),
   }));
   let omitted = (status.withheldOmitted ?? 0) + (status.withheld.length - withheld.length);
-  let droppedServers = Math.max(0, status.servers.length - servers.length);
+  const cappedServers = Math.max(0, status.servers.length - servers.length);
+  let droppedServers = 0;
   let line: Record<string, unknown> = {};
   for (;;) {
     // Every candidate is measured whole, the `withheldOmitted` field the drops add included, so the line that is
@@ -204,6 +205,9 @@ function mcpStatusLine(
     if (servers.length === 0) break;
     servers.pop();
     droppedServers += 1;
+  }
+  if (cappedServers > 0) {
+    warn(`dropped ${cappedServers} server entries from the mcp_status line (${MCP_SERVERS_MAX}-server limit)`);
   }
   if (droppedServers > 0) {
     warn(`dropped ${droppedServers} server entries from the mcp_status line (${MCP_STATUS_MAX_BYTES}-byte limit)`);

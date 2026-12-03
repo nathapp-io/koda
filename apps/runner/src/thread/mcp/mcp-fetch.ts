@@ -133,6 +133,8 @@ export function createMcpFetch(options: McpFetchOptions): typeof fetch {
     const transport = options.fetch ?? (allowlisted ? allowlistedTransport : checkedTransport);
     const response = await transport(input, { ...init, redirect: 'manual' });
     if (response.status >= 300 && response.status < 400) {
+      // The answer is refused, so its body is never read: cancel it, which releases the connection now.
+      await response.body?.cancel().catch(() => undefined);
       throw new McpAddressError(`MCP server ${host} redirected; redirects are not followed`);
     }
     return response;

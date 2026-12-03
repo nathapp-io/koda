@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
 import type { KodaPrincipal } from '../../../auth/principal/koda-principal.types';
@@ -52,6 +52,8 @@ type ThreadImageArtifactStore = Pick<ArtifactStore, 'put' | 'delete' | 'get'>;
  */
 @Injectable()
 export class ThreadImagesService {
+  private readonly logger = new Logger(ThreadImagesService.name);
+
   constructor(
     @Inject(CHAT_IMAGE_REPOSITORY) private readonly images: ChatImageRepository,
     @Inject(ARTIFACT_STORE) private readonly store: ThreadImageArtifactStore,
@@ -188,7 +190,7 @@ export class ThreadImagesService {
     const removed = await this.audit.audited(
       async () => {
         const image = await this.images.deleteUnattachedOwned(imageId, callerId, scope.projectId);
-        if (image === null) throw new NotFoundAppException();
+        if (image === null) throw new ThreadImageException(404, 'threads.imageNotFound');
         return image;
       },
       (image) => ({
@@ -201,8 +203,11 @@ export class ThreadImagesService {
     );
     try {
       await this.store.delete(removed.storageKey);
-    } catch {
+    } catch (error) {
       // The row is gone, so the upload is removed and its quota slot free; only the bytes are orphaned.
+      this.logger.warn(
+        `Removed unsent upload ${removed.id} but left its bytes behind: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 }
