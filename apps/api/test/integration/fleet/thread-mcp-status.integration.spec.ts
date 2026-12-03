@@ -237,6 +237,17 @@ describeIntegration('fleet thread mcp_status ingest (PG, US-008)', () => {
     expect(await pending(docs.serverId)).toEqual([]);
   });
 
+  it('US-008 AC-12: a tool approved under a different hash stays pending, so a schema change is re-approvable', async () => {
+    const s = await fresh('mcp-ac12-changed');
+    const docs = await mcpServer({ approvedTools: { search: HASH } });
+
+    await put(s, [started(), statusLine({ withheld: [
+      withheld(docs.serverId, { name: 'search', reason: 'schema-changed', schemaHash: OTHER_HASH }),
+    ] })]);
+
+    expect(await pending(docs.serverId)).toEqual([pendingEntry({ reason: 'schema-changed', schemaHash: OTHER_HASH })]);
+  });
+
   it('US-008 AC-13: a line with only source repo withheld entries changes no ProjectMcpServer row', async () => {
     const s = await fresh('mcp-ac13');
     const docs = await mcpServer();

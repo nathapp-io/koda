@@ -205,9 +205,13 @@ export class PrismaProjectMcpRepository
   }
 
   /**
-   * The ingest's write (US-008): replaces `pendingTools` with the supplied list minus names currently
-   * in the row's approvals. Filtering and writing happen in one statement scoped to the project and
+   * The ingest's write (US-008): replaces `pendingTools` with the supplied list minus the names this row has already
+   * approved *at the hash the session reports*. Filtering and writing happen in one statement scoped to the project and
    * server, so an ingest racing an approval cannot reintroduce an approved name.
+   *
+   * The hash is part of the comparison (thread-mcp US-008 F2): a tool whose schema changed hashes differently from the
+   * approval on file, so it stays pending and a human can re-approve the new schema. Comparing by name alone would hide
+   * every schema change from the approval inbox for good.
    */
   async replacePendingTools(
     projectId: string,
@@ -221,7 +225,8 @@ export class PrismaProjectMcpRepository
             SELECT COALESCE(jsonb_agg(item.entry ORDER BY item.ordinality), '[]'::jsonb)
             FROM jsonb_array_elements(${entriesJson}::jsonb)
               WITH ORDINALITY AS item(entry, ordinality)
-            WHERE NOT (COALESCE(server."approvedTools", '{}'::jsonb) ? (item.entry ->> 'name'))
+            WHERE (COALESCE(server."approvedTools", '{}'::jsonb) ->> (item.entry ->> 'name'))
+                  IS DISTINCT FROM (item.entry ->> 'schemaHash')
           ),
           "updatedAt" = CURRENT_TIMESTAMP
       WHERE server."projectId" = ${projectId} AND server."serverId" = ${serverId}

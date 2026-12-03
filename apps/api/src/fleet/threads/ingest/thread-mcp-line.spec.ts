@@ -56,6 +56,21 @@ describe('parseThreadLine mcp_status lines (US-008)', () => {
     expect(parsed.withheld.map(({ serverId }) => serverId)).toEqual(['good']);
   });
 
+  it('US-008 AC-2: drops a server entry whose optional reason is present but not a string', () => {
+    const parsed = asMcpStatus(parseThreadLine(JSON.stringify({
+      type: 'mcp_status',
+      at: AT,
+      servers: [
+        serverEntry({ id: 'bad-reason', state: 'dropped', reason: 42 }),
+        serverEntry({ id: 'null-reason', state: 'dropped', reason: null }),
+        serverEntry({ id: 'kept' }),
+      ],
+      withheld: [],
+    })));
+
+    expect(parsed.servers.map(({ id }) => id)).toEqual(['kept']);
+  });
+
   it('US-008 AC-3: cuts a 600-character description to 500 characters', () => {
     const description = 'd'.repeat(600);
     const parsed = asMcpStatus(parseThreadLine(JSON.stringify({

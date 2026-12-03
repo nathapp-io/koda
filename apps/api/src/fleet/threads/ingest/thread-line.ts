@@ -363,17 +363,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const cutTo = (value: string, max: number): string =>
   [...value].slice(0, max).join('');
 
-/** One `servers` entry, or null when a required field is missing or wrongly typed. */
+/** One `servers` entry, or null when a field is missing or wrongly typed. */
 function parseMcpServerEntry(value: unknown): McpStatusThreadServerEntry | null {
   if (!isRecord(value) || !isString(value.id)) return null;
   if (!MCP_SOURCES.has(value.source) || !MCP_TRANSPORTS.has(value.transport) || !MCP_STATES.has(value.state)) return null;
+  // `reason` is optional, but a value that is there and is not a string is a wrongly typed field: the whole entry
+  // goes, as it does for any other field (a `null` reason included — the protocol's field is a string or absent).
+  if (value.reason !== undefined && !isString(value.reason)) return null;
   const entry: McpStatusThreadServerEntry = {
     id: cutTo(value.id, MCP_NAME_MAX),
     source: value.source as McpStatusThreadServerEntry['source'],
     transport: value.transport as McpStatusThreadServerEntry['transport'],
     state: value.state as McpStatusThreadServerEntry['state'],
   };
-  // The drop reason is optional: a malformed one is dropped and the server entry kept.
   if (isString(value.reason)) entry.reason = cutTo(value.reason, MCP_REASON_MAX);
   return entry;
 }
