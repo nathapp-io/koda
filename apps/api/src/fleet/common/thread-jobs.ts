@@ -4,7 +4,7 @@ import type { ChatThreadKind, ThreadAgent, ThreadCommandType, ThreadWebSearchBac
 export type {
   AcpProbeError, AcpProbeErrorCode, ChatThreadKind, ProjectRepoAssign, ProjectRepoUnavailable,
   ThreadAction, ThreadAcpOffer, ThreadAgent, ThreadAnswerPayload, ThreadAssign, ThreadBackend, ThreadBackends, ThreadCommandType,
-  ThreadMode, ThreadInputPayload, ThreadSkill, ThreadSkillSource, ThreadWebAssign, ThreadWebSearchBackend,
+  ThreadMode, ThreadImageRef, ThreadInputPayload, ThreadSkill, ThreadSkillSource, ThreadWebAssign, ThreadWebSearchBackend,
 } from '@nathapp/fleet-protocol';
 
 export const THREAD_JOB_KIND = 'THREAD' as const;
@@ -22,6 +22,15 @@ export function isThreadKind(command: string): command is typeof THREAD_JOB_KIND
 export const THREAD_COMMAND_TYPES: readonly ThreadCommandType[] = ['THREAD_INPUT', 'THREAD_ANSWER', 'THREAD_STOP_TURN', 'THREAD_CLOSE', 'THREAD_PUBLISH'];
 
 export const THREAD_LIMITS = { messageMaxBytes: 32_768, maxNativeModels: 32, maxAcpAgents: 8, maxArchivedThreadIds: 100 } as const;
+
+/** Mirror of the package's THREAD_IMAGE_LIMITS; the API runtime image does not ship workspace values. */
+export const THREAD_IMAGE_LIMITS = {
+  maxImages: 10,
+  maxImageBytes: 3_932_160,
+  maxMessageBytes: 15_728_640,
+  maxUnattachedPerUser: 20,
+  mimeTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
+} as const;
 
 /** Mirror of the package's PROJECT_CODE_LIMITS (fleet S5b); thread-jobs.spec.ts pins them equal. */
 export const PROJECT_CODE_LIMITS = { maxRepos: 10, maxUnavailable: 50 } as const;

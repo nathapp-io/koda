@@ -4,6 +4,8 @@ import { ThreadsController } from './threads.controller';
 import { ThreadEventsController, ThreadEventsGuard } from './thread-events.controller';
 import { ThreadsService } from './threads.service';
 import { CHAT_THREAD_REPOSITORY } from './domain/chat-thread.domain';
+import { CHAT_IMAGE_REPOSITORY } from './images/chat-image.repository';
+import { PrismaChatImageRepository } from './images/prisma-chat-image.repository';
 import { ProjectBriefService } from './project-brief.service';
 import { ThreadsModule } from './threads.module';
 import { ThreadRouteCommands } from './thread-route.commands';
@@ -36,6 +38,25 @@ describe('ThreadsModule', () => {
       expect(moduleRef.get(WorkspaceThreadRouteCommands)).toBeInstanceOf(WorkspaceThreadRouteCommands);
       expect(moduleRef.get(CHAT_THREAD_REPOSITORY)).toBeDefined();
       expect(moduleRef.get(ProjectBriefService)).toBeInstanceOf(ProjectBriefService);
+      expect(moduleRef.get(CHAT_IMAGE_REPOSITORY)).toBeInstanceOf(PrismaChatImageRepository);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  // thread-images US-003: the image repository is module-internal — the image service (US-004) is
+  // provided here too, and no other module may read images through the repository.
+  it('provides CHAT_IMAGE_REPOSITORY to its own module only and never exports it', async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [GlobalStubsModule, ThreadsModule] }).compile();
+    try {
+      expect(() => moduleRef.get(CHAT_IMAGE_REPOSITORY, { strict: true })).toThrow();
+      expect(moduleRef.select(ThreadsModule).get(CHAT_IMAGE_REPOSITORY, { strict: true })).toBe(
+        moduleRef.select(ThreadsModule).get(PrismaChatImageRepository, { strict: true }),
+      );
+
+      const exported = (Reflect.getMetadata('exports', ThreadsModule) ?? []) as unknown[];
+      expect(exported).not.toContain(CHAT_IMAGE_REPOSITORY);
+      expect(exported).not.toContain(PrismaChatImageRepository);
     } finally {
       await moduleRef.close();
     }

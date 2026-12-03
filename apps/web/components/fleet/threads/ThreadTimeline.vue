@@ -23,6 +23,8 @@ const props = withDefaults(defineProps<{
   jobs?: { plan: FleetJobDto | null; run: FleetJobDto | null }
   /** The project slug, for the links on the job cards. */
   slug?: string
+  /** Scoped authenticated image endpoint for this thread. */
+  imageBasePath?: string
 }>(), {
   jobs: () => ({ plan: null, run: null }),
   slug: '',
@@ -61,7 +63,7 @@ function onAnswer(requestId: string, text: string): void {
       {{ t('fleet.threads.detail.contextReset') }}
     </div>
     <template v-for="entry in entries" :key="entry.key">
-      <FleetThreadsThreadMessage v-if="entry.kind === 'message'" :message="entry.message" :slug="props.slug" />
+      <FleetThreadsThreadMessage v-if="entry.kind === 'message'" :message="entry.message" :slug="props.slug" :image-base-path="props.imageBasePath" />
       <FleetThreadsThreadWriteMarker v-else-if="entry.kind === 'write'" :write="entry.write" />
       <FleetThreadsThreadJobCard
         v-else

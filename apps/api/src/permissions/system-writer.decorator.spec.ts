@@ -24,6 +24,7 @@ import { OutboxRetentionProcessor } from '../outbox/outbox-retention.processor';
 import { AuditRetentionProcessor } from '../audit/audit-retention.processor';
 import { WebhookDeliveryRetentionProcessor } from '../webhook-security/webhook-delivery-retention.processor';
 import { ApprovalRetentionProcessor } from '../approvals/approval-retention.processor';
+import { ThreadImageRetentionProcessor } from '../fleet/threads/images/thread-image-retention.processor';
 import { CronOptimizeStrategy } from '../rag/strategies/cron-optimize.strategy';
 import { CounterOptimizeStrategy } from '../rag/strategies/counter-optimize.strategy';
 import { ManualOptimizeStrategy } from '../rag/strategies/manual-optimize.strategy';
@@ -78,6 +79,8 @@ const writers = new Map<Function, string>([
   [AuditRetentionProcessor, 'system.audit.retention'],
   // review-1119 US-003: the nightly settled-approval-request purge.
   [ApprovalRetentionProcessor, 'system.approval.retention'],
+  // thread-images US-010: the nightly attached-image expiry and stale-upload sweep.
+  [ThreadImageRetentionProcessor, 'system.thread-image.retention'],
   [CronOptimizeStrategy, 'system.rag.optimize'],
   [CounterOptimizeStrategy, 'system.rag.optimize'],
   [ManualOptimizeStrategy, 'system.rag.optimize'],
@@ -127,7 +130,7 @@ describe('@SystemWriter', () => {
   it('AC-4: reads the complete class-to-key declaration map', () => {
     const actual = new Map([...writers].map(([writer]) => [writer.name, reflector.get<string>(SYSTEM_WRITER_METADATA, writer)]));
     const expected = new Map([...writers].map(([writer, key]) => [writer.name, key]));
-    expect(writers).toHaveLength(47);
+    expect(writers).toHaveLength(48);
     expect(actual).toEqual(expected);
   });
 

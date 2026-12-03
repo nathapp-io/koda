@@ -1,0 +1,93 @@
+import { createHash } from 'crypto';
+import { Readable } from 'stream';
+import type { AuditRecorder } from '../../../audit/audit-recorder.service';
+import type { ArtifactStore } from '../../artifacts/artifact-store';
+import type { ChatImage, ChatImageRepository } from './chat-image.repository';
+import { ThreadImagesService } from './thread-images.service';
+
+const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+
+/** A PNG whose IHDR declares 640 by 480; the upload only reads the header for the dimensions. */
+const PNG = ((): Buffer => {
+  const bytes = Buffer.alloc(1024);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes, 0);
+  bytes.writeUInt32BE(13, 8);
+  Buffer.from('IHDR').copy(bytes, 12);
+  bytes.writeUInt32BE(640, 16);
+  bytes.writeUInt32BE(480, 20);
+  bytes[24] = 8;
+  bytes[25] = 6;
+  return bytes;
+})();
+
+type Store = Pick<ArtifactStore, 'put' | 'delete'>;
+
+describe('ThreadImagesService (thread-images US-004)', () => {
+  /** The recorder double runs the write it is handed, as the real `audited` does inside its transaction. */
+  const auditRecorder = (): Pick<AuditRecorder, 'audited'> =>
+    ({ audited: vi.fn(async (fn: () => Promise<unknown>) => fn()) } as unknown as Pick<AuditRecorder, 'audited'>);
+
+  const store = (): Store & { put: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> } => ({
+    put: vi.fn(async () => ({ sizeBytes: PNG.byteLength, sha256: sha256(PNG) })),
+    delete: vi.fn(async () => undefined),
+  }) as unknown as Store & { put: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
+
+  it('AC-12: when the row insert rejects, the object stored for it is deleted and the error rethrown', async () => {
+    const failure = new Error('row insert failed');
+    const artifacts = store();
+    const images = {
+      countUnattached: vi.fn(async () => 0),
+      create: vi.fn(async () => { throw failure; }),
+    } as unknown as ChatImageRepository;
+    const service = new ThreadImagesService(images, artifacts, auditRecorder());
+
+    await expect(service.upload({ projectId: 'project-1' }, 'user-1', 'image/png', Readable.from([PNG])))
+      .rejects.toBe(failure);
+
+    expect(artifacts.put).toHaveBeenCalledTimes(1);
+    const [key, , opts] = artifacts.put.mock.calls[0] as [string, unknown, { maxBytes: number; expectedSha256: string }];
+    expect(key).toMatch(/^thread-images\/[a-z0-9]{1,40}$/);
+    expect(opts).toEqual({ maxBytes: 3_932_160, expectedSha256: sha256(PNG) });
+
+    // The row the insert was handed: the upload's columns, the id its storage key names, the sniffed
+    // type (never the declared one) and the header dimensions.
+    expect(images.create).toHaveBeenCalledWith({
+      id: key.slice('thread-images/'.length),
+      uploaderId: 'user-1',
+      projectId: 'project-1',
+      mime: 'image/png',
+      sizeBytes: PNG.byteLength,
+      sha256: sha256(PNG),
+      width: 640,
+      height: 480,
+      storageKey: key,
+    });
+
+    expect(artifacts.delete).toHaveBeenCalledTimes(1);
+    expect(artifacts.delete).toHaveBeenCalledWith(key);
+  });
+
+  it('AC-11 at unit level: stores the type the bytes sniff as, not the declared Content-Type', async () => {
+    const jpeg = Buffer.alloc(64, 0x20);
+    jpeg[0] = 0xff;
+    jpeg[1] = 0xd8;
+    jpeg[2] = 0xff;
+    const artifacts = store();
+    const created: ChatImage = {
+      id: 'img-1', uploaderId: 'user-1', projectId: null, threadId: null, messageId: null, position: null,
+      mime: 'image/jpeg', sizeBytes: jpeg.byteLength, sha256: sha256(jpeg), width: null, height: null,
+      storageKey: 'thread-images/img-1', createdAt: new Date(), attachedAt: null, expiredAt: null,
+    };
+    const images = {
+      countUnattached: vi.fn(async () => 0),
+      create: vi.fn(async (row: unknown) => ({ ...created, ...(row as object) })),
+    } as unknown as ChatImageRepository;
+    const service = new ThreadImagesService(images, artifacts, auditRecorder());
+
+    const uploaded = await service.upload({ projectId: null }, 'user-1', 'image/png', Readable.from([jpeg]));
+
+    expect(uploaded).toMatchObject({ mime: 'image/jpeg', sizeBytes: jpeg.byteLength, width: null, height: null });
+    expect(images.create).toHaveBeenCalledWith(expect.objectContaining({ mime: 'image/jpeg', projectId: null }));
+    expect(artifacts.delete).not.toHaveBeenCalled();
+  });
+});

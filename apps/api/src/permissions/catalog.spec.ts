@@ -4,6 +4,7 @@ import {
   CREDENTIAL_KEYS,
   findCatalogEntry,
   IMPLICIT_KEYS,
+  NON_APPROVABLE_KEYS,
   OWNABLE_KEYS,
   PERMISSION_CATALOG,
   PENDING_SURFACE_KEYS,
@@ -145,8 +146,12 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'fleet.budget.override': 'any',
   'fleet.repo.fix.unprotected': 'global',
   'fleet.repo.rules.configure': 'global',
+  'runner.image.read': 'any',
   'thread.mode.ask': 'project',
   'thread.mode.full': 'project',
+  // thread-images US-003: the two image upload keys.
+  'thread.image.upload': 'project',
+  'thread.workspace.image.upload': 'global',
   // C10 US-003: the GLOBAL provider key writes (the create route ships with US-003).
   'fleet.credential.create': 'global',
   'fleet.credential.update': 'global',
@@ -170,6 +175,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'system.audit.retention': 'any',
   // review-1119 US-003: the nightly settled-approval-request purge.
   'system.approval.retention': 'any',
+  // thread-images US-010: the nightly thread-image purge.
+  'system.thread-image.retention': 'any',
   // account-2fa US-007: the instance-wide security setting's read and write.
   'instance.security.read': 'global',
   'instance.security.update': 'global',
@@ -460,6 +467,19 @@ describe('PERMISSION_CATALOG', () => {
     expect(PENDING_SURFACE_KEYS.has('system.flow.advance')).toBe(false);
   });
 
+  /**
+   * thread-images US-010: the nightly image purge's key is a system key with exactly the shape of the
+   * settled-approval purge's — `any` scope, medium risk, never approvable, and live (its processor
+   * declares it), so no `PENDING_SURFACE_KEYS` entry.
+   */
+  it('US-010: system.thread-image.retention matches system.approval.retention', () => {
+    expect(findCatalogEntry('system.thread-image.retention')).toEqual({
+      ...findCatalogEntry('system.approval.retention'),
+      key: 'system.thread-image.retention',
+    });
+    expect(PENDING_SURFACE_KEYS.has('system.thread-image.retention')).toBe(false);
+  });
+
   it('US-001 AC-13: the four surviving agent-management keys are scoped globally', () => {
     // `agent.roles.update` is folded into `agent.update` (US-001 of the contract-tests feature).
     const agentManagementKeys = [
@@ -560,7 +580,12 @@ describe('PERMISSION_CATALOG', () => {
       const ownable = access === 'role' && OWNABLE_KEY_LIST.includes(key);
       const risk = expectedRisk(key);
       // Reads are never approvable (design §4); nothing unapprovable carries a floor or default.
-      const approvable = access === 'role' && risk !== 'low' && !isReadKey(key) && !TEST_HOOK_KEYS.has(key);
+      const approvable =
+        access === 'role' &&
+        risk !== 'low' &&
+        !isReadKey(key) &&
+        !TEST_HOOK_KEYS.has(key) &&
+        !NON_APPROVABLE_KEYS.has(key);
       return {
         access,
         scope: expectedScope(key, access, ownable),
@@ -864,5 +889,37 @@ describe('instance.security keys', () => {
       risk: 'medium',
       approval: { approvable: true, floor: 'none', default: 'none' },
     });
+  });
+});
+/**
+ * thread-images US-003: the two image upload keys. Both are `upload` writes, so the name-derived risk
+ * is `medium` and the approval formula alone would make them approvable — but an upload is not an
+ * action a human waits on, and neither upload route is approval-gated. `NON_APPROVABLE_KEYS` is the
+ * second exclusion beside the test-hook keys.
+ */
+describe('thread image upload keys', () => {
+  it('AC-10: both upload keys are non-approvable and carry no floor or default', () => {
+    for (const key of ['thread.image.upload', 'thread.workspace.image.upload']) {
+      expect(findCatalogEntry(key)).toMatchObject({
+        key,
+        access: 'role',
+        risk: 'medium',
+        approval: { approvable: false, floor: 'none', default: 'none' },
+      });
+    }
+    expect(NON_APPROVABLE_KEYS).toEqual(
+      new Set(['thread.image.upload', 'thread.workspace.image.upload']),
+    );
+  });
+
+  it('AC-10: the project upload key is project-scoped and the workspace one global', () => {
+    expect(findCatalogEntry('thread.image.upload')?.scope).toBe('project');
+    expect(findCatalogEntry('thread.workspace.image.upload')?.scope).toBe('global');
+  });
+
+  it('AC-10: neither upload key reaches the list an approval policy may pick', () => {
+    const keys = approvableKeys().map((entry) => entry.key);
+    expect(keys).not.toContain('thread.image.upload');
+    expect(keys).not.toContain('thread.workspace.image.upload');
   });
 });

@@ -3,14 +3,14 @@ import { isRunnerOnline } from '../common/runner-online';
 import { isConfigKind } from '../common/config-jobs';
 import { jobGateKeys } from '../budgets/budget-rules';
 import { isThreadKind } from '../common/thread-jobs';
-import type { ThreadAction, ThreadBackend, ThreadMode, ChatThreadKind } from '../common/thread-jobs';
+import type { ThreadAction, ThreadAssign, ThreadBackend, ThreadMode, ChatThreadKind } from '../common/thread-jobs';
 import type { FleetJobRecord, FleetRepoRef } from './domain/fleet-job.domain';
 
 /** The first placement rule a runner fails (spec §4), reported per runner at dispatch. */
 export type MisfitReason =
   | 'disabled' | 'offline' | 'budget_paused' | 'labels' | 'executor' | 'protocol' | 'provider_missing'
   | 'provider_unavailable' | 'sandbox' | 'interaction' | 'tools' | 'approvals_relay' | 'busy_repo' | 'capacity'
-  | 'config_jobs' | 'bot_review' | 'bot_fix' | 'bot_rulings' | 'agents_run' | 'trust_domain' | 'thread_capacity' | 'thread_backend' | 'thread_modes' | 'threads_disabled' | 'thread_write' | 'project_threads' | 'workspace_threads';
+  | 'config_jobs' | 'bot_review' | 'bot_fix' | 'bot_rulings' | 'agents_run' | 'trust_domain' | 'thread_capacity' | 'thread_backend' | 'thread_modes' | 'threads_disabled' | 'thread_images' | 'thread_write' | 'project_threads' | 'workspace_threads';
 
 // budget_paused is not permanent either: it clears on resume or month rollover (S1b §2.3).
 // provider_unavailable is not permanent: a later probe may fix it, so the job queues and a
@@ -30,6 +30,11 @@ export interface PlacementThread {
   action?: ThreadAction;
   /** The normalized thread kind (1a-R1); absent means REPO (a thread row that names none). */
   kind?: ChatThreadKind;
+  /**
+   * thread-images US-007: the turn's initial message carries at least one image, so the runner must advertise
+   * `threadImages`. Absent means a text-only turn, which any runner hosting the session can take.
+   */
+  images?: true;
 }
 
 export interface PlacementJob {
@@ -166,10 +171,11 @@ export function servesThreadBackend(backends: RunnerCapabilities['threadBackends
 }
 
 /**
- * US-001 (#424): the thread capability a runner lacks, named for the 409 refusal it causes. The five values are
+ * US-001 (#424): the thread capability a runner lacks, named for the 409 refusal it causes. The values are
  * placement's own thread reasons, so a refusal and a placement misfit never drift apart.
+ * thread-images US-007 adds `thread_images`: an image turn needs a runner that can receive images.
  */
-export type ThreadCapabilityMisfit = 'project_threads' | 'workspace_threads' | 'thread_modes' | 'thread_backend' | 'thread_write';
+export type ThreadCapabilityMisfit = 'project_threads' | 'workspace_threads' | 'thread_modes' | 'thread_backend' | 'thread_images' | 'thread_write';
 
 /** The mode rule alone: `ask` and `full` need the runner's `threadModes` capability; `read` needs nothing. */
 export function threadModeMisfit(mode: ThreadMode | undefined, capabilities: RunnerCapabilities): 'thread_modes' | null {
@@ -179,14 +185,16 @@ export function threadModeMisfit(mode: ThreadMode | undefined, capabilities: Run
 /**
  * US-001 (#424): placement's rule order, used to name the runner that got furthest when every runner misfits. The
  * two kind rules share a rank (a runner is asked for one kind at a time), then the mode rule, then the backend rule.
- * `thread_write` is last: a session need never reaches it.
+ * thread-images US-007 inserts `thread_images` after the backend rule: a runner that cannot host the session at all
+ * has the earlier cause. `thread_write` is last: a session need never reaches it.
  */
 export const THREAD_MISFIT_ORDER: Readonly<Record<ThreadCapabilityMisfit, number>> = Object.freeze({
   project_threads: 1,
   workspace_threads: 1,
   thread_modes: 2,
   thread_backend: 3,
-  thread_write: 4,
+  thread_images: 4,
+  thread_write: 5,
 });
 
 /**
@@ -206,10 +214,28 @@ export function threadCapabilityMisfit(thread: PlacementThread, capabilities: Ru
     const mode = threadModeMisfit(thread.mode, capabilities);
     if (mode) return mode;
     if (!servesThreadBackend(capabilities.threadBackends, thread.backend)) return 'thread_backend';
+    // thread-images US-007: an image turn is refused only after the backend, so a runner that cannot host the
+    // session at all names that cause instead. Recoverable: a runner upgrade (US-011) advertises the capability.
+    if (thread.images && capabilities.threadImages !== true) return 'thread_images';
     return null;
   }
   if (capabilities.threadWrite !== true) return 'thread_write';
   return null;
+}
+
+/**
+ * thread-images US-007: the thread facts placement judges, from a THREAD job's turn. `images` is set only when the
+ * turn's initial message carries one, so a text-only turn needs nothing beyond the backend, mode and kind rules.
+ */
+export function placementThreadOf(thread: ThreadAssign, threadsEnabled: boolean): PlacementThread {
+  return {
+    backend: thread.backend,
+    enabled: threadsEnabled,
+    action: thread.action,
+    kind: thread.kind,
+    mode: thread.mode,
+    ...(thread.initialMessage?.images?.length ? { images: true as const } : {}),
+  };
 }
 
 /** Spec §4 steps 1-3, in order. Pinned jobs ignore selector labels (the pin is the candidate set). */

@@ -20,7 +20,7 @@ function leafPaths(node: unknown, prefix = ''): string[] {
 // dynamic key (fleet.state.<STATE> ...), which used-keys-exist.spec cannot see.
 const ENUMS: Record<string, string[]> = {
   'fleet.state': ['QUEUED', 'ASSIGNED', 'RUNNING', 'UPLOADING', 'COMPLETED', 'FAILED', 'ESCALATED', 'CRASHED', 'CANCELLED'],
-  'fleet.misfit': ['disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox', 'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'config_jobs', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'threads_disabled', 'thread_write', 'project_threads', 'workspace_threads'],
+  'fleet.misfit': ['disabled', 'offline', 'budget_paused', 'labels', 'executor', 'protocol', 'provider_missing', 'provider_unavailable', 'sandbox', 'interaction', 'tools', 'approvals_relay', 'busy_repo', 'capacity', 'config_jobs', 'bot_review', 'bot_fix', 'bot_rulings', 'agents_run', 'trust_domain', 'thread_capacity', 'thread_backend', 'thread_modes', 'threads_disabled', 'thread_write', 'thread_images', 'project_threads', 'workspace_threads'],
   'fleet.repoReason': [
     'github_app_not_configured', 'github_app_key_unreadable', 'app_not_installed', 'app_permissions_insufficient',
     'repo_not_found', 'provider_unreachable', 'provider_error', 'vcs_connection_missing', 'vcs_connection_mismatch',
@@ -106,6 +106,31 @@ describe('Fleet locale parity (en and zh)', () => {
   test('US-015 unknown-item skip reason is translated in both locales (AC-3/4)', () => {
     expect(at(en, 'fleet.rulings.skipReason.unknown-item')).toBe('This PR has no nax item index (published before nax 0.91.2); re-run to republish')
     expect(String(at(zh, 'fleet.rulings.skipReason.unknown-item') ?? '').trim()).not.toBe('')
+  })
+
+  // thread-images US-013 AC-12: the queued-job notice words a `thread_images` misfit through
+  // `fleet.misfit.<reason>`, so the key must exist in both locales. The ENUMS pin above locks the
+  // English key set to the API's MisfitReason values; this one is the copy a person reads.
+  test('AC-12: the thread-images misfit label is defined in both locales (US-013)', () => {
+    expect(String(at(en, 'fleet.misfit.thread_images') ?? '').trim()).not.toBe('')
+    expect(String(at(zh, 'fleet.misfit.thread_images') ?? '').trim()).not.toBe('')
+  })
+
+  // thread-images US-013: the attach control words a refused file through a dynamic key
+  // (`fleet.threads.images.refused.<key>`, plus the chip's own labels), which used-keys-exist.spec
+  // cannot see. The pin locks the key sets to what the control and checkImageFile answer with.
+  test('the image attach keys cover exactly what the control renders (US-013)', () => {
+    const refusalKeys = ['type', 'tooLarge', 'full', 'total']
+    for (const locale of [en, zh]) {
+      const refused = at(locale, 'fleet.threads.images.refused') as Tree | undefined
+      expect(Object.keys(refused ?? {}).sort()).toEqual([...refusalKeys].sort())
+      for (const key of refusalKeys) {
+        expect(String(at(locale, `fleet.threads.images.refused.${key}`) ?? '').trim()).not.toBe('')
+      }
+      for (const key of ['attach', 'attachHint', 'uploading', 'progress', 'remove', 'expired', 'fullSize', 'open', 'close']) {
+        expect(String(at(locale, `fleet.threads.images.${key}`) ?? '').trim()).not.toBe('')
+      }
+    }
   })
 
   test('trust-domain misfit labels are non-empty in both locales (AC-9)', () => {

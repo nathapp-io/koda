@@ -4,6 +4,7 @@ import { BundleUploadController } from '../fleet/artifacts/bundle-upload.control
 import { RunnerToolController } from '../fleet/assistant/runner-tool.controller';
 import { LogUploadController } from '../fleet/logs/log-upload.controller';
 import { RunnerConfigEditController } from '../fleet/repo-config/runner-config-edit.controller';
+import { RunnerThreadImagesController } from '../fleet/threads/images/runner-thread-images.controller';
 import { RunnerApiController } from '../fleet/runners/runner-api.controller';
 import { RunnerSyncController } from '../fleet/sync/runner-sync.controller';
 import { RequiresGuard } from './requires.guard';
@@ -14,6 +15,7 @@ const routes = [
   [RunnerToolController, 'call', 'runner.tool.call', 'guard'],
   [LogUploadController, 'append', 'runner.log.append', 'guard'],
   [RunnerConfigEditController, 'get', 'runner.config.read', 'guard'],
+  [RunnerThreadImagesController, 'read', 'runner.image.read', 'guard'],
   [RunnerApiController, 'me', 'runner.self.read', 'guard'],
   [RunnerSyncController, 'sync', 'runner.sync', 'guard'],
   [RunnerApiController, 'enroll', 'runner.enroll', 'service'],
@@ -32,7 +34,7 @@ describe('runner route permission declarations', () => {
   });
 
   it('AC-6: applies RequiresGuard at class scope to each runner controller', () => {
-    const controllers = [BundleUploadController, RunnerToolController, LogUploadController, RunnerConfigEditController, RunnerApiController, RunnerSyncController];
+    const controllers = [BundleUploadController, RunnerToolController, LogUploadController, RunnerConfigEditController, RunnerThreadImagesController, RunnerApiController, RunnerSyncController];
     for (const controller of controllers) {
       expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toContain(RequiresGuard);
     }

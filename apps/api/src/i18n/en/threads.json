@@ -28,7 +28,15 @@
   "projectThreadsUnavailable": { "409": "No enabled runner can host a project thread, so this thread could never run" },
   "workspaceThreadsUnavailable": { "409": "No enabled runner can host a workspace thread, so this thread could never run" },
   "modeUnavailable": { "409": "No enabled runner can host threads in mode {mode}, so this thread could never run" },
+  "imagesUnsupported": { "409": "No enabled runner can receive images for this thread, so the message cannot be sent" },
   "notCreator": { "403": "Only the thread creator can perform this action", "40003": "Only the thread creator can perform this action" },
   "notPublished": { "409": "Publish the thread's spec before planning" },
-  "notPlanned": { "409": "The thread's latest plan has not completed" }
+  "notPlanned": { "409": "The thread's latest plan has not completed" },
+  "imageQuota": { "429": "Too many unsent images; send or remove some before uploading more" },
+  "imageTooLarge": { "413": "An image must be at most 3932160 bytes" },
+  "imageType": { "415": "Only PNG, JPEG, GIF and WebP images are accepted" },
+  "imageInvalid": { "-2": "One or more images cannot be attached to this message", "400": "One or more images cannot be attached to this message" },
+  "imagesTooLarge": { "-2": "The images in this message total more than 15728640 bytes", "400": "The images in this message total more than 15728640 bytes" },
+  "imageNotFound": { "404": "Image not found" },
+  "imageExpired": { "410": "Image expired" }
 }

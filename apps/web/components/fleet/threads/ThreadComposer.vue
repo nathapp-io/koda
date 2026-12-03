@@ -1,17 +1,28 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
+import ThreadImageAttach from '~/components/fleet/threads/ThreadImageAttach.vue'
 import { buildThreadMessageSchema } from '~/lib/thread-create'
 import type { ComposerReason } from '~/lib/thread-types'
 import type { ThreadActionResult } from '~/lib/thread-controller'
+
+/**
+ * The seam `ThreadImageAttach` exposes (thread-images US-013) as the composer drives it: the paste and drop it
+ * receives, and the release of the chips a successful send took with it.
+ */
+interface AttachHandle {
+  handlePaste: (event: unknown) => void
+  handleDrop: (event: unknown) => void
+  clearSent: (sentIds: readonly string[]) => void
+}
 
 /**
  * Fleet S5a §4.62 (US-007): the thread composer — the creator's message box and the
  * viewer's read-only note.
  *
  * Contract: props `composerState: { canSend, reason }` (`reason` is a `ComposerReason`:
- * a `ThreadSendRefusal` or `readOnly`), `showStop: boolean` and an async `send(text)`
+ * a `ThreadSendRefusal` or `readOnly`), `showStop: boolean` and an async `send(text, imageIds)`
  * action; emits `stop` only. Enter sends the validated draft and awaits the result,
  * clearing the draft on success; Shift+Enter inserts a newline (never sends), whitespace
  * sends nothing, a refusing `composerState` renders the `fleet.threads.refusal.<reason>`
@@ -23,22 +34,46 @@ import type { ThreadActionResult } from '~/lib/thread-controller'
  * (`buildThreadMessageSchema`: trimmed, non-empty, at most 32768 UTF-8 bytes — the
  * API's limit), so an over-length draft is blocked client-side instead of being
  * rejected by the API after the fact.
+ *
+ * thread-images US-014: the composer carries images when the viewer may upload them (`canUploadImages`, the
+ * `thread.image.upload` / `thread.workspace.image.upload` key of the page). The attach control uploads each file as it
+ * is added and hands back ids, so the composer only collects them; the schema is recomputed from them (an image-only
+ * message is sendable), a paste or drop on the textarea feeds the control, an upload in flight disables Send, and a
+ * successful send clears the text and exactly the images it carried — a chip added while the send was on the wire,
+ * or one still uploading when it left, stays in the next draft.
  */
 const props = defineProps<{
   composerState: { canSend: boolean; reason: ComposerReason | null }
   showStop: boolean
-  send: (text: string) => Promise<ThreadActionResult>
+  /** The send action: the trimmed text and the ids of the images the message carries. */
+  send: (text: string, imageIds: string[]) => Promise<ThreadActionResult>
+  /** Where an attached image uploads: `/projects/<slug>/thread-images`, or `/thread-images` for a WORKSPACE thread. */
+  uploadPath: string
+  /** The viewer holds the scope's image-upload key; without it there is no attach control and pastes are ignored. */
+  canUploadImages: boolean
 }>()
 const emit = defineEmits<{
   (event: 'stop'): void
 }>()
 const { t } = useI18n()
 
-const { value: draft, errorMessage, validate, resetField } = useField(
-  'message',
-  toTypedSchema(buildThreadMessageSchema(t)),
-  { initialValue: '' },
-)
+/** The ids the attach control has finished uploading, in the order they were added. */
+const attachedImages = ref<string[]>([])
+/** True while the attach control has an upload on the wire. */
+const busy = ref(false)
+/** The attach control's exposed seam (paste, drop, reset); null when images are not offered here. */
+const attach = ref<AttachHandle | null>(null)
+
+/**
+ * The draft's schema, recomputed from the attached images: an empty draft is valid exactly when the message carries
+ * one (thread-images US-014). A computed schema is what vee-validate watches, so attaching or removing the last
+ * image changes the rule without the field being re-created.
+ */
+const messageSchema = computed(() => toTypedSchema(
+  buildThreadMessageSchema(t, { hasImages: attachedImages.value.length > 0 }),
+))
+
+const { value: draft, errorMessage, validate, resetField } = useField('message', messageSchema, { initialValue: '' })
 
 /** Enter sends the validated draft; Shift+Enter inserts a newline at the cursor (never sends). */
 function handleKeydown(event: KeyboardEvent): void {
@@ -56,7 +91,35 @@ function handleKeydown(event: KeyboardEvent): void {
 }
 
 /**
- * Sends the trimmed draft when it passes the schema (non-empty, ≤32768 UTF-8 bytes).
+ * Feeds a pasted file in to the attach control. Guarded by `canUploadImages`: without it there is no control, and a
+ * pasted image is left to the browser (it inserts nothing into a textarea).
+ */
+function handlePaste(event: ClipboardEvent): void {
+  if (!props.canUploadImages) return
+  attach.value?.handlePaste(event)
+}
+
+/**
+ * Feeds a dropped file in to the attach control.
+ *
+ * No `.prevent` modifier on the listener on purpose: Vue applies the modifier *before* the handler runs, so the event
+ * would arrive already `defaultPrevented` and the guard below could not tell the composer's own drop apart from one
+ * the attach control (which sits inside this container) already handled. Preventing here instead keeps both
+ * behaviours: a handled drop is not fed in twice, and an accepted one does not make the browser navigate to the file.
+ */
+function handleDrop(event: DragEvent): void {
+  if (event.defaultPrevented === true) return
+  event.preventDefault()
+  // Ignoring a drop without the permission must still not navigate away from the page.
+  if (!props.canUploadImages) return
+  attach.value?.handleDrop(event)
+}
+
+/** True when the draft carries neither text nor images, so there is nothing to send. */
+const draftEmpty = computed(() => String(draft.value ?? '').trim().length === 0 && attachedImages.value.length === 0)
+
+/**
+ * Sends the trimmed draft when it passes the schema (text, or at least one image, ≤32768 UTF-8 bytes).
  *
  * The submission is captured synchronously, before the async validation: an edit made while the
  * schema validates or while the POST is in flight must not cancel the send the user already asked
@@ -72,16 +135,24 @@ const sending = ref(false)
 const pendingApprovalId = ref<string | null>(null)
 
 async function sendDraft(): Promise<void> {
-  if (!props.composerState.canSend || sending.value) return
+  // An upload still on the wire has no id yet: sending now would drop the image the person just added.
+  if (!props.composerState.canSend || sending.value || busy.value) return
   sending.value = true
   const submittedDraft = String(draft.value ?? '')
   const text = submittedDraft.trim()
+  // Snapshotted with the text, before any await: the message that travels is the one the person submitted.
+  const submittedImages = [...attachedImages.value]
   try {
     const { valid } = await validate()
     if (!valid) return
-    const result = await props.send(text)
+    const result = await props.send(text, submittedImages)
     pendingApprovalId.value = result.pendingApproval ?? null
-    if (result.ok && String(draft.value ?? '') === submittedDraft) resetField({ value: '' })
+    if (!result.ok) return
+    if (String(draft.value ?? '') === submittedDraft) resetField({ value: '' })
+    // The images travelled with this message, so those chips must not be sent twice. Only the submitted ids go: a chip
+    // added while the POST ran was not part of the message, and one whose upload had not answered yet has no id in
+    // `submittedImages` at all, so releasing it would drop the image the person is still waiting for.
+    attach.value?.clearSent(submittedImages)
   } catch {
     // The page owns error presentation; keep the draft and release the in-flight guard.
   } finally {
@@ -95,7 +166,7 @@ function stop(): void {
 </script>
 
 <template>
-  <div class="space-y-2" data-testid="thread-composer">
+  <div class="space-y-2" data-testid="thread-composer" @dragover.prevent @drop="handleDrop">
     <p v-if="props.composerState.reason === 'readOnly'" class="text-sm text-muted-foreground">
       {{ t('fleet.threads.composer.readOnly') }}
     </p>
@@ -115,8 +186,16 @@ function stop(): void {
         data-testid="thread-composer-input"
         @update:model-value="draft = $event"
         @keydown="handleKeydown"
+        @paste="handlePaste"
       />
       <p v-if="errorMessage" class="text-xs text-status-rejected" role="alert" data-testid="thread-composer-error">{{ errorMessage }}</p>
+      <ThreadImageAttach
+        v-if="props.canUploadImages"
+        ref="attach"
+        :upload-path="props.uploadPath"
+        @update:images="attachedImages = $event"
+        @busy="busy = $event"
+      />
       <p v-if="pendingApprovalId" class="text-sm text-muted-foreground" role="status" data-testid="thread-composer-pending">
         {{ t('fleet.threads.composer.pendingApproval', { id: pendingApprovalId }) }}
       </p>
@@ -132,7 +211,7 @@ function stop(): void {
       <Button
         v-if="showInput"
         type="button"
-        :disabled="sending || !props.composerState.canSend || String(draft ?? '').trim().length === 0"
+        :disabled="sending || busy || !props.composerState.canSend || draftEmpty"
         data-testid="thread-send"
         @click="sendDraft"
       >{{ t('fleet.threads.composer.send') }}</Button>

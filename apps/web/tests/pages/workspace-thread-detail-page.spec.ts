@@ -11,6 +11,7 @@ import { ApiError, extractApiError } from '../../composables/useApi'
 import { useWorkspaceThread as createWorkspaceThread } from '~/composables/useWorkspaceThread'
 import { useProjectRunnerSummaries as createProjectRunnerSummaries } from '~/composables/useProjectRunnerSummaries'
 import { useProjectPermissionsFor as createProjectPermissionsFor } from '~/composables/usePermissions'
+import { permissionSet } from '~/lib/permissions'
 import type { EventSourceLike } from '~/lib/project-event-stream'
 import type { FleetRunnerSummary } from '~/lib/fleet-types'
 import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
@@ -145,10 +146,10 @@ const MARKERS: Record<string, Component> = {
   FleetThreadsThreadControls: marker('page-thread-controls', ['isCreator', 'maxCostUsd']),
   ThreadKodaToolsNotice: marker('page-thread-koda-tools-notice'),
   FleetThreadsThreadKodaToolsNotice: marker('page-thread-koda-tools-notice'),
-  ThreadTimeline: marker('page-thread-timeline', ['slug']),
-  FleetThreadsThreadTimeline: marker('page-thread-timeline', ['slug']),
-  ThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send']),
-  FleetThreadsThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send']),
+  ThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath']),
+  FleetThreadsThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath']),
+  ThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages']),
+  FleetThreadsThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages']),
   ThreadActionBar: marker('page-thread-action-bar'),
   FleetThreadsThreadActionBar: marker('page-thread-action-bar'),
   ThreadStaleBanner: marker('page-thread-stale-banner'),
@@ -158,11 +159,13 @@ const MARKERS: Record<string, Component> = {
 }
 
 /** The real thread components, registered under both their contract and Nuxt auto-import names. */
-function realComponents(): Record<string, Component> {
+function realComponents(timelineMarker = false): Record<string, Component> {
   const globals = { useI18n: () => i18nStub() }
   const inert = defineComponent({ name: 'InertChild', setup: () => () => h('div', '') })
   const header = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadHeader.vue'), globals)
-  const timeline = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), globals)
+  const timeline = timelineMarker
+    ? MARKERS.ThreadTimeline
+    : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), globals)
   const controls = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadControls.vue'), globals)
   const composer = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadComposer.vue'), globals)
   // thread-agents-modes US-012: the session approval cards are the page's own children.
@@ -239,10 +242,16 @@ function mountPage(over: {
   sendAnswer?: () => unknown
   /** true registers the real thread components (the composer/controls interaction specs). */
   real?: boolean
+  timelineMarker?: boolean
   /** The keys `GET /me/permissions?project=acme` answers with (US-012 F2: the home project's permission set). */
   permissionKeys?: string[]
   /** 'resolve' (default) | 'pending' | 'reject': how the home project's permissions answer. */
   permissionGet?: 'resolve' | 'pending' | 'reject'
+  /**
+   * thread-images US-014: the GLOBAL keys `GET /me/permissions` (no project) answers with. The workspace image upload
+   * is a global permission, so the composer's attach gate reads this second, scope-less read.
+   */
+  globalPermissionKeys?: string[]
 } = {}): PageMount {
   const thread = over.thread ?? workspaceThread()
   const paths: string[] = []
@@ -251,7 +260,7 @@ function mountPage(over: {
   let resolvePending: ((value: ThreadDetailDto) => void) | null = null
   const pending = new Promise<ThreadDetailDto>((resolve) => { resolvePending = resolve })
 
-  const get = jest.fn(async (path: string) => {
+  const get = jest.fn(async (path: string, options?: { query?: Record<string, unknown> }) => {
     paths.push(path)
     if (path === '/threads/t1') {
       threadAttempts += 1
@@ -266,6 +275,10 @@ function mountPage(over: {
       return { items: over.messages ?? [] }
     }
     if (path === '/projects/acme/fleet/runners') return { records: over.runners ?? [], hasNext: false }
+    if (path === '/me/permissions' && options?.query === undefined) {
+      // The scope-less read: the caller's GLOBAL keys (thread-images US-014 gates the workspace upload on them).
+      return { keys: over.globalPermissionKeys ?? [] }
+    }
     if (path === '/me/permissions') {
       if (over.permissionGet === 'pending') return new Promise(() => undefined)
       if (over.permissionGet === 'reject') throw new ApiError(500, 'permissions exploded')
@@ -293,9 +306,16 @@ function mountPage(over: {
   // thread-agents-modes US-012: the page reads the home project's permission keys through this one, so it runs for real
   // against the stubbed `$api` (its own `useApi()` resolves to the global set below).
   const useProjectPermissionsFor = jest.fn((slug: () => string | null) => createProjectPermissionsFor(slug))
+  // thread-images US-014: the workspace image upload is a GLOBAL key, so the page reads the scope-less permission set.
+  const useGlobalPermissions = jest.fn(() => ({
+    permissions: Vue.computed(() => permissionSet(over.globalPermissionKeys ?? [])),
+    pending: ref(false),
+    error: ref<unknown>(null),
+    refresh: async (): Promise<void> => undefined,
+  }))
 
   const app = mountSfc(pageFile, {
-    components: over.real === true ? { ...uiStubs, ...realComponents() } : { ...uiStubs, ...MARKERS },
+    components: over.real === true ? { ...uiStubs, ...realComponents(over.timelineMarker === true) } : { ...uiStubs, ...MARKERS },
     alias: { '~/composables/useApi': apiModule },
     globals: {
       ref, computed, watch, nextTick,
@@ -313,6 +333,7 @@ function mountPage(over: {
       useWorkspaceThread,
       useProjectRunnerSummaries,
       useProjectPermissionsFor,
+      useGlobalPermissions,
     },
   })
 
@@ -488,6 +509,13 @@ describe('US-006 AC-1..AC-6: pages/threads/[id].vue — the loaded thread', () =
 
     expect(markerProp(m.app, 'page-thread-composer', 'composerState')).toEqual({ canSend: true, reason: null })
     expect(markerProp(m.app, 'page-thread-composer', 'showStop')).toBe(false)
+    m.app.unmount()
+  })
+
+  test('US-015 AC-6: workspace page passes the workspace image endpoint to ThreadTimeline', async () => {
+    const m = mountPage({ thread: workspaceThread({ id: 'workspace-1' }) })
+    await m.settle()
+    expect(markerProp(m.app, 'page-thread-timeline', 'imageBasePath')).toBe('/threads/t1/images')
     m.app.unmount()
   })
 
@@ -865,5 +893,34 @@ describe('US-012 F2: pages/threads/[id].vue — the approval gate', () => {
 
     expect(byTestId(m.app, 'thread-approval-approve')).toBeUndefined()
     m.app.unmount()
+  })
+})
+
+/**
+ * thread-images US-014 AC-10: the workspace page's composer upload wiring.
+ *
+ * A WORKSPACE thread is not project-scoped, so its images upload to the top-level `/thread-images` route, which
+ * declares the GLOBAL `thread.workspace.image.upload` key. The marker composer renders both values, and the gate is
+ * asserted as a prop (the AC-12 question on this page) rather than inferred from a missing button.
+ */
+describe('US-014 AC-10: pages/threads/[id].vue — composer image wiring', () => {
+  test('AC-10: the composer receives the workspace image upload path /thread-images', async () => {
+    const m = mountPage({ globalPermissionKeys: ['thread.workspace.image.upload'] })
+    await m.settle()
+
+    expect(markerProp(m.app, 'page-thread-composer', 'uploadPath')).toBe('/thread-images')
+    m.app.unmount()
+  })
+
+  test('the attach gate follows the global thread.workspace.image.upload key', async () => {
+    const allowed = mountPage({ globalPermissionKeys: ['thread.workspace.image.upload'] })
+    await allowed.settle()
+    expect(markerProp(allowed.app, 'page-thread-composer', 'canUploadImages')).toBe(true)
+    allowed.app.unmount()
+
+    const denied = mountPage({ globalPermissionKeys: ['thread.answer'] })
+    await denied.settle()
+    expect(markerProp(denied.app, 'page-thread-composer', 'canUploadImages')).toBe(false)
+    denied.app.unmount()
   })
 })

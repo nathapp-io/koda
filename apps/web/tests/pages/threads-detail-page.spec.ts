@@ -171,6 +171,25 @@ interface CapturedHead {
 }
 
 /**
+ * thread-images US-014: the composer as a marker, rendering the props the page hands it as data attributes. The
+ * page's upload wiring (path and permission gate) is what those ACs assert; the composer's own behaviour lives in
+ * tests/components/thread-composer-images.spec.ts.
+ */
+function composerMarker(): unknown {
+  return Vue.defineComponent({
+    name: 'ComposerMarker',
+    props: ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages'],
+    setup(props: Record<string, unknown>) {
+      return () => Vue.h('div', {
+        'data-testid': 'thread-composer',
+        'data-upload-path': String(props.uploadPath ?? ''),
+        'data-can-upload-images': String(props.canUploadImages),
+      })
+    },
+  })
+}
+
+/**
  * Mounts the page with a stubbed useThread (US-003 covers the controller) and the real thread
  * components registered under the names the page binds. useHead is captured the same way
  * fleet-approval-badge.spec.ts does, so the running-turn title is observable.
@@ -192,6 +211,12 @@ function mountPage(over: {
   transcriptLoading?: boolean
   /** Replaces the page's `useI18n` — the real translator when a test asserts rendered copy (B3). */
   i18n?: () => { t: (key: string, params?: Record<string, unknown>) => string }
+  /**
+   * thread-images US-014: registers the composer as a marker that renders its own props as data attributes, so the
+   * upload wiring is observable without mounting the upload control. Default false keeps the real composer.
+   */
+  composerMarker?: boolean
+  timelineMarker?: boolean
 } = {}) {
   const thread = ref(over.thread === undefined ? threadDetail({ createdById: over.creatorId ?? 'u1' }) : over.thread)
   const permissionKeys = ref(over.permissions ?? ['thread.archive'])
@@ -218,7 +243,9 @@ function mountPage(over: {
   // The real thread components under both the contract names (explicit imports) and the Nuxt
   // auto-import names a sub-directory component receives, so the page's wiring is what a test sees.
   const header = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadHeader.vue'), { useI18n: () => i18nStub() })
-  const timeline = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), { useI18n: () => i18nStub() })
+  const timeline = over.timelineMarker
+    ? { props: ['imageBasePath'], template: '<div data-testid="page-timeline-image-path" :data-image-base-path="imageBasePath" />' }
+    : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue'), { useI18n: () => i18nStub() })
   const threadMessage = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadMessage.vue'), { useI18n: () => i18nStub() })
   const toolChip = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadToolChip.vue'), { useI18n: () => i18nStub() })
   const questionCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadQuestionCard.vue'), { useI18n: () => i18nStub() })
@@ -229,7 +256,7 @@ function mountPage(over: {
   // US-012: the mode control and the approval cards are the page's own children, mounted for real.
   const modeControl = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadModeControl.vue'), { useI18n: () => enI18n() })
   const approvalCard = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadApprovalCard.vue'), { useI18n: () => enI18n() })
-  const composer = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadComposer.vue'), { useI18n: () => enI18n() })
+  const composer = over.composerMarker === true ? composerMarker() : loadSfc(webFile('components', 'fleet', 'threads', 'ThreadComposer.vue'), { useI18n: () => enI18n() })
   const queuedNotice = loadSfc(webFile('components', 'fleet', 'threads', 'ThreadQueuedNotice.vue'), { useI18n: () => i18nStub() })
   const app = mountSfc(pageFile, {
     components: {
@@ -516,6 +543,12 @@ describe('US-006 AC14-AC15: pages/[project]/threads/[id].vue', () => {
     const panel = m.app.one('[data-testid="thread-flows-panel"]')
     expect(panel?.props['data-slug']).toBe('web')
     expect(panel?.props['data-thread-id']).toBe('th1')
+    m.app.unmount()
+  })
+
+  test('US-015 AC-6: project page passes the project-scoped image endpoint to ThreadTimeline', async () => {
+    const m = mountPage({ timelineMarker: true })
+    expect(m.app.one('[data-testid="page-timeline-image-path"]')?.props['data-image-base-path']).toBe('/projects/web/threads/th1/images')
     m.app.unmount()
   })
 
@@ -824,6 +857,48 @@ describe('US-012 AC-5, AC-10: pages/[project]/threads/[id].vue — mode control 
     await m.settle()
 
     expect(m.changeMode).toHaveBeenCalledWith('ask')
+    m.app.unmount()
+  })
+})
+
+/**
+ * thread-images US-014 AC-10, AC-12: the project page's composer upload wiring.
+ *
+ * The composer uploads to the project-scoped route and only when the viewer holds `thread.image.upload` in that
+ * project — the same key `POST /projects/:slug/thread-images` declares, and never an `.own` variant (the key is not
+ * ownable). The marker composer renders both values, so the gate is asserted as a prop rather than inferred from a
+ * missing button.
+ */
+describe('US-014 AC-10, AC-12: pages/[project]/threads/[id].vue — composer image wiring', () => {
+  test('AC-10: the composer receives the project image upload path', async () => {
+    const m = mountPage({ composerMarker: true, permissions: ['thread.archive', 'thread.image.upload'] })
+    await m.settle()
+
+    expect(m.app.one('[data-testid="thread-composer"]')?.props['data-upload-path']).toBe('/projects/web/thread-images')
+    m.app.unmount()
+  })
+
+  test('AC-12: a viewer without thread.image.upload is told it cannot upload images', async () => {
+    const m = mountPage({ composerMarker: true, permissions: ['thread.archive'] })
+    await m.settle()
+
+    expect(m.app.one('[data-testid="thread-composer"]')?.props['data-can-upload-images']).toBe('false')
+    m.app.unmount()
+  })
+
+  test('AC-12: holding thread.image.upload opens the gate', async () => {
+    const m = mountPage({ composerMarker: true, permissions: ['thread.archive', 'thread.image.upload'] })
+    await m.settle()
+
+    expect(m.app.one('[data-testid="thread-composer"]')?.props['data-can-upload-images']).toBe('true')
+    m.app.unmount()
+  })
+
+  test('AC-12: while the permission read is pending the page fails closed', async () => {
+    const m = mountPage({ composerMarker: true, permissions: ['thread.image.upload'], permissionPending: true })
+    await m.settle()
+
+    expect(m.app.one('[data-testid="thread-composer"]')?.props['data-can-upload-images']).toBe('false')
     m.app.unmount()
   })
 })

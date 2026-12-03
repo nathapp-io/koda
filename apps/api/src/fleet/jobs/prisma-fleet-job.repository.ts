@@ -462,7 +462,13 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     if (!turn) return null;
     const thread = await this.db.chatThread.findUnique({ where: { id: turn.threadId }, select: { feature: true, title: true, kind: true } });
     if (!thread) return null;
-    const message = turn.initialMessageId ? await this.db.chatMessage.findUnique({ where: { id: turn.initialMessageId }, select: { id: true, content: true } }) : null;
+    // thread-images US-005: the turn's initial message carries its images, in `position` order, so the runner reads
+    // the same refs a live `THREAD_INPUT` would. A message row read without the relation (an older stub) carries none.
+    const message = turn.initialMessageId ? await this.db.chatMessage.findUnique({
+      where: { id: turn.initialMessageId },
+      select: { id: true, content: true, images: { select: { id: true, mime: true, sha256: true, sizeBytes: true }, orderBy: { position: 'asc' } } },
+    }) : null;
+    const images = (message?.images ?? []).map((image) => ({ id: image.id, mime: image.mime, sha256: image.sha256, sizeBytes: image.sizeBytes }));
     return {
       // 1a-R1: the API always names the thread's kind; a row that says something else (or nothing) is a REPO thread.
       mode: (turn.mode ?? 'read') as ThreadAssign['mode'],
@@ -471,7 +477,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       feature: thread.feature ?? `thread-${turn.threadId}`, resume: turn.resume,
       instructions: turn.instructions, backend: turn.backend as unknown as ThreadAssign['backend'],
       skills: turn.skills as unknown as ThreadAssign['skills'],
-      initialMessage: message ? { messageId: message.id, text: await this.initialMessageText(message) } : null,
+      initialMessage: message ? { messageId: message.id, text: await this.initialMessageText(message), ...(images.length > 0 ? { images } : {}) } : null,
       title: thread.title,
     };
   }

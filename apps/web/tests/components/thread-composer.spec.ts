@@ -35,13 +35,15 @@ const composerFile = webFile('components', 'fleet', 'threads', 'ThreadComposer.v
 
 const mountComposer = (
   composerState: ComposerState,
-  send: (text: string) => Promise<ThreadActionResult> = async () => ({ ok: true }),
+  send: (text: string, imageIds: string[]) => Promise<ThreadActionResult> = async () => ({ ok: true }),
   showStop = false,
   toastError = jest.fn(),
   i18n: () => { t: (key: string, named?: Record<string, unknown>) => string; te: () => boolean } = () => i18nStub(),
 ): Mounted =>
   mountSfc(composerFile, {
-    props: { composerState, send, showStop },
+    // thread-images US-014: the images half of the composer is covered by thread-composer-images.spec.ts, so these
+    // tests mount it without the upload control they never drive.
+    props: { composerState, send, showStop, uploadPath: '/projects/web/thread-images', canUploadImages: false },
     components: uiStubs,
     globals: { useI18n: i18n, useAppToast: () => ({ error: toastError }) },
   })
@@ -105,7 +107,7 @@ describe('US-007 AC1-AC4, AC6-AC7: ThreadComposer', () => {
     await settle()
 
     expect(send).toHaveBeenCalledTimes(1)
-    expect(send).toHaveBeenCalledWith('hello')
+    expect(send).toHaveBeenCalledWith('hello', [])
     expect(textarea(app)?.props['model-value']).toBe('')
     expect(app.one('[data-testid="thread-composer-error"]')).toBeUndefined()
     app.unmount()
@@ -139,7 +141,7 @@ describe('US-007 AC1-AC4, AC6-AC7: ThreadComposer', () => {
     typeText(app, 'hello\nworld')
     pressEnter(app)
     await settle()
-    expect(send).toHaveBeenCalledWith('hello\nworld')
+    expect(send).toHaveBeenCalledWith('hello\nworld', [])
     app.unmount()
   })
 
@@ -190,7 +192,7 @@ describe('US-007 AC1-AC4, AC6-AC7: ThreadComposer', () => {
     await settle()
 
     expect(send).toHaveBeenCalledTimes(1)
-    expect(send).toHaveBeenCalledWith('first message')
+    expect(send).toHaveBeenCalledWith('first message', [])
     // A success for the older text must not clear the newer draft the user is typing.
     expect(textarea(app)?.props['model-value']).toBe('next draft')
     app.unmount()

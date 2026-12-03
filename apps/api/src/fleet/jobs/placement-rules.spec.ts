@@ -2,10 +2,12 @@ import type { ProfileNeeds, RunnerCapabilities } from '../common/protocol';
 import { parseCapabilitiesCore } from '../common/capabilities-core';
 import { MISFIT_REASONS } from '../dashboard/dashboard.types';
 import {
-  EMPTY_LOAD, evaluateRunners, firstMisfit, jobScopePause, MAX_QUEUED_SCAN_PAGES, orderCandidates, PERMANENT_MISFITS, PlacementJob, PlacementRunner, profileMisfit, QUEUED_SCAN_LIMIT,
+  EMPTY_LOAD, evaluateRunners, firstMisfit, jobScopePause, MAX_QUEUED_SCAN_PAGES, orderCandidates, PERMANENT_MISFITS, PlacementJob, PlacementRunner, placementThreadOf, PlacementThread, profileMisfit, QUEUED_SCAN_LIMIT,
+  THREAD_MISFIT_ORDER,
   toLoads, toPlacementJob, withVaultProviders,
   servesThreadBackend, threadCapabilityMisfit,
 } from './placement-rules';
+import type { ThreadAssign, ThreadImageRef } from '../common/thread-jobs';
 
 const NOW = new Date('2026-10-01T12:00:00.000Z');
 const cred = (over: Record<string, unknown> = {}) => ({ providerId: 'deepseek', available: true, stored: null, ambient: false, ...over });
@@ -605,5 +607,77 @@ describe('threadCapabilityMisfit (US-001)', () => {
   it('a non-session action needs threadWrite, not a backend', () => {
     expect(threadCapabilityMisfit(thread({ kind: 'REPO', action: 'PUBLISH' }), threadCaps())).toBe('thread_write');
     expect(threadCapabilityMisfit(thread({ kind: 'REPO', action: 'PUBLISH' }), threadCaps({ threadWrite: true }))).toBeNull();
+  });
+});
+
+/**
+ * thread-images US-007: an image turn needs a runner that can receive images (`threadImages`). The rule runs after the
+ * backend rule, so a runner that cannot host the session at all reports that cause first, and it never applies to a
+ * turn without images — a text-only thread keeps working on a runner that has no `threadImages`.
+ */
+describe('thread image placement (thread-images US-007)', () => {
+  const threadCaps = (over: Partial<RunnerCapabilities> = {}) => caps({ threadBackends: { native: ['m1'], acp: [] }, ...over });
+  const imageThread = (over: Partial<PlacementThread> = {}): PlacementThread => ({
+    kind: 'REPO', enabled: true, action: 'SESSION', mode: 'read', backend: { kind: 'native', model: 'm1' }, images: true, ...over,
+  });
+  const textThread = (over: Partial<PlacementThread> = {}): PlacementThread => ({
+    kind: 'REPO', enabled: true, action: 'SESSION', mode: 'read', backend: { kind: 'native', model: 'm1' }, ...over,
+  });
+
+  it("AC-1: a SESSION thread with images on a runner serving its backend without threadImages answers 'thread_images'", () => {
+    expect(threadCapabilityMisfit(imageThread(), threadCaps())).toBe('thread_images');
+  });
+
+  it("AC-2: the same thread on a runner with threadImages answers null", () => {
+    // The control: the same thread on the same runner without the capability is refused, so the null above is the
+    // capability answering rather than a rule that never fires.
+    expect(threadCapabilityMisfit(imageThread(), threadCaps())).toBe('thread_images');
+    expect(threadCapabilityMisfit(imageThread(), threadCaps({ threadImages: true }))).toBeNull();
+  });
+
+  it("AC-3: a SESSION thread without images on a runner without threadImages answers null", () => {
+    // The control for AC-1: the same runner, the same backend, only the image flag differs.
+    expect(threadCapabilityMisfit(imageThread(), threadCaps())).toBe('thread_images');
+    expect(threadCapabilityMisfit(textThread(), threadCaps())).toBeNull();
+  });
+
+  it('AC-4: THREAD_MISFIT_ORDER ranks thread_images 4 and thread_write 5', () => {
+    expect(THREAD_MISFIT_ORDER).toEqual({
+      project_threads: 1, workspace_threads: 1, thread_modes: 2, thread_backend: 3, thread_images: 4, thread_write: 5,
+    });
+  });
+
+  it("AC-5: a thread whose backend no runner serves answers 'thread_backend', not 'thread_images'", () => {
+    // This runner serves 'm1' only, so the backend rule fails before the image rule is reached.
+    const unserved = imageThread({ backend: { kind: 'native', model: 'other/model' } });
+    expect(threadCapabilityMisfit(unserved, threadCaps())).toBe('thread_backend');
+  });
+
+  it('AC-6: placementThreadOf answers images: true for a turn whose initial message carries one ref', () => {
+    const ref: ThreadImageRef = { id: 'img1', mime: 'image/png', sha256: 'a'.repeat(64), sizeBytes: 512 };
+    const assign: ThreadAssign = {
+      threadId: 't1', mode: 'ask', action: 'SESSION', kind: 'REPO', feature: 'f1', resume: false, instructions: 'go',
+      backend: { kind: 'native', model: 'm1' }, skills: [], initialMessage: { messageId: 'm1', text: 'see this', images: [ref] },
+    };
+
+    expect(placementThreadOf(assign, true)).toEqual({
+      backend: { kind: 'native', model: 'm1' }, enabled: true, action: 'SESSION', kind: 'REPO', mode: 'ask', images: true,
+    });
+  });
+
+  it('AC-6: placementThreadOf for a turn without images answers no images property', () => {
+    const withEmptyImages: ThreadAssign = {
+      threadId: 't1', mode: 'read', action: 'SESSION', kind: 'REPO', feature: 'f1', resume: false, instructions: 'go',
+      backend: { kind: 'native', model: 'm1' }, skills: [], initialMessage: { messageId: 'm1', text: 'hi', images: [] },
+    };
+    for (const assign of [withEmptyImages, { ...withEmptyImages, initialMessage: { messageId: 'm1', text: 'hi' } }, { ...withEmptyImages, initialMessage: null }]) {
+      const mapped = placementThreadOf(assign, false);
+      expect(mapped).not.toHaveProperty('images');
+      expect(mapped).toEqual({ backend: { kind: 'native', model: 'm1' }, enabled: false, action: 'SESSION', kind: 'REPO', mode: 'read' });
+    }
+  });
+
+  it('AC-7: the dashboard misfit reason list includes thread_images', () => {
+    expect(MISFIT_REASONS).toContain('thread_images');
   });
 });

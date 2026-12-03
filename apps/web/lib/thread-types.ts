@@ -234,6 +234,14 @@ export interface ToolSummaryEntry {
   decidedBy: string | null
 }
 
+export interface ChatMessageImage {
+  id: string
+  mime: string
+  width: number | null
+  height: number | null
+  expired: boolean
+}
+
 export interface ChatMessageDto {
   id: string
   seq: number
@@ -243,6 +251,7 @@ export interface ChatMessageDto {
   authorUserId: string | null
   clientMessageId: string | null
   content: string
+  images?: ChatMessageImage[]
   toolSummary: ToolSummaryEntry[] | null
   status: string
   errorReason: string | null

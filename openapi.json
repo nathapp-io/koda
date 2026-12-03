@@ -14655,6 +14655,327 @@
         ]
       }
     },
+    "/api/projects/{slug}/thread-images": {
+      "post": {
+        "operationId": "ThreadImagesController_uploadForProject",
+        "parameters": [
+          {
+            "name": "content-type",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadImageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "thread.image.upload is missing"
+          },
+          "413": {
+            "description": "threads.imageTooLarge: larger than 3,932,160 bytes"
+          },
+          "415": {
+            "description": "threads.imageType: not PNG, JPEG, GIF or WebP (the declared Content-Type is never trusted)"
+          },
+          "429": {
+            "description": "threads.imageQuota: the caller already holds 20 unattached images"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload one image into a project thread (thread.image.upload)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
+    "/api/thread-images": {
+      "post": {
+        "operationId": "ThreadImagesController_uploadForWorkspace",
+        "parameters": [
+          {
+            "name": "content-type",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadImageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "thread.workspace.image.upload is missing"
+          },
+          "413": {
+            "description": "threads.imageTooLarge: larger than 3,932,160 bytes"
+          },
+          "415": {
+            "description": "threads.imageType: not PNG, JPEG, GIF or WebP (the declared Content-Type is never trusted)"
+          },
+          "429": {
+            "description": "threads.imageQuota: the caller already holds 20 unattached images"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload one image into a workspace thread (thread.workspace.image.upload)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
+    "/api/projects/{slug}/threads/{id}/images/{imageId}": {
+      "get": {
+        "operationId": "ThreadImageReadController_readProjectImage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Raw image bytes; private cache and nosniff headers",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Project membership or thread.read is missing"
+          },
+          "404": {
+            "description": "threads.notFound or threads.imageNotFound"
+          },
+          "410": {
+            "description": "threads.imageExpired"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read an image attached to a project chat thread (thread.read)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
+    "/api/threads/{id}/images/{imageId}": {
+      "get": {
+        "operationId": "ThreadImageReadController_readWorkspaceImage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Raw image bytes; private cache and nosniff headers",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "thread.workspace.read is missing"
+          },
+          "404": {
+            "description": "threads.notFound or threads.imageNotFound"
+          },
+          "410": {
+            "description": "threads.imageExpired"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read an image attached to one of the caller’s workspace chat threads (thread.workspace.read)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
+    "/api/fleet/runner/jobs/{jobId}/thread-images/{imageId}": {
+      "get": {
+        "operationId": "RunnerThreadImagesController_read",
+        "parameters": [
+          {
+            "name": "jobId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "leaseEpoch",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image bytes",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Runner-only route; runner.image.read is required"
+          },
+          "404": {
+            "description": "Job is missing or not a THREAD job, or image is outside the job thread"
+          },
+          "409": {
+            "description": "Stale lease, another runner holds the job, or job is not ASSIGNED/RUNNING"
+          },
+          "410": {
+            "description": "Image has expired"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a thread image for the current runner lease holder",
+        "tags": [
+          "fleet-runner"
+        ]
+      }
+    },
     "/api/admin/skills/sources": {
       "get": {
         "operationId": "AdminSkillsController_list",
@@ -22747,6 +23068,7 @@
               "thread_backend",
               "thread_modes",
               "threads_disabled",
+              "thread_images",
               "thread_write",
               "project_threads",
               "workspace_threads",
@@ -25351,6 +25673,7 @@
               "thread_backend",
               "thread_modes",
               "threads_disabled",
+              "thread_images",
               "thread_write",
               "project_threads",
               "workspace_threads",
@@ -26016,6 +26339,7 @@
               "thread_backend",
               "thread_modes",
               "threads_disabled",
+              "thread_images",
               "thread_write",
               "project_threads",
               "workspace_threads",
@@ -26648,6 +26972,7 @@
               "thread_backend",
               "thread_modes",
               "threads_disabled",
+              "thread_images",
               "thread_write",
               "project_threads",
               "workspace_threads"
@@ -26981,6 +27306,45 @@
           "queuedTurn"
         ]
       },
+      "ChatMessageImageDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The image id the read route takes"
+          },
+          "mime": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/gif",
+              "image/webp"
+            ],
+            "description": "The type the bytes sniffed as at upload"
+          },
+          "width": {
+            "type": "number",
+            "nullable": true,
+            "description": "Null for JPEG, whose header the sniffer does not read"
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "The image bytes were removed after its window closed; the message still lists it"
+          }
+        },
+        "required": [
+          "id",
+          "mime",
+          "width",
+          "height",
+          "expired"
+        ]
+      },
       "ChatMessageDto": {
         "type": "object",
         "properties": {
@@ -27038,6 +27402,13 @@
           "createdAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "images": {
+            "description": "The message's images in send order; empty when it carries none",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMessageImageDto"
+            }
           }
         },
         "required": [
@@ -27055,7 +27426,8 @@
           "usage",
           "costUsd",
           "costSource",
-          "createdAt"
+          "createdAt",
+          "images"
         ]
       },
       "ChatMessageListDto": {
@@ -27077,12 +27449,19 @@
         "properties": {
           "text": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 32768
+            "maxLength": 32768,
+            "description": "The message text; empty only when imageIds carries at least one image"
           },
           "clientMessageId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "imageIds": {
+            "description": "Ids of the caller's uploaded, unattached images to attach to this message, in send order",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -27770,6 +28149,46 @@
             "description": "gated/escalate relay bash asks to the approvals inbox. Needs a runner with the approval relay."
           }
         }
+      },
+      "ThreadImageDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The image id a send names in `imageIds`",
+            "example": "clu3v0m9b0000t3rm9t1s0f0a"
+          },
+          "mime": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/gif",
+              "image/webp"
+            ],
+            "description": "The type the bytes sniff as, never the declared Content-Type"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "description": "The stored size in bytes"
+          },
+          "width": {
+            "type": "number",
+            "nullable": true,
+            "description": "Null for JPEG, whose header the sniffer does not read"
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "mime",
+          "sizeBytes",
+          "width",
+          "height"
+        ]
       },
       "SkillDto": {
         "type": "object",

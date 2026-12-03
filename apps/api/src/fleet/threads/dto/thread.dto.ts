@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Allow } from 'class-validator';
 import type { ThreadSkillSource } from '../../../skills/skill-catalog.domain';
 import type { ChatThreadKind, ThreadMode, ThreadBackend } from '../../common/thread-jobs';
+import { THREAD_IMAGE_LIMITS } from '../../common/thread-jobs';
 import type { ThreadSession, ThreadWriteResult } from '../domain/chat-thread.domain';
 import type { ThreadSendRefusal } from '../thread-send-rules';
 import type { ChatThreadHandoff } from '../domain/chat-thread.domain';
@@ -107,6 +108,18 @@ export class ThreadListDto {
   @ApiProperty() threadsEnabled: boolean;
 }
 
+/**
+ * thread-images US-005: one image of a message, as every message read answers it. The bytes come from the image read
+ * route (US-008) by `id`; this shape never carries them or the storage key.
+ */
+export class ChatMessageImageDto {
+  @ApiProperty({ description: 'The image id the read route takes' }) id: string;
+  @ApiProperty({ enum: [...THREAD_IMAGE_LIMITS.mimeTypes], description: 'The type the bytes sniffed as at upload' }) mime: string;
+  @ApiProperty({ nullable: true, type: Number, description: 'Null for JPEG, whose header the sniffer does not read' }) width: number | null;
+  @ApiProperty({ nullable: true, type: Number }) height: number | null;
+  @ApiProperty({ description: 'The image bytes were removed after its window closed; the message still lists it' }) expired: boolean;
+}
+
 export class ChatMessageDto {
   @ApiProperty() id: string;
   @ApiProperty() seq: number;
@@ -123,6 +136,7 @@ export class ChatMessageDto {
   @ApiProperty({ nullable: true }) costUsd: string | null;
   @ApiProperty({ nullable: true }) costSource: string | null;
   @ApiProperty() createdAt: Date;
+  @ApiProperty({ type: [ChatMessageImageDto], description: 'The message\'s images in send order; empty when it carries none' }) images: ChatMessageImageDto[];
 }
 
 export class ChatMessageListDto {
@@ -130,8 +144,13 @@ export class ChatMessageListDto {
 }
 
 export class SendMessageDto {
-  @Allow() @ApiProperty({ minLength: 1, maxLength: 32768 }) text: string;
+  // thread-images US-005: the minimum of 1 is only when no image is attached, which the services check.
+  @Allow() @ApiProperty({ maxLength: 32768, description: 'The message text; empty only when imageIds carries at least one image' }) text: string;
   @Allow() @ApiProperty({ pattern: '^[A-Za-z0-9_-]{1,64}$' }) clientMessageId: string;
+  @Allow() @ApiProperty({
+    required: false, type: [String],
+    description: 'Ids of the caller\'s uploaded, unattached images to attach to this message, in send order',
+  }) imageIds?: string[];
 }
 
 export class SendMessageResultDto {

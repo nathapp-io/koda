@@ -1444,6 +1444,23 @@
         "readOnly": "你可以阅读该线程，但只有创建者可以发送消息。",
         "pendingApproval": "消息等待审批：{id}"
       },
+      "images": {
+        "attach": "添加图片",
+        "attachHint": "支持 PNG、JPEG、GIF 或 WebP，每条消息最多 10 张、共 15,728,640 字节",
+        "uploading": "上传中…",
+        "progress": "已上传 {percent}%",
+        "remove": "移除 {name}",
+        "open": "查看大图",
+        "close": "关闭",
+        "fullSize": "图片",
+        "expired": "该图片已过期，无法再显示。",
+        "refused": {
+          "type": "只能添加 PNG、JPEG、GIF 和 WebP 图片。",
+          "tooLarge": "每张图片不得超过 3,932,160 字节。",
+          "full": "一条消息最多可以添加 10 张图片。",
+          "total": "一条消息的图片总大小不得超过 15,728,640 字节。"
+        }
+      },
       "costs": {"title": "费用", "spendingCap": "线程支出上限", "spent": "已花费 {amount}", "spendingCapHint": "此线程自身的运行在花费达到此金额后停止。线程创建者可以提高此上限。"},
       "controls": {
         "endSession": "结束会话",
@@ -1682,6 +1699,7 @@
       "thread_modes": "运行器不支持此线程模式",
       "threads_disabled": "此运行器已停用线程功能",
       "thread_write": "运行器无法执行线程写入操作",
+      "thread_images": "运行器无法读取线程中的图片",
       "project_threads": "运行器无法托管项目线程",
       "workspace_threads": "运行器无法托管工作区线程"
     },

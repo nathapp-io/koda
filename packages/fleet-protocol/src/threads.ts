@@ -116,6 +116,13 @@ export type ThreadPublishFailReason = 'branch_moved' | 'repo_busy' | 'no_worktre
 export type ThreadDiscardFailReason = 'no_worktree' | 'git_error';
 
 /** ASSIGN's `thread` block, present only for THREAD jobs. */
+export interface ThreadImageRef {
+  id: string;
+  mime: string;
+  sha256: string;
+  sizeBytes: number;
+}
+
 export interface ThreadAssign {
   threadId: string;
   /** Absent on older APIs means read. */
@@ -130,7 +137,7 @@ export interface ThreadAssign {
   instructions: string;
   backend: ThreadBackend;
   skills: ThreadSkillSource[];
-  initialMessage: { messageId: string; text: string } | null;
+  initialMessage: { messageId: string; text: string; images?: ThreadImageRef[] } | null;
   /** At most 200 characters; absent when the thread has no title. */
   title?: string;
   /** Optional web tools configuration for native thread sessions. */
@@ -146,7 +153,15 @@ export interface ThreadAssign {
   projectReposUnavailable?: ProjectRepoUnavailable[];
 }
 
-export interface ThreadInputPayload { messageId: string; text: string }
+export interface ThreadInputPayload { messageId: string; text: string; images?: ThreadImageRef[] }
+
+export const THREAD_IMAGE_LIMITS = {
+  maxImages: 10,
+  maxImageBytes: 3_932_160,
+  maxMessageBytes: 15_728_640,
+  maxUnattachedPerUser: 20,
+  mimeTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
+} as const;
 /** thread-agents-modes US-008: a text answer to a pending question, or a decision on a pending approval. */
 export type ThreadAnswerPayload = { requestId: string; text: string } | { requestId: string; decision: 'allow' | 'deny' };
 

@@ -151,6 +151,34 @@ describe('ThreadJobRun commands and cancellation (US-005)', () => {
     gate.resolve(); context.run.halt(); await started; context.journal.close();
   });
 
+  test('US-011 AC-1: THREAD_INPUT accepts a valid image reference', async () => {
+    const context = setup(); const { started } = await running(context);
+    expect(context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'look', images: [{ id: 'img1', mime: 'image/png', sha256: 'a'.repeat(64), sizeBytes: 10 }] })).toEqual({ result: 'ok' });
+    context.run.halt(); await started; context.journal.close();
+  });
+
+  test.each([
+    ['SVG', [{ id: 'img1', mime: 'image/svg+xml', sha256: 'a'.repeat(64), sizeBytes: 10 }]],
+    ['eleven refs', Array.from({ length: 11 }, (_, i) => ({ id: `img${i}`, mime: 'image/png', sha256: 'a'.repeat(64), sizeBytes: 10 }))],
+    ['invalid checksum', [{ id: 'img1', mime: 'image/png', sha256: 'A'.repeat(64), sizeBytes: 10 }]],
+  ])('US-011 rejects image refs with %s', async (_label, images) => {
+    const context = setup(); const { started } = await running(context);
+    expect(context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'look', images })).toEqual({ result: 'rejected', detail: 'invalid payload' });
+    context.run.halt(); await started; context.journal.close();
+  });
+
+  test('US-011 AC-5: THREAD_INPUT accepts empty text when it carries an image', async () => {
+    const context = setup(); const { started } = await running(context);
+    expect(context.run.command('THREAD_INPUT', { messageId: 'm2', text: '', images: [{ id: 'img1', mime: 'image/webp', sha256: 'b'.repeat(64), sizeBytes: 1 }] })).toEqual({ result: 'ok' });
+    context.run.halt(); await started; context.journal.close();
+  });
+
+  test('US-011 AC-11: THREAD_INPUT retains text-only input acceptance', async () => {
+    const context = setup(); const { started } = await running(context);
+    expect(context.run.command('THREAD_INPUT', { messageId: 'm1', text: 'hi' })).toEqual({ result: 'ok' });
+    context.run.halt(); await started; context.journal.close();
+  });
+
   test('US-005 AC-3: an unsafe input message id is rejected', async () => {
     const context = setup(); const { started } = await running(context);
     expect(context.run.command('THREAD_INPUT', { messageId: '../m', text: 'x' })).toEqual({ result: 'rejected', detail: 'invalid payload' });

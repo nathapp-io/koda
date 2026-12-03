@@ -89,6 +89,24 @@ describe('thread web search backends (thread-web-tools US-001)', () => {
   });
 });
 
+describe('thread image limits (thread-images US-001)', () => {
+  it('AC-1: the API THREAD_IMAGE_LIMITS deep-equals the fleet protocol limits', () => {
+    expect(apiThreads.THREAD_IMAGE_LIMITS).toBeDefined();
+    expect(pkg.THREAD_IMAGE_LIMITS).toBeDefined();
+    expect(apiThreads.THREAD_IMAGE_LIMITS).toEqual(pkg.THREAD_IMAGE_LIMITS);
+  });
+
+  it('AC-2: the image limits match the pinned byte, count and MIME caps', () => {
+    expect(apiThreads.THREAD_IMAGE_LIMITS).toEqual({
+      maxImages: 10,
+      maxImageBytes: 3_932_160,
+      maxMessageBytes: 15_728_640,
+      maxUnattachedPerUser: 20,
+      mimeTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
+    });
+  });
+});
+
 describe('project code limits (US-001 AC1)', () => {
   it('US-001 AC1: the API PROJECT_CODE_LIMITS deep-equals the package PROJECT_CODE_LIMITS', () => {
     expect(apiThreads.PROJECT_CODE_LIMITS).toEqual(pkg.PROJECT_CODE_LIMITS);

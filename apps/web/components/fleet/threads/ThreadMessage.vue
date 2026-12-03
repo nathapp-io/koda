@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { ChatMessageDto } from '~/lib/thread-types'
+import { computed, ref } from 'vue'
+import { Dialog, DialogContent, DialogTitle } from '~/components/ui/dialog'
+import type { ChatMessageDto, ChatMessageImage } from '~/lib/thread-types'
 import { renderThreadMarkdown } from '~/lib/thread-markdown'
 import { useLocalDates } from '~/lib/local-dates'
 import FleetThreadsThreadToolChip from '~/components/fleet/threads/ThreadToolChip.vue'
@@ -17,7 +18,7 @@ import FleetThreadsThreadToolChip from '~/components/fleet/threads/ThreadToolChi
  */
 const TERMINAL_STATUSES: readonly string[] = ['errored', 'cancelled', 'timed_out', 'interrupted']
 
-const props = defineProps<{ message: ChatMessageDto; slug?: string }>()
+const props = defineProps<{ message: ChatMessageDto; slug?: string; imageBasePath?: string }>()
 const i18n = useI18n()
 const { t } = i18n
 const dates = useLocalDates(i18n)
@@ -25,6 +26,15 @@ const dates = useLocalDates(i18n)
 /** R3-25: a user message sits right in a primary tint; an assistant message keeps the card tint on the left. */
 const isUser = computed(() => props.message.role === 'user')
 const bubbleClass = computed(() => (isUser.value ? 'ml-auto w-fit border-primary/30 bg-primary/10' : 'border-border bg-card'))
+const selectedImage = ref<string | null>(null)
+
+/** Only construct a same-origin API URL from a clean scoped path and the server-owned id. */
+function imageSrc(image: ChatMessageImage): string | null {
+  const base = props.imageBasePath
+  if (!base || !base.startsWith('/') || base.startsWith('//') || /[?#\\\\]/.test(base) || base.split('/').some(segment => segment === '.' || segment === '..') || image.id.length === 0) return null
+  const normalizedBase = base.endsWith('/') ? base.slice(0, -1) : base
+  return `/api${normalizedBase}/${encodeURIComponent(image.id)}`
+}
 </script>
 
 <template>
@@ -43,6 +53,34 @@ const bubbleClass = computed(() => (isUser.value ? 'ml-auto w-fit border-primary
       v-html="renderThreadMarkdown(props.message.content, props.slug)"
     />
     <div v-else class="whitespace-pre-wrap break-words">{{ props.message.content }}</div>
+
+    <div
+      v-if="isUser && props.message.images?.length"
+      class="mt-3 flex flex-wrap gap-2"
+      data-testid="thread-message-images"
+    >
+      <template v-for="image in props.message.images" :key="image.id">
+        <div v-if="image.expired" class="flex h-24 w-24 items-center justify-center rounded-md border border-border bg-muted p-2 text-center text-xs text-muted-foreground">
+          {{ t('fleet.threads.images.expired') }}
+        </div>
+        <button
+          v-else-if="imageSrc(image)"
+          type="button"
+          class="overflow-hidden rounded-md border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          :aria-label="t('fleet.threads.images.open')"
+          @click="selectedImage = imageSrc(image)"
+        >
+          <img :src="imageSrc(image) ?? undefined" :alt="t('fleet.threads.images.open')" loading="lazy" class="h-24 w-24 object-cover" />
+        </button>
+      </template>
+    </div>
+
+    <Dialog :open="selectedImage !== null" @update:open="(open: boolean) => { if (!open) selectedImage = null }">
+      <DialogContent v-if="selectedImage" data-testid="thread-image-dialog" class="max-w-5xl border-border bg-background p-4">
+        <DialogTitle class="sr-only">{{ t('fleet.threads.images.fullSize') }}</DialogTitle>
+        <img :src="selectedImage" :alt="t('fleet.threads.images.fullSize')" class="max-h-[85vh] max-w-full object-contain" />
+      </DialogContent>
+    </Dialog>
 
     <div v-if="props.message.status === 'streaming'" class="mt-1 inline-flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="thread-streaming">
       <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" aria-hidden="true" />

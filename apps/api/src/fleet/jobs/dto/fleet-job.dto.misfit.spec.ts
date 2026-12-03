@@ -27,3 +27,15 @@ describe('fleet misfit reason lists (US-005)', () => {
     expect(placementMisfitEnum()).toContain('agents_run');
   });
 });
+
+/** thread-images US-007: the image capability refusal has to reach the same two lists as every other misfit. */
+describe('fleet misfit reason lists (thread-images US-007)', () => {
+  it("AC-7: the dashboard's misfit reason list includes thread_images", () => {
+    expect(MISFIT_REASONS).toContain('thread_images');
+  });
+
+  it('the PlacementMisfitDto enum includes thread_images', () => {
+    expect(placementMisfitEnum()).toContain('capacity');
+    expect(placementMisfitEnum()).toContain('thread_images');
+  });
+});

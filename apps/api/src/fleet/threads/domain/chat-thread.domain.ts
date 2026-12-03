@@ -128,6 +128,11 @@ export interface ThreadServeNeed {
   modesOnly?: true;
   /** #436: a disabled `runnerId` runner is unserved whatever it offers (a send's turn is never placed on one). */
   enabledOnly?: true;
+  /**
+   * thread-images US-007: the turn carries images, so the runner must advertise `threadImages`. Absent means a
+   * text-only need, which every runner hosting the session satisfies.
+   */
+  images?: true;
 }
 
 /**
@@ -152,10 +157,25 @@ export type ChatThreadDetail = ChatThreadRecord & {
   queuedTurn: QueuedVerdict | null;
 };
 
+/**
+ * thread-images US-005: one image of a message, as every message read answers it. No bytes and no storage
+ * key cross this shape — the browser fetches the bytes from the read route (US-008) by `id`.
+ */
+export interface ChatMessageImage {
+  id: string;
+  mime: string;
+  width: number | null;
+  height: number | null;
+  /** The image's bytes were removed after the read window closed; the message still lists it (US-010). */
+  expired: boolean;
+}
+
 export interface ChatMessageRecord {
   id: string; seq: number; jobId: string | null; turnId: string | null; role: string; authorUserId: string | null;
   clientMessageId: string | null; content: string; toolSummary: unknown; status: string; errorReason: string | null;
   usage: unknown; costUsd: string | null; costSource: string | null; createdAt: Date;
+  /** The message's images in `position` order; `[]` when it carries none. */
+  images: ChatMessageImage[];
 }
 
 /** Which threads a lookup may see: a project's REPO and PROJECT threads, or one user's WORKSPACE threads. */
@@ -189,8 +209,11 @@ export interface ChatThreadRepository {
    * #436: `assertServed`, when given, judges the stored thread (backend, kind, mode) before a send that would queue a
    * new turn writes anything, and only after the duplicate check, so a retry of an accepted message still answers the
    * original. A send that feeds a live session is never judged: that session is already hosted.
+   *
+   * thread-images US-005: `imageIds` are attached to the new message inside the same transaction, in array order.
+   * A deduplicated resend answers the original message with its own images and attaches nothing.
    */
-  sendMessage(input: { scope: ThreadScope; threadId: string; userId: string; text: string; clientMessageId: string; repoContext?: string; canOperate?: boolean; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }>;
+  sendMessage(input: { scope: ThreadScope; threadId: string; userId: string; text: string; clientMessageId: string; imageIds?: readonly string[]; repoContext?: string; canOperate?: boolean; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }>;
   publish(projectId: string, threadId: string, userId: string, canOperate?: boolean): Promise<{ jobId: string | null }>;
   discard(projectId: string, threadId: string, userId: string, canOperate?: boolean): Promise<{ jobId: string }>;
   archivedThreadIds(runnerId: string): Promise<string[]>;

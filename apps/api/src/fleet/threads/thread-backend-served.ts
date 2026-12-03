@@ -28,6 +28,9 @@ export async function assertThreadServed(threads: Pick<ChatThreadRepository, 'th
       throw new ConflictAppException({}, 'threads.workspaceThreadsUnavailable');
     case 'thread_modes':
       throw new ConflictAppException({ mode: need.mode }, 'threads.modeUnavailable');
+    // thread-images US-007: the fleet the thread is judged on has no runner that can receive images.
+    case 'thread_images':
+      throw new ConflictAppException({}, 'threads.imagesUnsupported');
     default:
       // A session need never reaches the write rule, and no other cause exists.
       throw new Error('unexpected thread misfit');

@@ -426,7 +426,11 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
     const prisma = { client: { chatMessage: { findMany } } } as never;
     const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus());
     await repo.messages('T', 4, 25);
-    expect(findMany).toHaveBeenCalledWith({ where: { threadId: 'T', seq: { gt: 4 } }, orderBy: { seq: 'asc' }, take: 25 });
+    // thread-images US-005: every message read carries its images, in position order.
+    expect(findMany).toHaveBeenCalledWith({
+      where: { threadId: 'T', seq: { gt: 4 } }, orderBy: { seq: 'asc' }, take: 25,
+      include: { images: { orderBy: { position: 'asc' }, select: { id: true, mime: true, width: true, height: true, expiredAt: true } } },
+    });
   });
 });
 

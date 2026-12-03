@@ -221,7 +221,7 @@ describe('the seeded-role allow/deny matrix', () => {
 
     for (const row of rows) {
       expect(Object.keys(row.cells)).toEqual(PERMISSION_CATALOG.map((entry) => entry.key));
-      expect(Object.keys(row.cells)).toHaveLength(260);
+      expect(Object.keys(row.cells)).toHaveLength(264);
     }
   });
 
@@ -317,12 +317,46 @@ describe('the seeded-role allow/deny matrix', () => {
     }
   });
 
+  it('AC-11 (thread-images US-003): the seeded roles resolve the two image upload keys as granted', () => {
+    // The project upload key: `owner`, `admin` and `project-admin` hold it through `*`, and `developer`
+    // by name — `thread.*.own` expands only over ownable keys, and an upload key has no owner row.
+    expect(matrix.owner['thread.image.upload']).toEqual(['no-project', 'granted']);
+    expect(matrix.admin['thread.image.upload']).toEqual(['no-project', 'granted']);
+    expect(matrix['project-admin']['thread.image.upload']).toEqual(['no-project', 'granted']);
+    expect(matrix.developer['thread.image.upload']).toEqual(['no-project', 'granted']);
+    for (const role of ['reviewer', 'verifier', 'triager', 'approver', 'viewer']) {
+      expect([role, matrix[role]['thread.image.upload']]).toEqual([role, ['no-project', 'not-granted']]);
+    }
+
+    // The global workspace upload key: `member` holds it by name, and every other user row carries the
+    // global `member` baseline, so only the agent role holds neither key.
+    for (const role of ['owner', 'admin', 'member', 'developer', 'reviewer', 'viewer']) {
+      expect([role, matrix[role]['thread.workspace.image.upload']]).toEqual([role, ['granted', 'granted']]);
+    }
+    expect(matrix.agent['thread.workspace.image.upload']).toEqual(['not-granted', 'not-granted']);
+    expect(matrix.agent['thread.image.upload']).toEqual(['no-project', 'not-granted']);
+  });
+
   it('AC-4: the runner and system keys are non-role-key in every row', () => {
     expect(rows.length).toBeGreaterThan(0);
 
     for (const row of rows) {
       expect(row.cells['runner.sync']).toEqual(['non-role-key', 'non-role-key']);
       expect(row.cells['system.outbox.dispatch']).toEqual(['non-role-key', 'non-role-key']);
+      expect(row.cells['runner.image.read']).toEqual(row.cells['runner.config.read']);
+    }
+  });
+
+  /**
+   * thread-images US-010: the nightly image purge's key behaves exactly like the settled-approval
+   * purge's in every seeded role, so the two stay non-role keys side by side.
+   */
+  it('US-010: system.thread-image.retention holds the same cells as system.approval.retention', () => {
+    for (const row of rows) {
+      expect([row.roleKey, row.cells['system.thread-image.retention']]).toEqual([
+        row.roleKey,
+        row.cells['system.approval.retention'],
+      ]);
     }
   });
 

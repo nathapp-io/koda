@@ -47,6 +47,15 @@ const pendingApprovals = computed(() => controller.thread.value?.pendingApproval
 const homePermissions = useProjectPermissionsFor(() => controller.thread.value?.homeProject?.slug ?? null)
 const canDecideApprovals = computed(() => isCreator.value && homePermissions.permissions.value.hasOwn('thread.answer'))
 
+/**
+ * thread-images US-014: a WORKSPACE thread's images upload to the top-level `/thread-images` route, which declares the
+ * GLOBAL `thread.workspace.image.upload` key — not a project one, because a workspace thread has no project.
+ */
+const globalPermissions = useGlobalPermissions()
+const canUploadImages = computed(() => globalPermissions.permissions.value.has('thread.workspace.image.upload'))
+const uploadPath = '/thread-images'
+const imageBasePath = `/threads/${encodeURIComponent(threadId)}/images`
+
 let queuedRefreshTimer: ReturnType<typeof setInterval> | null = null
 watch(() => controller.thread.value?.activeJob?.state === 'QUEUED', (queued) => {
   if (queuedRefreshTimer !== null) clearInterval(queuedRefreshTimer)
@@ -77,9 +86,12 @@ async function runAction(action: () => Promise<ThreadActionResult>): Promise<voi
 /**
  * US-001: the send route is approval-gated, so `{ ok: false, pendingApproval }` means nothing was written
  * and nothing failed — the composer names the returned request itself, so no error is toasted here.
+ *
+ * thread-images US-014: the composer's image ids travel with the text; the controller adds them to the body only
+ * when there is at least one.
  */
-const onSend = async (text: string): Promise<ThreadActionResult> => {
-  const result = await controller.send(text)
+const onSend = async (text: string, imageIds: string[]): Promise<ThreadActionResult> => {
+  const result = await controller.send(text, imageIds)
   if (!result.ok && result.pendingApproval === undefined) toast.error(extractApiError(result.error))
   return result
 }
@@ -120,6 +132,7 @@ const onArchive = (): Promise<void> => runAction(() => controller.archive())
         :is-creator="isCreator"
         :can-answer="canDecideApprovals"
         :slug="controller.thread.value.homeProject?.slug ?? ''"
+        :image-base-path="imageBasePath"
         @answer="onAnswer"
       />
       <div v-if="pendingApprovals.length > 0" class="space-y-3" data-testid="thread-approvals">
@@ -135,6 +148,8 @@ const onArchive = (): Promise<void> => runAction(() => controller.archive())
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend: isCreator })"
         :show-stop="homePermissions.permissions.value.hasOwn('thread.stop') && isTurnRunning(controller.messages.value)"
         :send="onSend"
+        :upload-path="uploadPath"
+        :can-upload-images="canUploadImages"
         @stop="onStop"
       />
     </template>

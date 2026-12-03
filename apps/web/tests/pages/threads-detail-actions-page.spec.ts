@@ -242,7 +242,8 @@ describe('US-007 AC5, AC12, AC15: pages/[project]/threads/[id].vue', () => {
     await m.settle()
 
     expect(m.send).toHaveBeenCalledTimes(1)
-    expect(m.send).toHaveBeenCalledWith('hello')
+    // thread-images US-014: the composer always names the images the message carries, empty here.
+    expect(m.send).toHaveBeenCalledWith('hello', [])
     expect(m.app.one('[data-testid="thread-composer-input"]')?.props['model-value']).toBe('')
     m.app.unmount()
   })

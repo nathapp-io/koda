@@ -161,6 +161,22 @@ describe('R3-27: the optional first message', () => {
     expect(body?.clientMessageId).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
   })
 
+  test('AC-1: blank text with no image ids returns null', () => {
+    expect(firstMessageBody('  ', [])).toBeNull()
+  })
+
+  test('AC-2: image-only first message carries image ids and an empty text', () => {
+    const body = firstMessageBody('', ['i1'])
+    expect(body).toMatchObject({ text: '', imageIds: ['i1'] })
+    expect(body?.clientMessageId).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
+  })
+
+  test('AC-3: text-only first message omits imageIds', () => {
+    const body = firstMessageBody('hi')
+    expect(body?.text).toBe('hi')
+    expect(body).not.toHaveProperty('imageIds')
+  })
+
   test('the create body never carries the first message', () => {
     const body = toCreateThreadBody(valid({ firstMessage: 'hello' }) as never)
     expect(body).not.toHaveProperty('firstMessage')
