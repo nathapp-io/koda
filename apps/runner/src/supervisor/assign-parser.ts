@@ -5,6 +5,7 @@ import { COST_RE, isValidBotLogin, PROFILE_NAME, RESERVED_PREFIX } from '../exec
 import { PathError, assertFeature, assertOwner, assertRelativePath, assertSegment } from '../paths/safe-segment';
 import { cleanAgentAssign } from './agent-assign';
 import { cleanThreadWeb } from './assign-web';
+import { cleanThreadMcp } from './assign-mcp';
 import { cleanThreadImageRefs } from '../thread/image-refs';
 
 export type ParsedAssign = { ok: true; assign: AssignPayload } | { ok: false; detail: string };
@@ -417,6 +418,9 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
     if (cleaned === null) return badWeb();
     web = cleaned;
   }
+  const rawMcp = t['mcp'];
+  const mcp = rawMcp === undefined ? undefined : cleanThreadMcp(rawMcp);
+  if (rawMcp !== undefined && mcp === undefined) return bad('thread mcp');
   const rawInitial = t['initialMessage'];
   let initialMessage: ThreadAssign['initialMessage'];
   if (rawInitial === null) {
@@ -467,6 +471,7 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
     ...(rawTitle !== undefined ? { title: rawTitle as string } : {}),
     ...(kodaTools === undefined ? {} : { kodaTools }),
     ...(web === undefined ? {} : { web }),
+    ...(mcp === undefined ? {} : { mcp }),
     ...(projectRepos === undefined ? {} : { projectRepos }),
     ...(projectReposUnavailable === undefined ? {} : { projectReposUnavailable }),
   };

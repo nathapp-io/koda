@@ -123,6 +123,26 @@ export interface ThreadImageRef {
   sizeBytes: number;
 }
 
+export type ThreadMcpTokenScheme = 'bearer' | 'raw';
+
+export interface ThreadMcpServerAssign {
+  id: string;
+  url: string;
+  headers: Record<string, string>;
+  tokenHeader: string | null;
+  tokenScheme: ThreadMcpTokenScheme;
+  allowedTools: string[] | null;
+  timeoutMs: number;
+  instructions: string | null;
+  approvedTools: Record<string, string>;
+  readOnlyTools: string[];
+}
+
+export interface ThreadMcpAssign {
+  servers: ThreadMcpServerAssign[];
+  privateHosts: string[];
+}
+
 export interface ThreadAssign {
   threadId: string;
   /** Absent on older APIs means read. */
@@ -142,6 +162,8 @@ export interface ThreadAssign {
   title?: string;
   /** Optional web tools configuration for native thread sessions. */
   web?: ThreadWebAssign;
+  /** Optional MCP server configuration for native thread sessions. */
+  mcp?: ThreadMcpAssign;
   /** Fleet S5b §1: the koda tools the session exposes; present only for a SESSION on a runner advertising `kodaTools`. */
   kodaTools?: KodaToolDescriptor[];
   /**
@@ -178,6 +200,27 @@ export const THREAD_MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:\/@-]{0,127}$/;
 export type ThreadCloseReason = 'idle' | 'closed' | 'cost_cap' | 'stream_cap' | 'cancelled';
 export type ThreadFailReason = 'backend_unavailable' | 'agent_not_logged_in' | 'model_unknown' | 'skill_fetch_failed' | 'worktree_conflict' | 'session_error';
 
+export interface ThreadMcpStatusLine {
+  type: 'mcp_status';
+  at: string;
+  withheldOmitted?: number;
+  servers: Array<{
+    id: string;
+    source: 'repo' | 'project';
+    transport: 'stdio' | 'http';
+    state: 'attached' | 'dropped';
+    reason?: string;
+  }>;
+  withheld: Array<{
+    serverId: string;
+    source: 'repo' | 'project';
+    name: string;
+    reason: 'absent-from-lock' | 'schema-changed';
+    schemaHash: string;
+    description: string;
+  }>;
+}
+
 /** Lines the runner writes itself; other stream lines are nax-agent SessionEvents. */
 export type ThreadRunnerLine =
   | { type: 'session_started'; mode?: ThreadMode; at: string; resumed: boolean; backend: ThreadBackend; skillShas: string[]; stale?: true }
@@ -187,5 +230,6 @@ export type ThreadRunnerLine =
   | { type: 'write_doc'; at: string; path: string; bytes: number }
   | { type: 'published'; at: string; sha: string; paths: string[]; ignored: string[]; specPresent: boolean }
   | { type: 'publish_failed'; at: string; reason: ThreadPublishFailReason }
+  | ThreadMcpStatusLine
   | { type: 'discarded'; at: string; tipSha: string }
   | { type: 'discard_failed'; at: string; reason: ThreadDiscardFailReason };

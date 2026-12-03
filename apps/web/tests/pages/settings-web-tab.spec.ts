@@ -4,7 +4,7 @@ import enLocale from '../../i18n/locales/en.json'
 import zhLocale from '../../i18n/locales/zh.json'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
-import { uiStubs, i18nStub, toastRecorder } from '../helpers/fleet-harness'
+import { uiStubs, i18nStub, toastRecorder, settingsPageCardsStub } from '../helpers/fleet-harness'
 
 describe('US-014 project settings web card', () => {
   const project = {
@@ -29,7 +29,7 @@ describe('US-014 project settings web card', () => {
     })
     const app: Mounted = mountSfc(webFile('pages', '[project]', 'settings.vue'), {
       components: { ...uiStubs },
-      alias: { '~/components/SettingsWebCard.vue': { __esModule: true, default: card } },
+      alias: { ...settingsPageCardsStub, '~/components/SettingsWebCard.vue': { __esModule: true, default: card } },
       globals: {
         useApi: () => ({ $api: { get } }),
         useI18n: () => i18nStub(), useAppToast: () => toastRecorder(),

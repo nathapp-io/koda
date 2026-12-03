@@ -1,0 +1,214 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import { z } from 'zod'
+import { extractApiError } from '~/composables/useApi'
+import { apiPath } from '~/lib/api-path'
+import { pendingApproval } from '~/lib/approval-requests'
+import SettingsMcpPendingTools from './SettingsMcpPendingTools.vue'
+
+const props = defineProps<{ slug: string }>()
+const { $api } = useApi()
+const { t } = useI18n()
+const { permissions } = useProjectPermissions(props.slug)
+const can = (key: string) => permissions.value.has(key)
+const { confirm } = useConfirm()
+interface McpServer { serverId: string; url: string; headers: Record<string,string>; tokenHeader: string | null; tokenScheme: string | null; allowedTools: string[] | null; timeoutMs: number; enabled: boolean; instructions: string | null; approvedTools: Record<string,string>; readOnlyTools: string[]; pendingTools: Array<{ name: string; reason: string; schemaHash: string; description: string; at: string }>; updatedAt: string }
+
+/**
+ * The two `tokenScheme` values the API accepts (`apps/api/src/projects/mcp/project-mcp.domain.ts`). The selector
+ * offers exactly these, so a value the API's `@IsIn` refuses cannot be typed in (review B4).
+ */
+const TOKEN_SCHEME = z.enum(['bearer', 'raw'])
+const TOKEN_SCHEMES = TOKEN_SCHEME.options
+type TokenScheme = z.infer<typeof TOKEN_SCHEME>
+const DEFAULT_TOKEN_SCHEME: TokenScheme = 'bearer'
+/** The selector's value as a wire value: a value the schema does not admit falls back to the default. */
+const schemeFrom = (value: string): TokenScheme => TOKEN_SCHEME.catch(DEFAULT_TOKEN_SCHEME).parse(value)
+
+/** The form's own shape: every field is text, a checkbox or the scheme selector; the tool filter is a name list. */
+interface McpForm { serverId: string; url: string; headers: string; tokenHeader: string; tokenScheme: TokenScheme; allTools: boolean; allowedTools: string[]; timeoutMs: string; enabled: boolean; instructions: string }
+const emptyForm = (): McpForm => ({ serverId:'', url:'', headers:'{}', tokenHeader:'', tokenScheme:DEFAULT_TOKEN_SCHEME, allTools:true, allowedTools:[], timeoutMs:'30000', enabled:true, instructions:'' })
+
+const servers = ref<McpServer[]>([])
+const busy = ref(false)
+const error = ref('')
+const listError = ref('')
+const listLoading = ref(false)
+const pending = ref(false)
+const editing = ref<string | null>(null)
+const form = ref<McpForm>(emptyForm())
+/**
+ * Whether the person touched the tool filter. A PATCH carries `allowedTools` only when they did (review B3): the
+ * control round-trips the server's own names exactly, but an untouched filter is not an edit at all, so a value the
+ * API stored keeps its spelling without passing through a form at all.
+ */
+const toolsEdited = ref(false)
+/** The server the form was opened on: a PATCH sends only what the person changed against it. */
+const original = ref<McpServer | null>(null)
+const statuses = ref<Record<string,string>>({})
+async function load() {
+  listLoading.value = true
+  listError.value = ''
+  try { servers.value = await $api.get<McpServer[]>(apiPath`/projects/${props.slug}/mcp-servers`) }
+  catch (err) { listError.value = extractApiError(err) }
+  finally { listLoading.value = false }
+}
+watch(() => [servers.value.map(s => s.serverId).join(','), can('project.credential.read')], async () => {
+  if (!can('project.credential.read')) return
+  await Promise.all(servers.value.filter(s => s.tokenHeader).map(async s => {
+    try { const result = await $api.get<{status:string}>(apiPath`/projects/${props.slug}/provider-credentials/status/mcp-${s.serverId}`); statuses.value[s.serverId] = result.status } catch { /* Status is informational. */ }
+  }))
+}, { immediate: true, deep: true })
+watch(() => props.slug, load, { immediate: true })
+function reset() { form.value = emptyForm(); editing.value = null; original.value = null; error.value = ''; pending.value = false; toolsEdited.value = false }
+/**
+ * The tool filter as the wire asks for it: `null` when every tool the server lists is offered, the typed names
+ * otherwise.
+ *
+ * The two are different requests, not two spellings of one (review B5): the API reads an absent filter as "every
+ * tool", and an empty list as "no tool" — the box tells them apart, so a server can be created unrestricted and an
+ * existing empty allowlist round-trips as it is.
+ *
+ * Each name is one list entry, so a name that carries a comma is one tool, not two (review B3, this round). A blank
+ * row is a row the person added and did not fill in: it is not a name and is left out. Nothing else is rewritten —
+ * the names are sent exactly as the server states them.
+ */
+function allowedTools(): string[] | null {
+  return form.value.allTools ? null : form.value.allowedTools.filter((name) => name.length > 0)
+}
+/** One name of the filter changed: the field is now the person's, not the server's. */
+function setToolName(index: number, value: string) {
+  form.value.allowedTools = form.value.allowedTools.map((name, at) => at === index ? value : name)
+  toolsEdited.value = true
+}
+/** Appends an empty row; the person names it next. */
+function addTool() {
+  form.value.allowedTools = [...form.value.allowedTools, '']
+  toolsEdited.value = true
+}
+/** Drops one row. */
+function removeTool(index: number) {
+  form.value.allowedTools = form.value.allowedTools.filter((_, at) => at !== index)
+  toolsEdited.value = true
+}
+/** The "every tool" switch: its two positions are two different filters, so flipping it is an edit. */
+function setAllTools(value: boolean) {
+  form.value.allTools = value
+  toolsEdited.value = true
+}
+function edit(server: McpServer) {
+  original.value = server
+  editing.value = server.serverId
+  form.value = {
+    serverId: server.serverId, url: server.url, headers: JSON.stringify(server.headers ?? {}),
+    tokenHeader: server.tokenHeader ?? '', tokenScheme: server.tokenScheme === 'raw' ? 'raw' : DEFAULT_TOKEN_SCHEME,
+    allTools: server.allowedTools === null, allowedTools: [...(server.allowedTools ?? [])],
+    timeoutMs: String(server.timeoutMs), enabled: server.enabled, instructions: server.instructions ?? '',
+  }
+  error.value = ''
+  toolsEdited.value = false
+}
+function headers(): Record<string, string> {
+  try { return JSON.parse(form.value.headers) as Record<string,string> } catch { throw new Error(t('projects.settings.mcp.headersInvalid')) }
+}
+/** The create body: the whole server, with the endpoint defaults spelled out. */
+function createBody() {
+  return {
+    serverId: form.value.serverId,
+    url: form.value.url,
+    headers: headers(),
+    tokenHeader: form.value.tokenHeader || null,
+    tokenScheme: form.value.tokenScheme,
+    allowedTools: allowedTools(),
+    timeoutMs: Number(form.value.timeoutMs),
+    enabled: form.value.enabled,
+    instructions: form.value.instructions || null,
+  }
+}
+/**
+ * The patch body: only the fields the person changed, and never `serverId` — the API refuses a PATCH that names it,
+ * even with the value the server already has (review B3).
+ *
+ * An untouched tool filter is left out entirely (review B3, this round): the names are sent only when the person
+ * changed the filter, so a server stored with an intentionally empty allowlist keeps it, and a stored name that
+ * reads unusually through any control never round-trips through one.
+ */
+function patchBody(server: McpServer) {
+  const patch: Record<string, unknown> = {}
+  const nextHeaders = headers()
+  if (form.value.url !== server.url) patch.url = form.value.url
+  if (!sameHeaders(nextHeaders, server.headers ?? {})) patch.headers = nextHeaders
+  if ((form.value.tokenHeader || null) !== server.tokenHeader) patch.tokenHeader = form.value.tokenHeader || null
+  if (form.value.tokenScheme !== (server.tokenScheme === 'raw' ? 'raw' : DEFAULT_TOKEN_SCHEME)) patch.tokenScheme = form.value.tokenScheme
+  if (toolsEdited.value) patch.allowedTools = allowedTools()
+  if (Number(form.value.timeoutMs) !== server.timeoutMs) patch.timeoutMs = Number(form.value.timeoutMs)
+  if (form.value.enabled !== server.enabled) patch.enabled = form.value.enabled
+  if ((form.value.instructions || null) !== server.instructions) patch.instructions = form.value.instructions || null
+  return patch
+}
+/** Whether two header sets are the same, whatever their key order or prototype. */
+function sameHeaders(next: Record<string,string>, current: Record<string,string>): boolean {
+  const keys = Object.keys(next)
+  return keys.length === Object.keys(current).length && keys.every(key => Object.hasOwn(current, key) && current[key] === next[key])
+}
+async function save() {
+  error.value = ''; pending.value = false; busy.value = true
+  try {
+    const result = editing.value && original.value
+      ? await $api.patch(apiPath`/projects/${props.slug}/mcp-servers/${editing.value}`, patchBody(original.value))
+      : await $api.post(apiPath`/projects/${props.slug}/mcp-servers`, createBody())
+    if (pendingApproval(result, 'project.update')) { pending.value = true; return }
+    reset(); await load()
+  } catch (err) { error.value = extractApiError(err) }
+  finally { busy.value = false }
+}
+async function remove(server: McpServer) {
+  if (!await confirm({ title:t('projects.settings.mcp.removeConfirm', { serverId:server.serverId }), body:t('projects.settings.mcp.removeConfirmBody'), destructive:true })) return
+  error.value = ''; pending.value = false; busy.value = true
+  try { const result = await $api.delete(apiPath`/projects/${props.slug}/mcp-servers/${server.serverId}`); if (pendingApproval(result, 'project.update')) { pending.value = true; return } await load() }
+  catch (err) { error.value = extractApiError(err) }
+  finally { busy.value = false }
+}
+</script>
+
+<template>
+  <section class="rounded-md border border-border p-6 space-y-4" data-testid="settings-mcp-card">
+    <header><h2 class="text-lg font-semibold">{{ t('projects.settings.mcp.title') }}</h2><p class="text-sm text-muted-foreground">{{ t('projects.settings.mcp.description') }}</p></header>
+    <p v-if="pending" role="status" data-testid="mcp-pending">{{ t('projects.settings.mcp.pendingApproval') }}</p>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <div v-if="listError" class="space-y-2" data-testid="mcp-list-error"><p role="alert">{{ listError }}</p><button type="button" data-testid="mcp-list-retry" :disabled="listLoading" @click="load">{{ t('common.retry') }}</button></div>
+    <p v-else-if="servers.length === 0 && !listLoading">{{ t('projects.settings.mcp.empty') }}</p>
+    <article v-for="server in servers" :key="server.serverId" class="rounded border border-border p-4 space-y-2">
+      <h3>{{ server.serverId }}</h3><p>{{ server.url }}</p>
+      <SettingsMcpPendingTools :slug="slug" :server="server" @saved="load" />
+      <p v-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'missing'" role="status">{{ t('projects.settings.mcp.tokenMissing', { provider:`mcp-${server.serverId}` }) }}</p>
+      <p v-else-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'available'" role="status">{{ t('projects.settings.mcp.tokenAvailable') }}</p>
+      <p v-else-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'vault_off'" role="status">{{ t('projects.settings.mcp.vaultOff') }}</p>
+      <template v-if="can('project.update')"><button type="button" data-testid="mcp-edit" @click="edit(server)">{{ t('projects.settings.mcp.edit') }}</button><button type="button" data-testid="mcp-remove" :disabled="busy" @click="remove(server)">{{ t('projects.settings.mcp.remove') }}</button></template>
+    </article>
+    <form v-if="can('project.update')" :key="editing ?? 'new'" data-testid="mcp-add-form" class="space-y-2" @submit.prevent="save">
+      <h3>{{ editing ? t('projects.settings.mcp.editTitle') : t('projects.settings.mcp.addTitle') }}</h3>
+      <label>{{ t('projects.settings.mcp.serverId') }}<input data-testid="mcp-server-id" :value="form.serverId" :disabled="!!editing || busy" @input="form.serverId = ($event.target as HTMLInputElement).value"></label>
+      <label>{{ t('projects.settings.mcp.url') }}<input data-testid="mcp-server-url" :value="form.url" type="url" :disabled="busy" @input="form.url = ($event.target as HTMLInputElement).value"></label>
+      <label>{{ t('projects.settings.mcp.headers') }}<textarea v-model="form.headers" :disabled="busy" /></label>
+      <label>{{ t('projects.settings.mcp.tokenHeader') }}<input data-testid="mcp-token-header" :value="form.tokenHeader" :disabled="busy" @input="form.tokenHeader = ($event.target as HTMLInputElement).value"></label>
+      <label>{{ t('projects.settings.mcp.tokenScheme') }}<select data-testid="mcp-token-scheme" :value="form.tokenScheme" :disabled="busy" @change="form.tokenScheme = schemeFrom(($event.target as HTMLSelectElement).value)"><option v-for="scheme in TOKEN_SCHEMES" :key="scheme" :value="scheme">{{ t(`projects.settings.mcp.tokenSchemeValues.${scheme}`) }}</option></select></label>
+      <label class="flex items-center gap-2"><input data-testid="mcp-all-tools" type="checkbox" :checked="form.allTools" :disabled="busy" @change="setAllTools(($event.target as HTMLInputElement).checked)"><span>{{ t('projects.settings.mcp.offerAllTools') }}</span></label>
+      <fieldset class="space-y-2">
+        <legend>{{ t('projects.settings.mcp.allowedTools') }}</legend>
+        <div v-for="(toolName, index) in form.allowedTools" :key="index" class="flex items-center gap-2">
+          <input data-testid="mcp-tool-name" :data-index="String(index)" :value="toolName" :disabled="busy || form.allTools" @input="setToolName(index, ($event.target as HTMLInputElement).value)">
+          <button type="button" data-testid="mcp-tool-remove" :data-index="String(index)" :disabled="busy || form.allTools" @click="removeTool(index)">{{ t('projects.settings.mcp.removeTool') }}</button>
+        </div>
+        <button type="button" data-testid="mcp-tool-add" :disabled="busy || form.allTools" @click="addTool">{{ t('projects.settings.mcp.addTool') }}</button>
+        <span class="text-xs text-muted-foreground">{{ t('projects.settings.mcp.allowedToolsHint') }}</span>
+      </fieldset>
+      <label>{{ t('projects.settings.mcp.timeoutMs') }}<input v-model="form.timeoutMs" type="number" :disabled="busy"></label>
+      <label>{{ t('projects.settings.mcp.enabled') }}<input v-model="form.enabled" type="checkbox" :disabled="busy"></label>
+      <label>{{ t('projects.settings.mcp.instructions') }}<textarea v-model="form.instructions" :disabled="busy" /></label>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <button type="submit" data-testid="mcp-submit" :disabled="busy">{{ editing ? t('projects.settings.mcp.save') : t('projects.settings.mcp.add') }}</button>
+      <button v-if="editing" type="button" @click="reset">{{ t('common.cancel') }}</button>
+    </form>
+  </section>
+</template>

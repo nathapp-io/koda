@@ -13,6 +13,7 @@ import {
 import { GlobalStubsModule } from '../../common/test-helpers/global-stubs.module';
 import { ITwoFactorConfig, TWO_FACTOR_CFG } from '../../config/two-factor.config';
 import { ApprovalCommandRegistry } from '../../approvals/approval-command.registry';
+import { InstanceMcpHostsController } from './instance-mcp-hosts.controller';
 import { InstanceSecurityController } from './instance-security.controller';
 import { InstanceSecurityRouteCommands, INSTANCE_SECURITY_ROUTE_VARIANTS } from './instance-security-route.commands';
 import { InstanceSecurityService } from './instance-security.service';
@@ -187,5 +188,19 @@ describe('TwoFactorModule', () => {
 
     const exported: unknown[] = Reflect.getMetadata('exports', TwoFactorModule) ?? [];
     expect(exported).toContain(InstanceSecurityService);
+  });
+
+  /**
+   * thread-mcp US-002 — the allowlist's controller is registered beside the setting it shares a row
+   * with, and its write is the second registered variant of the same key. A missing registration or
+   * variant only fails when a policy asks, not at compile time, so it is checked here (no database).
+   */
+  it('US-002 DI: resolves the instance MCP hosts controller and its registered command variant', async () => {
+    await moduleRef.init();
+
+    expect(moduleRef.get(InstanceMcpHostsController, { strict: false })).toBeInstanceOf(InstanceMcpHostsController);
+    expect(
+      moduleRef.get(ApprovalCommandRegistry).get('instance.security.update', INSTANCE_SECURITY_ROUTE_VARIANTS.mcpHosts),
+    ).toMatchObject({ key: 'instance.security.update', variant: 'rest:admin-security.mcp-hosts' });
   });
 });

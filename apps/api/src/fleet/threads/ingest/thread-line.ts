@@ -128,6 +128,45 @@ export interface SessionFailedThreadLine {
   reason: string;
 }
 
+/**
+ * thread-mcp US-008: one MCP server's state in a session, as the runner reported it. `reason` explains a `dropped`
+ * server in the runner's own words and is absent on one that attached.
+ */
+export interface McpStatusThreadServerEntry {
+  id: string;
+  source: 'repo' | 'project';
+  transport: 'stdio' | 'http';
+  state: 'attached' | 'dropped';
+  reason?: string;
+}
+
+/**
+ * thread-mcp US-008: one tool the session could not offer, and why — the pending-approval inbox's input. `reason` is
+ * the runner's lock finding; `schemaHash` identifies the tool's schema so an approval can be matched to it.
+ */
+export interface McpStatusThreadWithheldEntry {
+  serverId: string;
+  source: 'repo' | 'project';
+  name: string;
+  reason: 'absent-from-lock' | 'schema-changed';
+  schemaHash: string;
+  description: string;
+}
+
+/**
+ * thread-mcp US-008: the runner's MCP status for the session it just opened (protocol `ThreadMcpStatusLine`), parsed
+ * as untrusted input. Every field is re-derived here, so the fold only ever sees bounded, well-typed entries.
+ */
+export interface McpStatusThreadLine {
+  type: 'mcp_status';
+  /** The runner's own time; absent when it did not carry a parsable one (the fold stamps its own). */
+  at?: string;
+  /** Withheld entries the runner had to drop to stay under the line cap (US-015). */
+  withheldOmitted?: number;
+  servers: McpStatusThreadServerEntry[];
+  withheld: McpStatusThreadWithheldEntry[];
+}
+
 export type AssistantThreadLine = TurnStartThreadLine | TextDeltaThreadLine | StreamResetThreadLine | UsageThreadLine | TurnEndThreadLine;
 
 export type ToolThreadLine = ToolCallThreadLine | ToolResultThreadLine | ApprovalRequestedThreadLine | ApprovalResolvedThreadLine;
@@ -171,7 +210,7 @@ export interface DiscardFailedThreadLine {
 
 export type WriteThreadLine = WriteDocThreadLine | PublishedThreadLine | PublishFailedThreadLine | DiscardedThreadLine | DiscardFailedThreadLine;
 
-export type ThreadLine = InputConsumedThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | WriteThreadLine;
+export type ThreadLine = InputConsumedThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | McpStatusThreadLine | WriteThreadLine;
 export type ParsedThreadLine = ThreadLine | { bad: true } | { ignored: true };
 
 /**
@@ -222,6 +261,7 @@ const REASON_MAX = 64;
 const PATHS_MAX = 200;
 /** A commit sha as git writes it: 40 (SHA-1) or 64 (SHA-256) lowercase hex characters. */
 const isCommitSha = (value: unknown): value is string => isString(value) && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
+
 const isPathList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length <= PATHS_MAX && value.every((entry) => isNonEmptyString(entry, PATH_MAX));
 
@@ -298,6 +338,84 @@ function parseTurnEnd(value: Record<string, unknown>): TurnEndThreadLine | null 
       ...(isString(error.message) ? { message: error.message } : {}),
     };
   }
+  return line;
+}
+
+/**
+ * thread-mcp US-008: the `mcp_status` bounds. The line is untrusted, so every list is capped, every string is cut to
+ * its field limit, and an entry that breaks any rule is dropped rather than failing the line.
+ */
+const MCP_SERVERS_MAX = 50;
+const MCP_WITHHELD_MAX = 200;
+const MCP_NAME_MAX = 128;
+const MCP_DESCRIPTION_MAX = 500;
+const MCP_REASON_MAX = 300;
+const MCP_SCHEMA_HASH_RE = /^[0-9a-f]{16}$/;
+const MCP_SOURCES: ReadonlySet<unknown> = new Set(['repo', 'project']);
+const MCP_TRANSPORTS: ReadonlySet<unknown> = new Set(['stdio', 'http']);
+const MCP_STATES: ReadonlySet<unknown> = new Set(['attached', 'dropped']);
+const MCP_LOCK_REASONS: ReadonlySet<unknown> = new Set(['absent-from-lock', 'schema-changed']);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Cuts a string to `max` characters by code point, so a surrogate pair is never split. */
+const cutTo = (value: string, max: number): string =>
+  [...value].slice(0, max).join('');
+
+/** One `servers` entry, or null when a field is missing or wrongly typed. */
+function parseMcpServerEntry(value: unknown): McpStatusThreadServerEntry | null {
+  if (!isRecord(value) || !isString(value.id)) return null;
+  if (!MCP_SOURCES.has(value.source) || !MCP_TRANSPORTS.has(value.transport) || !MCP_STATES.has(value.state)) return null;
+  // `reason` is optional, but a value that is there and is not a string is a wrongly typed field: the whole entry
+  // goes, as it does for any other field (a `null` reason included — the protocol's field is a string or absent).
+  if (value.reason !== undefined && !isString(value.reason)) return null;
+  const entry: McpStatusThreadServerEntry = {
+    id: cutTo(value.id, MCP_NAME_MAX),
+    source: value.source as McpStatusThreadServerEntry['source'],
+    transport: value.transport as McpStatusThreadServerEntry['transport'],
+    state: value.state as McpStatusThreadServerEntry['state'],
+  };
+  if (isString(value.reason)) entry.reason = cutTo(value.reason, MCP_REASON_MAX);
+  return entry;
+}
+
+/** One `withheld` entry, or null when a required field is missing, wrongly typed, or the schema hash is not one. */
+function parseMcpWithheldEntry(value: unknown): McpStatusThreadWithheldEntry | null {
+  if (!isRecord(value) || !isString(value.serverId) || !isString(value.name) || !isString(value.description)) return null;
+  if (!MCP_SOURCES.has(value.source) || !MCP_LOCK_REASONS.has(value.reason)) return null;
+  if (!isString(value.schemaHash) || !MCP_SCHEMA_HASH_RE.test(value.schemaHash)) return null;
+  return {
+    serverId: cutTo(value.serverId, MCP_NAME_MAX),
+    source: value.source as McpStatusThreadWithheldEntry['source'],
+    name: cutTo(value.name, MCP_NAME_MAX),
+    reason: value.reason as McpStatusThreadWithheldEntry['reason'],
+    schemaHash: value.schemaHash,
+    description: cutTo(value.description, MCP_DESCRIPTION_MAX),
+  };
+}
+
+/** Parses the entries of one list, dropping the malformed ones and then the cap's overflow. */
+function parseMcpEntries<T>(value: unknown, parse: (entry: unknown) => T | null, max: number): T[] {
+  if (!Array.isArray(value)) return [];
+  const kept: T[] = [];
+  for (const entry of value) {
+    const parsed = parse(entry);
+    if (parsed !== null) kept.push(parsed);
+    if (kept.length === max) break;
+  }
+  return kept;
+}
+
+/** thread-mcp US-008: an `mcp_status` line, bounded and typed as the fold expects it. Never fatal. */
+function parseMcpStatus(value: Record<string, unknown>): McpStatusThreadLine {
+  const line: McpStatusThreadLine = {
+    type: 'mcp_status',
+    servers: parseMcpEntries(value.servers, parseMcpServerEntry, MCP_SERVERS_MAX),
+    withheld: parseMcpEntries(value.withheld, parseMcpWithheldEntry, MCP_WITHHELD_MAX),
+  };
+  if (isIntegerAtLeastZero(value.withheldOmitted)) line.withheldOmitted = value.withheldOmitted;
+  if (isIsoDate(value.at)) line.at = value.at;
   return line;
 }
 
@@ -386,6 +504,8 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
       return isCommitSha(value.tipSha) ? withRunnerAt({ type: 'discarded', tipSha: value.tipSha }, value.at) : { bad: true };
     case 'discard_failed':
       return isNonEmptyString(value.reason, REASON_MAX) ? withRunnerAt({ type: 'discard_failed', reason: value.reason }, value.at) : { bad: true };
+    case 'mcp_status':
+      return parseMcpStatus(value);
     default:
       return { bad: true };
   }

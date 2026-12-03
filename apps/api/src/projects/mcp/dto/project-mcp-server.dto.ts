@@ -1,0 +1,225 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsObject,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  ValidateNested,
+  Validate,
+  ValidateIf,
+  ValidatorConstraint,
+  type ValidatorConstraintInterface,
+} from 'class-validator';
+import {
+  PROJECT_MCP_TOKEN_SCHEMES,
+  type ProjectMcpServer,
+  type ProjectMcpTokenScheme,
+} from '../project-mcp.domain';
+
+/**
+ * thread-mcp US-003: the create body.
+ *
+ * `serverId` and `url` are the endpoint's identity; everything else is configuration a project admin
+ * may set now or later. The `serverId` grammar is enforced by the service (`projects.mcpServerIdInvalid`
+ * / `projects.mcpServerIdReserved`), because the route command re-validates the same body outside the
+ * HTTP pipe and both must answer one 400 that names the field.
+ *
+ * The per-field rules the later validation story adds to `url`, `headers`, `tokenHeader`, `allowedTools`
+ * and `instructions` are not here yet: this story owns the shape and the server id.
+ */
+export class CreateProjectMcpServerDto {
+  @ApiProperty({ description: 'The project\'s name for the server: lowercase, dashes/underscores, no `__`, not `web` or `koda`' })
+  @IsString({ message: 'common.validation.isString' })
+  @IsNotEmpty({ message: 'common.validation.required' })
+  declare serverId: string;
+
+  @ApiProperty({ description: 'Absolute URL of the MCP endpoint (HTTP transport only)', maxLength: 2048 })
+  @IsString({ message: 'common.validation.isString' })
+  @MaxLength(2048, { message: 'projects.mcpUrlInvalid' })
+  @IsNotEmpty({ message: 'common.validation.required' })
+  declare url: string;
+
+  @ApiPropertyOptional({ description: 'Extra request headers, never secret: a token belongs in the vault', type: Object })
+  @IsOptional()
+  @IsObject()
+  declare headers?: Record<string, string>;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'The header the vault token is sent in; null sends no token' })
+  @IsOptional()
+  @IsString({ message: 'common.validation.isString' })
+  declare tokenHeader?: string | null;
+
+  @ApiPropertyOptional({ enum: PROJECT_MCP_TOKEN_SCHEMES, description: 'How the token is written into that header' })
+  @IsOptional()
+  @IsIn(PROJECT_MCP_TOKEN_SCHEMES, { message: 'common.validation.isIn' })
+  declare tokenScheme?: ProjectMcpTokenScheme;
+
+  @ApiPropertyOptional({ type: [String], nullable: true, description: 'Tool names the server may offer; null offers every tool' })
+  @IsOptional()
+  @IsArray({ message: 'common.validation.isArray' })
+  @IsString({ each: true, message: 'common.validation.isString' })
+  declare allowedTools?: string[] | null;
+
+  @ApiPropertyOptional({ description: 'Connect timeout in milliseconds; its range is validated by the MCP server validation story' })
+  @IsOptional()
+  @IsInt()
+  declare timeoutMs?: number;
+
+  @ApiPropertyOptional({ description: 'Whether the server is offered to the project\'s native threads' })
+  @IsOptional()
+  @IsBoolean({ message: 'common.validation.isBoolean' })
+  declare enabled?: boolean;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Notes a thread\'s agent reads about this server' })
+  @IsOptional()
+  @IsString({ message: 'common.validation.isString' })
+  declare instructions?: string | null;
+}
+
+/**
+ * Refuses any value it is asked about; the skip is the caller's `@ValidateIf`, not this constraint.
+ *
+ * `@IsEmpty()` was the earlier answer and was wrong in the other direction: it accepts `null` and `''`,
+ * so `{ serverId: null, enabled: false }` passed validation and applied the rest of the patch instead of
+ * answering 400 (fix round 2, F2). "The body names a serverId" is a presence rule, not a value rule.
+ */
+@ValidatorConstraint({ name: 'projectMcpServerIdImmutable', async: false })
+class ProjectMcpServerIdImmutableConstraint implements ValidatorConstraintInterface {
+  validate(): boolean {
+    return false;
+  }
+}
+
+/**
+ * The `PATCH` body: the configuration fields, all optional.
+ *
+ * `serverId` is declared only to refuse it. The global pipe runs with `whitelist: true`, which *drops*
+ * an undeclared property instead of rejecting it, so a body that renames a server would answer 200 and
+ * change nothing. The property is kept and refused instead — for every value it can carry, `null` and
+ * the empty string included — and the route command re-validates the same body through the same DTO.
+ */
+export class UpdateProjectMcpServerDto {
+  @ApiPropertyOptional({ description: 'Refused: a server id is fixed when the server is created', deprecated: true })
+  @ValidateIf((_object, value) => value !== undefined)
+  @Validate(ProjectMcpServerIdImmutableConstraint, { message: 'projects.mcpServerIdImmutable' })
+  declare serverId?: string;
+
+  @ApiPropertyOptional({ description: 'Absolute URL of the MCP endpoint', maxLength: 2048 })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: 'common.validation.isString' })
+  @MaxLength(2048, { message: 'projects.mcpUrlInvalid' })
+  declare url?: string;
+
+  @ApiPropertyOptional({ description: 'Extra request headers, never secret', type: Object })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsObject()
+  declare headers?: Record<string, string>;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'The header the vault token is sent in; null sends no token' })
+  @IsOptional()
+  @IsString({ message: 'common.validation.isString' })
+  declare tokenHeader?: string | null;
+
+  @ApiPropertyOptional({ enum: PROJECT_MCP_TOKEN_SCHEMES })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(PROJECT_MCP_TOKEN_SCHEMES, { message: 'common.validation.isIn' })
+  declare tokenScheme?: ProjectMcpTokenScheme;
+
+  @ApiPropertyOptional({ type: [String], nullable: true, description: 'Tool names the server may offer; null offers every tool' })
+  @IsOptional()
+  @IsArray({ message: 'common.validation.isArray' })
+  @IsString({ each: true, message: 'common.validation.isString' })
+  declare allowedTools?: string[] | null;
+
+  @ApiPropertyOptional({ description: 'Connect timeout in milliseconds; its range is validated by the MCP server validation story' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsInt()
+  declare timeoutMs?: number;
+
+  @ApiPropertyOptional({ description: 'Whether the server is offered to the project\'s native threads' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsBoolean({ message: 'common.validation.isBoolean' })
+  declare enabled?: boolean;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Notes a thread\'s agent reads about this server' })
+  @IsOptional()
+  @IsString({ message: 'common.validation.isString' })
+  declare instructions?: string | null;
+}
+
+/** One tool hash a project administrator explicitly approves. */
+export class ApproveProjectMcpToolDto {
+  @ApiProperty({ description: 'Discovered MCP tool name' })
+  @IsString({ message: 'common.validation.isString' })
+  @IsNotEmpty({ message: 'common.validation.required' })
+  declare name: string;
+
+  @ApiProperty({ description: '16-character lowercase hexadecimal input-schema hash', pattern: '^[0-9a-f]{16}$' })
+  @IsString({ message: 'common.validation.isString' })
+  @Matches(/^[0-9a-f]{16}$/, { message: 'projects.mcpApprovalInvalid' })
+  declare schemaHash: string;
+}
+
+/** The replace-all approval request. */
+export class ApproveProjectMcpToolsDto {
+  @ApiProperty({ type: [ApproveProjectMcpToolDto], maxItems: 200 })
+  @IsArray({ message: 'common.validation.isArray' })
+  @ArrayMaxSize(200, { message: 'projects.mcpApprovalInvalid' })
+  @ValidateNested({ each: true })
+  @Type(() => ApproveProjectMcpToolDto)
+  declare tools: ApproveProjectMcpToolDto[];
+
+  @ApiProperty({ type: [String], description: 'Approved tool names that read-mode threads may use' })
+  @IsArray({ message: 'common.validation.isArray' })
+  @IsString({ each: true, message: 'common.validation.isString' })
+  declare readOnly: string[];
+}
+
+/** One project MCP server (spec §"API: project MCP servers"). */
+export class ProjectMcpServerDto {
+  @ApiProperty({ description: 'The project\'s name for the server; the route key' }) declare serverId: string;
+  @ApiProperty({ description: 'Absolute URL of the MCP endpoint' }) declare url: string;
+  @ApiProperty({ description: 'Extra request headers; never carries a token', type: Object })
+  declare headers: Record<string, string>;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'The header the vault token is sent in' })
+  declare tokenHeader: string | null;
+  @ApiProperty({ enum: PROJECT_MCP_TOKEN_SCHEMES }) declare tokenScheme: ProjectMcpTokenScheme;
+  @ApiPropertyOptional({ type: [String], nullable: true, description: 'null offers every tool the server lists' })
+  declare allowedTools: string[] | null;
+  @ApiProperty() declare timeoutMs: number;
+  @ApiProperty() declare enabled: boolean;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare instructions: string | null;
+  @ApiProperty({ description: 'Tool name → the schema hash a human approved', type: Object })
+  declare approvedTools: Record<string, string>;
+  @ApiProperty({ type: [String], description: 'Approved names a read-only thread may use' })
+  declare readOnlyTools: string[];
+  @ApiProperty({ description: 'Withheld discoveries the ingest recorded: `{ name, reason, schemaHash, description, at }[]`' })
+  declare pendingTools: ProjectMcpServer['pendingTools'];
+  @ApiProperty({ description: 'ISO 8601' }) declare updatedAt: string;
+
+  static from(server: ProjectMcpServer): ProjectMcpServerDto {
+    return Object.assign(new ProjectMcpServerDto(), {
+      serverId: server.serverId,
+      url: server.url,
+      headers: server.headers,
+      tokenHeader: server.tokenHeader,
+      tokenScheme: server.tokenScheme,
+      allowedTools: server.allowedTools,
+      timeoutMs: server.timeoutMs,
+      enabled: server.enabled,
+      instructions: server.instructions,
+      approvedTools: server.approvedTools,
+      readOnlyTools: server.readOnlyTools,
+      pendingTools: server.pendingTools,
+      updatedAt: server.updatedAt.toISOString(),
+    });
+  }
+}

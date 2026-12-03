@@ -1,0 +1,1396 @@
+{
+  "project": "koda",
+  "feature": "thread-mcp",
+  "branchName": "feat/thread-mcp",
+  "createdAt": "2026-12-03T06:08:21.684Z",
+  "updatedAt": "2026-12-03T12:04:45.555Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Protocol MCP block, status line and threadMcp capability",
+      "description": "**Goal** — Extend the shared thread wire contract and strict API capability parser for optional MCP support.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — `ThreadAssign` (`packages/fleet-protocol/src/threads.ts`).\n- Baseline: no `mcp` field.\n- Target: `mcp?: ThreadMcpAssign`, with:\n  - `export type ThreadMcpTokenScheme = 'bearer' | 'raw'`;\n  - `export interface ThreadMcpServerAssign { id: string; url: string; headers: Record<string, string>; tokenHeader: string | null; tokenScheme: ThreadMcpTokenScheme; allowedTools: string[] | null; timeoutMs: number; instructions: string | null; approvedTools: Record<string, string>; readOnlyTools: string[] }`;\n  - `export interface ThreadMcpAssign { servers: ThreadMcpServerAssign[]; privateHosts: string[] }`.\n\n`RunnerCapabilities` (`packages/fleet-protocol/src/index.ts:92-94`).\n- Target: adds `threadMcp?: true`.\n\n`parseCapabilitiesCore(raw)` (`apps/api/src/fleet/common/capabilities-core.ts:181-244`).\n- Target: `threadMcp` is strict like `threadWeb`: absent, or exactly `true`; any other value fails with `fail('threadMcp')`.\n\n**Scope** — In: shared types/exports, optional assignment field, runner-line union and API capability parsing. Out: placement attachment (US-007), runner block parsing/probe (US-009), status ingest (US-008), actual MCP connections (US-010..015). No protocol-version bump.\n\n**Interface** — `ThreadMcpStatusLine` (new, same file, added to the `ThreadRunnerLine` union at `threads.ts:181`): `{ type: 'mcp_status'; at: string; withheldOmitted?: number; servers: Array<{ id: string; source: 'repo' | 'project'; transport: 'stdio' | 'http'; state: 'attached' | 'dropped'; reason?: string }>; withheld: Array<{ serverId: string; source: 'repo' | 'project'; name: string; reason: 'absent-from-lock' | 'schema-changed'; schemaHash: string; description: string }> }`. New API code imports the protocol types from `@nathapp/fleet-protocol` directly (type-only), not through the `apps/api/src/fleet/common/thread-jobs.ts` mirror.\n\nVerification note: `bun run type-check` from the repo root compiles every `ThreadAssign`, `ThreadRunnerLine` and `RunnerCapabilities` consumer with the new members.",
+      "acceptanceCriteria": [
+        "[unit] parseCapabilitiesCore given an otherwise valid report with threadMcp: true returns capabilities whose threadMcp is true.",
+        "[unit] parseCapabilitiesCore given a valid report without threadMcp returns capabilities with no threadMcp property.",
+        "[unit] parseCapabilitiesCore given threadMcp: 'yes' throws CapabilityValidationError naming threadMcp."
+      ],
+      "tags": [
+        "thread-mcp",
+        "api",
+        "protocol",
+        "capabilities"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Shared type additions and one strict capability flag follow the existing threadImages pattern; this story does not implement credential, authorization or session-lifecycle decisions.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "packages/fleet-protocol/src/threads.ts",
+        "packages/fleet-protocol/src/index.ts",
+        "apps/api/src/fleet/common/capabilities-core.ts",
+        "apps/api/src/fleet/common/capabilities-thread.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/common/capabilities-mcp.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "packages/fleet-protocol/src/threads.ts",
+          "reason": "adds ThreadMcpTokenScheme, ThreadMcpServerAssign, ThreadMcpAssign, ThreadMcpStatusLine (in the ThreadRunnerLine union) and the optional ThreadAssign.mcp field."
+        },
+        {
+          "path": "packages/fleet-protocol/src/index.ts",
+          "reason": "adds the optional RunnerCapabilities.threadMcp flag and exports the new types."
+        },
+        {
+          "path": "apps/api/src/fleet/common/capabilities-core.ts",
+          "reason": "validates threadMcp strictly and keeps it on the parsed capabilities."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "7ae31ef81429dd241e36a1ce4b7d4bff337e750a"
+    },
+    {
+      "id": "US-002",
+      "title": "Instance MCP host allowlist",
+      "description": "**Goal** — Persist an independently managed instance MCP host allowlist behind existing security permissions and approval gating.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — API: instance MCP host allowlist (US-002)\n\n- `GET /admin/security/mcp-hosts` (`instance.security.read`) answers `{ hosts: string[] }`.\n- `PATCH /admin/security/mcp-hosts` (`instance.security.update`, approval-gated, `projectId: null`) with `{ hosts: string[] }` replaces the list.\n- Entry grammar: `host`, `host:port`, `[ipv6]` or `[ipv6]:port`. `host` is a DNS name or an IPv4 literal; an IPv6 literal is always bracketed; `port` is 1 to 65535. No scheme, path or user info. Entries are stored in canonical form (the `host` of `new URL('http://' + entry)`, which lowercases names and compresses IPv6), at most 50, and duplicates are removed.\n- Matching, `matchesMcpHost(url: URL, entries: string[]): boolean` (used by the US-004 URL rule and the US-010 fetch): an entry matches when its host equals `url.hostname` (brackets kept for IPv6) and, if it has a port, that port equals the URL's effective port. An entry without a port matches the host on any port; an entry with a port matches only the URL's effective port, which is its explicit port or the scheme's default (443 for `https`, 80 for `http`). So `mcp.lan:443` matches `https://mcp.lan/`.\n\n`InstanceSecuritySetting` (`apps/api/prisma/schema.prisma:100-104`).\n- Target: adds `mcpPrivateHosts Json @default(\"[]\")`, migration `20261223091000_instance_mcp_private_hosts`.\n\nThe allowlist has its own routes, `GET` / `PATCH /admin/security/mcp-hosts`, so the existing `/admin/security` body and answer stay unchanged. The allowlist entry grammar and matching rule are implemented twice, in the API (`apps/api/src/projects/mcp/mcp-host-rule.ts`) and in the runner (`apps/runner/src/thread/mcp/mcp-host-rule.ts`), and tested with the same vectors: the API may import `@nathapp/fleet-protocol` for types only, and the runner cannot import the API.\n\n**Scope** — In: schema/migration, InstanceSecurityService and its module-private repository support, DTO/controller, replay-validated approval command variant, API host normalization/matching, controller registration, API en/zh messages and generated contract. Out: project URL validation (US-004), runtime DNS/fetch enforcement and runner copy of matching (US-010), admin UI (US-018). Preserve the old security setting and 2FA behavior.\n\n**Interface** — `InstanceSecurityService.mcpPrivateHosts()` and `updateMcpPrivateHosts(hosts)`; `normalizeMcpHostEntry` and `matchesMcpHost(url: URL, entries: string[]): boolean` in `apps/api/src/projects/mcp/mcp-host-rule.ts`. Service reads return [] when no setting row exists. Use the existing audited repository/service boundary, not direct Prisma in new public code. Register InstanceMcpHostsController in TwoFactorModule.\n\nVerification note: from `apps/api`, `prisma migrate diff` from the migrations to the schema shows no change for `mcpPrivateHosts`. `bun run generate` from the repo root leaves `openapi.json` in sync.",
+      "acceptanceCriteria": [
+        "[integration] GET /api/admin/security/mcp-hosts by a global admin on a fresh instance answers 200 with a body deep-equal to { hosts: [] }.",
+        "[integration] PATCH /api/admin/security/mcp-hosts with { hosts: ['MCP.lan:8080', '10.0.0.5', '[FD00:0::5]:8443'] } by a holder of instance.security.update answers 200 with a body deep-equal to { hosts: ['mcp.lan:8080', '10.0.0.5', '[fd00::5]:8443'] }.",
+        "[integration] PATCH /api/admin/security/mcp-hosts with { hosts: ['mcp.lan', 'mcp.lan'] } answers a body deep-equal to { hosts: ['mcp.lan'] }.",
+        "[integration] PATCH /api/admin/security/mcp-hosts with a hosts entry 'https://mcp.lan' answers 400.",
+        "[integration] PATCH /api/admin/security/mcp-hosts with a hosts entry 'mcp.lan/x' answers 400.",
+        "[integration] PATCH /api/admin/security/mcp-hosts with the unbracketed IPv6 hosts entry 'fd00::5' answers 400.",
+        "[integration] PATCH /api/admin/security/mcp-hosts with a hosts entry 'mcp.lan:70000' answers 400.",
+        "[integration] PATCH /api/admin/security/mcp-hosts with 51 distinct hosts answers 400.",
+        "[integration] PATCH /api/admin/security/mcp-hosts by an authenticated user without instance.security.update answers 403.",
+        "[integration] GET /api/admin/security/mcp-hosts by an authenticated user without instance.security.read answers 403.",
+        "[integration] After PATCH /api/admin/security/mcp-hosts, GET /api/admin/security answers the same requireTwoFactor value it answered before the patch.",
+        "[unit] InstanceSecurityService.mcpPrivateHosts() answers [] when no setting row exists.",
+        "[unit] matchesMcpHost(new URL('https://mcp.lan/x'), ['mcp.lan:443']) answers true.",
+        "[unit] matchesMcpHost(new URL('http://mcp.lan:9090/x'), ['mcp.lan:8080']) answers false.",
+        "[unit] matchesMcpHost(new URL('http://[fd00::5]:8443/x'), ['[fd00::5]:8443']) answers true."
+      ],
+      "tags": [
+        "thread-mcp",
+        "api",
+        "security",
+        "approvals",
+        "prisma"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Security-critical admin access and approval replay plus cross-module host rules and singleton persistence require isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/auth/two-factor/instance-security.controller.ts",
+        "apps/api/src/auth/two-factor/instance-security-route.commands.ts",
+        "apps/api/src/auth/two-factor/instance-security.service.ts",
+        "apps/api/src/auth/two-factor/prisma-two-factor.repository.ts",
+        "apps/api/test/integration/auth/instance-security.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20261223091000_instance_mcp_private_hosts/migration.sql",
+        "apps/api/src/auth/two-factor/instance-mcp-hosts.controller.ts",
+        "apps/api/src/auth/two-factor/dto/instance-mcp-hosts.dto.ts",
+        "apps/api/src/projects/mcp/mcp-host-rule.ts",
+        "apps/api/src/projects/mcp/mcp-host-rule.spec.ts",
+        "apps/api/test/integration/auth/instance-mcp-hosts.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When PATCH /api/admin/security/mcp-hosts is held for approval, it answers 202 and leaves the stored host list unchanged.",
+        "When PATCH /api/admin/security updates requireTwoFactor after hosts were saved, GET /api/admin/security/mcp-hosts returns the previously saved hosts.",
+        "matchesMcpHost(new URL('https://mcp.lan:8443/x'), ['mcp.lan']) returns true."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "adds mcpPrivateHosts Json default [] to model InstanceSecuritySetting."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/instance-security.service.ts",
+          "reason": "adds mcpPrivateHosts() and updateMcpPrivateHosts(hosts)."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/instance-security-route.commands.ts",
+          "reason": "registers the mcp-hosts update variant."
+        },
+        {
+          "path": "apps/api/src/auth/two-factor/two-factor.module.ts",
+          "reason": "registers InstanceMcpHostsController."
+        },
+        {
+          "path": "apps/api/src/i18n/en/auth.json",
+          "reason": "adds the mcp-hosts validation messages."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/auth.json",
+          "reason": "adds the mcp-hosts validation messages."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the mcp-hosts routes."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "3ef7630586083cf9f304925c0cbdad840ef00059"
+    },
+    {
+      "id": "US-003",
+      "title": "Project MCP server persistence and CRUD",
+      "description": "**Goal** — Add project-scoped MCP server storage and guarded CRUD through a service-only module boundary.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — Routes under `projects/:slug/mcp-servers`, guarded like the fleet schedule routes:\n\n- `GET` (`project.read`): the project's servers, ordered by `serverId`, each as `ProjectMcpServerDto` = `{ serverId, url, headers, tokenHeader, tokenScheme, allowedTools, timeoutMs, enabled, instructions, approvedTools, readOnlyTools, pendingTools, updatedAt }`.\n- `POST` (`project.update`, approval-gated): creates a server.\n- `PATCH /:serverId` (`project.update`, approval-gated): updates the given fields.\n- `DELETE /:serverId` (`project.update`, approval-gated): removes it.\n\nValidation (400 on a breach, with the field named):\n- `serverId`: matches `^[a-z0-9][a-z0-9_-]{0,43}$`, contains no `__`, and is not `web` or `koda`. It is unique per project (409 on a duplicate). It cannot change on `PATCH`.\n\n`Project` relations and the new model `ProjectMcpServer` (`apps/api/prisma/schema.prisma`), migration `20261223090000_project_mcp_servers`:\n- `id String @id @default(cuid())`, `projectId String` (relation to `Project`, `onDelete: Cascade`), `serverId String`, `url String`, `headers Json @default(\"{}\")`, `tokenHeader String?`, `tokenScheme String @default(\"bearer\")`, `allowedTools Json?`, `timeoutMs Int @default(60000)`, `enabled Boolean @default(true)`, `instructions String?`, `approvedTools Json @default(\"{}\")`, `readOnlyTools Json @default(\"[]\")`, `pendingTools Json @default(\"[]\")`, `createdAt`, `updatedAt`, `@@unique([projectId, serverId])`.\n\nProject server ids `web` and `koda` are reserved: `web` is the web tool provider's id (`WEB_PROVIDER_ID` in nax-agent), and nax-agent throws when two providers share an id. Project servers are HTTP only. A command (stdio) server comes only from a repository, through a commit. Permissions: project server reads use `project.read`; edits and tool approval use `project.update` behind the approval gate; the allowlist uses `instance.security.read` / `instance.security.update`. No new permission key.\n\n**Scope** — In: model/migration/relation, ProjectMcpModule, module-private repository, service, CRUD DTO/controller/approval variants, server id rules, replacePendingTools seam, app registration, en/zh id/conflict copy and contract generation. Out: remaining configuration validation (US-004), approve route and endpoint invalidation (US-005), placement (US-007), stream folding (US-008), settings UI (US-016/017). Command (stdio) servers configured in koda; commands come only from a repository's `.nax/config.json`.\n\n**Interface** — `ProjectMcpService.replacePendingTools(projectId, serverId, entries)`; `ProjectMcpModule` exports `ProjectMcpService` only. Use `ProjectMembershipGuard`, `RequiresGuard`, `@Requires`, `@ApprovalGated()`, `ApprovalRouteGate` and `@CurrentProject` like the schedule routes. Repository stays module-private (`.nax/rules/api-data.md`). For the later ingest seam, entries are per-tool pending discoveries; replacement is scoped to the named project/server and nonexistent servers end quietly. Add a no-DB module compilation test for DI registration.\n\nVerification note: from `apps/api`, `prisma migrate diff` from the migrations to the schema shows no change for `ProjectMcpServer`. `bun run generate` from the repo root leaves `openapi.json` in sync.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/projects/:slug/mcp-servers with { serverId: 'docs', url: 'https://mcp.example.com/mcp' } by a holder of project.update answers 201 with a body that matches { serverId: 'docs', url: 'https://mcp.example.com/mcp', headers: {}, tokenHeader: null, tokenScheme: 'bearer', allowedTools: null, timeoutMs: 60000, enabled: true, instructions: null, approvedTools: {}, readOnlyTools: [], pendingTools: [] }.",
+        "[integration] GET /api/projects/:slug/mcp-servers by a project member with project.read answers the project's server ids in serverId order.",
+        "[integration] GET /api/projects/:slug/mcp-servers answers none of another project's servers.",
+        "[integration] POST /api/projects/:slug/mcp-servers with a serverId the project already has answers 409.",
+        "[integration] POST /api/projects/:slug/mcp-servers with serverId 'web' answers 400.",
+        "[integration] POST /api/projects/:slug/mcp-servers with serverId 'koda' answers 400.",
+        "[integration] POST /api/projects/:slug/mcp-servers with serverId 'a__b' answers 400.",
+        "[integration] POST /api/projects/:slug/mcp-servers with serverId 'Docs' answers 400.",
+        "[integration] PATCH /api/projects/:slug/mcp-servers/docs with { enabled: false } answers 200 with enabled false.",
+        "[integration] After DELETE /api/projects/:slug/mcp-servers/docs, GET /api/projects/:slug/mcp-servers lists no server docs.",
+        "[integration] PATCH /api/projects/:slug/mcp-servers/docs with a serverId field answers 400.",
+        "[integration] POST /api/projects/:slug/mcp-servers by a project member without project.update answers 403.",
+        "[integration] When a Project row is deleted from persistence, its ProjectMcpServer rows are removed by the project relation's onDelete: Cascade, without changing the existing soft-delete API semantics.",
+        "[integration] ProjectMcpService.replacePendingTools(projectId, 'docs', entries) stores entries as the server's pendingTools."
+      ],
+      "tags": [
+        "thread-mcp",
+        "api",
+        "projects",
+        "approvals",
+        "prisma"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "New persisted module, project authorization, approval command replay and scoped mutation are security-critical across several layers.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/schedules/project-fleet-schedules.controller.ts",
+        "apps/api/src/projects/project-membership.guard.ts",
+        ".nax/rules/api-data.md",
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/app.module.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20261223090000_project_mcp_servers/migration.sql",
+        "apps/api/src/projects/mcp/project-mcp.module.ts",
+        "apps/api/src/projects/mcp/project-mcp.module.spec.ts",
+        "apps/api/src/projects/mcp/project-mcp-servers.controller.ts",
+        "apps/api/src/projects/mcp/project-mcp.service.ts",
+        "apps/api/src/projects/mcp/prisma-project-mcp.repository.ts",
+        "apps/api/src/projects/mcp/project-mcp-route.commands.ts",
+        "apps/api/src/projects/mcp/dto/project-mcp-server.dto.ts",
+        "apps/api/test/integration/projects/project-mcp-servers.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When POST /api/projects/:slug/mcp-servers is held for approval, the response is 202 and GET lists no new server.",
+        "When two projects each create serverId 'docs', each project's list returns only its own endpoint."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "adds model ProjectMcpServer and the Project relation."
+        },
+        {
+          "path": "apps/api/src/app.module.ts",
+          "reason": "imports ProjectMcpModule."
+        },
+        {
+          "path": "apps/api/src/i18n/en/projects.json",
+          "reason": "adds the mcp server id and conflict messages."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/projects.json",
+          "reason": "adds the mcp server id and conflict messages."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the mcp-servers routes."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "f83a6243e41a654bd4fb1ed2414cafa6e76840a7"
+    },
+    {
+      "id": "US-004",
+      "title": "Validate project MCP server configuration",
+      "description": "**Goal** — Validate create/update configuration against the instance allowlist without any API-side network connection.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — Validation (400 on a breach, with the field named):\n\n- `url`: at most 2048 characters, an absolute URL with no user info. Scheme `https`; `http` only when the host is on the instance allowlist. A host that is an IP literal in a blocked range, or `localhost`, is refused unless allowlisted. The API never resolves or connects to the host.\n- `headers`: an object of at most 10 entries, names matching `^[A-Za-z0-9-]{1,64}$`, values strings of at most 1024 characters. A header named like `tokenHeader` (case-insensitive) is refused. Header values are not secret: tokens belong in the vault.\n- `tokenHeader`: null or a name matching the header-name rule; `tokenScheme`: `'bearer'` (the value sent is `Bearer <token>`) or `'raw'`.\n- `allowedTools`: null or at most 100 names of 1 to 128 characters.\n- `timeoutMs`: an integer from 1000 to 600000. `instructions`: null or at most 2000 characters.\n\nAdds the URL rule (reading `InstanceSecurityService.mcpPrivateHosts()` and `matchesMcpHost`), and the header, token, tool-list, timeout and instructions rules, to the create and update routes. The address check applies to every HTTP MCP server a thread connects to, repo servers included: the pool takes one `fetch`. A repo HTTP server at a private address needs an allowlist entry; stdio servers are unaffected.\n\n**Scope** — In: mcp-url-rule.ts, create/PATCH DTO and service validation of effective values, en/zh field messages, contract regeneration and real HTTP integration against the stored allowlist. Out: serverId rules (US-003), clearing tool approval on endpoint changes (US-005), runtime DNS and redirect checks (US-010), settings forms (US-016). Do not make API-side discovery calls.\n\n**Interface** — `matchesMcpHost(url: URL, entries: string[]): boolean`; `InstanceSecurityService.mcpPrivateHosts()`. Mirror the blocked ranges in `apps/api/src/webhook/outbound/address-classifier.ts:15-30` for literal-host validation. Keep replayed approval commands subject to the same validated body/configuration rules as direct HTTP requests. The US-004 integration seam enters at `POST /api/projects/:slug/mcp-servers` with an `http` URL whose host the instance allowlist holds, proving the URL rule reads `InstanceSecurityService.mcpPrivateHosts()` and `matchesMcpHost`.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/projects/:slug/mcp-servers with url 'http://mcp.example.com/mcp' answers 400 while mcp.example.com is not on the instance allowlist.",
+        "[integration] POST /api/projects/:slug/mcp-servers with url 'http://mcp.lan:8080/mcp' answers 201 when the instance allowlist holds 'mcp.lan:8080'.",
+        "[integration] POST /api/projects/:slug/mcp-servers with url 'https://127.0.0.1/mcp' answers 400 when 127.0.0.1 is not allowlisted.",
+        "[integration] POST /api/projects/:slug/mcp-servers with url 'https://localhost/mcp' answers 400 when localhost is not allowlisted.",
+        "[integration] POST /api/projects/:slug/mcp-servers with url 'https://[::1]/mcp' answers 400 when [::1] is not allowlisted.",
+        "[integration] POST /api/projects/:slug/mcp-servers with url 'https://user:pw@mcp.example.com/mcp' answers 400.",
+        "[integration] POST /api/projects/:slug/mcp-servers with a 2049-character https url answers 400.",
+        "[integration] POST /api/projects/:slug/mcp-servers with tokenHeader 'Authorization' and headers { authorization: 'x' } answers 400.",
+        "[integration] POST /api/projects/:slug/mcp-servers with 11 headers entries answers 400.",
+        "[integration] POST /api/projects/:slug/mcp-servers with a header named 'bad name' answers 400.",
+        "[integration] POST /api/projects/:slug/mcp-servers with tokenScheme 'basic' answers 400.",
+        "[integration] POST /api/projects/:slug/mcp-servers with timeoutMs 999 answers 400.",
+        "[integration] POST /api/projects/:slug/mcp-servers with allowedTools holding 101 names answers 400.",
+        "[integration] POST /api/projects/:slug/mcp-servers with a 2001-character instructions answers 400.",
+        "[integration] PATCH /api/projects/:slug/mcp-servers/docs with url 'http://mcp.example.com/mcp' answers 400 while mcp.example.com is not allowlisted."
+      ],
+      "tags": [
+        "thread-mcp",
+        "api",
+        "security",
+        "validation",
+        "ssrf"
+      ],
+      "dependencies": [
+        "US-002",
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Validation extends the DTO/service and existing allowlist helper using standard patterns; endpoint and token-header security still require isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/webhook/outbound/address-classifier.ts",
+        "apps/api/src/projects/mcp/mcp-host-rule.ts",
+        "apps/api/src/projects/mcp/project-mcp.service.ts",
+        "apps/api/src/projects/mcp/dto/project-mcp-server.dto.ts",
+        "apps/api/src/auth/two-factor/instance-security.service.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/projects/mcp/mcp-url-rule.ts",
+        "apps/api/test/integration/projects/project-mcp-validation.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When PATCH changes only tokenHeader to a name matching an existing static header case-insensitively, the route answers 400 naming tokenHeader or headers.",
+        "When POST supplies timeoutMs 600001, the route answers 400 naming timeoutMs.",
+        "When POST supplies a header value of 1025 characters, the route answers 400 naming headers."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/i18n/en/projects.json",
+          "reason": "adds the mcp server url, header, token, tool-list, timeout and instructions messages."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/projects.json",
+          "reason": "adds the same messages."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the validated create and update bodies."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "201b94ccf6f15b53a0a49a91f54a96dd0158005c"
+    },
+    {
+      "id": "US-005",
+      "title": "Approve project tools and invalidate changed endpoints",
+      "description": "**Goal** — Give project administrators explicit schema-hash/read-only approval and revoke all tool state when an endpoint changes.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — `POST /:serverId/approve` (`project.update`, approval-gated), body `{ tools: Array<{ name: string; schemaHash: string }>; readOnly: string[] }`: replaces `approvedTools` with the given map, sets `readOnlyTools` to `readOnly`, and removes every approved name from `pendingTools`. Approving an empty list revokes every tool.\n\n- Approve body: each `schemaHash` matches `^[0-9a-f]{16}$`; at most 200 tools; every `readOnly` name is in `tools`.\n\nA `PATCH` that changes `url`, `headers`, `tokenHeader` or `tokenScheme` also sets `approvedTools` to `{}`, `readOnlyTools` to `[]` and `pendingTools` to `[]`. A `PATCH` of other fields keeps them.\n\nkoda's lock mirrors nax's: a tool is advertised only when its input-schema hash is approved. The runner discovers tools; the API never connects to a configured URL. Editing a project server's endpoint (`url`, `headers`, `tokenHeader`, `tokenScheme`) clears its approved and pending tools. In a `read` thread only MCP tools a lock marks read-only are offered (the repository lock's `readOnly` list, or the read-only switch an admin sets when approving a project tool). An `ask` thread asks before every other MCP tool; a `full` thread runs it (review finding M2, owner 2026-12-03).\n\n**Scope** — In: approve route, DTO, service/repository mutation, replay-safe approval command variant, endpoint-change invalidation and generated contract. Out: other configuration validation (US-004), discovery/ingest (US-008), execution/read filtering (US-013), approval UI (US-017). US-005 only: checking an approved hash against `pendingTools`; an admin may approve a hash learned elsewhere, and the runner only admits a tool whose live schema hashes to it.\n\n**Interface** — `POST /projects/:slug/mcp-servers/:serverId/approve`, body `{ tools: Array<{ name: string; schemaHash: string }>; readOnly: string[] }`. Extend the ProjectMcpModule/controller/service/command/DTO created by US-003; unknown server in the scoped project returns 404, and callers without project.update receive 403.\n\nVerification note: `bun run generate` from the repo root leaves `openapi.json` in sync.",
+      "acceptanceCriteria": [
+        "[integration] POST /api/projects/:slug/mcp-servers/docs/approve with { tools: [{ name: 'search', schemaHash: '0123456789abcdef' }], readOnly: ['search'] } answers 200 with approvedTools deep-equal to { search: '0123456789abcdef' }.",
+        "[integration] The same approve answers readOnlyTools deep-equal to ['search'].",
+        "[integration] Approving search on a server whose pendingTools holds search and fetch answers pendingTools whose names are exactly ['fetch'].",
+        "[integration] Approving { tools: [], readOnly: [] } on a server with approved tools answers approvedTools deep-equal to {}.",
+        "[integration] Approving a tool whose schemaHash is 'XYZ' answers 400.",
+        "[integration] Approving with readOnly: ['other'] where other is not in tools answers 400.",
+        "[integration] Approving 201 tools answers 400.",
+        "[integration] PATCH /api/projects/:slug/mcp-servers/docs with a new url, on a server with approved, read-only and pending tools, answers a body whose approvedTools, readOnlyTools and pendingTools deep-equal {}, [] and [].",
+        "[integration] PATCH with new headers answers approvedTools deep-equal to {}.",
+        "[integration] PATCH with a new tokenScheme answers approvedTools deep-equal to {}.",
+        "[integration] PATCH with a new tokenHeader answers approvedTools deep-equal to {}.",
+        "[integration] PATCH with only a new timeoutMs answers the approvedTools the server had before.",
+        "[integration] POST /api/projects/:slug/mcp-servers/docs/approve by a project member without project.update answers 403.",
+        "[integration] Approving on a serverId the project does not have answers 404."
+      ],
+      "tags": [
+        "thread-mcp",
+        "api",
+        "security",
+        "tool-approval"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "One approval operation and endpoint invalidation extend the already-built project module with standard route/service patterns; tool authorization and revocation require isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/projects/mcp/project-mcp-servers.controller.ts",
+        "apps/api/src/projects/mcp/project-mcp.service.ts",
+        "apps/api/src/projects/mcp/project-mcp-route.commands.ts",
+        "apps/api/src/projects/mcp/dto/project-mcp-server.dto.ts",
+        "apps/api/src/projects/mcp/prisma-project-mcp.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/projects/project-mcp-approve.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When an approve request is held for approval, it answers 202 without changing approvedTools, readOnlyTools or pendingTools.",
+        "When PATCH repeats the existing endpoint configuration without changing it, the previously approved tool hashes remain unchanged."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the approve route; the route, service method, command variant and body DTO extend the project MCP module US-003 creates in this branch."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "5ca118cd8e763ecedc1bff45e1ab33c4f1452d03"
+    },
+    {
+      "id": "US-006",
+      "title": "Never resolve GLOBAL mcp- credentials",
+      "description": "**Goal** — Restrict MCP vault resolution to REPO/PROJECT scopes while preserving all other providers' resolution.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — Server tokens live in the vault under provider id `mcp-<serverId>`, PROJECT or REPO scope only. A GLOBAL `mcp-*` credential is never resolved: the runner sends the token to a URL a project admin chose.\n\n`ProviderCredentialsService.resolve` (same file as above).\n- Target: for a `providerId` starting with `mcp-`, GLOBAL is never in the priority list.\n\n`ProviderCredentialsService.resolve` drops GLOBAL from the priority list for a provider id starting with `mcp-`, so the sync grant path and the key status route never answer a global `mcp-*` key.\n\n**Scope** — In: resolve's scope priorities and regression tests including the existing key-status HTTP route. Out: MCP pool token consumption (US-012/015), server settings (US-003/016), US-006 only: `ProviderCredentialsService.availableProviders` keeps counting a GLOBAL `mcp-*` row for placement and the dashboard; only `resolve` ignores it, which is what grants use. US-006 only: refusing the creation of a GLOBAL `mcp-*` credential; such a credential is stored but never resolved.\n\n**Interface** — `ProviderCredentialsService.resolve({ projectId, repoId, providerId })` (`apps/api/src/fleet/provider-credentials/provider-credentials.service.ts:87-101`), priorities `['REPO','PROJECT','GLOBAL']` with a repo, else `['PROJECT','GLOBAL']`. `PROVIDER_ID_PATTERN` = `/^[a-z0-9][a-z0-9._-]{0,47}$/` (`provider-credential.domain.ts:21`). These are the baseline priorities: remove only GLOBAL for mcp- ids. `GET /projects/:slug/provider-credentials/status/:providerId` (web tools US-003) answers `{ status: 'available' | 'missing' | 'vault_off' }`.",
+      "acceptanceCriteria": [
+        "[unit] ProviderCredentialsService.resolve({ projectId, repoId: null, providerId: 'mcp-docs' }) with the vault enabled and only a GLOBAL mcp-docs credential returns null.",
+        "[unit] ProviderCredentialsService.resolve({ projectId, repoId: null, providerId: 'mcp-docs' }) with the vault enabled and an active PROJECT mcp-docs credential for projectId returns that credential.",
+        "[unit] ProviderCredentialsService.resolve({ projectId, repoId, providerId: 'mcp-docs' }) with the vault enabled and an active REPO mcp-docs credential for repoId returns the REPO credential.",
+        "[unit] ProviderCredentialsService.resolve({ projectId, repoId: null, providerId: 'tavily' }) with the vault enabled and only a GLOBAL tavily credential returns it.",
+        "[integration] GET /api/projects/:slug/provider-credentials/status/mcp-docs answers missing when only a GLOBAL mcp-docs credential exists."
+      ],
+      "tags": [
+        "thread-mcp",
+        "api",
+        "security",
+        "credentials"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The runtime edit is small, but changes credential isolation and grant resolution, triggering the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/provider-credentials/provider-credentials.service.ts",
+        "apps/api/src/fleet/provider-credentials/provider-credential.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/provider-credentials/provider-credentials.mcp-scope.spec.ts",
+        "apps/api/test/integration/fleet/provider-credentials-mcp-scope.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/provider-credentials/provider-credentials.service.ts",
+          "reason": "drops GLOBAL from resolve's priorities for an mcp- provider id."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "3b040f64d11bc00505771d4adab4e2b0b40b7e8c"
+    },
+    {
+      "id": "US-007",
+      "title": "Attach project MCP configuration during placement",
+      "description": "**Goal** — Include only non-secret project MCP settings in eligible native SESSION assignments.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — API: placement (US-007)\n\n`PlacementService.assign` calls `findProjectMcp` and `withThreadMcp(thread, projectMcp)` only when `canAttachThreadMcp(thread, capabilities)` holds. `withThreadMcp` returns the thread unchanged when the project has no enabled server, and otherwise the thread with `mcp: { servers, privateHosts }`. The block never carries a token.\n\n`PlacementService.assign` (`apps/api/src/fleet/jobs/placement.service.ts`).\n- Target: when `canAttachThreadMcp(thread, capabilities)` holds (a `SESSION` action on a native backend, any thread kind, and `capabilities.threadMcp === true`), the thread block also passes through `withThreadMcp` (new file `apps/api/src/fleet/jobs/thread-mcp-assign.ts`), fed by a new repository method `findProjectMcp(projectId): Promise<ProjectMcpForAssign>` with `ProjectMcpForAssign = { servers: ThreadMcpServerAssign[]; privateHosts: string[] }` (enabled servers only).\n\nAdds `canAttachThreadMcp`, `withThreadMcp` and `findProjectMcp`, and calls them in `PlacementService.assign` after the web block.\n\n**Scope** — In: helpers, repository interface/mapping/query and placement-to-ASSIGN connection, with no settings reads on ineligible threads. Out: vault key resolution (US-006), runner parse (US-009), repo MCP reads (US-011), execution (US-012..015). Preserve existing placement CAS, project-code/web attachment, budgets and notifications.\n\n**Interface** — `canAttachThreadMcp(thread, capabilities)`, `withThreadMcp(thread, projectMcp)` and `findProjectMcp(projectId): Promise<ProjectMcpForAssign>`; `ProjectMcpForAssign = { servers: ThreadMcpServerAssign[]; privateHosts: string[] }`. `ThreadMcpServerAssign` contains id, url, headers, tokenHeader, tokenScheme, allowedTools, timeoutMs, instructions, approvedTools and readOnlyTools, never plaintext credentials. New API code imports the protocol types from `@nathapp/fleet-protocol` directly (type-only), not through the `apps/api/src/fleet/common/thread-jobs.ts` mirror.\n\nIts ACs enter at `PlacementService.placeJob` for a queued native THREAD job whose project has an enabled server, with a runner whose capabilities carry `threadMcp: true`, and assert the ASSIGN payload's `thread.mcp`; an ACP thread asserts no `findProjectMcp` read.",
+      "acceptanceCriteria": [
+        "[unit] canAttachThreadMcp answers true for a native SESSION thread of kind REPO on a runner with threadMcp: true.",
+        "[unit] canAttachThreadMcp answers true for a native SESSION thread of kind WORKSPACE on a runner with threadMcp: true.",
+        "[unit] canAttachThreadMcp answers false for an ACP backend thread.",
+        "[unit] canAttachThreadMcp answers false for a thread whose action is not SESSION.",
+        "[unit] canAttachThreadMcp answers false on a runner without threadMcp.",
+        "[unit] withThreadMcp(thread, { servers: [docs], privateHosts: ['mcp.lan'] }) answers the thread with mcp deep-equal to { servers: [docs], privateHosts: ['mcp.lan'] }.",
+        "[unit] withThreadMcp(thread, { servers: [], privateHosts: [] }) answers the thread with no mcp property.",
+        "[integration] PrismaFleetJobRepository.findProjectMcp(projectId) answers only the project's enabled servers, each mapped to ThreadMcpServerAssign with its approvedTools and readOnlyTools.",
+        "[integration] findProjectMcp answers the instance's mcpPrivateHosts as privateHosts.",
+        "[integration] PlacementService.placeJob for a queued native THREAD job of a project with an enabled server, on a runner whose capabilities carry threadMcp: true, writes an ASSIGN whose thread.mcp.servers[0].id is the server's serverId.",
+        "[integration] The same placement on a runner without threadMcp writes an ASSIGN with no thread.mcp.",
+        "[unit] When PlacementService.placeJob reaches its assign step for a queued ACP THREAD job, the repository's findProjectMcp is never called.",
+        "[integration] For a project whose mcp-docs PROJECT credential exists, the ASSIGN that placement writes on a threadMcp runner carries no field whose value is that credential's key."
+      ],
+      "tags": [
+        "thread-mcp",
+        "api",
+        "placement",
+        "security"
+      ],
+      "dependencies": [
+        "US-001",
+        "US-002",
+        "US-003",
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "An existing placement attachment pattern gains a pure gate, repository mapping and ASSIGN field; capability-based session eligibility and secret exclusion require isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/thread-web-assign.ts",
+        "apps/api/src/fleet/jobs/placement.service.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+        "apps/api/src/fleet/jobs/placement.service.project-thread.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/jobs/thread-mcp-assign.ts",
+        "apps/api/src/fleet/jobs/placement.service.thread-mcp.spec.ts",
+        "apps/api/test/integration/fleet/thread-mcp-placement.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/jobs/placement.service.ts",
+          "reason": "calls findProjectMcp and withThreadMcp in assign() when canAttachThreadMcp holds, after the web block."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+          "reason": "adds findProjectMcp."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+          "reason": "declares findProjectMcp on the repository interface beside findProjectWeb."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "c8a61036102bec8e5aeb0bab27a1fdfd89283aaa"
+    },
+    {
+      "id": "US-008",
+      "title": "Ingest MCP status into sessions and project pending tools",
+      "description": "**Goal** — Tolerantly fold untrusted runner MCP status into the owning session and project tool-approval inbox.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — API: mcp_status ingest (US-008)\n\nThe line is untrusted input:\n\n- `servers` keeps at most 50 entries and `withheld` at most 200; extra entries are dropped.\n- An entry with a missing or wrongly typed field is dropped, never fatal.\n- `description` is cut to 500 characters, `reason` to 300, names and ids to 128.\n- A `schemaHash` that does not match `^[0-9a-f]{16}$` drops the entry.\n\nThe fold:\n\n- When the thread's stored session belongs to the line's job and is not stale, `session.mcp` is set to the parsed status.\n- For every project server of the thread's project named by a `source: 'project'` withheld entry, `ProjectMcpService.replacePendingTools(projectId, serverId, entries)` sets `pendingTools` to the withheld entries for that server: one per tool name, the last one winning, each `{ name, reason, schemaHash, description, at }`. Tools already in `approvedTools` with the same hash are not pending.\n- Withheld entries with `source: 'repo'` change no project server.\n- A same-job `session_closed` or `session_failed` keeps `session.mcp`.\n- `withheldOmitted`, when present and a non-negative integer, is kept on `session.mcp`.\n\n`foldMcpStatusLine` writes pending tools through `ProjectMcpService.replacePendingTools`, exported by `ProjectMcpModule` and imported by `ThreadIngestModule`; the repository stays module-private (`.nax/rules/api-data.md`). The fold marks the thread changed, so the thread's live stream refreshes.\n\n**Scope** — In: parser/union, fold helper and ingest-loop branch, ProjectMcpService injection and module import, stored/domain/DTO status, same-job close/failure retention, pending replacements, regression stubs, generated contract. Out: runner line production (US-015), project approval route (US-005), status UI (US-019). US-008 only: concurrent `mcp_status` lines for one project server are last-write-wins on `pendingTools`; no merge across sessions.\n\n**Interface** — `ThreadLine` union and its parser (`apps/api/src/fleet/threads/ingest/thread-line.ts:174`, `:364`).\n- Target: adds `McpStatusThreadLine` for `type: 'mcp_status'`, parsed as untrusted input (see \"API: mcp_status ingest\").\n\n`ThreadSession` (`apps/api/src/fleet/threads/domain/chat-thread.domain.ts:55`) and its DTO (`apps/api/src/fleet/threads/dto/thread.dto.ts`).\n- Target: adds `mcp?: ThreadMcpStatus`, `ThreadMcpStatus = { servers: ThreadMcpStatusLine['servers']; withheld: ThreadMcpStatusLine['withheld']; withheldOmitted?: number }`.\n\n`PrismaThreadIngestRepository` constructor (`apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts`), provided by `ThreadIngestModule` (`thread-ingest.module.ts:25-34`).\n- Target: adds a `ProjectMcpService` parameter; `ThreadIngestModule` imports `ProjectMcpModule`.\n\nUpdate direct `new PrismaThreadIngestRepository(...)` constructions in prisma-thread-ingest.repository.spec.ts and prisma-thread-cost-review.spec.ts with a ProjectMcpService stub; every assertion is unchanged. Integration enters through `PUT /api/fleet/runner/jobs/:jobId/logs/thread`: LogUploadService runs LogAppendHooks after releasing the stream lock, and ThreadIngestHook calls the existing `ThreadIngestor.catchUp(jobId, leaseEpoch)` to parse and fold persisted bytes. `ThreadIngestor.ingest` does not exist and must not be invented. For old-job/stale-attempt replay cases, stage already-persisted stream bytes and run catchUp, rather than expecting a new upload with a stale lease to bypass the existing runner fence. Assert persisted session.mcp/pendingTools, not only the helper. Verification note: `bun run generate` from the repo root leaves `openapi.json` in sync.",
+      "acceptanceCriteria": [
+        "[unit] parseThreadLine given a serialized valid mcp_status line returns an McpStatusThreadLine whose { servers, withheld } projection is deep-equal to the input line's { servers, withheld }.",
+        "[unit] parseThreadLine drops a withheld entry whose schemaHash is 'nothex', and any other malformed entry, and keeps the well-formed others without throwing.",
+        "[unit] parseThreadLine cuts a 600-character description to 500 characters.",
+        "[unit] parseThreadLine keeps at most 200 withheld entries.",
+        "[unit] parseThreadLine keeps at most 50 servers entries.",
+        "[integration] Ingesting an mcp_status line for the job that owns the thread's live session sets the thread's stored session.mcp deep-equal to the parsed status.",
+        "[integration] GET /api/projects/:slug/threads/:id answers the folded status under session.mcp.",
+        "[integration] Ingesting an mcp_status line for a job whose session is not the thread's stored session, or from a stale attempt, leaves session.mcp unchanged.",
+        "[integration] Ingesting an mcp_status line for a job that does not own the thread's stored session, or from a stale attempt, still sets the pendingTools of the project server named by its source: 'project' withheld entry.",
+        "[integration] Ingesting a line with a source: 'project' withheld entry for server docs sets that server's pendingTools to one entry matching the line's name, reason, schemaHash and description.",
+        "[integration] Ingesting a line that names the same tool of docs twice stores exactly one pending entry for it, carrying the second entry's schemaHash.",
+        "[integration] Ingesting a line whose withheld tool is already in docs's approvedTools with the same hash stores no pending entry for it.",
+        "[integration] Ingesting a line with only source: 'repo' withheld entries changes no ProjectMcpServer row.",
+        "[integration] Ingesting a line naming a serverId the thread's project does not have changes no ProjectMcpServer row.",
+        "[integration] After an mcp_status line, ingesting the same job's session_closed line keeps session.mcp, and keeps the stored session's { resumed, contextReset, kodaToolsUnavailableOn, projectCodeUnavailableOn, stale } deep-equal to their pre-close values."
+      ],
+      "tags": [
+        "thread-mcp",
+        "api",
+        "ingest",
+        "sessions",
+        "security"
+      ],
+      "dependencies": [
+        "US-001",
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Untrusted input updates session ownership and project tool-authorization state under transaction/replay rules across module boundaries.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/ingest/thread-line.ts",
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+        "apps/api/src/fleet/threads/ingest/thread-ingest.module.ts",
+        "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+        "apps/api/src/projects/mcp/project-mcp.service.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/ingest/mcp-status-fold.ts",
+        "apps/api/src/fleet/threads/ingest/thread-mcp-line.spec.ts",
+        "apps/api/test/integration/fleet/thread-mcp-status.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When the same job's session_failed line follows mcp_status, session.mcp retains the previously folded status.",
+        "When a valid mcp_status includes withheldOmitted: 7, the stored session.mcp.withheldOmitted equals 7.",
+        "When an mcp_status line changes the owning session snapshot, the fold emits a thread change event."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-line.ts",
+          "reason": "adds McpStatusThreadLine to the union and parses it as untrusted input."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+          "reason": "takes ProjectMcpService, calls foldMcpStatusLine for an mcp_status line, adds mcp to StoredSession, and keeps a same-job session's mcp in foldSessionLine on close and failure."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-ingest.module.ts",
+          "reason": "imports ProjectMcpModule for ProjectMcpService."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.spec.ts",
+          "reason": "the `new PrismaThreadIngestRepository(...)` construction at line 110 passes a ProjectMcpService stub as the added argument; every assertion is unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-cost-review.spec.ts",
+          "reason": "the `new PrismaThreadIngestRepository(...)` construction at line 27 passes a ProjectMcpService stub as the added argument; every assertion is unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "adds the optional ThreadSession.mcp."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/dto/thread.dto.ts",
+          "reason": "exposes session.mcp."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for session.mcp."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "69bf1f97c29dd9c987a0011ed3550de446072db8"
+    },
+    {
+      "id": "US-009",
+      "title": "Upgrade runner MCP dependency and parse assignments",
+      "description": "**Goal** — Pin the runner to the public nax-agent MCP package version, sanitize assignments and advertise support.\n\n**Motivation** — nax 0.95.2 published the MCP server layer for embedders, so koda passes a merged server list and a merged lock instead of copying nax's pool, lock or provider logic.\n\n**Approach** — Pins `@nathapp/nax-agent` and `@nathapp/nax-agent-acp` to `0.95.2`, validates `thread.mcp` in `cleanThreadMcp`, and reports `threadMcp: true` from `NaxCapabilityProbe`.\n\n`parseAssign` (`apps/runner/src/supervisor/assign-parser.ts`).\n- Target: validates an optional `thread.mcp` through a new `cleanThreadMcp` in `apps/runner/src/supervisor/assign-mcp.ts`.\n\n`NaxCapabilityProbe` (`apps/runner/src/capabilities/nax-probe.ts:230-231`).\n- Target: the report adds `threadMcp: true` beside `threadWeb` and `threadImages`.\n\n`apps/runner/src/capabilities/nax-probe.spec.ts` — the exact capability report objects at lines 240 and 532 gain threadMcp true; every other key is unchanged. `bun.lock` — refreshed for the nax-agent 0.95.2 pin.\n\n**Scope** — In: paired package pins/lockfile, assign-mcp sanitizer, parser connection, capability output and exact expectations, public import smoke behavior. Out: fetch enforcement (US-010), git config reads (US-011), building/session wiring (US-012..015). Updating the runner context's nax-agent pin note in `.nax/mono/apps/runner/context.md` to 0.95.2: `.nax/` is read-only to the run, so the owner edits it and runs `nax generate` after the feature.\n\n**Interface** — `ThreadMcpAssign` = `{ servers: ThreadMcpServerAssign[]; privateHosts: string[] }`; `ThreadMcpServerAssign` = `{ id: string; url: string; headers: Record<string, string>; tokenHeader: string | null; tokenScheme: ThreadMcpTokenScheme; allowedTools: string[] | null; timeoutMs: number; instructions: string | null; approvedTools: Record<string, string>; readOnlyTools: string[] }`; `ThreadMcpTokenScheme = 'bearer' | 'raw'`. `cleanThreadMcp` keeps valid entries, drops malformed individual servers (including ids containing __, non-HTTP absolute URLs and unknown token schemes), and uses [] for privateHosts unless it is an array of strings. Copy only validated fields; an absent optional block remains absent, preserving older API behavior. Project ids obey `^[a-z0-9][a-z0-9_-]{0,43}$`, no __ and reserved web/koda exclusion.\n\nVerification note: `bun install --frozen-lockfile` passes with the 0.95.2 pins. Verify existing runner and fake-ACP behavior with the paired upgrade without carrying a package patch.",
+      "acceptanceCriteria": [
+        "[unit] cleanThreadMcp given a valid block answers a value deep-equal to it.",
+        "[unit] cleanThreadMcp drops a server whose id contains __, and keeps the others.",
+        "[unit] cleanThreadMcp drops a server whose url is not an absolute http or https URL.",
+        "[unit] cleanThreadMcp drops a server whose tokenScheme is not 'bearer' or 'raw'.",
+        "[unit] cleanThreadMcp given a block whose privateHosts is not an array of strings answers privateHosts [].",
+        "[unit] parseAssign given a THREAD ASSIGN with a valid thread.mcp answers a job whose thread carries mcp.",
+        "[unit] parseAssign given a THREAD ASSIGN without thread.mcp answers a job whose thread has no mcp.",
+        "[unit] NaxCapabilityProbe reports threadMcp: true.",
+        "[unit] createMcpPool imported from @nathapp/nax-agent/mcp in the runner is a function."
+      ],
+      "tags": [
+        "thread-mcp",
+        "runner",
+        "protocol",
+        "validation",
+        "security"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Established parser/probe patterns and a paired dependency bump, but validating endpoints, token schemes and lock grants at a session boundary triggers security isolation.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/supervisor/assign-web.ts",
+        "apps/runner/src/supervisor/assign-parser.ts",
+        "apps/runner/src/capabilities/nax-probe.ts",
+        "apps/runner/src/capabilities/nax-probe.spec.ts",
+        "apps/runner/package.json"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/supervisor/assign-mcp.ts",
+        "apps/runner/src/supervisor/assign-mcp.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/package.json",
+          "reason": "pins @nathapp/nax-agent and @nathapp/nax-agent-acp to 0.95.2."
+        },
+        {
+          "path": "apps/runner/src/supervisor/assign-parser.ts",
+          "reason": "validates thread.mcp through cleanThreadMcp."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.ts",
+          "reason": "adds threadMcp true to the capability report."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.spec.ts",
+          "reason": "the exact capability report objects at lines 240 and 532 gain threadMcp true; every other key is unchanged."
+        },
+        {
+          "path": "bun.lock",
+          "reason": "refreshed for the nax-agent 0.95.2 pin."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "d6485b825439e4db5f463019c2e419c58ee0b968"
+    },
+    {
+      "id": "US-010",
+      "title": "Address-checked fetch for every MCP HTTP request",
+      "description": "**Goal** — Enforce instance-approved address and redirect policy on all runner MCP HTTP traffic.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — Runner: address-checked fetch (US-010)\n\n`createMcpFetch({ privateHosts, lookup?, fetch? }): typeof fetch` in `apps/runner/src/thread/mcp/mcp-fetch.ts`:\n\n1. Parse the request URL. Its host is allowlisted when `matchesMcpHost(url, privateHosts)` answers true.\n2. Scheme: `https` passes; `http` passes only for an allowlisted host; anything else rejects with `McpAddressError`.\n3. Addresses: an IP literal host (an IPv6 hostname has its brackets stripped first) is checked with `isBlockedAddress` directly, without `lookup`; a name is resolved with `lookup` (default `dns.promises.lookup(host, { all: true })`). A non-allowlisted host with ANY address that `isBlockedAddress` classifies as blocked rejects with `McpAddressError('MCP host <host> is not allowed')`.\n4. The request goes to the underlying `fetch` with `redirect: 'manual'`. A 3xx answer rejects with `McpAddressError('MCP server <host> redirected; redirects are not followed')`.\n\n`isBlockedAddress(ip: string): boolean` in `apps/runner/src/thread/mcp/blocked-address.ts` uses a `net.BlockList` with exactly the ranges of `BLOCKED_RANGES` in `apps/api/src/webhook/outbound/address-classifier.ts:15-30`: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.168.0.0/16`, `224.0.0.0/3`, `::`, `::1`, `fc00::/7`, `fe80::/10`, `ff00::/8`. An IPv6 address inside `::ffff:0:0/96`, in dotted (`::ffff:10.0.0.1`) or hex (`::ffff:7f00:1`) form, is checked as its IPv4 address.\n\nStep 1's allowlist match uses `matchesMcpHost(url, privateHosts)` from `apps/runner/src/thread/mcp/mcp-host-rule.ts` (the matching rule in \"API: instance MCP host allowlist\").\n\n- Entry grammar: `host`, `host:port`, `[ipv6]` or `[ipv6]:port`. `host` is a DNS name or an IPv4 literal; an IPv6 literal is always bracketed; `port` is 1 to 65535. No scheme, path or user info. Entries are stored in canonical form (the `host` of `new URL('http://' + entry)`, which lowercases names and compresses IPv6), at most 50, and duplicates are removed.\n- Matching, `matchesMcpHost(url: URL, entries: string[]): boolean` (used by the US-004 URL rule and the US-010 fetch): an entry matches when its host equals `url.hostname` (brackets kept for IPv6) and, if it has a port, that port equals the URL's effective port. An entry without a port matches the host on any port; an entry with a port matches only the URL's effective port, which is its explicit port or the scheme's default (443 for `https`, 80 for `http`). So `mcp.lan:443` matches `https://mcp.lan/`.\n\nThe address check applies to every HTTP MCP server a thread connects to, repo servers included: the pool takes one `fetch`. A repo HTTP server at a private address needs an allowlist entry; stdio servers are unaffected.\n\n**Scope** — In: runner BlockList classifier, independently implemented host grammar/matching and address-checked fetch with injectable DNS/transport. Out: API host routes and storage (US-002), API URL validation (US-004), passing this fetch to the pool (US-012). Pinning DNS answers between the address check and the connection: a host whose DNS changes in that window is not caught. The check runs on every connection. A sandbox for stdio repo servers: they run as host processes on the runner, as they do for a koda-dispatched `nax run`.\n\n**Interface** — `createMcpFetch({ privateHosts, lookup?, fetch? }): typeof fetch`, `isBlockedAddress(ip: string): boolean`, `matchesMcpHost(url: URL, entries: string[]): boolean`, `McpAddressError`. The runner cannot import the API; use identical API/runner matching vectors and injected lookup/fetch tests to avoid depending on host DNS.",
+      "acceptanceCriteria": [
+        "[unit] isBlockedAddress answers true for every address of ['0.1.2.3', '10.1.2.3', '100.64.0.1', '127.0.0.1', '169.254.169.254', '172.16.0.1', '192.168.1.1', '224.0.0.1', '255.255.255.255', '::', '::1', 'fd00::1', 'fe80::1', 'ff02::1', '::ffff:10.0.0.1', '::ffff:7f00:1'].",
+        "[unit] isBlockedAddress answers false for every address of ['93.184.216.34', '2606:4700::1111'].",
+        "[unit] The runner's matchesMcpHost answers the same value as the API vectors: (new URL('https://mcp.lan/x'), ['mcp.lan:443']) true, (new URL('http://mcp.lan:9090/x'), ['mcp.lan:8080']) false, (new URL('http://[fd00::5]:8443/x'), ['[fd00::5]:8443']) true.",
+        "[unit] A fetch from createMcpFetch({ privateHosts: [] }) for https://mcp.example.com/mcp, with lookup answering 93.184.216.34, calls the underlying fetch once with redirect: 'manual'.",
+        "[unit] The same fetch for http://mcp.example.com/mcp rejects with McpAddressError.",
+        "[unit] The same fetch for http://mcp.example.com/mcp never calls the underlying fetch.",
+        "[unit] The same fetch for https://mcp.example.com/mcp, with lookup answering 93.184.216.34 and 10.0.0.5, rejects with McpAddressError naming mcp.example.com.",
+        "[unit] The same fetch for https://127.0.0.1/mcp rejects with McpAddressError.",
+        "[unit] The same fetch for https://[::1]/mcp rejects with McpAddressError.",
+        "[unit] The same fetch for an IP-literal host never calls lookup.",
+        "[unit] A fetch from createMcpFetch({ privateHosts: ['mcp.lan:8080'] }) for http://mcp.lan:8080/mcp, with lookup answering 192.168.1.10, calls the underlying fetch.",
+        "[unit] When the underlying fetch answers 302, the request rejects with McpAddressError naming the host.",
+        "[unit] A URL whose scheme is ftp rejects with McpAddressError."
+      ],
+      "tags": [
+        "thread-mcp",
+        "runner",
+        "security",
+        "ssrf",
+        "network"
+      ],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "SSRF defense, DNS/address normalization, mapped IPv6 and allowlist/redirect enforcement are security-critical network code.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/webhook/outbound/address-classifier.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/mcp/blocked-address.ts",
+        "apps/runner/src/thread/mcp/mcp-host-rule.ts",
+        "apps/runner/src/thread/mcp/mcp-fetch.ts",
+        "apps/runner/test/unit/thread-mcp-fetch.spec.ts"
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "3ac20f2a8538c1254590cbdbca9db4a56bd75701"
+    },
+    {
+      "id": "US-011",
+      "title": "Read repository MCP settings from the immutable base commit",
+      "description": "**Goal** — Load repo MCP configuration and lock from the trusted base commit and never spawn unlocked command servers.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — Runner: repo MCP config (US-011)\n\n`readRepoMcp({ git, repoDir, baseRef }): Promise<RepoMcp>` in `apps/runner/src/thread/mcp/repo-mcp.ts` (`RepoMcp` is defined at the end of this section):\n\n1. Base commit: `refSha(refs/remotes/origin/<baseRef>)`, else `<baseRef>^{commit}`; a `baseRef` failing `GIT_REF_RE` or resolving to nothing gives no servers and the warning `MCP: base ref <baseRef> not found`. The base commit is resolved with the exported `refSha`.\n2. Config: `git show <sha>:.nax/config.json`. No file, or no `mcp` key: no servers, no warning. JSON that does not parse, or an `mcp` block `parseMcpConfig` refuses: no servers and the warning `MCP: the repository's .nax/config.json mcp block is invalid: <error>`.\n3. Lock: `git show <sha>:.nax/mcp-lock.json` parsed with `parseMcpLock`. No file or an invalid lock gives `lock: undefined`, which withholds every repo tool (nax's rule).\n4. A `git show` that git ran and refused (the path is not in the commit) means the file is absent. A git that could not run at all (`isOperationalFailure`) gives no servers and the warning `MCP: could not read the repository MCP config: <message>`.\n5. A server id `web` or `koda` is removed with the warning `MCP: repository server <id> uses a reserved id; skipped`.\n6. A `command` server whose id has no entry in the lock's `servers` (including when `lock` is undefined) is removed, and reported through `RepoMcp.unlocked: string[]`, so the session reports it `dropped` with reason `not in the repository lock`. It is never spawned.\n\n`RepoMcp` is therefore `{ servers: Record<string, McpServerConfig>; lock: McpLockFile | undefined; unlocked: string[]; warnings: string[] }`.\n\n`refSha(git, repoDir, ref)` (`apps/runner/src/thread/thread-worktree.ts:89`).\n- Baseline: module-private.\n- Target: exported, unchanged otherwise, so `readRepoMcp` resolves refs the same way.\n\nRepo config and lock are read at the base ref's commit, so a thread's agent cannot add a server or approve its own tools by editing its worktree. `resolveTip(git, repoDir, feature, baseRef)` (`apps/runner/src/thread/thread-worktree.ts:101`) tries the thread's own `refs/heads/feat/<feature>` first, which is why the MCP read does not use it.\n\n**Scope** — In: export refSha unchanged, and add immutable-base read/parser/warning/unlocked-id handling. Out: session merge and spawn/transport (US-012), reporting dropped/unapproved state (US-013), job call sites (US-015). The runner host's global `~/.nax/config.json` servers and its global MCP lock. Changes to `nax run` jobs dispatched by koda; they keep reading the repository config themselves. A sandbox for stdio repo servers: they run as host processes on the runner, as they do for a koda-dispatched `nax run`.\n\n**Interface** — `readRepoMcp({ git, repoDir, baseRef }): Promise<RepoMcp>`; `RepoMcp` = `{ servers: Record<string, McpServerConfig>; lock: McpLockFile | undefined; unlocked: string[]; warnings: string[] }`. `parseMcpConfig(raw: unknown): { ok: true; config: McpConfig } | { ok: false; error: string }`. `parseMcpLock(raw: unknown): McpLockFile | undefined`. Import both from @nathapp/nax-agent/mcp. `Git.ok(args, options): Promise<string>` and `GIT_REF_RE` are existing runner seams.",
+      "acceptanceCriteria": [
+        "[unit] readRepoMcp with a base ref whose commit's .nax/config.json declares HTTP server graph, and whose .nax/mcp-lock.json pins it, answers a value whose servers has key graph and whose lock deep-equals that lock.",
+        "[unit] readRepoMcp reads the files at the commit refSha answers for refs/remotes/origin/<baseRef>.",
+        "[unit] readRepoMcp never asks refSha for refs/heads/feat/<feature>.",
+        "[unit] readRepoMcp falls back to <baseRef>^{commit} when refs/remotes/origin/<baseRef> resolves to nothing.",
+        "[unit] readRepoMcp with baseRef 'bad ref' answers a value deep-equal to { servers: {}, lock: undefined, unlocked: [], warnings: ['MCP: base ref bad ref not found'] }.",
+        "[unit] readRepoMcp when git refuses git show <sha>:.nax/config.json (the file is not in the commit) answers a value deep-equal to { servers: {}, lock: undefined, unlocked: [], warnings: [] }.",
+        "[unit] readRepoMcp when .nax/config.json has no mcp key answers a value deep-equal to { servers: {}, lock: undefined, unlocked: [], warnings: [] }.",
+        "[unit] readRepoMcp when .nax/config.json is not JSON answers one warning starting MCP: the repository's .nax/config.json mcp block is invalid.",
+        "[unit] readRepoMcp when the mcp block has a server setting both command and url answers one warning starting MCP: the repository's .nax/config.json mcp block is invalid.",
+        "[unit] readRepoMcp when git cannot run (an operational failure) answers one warning starting MCP: could not read the repository MCP config.",
+        "[unit] readRepoMcp when .nax/mcp-lock.json is { \"version\": 2 } answers lock undefined.",
+        "[unit] A command server named graph with no graph entry in the lock answers unlocked deep-equal to ['graph'] and servers without graph.",
+        "[unit] A command server named graph whose lock has a graph entry is present in servers.",
+        "[unit] With no lock file, an HTTP server named docs stays in servers.",
+        "[unit] A repo server named web is absent from servers, with the warning MCP: repository server web uses a reserved id; skipped."
+      ],
+      "tags": [
+        "thread-mcp",
+        "runner",
+        "git",
+        "security",
+        "repo-lock"
+      ],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "One git-read adapter reuses refSha and nax parsers with explicit fallbacks; immutable-base trust and the stdio lock gate require isolated security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-worktree.ts",
+        "apps/runner/src/executor/refs.ts",
+        "apps/runner/src/executor/git.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/mcp/repo-mcp.ts",
+        "apps/runner/test/unit/thread-mcp-repo.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When repository config declares server koda, readRepoMcp removes it and warns MCP: repository server koda uses a reserved id; skipped.",
+        "When only the worktree/feature branch config adds a server not present in the base commit, readRepoMcp returns no such server."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-worktree.ts",
+          "reason": "exports refSha, unchanged otherwise."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "91923c32dfe5f6fd76b67c53b07cb92401e4aeb1"
+    },
+    {
+      "id": "US-012",
+      "title": "Build merged MCP servers, tokens, lock and providers",
+      "description": "**Goal** — Build a session-owned nax MCP pool/provider set from repo and project configuration without duplicating nax's lock logic.\n\n**Motivation** — nax 0.95.2 published the MCP server layer for embedders, so koda passes a merged server list and a merged lock instead of copying nax's pool, lock or provider logic.\n\n**Approach** — `buildThreadMcp(input): Promise<BuiltThreadMcp>` in `apps/runner/src/thread/mcp/session-mcp.ts`, with input `ThreadMcpInput & { workdir: string; createMcpPool?; createMcpProviders?; createMcpFetch? }` and `BuiltThreadMcp = { providers: readonly ToolProvider[]; status: ThreadMcpStatus; close(): Promise<void> }`:\n\n1. Repo servers are taken as parsed, with `stages: ['*']`; `enabled: false` servers are skipped.\n2. Each project server becomes an `McpServerConfig` with `url`, `headers`, `args: []`, `env: {}`, `stages: ['*']`, `allowedTools` (when not null), `timeoutMs`, `instructions` (when not null), `enabled: true`.\n   - When `tokenHeader` is set, the token comes from `tokens(id)`; the header is `Bearer <token>` for `bearer` and the token for `raw`. A missing token drops the server with the warning `MCP: no \"mcp-<id>\" key in the koda vault for this project; server <id> skipped`.\n   - A project server whose id is also a repo server's id is dropped with the warning `MCP: server <id> is defined by the repository; the project server is skipped`.\n3. The merged lock is `{ version: 1, servers, readOnly }`: the repo lock's entries for repo servers, plus each kept project server's `approvedTools` and `readOnlyTools`.\n4. `createMcpPool({ servers, clientName: 'koda-runner', retry: { maxAttempts: 1, baseDelayMs: 0 }, fetch: createMcpFetch({ privateHosts: project?.privateHosts ?? [] }) })`, then `createMcpProviders({ config: { servers }, pool, projectRoot: workdir, readLock: async () => mergedLock, lockRefreshHint: 'approve the tools in the project settings (MCP servers), or pin them in the repository .nax/mcp-lock.json', onWithheld })`.\n\n8. No server at all gives no pool and no providers. `close()` closes the pool once.\n\nThe pool lives as long as the thread session and closes with it. On a server id clash the repo server wins; the project server is dropped with a job-log warning. The runner announces itself to MCP servers as `koda-runner`.\n\n**Scope** — In: steps 1 to 4 and 8, token-header assembly, conflict handling, merged locks, injected pool/provider/fetch seams and idempotent disposal. Out: bounded prewarm, final status and read filter (US-013), native session factory (US-014), run call sites/status writing (US-015). koda's own tools (memory, tickets, approvals) as MCP tools in a thread. OAuth flows for remote MCP servers; only static headers and a vault token. The runner host's global `~/.nax/config.json` servers and its global MCP lock. Never log, persist or add the resolved token to status/ASSIGN.\n\n**Interface** — `ThreadMcpInput` = `{ repo?: RepoMcp; project?: ThreadMcpAssign; mode: 'read' | 'ask' | 'full'; tokens(serverId: string): Promise<string | undefined>; warn(message: string): void; signal: AbortSignal }`. `buildThreadMcp(input): Promise<BuiltThreadMcp>`; input `ThreadMcpInput & { workdir: string; createMcpPool?; createMcpProviders?; createMcpFetch? }`; `BuiltThreadMcp = { providers: readonly ToolProvider[]; status: ThreadMcpStatus; close(): Promise<void> }`. `ThreadMcpStatus = { servers: ThreadMcpStatusLine['servers']; withheld: ThreadMcpStatusLine['withheld']; withheldOmitted?: number }`.\n\n`McpServerConfig` = `{ command?: string; url?: string; headers?: Record<string, string>; instructions?: string; args: string[]; env: Record<string, string>; stages: McpStage[]; allowedTools?: string[]; timeoutMs: number; enabled: boolean }`. `McpLockFile` = `{ version: 1; servers: Record<string, Record<string, string>>; readOnly?: Record<string, string[]> }`; `parseMcpLock(raw: unknown): McpLockFile | undefined`. `schemaHash(schema: unknown): string` (16 lowercase hex characters). `createMcpPool({ servers, retry?, storyId?, beforeConnect?, connectServer?, clientName?, fetch? }): McpPool`. `fetch` is used for every request of every HTTP server; stdio servers ignore it. `McpPool.close(): Promise<void>`, `McpPool.events()`. `createMcpProviders({ config, pool, projectRoot, readLock, lockRefreshHint, onWithheld? }): readonly ToolProvider[]`. `readLock` is read once per call; a failed read is retried on the next listing. `onWithheld(entry: McpWithheldEntry)`, with `McpWithheldEntry` = `{ serverId; name; reason: 'absent-from-lock' | 'schema-changed'; lockSource: 'project' | 'global' | 'none'; schemaHash; description }`. It fires on every listing. `ToolProvider.tools(workdir): Promise<readonly ProviderTool[]>`.",
+      "acceptanceCriteria": [
+        "[unit] buildThreadMcp with one repo server and one project server passes createMcpPool a servers map whose keys are exactly those two ids.",
+        "[unit] Every server passed to createMcpPool has stages deep-equal to ['*'].",
+        "[unit] createMcpPool receives clientName 'koda-runner'.",
+        "[unit] createMcpPool receives retry deep-equal to { maxAttempts: 1, baseDelayMs: 0 }.",
+        "[unit] createMcpPool receives the fetch that createMcpFetch built from the project block's privateHosts.",
+        "[unit] A project server with tokenHeader 'Authorization', tokenScheme 'bearer' and tokens('docs') answering 't0k' reaches createMcpPool with header Authorization 'Bearer t0k'.",
+        "[unit] A project server docs with tokenHeader 'Authorization', tokenScheme 'raw' and tokens('docs') answering 't0k' reaches createMcpPool with header Authorization 't0k'.",
+        "[unit] When project server docs has tokenHeader 'Authorization' and tokens('docs') returns undefined, createMcpPool receives no docs project server and warn receives 'MCP: no \"mcp-docs\" key in the koda vault for this project; server docs skipped'.",
+        "[unit] When repo and project servers share id docs, the server configuration passed to createMcpPool under docs is the repo configuration rather than the project configuration, and warn receives 'MCP: server docs is defined by the repository; the project server is skipped'.",
+        "[unit] The lock readLock answers has servers deep-equal to the repo lock's entries for the repo servers plus each project server's approvedTools.",
+        "[unit] The same lock has readOnly deep-equal to the repo lock's readOnly for the repo servers plus each project server's readOnlyTools.",
+        "[unit] createMcpProviders receives lockRefreshHint 'approve the tools in the project settings (MCP servers), or pin them in the repository .nax/mcp-lock.json'.",
+        "[unit] buildThreadMcp with no repo servers and no project block answers no providers and never calls createMcpPool.",
+        "[unit] close() closes the pool once."
+      ],
+      "tags": [
+        "thread-mcp",
+        "runner",
+        "sessions",
+        "credentials",
+        "security"
+      ],
+      "dependencies": [
+        "US-010",
+        "US-011"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "New integration merges trust sources and transient credentials into a session-owned pool with schema-lock authorization.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/web/session-web.ts",
+        "apps/runner/src/thread/mcp/repo-mcp.ts",
+        "apps/runner/src/thread/mcp/mcp-fetch.ts",
+        "packages/fleet-protocol/src/threads.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/mcp/session-mcp.ts",
+        "apps/runner/test/unit/thread-mcp-session.spec.ts"
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "7b5f079beecb2797f6b9696f17a2771af33c9fce"
+    },
+    {
+      "id": "US-013",
+      "title": "Bound parallel MCP prewarm and freeze session status",
+      "description": "**Goal** — Bound MCP session-open latency, freeze tool availability/status and enforce read-only tool admission.\n\n**Motivation** — nax 0.95.2 published the MCP server layer for embedders, so koda passes a merged server list and a merged lock instead of copying nax's pool, lock or provider logic.\n\n**Approach** — Adds steps 5 to 7 of \"Runner: session MCP\" to `buildThreadMcp`: the bounded parallel listing, the wrapped providers (timed-out servers and the `read` filter) and the fixed status.\n\n5. Prewarm: `buildThreadMcp` starts every provider's `tools(workdir)` at once and waits until all settle, `MCP_OPEN_DEADLINE_MS` (20000) passes, or `input.signal` aborts. On abort it closes the pool and rejects with the abort reason.\n6. Each provider is wrapped: a server whose listing had not settled answers `[]`; in a `read` thread only tools with `readOnly: true` are offered.\n7. The status is fixed by the prewarm, in this order of precedence per server: named in `RepoMcp.unlocked` → `dropped`, reason `not in the repository lock`; listing not settled → `dropped`, reason `listing timed out`; latest pool event for the workdir `connect-failed`, or `disconnected` with `reconnect: false` → `dropped` with the event's `reason`; otherwise `attached` (including a latest `disconnected` with `reconnect: true`). The withheld entries reported through `onWithheld` are de-duplicated by `(serverId, name)`.\n\nBefore the session opens, the runner lists every server's tools in parallel under one deadline (`MCP_OPEN_DEADLINE_MS` = 20000), using a pool with one connect attempt per open (`retry: { maxAttempts: 1, baseDelayMs: 0 }`). A server that has not answered by then offers no tools for that session. This bounds the session open, because `nativeBackend` otherwise lists providers one after another during open, each up to a 15-second connect timeout.\n\nIn a `read` thread only MCP tools a lock marks read-only are offered (the repository lock's `readOnly` list, or the read-only switch an admin sets when approving a project tool). An `ask` thread asks before every other MCP tool; a `full` thread runs it (review finding M2, owner 2026-12-03).\n\n**Scope** — In: concurrent prewarm/deadline/abort, stable wrapped providers, source/transport status including unlocked stdio, latest-event precedence and withheld deduplication, read-mode filtering. Out: initial merge/token/pool creation (US-012), factory wiring (US-014), stream serialization (US-015). US-013 only: refreshing a running session's tools after an approval; approved tools appear from the next session open.\n\n**Interface** — `buildThreadMcp(input): Promise<BuiltThreadMcp>`, `BuiltThreadMcp = { providers: readonly ToolProvider[]; status: ThreadMcpStatus; close(): Promise<void> }`. `ToolProvider.tools(workdir): Promise<readonly ProviderTool[]>`. `McpServerEvent` (`@nathapp/nax-agent/mcp`): `{ serverId; workdir; at }` and one of `{ kind: 'connected'; pid; toolCount }`, `{ kind: 'connect-failed'; reason; attempt }`, `{ kind: 'disconnected'; reason; reconnect }`, `{ kind: 'closed' }`. `reason` is already redacted. `pool.listTools` answers `[]` for a server that could not connect; it does not reject. Use deterministic fake timers and deferred listings to prove the common deadline and late-listing freeze. Repository HTTP servers without a valid lock still attach but have every tool withheld; unlocked stdio ids never enter the pool and remain dropped.",
+      "acceptanceCriteria": [
+        "[unit] buildThreadMcp starts every provider's tools(workdir) before awaiting any of them.",
+        "[unit] When a provider's listing remains pending, buildThreadMcp resolves after the common MCP_OPEN_DEADLINE_MS deadline of 20000 ms without waiting for that listing to settle.",
+        "[unit] When a server's listing did not settle by MCP_OPEN_DEADLINE_MS, its wrapped provider's tools(workdir) returns [].",
+        "[unit] When a server's listing did not settle by MCP_OPEN_DEADLINE_MS, its status entry is dropped with reason 'listing timed out'.",
+        "[unit] When a server's listing has settled and its latest pool event for the workdir is connect-failed, or disconnected with reconnect: false, its status entry is dropped with the event's reason.",
+        "[unit] When a server's listing has settled and its latest pool event for the workdir is disconnected with reconnect: true, its status entry is attached.",
+        "[unit] A server whose listing settled and whose latest pool event is connected has a status entry of attached with its source and transport.",
+        "[unit] A repo server named in RepoMcp.unlocked has a status entry of dropped with reason 'not in the repository lock'.",
+        "[unit] The status's withheld holds the entries reported through onWithheld, one per server and tool name.",
+        "[unit] In a thread with mode 'read', a wrapped provider offers only the tools whose readOnly is true.",
+        "[unit] In a thread with mode 'ask', a wrapped provider offers every tool its provider answered.",
+        "[unit] Aborting input.signal during the listing makes buildThreadMcp reject with the abort reason.",
+        "[unit] Aborting input.signal during the listing closes the pool once.",
+        "[unit] When a repo HTTP server connects without a repository lock, or with an invalid one, status reports it attached with every discovered tool recorded as withheld, and its wrapped provider advertises no tools for that session.",
+        "[unit] When one server is unreachable or its listing fails (including an HTTP connection refused with McpAddressError for a non-allowed host), status reports that server dropped with its error message, and another server whose listing succeeds remains attached."
+      ],
+      "tags": [
+        "thread-mcp",
+        "runner",
+        "sessions",
+        "concurrency",
+        "security"
+      ],
+      "dependencies": [
+        "US-012"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Parallel listing races, cancellation, session snapshots and mode-based tool authorization are security-critical concurrent session logic.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/mcp/session-mcp.ts",
+        "apps/runner/test/unit/thread-mcp-session.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/test/unit/thread-mcp-prewarm.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a timed-out listing later resolves, the wrapped provider still returns [] for that session.",
+        "When mode is 'full', the wrapped provider returns every tool the underlying provider answered.",
+        "When the same server/name is withheld more than once during prewarm, status contains only one entry for that pair."
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "e431a611941d5071425cc621e4f217ce1c583c34"
+    },
+    {
+      "id": "US-014",
+      "title": "Wire native session factories to MCP and own pool lifecycle",
+      "description": "**Goal** — Attach MCP providers to native sessions independently of web tools, degrade build failures and release failed-open resources.\n\n**Motivation** — nax 0.95.2 published the MCP server layer for embedders, so koda passes a merged server list and a merged lock instead of copying nax's pool, lock or provider logic.\n\n**Approach** — `ThreadSessionFactory.open` with `mcp` input and a native backend calls `buildThreadMcp` before `createAgentSession`. A throw degrades to no MCP with the warning above. Any later failure of `open` closes the built pool before answering.\n\nAn MCP build that throws (for example an invalid provider id) leaves the thread without MCP and writes the warning `MCP: could not start MCP servers: <message>`; it never fails the session. The `mcp` session input is ignored for an ACP backend.\n\n`OpenThreadSessionOptions` / `OpenThreadSessionResult` / `AgentSessionFactory` (`apps/runner/src/thread/session-factory.ts:26-92`).\n- Target: options add `mcp?: ThreadMcpInput` = `{ repo?: RepoMcp; project?: ThreadMcpAssign; mode: 'read' | 'ask' | 'full'; tokens(serverId: string): Promise<string | undefined>; warn(message: string): void; signal: AbortSignal }`. The ok result adds `mcp?: SessionMcp` = `{ status: ThreadMcpStatus; close(): Promise<void> }`. The factory set adds optional `buildThreadMcp?`, defaulting to the real one. `toolProviders` is passed to `nativeBackend` outside the web block: the web provider when `thread.web` is set, followed by the MCP providers; with MCP and no web, it holds the MCP providers only, and no web `sandbox` or `webExposure` is set.\n\nThe pool lives as long as the thread session and closes with it. `nativeBackend({ toolProviders })` (root `@nathapp/nax-agent`): a tool-name collision between providers throws.\n\n**Scope** — In: factory option/result/seam, native-only build, provider ordering independent of web, nonfatal build warning and all later-open failure disposal, plus a real local HTTP MCP invocation. Out: builder algorithms (US-012/013), job-run inputs/status/normal-close call sites (US-015), settings and ingest. MCP servers for ACP backends (Claude Code, Codex): they read their own MCP configuration. Preserve existing native credential, web exposure, resume, protected-path and text-choice behavior. The MCP-only no-web fixture has neither thread.web nor OpenThreadSessionOptions.web. An independently supplied input.web exposure snapshot is web input, not an MCP-created web capability: keep the existing exposure-only guard behavior, including opens without MCP. webExposure belongs under nativeBackend's hostPorts, not at its top level.\n\n**Interface** — `mcp?: ThreadMcpInput` = `{ repo?: RepoMcp; project?: ThreadMcpAssign; mode: 'read' | 'ask' | 'full'; tokens(serverId: string): Promise<string | undefined>; warn(message: string): void; signal: AbortSignal }`; ok result `mcp?: SessionMcp` = `{ status: ThreadMcpStatus; close(): Promise<void> }`; injectable `buildThreadMcp?` defaults to production `buildThreadMcp`.\n\nIts unit ACs spy the injected `buildThreadMcp` and enter at `ThreadSessionFactory.open`; its integration AC runs the real `createMcpFetch`, `createMcpPool` and `createMcpProviders` against a local streamable-HTTP MCP server on an allowlisted `127.0.0.1:<port>`. The local server serves approved echo with its live schema hash and must exercise the session's tool invocation, not only construction. Host/socket tests run outside the nax sandbox, with explicit shared environment gating for host-only blocks.",
+      "acceptanceCriteria": [
+        "[unit] ThreadSessionFactory.open with mcp input and thread.web passes nativeBackend toolProviders holding the web provider first, then the providers buildThreadMcp answered.",
+        "[unit] ThreadSessionFactory.open with mcp input and no thread.web passes nativeBackend toolProviders holding only the MCP providers.",
+        "[unit] ThreadSessionFactory.open with mcp input and no web configuration (thread.web and input.web both absent) passes nativeBackend hostPorts with no webExposure.",
+        "[unit] ThreadSessionFactory.open without mcp input never calls buildThreadMcp.",
+        "[unit] ThreadSessionFactory.open for an ACP backend thread with mcp input never calls buildThreadMcp.",
+        "[unit] ThreadSessionFactory.open answers mcp on its ok result with the built status.",
+        "[unit] When buildThreadMcp throws, ThreadSessionFactory.open still answers ok with no mcp.",
+        "[unit] When buildThreadMcp throws during an otherwise valid native open, the mcp input's warn receives a message starting 'MCP: could not start MCP servers:'.",
+        "[unit] When createAgentSession throws after buildThreadMcp succeeded, the built close is called once.",
+        "[integration] With a local streamable-HTTP MCP server on an allowlisted 127.0.0.1:<port> that serves one tool echo, approved in the project block, the opened session's tool list holds <serverId>__echo.",
+        "[integration] Calling the approved <serverId>__echo tool through the session opened against the allowlisted local streamable-HTTP MCP server returns the server's text.",
+        "[unit] When ThreadSessionFactory.open receives no mcp and no thread.web but receives input.web with an existing exposure snapshot, nativeBackend still receives hostPorts.webExposure.assess as a function, preserving the existing exposure-only web behavior."
+      ],
+      "tags": [
+        "thread-mcp",
+        "runner",
+        "sessions",
+        "integration",
+        "security"
+      ],
+      "dependencies": [
+        "US-013"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Security-sensitive backend/provider session composition and failure cleanup must be verified through both injectable and real HTTP MCP seams.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/session-factory.ts",
+        "apps/runner/test/unit/thread-session-factory-web.spec.ts",
+        "apps/runner/src/thread/mcp/session-mcp.ts",
+        "apps/runner/src/thread/mcp/mcp-fetch.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/test/unit/thread-session-factory-mcp.spec.ts",
+        "apps/runner/test/integration/thread-mcp-http.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a backend provider-name collision throws after MCP construction, ThreadSessionFactory.open calls the built close before returning failure.",
+        "When MCP is present without web input, nativeBackend receives no web sandbox option."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/session-factory.ts",
+          "reason": "adds OpenThreadSessionOptions.mcp, the ok result's mcp and the injectable buildThreadMcp; passes toolProviders outside the web block; degrades a build throw; closes the pool when open fails after the build."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "5ef82351e35551a1b5f934cc451935fa4e78f1cd"
+    },
+    {
+      "id": "US-015",
+      "title": "Connect job-run MCP inputs, status writing and terminal cleanup",
+      "description": "**Goal** — Wire MCP through both thread job-run open paths, emit bounded status and close the pool on every session-ending path.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — Runner: job run (US-015)\n\n- REPO: `readRepoMcp` with the worktree's repo directory and `row.assign.ref`, plus `thread.mcp`. PROJECT and WORKSPACE: `thread.mcp` only.\n- `tokens(id)` answers `providerKeys.key('mcp-<id>')` when `providerKeys.granted('mcp-<id>')` answers true; with no `providerKeys`, no `key`, or no grant it answers `undefined`.\n- The `mcp` input's `signal` is the run's halt signal.\n- Every collected warning (from `readRepoMcp` and from the `mcp` input's `warn`) is written as a lifecycle `warn`.\n- Right after `createStream` writes `session_started`, the run writes the session's `mcp.status` with `writer.mcpStatus` when the session has MCP.\n- Every path that ends the session closes its MCP pool: `startSessionClose`, and the halted, cancelled and not-ok branches after `sessions.open` (`thread-job-run.ts:456-465`).\n\n`ThreadJobRun` (`apps/runner/src/thread/thread-job-run.ts`): `providerKeysFor` (~643), the two `sessions.open` calls (REPO `:429`, PROJECT/WORKSPACE `:518`) and `startSessionClose` (`:1534-1542`).\n- Target: call sites only. The MCP logic lives in new modules under `apps/runner/src/thread/mcp/`.\n\n`ThreadEventWriter` (`apps/runner/src/thread/thread-event-writer.ts`).\n- Target: adds `mcpStatus(status: ThreadMcpStatus): void`, appending an `mcp_status` runner line, refused after the writer is sealed exactly as `started` and `closed` are, and bounded as in \"Calls made in this spec\".\n\nThe status is computed by that listing, so the run writes `mcp_status` right after `createStream` writes `session_started`. The runner keeps the `mcp_status` line under the 64 KiB thread line cap (`threads.ts:172`): descriptions are cut to 200 characters, and while the line is longer than 60000 bytes the last withheld entry is dropped and counted in `withheldOmitted`.\n\n**Scope** — In: both open call sites and their local ThreadOpenResult success shape, grant-checked token closure, repo read/warning forwarding, halt signal, returned MCP ownership, started/status ordering, byte-bounded writer method and every terminal/failed startup cleanup path. ThreadJobRun's local ThreadOpenResult (thread-job-run.ts:64-66) mirrors the factory result and must also carry optional SessionMcp; otherwise its typed open calls lose the returned MCP handle. Use the existing toolLifetime.signal, which halt aborts, rather than assuming a nonexistent haltSignal property. Lifecycle warnings go through events.lifecycle('warn', message). Out: git read algorithm (US-011), pool/lock/prewarm (US-012/013), factory construction (US-014), API fold (US-008). Keep algorithms in the MCP modules rather than expanding ThreadJobRun with MCP internals; preserve its startup windows, transcript leases, web tracking and bounded abandon behavior.\n\n**Interface** — `mcpStatus(status: ThreadMcpStatus): void`; `ThreadMcpInput` = `{ repo?: RepoMcp; project?: ThreadMcpAssign; mode: 'read' | 'ask' | 'full'; tokens(serverId: string): Promise<string | undefined>; warn(message: string): void; signal: AbortSignal }`; `SessionMcp` = `{ status: ThreadMcpStatus; close(): Promise<void> }`. `CredentialBroker.providerKey(job, providerId)` and `ThreadProviderKeys` `{ socket; granted(providerId); key?(providerId) }` (`apps/runner/src/thread/session-factory.ts`, web tools US-007/US-011).\n\nIts ACs enter at `ThreadJobRun.start` with an ASSIGN carrying `thread.mcp`, and assert the `sessions.open` input, the written `mcp_status` line and the pool close. Exercise injected session-open races, not just a standalone writer. MCP build/open failure disposal remains guaranteed by US-014 when no successful result is returned.",
+      "acceptanceCriteria": [
+        "[unit] ThreadJobRun.start for a REPO THREAD job calls readRepoMcp with the worktree's repository directory and the ASSIGN's ref.",
+        "[unit] The same run passes sessions.open an mcp input whose repo is the readRepoMcp result.",
+        "[unit] The same run passes sessions.open an mcp input whose project is thread.mcp.",
+        "[unit] ThreadJobRun.start for a PROJECT THREAD job never calls readRepoMcp.",
+        "[unit] The mcp input's tokens('docs') answers the broker's providerKey value for 'mcp-docs' when granted('mcp-docs') answers true.",
+        "[unit] The mcp input's tokens('docs') answers undefined when granted('mcp-docs') answers false.",
+        "[unit] In that case providerKey is never called.",
+        "[unit] A warning passed to the mcp input's warn reaches the job log as a lifecycle warn with the same text.",
+        "[unit] A readRepoMcp warning reaches the job log as a lifecycle warn.",
+        "[unit] The run writes one mcp_status line, after the session_started line, carrying the session's mcp.status.",
+        "[unit] Closing the session through startSessionClose calls the session's mcp.close() once.",
+        "[unit] A halt between sessions.open and createStream calls the session's mcp.close() once.",
+        "[unit] A session opened without MCP writes no mcp_status line.",
+        "[unit] ThreadEventWriter.mcpStatus(status) with 300 withheld entries of 400-byte descriptions appends a line of at most 60000 bytes whose withheldOmitted equals the number of entries dropped.",
+        "[unit] ThreadEventWriter.mcpStatus after the writer is sealed appends nothing."
+      ],
+      "tags": [
+        "thread-mcp",
+        "runner",
+        "sessions",
+        "credentials",
+        "lifecycle",
+        "security"
+      ],
+      "dependencies": [
+        "US-014"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Credential-granted session startup and concurrent halt/cancel/close ownership make this security-critical lifecycle wiring, despite limiting changes to call sites.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/src/thread/thread-event-writer.ts",
+        "apps/runner/test/unit/thread-job-run-web-open.spec.ts",
+        "apps/runner/src/thread/mcp/repo-mcp.ts",
+        "apps/runner/src/thread/session-factory.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/test/unit/thread-job-run-mcp.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When cancellation lands while sessions.open resolves successfully with MCP, the returned MCP close is called once.",
+        "When a WORKSPACE thread starts with project MCP settings, sessions.open receives those settings without calling readRepoMcp.",
+        "When providerKeys.key is absent, tokens('docs') returns undefined without requesting a credential.",
+        "When status descriptions contain multibyte characters, the emitted mcp_status line remains at most 60000 UTF-8 bytes."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "passes the MCP input to both sessions.open calls, writes warnings and mcp_status after createStream, and closes the pool on every path that ends the session."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-event-writer.ts",
+          "reason": "adds mcpStatus with the sealed guard and the 60000-byte bound."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "4edd20c69ae5a72952ed3b06fa4670576ee11e65"
+    },
+    {
+      "id": "US-016",
+      "title": "Project settings MCP server card",
+      "description": "**Goal** — Let project administrators manage HTTP MCP servers and inspect vault-key availability from project settings.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — `SettingsMcpCard.vue`, rendered in the project tab after `SettingsWebCard`: lists the servers (`GET /projects/:slug/mcp-servers`), with add, edit and remove forms when `can('project.update')`. Each server with a `tokenHeader` shows its key status from `GET /projects/:slug/provider-credentials/status/mcp-<serverId>` when `can('project.credential.read')`.\n\nCopy lives in `apps/web/i18n/locales/{en,zh}.json` under `projects.settings.mcp.*`, `admin.security.mcpHosts.*` and `fleet.threads.mcp.*`.\n\n**Scope** — In: SettingsMcpCard, insertion immediately after web card, list/add/edit/remove controls and all server configuration fields, exact $api route/body integration, token metadata status and form/pending/error state, projects.settings.mcp copy in both languages. Out: tool-approval UI (US-017), admin host-list editing (US-018), thread status (US-019), backend validation or lock logic. Command (stdio) servers configured in koda; commands come only from a repository's `.nax/config.json`. OAuth flows for remote MCP servers; only static headers and a vault token. Do not collect plaintext tokens in this card.\n\n**Interface** — `GET /projects/:slug/mcp-servers`; `POST /projects/:slug/mcp-servers`; `PATCH /projects/:slug/mcp-servers/:serverId`; `DELETE /projects/:slug/mcp-servers/:serverId`; `GET /projects/:slug/provider-credentials/status/mcp-<serverId>` answers `{ status: 'available' | 'missing' | 'vault_off' }`. `ProjectMcpServerDto` = `{ serverId, url, headers, tokenHeader, tokenScheme, allowedTools, timeoutMs, enabled, instructions, approvedTools, readOnlyTools, pendingTools, updatedAt }`.\n\nUse Nuxt $api and encoded apiPath parameters rather than adding /api to these client paths. Use useConfirm().confirm for removal, never native confirm. With project.update absent, hide all add/edit/remove controls, not just disable a submit. A 202 answer shows the approval-pending notice the other gated settings show; detect the unwrapped ApprovalRequestSummary with pendingApproval. A 400 answer shows the API's message beside the form and keeps the form's values. Web tests stub `$api` and assert the exact paths and bodies of the routes in \"Web\".",
+      "acceptanceCriteria": [
+        "[unit] The project settings tab renders SettingsMcpCard after SettingsWebCard.",
+        "[unit] SettingsMcpCard lists the servers GET /projects/:slug/mcp-servers answers, each with its serverId and url.",
+        "[unit] With project.update, submitting the add form with serverId docs and url https://mcp.example.com/mcp posts POST /projects/:slug/mcp-servers with those two fields and the form's tokenHeader and tokenScheme.",
+        "[unit] Without project.update, the card shows no add, edit or remove control.",
+        "[unit] Saving an edit posts PATCH /projects/:slug/mcp-servers/docs with the changed fields.",
+        "[unit] Removing a server after confirming calls DELETE /projects/:slug/mcp-servers/docs.",
+        "[unit] A server with a tokenHeader shows the status from GET /projects/:slug/provider-credentials/status/mcp-docs when project.credential.read is held.",
+        "[unit] A missing status shows the text of projects.settings.mcp.tokenMissing naming mcp-docs.",
+        "[unit] A 202 answer to an add, edit or remove shows the approval-pending notice.",
+        "[unit] A 400 answer shows the API's message beside the form and keeps the form's values."
+      ],
+      "tags": [
+        "thread-mcp",
+        "web",
+        "settings",
+        "credentials",
+        "permissions",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-004",
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The CRUD card uses existing settings, confirmation and pendingApproval patterns without a new UI architecture; permission checks and vault-status access require isolated security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/SettingsWebCard.vue",
+        "apps/web/pages/[project]/settings.vue",
+        "apps/web/tests/components/settings-web-card.spec.ts",
+        "apps/web/pages/admin/security.vue",
+        "apps/web/composables/useConfirm.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/SettingsMcpCard.vue",
+        "apps/web/tests/components/settings-mcp-card.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When project.credential.read is absent, SettingsMcpCard never requests provider-credential status.",
+        "When removal confirmation resolves false, SettingsMcpCard sends no DELETE request."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/settings.vue",
+          "reason": "renders SettingsMcpCard after SettingsWebCard in the project tab."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds projects.settings.mcp keys."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds projects.settings.mcp keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "03c30dbdcc5503eb5dc54c77c96e91d72f13b219"
+    },
+    {
+      "id": "US-017",
+      "title": "Approve pending MCP tools in project settings",
+      "description": "**Goal** — Let project administrators approve/revoke tool schema hashes and mark approved tools read-only.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — `SettingsMcpPendingTools.vue`, inside each server row: the pending tools (name, reason, description) with an approve checkbox and a read-only switch, and the approved tools. Saving posts the full approved set to `POST .../approve`. A 202 answer shows the approval-pending notice the other gated settings show.\n\nkoda's lock mirrors nax's: a tool is advertised only when its input-schema hash is approved. The runner discovers tools; the API never connects to a configured URL. In a `read` thread only MCP tools a lock marks read-only are offered (the repository lock's `readOnly` list, or the read-only switch an admin sets when approving a project tool). An `ask` thread asks before every other MCP tool; a `full` thread runs it (review finding M2, owner 2026-12-03).\n\n**Scope** — In: pending/approved tool rendering within the existing card, full-set save including retained tool hashes and readOnly choices, revoke via unchecked tools, project.update controls, empty state and approval-pending notice, projects.settings.mcp.pending en/zh copy. Out: CRUD forms (US-016), API authorization/invalidation (US-005), runner discovery/filtering (US-012/013), ingest (US-008), changes to currently running sessions.\n\n**Interface** — `POST /projects/:slug/mcp-servers/:serverId/approve`, body `{ tools: Array<{ name: string; schemaHash: string }>; readOnly: string[] }`: replaces `approvedTools` with the given map, sets `readOnlyTools` to `readOnly`, and removes every approved name from `pendingTools`. Approving an empty list revokes every tool. Pending entries are `{ name, reason, schemaHash, description, at }`; reasons are 'absent-from-lock' or 'schema-changed'. Save the full approved set, not just newly checked pending tools. Without project.update, display pending/approved information with no checkbox or switch. Render untrusted names/descriptions with interpolation only. Use pendingApproval on the unwrapped $api answer and keep separate draft state from the server's approval-pending result. Copy lives in `apps/web/i18n/locales/{en,zh}.json` under `projects.settings.mcp.*`, `admin.security.mcpHosts.*` and `fleet.threads.mcp.*`. Web tests stub `$api` and assert exact route bodies.",
+      "acceptanceCriteria": [
+        "[unit] A server row with pendingTools lists each tool's name, reason and description.",
+        "[unit] Checking search and saving posts POST /projects/:slug/mcp-servers/docs/approve with tools holding the already approved tools plus search with its schemaHash.",
+        "[unit] Turning on the read-only switch of an approved tool and saving posts its name in readOnly.",
+        "[unit] Unchecking an approved tool and saving posts tools without it.",
+        "[unit] Without project.update, the pending tools list shows no checkbox or switch.",
+        "[unit] A 202 answer to the approve post shows the approval-pending notice.",
+        "[unit] A server with no pending and no approved tools shows the text of projects.settings.mcp.pending.none."
+      ],
+      "tags": [
+        "thread-mcp",
+        "web",
+        "settings",
+        "tool-approval",
+        "security",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-005",
+        "US-008",
+        "US-016"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Focused child-component state and HTTP wiring, but authorizing executable tools and read-only grants is security-critical.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/SettingsMcpCard.vue",
+        "apps/web/pages/admin/security.vue",
+        "apps/web/tests/components/settings-web-card.spec.ts",
+        "apps/web/lib/approval-requests.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/SettingsMcpPendingTools.vue",
+        "apps/web/tests/components/settings-mcp-pending-tools.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds projects.settings.mcp.pending keys; the pending tools component renders inside the SettingsMcpCard US-016 creates in this branch."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds projects.settings.mcp.pending keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "32aeb1b5bb607c2254ce9216fc511a7151b5760b"
+    },
+    {
+      "id": "US-018",
+      "title": "Admin security MCP private-host settings",
+      "description": "**Goal** — Expose the independent MCP host allowlist on the admin security page with permission-aware editing.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — `pages/admin/security.vue` gains an \"MCP private hosts\" section: the list from `GET /admin/security/mcp-hosts`, editable when `instance.security.update` is held, saved with `PATCH /admin/security/mcp-hosts`.\n\nCopy lives in `apps/web/i18n/locales/{en,zh}.json` under `projects.settings.mcp.*`, `admin.security.mcpHosts.*` and `fleet.threads.mcp.*`. The allowlist has its own routes, `GET` / `PATCH /admin/security/mcp-hosts`, so the existing `/admin/security` body and answer stay unchanged. Permissions: project server reads use `project.read`; edits and tool approval use `project.update` behind the approval gate; the allowlist uses `instance.security.read` / `instance.security.update`. No new permission key.\n\n**Scope** — In: new admin security section with list/add/remove/save, permissions, 202 pending notice, 400 inline message retaining the edited list, both locale files and regression protection for the independent 2FA control. The existing admin-security.spec.ts $api.get fixture assumes one response shape; make fixture responses path-specific for the two GET routes without weakening its existing two-factor assertions. Out: API normalization/authorization/storage (US-002), project server UI (US-016/017), runtime connection enforcement (US-010), changes to existing 2FA controls or endpoint contract.\n\n**Interface** — `GET /admin/security/mcp-hosts` answers `{ hosts: string[] }`; `PATCH /admin/security/mcp-hosts` body `{ hosts: string[] }` replaces the list. Entries are host, host:port, [ipv6] or [ipv6]:port. Render canonical server responses; keep API validation authoritative. Route calls use existing Nuxt $api with no duplicated /api prefix; pendingApproval(data, 'instance.security.update') recognizes the unwrapped ApprovalRequestSummary for 202. Without instance.security.update, hide add/remove/save controls. A 400 answer shows the API's message and keeps the edited list. Tests stub $api and assert exact paths and full replacement hosts bodies alongside the existing security-page regression harness.",
+      "acceptanceCriteria": [
+        "[unit] The admin security page lists the hosts GET /admin/security/mcp-hosts answers.",
+        "[unit] With instance.security.update, adding mcp.lan:8080 and saving posts PATCH /admin/security/mcp-hosts with hosts holding the existing hosts plus mcp.lan:8080.",
+        "[unit] Removing a host and saving posts hosts without it.",
+        "[unit] Without instance.security.update, the section shows no add, remove or save control.",
+        "[unit] A 202 answer shows the approval-pending notice.",
+        "[unit] A 400 answer shows the API's message and keeps the edited list.",
+        "[unit] When MCP hosts are added, removed or saved, the existing requireTwoFactor Switch retains the value returned by GET /admin/security, preserving the independent two-factor setting."
+      ],
+      "tags": [
+        "thread-mcp",
+        "web",
+        "admin",
+        "security",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Established page/form patterns, but instance-security permissions, allowlist editing and approval handling require isolated security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/admin/security.vue",
+        "apps/web/tests/pages/admin-security.spec.ts",
+        "apps/web/lib/approval-requests.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/admin-security-mcp-hosts.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/admin/security.vue",
+          "reason": "adds the MCP private hosts section."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds admin.security.mcpHosts keys."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds admin.security.mcpHosts keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "e98e505c9bf8baa9048bac0295a963ef0e060a76"
+    },
+    {
+      "id": "US-019",
+      "title": "Show attached servers and withheld tools in thread timelines",
+      "description": "**Goal** — Display a thread session's MCP attachment state, withheld tools and actionable approval hints.\n\n**Motivation** — A native thread cannot reach the code graph, a framework's docs server or a hosted service that a `nax run` on the same repository can reach.\n\n**Approach** — `ThreadMcpStatus.vue`, rendered by `ThreadTimeline.vue` when `thread.session.mcp` is present: one row per server (id, source, transport, state, reason), and the withheld tools with their reason and a hint naming where to approve them (project settings for `project`, the repository lock for `repo`).\n\n`ThreadSession` (`apps/web/lib/thread-types.ts:60`) and `ThreadTimeline.vue` (`apps/web/components/fleet/threads/ThreadTimeline.vue`).\n- Target: `mcp?: ThreadMcpStatus`, rendered by a new `ThreadMcpStatus.vue`.\n\nCopy lives in `apps/web/i18n/locales/{en,zh}.json` under `projects.settings.mcp.*`, `admin.security.mcpHosts.*` and `fleet.threads.mcp.*`.\n\n**Scope** — In: hand-written web status/session types, conditional timeline component, server/source/transport/state/reason rows, withheld tool approval-source hints and omitted-count notice, fleet.threads.mcp copy in both languages. Out: status production/byte bounding (US-015), ingest (US-008), configuration/approval forms (US-016/017/018), new polling or stream ownership. Showing a thread's MCP status in the CLI. All runner-originated strings render through interpolation, never v-html.\n\n**Interface** — `ThreadMcpStatus = { servers: ThreadMcpStatusLine['servers']; withheld: ThreadMcpStatusLine['withheld']; withheldOmitted?: number }`. Servers contain `{ id: string; source: 'repo' | 'project'; transport: 'stdio' | 'http'; state: 'attached' | 'dropped'; reason?: string }`; withheld contains `{ serverId: string; source: 'repo' | 'project'; name: string; reason: 'absent-from-lock' | 'schema-changed'; schemaHash: string; description: string }`. Mirror the DTO in the existing hand-written Nuxt types, retaining older sessions with no mcp. When withheldOmitted is supplied, render fleet.threads.mcp.withheldOmitted with that number. Tests use the existing timeline/mount harness and distinguish project-settings approval hints from repository-lock hints.",
+      "acceptanceCriteria": [
+        "[unit] ThreadTimeline renders ThreadMcpStatus when thread.session.mcp is present.",
+        "[unit] ThreadTimeline does not render ThreadMcpStatus when thread.session.mcp is absent.",
+        "[unit] ThreadMcpStatus shows one row per server with its id, source, transport and state.",
+        "[unit] A dropped server shows its reason.",
+        "[unit] A withheld tool with source: 'project' shows its name, reason and the text of fleet.threads.mcp.approveInSettings.",
+        "[unit] A withheld tool with source: 'repo' shows the text of fleet.threads.mcp.pinInRepoLock.",
+        "[unit] A status with withheldOmitted shows the text of fleet.threads.mcp.withheldOmitted with that number."
+      ],
+      "tags": [
+        "thread-mcp",
+        "web",
+        "threads",
+        "status",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "This is an additive status renderer and hand-written DTO mirror tested with the existing timeline harness; it neither manages session lifetime nor makes authorization decisions.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadTimeline.vue",
+        "apps/web/lib/thread-types.ts",
+        "apps/web/tests/components/thread-timeline.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/fleet/threads/ThreadMcpStatus.vue",
+        "apps/web/tests/components/thread-mcp-status.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/fleet/threads/ThreadTimeline.vue",
+          "reason": "renders ThreadMcpStatus when session.mcp is present."
+        },
+        {
+          "path": "apps/web/lib/thread-types.ts",
+          "reason": "adds ThreadMcpStatus and the optional ThreadSession.mcp."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds fleet.threads.mcp keys."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds fleet.threads.mcp keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "72c4cbe9805367d52e486f7c9e7cb8696e9b22be"
+    }
+  ],
+  "analysis": "This is an enhancement to an existing Bun/Turborepo client-server monorepo, not a greenfield service. Discovery used direct Read/Grep/Glob because the codebase-memory MCP tools were not exposed in this session; no graph index, git revision, dependency installation, or runtime test result is claimed. The execution root is /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda. The supplied 19-story decomposition and dependency graph are binding even where a story touches shared/root files with workdir apps/api or apps/runner. All listed paths are repository-relative.\n\nArchitecture and ownership: apps/api owns persistence, permissions, approval commands, vault resolution, placement and transcript folding. apps/runner owns MCP connections and discovery, immutable-base repo reads, provider construction, credential consumption and session lifetime. apps/web is a Nuxt 4 SSR/Vue client, NOT Next.js: .nax/mono/apps/web/context.md:17-26 and the actual Vue components establish this despite the automatically detected context. It uses hand-written Nuxt composables and no generated web client. The implementation should reuse @nathapp/nax-agent/mcp 0.95.2, not recreate its MCP protocol client, provider lock/hash admission, or pool logic. MCP applies only to native threads. Repo servers are REPO-only, read from the base commit; project HTTP servers may be supplied to any native thread kind. Project, REPO and WORKSPACE eligibility must not inherit the web feature's WORKSPACE exclusion.\n\nProtocol and compatibility (US-001/009): packages/fleet-protocol/src/threads.ts:118-157 contains ThreadAssign including optional web and repository-code fields; :169-191 defines the 65536-byte line bound and ThreadRunnerLine. packages/fleet-protocol/src/index.ts:13 already re-exports threads, :66-114 declares RunnerCapabilities, and :358 carries ThreadAssign on ASSIGN. Optional mcp/threadMcp fields preserve old API/runner compatibility without a protocol-version bump. apps/api/src/fleet/common/capabilities-core.ts:178-254 destructures flags, rejects non-true supplied threadWeb/threadImages and conditionally copies accepted flags; threadMcp must follow these strict flags, NOT providerVault/threadModes' drop-invalid behavior. apps/api/src/fleet/common/capabilities-thread.spec.ts:24-54 is the unit harness. apps/api/src/fleet/common/thread-jobs.ts:2-8 already type-re-exports ThreadAssign; new MCP API types must be imported directly with import type from @nathapp/fleet-protocol, never as runtime workspace imports or new entries through that mirror. Old reports omit threadMcp, so old runners receive no project MCP block and keep running.\n\nPersistence and migrations (US-002/003): apps/api/prisma/schema.prisma:100-104 has the singleton InstanceSecuritySetting with requireTwoFactor but no MCP hosts. Add mcpPrivateHosts JSON default [] using migration 20261223091000_instance_mcp_private_hosts without changing the existing setting's public shape or resetting its value. Add ProjectMcpServer and Project relation with migration 20261223090000_project_mcp_servers: cuid id, projectId FK onDelete Cascade, per-project unique serverId, HTTP endpoint/configuration, approved/readOnly/pending JSON, enabled flag and timestamps as specified. New data access belongs in a module-private repository, and ProjectMcpModule exports ProjectMcpService only (.nax/rules/api-data.md:28-63). Model/client imports come from src/generated/prisma/client rather than @prisma/client; transparent transactions use txManager.run and no explicit tx arguments (.nax/rules/api-data.md:80-103). Project uniqueness uses isUniqueViolation rather than meta.target. Project deletion is generally soft-delete by repository policy; the cascade AC is about database referential deletion, not permission to change existing project soft-delete semantics. Regenerate the Prisma client before repository code; test schema setup uses db push, but production still requires both committed SQL migrations. Check migration/schema diff for the new fields/model, then regenerate OpenAPI/CLI using root bun run generate (package.json:21-25); never hand-edit generated client files. No migration is needed for session.mcp because ChatThread.session already stores JSON.\n\nAdmin setting plumbing (US-002/004): apps/api/src/auth/two-factor/instance-security.controller.ts:23-60 shows RequiresGuard, instance.security.read/update, JsonResponse and ApprovalRouteGate with projectId:null. instance-security-route.commands.ts:11-43 shows registry variants, parseBody on replay and ActorPrincipalLoader; extend it with a distinct mcp-hosts variant rather than overloading the old route body. instance-security.service.ts:26-61 reads/writes through PrismaTwoFactorRepository and AuditRecorder. The repository currently selects only requireTwoFactor and upserts only that field (prisma-two-factor.repository.ts:341-361), so the service extension needs matching repository row/read/write support, not direct Prisma in the service. The hosts update must preserve requireTwoFactor, and the old update must not erase hosts. two-factor.module.ts:92-108 already exports InstanceSecurityService, making a legal cross-module dependency available for project validation; add the new controller to registration. Host grammar/matching exists nowhere under apps/api/src/projects/mcp today. Implement it there and independently in the runner with shared test vectors (no runtime API dependency). Canonical host names, bracketed compressed IPv6, effective default ports, all-port entries, 50-entry cap and deduplication are important. API validation must never DNS-resolve or connect to an admin URL; runtime DNS policy belongs exclusively to the runner.\n\nProject administration and approval integrity (US-003/004/005): apps/api/src/fleet/schedules/project-fleet-schedules.controller.ts:35-49 and :66-135 are the route template: membership guard must run before RequiresGuard, CurrentProject supplies the scope, writes carry @ApprovalGated plus registered route command variants. Use existing project.read/project.update keys, not new permission keys or role shortcuts. Register ProjectMcpModule in app.module.ts and import it into ThreadIngestModule. CRUD defaults, conflict handling, immutable serverId, project isolation and DTO mapping are API-owned. Add English/Chinese API keys and return validation errors naming the offending field. Validate the merged effective PATCH configuration, especially case-insensitive headers/tokenHeader conflicts, URL rules and all field bounds. A real change of url, headers, tokenHeader or tokenScheme clears approvedTools, readOnlyTools and pendingTools; changing timeout/instructions/enabled/allowedTools does not. Approve replaces the complete approved map and read-only list, removes approved names from pending, and permits empty revocation. Do not require approved hashes to already be pending. replacePendingTools is the service seam for ingest: last entry wins per tool name, matching approved hashes are suppressed, unknown server ids do nothing, and project scoping must prevent cross-project mutation. Endpoint edits and approvals should not expose a repository or plaintext tokens.\n\nVault isolation (US-006/012/015): ProviderCredentialsService.keyStatus calls resolve (apps/api/src/fleet/provider-credentials/provider-credentials.service.ts:81-101). resolve currently prioritizes REPO/PROJECT/GLOBAL (or PROJECT/GLOBAL without repo). Only mcp-* must lose GLOBAL; tavily/model credentials remain unchanged. availableProviders at :112-128 is deliberately not changed and may still count GLOBAL MCP metadata. Existing global MCP rows remain storable, but cannot grant a key or make the status available. Provider ids have a 48-character pattern; mcp- plus the serverId cap of 44 preserves it. Never put tokens in ASSIGN, status, logs, journal or browser forms; use vault metadata/status, the existing grant path and ThreadProviderKeys. apps/runner/src/thread/thread-job-run.ts:762-789 exposes serveProviderKeys, granted and key closures with halt guards; CredentialBroker.providerKey is apps/runner/src/credentials/broker.ts:256. MCP resolves key('mcp-'+id) only after a positive grant and never falls back to host/global credentials for a project URL.\n\nPlacement (US-007): apps/api/src/fleet/jobs/placement.service.ts:301-331 performs existing transaction-scoped CAS assignment, attaches koda tools/repo code then web, builds a payload and creates the ASSIGN command. Add the MCP eligibility/read/attach block immediately after web, preserving CAS, row locks, notifications and budget gating. apps/api/src/fleet/jobs/thread-web-assign.ts:6-10 is a template but excludes WORKSPACE and must NOT be copied literally for MCP. apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:98-103 and domain/fleet-job.domain.ts:411 show findProjectWeb; add findProjectMcp with enabled project servers and singleton privateHosts, mapped to non-secret protocol types. No read at all for ACP/non-SESSION/no-capability assignments. placement.service.project-thread.spec.ts:27-69 provides injectable collaborators and :91-100 pins no web read for ACP. Cover the actual placeJob-to-command seam with real persistence, not only the pure helper. Existing fake repository fixtures may need the added method without weakening their regression assertions.\n\nIngest and live refresh (US-008): apps/api/src/fleet/threads/ingest/thread-line.ts:172-180 holds ThreadLine/ParsedThreadLine and :203-234 shows NUL sanitization and field validators; add a tolerant MCP parser, not a fatal whole-stream schema. apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts:35 stores session fields, :52-58 defines the constructor and :91-190 folds under job/thread row locks and txManager.run; stale means terminal job OR lease mismatch (:113-115). Add the MCP branch before the assistant fallback, delegate to mcp-status-fold.ts, and mark threadChanged so live subscribers refresh. Session updates require same-job/non-stale ownership, while pending-tools updates must still occur for an older/stale line. Do not conflate these gates or skip pending discovery on replay. :493-539 keeps same-job resumed/contextReset/notices on close and failure; preserve mcp using the same ownership rule. The fold must call ProjectMcpService rather than another module's repository. thread-ingest.module.ts:25-36 registers the ingest repository and must import ProjectMcpModule for its new constructor argument. Update both direct-construction unit specs named by the design with a service stub, retaining every old assertion. Domain ThreadSession and DTO session schema (apps/api/src/fleet/threads/dto/thread.dto.ts:61) need optional MCP exposure; no old-session payload is required to have it. 50 servers/200 withheld cap and valid 16-hex hashes prevent untrusted JSON from becoming unbounded admin state. Pending replacement is last-write-wins across sessions, not an aggregate.\n\nRunner parsing and network safety (US-009/010): apps/runner/package.json:39-41 currently pins nax-agent and nax-agent-acp to 0.95.0; bump both exactly to 0.95.2 and refresh bun.lock. Do not edit generated guidance or the read-only .nax context pin note. assign-parser.ts:1-8 imports the existing web sanitizer; assign-web.ts:47-70 validates its block but rejects malformed web wholesale. MCP's AC instead requires dropping malformed individual servers while retaining good ones and defaulting a malformed privateHosts list to []; do not unintentionally copy web's rejection policy. nax-probe.ts:217-235 adds support flags to the bounded report; update both exact report expectations, retaining all other keys. The address classifier at apps/api/src/webhook/outbound/address-classifier.ts:15-30 supplies the exact blocked ranges; it documents mapped IPv6/native BlockList pitfalls (:6-14). Mirror the ranges in the Bun runner, including dotted AND hex IPv4-mapped addresses, without importing the API. createMcpFetch must run policy for every request from every HTTP MCP source, reject any blocked answer of a non-allowlisted DNS lookup, avoid lookup for IP literals, allow plain HTTP only on allowlisted hosts, set redirect:manual and reject every 3xx. Use injected lookup/fetch for unit tests, not external DNS. DNS check-to-connect rebinding remains a declared residual risk; do not claim address pinning. Stdio is outside this HTTP check and outside a new sandbox.\n\nRepo trust boundary (US-011): apps/runner/src/thread/thread-worktree.ts:79-96 distinguishes operational git failures from git refusals, and refSha is private. Export refSha with no behavioral change. resolveTip at :101-108 tries the agent-controlled feat branch first, so it MUST NOT be used for MCP config. Resolve origin/base then base^{commit}, validate GIT_REF_RE first, and read both JSON files by git show at the resolved sha, never readFile on the session worktree or host ~/.nax. A missing config/mcp key is silent; malformed config or operational git failure warns; absent/invalid lock withholds all HTTP tools and prevents stdio spawn without a server-id lock entry. Reserved web/koda ids are skipped. A lock entry may be empty and still authorizes starting that command server, but live tools remain hash-gated by nax. Use real isolated git fixtures when useful and injected failures for operational/no-path differences.\n\nSession construction and concurrency (US-012/013/014): apps/runner/src/thread/session-factory.ts:26-92 defines the factory seam, provider keys and open result; :169-233 validates native inputs and currently places toolProviders INSIDE the web conditional. Build MCP after native eligibility validation and before agent session creation; pass the web provider first when assigned, followed by MCP providers independently of web. MCP-only input must not create a web sandbox or webExposure. Preserve existing web-exposure snapshot behavior when web pieces were independently present. ACP returns before native validation (:173-179) and ignores MCP. The MCP module owns server normalization, repo-wins collisions, transient token headers, merged per-source locks, one retry attempt, clientName koda-runner and address-checked fetch. Prewarm all providers concurrently under one 20000 ms deadline; freeze late providers to [] so nativeBackend cannot reintroduce serial 15-second waits. Collect latest per-workdir pool events and deduplicate withheld by server/name. read filters on readOnly===true; ask/full retain tools with existing native approval behavior. Abort must reject and close once; build throws warn and degrade to no MCP, and any later session-open/resume/backend error must release a built pool. close is idempotent. The injectable buildThreadMcp and pool/provider/fetch seams permit deterministic fake-timer tests without a model API. A real local streamable-HTTP MCP integration must use the real pool/provider/fetch and approved schema hash, not mock the principal seam.\n\nRun lifecycle and stream limits (US-015): apps/runner/src/thread/thread-job-run.ts:427-479 and :514-562 contain the two sessions.open calls and stopped branches. REPO input uses its repository directory and ASSIGN ref; PROJECT/WORKSPACE never read repository config. Keep MCP algorithms in src/thread/mcp modules; thread-job-run.ts changes are call-site integration only. Route all collected warnings through lifecycle warn, pass halt signal, and write status immediately after createStream's started marker. pool.close must be wired into the same session ownership paths, including a halt/cancel landing while open resolves. startSessionClose at :1534-1544 already memoizes a close promise and finally stops tracked web; do not break bounded abandon/close, startup windows, worktree leases or pending transcript protection. ThreadEventWriter.started/closed/failed at thread-event-writer.ts:213-241 use sealed guards and appendRunner. New mcpStatus must trim description to 200 characters, serialize measured UTF-8 bytes, and remove tail withheld entries until the entire line is <=60000 bytes, adding the removed count to withheldOmitted; that leaves room under the protocol's 64 KiB limit and existing writer protections. Late listing/status activity must not append after sealing.\n\nWeb integration (US-016..019): SettingsWebCard.vue:9-35 shows permissions, encoded apiPath routes, key-status race protection and $api; it is a template, not a mandate to duplicate its rollback behavior where MCP AC requires keeping invalid edits. pages/[project]/settings.vue:133-140 places web before danger zone: insert MCP there. All requests through $api omit the /api prefix used by HTTP integration tests. New forms must use useConfirm for removal, never native confirm. pages/admin/security.vue:47-75 explains that $api unwraps a 202 into ApprovalRequestSummary without HTTP status; use pendingApproval(data, permissionKey) instead of reading a nonexistent response.status. Extend it with a separate hosts section and preserve existing 2FA controls/state. Pending tools save the full approved set, including retained hashes and read-only toggles, and show no edit controls without project.update. ThreadTimeline.vue:46-64 is the notice location; lib/thread-types.ts:60-75 holds the hand-written session mirror. Render server reasons, descriptions and tool names with interpolation only, not v-html. Update both locale files under the exact three namespaces. settings-web-card.spec.ts:1-32 shows mountSfc, permission stubs, nextTick and exact $api call assertions; admin-security.spec.ts and thread-timeline.spec.ts are existing regression harnesses. Do not introduce generated Nuxt clients or duplicate URL/lock authorization in UI.\n\nTest/migration execution: API unit tests use Vitest globals and vi (not jest); module-registration/DI checks belong next to source with mocked external providers and no DB. Behavior requiring PostgreSQL goes under test/integration/**/*.integration.spec.ts using canRunDbTests and real bootHttpApp/fixtureDb. The existing harness at apps/api/test/integration/auth/instance-security.integration.spec.ts:12-25 and :75-115 demonstrates the shared DB gate, permission grants, singleton reset and live application; use its existing listener, not another listen(). Run host DB suites serially against the dedicated resettable test DB, via test:scoped outside NAX_SANDBOXED=1; a skip is not verification. Runner uses bun:test, real SQLite/files and injected dependencies; real local HTTP/process checks must run outside the sandbox and only host-dependent blocks may skip. Web unit tests use Jest; generated nax acceptance files are separate, immutable and not copied into normal test trees. Root quality commands and migration/client generation are verification activities, not ACs. .nax/rules/nathapp-packages.md:9-23 requires querying platform docs when tools are available before implementing Nest code; this planning session had no docs MCP tools.\n\nRisks and completion: The highest risks are SSRF through repo as well as project HTTP, global-token exfiltration to project-selected endpoints, an agent approving its own stdio/tools through its branch, stale session overwrite, approval-replay validation bypass, id collisions, late prewarm tools reopening outside the deadline, leaked pools on startup races, and byte-truncation silently losing discovery. The binding descriptions and tests preserve those boundaries. Deploy additive DB migrations/API first, retain compatibility for old capability reports, then deploy runner 0.95.2 and UI; owner updates the read-only runner context pin and regenerates guidance after the feature. A session snapshots lock/status at open: approvals apply to the next session, and pending tools from concurrent sessions remain last-write-wins. Completion means the native thread can actually invoke an approved MCP tool through the real local HTTP seam, disallowed/private/redirected endpoints and unapproved tools are withheld, settings and status round-trip through API/ingest, every terminal path releases the pool, both languages render, and old web/images/ACP/credential/2FA behaviors remain intact. No CLI status UI, OAuth, global MCP configuration, stdio sandbox, or DNS pinning is added.\n\nSecond-turn adversarial audit: manually enumerated all 215 original spec ACs and retained them in the same story and original array positions: US-001#1-3, US-002#1-15, US-003#1-14, US-004#1-15, US-005#1-14, US-006#1-5, US-007#1-13, US-008#1-15, US-009#1-9, US-010#1-13, US-011#1-15, US-012#1-14, US-013#1-14, US-014#1-11, US-015#1-15, US-016#1-10, US-017#1-7, US-018#1-6, US-019#1-7. Qualifying anchors were retained, notably timeout-only approval preservation, matching withheld fields, duplicate entries carrying the second hash, already-approved matching hashes, existing approved tools retained on save, existing hosts retained on add, unchanged requireTwoFactor and form edits retained after 400. Every story already contains at least one failure/negative-path criterion: permission refusal, malformed input, missing credential/configuration, timeout/abort, rejected open, sealed writer or absent MCP. All 17 Failure Handling rows have matching criteria, including the extra malformed/stale ingest and failed-server isolation cases. Four new regression assertions cover old close-session flags/notices (US-008), refSha/resolveTip feature-first behavior (US-011), exposure-only web opens (US-014) and independent 2FA controls (US-018); they follow the original ACs rather than replace them. All 15 top-level exclusions were compared verbatim and retained. All spec-recommended context files fit within their stories' five-file limit; no new output is also its own context. The extra thread-worktree.spec.ts context is an existing file. All 19 Binding ids, workdirs and dependency arrays remain unchanged.\n\nAudit corrections against actual source: the spec seam name ThreadIngestor.ingest is not an existing method. The real path is PUT /api/fleet/runner/jobs/:jobId/logs/thread (apps/api/src/fleet/logs/log-upload.controller.ts:18-48), LogUploadService.upload/runHooks (:74-111), ThreadIngestHook -> ThreadIngestor.catchUp (:17-20 of thread-ingest.module.ts and :31 of thread-ingestor.ts). Do not invent a new ingest method; old/stale tests replay already-persisted bytes through catchUp rather than bypassing the upload lease fence. parseThreadLine accepts Buffer|string (thread-line.ts:304); compare its parsed servers/withheld projection with the serialized input's fields. Credential tests must enable the vault and supply projectId/repoId/providerId; resolve returns null, not an unspecified missing object (provider-credentials.service.ts:87-101). A colliding project server is excluded as a configuration, not as a map key: the repo server remains under the same id. Connect/disconnect status tests use settled listings so timeout precedence is not contradicted. ThreadJobRun separately declares ThreadOpenResult (thread-job-run.ts:64-66); its ok shape must gain mcp as well as the factory result, and toolLifetime.signal is the existing halt-aborted signal (:283, :1506). A no-web MCP-only fixture has neither thread.web nor input.web; hostPorts.webExposure is the actual backend option, and existing input.web exposure snapshots remain independently meaningful (session-factory.ts:195-226; thread-session-factory-web.spec.ts:85-96). Database Project deletion exercises the declared Cascade relation and does not replace soft-delete API semantics. Pending replacement's exact-storage fixture uses unique non-approved entries, consistent with later dedup/approved-hash filtering. Routing was reduced where only established adapters/forms are extended, while real permissions, credentials, trust checks and session lifecycle retain the mandatory isolated security strategy. No runtime or JSON-parser verification was available in this planning session.",
+  "outOfScope": [
+    "MCP servers for ACP backends (Claude Code, Codex): they read their own MCP configuration.",
+    "Command (stdio) servers configured in koda; commands come only from a repository's `.nax/config.json`.",
+    "koda's own tools (memory, tickets, approvals) as MCP tools in a thread.",
+    "OAuth flows for remote MCP servers; only static headers and a vault token.",
+    "The runner host's global `~/.nax/config.json` servers and its global MCP lock.",
+    "Changes to `nax run` jobs dispatched by koda; they keep reading the repository config themselves.",
+    "Pinning DNS answers between the address check and the connection: a host whose DNS changes in that window is not caught. The check runs on every connection.",
+    "A sandbox for stdio repo servers: they run as host processes on the runner, as they do for a koda-dispatched `nax run`.",
+    "Updating the runner context's nax-agent pin note in `.nax/mono/apps/runner/context.md` to 0.95.2: `.nax/` is read-only to the run, so the owner edits it and runs `nax generate` after the feature.",
+    "Showing a thread's MCP status in the CLI.",
+    "US-006 only: `ProviderCredentialsService.availableProviders` keeps counting a GLOBAL `mcp-*` row for placement and the dashboard; only `resolve` ignores it, which is what grants use.",
+    "US-006 only: refusing the creation of a GLOBAL `mcp-*` credential; such a credential is stored but never resolved.",
+    "US-005 only: checking an approved hash against `pendingTools`; an admin may approve a hash learned elsewhere, and the runner only admits a tool whose live schema hashes to it.",
+    "US-008 only: concurrent `mcp_status` lines for one project server are last-write-wins on `pendingTools`; no merge across sessions.",
+    "US-013 only: refreshing a running session's tools after an approval; approved tools appear from the next session open."
+  ],
+  "routingProfile": "native-codex-ds"
+}

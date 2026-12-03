@@ -100,6 +100,9 @@ model TotpReplayClaim {
 model InstanceSecuritySetting {
   id               String   @id @default("default")
   requireTwoFactor Boolean  @default(false)
+  // thread-mcp US-002: the instance MCP host allowlist (`mcp-host-rule.ts` grammar), canonical entries,
+  // at most 50. A missing row and an absent column are both no allowlist.
+  mcpPrivateHosts  Json     @default("[]")
   updatedAt        DateTime @updatedAt
 }
 
@@ -247,8 +250,41 @@ model Project {
   skills             ProjectSkill[]
   knowledgePatterns  KnowledgeProjectPatterns?
   roleBindings       RoleBinding[]
+  mcpServers         ProjectMcpServer[]
 
   @@index([deletedAt])
+}
+
+/// thread-mcp US-003: one HTTP MCP server the project's native threads may reach. `serverId` is the
+/// project's name for it (`web` and `koda` are reserved for koda's own tool providers) and is unique
+/// inside the project, which is what the route's 409 answers. The command (stdio) servers of a
+/// repository are not here: they come only from a commit's `.nax/config.json`.
+///
+/// `headers` are not secrets — a token belongs in the vault under `mcp-<serverId>`, named by
+/// `tokenHeader` and sent as `tokenScheme` says. `allowedTools` null means every tool the server lists;
+/// `approvedTools` maps a tool name to the schema hash a human approved; `readOnlyTools` are the
+/// approved names the project allows in a read-only thread; `pendingTools` are the withheld
+/// discoveries ingest records (`{ name, reason, schemaHash, description, at }[]`).
+model ProjectMcpServer {
+  id            String   @id @default(cuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  serverId      String
+  url           String
+  headers       Json     @default("{}")
+  tokenHeader   String?
+  tokenScheme   String   @default("bearer")
+  allowedTools  Json?
+  timeoutMs     Int      @default(60000)
+  enabled       Boolean  @default(true)
+  instructions  String?
+  approvedTools Json     @default("{}")
+  readOnlyTools Json     @default("[]")
+  pendingTools  Json     @default("[]")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([projectId, serverId])
 }
 
 /// Fleet S4b US-004: one pending invitation per project/email. Only the sha256 hash of the raw token is stored.

@@ -1,5 +1,6 @@
 {
   "notFound": "未找到项目",
+  "404": "未找到项目",
   "slugTaken": "该项目 slug 已被使用",
   "keyTaken": "该项目 key 已被使用",
   "slugInvalid": "项目 slug 只能包含小写字母、数字和连字符",
@@ -7,6 +8,36 @@
   "webSearchBaseUrlNeedsSearxng": {
     "-2": "搜索地址只能用于 searxng 搜索后端",
     "400": "搜索地址只能用于 searxng 搜索后端"
+  },
+  "mcpServerIdInvalid": {
+    "-2": "serverId {serverId} 不是有效的 MCP 服务 ID：1-44 位小写字母、数字、短横线或下划线，以字母或数字开头，且不能包含双下划线",
+    "400": "serverId {serverId} 不是有效的 MCP 服务 ID：1-44 位小写字母、数字、短横线或下划线，以字母或数字开头，且不能包含双下划线"
+  },
+  "mcpServerIdReserved": {
+    "-2": "serverId {serverId} 已被 Koda 自身的工具提供者占用",
+    "400": "serverId {serverId} 已被 Koda 自身的工具提供者占用"
+  },
+  "mcpServerIdImmutable": "serverId 不能修改：请删除该 MCP 服务后重新添加",
+  "mcpUrlInvalid": {
+    "-2": "url 必须是有效且允许的绝对 HTTPS 地址，且不能包含用户信息",
+    "400": "url 必须是有效且允许的绝对 HTTPS 地址，且不能包含用户信息"
+  },
+  "mcpConfigurationInvalid": {
+    "-2": "MCP 服务配置字段 {field} 无效",
+    "400": "MCP 服务配置字段 {field} 无效"
+  },
+  "mcpServerDuplicate": {
+    "409": "该项目已存在名为 {serverId} 的 MCP 服务"
+  },
+  "mcpServerLimitReached": {
+    "409": "该项目已有 {limit} 个 MCP 服务，请先移除一个再添加"
+  },
+  "mcpServerNotFound": {
+    "404": "该项目中未找到该 MCP 服务"
+  },
+  "mcpApprovalInvalid": {
+    "-2": "MCP 工具批准请求无效",
+    "400": "MCP 工具批准请求无效"
   },
   "404": "未找到项目",
   "409": "项目 {field} 已被使用",

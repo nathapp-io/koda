@@ -3,6 +3,7 @@ import type { ThreadCapabilityMisfit } from '../../jobs/placement-rules';
 import type { QueuedVerdict } from '../../jobs/placement.service';
 import type { ChatThreadKind, ThreadMode, ThreadBackend } from '../../common/thread-jobs';
 import type { ThreadPendingApproval } from './pending-approvals';
+import type { McpStatusThreadServerEntry, McpStatusThreadWithheldEntry } from '../ingest/thread-line';
 import type { ThreadSendRefusal } from '../thread-send-rules';
 import type { PrismaClient } from '../../../generated/prisma/client';
 import { ConflictAppException } from '../../../common/exceptions/conflict-app.exception';
@@ -68,6 +69,18 @@ export interface ThreadSession {
    * no project code. Absent on a REPO thread's session and on a runner that advertised the capability.
    */
   projectCodeUnavailableOn?: string;
+  /** thread-mcp US-008: the MCP status the session opened with; kept when the same job closes it. */
+  mcp?: ThreadMcpStatus;
+}
+
+/**
+ * thread-mcp US-008: the MCP status a session was opened with — the servers the runner attached or dropped, and the
+ * tools it could not offer. `withheldOmitted` counts the entries the runner had to drop to fit the line (US-015).
+ */
+export interface ThreadMcpStatus {
+  servers: McpStatusThreadServerEntry[];
+  withheld: McpStatusThreadWithheldEntry[];
+  withheldOmitted?: number;
 }
 
 /**

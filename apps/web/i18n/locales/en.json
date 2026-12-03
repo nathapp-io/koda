@@ -373,7 +373,19 @@
       "updateRequired": "You can read this setting but not change it: changing it needs the instance.security.update permission.",
       "saved": "Security setting saved",
       "pending": "Your change is waiting for approval. The setting stays as it is until then.",
-      "loadFailed": "Could not load the security setting."
+      "loadFailed": "Could not load the security setting.",
+      "mcpHosts": {
+        "title": "MCP private hosts",
+        "hint": "Hosts on this list may be used by MCP servers that need access to private networks.",
+        "empty": "No private hosts are allowed.",
+        "inputLabel": "Host or host and port",
+        "placeholder": "mcp.lan:8080",
+        "add": "Add host",
+        "remove": "Remove",
+        "save": "Save hosts",
+        "saved": "MCP private hosts saved.",
+        "pending": "Your change is waiting for approval. The host list stays as it is until then."
+      }
     }
   },
   "projects": {
@@ -440,6 +452,46 @@
         "keyMissing": "No search key is configured.",
         "providerKeysLink": "Manage provider keys",
         "vaultOff": "The credential vault is unavailable."
+      },
+      "mcp": {
+        "title": "MCP servers",
+        "description": "Configure remote MCP servers available to native threads. Tokens are stored in the credential vault.",
+        "empty": "No MCP servers configured.",
+        "addTitle": "Add MCP server",
+        "editTitle": "Edit MCP server",
+        "serverId": "Server ID",
+        "url": "Server URL",
+        "headers": "Static headers (JSON)",
+        "headersInvalid": "Headers must be a valid JSON object.",
+        "tokenHeader": "Vault token header",
+        "tokenScheme": "Token scheme",
+        "tokenSchemeValues": {
+          "bearer": "Bearer (the header carries 'Bearer <token>')",
+          "raw": "Raw (the header carries the token)"
+        },
+        "allowedTools": "Allowed tools",
+        "offerAllTools": "Offer every tool the server lists",
+        "allowedToolsHint": "The names this server may offer; leave empty to offer none.",
+        "addTool": "Add tool name",
+        "removeTool": "Remove",
+        "timeoutMs": "Timeout (milliseconds)",
+        "enabled": "Enabled",
+        "instructions": "Instructions",
+        "add": "Add server",
+        "edit": "Edit",
+        "save": "Save server",
+        "remove": "Remove",
+        "removeConfirm": "Remove MCP server {serverId}?",
+        "removeConfirmBody": "Threads will no longer be able to use this server.",
+        "tokenAvailable": "Vault key mcp-{serverId} is available.",
+        "tokenMissing": "Vault key {provider} is missing.",
+        "vaultOff": "The credential vault is unavailable.",
+        "pendingApproval": "This change is waiting for approval.",
+        "pending": { "none": "No pending or approved tools." },
+        "approveTool": "Approve tool",
+        "approvedTool": "Approved",
+        "readOnly": "Read-only",
+        "saveTools": "Save approved tools"
       }
     },
     "members": {
@@ -1414,6 +1466,12 @@
           "featureRequired": "Enter a feature name",
           "title": "Title must be 1 to 200 characters without control characters"
         }
+      },
+      "mcp": {
+        "title": "MCP server status",
+        "approveInSettings": "Approve this tool in project settings.",
+        "pinInRepoLock": "Pin this tool in the repository lock file.",
+        "withheldOmitted": "{count} additional withheld tools omitted."
       },
       "detail": {
         "title": "Thread",

@@ -6,6 +6,7 @@ import type { FleetCommandType, FleetJobKind, FleetJobState } from '../../../com
 import type { RunnerCapabilities, BashMode, RuleOverrideAssign } from '../../common/protocol';
 import type { PlacementRunner } from '../placement-rules';
 import type { ThreadAssign } from '../../common/thread-jobs';
+import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
 import type { ConfigJobResult } from '../../common/config-jobs';
 import type { AgentDeniedAsk, AgentJobInput, AgentJobResult } from '../../common/agent-jobs';
 import type { FlowStep } from '../../flows/flow-steps';
@@ -406,9 +407,17 @@ export interface ProjectWebSettings {
   webSearchBaseUrl: string | null;
 }
 
+/** Non-secret MCP settings carried in a native SESSION ASSIGN. */
+export interface ProjectMcpForAssign {
+  servers: ThreadMcpServerAssign[];
+  privateHosts: string[];
+}
+
 export interface IFleetJobRepository {
   findRepo(repoId: string): Promise<FleetRepoRef | null>;
   findProjectWeb(projectId: string): Promise<ProjectWebSettings | null>;
+  /** Enabled project MCP servers and the instance host allowlist, read only for eligible native SESSION turns. */
+  findProjectMcp(projectId: string): Promise<ProjectMcpForAssign>;
   /**
    * US-008 (#370): the repo's stored rule override, with its rule bodies, as the ASSIGN carries it. Null when
    * the repo has no override. Read at assignment time, inside the placement transaction.

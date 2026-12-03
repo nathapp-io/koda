@@ -373,7 +373,19 @@
       "updateRequired": "你可以查看此设置，但不能修改：修改需要 instance.security.update 权限。",
       "saved": "安全设置已保存",
       "pending": "你的修改正在等待审批。在此之前设置保持不变。",
-      "loadFailed": "无法加载安全设置。"
+      "loadFailed": "无法加载安全设置。",
+      "mcpHosts": {
+        "title": "MCP 私有主机",
+        "hint": "此列表中的主机可供需要访问私有网络的 MCP 服务器使用。",
+        "empty": "尚未允许任何私有主机。",
+        "inputLabel": "主机或主机及端口",
+        "placeholder": "mcp.lan:8080",
+        "add": "添加主机",
+        "remove": "移除",
+        "save": "保存主机",
+        "saved": "MCP 私有主机已保存。",
+        "pending": "你的修改正在等待审批。在此之前主机列表保持不变。"
+      }
     }
   },
   "projects": {
@@ -440,6 +452,46 @@
         "keyMissing": "尚未配置搜索密钥。",
         "providerKeysLink": "管理提供商密钥",
         "vaultOff": "凭据保险库不可用。"
+      },
+      "mcp": {
+        "title": "MCP 服务器",
+        "description": "配置原生线程可用的远程 MCP 服务器。令牌保存在凭据保险库中。",
+        "empty": "尚未配置 MCP 服务器。",
+        "addTitle": "添加 MCP 服务器",
+        "editTitle": "编辑 MCP 服务器",
+        "serverId": "服务器 ID",
+        "url": "服务器 URL",
+        "headers": "静态请求头（JSON）",
+        "headersInvalid": "请求头必须是有效的 JSON 对象。",
+        "tokenHeader": "保险库令牌请求头",
+        "tokenScheme": "令牌方案",
+        "tokenSchemeValues": {
+          "bearer": "Bearer（请求头写入 'Bearer <令牌>'）",
+          "raw": "原始（请求头直接写入令牌）"
+        },
+        "allowedTools": "允许的工具",
+        "offerAllTools": "提供该服务器列出的全部工具",
+        "allowedToolsHint": "该服务器可提供的工具名称；留空表示不提供任何工具。",
+        "addTool": "添加工具名称",
+        "removeTool": "移除",
+        "timeoutMs": "超时时间（毫秒）",
+        "enabled": "启用",
+        "instructions": "说明",
+        "add": "添加服务器",
+        "edit": "编辑",
+        "save": "保存服务器",
+        "remove": "移除",
+        "removeConfirm": "确定移除 MCP 服务器 {serverId}？",
+        "removeConfirmBody": "线程将无法再使用此服务器。",
+        "tokenAvailable": "保险库密钥 mcp-{serverId} 已就绪。",
+        "tokenMissing": "缺少保险库密钥 {provider}。",
+        "vaultOff": "凭据保险库不可用。",
+        "pendingApproval": "此更改正在等待审批。",
+        "pending": { "none": "没有待审批或已批准的工具。" },
+        "approveTool": "批准工具",
+        "approvedTool": "已批准",
+        "readOnly": "只读",
+        "saveTools": "保存已批准的工具"
       }
     },
     "members": {
@@ -1414,6 +1466,12 @@
           "featureRequired": "请输入功能标识",
           "title": "标题需为 1 至 200 个字符且不能包含控制字符"
         }
+      },
+      "mcp": {
+        "title": "MCP 服务器状态",
+        "approveInSettings": "请在项目设置中批准此工具。",
+        "pinInRepoLock": "请在仓库锁定文件中固定此工具。",
+        "withheldOmitted": "另有 {count} 个被拦截的工具未显示。"
       },
       "detail": {
         "title": "线程",

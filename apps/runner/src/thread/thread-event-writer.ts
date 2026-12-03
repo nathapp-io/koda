@@ -6,6 +6,7 @@ import { TUNING } from '../daemon/tuning';
 import { publishedLineFits } from './thread-published-line';
 import { errorMessage } from '../errors';
 import { PathError } from '../paths/safe-segment';
+import type { ThreadMcpStatus } from './mcp/session-mcp';
 import { systemNow, systemSleep, type Now, type Sleep } from '../time';
 
 const LINE_MAX_BYTES = THREAD_STREAM_LIMITS.lineMaxBytes;
@@ -16,6 +17,12 @@ const HOLD_BACK_CHARS = 256;
 const FORCED_CUT_CHARS = 4096;
 /** The room left below `streamMaxBytes` for the runner's own lines (`started`, `closed`, `failed`). */
 const CAP_RESERVE_BYTES = 4096;
+/** thread-mcp US-015: the `mcp_status` line's own budget, below the 64 KiB line cap the API parses. */
+const MCP_STATUS_MAX_BYTES = 60_000;
+/** thread-mcp US-015: a withheld tool's description is cut to this many characters. */
+const MCP_DESCRIPTION_MAX_CHARS = 200;
+/** thread-mcp US-015: a server's drop reason is cut to this many characters, as the API's ingest cuts it. */
+const MCP_REASON_MAX_CHARS = 300;
 const WHITESPACE = /\s/;
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/;
 const LOW_SURROGATE = /[\uDC00-\uDFFF]/;
@@ -139,6 +146,61 @@ function errorValue(value: unknown): { readonly code?: string; readonly message?
   return value as { readonly code?: string; readonly message?: string };
 }
 
+/** Cuts a string to `max` characters by code point, so a surrogate pair is never split. */
+function cutTo(value: string, max: number): string {
+  const chars = [...value];
+  return chars.length <= max ? value : chars.slice(0, max).join('');
+}
+
+/**
+ * thread-mcp US-015: one bounded `mcp_status` line. Descriptions are cut to {@link MCP_DESCRIPTION_MAX_CHARS}
+ * and drop reasons to {@link MCP_REASON_MAX_CHARS}, and while the line is still over {@link MCP_STATUS_MAX_BYTES}
+ * entries are dropped from the end — withheld tools first, each counted in `withheldOmitted`, then servers — so the
+ * person still learns that the rest existed and the API still parses the line whole. A line over the cap is not
+ * parsed at all, which would lose the servers as well as the withheld tools (review B7).
+ *
+ * The drops are bounded by the entries themselves: with both arrays empty the line is `type`, `at` and the count,
+ * so the loop always terminates with a line that was measured and fits.
+ */
+function mcpStatusLine(
+  status: ThreadMcpStatus,
+  at: string,
+  warn: (message: string) => void = () => undefined,
+): Record<string, unknown> {
+  const servers = status.servers.map((server) => (
+    typeof server.reason === 'string'
+      ? { ...server, reason: cutTo(server.reason, MCP_REASON_MAX_CHARS) }
+      : { ...server }
+  ));
+  const withheld = status.withheld.map((entry) => ({
+    ...entry,
+    description: cutTo(entry.description, MCP_DESCRIPTION_MAX_CHARS),
+  }));
+  let omitted = status.withheldOmitted ?? 0;
+  let droppedServers = 0;
+  let line: Record<string, unknown> = {};
+  for (;;) {
+    // Every candidate is measured whole, the `withheldOmitted` field the drops add included, so the line that is
+    // written is a line that was measured and the bound holds at the threshold.
+    line = omitted === 0
+      ? { type: 'mcp_status', at, servers, withheld }
+      : { type: 'mcp_status', at, withheldOmitted: omitted, servers, withheld };
+    if (lineBytes(line) <= MCP_STATUS_MAX_BYTES) break;
+    if (withheld.length > 0) {
+      withheld.pop();
+      omitted += 1;
+      continue;
+    }
+    if (servers.length === 0) break;
+    servers.pop();
+    droppedServers += 1;
+  }
+  if (droppedServers > 0) {
+    warn(`dropped ${droppedServers} server entries from the mcp_status line (${MCP_STATUS_MAX_BYTES}-byte limit)`);
+  }
+  return line;
+}
+
 /**
  * S5a slice B3: the thread stream writer. It serializes one JSON object per line — nax-agent's
  * session events interleaved with the runner's own lifecycle lines — into an append-only file,
@@ -215,6 +277,23 @@ export class ThreadEventWriter {
     // `stale` is written only when true: a fresh start keeps the B3b line exactly as it was.
     const stale = start.stale === true ? { stale: true } : {};
     this.appendRunner({ type: 'session_started', mode: start.mode ?? 'read', at: this.now().toISOString(), resumed: start.resumed, backend: start.backend, skillShas: start.skillShas, ...stale });
+  }
+
+  /**
+   * thread-mcp US-015: the session's MCP status, as the line the API folds into the thread's servers and their
+   * pending tools. Written once, right after `session_started`: the status is fixed by the prewarm (US-013), so
+   * nothing can change it later.
+   *
+   * The line is bounded twice (spec §"Runner: job run"): descriptions are cut to
+   * {@link MCP_DESCRIPTION_MAX_CHARS}, and entries are dropped from the end while the line is still over
+   * {@link MCP_STATUS_MAX_BYTES} — withheld tools first, each counted in `withheldOmitted`, then servers, each
+   * reported through `onWarn` (review B7: the servers alone can exceed the budget, and a line over it is parsed as
+   * nothing at all). A sealed stream carries no line at all, as it carries none after `closed` or `failed`.
+   */
+  mcpStatus(status: ThreadMcpStatus): void {
+    if (this.sealed) return;
+    this.releaseAll();
+    this.appendRunner(mcpStatusLine(status, this.now().toISOString(), this.onWarn));
   }
 
   inputConsumed(messageId: string): void {

@@ -89,4 +89,11 @@ describe('US-004: project translation keys', () => {
     expect(translated.length).toBeGreaterThan(0);
     expect(translated).not.toBe('common.validation.isIn');
   });
+
+  // thread-mcp US-003 review B8: a create refused under a project that is gone answers the project-not-found 404,
+  // which `GlobalExceptionsFilter` renders from `<prefix>.<code>` — so `projects.404` must exist in both locales.
+  it('B8: translating projects.404 renders the project-not-found sentence in en and zh', () => {
+    expect(i18n.translate('projects.404', { lang: 'en' })).toBe('Project not found');
+    expect(i18n.translate('projects.404', { lang: 'zh' })).toBe('未找到项目');
+  });
 });

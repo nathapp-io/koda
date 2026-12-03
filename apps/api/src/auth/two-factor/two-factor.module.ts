@@ -9,6 +9,7 @@ import {
 import { ApprovalEngineModule } from '../../approvals/approval-engine.module';
 import { AuthRepositoryModule } from '../auth-repository.module';
 import { CurrentPasswordGuard } from './current-password.guard';
+import { InstanceMcpHostsController } from './instance-mcp-hosts.controller';
 import { InstanceSecurityController } from './instance-security.controller';
 import { InstanceSecurityRouteCommands } from './instance-security-route.commands';
 import { InstanceSecurityService } from './instance-security.service';
@@ -58,6 +59,10 @@ import { TwoFactorService } from './two-factor.service';
  * two-factor policy, and `ApprovalEngineModule`/`AuthRepositoryModule` are the two things its route
  * commands need (`ApprovalRouteGate` with the command registry, and `ActorPrincipalLoader`) — the same
  * pair `UsersModule` and `SkillsModule` import for their gated controllers.
+ *
+ * thread-mcp US-002 adds the MCP host allowlist's controller, registered here for the same reasons and
+ * beside the setting it shares a row with. Its write registers a second variant of the same approval
+ * command (`InstanceSecurityRouteCommands`), so no new provider is needed.
  */
 @Module({
   imports: [
@@ -91,7 +96,7 @@ import { TwoFactorService } from './two-factor.service';
       twoFactorSettingProvider: { useExisting: KodaTwoFactorSettingProvider },
     }),
   ],
-  controllers: [InstanceSecurityController],
+  controllers: [InstanceSecurityController, InstanceMcpHostsController],
   providers: [
     TwoFactorService, CurrentPasswordGuard, TwoFactorForceGuard, TwoFactorStepUpGuard,
     PrismaTwoFactorChallengeStore, TwoFactorChallengeGuard, InstanceSecurityService, InstanceSecurityRouteCommands,

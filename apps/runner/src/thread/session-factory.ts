@@ -14,8 +14,11 @@ import {
 import { acpBackend, type AcpBackendOptions } from '@nathapp/nax-agent-acp/client';
 import { createSearchBackend, createSessionWeb, type WebExposure } from '@nathapp/nax-agent/web';
 import { buildThreadWeb, selectSearchBackend, type SearchBackendFactory, type ThreadSearchStatus, type ThreadWebPieces } from './web/session-web';
+import { buildThreadMcp, type BuiltThreadMcp, type ThreadMcpInput, type ThreadMcpStatus } from './mcp/session-mcp';
 import type { ThreadAssign, ThreadBackend, ThreadFailReason } from '@nathapp/fleet-protocol';
+import type { ToolProvider } from '@nathapp/nax-agent';
 import type { ProcessRecorder } from '../daemon/owned-processes';
+import { errorMessage } from '../errors';
 import { selfCommand as defaultSelfCommand } from '../self-command';
 import { threadTranscriptDir } from './thread-paths';
 import type { NativeModelSet } from './native-models';
@@ -33,6 +36,8 @@ interface AgentSessionFactory {
   /** thread-agents-modes US-003: the ACP backend factory. Absent in a spec: production's factory is used. */
   acpBackend?: typeof acpBackend;
   createFileTranscriptStore: typeof createFileTranscriptStore;
+  /** thread-mcp US-014: the session's MCP build. Absent: production's `buildThreadMcp`. */
+  buildThreadMcp?: typeof buildThreadMcp;
 }
 
 interface ThreadSessionFactoryOptions {
@@ -69,6 +74,16 @@ export interface ThreadWebInput {
   snapshot?: import('@nathapp/nax-agent/web').WebExposureSnapshot;
 }
 
+/**
+ * thread-mcp US-014: what a session keeps of its MCP build — the status a person reads, and the disposal of
+ * the pool that backs the providers. The pool lives as long as the session: a caller that ends the session
+ * closes this, and the factory closes it itself when the open that built it fails.
+ */
+export interface SessionMcp {
+  readonly status: ThreadMcpStatus;
+  close(): Promise<void>;
+}
+
 export interface OpenThreadSessionOptions {
   jobId: string;
   thread: ThreadAssign;
@@ -85,10 +100,21 @@ export interface OpenThreadSessionOptions {
    */
   providerKeys?: ThreadProviderKeys;
   web?: ThreadWebInput;
+  /**
+   * thread-mcp US-014: the project's MCP servers for this session. A native session builds them beside the web
+   * tools it already had; an ACP session ignores this, because its agent reads its own MCP configuration.
+   */
+  mcp?: ThreadMcpInput;
 }
 
 export type OpenThreadSessionResult =
-  | { ok: true; session: AgentSession; resumed: boolean; web?: { exposure: WebExposure; search: ThreadSearchStatus } }
+  | {
+    ok: true;
+    session: AgentSession;
+    resumed: boolean;
+    web?: { exposure: WebExposure; search: ThreadSearchStatus };
+    mcp?: SessionMcp;
+  }
   | { ok: false; reason: ThreadFailReason };
 
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -148,6 +174,8 @@ function acpBackendOptions(backend: AcpThreadBackend, processes: ProcessRecorder
 export class ThreadSessionFactory {
   private readonly agent: AgentSessionFactory;
   private readonly acp: typeof acpBackend;
+  /** thread-mcp US-014: the session's MCP build, production's unless a spec injected one. */
+  private readonly buildMcp: typeof buildThreadMcp;
   /** US-011: the argv the exec helper runs the runner again with. */
   private readonly self: readonly string[];
   private readonly transcriptTails = new Map<string, Promise<void>>();
@@ -162,16 +190,20 @@ export class ThreadSessionFactory {
     // The ACP factory is the one dependency from another package (nax-agent-acp), so a spec that injects the
     // nax-agent functions alone still opens an `acp` thread through production's factory.
     this.acp = this.agent.acpBackend ?? acpBackend;
+    this.buildMcp = this.agent.buildThreadMcp ?? buildThreadMcp;
     this.self = options.selfCommand ?? defaultSelfCommand();
   }
 
   async open(input: OpenThreadSessionOptions): Promise<OpenThreadSessionResult> {
+    // The pool a build made, held outside the guard so a failure after it closes what no session will own.
+    let built: BuiltThreadMcp | undefined;
     // The whole body is guarded: `thread` and `backend` arrive over the wire, so a malformed assign
     // and a rejecting `nativeModels()` must resolve to a failure reason, not escape as a rejection.
     try {
       const { thread } = input;
       // thread-agents-modes US-003: an ACP thread opens through the ACP factory. Its model is the agent's, not a
-      // native id, so `nativeModels()` has nothing to say about it and is never consulted.
+      // native id, so `nativeModels()` has nothing to say about it and is never consulted. Its MCP servers are the
+      // agent's own configuration (thread-mcp US-014), so no pool is built for it either.
       if (thread.backend.kind === 'acp') {
         if (!SESSION_ID_RE.test(thread.threadId)) return { ok: false, reason: 'session_error' };
         return await this.start(input, this.acp(acpBackendOptions(thread.backend, this.options.processes)));
@@ -204,6 +236,15 @@ export class ThreadSessionFactory {
         thread.web,
         this.agent.createSessionWeb ?? createSessionWeb,
       );
+      // US-014: the MCP servers are built before the session, so the tool list a session opens with is the one
+      // the prewarm froze. A build that throws degrades to no MCP and leaves its warning; it never fails the open.
+      built = await this.startMcp(input);
+      // The web tools and the MCP tools are one list, web first. With MCP and no `thread.web` the list holds the
+      // MCP providers alone; an exposure-only open has no web tools to list, and so no list at all.
+      const toolProviders: readonly ToolProvider[] = [
+        ...(web !== undefined && thread.web !== undefined ? [web.provider] : []),
+        ...(built?.providers ?? []),
+      ];
       const backendOptions = {
         ...(thread.mode === 'ask' || thread.mode === 'full' ? { allowUnsandboxed: true } : {}),
         // thread-agents-modes (branch fix B2): nax-agent resolves `bashApproval` to `gated` whatever the profile, so
@@ -220,15 +261,36 @@ export class ThreadSessionFactory {
           },
           ...(web === undefined ? {} : { webExposure: web.guard }),
         },
-        ...(web === undefined ? {} : {
-          sandbox: web.sandbox,
-          ...(thread.web === undefined ? {} : { toolProviders: [web.provider] }),
-        }),
+        ...(web === undefined ? {} : { sandbox: web.sandbox }),
+        ...(toolProviders.length === 0 ? {} : { toolProviders }),
         ...(credentials === undefined ? {} : { credentials }),
       } satisfies NativeBackendOptions;
-      return await this.start(input, this.agent.nativeBackend(backendOptions), web);
+      return await this.start(input, this.agent.nativeBackend(backendOptions), web, built);
     } catch (error) {
+      // Whatever ended this open — a refused backend, a tool-name collision between providers, a resume that
+      // failed — the pool the build made belongs to no session, so it is released before the answer. A close
+      // that fails has nowhere to report: the open's own failure is the answer a person can act on.
+      if (built !== undefined) await built.close().catch(() => undefined);
       return { ok: false, reason: failureReason(error) };
+    }
+  }
+
+  /**
+   * thread-mcp US-014: one session's MCP pool and providers, or nothing at all.
+   *
+   * A build that throws — an invalid provider id, an address the fetch refuses, a lock that cannot be read — must
+   * never cost the thread its session: the thread runs without MCP and one lifecycle warning says why.
+   */
+  private async startMcp(input: OpenThreadSessionOptions): Promise<BuiltThreadMcp | undefined> {
+    const mcp = input.mcp;
+    if (mcp === undefined) return undefined;
+    try {
+      // The workdir is the session's own root, which is the key the pool connects against and the root a
+      // provider is asked about — the caller never has to know it.
+      return await this.buildMcp({ ...mcp, workdir: input.worktree });
+    } catch (error) {
+      mcp.warn(`MCP: could not start MCP servers: ${errorMessage(error)}`);
+      return undefined;
     }
   }
 
@@ -298,8 +360,19 @@ export class ThreadSessionFactory {
    * The session itself, on a backend the caller built: one set of options for native and ACP alike, then the
    * resume/create fallback. Errors escape to `open`, which maps the agent-session codes to a failure reason.
    */
-  private async start(input: OpenThreadSessionOptions, backend: SessionBackend, web?: ThreadWebPieces): Promise<OpenThreadSessionResult> {
+  private async start(
+    input: OpenThreadSessionOptions,
+    backend: SessionBackend,
+    web?: ThreadWebPieces,
+    built?: BuiltThreadMcp,
+  ): Promise<OpenThreadSessionResult> {
     const { thread } = input;
+    const extra: { web?: { exposure: WebExposure; search: ThreadSearchStatus }; mcp?: SessionMcp } = {
+      ...(web === undefined ? {} : { web: { exposure: web.exposure, search: web.searchStatus } }),
+      // The pool outlives this call by design: the caller closes it when it ends the session, and an open that
+      // succeeds here hands it over rather than keeping a second owner.
+      ...(built === undefined ? {} : { mcp: { status: built.status, close: () => built.close() } }),
+    };
     const sessionOptions: CreateAgentSessionOptions = {
       backend: input.worktreeLease?.backend(backend, input.transcriptSignal) ?? backend,
       profile: thread.mode ?? 'read',
@@ -319,21 +392,21 @@ export class ThreadSessionFactory {
     if (thread.resume) {
       try {
         const session = await this.agent.resumeAgentSession(thread.threadId, sessionOptions);
-        return { ok: true, session, resumed: true, ...(web === undefined ? {} : { web: { exposure: web.exposure, search: web.searchStatus } }) };
+        return { ok: true, session, resumed: true, ...extra };
       } catch (error) {
         if (agentSessionCode(error) !== 'AGENT_SESSION_NOT_FOUND') throw error;
         const session = await this.agent.createAgentSession({ ...sessionOptions, sessionId: thread.threadId });
-        return { ok: true, session, resumed: false, ...(web === undefined ? {} : { web: { exposure: web.exposure, search: web.searchStatus } }) };
+        return { ok: true, session, resumed: false, ...extra };
       }
     }
 
     try {
       const session = await this.agent.createAgentSession({ ...sessionOptions, sessionId: thread.threadId });
-      return { ok: true, session, resumed: false, ...(web === undefined ? {} : { web: { exposure: web.exposure, search: web.searchStatus } }) };
+      return { ok: true, session, resumed: false, ...extra };
     } catch (error) {
       if (agentSessionCode(error) !== 'AGENT_SESSION_EXISTS') throw error;
       const session = await this.agent.resumeAgentSession(thread.threadId, sessionOptions);
-      return { ok: true, session, resumed: true, ...(web === undefined ? {} : { web: { exposure: web.exposure, search: web.searchStatus } }) };
+      return { ok: true, session, resumed: true, ...extra };
     }
   }
 }

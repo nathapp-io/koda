@@ -87,7 +87,8 @@ export class ProviderCredentialsService {
   async resolve(lookup: ProviderCredentialLookup): Promise<ProviderCredential | null> {
     if (!this.isEnabled()) return null;
     const candidates = await this.repository.findActiveCandidates(lookup);
-    const priorities = lookup.repoId ? ['REPO', 'PROJECT', 'GLOBAL'] : ['PROJECT', 'GLOBAL'];
+    const globalPriority = lookup.providerId.startsWith('mcp-') ? [] : ['GLOBAL'];
+    const priorities = lookup.repoId ? ['REPO', 'PROJECT', ...globalPriority] : ['PROJECT', ...globalPriority];
     for (const scope of priorities) {
       const credential = candidates.find((candidate) =>
         candidate.providerId === lookup.providerId &&

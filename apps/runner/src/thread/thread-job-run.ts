@@ -19,7 +19,7 @@ import { ThreadLivePublish, publishInputMutex } from './thread-live-publish';
 import { runThreadAction, type ThreadDiscardInput, type ThreadDiscardResult } from './thread-action-run';
 import { isTerminalState } from '../supervisor/transitions';
 import { ensureSkills as defaultEnsureSkills, type EnsureSkillsOptions } from './skill-fetch';
-import type { OpenThreadSessionOptions, ThreadProviderKeys, ThreadWebInput } from './session-factory';
+import type { OpenThreadSessionOptions, SessionMcp, ThreadProviderKeys, ThreadWebInput } from './session-factory';
 import type { ThreadWorktreeLease, ThreadWorktreeOwners } from './thread-worktree-owners';
 import { ThreadEventWriter } from './thread-event-writer';
 import { prepareThreadWorktree as defaultPrepareThreadWorktree, type PrepareThreadWorktreeInput } from './thread-worktree';
@@ -30,6 +30,8 @@ import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies'
 import { buildProjectThreadTools, buildThreadTools } from './tools';
 import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
 import { prepareThreadWeb, trackThreadWeb, type TrackedThreadWeb, type ThreadWebOpened } from './web/thread-web-run';
+import { buildJobMcpInput, type RepoMcpReader } from './mcp/job-mcp-input';
+import type { ThreadMcpInput } from './mcp/session-mcp';
 
 /** The thread stream file, inside the job's own `.jobs/<jobId>` directory. */
 export const THREAD_EVENTS_FILE = 'thread-events.jsonl';
@@ -62,7 +64,7 @@ export type ThreadSkillsResult = { ok: true } | { ok: false; reason: string };
 
 /** What `open` answers, widened the same way. */
 export type ThreadOpenResult =
-  | { ok: true; session: AgentSession; resumed: boolean; web?: ThreadWebOpened }
+  | { ok: true; session: AgentSession; resumed: boolean; web?: ThreadWebOpened; mcp?: SessionMcp }
   | { ok: false; reason: string };
 
 /** `ThreadSessionFactory`'s `open`, with its input re-spelled through `Seam`. */
@@ -88,6 +90,11 @@ export interface ThreadHostDeps {
   readonly prepareWorktree?: (input: ThreadWorktreeInput) => Promise<ThreadPrepareResult>;
   /** B3a's `ensureSkills`; a test supplies its own. */
   readonly ensureSkills?: (input: ThreadSkillsInput) => Promise<ThreadSkillsResult>;
+  /**
+   * thread-mcp US-015: US-011's `readRepoMcp`, which reads the repository's `.nax/config.json` and `.nax/mcp-lock.json`
+   * at the ASSIGN's base ref. Absent, production's own runs; a test supplies its own.
+   */
+  readonly readRepoMcp?: RepoMcpReader;
   /** An alternate publisher must check `publishedLineFits` before committing; the writer's size guard only runs afterwards. */
   readonly publish?: (input: ThreadPublishInput) => Promise<ThreadPublishResult>;
   readonly discard?: (input: ThreadDiscardInput) => Promise<ThreadDiscardResult>;
@@ -297,6 +304,12 @@ export class ThreadJobRun {
   private trackedWeb: TrackedThreadWeb | null = null;
   /** US-011: the flush `stopTrackedWeb` started, kept so a synchronous halt's caller can still await it. */
   private trackedWebStop: Promise<void> | null = null;
+  /**
+   * thread-mcp US-015: the pool the opened session's MCP providers run on. The session owns it, so the run takes it
+   * over as soon as the open answers and closes it on every path that ends the session — `startSessionClose` does the
+   * closing, which is why it is cleared there and not before.
+   */
+  private sessionMcp: SessionMcp | null = null;
   /** Cost is the sum of `usage.costUsd` over the whole job (a `turn_end.costUsd` repeats its turn's usage). */
   private spent = 0;
   private maxCostUsd = Number.POSITIVE_INFINITY;
@@ -426,6 +439,9 @@ export class ThreadJobRun {
     // as above, and the session `open` then resolved is closed rather than dropped.
     const providerKeys = await this.providerKeysFor(row);
     const web = await this.threadWeb(thread, prepared.worktree);
+    // thread-mcp US-015: the repository's own servers, read from this worktree at the ASSIGN's base ref, plus the
+    // project's servers the ASSIGN carries.
+    const mcp = await this.jobMcp(thread, prepared.worktree, row.assign.ref, providerKeys);
     const opened = await this.deps.host.sessions.open({
       jobId: this.jobId,
       thread,
@@ -449,7 +465,12 @@ export class ThreadJobRun {
       approvalTimeoutSec: row.assign.approvalTimeoutSec,
       ...(providerKeys === undefined ? {} : { providerKeys }),
       ...(web === undefined ? {} : { web }),
+      ...(mcp === undefined ? {} : { mcp }),
     });
+    // thread-mcp US-015: the pool belongs to the run from here on, so the halted and cancelled branches below — which
+    // close a session the run never adopts — close it with them through `startSessionClose`. A failed open carries no
+    // pool: the factory closed the one it built before answering (US-014).
+    if (opened.ok) this.sessionMcp = opened.mcp ?? null;
     if (this.halted) {
       // There is no close of the run's own to await: the session `open` resolved is closed then, unawaited, so a
       // hung `close()` cannot block `start` — the `abandon` that halted this run has already returned.
@@ -477,6 +498,7 @@ export class ThreadJobRun {
     this.openStartupWindow();
     this.events.transition('RUNNING', undefined, { pid: null, pgid: null, branch: null });
     await this.createStream(thread, opened.resumed, prepared.stale === true);
+    this.writeMcpStatus(opened);
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
     this.livePublish = new ThreadLivePublish({
       publish: this.deps.host.publish ?? publishThreadDocs,
@@ -515,6 +537,9 @@ export class ThreadJobRun {
     // US-010: a PROJECT thread's web input (a WORKSPACE thread has none). It reads its hosts from `projectRepos`, so
     // the scratch directory it opens on is never asked for git remotes.
     const web = await this.threadWeb(thread, scratch);
+    // thread-mcp US-015: a PROJECT or WORKSPACE thread has no checkout, so it carries the project's servers only and
+    // never reads a repository's config.
+    const mcp = await this.jobMcp(thread, scratch, row.assign.ref, providerKeys);
     const opened = await this.deps.host.sessions.open({
       jobId: this.jobId,
       thread,
@@ -536,7 +561,10 @@ export class ThreadJobRun {
       approvalTimeoutSec: row.assign.approvalTimeoutSec,
       ...(providerKeys === undefined ? {} : { providerKeys }),
       ...(web === undefined ? {} : { web }),
+      ...(mcp === undefined ? {} : { mcp }),
     });
+    // thread-mcp US-015: the pool goes with the session on every path below, as on the REPO path.
+    if (opened.ok) this.sessionMcp = opened.mcp ?? null;
     if (this.halted) {
       if (opened.ok) this.startSessionClose(opened.session);
       return;
@@ -559,6 +587,7 @@ export class ThreadJobRun {
     this.openStartupWindow();
     this.events.transition('RUNNING', undefined, { pid: null, pgid: null, branch: null });
     await this.createStream(thread, opened.resumed, false);
+    this.writeMcpStatus(opened);
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
     this.startHeartbeat();
     this.startInitialTurn(thread);
@@ -688,6 +717,35 @@ export class ThreadJobRun {
       store: this.exposureStoreFor(),
       warn: (message) => this.warnOperator(message),
     });
+  }
+
+  /**
+   * thread-mcp US-015: the MCP input this run's open carries. A REPO thread reads its repository's servers and lock
+   * from the worktree at the ASSIGN's base ref; a PROJECT or WORKSPACE thread carries the project's servers only. A
+   * thread with nothing to attach gets no input, and so opens exactly as it did before this feature.
+   *
+   * The halt signal is the run's own tool lifetime, which `halt` aborts: a prewarm still waiting on a server ends with
+   * the run instead of holding a daemon that is stopping.
+   */
+  private jobMcp(thread: ThreadAssign, worktree: string, baseRef: string, providerKeys: ThreadProviderKeys | undefined): Promise<ThreadMcpInput | undefined> {
+    const readRepoMcp = this.deps.host.readRepoMcp;
+    return buildJobMcpInput({
+      thread, worktree, baseRef,
+      git: this.deps.host.git,
+      providerKeys,
+      signal: this.toolLifetime.signal,
+      warn: (message) => this.events.lifecycle('warn', message),
+      ...(readRepoMcp === undefined ? {} : { readRepoMcp }),
+    });
+  }
+
+  /**
+   * thread-mcp US-015: the session's fixed MCP status, written once right after `session_started`. A session that
+   * opened without MCP (no input, or a build US-014 degraded to a warning) writes no line at all.
+   */
+  private writeMcpStatus(opened: Extract<ThreadOpenResult, { ok: true }>): void {
+    if (opened.mcp === undefined) return;
+    this.writer?.mcpStatus(opened.mcp.status);
   }
 
   /** US-010: the thread's exposure, beside its transcript in the runner's home, on this run's injected clock. */
@@ -1533,13 +1591,36 @@ export class ThreadJobRun {
   /** `session.close()` is called once per run; a throw is logged and the stored promise still resolves. */
   private startSessionClose(session: AgentSession): void {
     if (this.sessionClose !== null) return;
+    // thread-mcp US-015: the MCP pool goes with the session it serves, after the session has let its last tool call
+    // finish — the same order the exposure takes. It is taken off the run here, so a second close path closes nothing
+    // twice, and a pool close that fails is reported rather than replacing the run's own ending.
+    const mcp = this.sessionMcp;
+    this.sessionMcp = null;
     // US-011: the exposure's persistence ends with the session it belongs to, after the close has let any last web
     // tool finish — so the close promise the run waits on is also the one that has flushed the last snapshot.
-    this.sessionClose = session.close()
+    // `Promise.resolve().then(...)` starts the close inside the chain: a `close()` that throws before it answers is
+    // the same failed close as one that rejects, so the pool and the exposure are still released and the run ends.
+    this.sessionClose = Promise.resolve()
+      .then(() => session.close())
       .catch((error: unknown) => {
         this.deps.log.warn('thread session close failed', { jobId: this.jobId, error: errorMessage(error) });
       })
+      .then(() => this.closeSessionMcp(mcp))
       .then(() => this.stopTrackedWeb());
+  }
+
+  /**
+   * thread-mcp US-015: the pool a session's MCP providers ran on. It is closed once, after the session's own close, and
+   * a close that throws — or rejects — is reported and never turns into the run's own failure: the row has already
+   * been told how this run ended.
+   */
+  private async closeSessionMcp(mcp: SessionMcp | null): Promise<void> {
+    if (mcp === null) return;
+    try {
+      await mcp.close();
+    } catch (error) {
+      this.deps.log.warn('thread MCP pool close failed', { jobId: this.jobId, error: errorMessage(error) });
+    }
   }
 
   /**

@@ -1,5 +1,6 @@
 {
   "notFound": "Project not found",
+  "404": "Project not found",
   "slugTaken": "Project slug is already in use",
   "keyTaken": "Project key is already in use",
   "slugInvalid": "Project slug must be lowercase alphanumeric with hyphens",
@@ -7,6 +8,36 @@
   "webSearchBaseUrlNeedsSearxng": {
     "-2": "A search base URL needs the searxng search backend",
     "400": "A search base URL needs the searxng search backend"
+  },
+  "mcpServerIdInvalid": {
+    "-2": "serverId {serverId} is not a valid MCP server id: 1-44 lowercase letters, digits, dashes or underscores, starting with a letter or digit, and no double underscore",
+    "400": "serverId {serverId} is not a valid MCP server id: 1-44 lowercase letters, digits, dashes or underscores, starting with a letter or digit, and no double underscore"
+  },
+  "mcpServerIdReserved": {
+    "-2": "serverId {serverId} is reserved for one of Koda's own tool providers",
+    "400": "serverId {serverId} is reserved for one of Koda's own tool providers"
+  },
+  "mcpServerIdImmutable": "serverId cannot be changed: remove the MCP server and add it again",
+  "mcpUrlInvalid": {
+    "-2": "url must be an allowed absolute HTTPS URL without user information",
+    "400": "url must be an allowed absolute HTTPS URL without user information"
+  },
+  "mcpConfigurationInvalid": {
+    "-2": "Invalid MCP server configuration for {field}",
+    "400": "Invalid MCP server configuration for {field}"
+  },
+  "mcpServerDuplicate": {
+    "409": "This project already has an MCP server named {serverId}"
+  },
+  "mcpServerLimitReached": {
+    "409": "This project already holds {limit} MCP servers; remove one before adding another"
+  },
+  "mcpServerNotFound": {
+    "404": "MCP server not found in this project"
+  },
+  "mcpApprovalInvalid": {
+    "-2": "Invalid MCP tool approval request",
+    "400": "Invalid MCP tool approval request"
   },
   "404": "Project not found",
   "409": "Project {field} is already in use",

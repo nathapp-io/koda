@@ -45,6 +45,11 @@ export interface TwoFactorChallengeInsert {
 /** The instance-wide security setting: one row, id `default`, absent until the first write. */
 export interface InstanceSecuritySettingRow {
   requireTwoFactor: boolean;
+  /**
+   * The instance MCP host allowlist (thread-mcp US-002), as the JSON column stores it: the service
+   * narrows it rather than trusting the column, which any writer could have left in another shape.
+   */
+  mcpPrivateHosts: unknown;
 }
 
 /** The single row's primary key. Also the `resourceId` its audit entry names. */
@@ -341,7 +346,7 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
   async findInstanceSecuritySetting(): Promise<InstanceSecuritySettingRow | null> {
     return await this.db.instanceSecuritySetting.findUnique({
       where: { id: INSTANCE_SECURITY_SETTING_ID },
-      select: { requireTwoFactor: true },
+      select: { requireTwoFactor: true, mcpPrivateHosts: true },
     });
   }
 
@@ -357,6 +362,23 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
       where: { id: INSTANCE_SECURITY_SETTING_ID },
       create: { id: INSTANCE_SECURITY_SETTING_ID, requireTwoFactor },
       update: { requireTwoFactor },
+    });
+  }
+
+  /**
+   * Replaces the instance MCP host allowlist (thread-mcp US-002), creating the one row on the first
+   * write. The same upsert as the setting above, and for the same reason.
+   *
+   * Only `mcpPrivateHosts` is named, in both branches, so a write to the allowlist neither reads nor
+   * rewrites `requireTwoFactor`: the two settings share a row but not a write. The caller stores the
+   * canonical, deduplicated list.
+   */
+  async writeMcpPrivateHosts(hosts: readonly string[]): Promise<void> {
+    const value = [...hosts];
+    await this.db.instanceSecuritySetting.upsert({
+      where: { id: INSTANCE_SECURITY_SETTING_ID },
+      create: { id: INSTANCE_SECURITY_SETTING_ID, mcpPrivateHosts: value },
+      update: { mcpPrivateHosts: value },
     });
   }
 }

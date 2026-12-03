@@ -19,6 +19,7 @@ import { judgeUnplaceable, type UnplaceableVerdict } from './unplaceable-verdict
 import { isThreadKind, type ThreadAssign } from '../common/thread-jobs';
 import { withProjectRepos } from './project-repos-assign';
 import { canAttachThreadWeb, withThreadWeb } from './thread-web-assign';
+import { canAttachThreadMcp, withThreadMcp } from './thread-mcp-assign';
 import type { RunnerCapabilities } from '../common/protocol';
 import { ProviderCredentialsService } from '../provider-credentials/provider-credentials.service';
 import { providerScopeLookupKey, type ProviderLookupScope } from '../provider-credentials/provider-credential.domain';
@@ -320,7 +321,10 @@ export class PlacementService {
     const withWeb = canAttachThreadWeb(withProjectRepos, runner.capabilities)
       ? withThreadWeb(withProjectRepos, runner.capabilities, await this.repo.findProjectWeb(job.projectId))
       : withProjectRepos;
-    const payload = buildAssignPayload(after, repo, cloneUrlFor(repo, this.vcsConfig), gitIdentityFor(repo, this.fleetConfig), withWeb, ruleOverride);
+    const withMcp = canAttachThreadMcp(withWeb, runner.capabilities)
+      ? withThreadMcp(withWeb, await this.repo.findProjectMcp(job.projectId))
+      : withWeb;
+    const payload = buildAssignPayload(after, repo, cloneUrlFor(repo, this.vcsConfig), gitIdentityFor(repo, this.fleetConfig), withMcp, ruleOverride);
     if (thread) await this.repo.pinThreadRunner(thread.threadId, runner.id);
     await this.repo.createCommand({ runnerId: runner.id, jobId: job.id, type: FleetCommandType.ASSIGN, leaseEpoch, payload });
     const live = await this.transitions.record({ before: job, after, by: 'server', now, actor: SYSTEM_ACTOR, reason: `assigned to ${runner.name}` });

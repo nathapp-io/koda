@@ -86,7 +86,7 @@ export function isOperationalFailure(error: unknown): boolean {
  * A sha, or null when git ran and refused the ref — a fact about the clone, not a failure. A git that
  * could not run at all keeps its error, so the caller maps it through `reasonFromError`.
  */
-async function refSha(git: Git, repoDir: string, ref: string): Promise<string | null> {
+export async function refSha(git: Git, repoDir: string, ref: string): Promise<string | null> {
   const sha = await git.ok(['rev-parse', '--verify', '--end-of-options', ref], { cwd: repoDir })
     .catch((error: unknown): null => {
       if (isOperationalFailure(error)) throw error;

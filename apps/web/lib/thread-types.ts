@@ -57,6 +57,30 @@ export interface ThreadPendingQuestion {
   expiresAt: string
 }
 
+export interface ThreadMcpServerStatus {
+  id: string
+  source: 'repo' | 'project'
+  transport: 'stdio' | 'http'
+  state: 'attached' | 'dropped'
+  reason?: string
+}
+
+export interface ThreadMcpWithheldTool {
+  serverId: string
+  source: 'repo' | 'project'
+  name: string
+  reason: 'absent-from-lock' | 'schema-changed'
+  schemaHash: string
+  description: string
+}
+
+/** Runtime mirror of the runner's thread MCP status line folded into a session. */
+export interface ThreadMcpStatus {
+  servers: ThreadMcpServerStatus[]
+  withheld: ThreadMcpWithheldTool[]
+  withheldOmitted?: number
+}
+
 /** The thread's session as the thread stream last folded it (chat-thread.domain.ts `ThreadSession`). */
 export interface ThreadSession {
   jobId: string
@@ -71,6 +95,8 @@ export interface ThreadSession {
   kodaToolsUnavailableOn?: string
   /** Set when a PROJECT session's runner lacks projectCode capability (fleet S5b 1c-b-D8). */
   projectCodeUnavailableOn?: string
+  /** MCP servers attached to this session and tools withheld by the repository lock or project approvals. */
+  mcp?: ThreadMcpStatus
 }
 
 /**

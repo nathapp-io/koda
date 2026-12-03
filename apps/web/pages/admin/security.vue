@@ -31,7 +31,71 @@ const saving = ref(false)
 const loadError = ref('')
 const notice = ref('')
 
+interface McpPrivateHostsResponse { hosts: string[] }
+const mcpHosts = ref<string[]>([])
+const newMcpHost = ref('')
+const mcpHostsLoading = ref(true)
+const mcpHostsError = ref('')
+const mcpHostsSaving = ref(false)
+const mcpHostsNotice = ref('')
+
 /** `GET /admin/security`. A failed read is its own inline state: the page must not offer a switch it could not read. */
+async function loadMcpHosts(): Promise<void> {
+  mcpHostsLoading.value = true
+  mcpHostsError.value = ''
+  try {
+    const result = await $api.get<McpPrivateHostsResponse>('/admin/security/mcp-hosts')
+    mcpHosts.value = Array.isArray(result.hosts) ? [...result.hosts] : []
+  }
+  catch (err: unknown) {
+    mcpHostsError.value = extractApiError(err)
+  }
+  finally {
+    mcpHostsLoading.value = false
+  }
+}
+
+function addMcpHost(): void {
+  if (!canUpdate.value || mcpHostsSaving.value) return
+  const host = newMcpHost.value.trim()
+  if (!host || mcpHosts.value.includes(host)) return
+  mcpHosts.value.push(host)
+  newMcpHost.value = ''
+  mcpHostsError.value = ''
+  mcpHostsNotice.value = ''
+}
+
+function removeMcpHost(index: number): void {
+  if (!canUpdate.value || mcpHostsSaving.value) return
+  mcpHosts.value.splice(index, 1)
+  mcpHostsError.value = ''
+  mcpHostsNotice.value = ''
+}
+
+async function saveMcpHosts(): Promise<void> {
+  if (!canUpdate.value || mcpHostsSaving.value) return
+  mcpHostsSaving.value = true
+  mcpHostsError.value = ''
+  mcpHostsNotice.value = ''
+  try {
+    const result = await $api.patch<McpPrivateHostsResponse | ApprovalRequestSummary>('/admin/security/mcp-hosts', {
+      hosts: [...mcpHosts.value],
+    })
+    if (pendingApproval(result, 'instance.security.update')) {
+      mcpHostsNotice.value = t('admin.security.mcpHosts.pending')
+      return
+    }
+    mcpHosts.value = Array.isArray(result.hosts) ? [...result.hosts] : [...mcpHosts.value]
+    toast.success(t('admin.security.mcpHosts.saved'))
+  }
+  catch (err: unknown) {
+    mcpHostsError.value = extractApiError(err)
+  }
+  finally {
+    mcpHostsSaving.value = false
+  }
+}
+
 async function load(): Promise<void> {
   loading.value = true
   loadError.value = ''
@@ -82,7 +146,7 @@ async function change(next: boolean): Promise<void> {
   }
 }
 
-onMounted(() => { void load() })
+onMounted(() => { void load(); void loadMcpHosts() })
 </script>
 
 <template>
@@ -124,6 +188,45 @@ onMounted(() => { void load() })
         {{ t('admin.security.updateRequired') }}
       </p>
       <p v-if="notice" class="text-xs text-status-review" data-testid="security-pending">{{ notice }}</p>
+    </section>
+
+    <section class="space-y-3 rounded-lg border border-border p-4" data-testid="mcp-private-hosts">
+      <div>
+        <h2 class="text-sm font-medium">{{ t('admin.security.mcpHosts.title') }}</h2>
+        <p class="text-xs text-muted-foreground">{{ t('admin.security.mcpHosts.hint') }}</p>
+      </div>
+      <LoadingState v-if="mcpHostsLoading" />
+      <div v-else class="space-y-3">
+        <p v-if="mcpHostsError" class="text-xs text-status-rejected" data-testid="mcp-host-error">{{ mcpHostsError }}</p>
+        <ul v-if="mcpHosts.length" class="space-y-2">
+          <li v-for="(host, index) in mcpHosts" :key="`${host}-${index}`" class="flex items-center justify-between gap-3">
+            <code>{{ host }}</code>
+            <Button
+              v-if="canUpdate"
+              size="sm"
+              variant="outline"
+              :data-testid="`mcp-host-remove-${index}`"
+              :disabled="mcpHostsSaving"
+              @click="removeMcpHost(index)"
+            >{{ t('admin.security.mcpHosts.remove') }}</Button>
+          </li>
+        </ul>
+        <p v-else class="text-xs text-muted-foreground">{{ t('admin.security.mcpHosts.empty') }}</p>
+        <div v-if="canUpdate" class="flex flex-wrap items-center gap-2">
+          <input
+            :value="newMcpHost"
+            :aria-label="t('admin.security.mcpHosts.inputLabel')"
+            :placeholder="t('admin.security.mcpHosts.placeholder')"
+            data-testid="mcp-host-input"
+            :disabled="mcpHostsSaving"
+            @input="newMcpHost = ($event.target as HTMLInputElement).value"
+            @keydown.enter.prevent="addMcpHost"
+          >
+          <Button data-testid="mcp-host-add" size="sm" variant="outline" :disabled="mcpHostsSaving" @click="addMcpHost">{{ t('admin.security.mcpHosts.add') }}</Button>
+          <Button data-testid="mcp-host-save" size="sm" :disabled="mcpHostsSaving" @click="saveMcpHosts">{{ t('admin.security.mcpHosts.save') }}</Button>
+        </div>
+        <p v-if="mcpHostsNotice" class="text-xs text-status-review" data-testid="mcp-host-pending">{{ mcpHostsNotice }}</p>
+      </div>
     </section>
   </div>
 </template>
