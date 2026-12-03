@@ -3,7 +3,7 @@
   "feature": "thread-mcp",
   "branchName": "feat/thread-mcp",
   "createdAt": "2026-12-03T06:08:21.684Z",
-  "updatedAt": "2026-12-03T07:44:42.978Z",
+  "updatedAt": "2026-12-03T08:14:20.926Z",
   "userStories": [
     {
       "id": "US-001",
@@ -362,14 +362,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "One approval operation and endpoint invalidation extend the already-built project module with standard route/service patterns; tool authorization and revocation require isolated TDD."
+        "reasoning": "One approval operation and endpoint invalidation extend the already-built project module with standard route/service patterns; tool authorization and revocation require isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/projects/mcp/project-mcp-servers.controller.ts",
@@ -395,7 +398,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "5ca118cd8e763ecedc1bff45e1ab33c4f1452d03"
     },
     {
       "id": "US-006",
