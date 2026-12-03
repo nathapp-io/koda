@@ -7993,6 +7993,21 @@ describeIntegration('two-factor account and admin endpoints (US-010)', () => {
       .send({ requireTwoFactor: 'yes' }).expect(400);
   });
 
+  it('US-002 AC-1: reads and replaces the instance MCP host allowlist', async () => {
+    const admin = await adminUser();
+    const member = await freshUser();
+    const empty = body<{ hosts: string[] }>(await request(server()).get('/api/admin/security/mcp-hosts')
+      .set(auth(admin.accessToken)).expect(200));
+    expect(empty.hosts).toEqual([]);
+    const stored = body<{ hosts: string[] }>(await request(server()).patch('/api/admin/security/mcp-hosts')
+      .set(auth(admin.accessToken)).send({ hosts: ['MCP.lan:8080'] }).expect(200));
+    expect(stored.hosts).toEqual(['mcp.lan:8080']);
+    await request(server()).patch('/api/admin/security/mcp-hosts').set(auth(member.accessToken))
+      .send({ hosts: ['mcp.lan'] }).expect(403);
+    await request(server()).patch('/api/admin/security/mcp-hosts').set(auth(admin.accessToken))
+      .send({ hosts: ['https://mcp.lan'] }).expect(400);
+  });
+
   it('AC-9: resets an enrolled user 2FA and reports an unknown user', async () => {
     const admin = await adminUser();
     const enrolled = await enrolledUser();

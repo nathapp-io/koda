@@ -14,7 +14,9 @@
     "keyFormat": "必须以小写字母开头，且只能包含小写字母、数字和连字符",
     "slugInvalid": "只能包含小写字母、数字和连字符",
     "passwordComplexity": "密码必须包含大写字母、小写字母、数字和特殊字符",
-    "webhookSecretMinLength": "Webhook 密钥长度至少为 32 个字符"
+    "webhookSecretMinLength": "Webhook 密钥长度至少为 32 个字符",
+    "mcpHostEntry": "每一项必须是 host、host:port、[ipv6] 或 [ipv6]:port",
+    "mcpHostLimit": "最多只能允许 {max} 个主机"
   },
   "errors": {
     "notFound": "未找到资源",

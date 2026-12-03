@@ -792,6 +792,95 @@
         ]
       }
     },
+    "/api/admin/security/mcp-hosts": {
+      "get": {
+        "operationId": "InstanceMcpHostsController_read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceMcpHostsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Global admin required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read the instance MCP host allowlist (global admin)",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "InstanceMcpHostsController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateInstanceMcpHostsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceMcpHostsDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An entry is not a host, or the list is longer than 50"
+          },
+          "403": {
+            "description": "Global admin required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace the instance MCP host allowlist (global admin)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/auth/password-reset": {
       "post": {
         "operationId": "PasswordResetController_requestReset",
@@ -19332,6 +19421,37 @@
         },
         "required": [
           "requireTwoFactor"
+        ]
+      },
+      "InstanceMcpHostsDto": {
+        "type": "object",
+        "properties": {
+          "hosts": {
+            "description": "The canonical hosts the instance may reach",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "hosts"
+        ]
+      },
+      "UpdateInstanceMcpHostsDto": {
+        "type": "object",
+        "properties": {
+          "hosts": {
+            "description": "The hosts the instance may reach, as host, host:port, [ipv6] or [ipv6]:port",
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "hosts"
         ]
       },
       "PasswordResetRequestDto": {

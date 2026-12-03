@@ -14,7 +14,9 @@
     "keyFormat": "Must start with a lowercase letter and use only lowercase letters, digits and hyphens",
     "slugInvalid": "Must be lowercase alphanumeric with hyphens",
     "passwordComplexity": "Password must include uppercase, lowercase, number, and symbol",
-    "webhookSecretMinLength": "Webhook secret must be at least 32 characters"
+    "webhookSecretMinLength": "Webhook secret must be at least 32 characters",
+    "mcpHostEntry": "Each entry must be a host, host:port, [ipv6] or [ipv6]:port",
+    "mcpHostLimit": "At most {max} hosts may be allowed"
   },
   "errors": {
     "notFound": "Resource not found",

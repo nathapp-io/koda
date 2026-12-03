@@ -100,6 +100,9 @@ model TotpReplayClaim {
 model InstanceSecuritySetting {
   id               String   @id @default("default")
   requireTwoFactor Boolean  @default(false)
+  // thread-mcp US-002: the instance MCP host allowlist (`mcp-host-rule.ts` grammar), canonical entries,
+  // at most 50. A missing row and an absent column are both no allowlist.
+  mcpPrivateHosts  Json     @default("[]")
   updatedAt        DateTime @updatedAt
 }
 
