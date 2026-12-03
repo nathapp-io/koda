@@ -3,7 +3,7 @@
   "feature": "thread-mcp",
   "branchName": "feat/thread-mcp",
   "createdAt": "2026-12-03T06:08:21.684Z",
-  "updatedAt": "2026-12-03T08:55:15.093Z",
+  "updatedAt": "2026-12-03T09:08:12.616Z",
   "userStories": [
     {
       "id": "US-001",
@@ -655,14 +655,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Established parser/probe patterns and a paired dependency bump, but validating endpoints, token schemes and lock grants at a session boundary triggers security isolation."
+        "reasoning": "Established parser/probe patterns and a paired dependency bump, but validating endpoints, token schemes and lock grants at a session boundary triggers security isolation.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/supervisor/assign-web.ts",
@@ -701,7 +704,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "d6485b825439e4db5f463019c2e419c58ee0b968"
     },
     {
       "id": "US-010",
