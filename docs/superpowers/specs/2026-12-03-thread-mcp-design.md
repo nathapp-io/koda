@@ -137,10 +137,13 @@ on the source; the repo-only proposal was accepted, then widened to add project 
 - The API checks the URL's form at save time (scheme, an allowlisted host when the name is not public). The runner
   enforces the rule on every connection against the resolved addresses, so DNS that changes after save cannot reach
   a refused address. Redirects are not followed.
-- The runner receives the allowlist with the ASSIGN's `thread.mcp` block; it is not runner configuration. The block
-  is carried whenever either half is non-empty (review B6): a REPO thread's own HTTP servers are checked against the
-  same allowlist, so a project with no MCP server of its own must still hand the runner the hosts — otherwise an
-  allowlisted repository endpoint is refused unless an unrelated project server also exists.
+- The runner receives the allowlist with the ASSIGN's `thread.mcp` block; it is not runner configuration. After
+  the native SESSION and `threadMcp` capability gate (5.5), an enabled project server carries the block for every
+  thread kind. With no enabled project server, a nonempty allowlist carries the block only for `REPO` or an absent
+  kind (absent means `REPO`); otherwise the block is omitted. Only REPO threads read repository MCP configuration
+  (5.2), and their HTTP servers are checked against the same allowlist. This lets an allowlisted repository endpoint
+  work without an unrelated project server, without sending an unused allowlist-only block to PROJECT or WORKSPACE
+  threads (review B6 / D-8).
 
 ### 5.4 Lock for project servers (koda's equivalent of `nax mcp lock`)
 

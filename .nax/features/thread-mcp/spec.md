@@ -151,7 +151,7 @@ A `PATCH` that changes `url`, `headers`, `tokenHeader` or `tokenScheme` also set
 
 ### API: placement (US-007)
 
-`PlacementService.assign` calls `findProjectMcp` and `withThreadMcp(thread, projectMcp)` only when `canAttachThreadMcp(thread, capabilities)` holds. `withThreadMcp` returns the thread unchanged when the project has no enabled server, and otherwise the thread with `mcp: { servers, privateHosts }`. The block never carries a token.
+`PlacementService.assign` calls `findProjectMcp` and `withThreadMcp(thread, projectMcp)` only when `canAttachThreadMcp(thread, capabilities)` holds. After that eligibility gate, `withThreadMcp` attaches `mcp: { servers, privateHosts }` for every thread kind when the project has an enabled server. With no enabled project server, it attaches an allowlist-only block only when `privateHosts` is nonempty and the kind is `REPO` or absent (absent means `REPO`); only those threads read repository MCP configuration whose HTTP endpoints need the allowlist. Otherwise it returns the thread unchanged. The block never carries a token.
 
 ### API: mcp_status ingest (US-008)
 
