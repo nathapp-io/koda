@@ -411,6 +411,25 @@ describe('ThreadEventWriter mcpStatus line (US-015)', () => {
     for (const entry of kept) expect([...entry.description]).toHaveLength(200);
   });
 
+  test('R4: a status with thousands of withheld tools keeps at most 200 entries, cut names, and counts the rest', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    const withheld = Array.from({ length: 5_000 }, (_, index) => ({
+      serverId: `s${index}`.padEnd(300, 'x'), source: 'repo' as const, name: `t${index}`.padEnd(300, 'n'),
+      reason: 'absent-from-lock' as const, schemaHash: '0123456789abcdef', description: '',
+    }));
+    writer.mcpStatus({ servers: [], withheld, withheldOmitted: 7 });
+    const line = (await readLines(path))[0] ?? {};
+    const kept = line.withheld as Array<{ name: string; serverId: string }>;
+    expect(kept.length).toBeLessThanOrEqual(200);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(line.withheldOmitted).toBe(5_007 - kept.length);
+    for (const entry of kept) {
+      expect([...entry.name].length).toBeLessThanOrEqual(128);
+      expect([...entry.serverId].length).toBeLessThanOrEqual(128);
+    }
+  });
+
   test('F1: no line near the 60000-byte threshold exceeds it, withheldOmitted included', async () => {
     await mkdir(testRoot, { recursive: true });
     const entry = (descriptionChars: number, index: number) => ({
