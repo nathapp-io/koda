@@ -14857,6 +14857,78 @@
         ]
       }
     },
+    "/api/projects/{slug}/thread-images/{imageId}": {
+      "delete": {
+        "operationId": "ThreadImagesController_discardForProject",
+        "parameters": [
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed; its slot in the unattached quota is free"
+          },
+          "404": {
+            "description": "Not your unsent image in this project"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove one of your unsent project thread images (thread.image.upload)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
+    "/api/thread-images/{imageId}": {
+      "delete": {
+        "operationId": "ThreadImagesController_discardForWorkspace",
+        "parameters": [
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed; its slot in the unattached quota is free"
+          },
+          "404": {
+            "description": "Not your unsent workspace image"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove one of your unsent workspace thread images (thread.workspace.image.upload)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
     "/api/projects/{slug}/threads/{id}/images/{imageId}": {
       "get": {
         "operationId": "ThreadImageReadController_readProjectImage",

@@ -350,13 +350,20 @@ async function prewarmListings(
  * back on a server that already failed to answer, and a server that answered late would advertise tools the
  * prewarm's status never accounted for.
  *
- * A `read` thread is offered only what a lock vouches as read-only: nax's provider sets `readOnly` on a tool
- * only when the server hinted it AND the lock lists it (or a project's admin approved it read-only), so this
- * filter is the repository's or an operator's decision, never the server's own claim.
+ * A `read` thread is offered only what a lock vouches as read-only: the repository lock's `readOnly` names or a
+ * project admin's read-only approvals (`vouched`). That list is the decision (pre-release review R4-mcp): the
+ * server's own hint is neither required nor sufficient, so marking a tool read-only in settings works for a
+ * server that does not hint. nax still dispatches such a tool at-most-once, since it advertises it read-only
+ * only when the server hinted it as well.
  */
-function wrappedProvider(provider: ToolProvider, listing: ListingOutcome, mode: ThreadMode): ToolProvider {
+function wrappedProvider(
+  provider: ToolProvider,
+  listing: ListingOutcome,
+  mode: ThreadMode,
+  vouched: ReadonlySet<string>,
+): ToolProvider {
   const answered = listing.state === 'settled' ? listing.tools : [];
-  const offered = mode === 'read' ? answered.filter((tool) => tool.readOnly === true) : answered;
+  const offered = mode === 'read' ? answered.filter((tool) => vouched.has(tool.localName)) : answered;
   const wrapped: ToolProvider = {
     id: provider.id,
     kind: provider.kind,
@@ -487,6 +494,7 @@ export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltT
     provider,
     listings.get(provider.id) ?? { state: 'pending' },
     input.mode,
+    new Set(Object.hasOwn(readOnlyNames, provider.id) ? readOnlyNames[provider.id] : []),
   ));
 
   return { providers: wrapped, status, close };

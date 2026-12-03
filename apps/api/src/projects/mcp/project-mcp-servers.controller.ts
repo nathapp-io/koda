@@ -104,7 +104,11 @@ export class ProjectMcpServersController {
   ) {
     const outcome = await this.routeGate.run<ProjectMcpServerDto>({
       key: 'project.update', variant: PROJECT_MCP_ROUTE_VARIANTS.approve, projectId: ctx.project.id,
-      input: { slug: ctx.project.slug, projectId: ctx.project.id, serverId, approval: dto },
+      // Pre-release review R6: the endpoint this approval is asked for, frozen with it.
+      input: {
+        slug: ctx.project.slug, projectId: ctx.project.id, serverId, approval: dto,
+        endpointChangedAt: await this.servers.endpointMarker(ctx.project.id, serverId),
+      },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);

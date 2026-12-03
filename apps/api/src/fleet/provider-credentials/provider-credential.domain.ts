@@ -204,6 +204,8 @@ export function scopeKeyFor(ref: ProviderCredentialScopeRef): string {
  */
 export interface IProviderCredentialRepository {
   findById(id: string): Promise<ProviderCredential | null>;
+  /** Pre-release review R5-mcp: whether any repo of the project holds an active REPO-scoped key of `providerId`. */
+  hasActiveRepoKeyInProject(projectId: string, providerId: string): Promise<boolean>;
   /** Locks the row for the lifetime of the caller's transaction, then returns its current version. */
   lockById(id: string): Promise<ProviderCredential | null>;
   /**

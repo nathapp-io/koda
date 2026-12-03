@@ -73,6 +73,8 @@ export interface ProjectMcpServer {
   /** The approved names a read-only thread may use. */
   readOnlyTools: string[];
   pendingTools: PendingMcpToolEntry[];
+  /** Pre-release review R6: when the endpoint last changed; null when never. */
+  endpointChangedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -110,6 +112,7 @@ export interface ProjectMcpServerPatch {
   approvedTools?: Record<string, string>;
   readOnlyTools?: string[];
   pendingTools?: PendingMcpToolEntry[];
+  endpointChangedAt?: Date;
 }
 
 /** Whether `serverId` fits the grammar at all (before the reserved and separator rules). */
@@ -152,12 +155,17 @@ export interface IProjectMcpServerRepository {
   insert(data: NewProjectMcpServer): Promise<ProjectMcpServer>;
   /** Answers the updated row, or null when the project has no such server. */
   patch(projectId: string, serverId: string, patch: ProjectMcpServerPatch): Promise<ProjectMcpServer | null>;
-  /** Atomically replaces approvals/read-only flags and filters the current pending entries. */
+  /**
+   * Atomically replaces approvals/read-only flags and filters the current pending entries — only while the
+   * row's `endpointChangedAt` still equals `expectedEndpointChangedAt` (the endpoint the approval was asked
+   * for). Null when no row matched: no such server, or its endpoint changed since.
+   */
   approveTools(
     projectId: string,
     serverId: string,
     approvedTools: Record<string, string>,
     readOnlyTools: readonly string[],
+    expectedEndpointChangedAt: Date | null,
   ): Promise<ProjectMcpServer | null>;
   /** Hard-deletes one project server; true when a row was deleted. */
   remove(projectId: string, serverId: string): Promise<boolean>;
@@ -165,6 +173,15 @@ export interface IProjectMcpServerRepository {
    * Replaces `pendingTools` with `entries` minus names currently approved on that row. The filter and
    * write are atomic, so ingest cannot re-add an approved tool after a concurrent approval. Answers
    * false when the project has no such server.
+   *
+   * Pre-release review R6: a row whose endpoint changed after `configuredAt` (the time the reporting session's
+   * configuration was assigned; null when unknown) is left alone, so a session built for the old endpoint
+   * cannot put its tools in the new endpoint's inbox.
    */
-  replacePendingTools(projectId: string, serverId: string, entries: readonly PendingMcpToolEntry[]): Promise<boolean>;
+  replacePendingTools(
+    projectId: string,
+    serverId: string,
+    entries: readonly PendingMcpToolEntry[],
+    configuredAt: Date | null,
+  ): Promise<boolean>;
 }

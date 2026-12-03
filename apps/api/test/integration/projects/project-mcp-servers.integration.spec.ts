@@ -352,7 +352,7 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
       { name: 'fetch', reason: 'schema-changed', schemaHash: 'fedcba9876543210', description: 'Fetch one page', at: '2026-12-23T09:00:01.000Z' },
     ];
 
-    await withTestActor({ type: 'SYSTEM', id: 'seed' }, () => service.replacePendingTools(project.id, 'docs', entries));
+    await withTestActor({ type: 'SYSTEM', id: 'seed' }, () => service.replacePendingTools(project.id, 'docs', entries, null));
 
     expect((await stored(project.id, 'docs'))?.pendingTools).toEqual(entries);
   }, TEST_TIMEOUT_MS);
@@ -364,7 +364,7 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     ];
 
     await expect(
-      withTestActor({ type: 'SYSTEM', id: 'seed' }, () => service.replacePendingTools(project.id, 'docs', entries)),
+      withTestActor({ type: 'SYSTEM', id: 'seed' }, () => service.replacePendingTools(project.id, 'docs', entries, null)),
     ).resolves.toBeUndefined();
 
     expect(await db.projectMcpServer.count({ where: { projectId: project.id } })).toBe(0);
@@ -379,7 +379,7 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
       { name: 'search', reason: 'schema-changed', schemaHash: '0123456789abcdef', description: 'Search the docs', at: '2026-12-23T09:00:00.000Z' },
     ];
 
-    await withTestActor({ type: 'SYSTEM', id: 'seed' }, () => service.replacePendingTools(owner.id, 'docs', entries));
+    await withTestActor({ type: 'SYSTEM', id: 'seed' }, () => service.replacePendingTools(owner.id, 'docs', entries, null));
 
     expect((await stored(owner.id, 'docs'))?.pendingTools).toEqual(entries);
     expect((await stored(other.id, 'docs'))?.pendingTools).toEqual([]);
@@ -450,10 +450,80 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
       { name: 'fetch', reason: 'absent-from-lock', schemaHash: 'fedcba9876543210', description: '', at: '2026-12-23T09:00:00.000Z' },
     ];
 
-    await withTestActor({ type: 'SYSTEM', id: 'ingest' }, () => service.replacePendingTools(project.id, 'docs', discovered));
+    await withTestActor({ type: 'SYSTEM', id: 'ingest' }, () => service.replacePendingTools(project.id, 'docs', discovered, null));
 
     expect((await stored(project.id, 'docs'))?.pendingTools.map(({ name }) => name)).toEqual(['fetch']);
   }, TEST_TIMEOUT_MS);
+
+  describe('endpoint changes invalidate stale approvals and stale session reports (pre-release review R6)', () => {
+    const search: PendingMcpToolEntry = {
+      name: 'search', reason: 'absent-from-lock', schemaHash: '0123456789abcdef', description: '', at: '2026-12-23T09:00:00.000Z',
+    };
+
+    it('R6-1: an endpoint change stamps endpointChangedAt; a non-endpoint change does not', async () => {
+      const project = await createProject('mcp-r6-stamp', 'MRS');
+      await givenServer(project.id);
+      await patchServer('mcp-r6-stamp', 'docs', { enabled: false }).expect(200);
+      expect((await stored(project.id, 'docs'))?.endpointChangedAt).toBeNull();
+
+      await patchServer('mcp-r6-stamp', 'docs', { url: 'https://other.example.com/mcp' }).expect(200);
+      expect((await stored(project.id, 'docs'))?.endpointChangedAt).toBeInstanceOf(Date);
+    }, TEST_TIMEOUT_MS);
+
+    it('R6-2: an approval captured before an endpoint change is refused with 409 and installs nothing', async () => {
+      const project = await createProject('mcp-r6-approve', 'MRA');
+      await givenServer(project.id);
+      const captured = await service.endpointMarker(project.id, 'docs');
+      await patchServer('mcp-r6-approve', 'docs', { url: 'https://other.example.com/mcp' }).expect(200);
+
+      await expect(withTestActor({ type: 'USER', id: 'approver' }, () => service.approve(
+        project.id, 'docs', { tools: [{ name: 'search', schemaHash: '0123456789abcdef' }], readOnly: [] }, captured,
+      ))).rejects.toMatchObject({ status: 409 });
+
+      expect((await stored(project.id, 'docs'))?.approvedTools).toEqual({});
+    }, TEST_TIMEOUT_MS);
+
+    it('R6-3: the approve route still works after an endpoint change (it captures the current marker)', async () => {
+      const project = await createProject('mcp-r6-route', 'MRR');
+      await givenServer(project.id);
+      await patchServer('mcp-r6-route', 'docs', { url: 'https://other.example.com/mcp' }).expect(200);
+
+      const res = await approveServer('mcp-r6-route', 'docs', { tools: [{ name: 'search', schemaHash: '0123456789abcdef' }], readOnly: [] }).expect(200);
+      expect(data<ServerBody>(res).approvedTools).toEqual({ search: '0123456789abcdef' });
+    }, TEST_TIMEOUT_MS);
+
+    it('R6-4: a session configured before the endpoint change cannot refill pending tools', async () => {
+      const project = await createProject('mcp-r6-ingest-old', 'MRO');
+      await givenServer(project.id);
+      const configuredAt = new Date(Date.now() - 60_000);
+      await patchServer('mcp-r6-ingest-old', 'docs', { url: 'https://other.example.com/mcp' }).expect(200);
+
+      await withTestActor({ type: 'SYSTEM', id: 'ingest' }, () => service.replacePendingTools(project.id, 'docs', [search], configuredAt));
+
+      expect((await stored(project.id, 'docs'))?.pendingTools).toEqual([]);
+    }, TEST_TIMEOUT_MS);
+
+    it('R6-5: a session configured after the endpoint change refills pending tools', async () => {
+      const project = await createProject('mcp-r6-ingest-new', 'MRN');
+      await givenServer(project.id);
+      await patchServer('mcp-r6-ingest-new', 'docs', { url: 'https://other.example.com/mcp' }).expect(200);
+
+      await withTestActor({ type: 'SYSTEM', id: 'ingest' }, () =>
+        service.replacePendingTools(project.id, 'docs', [search], new Date(Date.now() + 1_000)));
+
+      expect((await stored(project.id, 'docs'))?.pendingTools).toEqual([search]);
+    }, TEST_TIMEOUT_MS);
+
+    it('R6-6: a session of unknown configuration time cannot refill a server whose endpoint changed', async () => {
+      const project = await createProject('mcp-r6-ingest-null', 'MRU');
+      await givenServer(project.id);
+      await patchServer('mcp-r6-ingest-null', 'docs', { url: 'https://other.example.com/mcp' }).expect(200);
+
+      await withTestActor({ type: 'SYSTEM', id: 'ingest' }, () => service.replacePendingTools(project.id, 'docs', [search], null));
+
+      expect((await stored(project.id, 'docs'))?.pendingTools).toEqual([]);
+    }, TEST_TIMEOUT_MS);
+  });
 
   it('US-005 AC-3: concurrent approval and ingest leave no approved tool pending', async () => {
     const project = await createProject('mcp-approve-ingest-concurrent', 'MIC');
@@ -469,7 +539,7 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
         readOnly: [],
       }).expect(200),
       withTestActor({ type: 'SYSTEM', id: 'seed' }, () =>
-        service.replacePendingTools(project.id, 'docs', discovered)),
+        service.replacePendingTools(project.id, 'docs', discovered, null)),
     ]);
 
     expect((await stored(project.id, 'docs'))?.pendingTools.map(({ name }) => name)).not.toContain('search');

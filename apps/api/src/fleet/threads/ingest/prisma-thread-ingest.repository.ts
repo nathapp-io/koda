@@ -97,6 +97,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
         await db.$queryRaw`SELECT "id" FROM "FleetJob" WHERE "id" = ${batch.jobId} FOR UPDATE`;
         const job = await db.fleetJob.findUnique({ where: { id: batch.jobId }, select: {
           id: true, command: true, threadId: true, leaseEpoch: true, projectId: true, repoId: true, runnerId: true, state: true,
+          assignedAt: true,
         } });
         let threadId: string | null = null;
         if (job) spendKeys = jobSpendKeys(job);
@@ -165,7 +166,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
               threadChanged = true;
             }
             else if (isMcpStatusLine(line)) {
-              await this.foldMcpStatus(batch, job.projectId, threadId, line, stale);
+              await this.foldMcpStatus(batch, job.projectId, threadId, line, stale, job.assignedAt);
               threadChanged = true;
             }
             else if (line.type === 'usage') {
@@ -592,14 +593,21 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
    * The caller holds the thread row lock and the job's lock, and this runs inside the fold transaction, so the
    * pending-tool replacement commits with the cursor that records the line as folded.
    */
-  private async foldMcpStatus(batch: ThreadIngestBatch, projectId: string, threadId: string, line: McpStatusThreadLine, stale: boolean): Promise<void> {
+  private async foldMcpStatus(
+    batch: ThreadIngestBatch,
+    projectId: string,
+    threadId: string,
+    line: McpStatusThreadLine,
+    stale: boolean,
+    configuredAt: Date | null,
+  ): Promise<void> {
     const db = this.prisma.client;
     const previous = (await db.chatThread.findUnique({ where: { id: threadId }, select: { session: true } }))?.session as unknown as StoredSession | null | undefined;
     if (!stale && previous?.jobId === batch.jobId) {
       const session: StoredSession = { ...previous, mcp: mcpStatusOf(line) };
       await db.chatThread.update({ where: { id: threadId }, data: { session: session as unknown as Prisma.InputJsonValue } });
     }
-    await foldMcpStatusLine(line, { projectId, at: line.at ?? new Date().toISOString(), projectMcp: this.projectMcp });
+    await foldMcpStatusLine(line, { projectId, at: line.at ?? new Date().toISOString(), configuredAt, projectMcp: this.projectMcp });
   }
 
   /**

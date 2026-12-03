@@ -59,6 +59,7 @@ export class PrismaProjectMcpRepository
       approvedTools: stringRecord(row.approvedTools),
       readOnlyTools: columnsOf(row.readOnlyTools),
       pendingTools: pendingOf(row.pendingTools),
+      endpointChangedAt: row.endpointChangedAt ?? null,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };
@@ -92,6 +93,7 @@ export class PrismaProjectMcpRepository
     if (patch.timeoutMs !== undefined) data.timeoutMs = patch.timeoutMs;
     if (patch.enabled !== undefined) data.enabled = patch.enabled;
     if (patch.instructions !== undefined) data.instructions = patch.instructions;
+    if (patch.endpointChangedAt !== undefined) data.endpointChangedAt = patch.endpointChangedAt;
     if (patch.approvedTools !== undefined) data.approvedTools = patch.approvedTools as unknown as Prisma.InputJsonValue;
     if (patch.readOnlyTools !== undefined) data.readOnlyTools = patch.readOnlyTools as unknown as Prisma.InputJsonValue;
     if (patch.pendingTools !== undefined) data.pendingTools = patch.pendingTools as unknown as Prisma.InputJsonValue;
@@ -208,6 +210,7 @@ export class PrismaProjectMcpRepository
     serverId: string,
     approvedTools: Record<string, string>,
     readOnlyTools: readonly string[],
+    expectedEndpointChangedAt: Date | null,
   ): Promise<ProjectMcpServer | null> {
     const approvedJson = JSON.stringify(approvedTools);
     const readOnlyJson = JSON.stringify(readOnlyTools);
@@ -223,6 +226,7 @@ export class PrismaProjectMcpRepository
           ),
           "updatedAt" = CURRENT_TIMESTAMP
       WHERE server."projectId" = ${projectId} AND server."serverId" = ${serverId}
+        AND server."endpointChangedAt" IS NOT DISTINCT FROM ${expectedEndpointChangedAt}::timestamp(3)
       RETURNING server.*
     `);
     const [row] = rows;
@@ -249,6 +253,7 @@ export class PrismaProjectMcpRepository
     projectId: string,
     serverId: string,
     entries: readonly PendingMcpToolEntry[],
+    configuredAt: Date | null,
   ): Promise<boolean> {
     const entriesJson = JSON.stringify(entries);
     const rows = await this.prisma.client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -262,6 +267,8 @@ export class PrismaProjectMcpRepository
           ),
           "updatedAt" = CURRENT_TIMESTAMP
       WHERE server."projectId" = ${projectId} AND server."serverId" = ${serverId}
+        AND (server."endpointChangedAt" IS NULL
+          OR server."endpointChangedAt" <= ${configuredAt}::timestamp(3))
       RETURNING server."id"
     `);
     return rows.length > 0;

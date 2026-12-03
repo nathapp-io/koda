@@ -379,7 +379,7 @@ describe('US-013: the paste/drop/add/reset seam and the chip', () => {
 
 describe('pre-release review R5: removing a chip releases its upload', () => {
   const removeFirstChip = (app: Mounted): void => {
-    ;(app.find('[data-testid="thread-image-remove"]')[0]?.props.onClick as () => void)()
+    (app.find('[data-testid="thread-image-remove"]')[0]?.props.onClick as () => void)()
   }
 
   test('removing an uploaded chip deletes its upload, freeing the quota slot', async () => {

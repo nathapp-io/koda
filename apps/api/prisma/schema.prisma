@@ -286,6 +286,9 @@ model ProjectMcpServer {
   approvedTools Json     @default("{}")
   readOnlyTools Json     @default("[]")
   pendingTools  Json     @default("[]")
+  /// Pre-release review R6: when the endpoint (url, headers, token header or scheme) last changed; null when
+  /// never. An approval captured earlier, or a session configured earlier, no longer speaks for this endpoint.
+  endpointChangedAt DateTime?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
