@@ -1598,7 +1598,10 @@ export class ThreadJobRun {
     this.sessionMcp = null;
     // US-011: the exposure's persistence ends with the session it belongs to, after the close has let any last web
     // tool finish — so the close promise the run waits on is also the one that has flushed the last snapshot.
-    this.sessionClose = session.close()
+    // `Promise.resolve().then(...)` starts the close inside the chain: a `close()` that throws before it answers is
+    // the same failed close as one that rejects, so the pool and the exposure are still released and the run ends.
+    this.sessionClose = Promise.resolve()
+      .then(() => session.close())
       .catch((error: unknown) => {
         this.deps.log.warn('thread session close failed', { jobId: this.jobId, error: errorMessage(error) });
       })

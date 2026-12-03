@@ -99,6 +99,8 @@ interface SetupOptions {
   granted?: boolean;
   /** Whether the opened session carries an MCP pool. */
   sessionMcp?: 'ok' | 'none';
+  /** Make the opened session's `close()` throw synchronously instead of answering a promise. */
+  sessionCloseThrows?: boolean;
   /** Hold `sessions.open` until the test releases it, so a halt can land inside the open. */
   holdOpen?: boolean;
 }
@@ -117,6 +119,10 @@ function setup(options: SetupOptions = {}) {
     ? new Promise<void>((resolve) => { releaseOpen = resolve; })
     : Promise.resolve();
   const mcp: SessionMcp = { status: MCP_STATUS, close: async () => { mcpCloses.count += 1; } };
+  // A close that throws before it returns a promise is the case a `.catch()` chained onto the call cannot see.
+  const openedSession: AgentSession = options.sessionCloseThrows === true
+    ? { ...session, close: () => { throw new Error('session close exploded'); } }
+    : session;
   const run = async (args: readonly string[], gitOptions: GitOptions): Promise<GitResult> => {
     void args;
     void gitOptions;
@@ -137,7 +143,7 @@ function setup(options: SetupOptions = {}) {
         state.open = input;
         await openGate;
         return {
-          ok: true as const, session, resumed: false,
+          ok: true as const, session: openedSession, resumed: false,
           ...(options.sessionMcp === 'none' ? {} : { mcp }),
         };
       },
@@ -353,6 +359,16 @@ describe('ThreadJobRun closes the session MCP pool (US-015)', () => {
     expect(ctx.mcpCloses()).toBe(1);
     ctx.journal.close();
   });
+
+  test('F2: a session close that throws synchronously still closes the pool and ends the run', async () => {
+    const ctx = await running({ kind: 'REPO', mcp: PROJECT_MCP, sessionCloseThrows: true });
+    expect(ctx.run.command('THREAD_CLOSE', {})).toEqual({ result: 'ok' });
+    // The run reaches its terminal state: a close that throws before it answers is a failed close, not a run that
+    // never finishes.
+    await waitFor(() => ctx.journal.getJob(jobId, leaseEpoch)?.state === 'COMPLETED');
+    expect(ctx.mcpCloses()).toBe(1);
+    await ctx.finish();
+  });
 });
 
 describe('ThreadEventWriter mcpStatus line (US-015)', () => {
@@ -393,6 +409,36 @@ describe('ThreadEventWriter mcpStatus line (US-015)', () => {
     expect(kept.length).toBeGreaterThan(0);
     expect(omitted).toBeGreaterThan(0);
     for (const entry of kept) expect([...entry.description]).toHaveLength(200);
+  });
+
+  test('F1: no line near the 60000-byte threshold exceeds it, withheldOmitted included', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const entry = (descriptionChars: number, index: number) => ({
+      serverId: `s${index}`, source: 'repo' as const, name: `tool${index}`, reason: 'absent-from-lock' as const,
+      schemaHash: '0123456789abcdef', description: 'd'.repeat(descriptionChars),
+    });
+    /** The line one status writes, and its size in bytes. */
+    const write = async (withheld: ReturnType<typeof entry>[]): Promise<number> => {
+      const { path, writer } = makeWriter();
+      writer.mcpStatus({ servers: [], withheld });
+      const line = (await readLines(path))[0] ?? {};
+      return Buffer.byteLength(JSON.stringify(line), 'utf8');
+    };
+    // One entry's size is measured through the writer, so this sweep does not assume the line's overhead.
+    const oneEntry = await write([entry(200, 0)]);
+    const twoEntries = await write([entry(200, 0), entry(200, 1)]);
+    const perEntry = twoEntries - oneEntry;
+    // Enough entries that the line must drop several of them, with room to spare for the field the drops add.
+    const count = Math.ceil((60_000 + 2_000) / perEntry) + 1;
+    // The first two entries' descriptions grow a character at a time, so the line after the drops walks two bytes per
+    // step — more than a whole entry's worth, which covers every position below the limit, including the last few
+    // bytes a size check that ignores `withheldOmitted` misses.
+    const oversized: Array<{ descriptionChars: number; bytes: number }> = [];
+    for (let chars = 0; chars <= 200; chars += 1) {
+      const bytes = await write([entry(chars, 0), entry(chars, 1), ...Array.from({ length: count - 2 }, (_, index) => entry(200, index + 2))]);
+      if (bytes > 60_000) oversized.push({ descriptionChars: chars, bytes });
+    }
+    expect(oversized).toEqual([]);
   });
 
   test('AC-15: mcpStatus after the writer is sealed appends nothing', async () => {

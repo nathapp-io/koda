@@ -162,11 +162,15 @@ function mcpStatusLine(status: ThreadMcpStatus, at: string): Record<string, unkn
   }));
   const line = { type: 'mcp_status', at, servers: status.servers.map((server) => ({ ...server })), withheld };
   let omitted = status.withheldOmitted ?? 0;
-  while (withheld.length > 0 && lineBytes(line) > MCP_STATUS_MAX_BYTES) {
+  // Every candidate is measured whole, the `withheldOmitted` field the drops add included, so the line that is
+  // written is a line that was measured and the bound holds at the threshold. Nothing is left to drop once the
+  // entries are gone: only the servers remain, and those are the API's own bounded list.
+  for (;;) {
+    const candidate = omitted === 0 ? line : { ...line, withheldOmitted: omitted };
+    if (lineBytes(candidate) <= MCP_STATUS_MAX_BYTES || withheld.length === 0) return candidate;
     withheld.pop();
     omitted += 1;
   }
-  return omitted === 0 ? line : { ...line, withheldOmitted: omitted };
 }
 
 /**
