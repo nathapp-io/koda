@@ -3,7 +3,7 @@
   "feature": "thread-mcp",
   "branchName": "feat/thread-mcp",
   "createdAt": "2026-12-03T06:08:21.684Z",
-  "updatedAt": "2026-12-03T06:27:55.478Z",
+  "updatedAt": "2026-12-03T06:52:54.039Z",
   "userStories": [
     {
       "id": "US-001",
@@ -92,14 +92,17 @@
         "prisma"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Security-critical admin access and approval replay plus cross-module host rules and singleton persistence require isolated TDD."
+        "reasoning": "Security-critical admin access and approval replay plus cross-module host rules and singleton persistence require isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/auth/two-factor/instance-security.controller.ts",
@@ -155,7 +158,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "3ef7630586083cf9f304925c0cbdad840ef00059"
     },
     {
       "id": "US-003",
