@@ -1,0 +1,118 @@
+import type { ThreadAssign } from '../common/thread-jobs';
+import type { RunnerCapabilities } from '../common/protocol';
+import { FleetCommandType, FleetJobState } from '../../common/enums';
+import type { PlacementRunnerRow } from './domain/fleet-job.domain';
+import { PlacementService } from './placement.service';
+import { canAttachThreadMcp, withThreadMcp } from './thread-mcp-assign';
+
+const docs = {
+  id: 'docs', url: 'https://docs.example/mcp', headers: { 'X-Org': 'koda' }, tokenHeader: 'Authorization',
+  tokenScheme: 'bearer' as const, allowedTools: null, timeoutMs: 30_000, instructions: null,
+  approvedTools: { search: '0123456789abcdef' }, readOnlyTools: ['search'],
+};
+const thread = (over: Partial<ThreadAssign> = {}): ThreadAssign => ({
+  threadId: 't1', action: 'SESSION', kind: 'REPO', mode: 'read', feature: 'auth', resume: false,
+  instructions: 'go', backend: { kind: 'native', model: 'm1' }, skills: [], initialMessage: null,
+  ...over,
+});
+const caps = (over: Partial<RunnerCapabilities> = {}): RunnerCapabilities => ({
+  nax: { version: '1.0.0', protocols: ['native'] },
+  sandbox: { available: true, probedAt: '2026-12-01T00:00:00.000Z' },
+  profiles: {}, credentials: [], tools: { git: true, gh: true, glab: true }, executors: ['host'],
+  threadBackends: { native: ['m1'], acp: ['claude'] }, threadMcp: true,
+  ...over,
+} as RunnerCapabilities);
+
+describe('thread MCP assignment helpers (US-007)', () => {
+  it('AC-1: allows a native SESSION REPO thread with threadMcp capability', () => {
+    expect(canAttachThreadMcp(thread(), caps())).toBe(true);
+  });
+
+  it('AC-2: allows a native SESSION WORKSPACE thread with threadMcp capability', () => {
+    expect(canAttachThreadMcp(thread({ kind: 'WORKSPACE' }), caps())).toBe(true);
+  });
+
+  it('AC-3: rejects an ACP backend', () => {
+    expect(canAttachThreadMcp(thread({ backend: { kind: 'acp', agent: 'claude' } }), caps())).toBe(false);
+  });
+
+  it('AC-4: rejects an action other than SESSION', () => {
+    expect(canAttachThreadMcp(thread({ action: 'PUBLISH' }), caps())).toBe(false);
+  });
+
+  it('AC-5: rejects a runner without threadMcp', () => {
+    expect(canAttachThreadMcp(thread(), caps({ threadMcp: undefined }))).toBe(false);
+  });
+
+  it('AC-6: attaches project MCP settings without adding any other fields', () => {
+    expect(withThreadMcp(thread(), { servers: [docs], privateHosts: ['mcp.lan'] })).toEqual({
+      ...thread(), mcp: { servers: [docs], privateHosts: ['mcp.lan'] },
+    });
+  });
+
+  it('AC-7: leaves a thread without an MCP property when no enabled server exists', () => {
+    const source = thread();
+    expect(withThreadMcp(source, { servers: [], privateHosts: [] })).toBe(source);
+    expect(withThreadMcp(source, { servers: [], privateHosts: [] })).not.toHaveProperty('mcp');
+  });
+});
+
+/** A minimal in-memory placement fixture that reaches assign without a database. */
+function placementFixture(threadAssign: ThreadAssign, capabilities: RunnerCapabilities) {
+  const now = new Date('2026-12-01T00:00:00.000Z');
+  const job = {
+    id: 'j1', projectId: 'p1', repoId: 'repo1', ref: 'trunk', command: 'THREAD', feature: 'thread-t1',
+    planFrom: null, profiles: [], maxCostUsd: '5', bashMode: 'raw', approvalTimeoutSec: 600,
+    selectorLabels: [], pinnedRunnerId: null, requestedById: 'u1', queuedAt: now, assignedAt: null, startedAt: null,
+    finishedAt: null, cancelRequestedAt: null, naxRunId: null, naxLogRunId: null, naxCostRunId: null, progress: null,
+    currentStoryId: null, currentPhase: null, costSpentUsd: '0', costCarriedUsd: '0', firstStartedAt: null,
+    cancelReason: null, scheduleId: null, coalescedCount: 0, scheduleCountedAt: null, lastHeartbeatAt: null,
+    finishResult: null, escalationReason: null, exitCode: null, resultBranch: null, resultSha: null, resultPrUrl: null,
+    wipPush: null, stories: null, storiesTruncated: false, postRun: null, workflow: null, configResult: null,
+    threadId: 't1', eventSeq: 0, ackedRunnerSeq: 0, attributedAt: null, updatedAt: now,
+    state: FleetJobState.QUEUED,
+  };
+  const runner = {
+    id: 'r1', name: 'runner', enabled: true, lastSeenAt: now, bootedAt: now, labels: [], capacity: 1, bootId: 'boot',
+    protocolVersion: 4, threadCapacity: 2, capabilities,
+  } as PlacementRunnerRow;
+  const repo = {
+    findRepo: vi.fn(async () => ({ id: 'repo1', projectId: 'p1', provider: 'github' as const, owner: 'acme', name: 'app', defaultBranch: 'trunk', githubInstallationId: null })),
+    lockById: vi.fn(async () => job), findPlacementRunners: vi.fn(async () => [runner]), lockRunners: vi.fn(async () => ['r1']),
+    findActiveLoads: vi.fn(async () => []), findThreadAssign: vi.fn(async () => threadAssign),
+    findProjectWeb: vi.fn(async () => null), findProjectMcp: vi.fn(async () => ({ servers: [docs], privateHosts: ['mcp.lan'] })),
+    findRuleOverride: vi.fn(async () => null), casAssign: vi.fn(async () => 1), findById: vi.fn(async () => job),
+    pinThreadRunner: vi.fn(async () => undefined), createCommand: vi.fn(async (value: unknown) => value),
+  };
+  const service = new PlacementService(
+    repo as never, { record: vi.fn(async () => ({ live: {} })) } as never,
+    { publish: vi.fn() } as never, { notify: vi.fn() } as never,
+    { snapshot: vi.fn(async () => ({ runnerPaused: () => false, match: () => null })) } as never,
+    { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) } as never,
+    { threadsEnabled: true, runnerOfflineSec: 90 } as never,
+    { githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as never,
+    {} as never, {} as never,
+  );
+  return { service, repo, now };
+}
+
+describe('PlacementService thread MCP gate (US-007)', () => {
+  it('AC-12: does not read project MCP settings for an ACP THREAD assignment', async () => {
+    const { service, repo, now } = placementFixture(
+      thread({ backend: { kind: 'acp', agent: 'claude' } }),
+      caps({ threadBackends: { native: ['m1'], acp: ['claude'] } }),
+    );
+    expect(await service.placeJob('j1', now)).toMatchObject({ assigned: true });
+    expect(repo.findProjectMcp).not.toHaveBeenCalled();
+  });
+
+  it('attaches MCP only to an eligible native session assignment', async () => {
+    const { service, repo, now } = placementFixture(thread(), caps());
+    expect(await service.placeJob('j1', now)).toMatchObject({ assigned: true });
+    expect(repo.createCommand).toHaveBeenCalledWith(expect.objectContaining({
+      type: FleetCommandType.ASSIGN,
+      payload: expect.objectContaining({ thread: expect.objectContaining({ mcp: { servers: [docs], privateHosts: ['mcp.lan'] } }) }),
+    }));
+    expect(repo.findProjectMcp).toHaveBeenCalledWith('p1');
+  });
+});

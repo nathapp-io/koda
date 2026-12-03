@@ -10,6 +10,7 @@ import { FleetCommandAckResult, FleetCommandType, FleetJobState, FleetJobKind } 
 import type { RunnerCapabilities, BashMode, RuleOverrideAssign } from '../common/protocol';
 import { ACTIVE_STATES, RUNNER_HELD_STATES } from './job-state';
 import type { ThreadAssign } from '../common/thread-jobs';
+import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
 import { PROJECT_CODE_LIMITS, THREAD_LIMITS } from '../common/thread-jobs';
 import { reviewFeature } from '../common/review-jobs';
 import { DELIVERABLE_STATUSES, deliveryText, MAX_DELIVERED_NOTES } from '../assistant/actions/outcome-delivery';
@@ -17,14 +18,23 @@ import { requestOutcomeNote } from '../assistant/requests/request-outcome-note';
 import { handoffRecordOf } from '../common/handoff-record';
 import type { ConfigJobResult } from '../common/config-jobs';
 import type { FlowStep } from '../flows/flow-steps';
+import { PROJECT_MCP_SERVERS_MAX } from '../../projects/mcp/project-mcp.domain';
 import {
   ActiveJobRef, agentInputOf, agentResultOf, DuplicateActiveJobError, fixOutcomeOf, FleetArtifactRecord, FleetCommandRecord, FleetJobEventRecord, FleetJobFilters, FixReady,
   FleetJobPrRulings, FleetJobPatch, FleetJobPostRun, FleetJobRecord, FleetJobStory, FleetJobWorkflow, FleetRepoRef, IFleetJobRepository, JobRuleOverrideSummary, NewFleetJob,
-  PlacementRunnerRow, ProjectWebSettings, QueuedCursor, QueuedScanFilter,
+  PlacementRunnerRow, ProjectMcpForAssign, ProjectWebSettings, QueuedCursor, QueuedScanFilter,
 } from './domain/fleet-job.domain';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const stringRecord = (value: unknown): Record<string, string> => {
+  if (!isRecord(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+};
+
+const stringList = (value: unknown): string[] | null =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : null;
 
 /**
  * US-008 (#370): the stored summary of an assigned rule override. The column is unconstrained JSON, so it is
@@ -100,6 +110,37 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       where: { id: projectId },
       select: { webEnabled: true, webSearchBackend: true, webSearchBaseUrl: true },
     });
+  }
+
+  /** Non-secret enabled MCP settings for an eligible native thread, plus the instance allowlist. */
+  async findProjectMcp(projectId: string): Promise<ProjectMcpForAssign> {
+    const [servers, setting] = await Promise.all([
+      this.db.projectMcpServer.findMany({
+        where: { projectId, enabled: true },
+        orderBy: { serverId: 'asc' },
+        take: PROJECT_MCP_SERVERS_MAX,
+        select: {
+          serverId: true, url: true, headers: true, tokenHeader: true, tokenScheme: true, allowedTools: true,
+          timeoutMs: true, instructions: true, approvedTools: true, readOnlyTools: true,
+        },
+      }),
+      this.db.instanceSecuritySetting.findUnique({ where: { id: 'default' }, select: { mcpPrivateHosts: true } }),
+    ]);
+    return {
+      servers: servers.map((server) => ({
+        id: server.serverId,
+        url: server.url,
+        headers: stringRecord(server.headers),
+        tokenHeader: server.tokenHeader,
+        tokenScheme: server.tokenScheme as ThreadMcpServerAssign['tokenScheme'],
+        allowedTools: stringList(server.allowedTools),
+        timeoutMs: server.timeoutMs,
+        instructions: server.instructions,
+        approvedTools: stringRecord(server.approvedTools),
+        readOnlyTools: stringList(server.readOnlyTools) ?? [],
+      })),
+      privateHosts: stringList(setting?.mcpPrivateHosts) ?? [],
+    };
   }
 
   async findRepo(repoId: string): Promise<FleetRepoRef | null> {
