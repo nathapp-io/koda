@@ -6,7 +6,7 @@ import { createHmac } from 'crypto';
 import { AgentAuthProvider } from '../agent-auth.provider';
 import { PrismaAuthRepository } from '../prisma-auth.repository';
 import { AUTH_CFG, IAuthConfig } from '../../config/auth.config';
-import { RUNNER_KEY_PREFIX, RUNNER_ROUTE_KEY } from './runner-route.decorator';
+import { RUNNER_KEY_PREFIX, RUNNER_ROUTE_KEY, RUNNER_USER_FORBIDDEN_KEY } from './runner-route.decorator';
 import type { RunnerDomain } from '../domain/auth.domain';
 import type { RunnerPrincipal } from '../principal/koda-principal.types';
 
@@ -42,9 +42,11 @@ export class CombinedAuthGuard extends JwtAuthGuard {
       return true;
     }
     if (isRunnerRoute) {
-      // A valid human JWT is authenticated but categorically cannot enter the runner API.
-      // Preserve 401 for absent/invalid credentials, and use 403 for a known non-runner principal.
-      if (bearer.split('.').length === 3) {
+      // A non-runner credential cannot enter the runner API: 401 `fleet.runnerAuth`, fail closed. A route that
+      // declares `@RunnerRouteRefusesUsers()` answers 403 instead once the JWT proves a known human principal
+      // (thread-images US-009 AC-8); absent or invalid credentials keep the 401 there too.
+      const refusesUsers = this.myReflector.getAllAndOverride<boolean>(RUNNER_USER_FORBIDDEN_KEY, [handler, clazz]) === true;
+      if (refusesUsers && bearer.split('.').length === 3) {
         await super.canActivate(context);
         throw new ForbiddenAppException({}, 'fleet.runnerAuth');
       }

@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiParam, ApiProduces, ApiResponse, ApiTag
 import { Principal } from '@nathapp/nestjs-auth';
 import type { Readable } from 'node:stream';
 import type { RunnerPrincipal } from '../../../auth/principal/koda-principal.types';
-import { RunnerRoute } from '../../../auth/guards/runner-route.decorator';
+import { RunnerRoute, RunnerRouteRefusesUsers } from '../../../auth/guards/runner-route.decorator';
 import { RequiresGuard } from '../../../permissions/requires.guard';
 import { Requires } from '../../../permissions/requires.decorator';
 import { ThreadImagesService } from './thread-images.service';
@@ -18,6 +18,7 @@ type BinaryReply = {
 @ApiBearerAuth()
 @ApiProduces('application/octet-stream')
 @RunnerRoute()
+@RunnerRouteRefusesUsers()
 @UseGuards(RequiresGuard)
 @Controller('fleet/runner/jobs')
 export class RunnerThreadImagesController {

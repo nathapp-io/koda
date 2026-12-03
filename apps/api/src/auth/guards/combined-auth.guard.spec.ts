@@ -5,13 +5,13 @@ import { IS_PUBLIC_KEY } from '@nathapp/nestjs-auth';
 import { AppException, AuthException, ForbiddenAppException } from '@nathapp/nestjs-common';
 import { AUTH_CFG, IAuthConfig } from '../../config/auth.config';
 import { CombinedAuthGuard } from './combined-auth.guard';
-import { RUNNER_ROUTE_KEY } from './runner-route.decorator';
+import { RUNNER_ROUTE_KEY, RUNNER_USER_FORBIDDEN_KEY } from './runner-route.decorator';
 import type { PrismaAuthRepository } from '../prisma-auth.repository';
 import type { AgentAuthProvider } from '../agent-auth.provider';
 
-function makeReflector(isPublic = false, isRunnerRoute = false): Mocked<Reflector> {
+function makeReflector(isPublic = false, isRunnerRoute = false, refusesUsers = false): Mocked<Reflector> {
   return {
-    getAllAndOverride: vi.fn((key: string) => (key === IS_PUBLIC_KEY ? isPublic : key === RUNNER_ROUTE_KEY ? isRunnerRoute : undefined)),
+    getAllAndOverride: vi.fn((key: string) => (key === IS_PUBLIC_KEY ? isPublic : key === RUNNER_ROUTE_KEY ? isRunnerRoute : key === RUNNER_USER_FORBIDDEN_KEY ? refusesUsers : undefined)),
   } as unknown as Mocked<Reflector>;
 }
 
@@ -293,16 +293,8 @@ describe('CombinedAuthGuard', () => {
       expect(jwt).not.toHaveBeenCalled();
     });
 
-    it('rejects an authenticated human JWT on a runner route with 403', async () => {
-      const repo = makeAuthRepo({ id: 'agent-1', slug: 'bot', status: 'ACTIVE', apiKeyHash: 'x' }, runnerRow);
-      const guard = new CombinedAuthGuard(makeReflector(false, true), repo, makeConfig(), makeAgentAuthProvider());
-      const jwt = superSpy(guard);
-      await expect(guard.canActivate(buildContext(buildRequest('Bearer aaa.bbb.ccc')))).rejects.toBeInstanceOf(ForbiddenAppException);
-      expect(repo.findAgentByKeyHash).not.toHaveBeenCalled();
-      expect(jwt).toHaveBeenCalledTimes(1);
-    });
-
     it.each([
+      ['a JWT', 'Bearer aaa.bbb.ccc'],
       ['an agent key', 'Bearer ' + 'd'.repeat(64)],
       ['no credentials', ''],
     ])('rejects %s on a runner route with 401', async (_label, header) => {
@@ -311,6 +303,22 @@ describe('CombinedAuthGuard', () => {
       const jwt = superSpy(guard);
       await expect(guard.canActivate(buildContext(buildRequest(header)))).rejects.toBeInstanceOf(AuthException);
       expect(repo.findAgentByKeyHash).not.toHaveBeenCalled();
+      expect(jwt).not.toHaveBeenCalled();
+    });
+
+    it('answers 403 to a human JWT on a route that declares @RunnerRouteRefusesUsers (US-009 AC-8)', async () => {
+      const repo = makeAuthRepo({ id: 'agent-1', slug: 'bot', status: 'ACTIVE', apiKeyHash: 'x' }, runnerRow);
+      const guard = new CombinedAuthGuard(makeReflector(false, true, true), repo, makeConfig(), makeAgentAuthProvider());
+      const jwt = superSpy(guard);
+      await expect(guard.canActivate(buildContext(buildRequest('Bearer aaa.bbb.ccc')))).rejects.toBeInstanceOf(ForbiddenAppException);
+      expect(repo.findAgentByKeyHash).not.toHaveBeenCalled();
+      expect(jwt).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps 401 on that route for absent credentials', async () => {
+      const guard = new CombinedAuthGuard(makeReflector(false, true, true), makeAuthRepo(), makeConfig(), makeAgentAuthProvider());
+      const jwt = superSpy(guard);
+      await expect(guard.canActivate(buildContext(buildRequest('')))).rejects.toBeInstanceOf(AuthException);
       expect(jwt).not.toHaveBeenCalled();
     });
 
