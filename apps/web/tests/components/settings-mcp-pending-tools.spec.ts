@@ -54,6 +54,15 @@ describe('SettingsMcpPendingTools acceptance', () => {
     })
     app.unmount()
   })
+  test('unselected schema-changed pending tool retains its previously approved hash', async () => {
+    const changed = { ...server, approvedTools: { search: 'd'.repeat(64) } }
+    const app = mount({ server: changed })
+    await save(app)
+    expect(post).toHaveBeenCalledWith('/projects/web/mcp-servers/docs/approve', {
+      tools: [{ name: 'search', schemaHash: 'd'.repeat(64) }], readOnly: [],
+    })
+    app.unmount()
+  })
   test('AC-3: setting an approved tool read-only saves it in readOnly', async () => {
     const app = mount()
     await change(app, '[data-testid="mcp-readonly-lookup"]', true)
