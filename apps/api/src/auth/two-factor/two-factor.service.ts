@@ -1,10 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   OtpLibTwoFactorAuthProvider,
   TwoFactorAuthProvider,
   hashRecoveryCode,
 } from '@nathapp/nestjs-auth-2fa';
-import { TwoFactorInvalidException } from '@nathapp/nestjs-common';
+import { TwoFactorInvalidException, TwoFactorUnavailableException } from '@nathapp/nestjs-common';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
@@ -31,6 +31,7 @@ import { RecoveryCodeService } from './recovery-code.service';
 @Injectable()
 export class TwoFactorService {
   private readonly totp: OtpLibTwoFactorAuthProvider;
+  private readonly logger = new Logger(TwoFactorService.name);
 
   constructor(
     private readonly repo: PrismaTwoFactorRepository,
@@ -140,8 +141,8 @@ export class TwoFactorService {
     if (typeof code !== 'string' || code.length === 0) throw new TwoFactorInvalidException();
 
     // Always awaited: the replay store answers through a promise, and an un-awaited one is truthy.
-    const valid = await this.totp.verify(code, { secret: decryptToken(row.secretEncrypted, key) });
-    if (!valid) throw new TwoFactorInvalidException();
+    const secret = decryptToken(row.secretEncrypted, key);
+    if (!(await this.verifyOrUnavailable(code, secret))) throw new TwoFactorInvalidException();
 
     const recoveryCodes = await this.audit.audited(
       async () => {
@@ -243,6 +244,21 @@ export class TwoFactorService {
     );
 
     return { recoveryCodes };
+  }
+
+  /**
+   * #572: a provider error is not a wrong code. When the replay store cannot be reached, `verify` rejects;
+   * answer 503/40009 ("try again later") the way the core force guard does since 4.10, instead of letting
+   * it surface as a 500. A code the provider refuses still answers 403/40006 at the caller. Only the
+   * error's message is logged: never the code or the secret.
+   */
+  private async verifyOrUnavailable(code: string, secret: string): Promise<boolean> {
+    try {
+      return await this.totp.verify(code, { secret });
+    } catch (error) {
+      this.logger.error(`Two-factor verification failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw new TwoFactorUnavailableException();
+    }
   }
 }
 

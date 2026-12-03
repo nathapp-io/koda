@@ -170,7 +170,7 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'Unknown, expired, spent or wrong-kind challenge' })
   @ApiResponse({ status: 403, description: 'Missing or wrong two-factor code' })
   @ApiResponse({ status: 409, description: 'Nothing is pending, or two-factor authentication is already on' })
-  @ApiResponse({ status: 503, description: 'This server cannot offer two-factor authentication' })
+  @ApiResponse({ status: 503, description: 'This server cannot offer two-factor authentication, or the code could not be checked; retry later' })
   @Public()
   @TwoFactorChallengeKind('enrollment')
   @UseGuards(RequiresGuard, TwoFactorChallengeGuard)

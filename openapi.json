@@ -220,7 +220,7 @@
             "description": "Nothing is pending, or two-factor authentication is already on"
           },
           "503": {
-            "description": "This server cannot offer two-factor authentication"
+            "description": "This server cannot offer two-factor authentication, or the code could not be checked; retry later"
           }
         },
         "summary": "Complete the two-factor enrollment a sign-in demanded and sign in",
@@ -601,7 +601,7 @@
             "description": "Nothing is pending, or two-factor authentication is already on"
           },
           "503": {
-            "description": "This server cannot offer two-factor authentication"
+            "description": "This server cannot offer two-factor authentication, or the code could not be checked; retry later"
           }
         },
         "security": [

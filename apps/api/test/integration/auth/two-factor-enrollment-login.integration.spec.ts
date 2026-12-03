@@ -12,6 +12,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
+import { PrismaTotpReplayStore } from '../../../src/auth/two-factor/prisma-totp-replay.store';
 
 /**
  * account-2fa US-008 — enrollment at sign-in while the instance requires a second factor.
@@ -195,6 +196,22 @@ describeDb('enrollment at sign-in with the encryption key set (PG)', () => {
     expect(result.refreshToken).toEqual(expect.any(String));
     expect(result.recoveryCodes).toHaveLength(10);
     await request(server).get('/api/auth/me').set('Authorization', `Bearer ${result.accessToken}`).expect(200);
+  });
+
+  it('#572: a TOTP replay-store failure answers 503/40009, issues no session and leaves enabledAt null', async () => {
+    await requireEnrollment(true);
+    const { challengeToken } = await enrollmentChallenge();
+    const { secret } = data<Setup>(await setup(challengeToken).expect(200));
+    const consume = vi.spyOn(app.get(PrismaTotpReplayStore), 'consume').mockRejectedValueOnce(new Error('store unavailable'));
+    try {
+      const response = await enroll({ challengeToken, '2fa': authenticator.generate(secret) }).expect(503);
+      expect(response.body.ret).toBe(40009);
+      expect(consume).toHaveBeenCalledTimes(1);
+      expect(await sessions()).toBe(0);
+      expect((await factor())?.enabledAt ?? null).toBeNull();
+    } finally {
+      consume.mockRestore();
+    }
   });
 
   it('AC-6: the completed enrollment sets enabledAt on the user factor row', async () => {

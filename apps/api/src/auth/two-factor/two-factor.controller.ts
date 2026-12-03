@@ -82,7 +82,7 @@ export class TwoFactorController {
   @ApiResponse({ status: 401, description: 'Missing, invalid or session-less token' })
   @ApiResponse({ status: 403, description: 'The two-factor code is incorrect' })
   @ApiResponse({ status: 409, description: 'Nothing is pending, or two-factor authentication is already on' })
-  @ApiResponse({ status: 503, description: 'This server cannot offer two-factor authentication' })
+  @ApiResponse({ status: 503, description: 'This server cannot offer two-factor authentication, or the code could not be checked; retry later' })
   @UseGuards(RequiresGuard)
   @Requires('auth.twoFactor.manage')
   @Throttle({ default: { limit: AUTH_LOGIN_LIMIT, ttl: AUTH_LOGIN_TTL_MS } })

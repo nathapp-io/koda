@@ -6,6 +6,7 @@ import { NathApplication } from '@nathapp/nestjs-app';
 import { hashRecoveryCode } from '@nathapp/nestjs-auth-2fa';
 import { PrismaTwoFactorChallengeStore } from '../../../src/auth/two-factor/two-factor-challenge.store';
 import { PrismaTwoFactorRepository } from '../../../src/auth/two-factor/prisma-two-factor.repository';
+import { PrismaTotpReplayStore } from '../../../src/auth/two-factor/prisma-totp-replay.store';
 import { PrismaAuthRepository } from '../../../src/auth/prisma-auth.repository';
 import { PrismaClient } from '../../../src/generated/prisma/client';
 import { grantBaseline } from '../../../src/permissions/test-helpers/permission-fixtures';
@@ -177,6 +178,20 @@ describeDb('account 2FA enable (PG)', () => {
 
     // `required` is US-007's instance setting; this app never turned it on.
     expect(data(response)).toEqual({ enabled: true, available: true, required: false, recoveryCodesRemaining: 10 });
+  });
+
+  it('#572: a TOTP replay-store failure answers 503 40009 and leaves the enrollment pending', async () => {
+    const secret = await enrol();
+    const consume = vi.spyOn(app.get(PrismaTotpReplayStore), 'consume').mockRejectedValueOnce(new Error('store unavailable'));
+    try {
+      const response = await enable(authenticator.generate(secret)).expect(503);
+      expect(response.body.ret).toBe(40009);
+      expect(consume).toHaveBeenCalledTimes(1);
+      expect((await row())?.enabledAt ?? null).toBeNull();
+      expect(await recoveryCodes()).toHaveLength(0);
+    } finally {
+      consume.mockRestore();
+    }
   });
 
   it('AC-5: a code outside the window answers 403 40006 and leaves the enrollment pending', async () => {
