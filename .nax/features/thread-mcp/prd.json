@@ -3,7 +3,7 @@
   "feature": "thread-mcp",
   "branchName": "feat/thread-mcp",
   "createdAt": "2026-12-03T06:08:21.684Z",
-  "updatedAt": "2026-12-03T09:08:12.616Z",
+  "updatedAt": "2026-12-03T09:20:24.993Z",
   "userStories": [
     {
       "id": "US-001",
@@ -736,14 +736,17 @@
       "dependencies": [
         "US-009"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "SSRF defense, DNS/address normalization, mapped IPv6 and allowlist/redirect enforcement are security-critical network code."
+        "reasoning": "SSRF defense, DNS/address normalization, mapped IPv6 and allowlist/redirect enforcement are security-critical network code.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/webhook/outbound/address-classifier.ts"
@@ -758,7 +761,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "3ac20f2a8538c1254590cbdbca9db4a56bd75701"
     },
     {
       "id": "US-011",
