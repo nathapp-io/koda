@@ -440,6 +440,33 @@
         "keyMissing": "尚未配置搜索密钥。",
         "providerKeysLink": "管理提供商密钥",
         "vaultOff": "凭据保险库不可用。"
+      },
+      "mcp": {
+        "title": "MCP 服务器",
+        "description": "配置原生线程可用的远程 MCP 服务器。令牌保存在凭据保险库中。",
+        "empty": "尚未配置 MCP 服务器。",
+        "addTitle": "添加 MCP 服务器",
+        "editTitle": "编辑 MCP 服务器",
+        "serverId": "服务器 ID",
+        "url": "服务器 URL",
+        "headers": "静态请求头（JSON）",
+        "headersInvalid": "请求头必须是有效的 JSON 对象。",
+        "tokenHeader": "保险库令牌请求头",
+        "tokenScheme": "令牌方案",
+        "allowedTools": "允许的工具（逗号分隔）",
+        "timeoutMs": "超时时间（毫秒）",
+        "enabled": "启用",
+        "instructions": "说明",
+        "add": "添加服务器",
+        "edit": "编辑",
+        "save": "保存服务器",
+        "remove": "移除",
+        "removeConfirm": "确定移除 MCP 服务器 {serverId}？",
+        "removeConfirmBody": "线程将无法再使用此服务器。",
+        "tokenAvailable": "保险库密钥 mcp-{serverId} 已就绪。",
+        "tokenMissing": "缺少保险库密钥 {provider}。",
+        "vaultOff": "凭据保险库不可用。",
+        "pendingApproval": "此更改正在等待审批。"
       }
     },
     "members": {

@@ -3,6 +3,7 @@ import { ApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import SettingsDangerZoneCard from '~/components/SettingsDangerZoneCard.vue'
 import SettingsWebCard from '~/components/SettingsWebCard.vue'
+import SettingsMcpCard from '~/components/SettingsMcpCard.vue'
 import { settingsTab } from '~/lib/settings-tabs'
 
 definePageMeta({ layout: 'default' })
@@ -135,6 +136,7 @@ const { data: projectData, pending: loadingProject, error: projectError, refresh
           :project="projectData"
           @saved="refreshProject()"
         />
+        <SettingsMcpCard v-if="projectData" :slug="slug" />
         <SettingsDangerZoneCard v-if="projectData" :project="projectData" />
       </TabsContent>
 

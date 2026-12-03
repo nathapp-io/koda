@@ -440,6 +440,33 @@
         "keyMissing": "No search key is configured.",
         "providerKeysLink": "Manage provider keys",
         "vaultOff": "The credential vault is unavailable."
+      },
+      "mcp": {
+        "title": "MCP servers",
+        "description": "Configure remote MCP servers available to native threads. Tokens are stored in the credential vault.",
+        "empty": "No MCP servers configured.",
+        "addTitle": "Add MCP server",
+        "editTitle": "Edit MCP server",
+        "serverId": "Server ID",
+        "url": "Server URL",
+        "headers": "Static headers (JSON)",
+        "headersInvalid": "Headers must be a valid JSON object.",
+        "tokenHeader": "Vault token header",
+        "tokenScheme": "Token scheme",
+        "allowedTools": "Allowed tools (comma-separated)",
+        "timeoutMs": "Timeout (milliseconds)",
+        "enabled": "Enabled",
+        "instructions": "Instructions",
+        "add": "Add server",
+        "edit": "Edit",
+        "save": "Save server",
+        "remove": "Remove",
+        "removeConfirm": "Remove MCP server {serverId}?",
+        "removeConfirmBody": "Threads will no longer be able to use this server.",
+        "tokenAvailable": "Vault key mcp-{serverId} is available.",
+        "tokenMissing": "Vault key {provider} is missing.",
+        "vaultOff": "The credential vault is unavailable.",
+        "pendingApproval": "This change is waiting for approval."
       }
     },
     "members": {
