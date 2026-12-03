@@ -3,7 +3,7 @@
   "feature": "thread-mcp",
   "branchName": "feat/thread-mcp",
   "createdAt": "2026-12-03T06:08:21.684Z",
-  "updatedAt": "2026-12-03T06:08:21.684Z",
+  "updatedAt": "2026-12-03T06:27:55.478Z",
   "userStories": [
     {
       "id": "US-001",
@@ -21,14 +21,17 @@
         "capabilities"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Shared type additions and one strict capability flag follow the existing threadImages pattern; this story does not implement credential, authorization or session-lifecycle decisions."
+        "reasoning": "Shared type additions and one strict capability flag follow the existing threadImages pattern; this story does not implement credential, authorization or session-lifecycle decisions.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "packages/fleet-protocol/src/threads.ts",
@@ -54,7 +57,11 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "7ae31ef81429dd241e36a1ce4b7d4bff337e750a"
     },
     {
       "id": "US-002",
@@ -145,7 +152,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-003",
@@ -229,7 +239,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-004",
@@ -303,7 +316,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-005",
@@ -364,7 +380,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-006",
@@ -408,7 +427,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-007",
@@ -477,7 +499,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-008",
@@ -572,7 +597,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-009",
@@ -642,7 +670,10 @@
         }
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-010",
@@ -692,7 +723,10 @@
         "apps/runner/test/unit/thread-mcp-fetch.spec.ts"
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-011",
@@ -754,7 +788,10 @@
         }
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-012",
@@ -807,7 +844,10 @@
         "apps/runner/test/unit/thread-mcp-session.spec.ts"
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-013",
@@ -862,7 +902,10 @@
         "When the same server/name is withheld more than once during prewarm, status contains only one entry for that pair."
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-014",
@@ -922,7 +965,10 @@
         }
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-015",
@@ -992,7 +1038,10 @@
         }
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-016",
@@ -1061,7 +1110,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-017",
@@ -1119,7 +1171,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-018",
@@ -1176,7 +1231,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-019",
@@ -1238,7 +1296,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     }
   ],
   "analysis": "This is an enhancement to an existing Bun/Turborepo client-server monorepo, not a greenfield service. Discovery used direct Read/Grep/Glob because the codebase-memory MCP tools were not exposed in this session; no graph index, git revision, dependency installation, or runtime test result is claimed. The execution root is /Users/williamkhoo/workspace/subrina-coder/projects/koda/repos/koda. The supplied 19-story decomposition and dependency graph are binding even where a story touches shared/root files with workdir apps/api or apps/runner. All listed paths are repository-relative.\n\nArchitecture and ownership: apps/api owns persistence, permissions, approval commands, vault resolution, placement and transcript folding. apps/runner owns MCP connections and discovery, immutable-base repo reads, provider construction, credential consumption and session lifetime. apps/web is a Nuxt 4 SSR/Vue client, NOT Next.js: .nax/mono/apps/web/context.md:17-26 and the actual Vue components establish this despite the automatically detected context. It uses hand-written Nuxt composables and no generated web client. The implementation should reuse @nathapp/nax-agent/mcp 0.95.2, not recreate its MCP protocol client, provider lock/hash admission, or pool logic. MCP applies only to native threads. Repo servers are REPO-only, read from the base commit; project HTTP servers may be supplied to any native thread kind. Project, REPO and WORKSPACE eligibility must not inherit the web feature's WORKSPACE exclusion.\n\nProtocol and compatibility (US-001/009): packages/fleet-protocol/src/threads.ts:118-157 contains ThreadAssign including optional web and repository-code fields; :169-191 defines the 65536-byte line bound and ThreadRunnerLine. packages/fleet-protocol/src/index.ts:13 already re-exports threads, :66-114 declares RunnerCapabilities, and :358 carries ThreadAssign on ASSIGN. Optional mcp/threadMcp fields preserve old API/runner compatibility without a protocol-version bump. apps/api/src/fleet/common/capabilities-core.ts:178-254 destructures flags, rejects non-true supplied threadWeb/threadImages and conditionally copies accepted flags; threadMcp must follow these strict flags, NOT providerVault/threadModes' drop-invalid behavior. apps/api/src/fleet/common/capabilities-thread.spec.ts:24-54 is the unit harness. apps/api/src/fleet/common/thread-jobs.ts:2-8 already type-re-exports ThreadAssign; new MCP API types must be imported directly with import type from @nathapp/fleet-protocol, never as runtime workspace imports or new entries through that mirror. Old reports omit threadMcp, so old runners receive no project MCP block and keep running.\n\nPersistence and migrations (US-002/003): apps/api/prisma/schema.prisma:100-104 has the singleton InstanceSecuritySetting with requireTwoFactor but no MCP hosts. Add mcpPrivateHosts JSON default [] using migration 20261223091000_instance_mcp_private_hosts without changing the existing setting's public shape or resetting its value. Add ProjectMcpServer and Project relation with migration 20261223090000_project_mcp_servers: cuid id, projectId FK onDelete Cascade, per-project unique serverId, HTTP endpoint/configuration, approved/readOnly/pending JSON, enabled flag and timestamps as specified. New data access belongs in a module-private repository, and ProjectMcpModule exports ProjectMcpService only (.nax/rules/api-data.md:28-63). Model/client imports come from src/generated/prisma/client rather than @prisma/client; transparent transactions use txManager.run and no explicit tx arguments (.nax/rules/api-data.md:80-103). Project uniqueness uses isUniqueViolation rather than meta.target. Project deletion is generally soft-delete by repository policy; the cascade AC is about database referential deletion, not permission to change existing project soft-delete semantics. Regenerate the Prisma client before repository code; test schema setup uses db push, but production still requires both committed SQL migrations. Check migration/schema diff for the new fields/model, then regenerate OpenAPI/CLI using root bun run generate (package.json:21-25); never hand-edit generated client files. No migration is needed for session.mcp because ChatThread.session already stores JSON.\n\nAdmin setting plumbing (US-002/004): apps/api/src/auth/two-factor/instance-security.controller.ts:23-60 shows RequiresGuard, instance.security.read/update, JsonResponse and ApprovalRouteGate with projectId:null. instance-security-route.commands.ts:11-43 shows registry variants, parseBody on replay and ActorPrincipalLoader; extend it with a distinct mcp-hosts variant rather than overloading the old route body. instance-security.service.ts:26-61 reads/writes through PrismaTwoFactorRepository and AuditRecorder. The repository currently selects only requireTwoFactor and upserts only that field (prisma-two-factor.repository.ts:341-361), so the service extension needs matching repository row/read/write support, not direct Prisma in the service. The hosts update must preserve requireTwoFactor, and the old update must not erase hosts. two-factor.module.ts:92-108 already exports InstanceSecurityService, making a legal cross-module dependency available for project validation; add the new controller to registration. Host grammar/matching exists nowhere under apps/api/src/projects/mcp today. Implement it there and independently in the runner with shared test vectors (no runtime API dependency). Canonical host names, bracketed compressed IPv6, effective default ports, all-port entries, 50-entry cap and deduplication are important. API validation must never DNS-resolve or connect to an admin URL; runtime DNS policy belongs exclusively to the runner.\n\nProject administration and approval integrity (US-003/004/005): apps/api/src/fleet/schedules/project-fleet-schedules.controller.ts:35-49 and :66-135 are the route template: membership guard must run before RequiresGuard, CurrentProject supplies the scope, writes carry @ApprovalGated plus registered route command variants. Use existing project.read/project.update keys, not new permission keys or role shortcuts. Register ProjectMcpModule in app.module.ts and import it into ThreadIngestModule. CRUD defaults, conflict handling, immutable serverId, project isolation and DTO mapping are API-owned. Add English/Chinese API keys and return validation errors naming the offending field. Validate the merged effective PATCH configuration, especially case-insensitive headers/tokenHeader conflicts, URL rules and all field bounds. A real change of url, headers, tokenHeader or tokenScheme clears approvedTools, readOnlyTools and pendingTools; changing timeout/instructions/enabled/allowedTools does not. Approve replaces the complete approved map and read-only list, removes approved names from pending, and permits empty revocation. Do not require approved hashes to already be pending. replacePendingTools is the service seam for ingest: last entry wins per tool name, matching approved hashes are suppressed, unknown server ids do nothing, and project scoping must prevent cross-project mutation. Endpoint edits and approvals should not expose a repository or plaintext tokens.\n\nVault isolation (US-006/012/015): ProviderCredentialsService.keyStatus calls resolve (apps/api/src/fleet/provider-credentials/provider-credentials.service.ts:81-101). resolve currently prioritizes REPO/PROJECT/GLOBAL (or PROJECT/GLOBAL without repo). Only mcp-* must lose GLOBAL; tavily/model credentials remain unchanged. availableProviders at :112-128 is deliberately not changed and may still count GLOBAL MCP metadata. Existing global MCP rows remain storable, but cannot grant a key or make the status available. Provider ids have a 48-character pattern; mcp- plus the serverId cap of 44 preserves it. Never put tokens in ASSIGN, status, logs, journal or browser forms; use vault metadata/status, the existing grant path and ThreadProviderKeys. apps/runner/src/thread/thread-job-run.ts:762-789 exposes serveProviderKeys, granted and key closures with halt guards; CredentialBroker.providerKey is apps/runner/src/credentials/broker.ts:256. MCP resolves key('mcp-'+id) only after a positive grant and never falls back to host/global credentials for a project URL.\n\nPlacement (US-007): apps/api/src/fleet/jobs/placement.service.ts:301-331 performs existing transaction-scoped CAS assignment, attaches koda tools/repo code then web, builds a payload and creates the ASSIGN command. Add the MCP eligibility/read/attach block immediately after web, preserving CAS, row locks, notifications and budget gating. apps/api/src/fleet/jobs/thread-web-assign.ts:6-10 is a template but excludes WORKSPACE and must NOT be copied literally for MCP. apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:98-103 and domain/fleet-job.domain.ts:411 show findProjectWeb; add findProjectMcp with enabled project servers and singleton privateHosts, mapped to non-secret protocol types. No read at all for ACP/non-SESSION/no-capability assignments. placement.service.project-thread.spec.ts:27-69 provides injectable collaborators and :91-100 pins no web read for ACP. Cover the actual placeJob-to-command seam with real persistence, not only the pure helper. Existing fake repository fixtures may need the added method without weakening their regression assertions.\n\nIngest and live refresh (US-008): apps/api/src/fleet/threads/ingest/thread-line.ts:172-180 holds ThreadLine/ParsedThreadLine and :203-234 shows NUL sanitization and field validators; add a tolerant MCP parser, not a fatal whole-stream schema. apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts:35 stores session fields, :52-58 defines the constructor and :91-190 folds under job/thread row locks and txManager.run; stale means terminal job OR lease mismatch (:113-115). Add the MCP branch before the assistant fallback, delegate to mcp-status-fold.ts, and mark threadChanged so live subscribers refresh. Session updates require same-job/non-stale ownership, while pending-tools updates must still occur for an older/stale line. Do not conflate these gates or skip pending discovery on replay. :493-539 keeps same-job resumed/contextReset/notices on close and failure; preserve mcp using the same ownership rule. The fold must call ProjectMcpService rather than another module's repository. thread-ingest.module.ts:25-36 registers the ingest repository and must import ProjectMcpModule for its new constructor argument. Update both direct-construction unit specs named by the design with a service stub, retaining every old assertion. Domain ThreadSession and DTO session schema (apps/api/src/fleet/threads/dto/thread.dto.ts:61) need optional MCP exposure; no old-session payload is required to have it. 50 servers/200 withheld cap and valid 16-hex hashes prevent untrusted JSON from becoming unbounded admin state. Pending replacement is last-write-wins across sessions, not an aggregate.\n\nRunner parsing and network safety (US-009/010): apps/runner/package.json:39-41 currently pins nax-agent and nax-agent-acp to 0.95.0; bump both exactly to 0.95.2 and refresh bun.lock. Do not edit generated guidance or the read-only .nax context pin note. assign-parser.ts:1-8 imports the existing web sanitizer; assign-web.ts:47-70 validates its block but rejects malformed web wholesale. MCP's AC instead requires dropping malformed individual servers while retaining good ones and defaulting a malformed privateHosts list to []; do not unintentionally copy web's rejection policy. nax-probe.ts:217-235 adds support flags to the bounded report; update both exact report expectations, retaining all other keys. The address classifier at apps/api/src/webhook/outbound/address-classifier.ts:15-30 supplies the exact blocked ranges; it documents mapped IPv6/native BlockList pitfalls (:6-14). Mirror the ranges in the Bun runner, including dotted AND hex IPv4-mapped addresses, without importing the API. createMcpFetch must run policy for every request from every HTTP MCP source, reject any blocked answer of a non-allowlisted DNS lookup, avoid lookup for IP literals, allow plain HTTP only on allowlisted hosts, set redirect:manual and reject every 3xx. Use injected lookup/fetch for unit tests, not external DNS. DNS check-to-connect rebinding remains a declared residual risk; do not claim address pinning. Stdio is outside this HTTP check and outside a new sandbox.\n\nRepo trust boundary (US-011): apps/runner/src/thread/thread-worktree.ts:79-96 distinguishes operational git failures from git refusals, and refSha is private. Export refSha with no behavioral change. resolveTip at :101-108 tries the agent-controlled feat branch first, so it MUST NOT be used for MCP config. Resolve origin/base then base^{commit}, validate GIT_REF_RE first, and read both JSON files by git show at the resolved sha, never readFile on the session worktree or host ~/.nax. A missing config/mcp key is silent; malformed config or operational git failure warns; absent/invalid lock withholds all HTTP tools and prevents stdio spawn without a server-id lock entry. Reserved web/koda ids are skipped. A lock entry may be empty and still authorizes starting that command server, but live tools remain hash-gated by nax. Use real isolated git fixtures when useful and injected failures for operational/no-path differences.\n\nSession construction and concurrency (US-012/013/014): apps/runner/src/thread/session-factory.ts:26-92 defines the factory seam, provider keys and open result; :169-233 validates native inputs and currently places toolProviders INSIDE the web conditional. Build MCP after native eligibility validation and before agent session creation; pass the web provider first when assigned, followed by MCP providers independently of web. MCP-only input must not create a web sandbox or webExposure. Preserve existing web-exposure snapshot behavior when web pieces were independently present. ACP returns before native validation (:173-179) and ignores MCP. The MCP module owns server normalization, repo-wins collisions, transient token headers, merged per-source locks, one retry attempt, clientName koda-runner and address-checked fetch. Prewarm all providers concurrently under one 20000 ms deadline; freeze late providers to [] so nativeBackend cannot reintroduce serial 15-second waits. Collect latest per-workdir pool events and deduplicate withheld by server/name. read filters on readOnly===true; ask/full retain tools with existing native approval behavior. Abort must reject and close once; build throws warn and degrade to no MCP, and any later session-open/resume/backend error must release a built pool. close is idempotent. The injectable buildThreadMcp and pool/provider/fetch seams permit deterministic fake-timer tests without a model API. A real local streamable-HTTP MCP integration must use the real pool/provider/fetch and approved schema hash, not mock the principal seam.\n\nRun lifecycle and stream limits (US-015): apps/runner/src/thread/thread-job-run.ts:427-479 and :514-562 contain the two sessions.open calls and stopped branches. REPO input uses its repository directory and ASSIGN ref; PROJECT/WORKSPACE never read repository config. Keep MCP algorithms in src/thread/mcp modules; thread-job-run.ts changes are call-site integration only. Route all collected warnings through lifecycle warn, pass halt signal, and write status immediately after createStream's started marker. pool.close must be wired into the same session ownership paths, including a halt/cancel landing while open resolves. startSessionClose at :1534-1544 already memoizes a close promise and finally stops tracked web; do not break bounded abandon/close, startup windows, worktree leases or pending transcript protection. ThreadEventWriter.started/closed/failed at thread-event-writer.ts:213-241 use sealed guards and appendRunner. New mcpStatus must trim description to 200 characters, serialize measured UTF-8 bytes, and remove tail withheld entries until the entire line is <=60000 bytes, adding the removed count to withheldOmitted; that leaves room under the protocol's 64 KiB limit and existing writer protections. Late listing/status activity must not append after sealing.\n\nWeb integration (US-016..019): SettingsWebCard.vue:9-35 shows permissions, encoded apiPath routes, key-status race protection and $api; it is a template, not a mandate to duplicate its rollback behavior where MCP AC requires keeping invalid edits. pages/[project]/settings.vue:133-140 places web before danger zone: insert MCP there. All requests through $api omit the /api prefix used by HTTP integration tests. New forms must use useConfirm for removal, never native confirm. pages/admin/security.vue:47-75 explains that $api unwraps a 202 into ApprovalRequestSummary without HTTP status; use pendingApproval(data, permissionKey) instead of reading a nonexistent response.status. Extend it with a separate hosts section and preserve existing 2FA controls/state. Pending tools save the full approved set, including retained hashes and read-only toggles, and show no edit controls without project.update. ThreadTimeline.vue:46-64 is the notice location; lib/thread-types.ts:60-75 holds the hand-written session mirror. Render server reasons, descriptions and tool names with interpolation only, not v-html. Update both locale files under the exact three namespaces. settings-web-card.spec.ts:1-32 shows mountSfc, permission stubs, nextTick and exact $api call assertions; admin-security.spec.ts and thread-timeline.spec.ts are existing regression harnesses. Do not introduce generated Nuxt clients or duplicate URL/lock authorization in UI.\n\nTest/migration execution: API unit tests use Vitest globals and vi (not jest); module-registration/DI checks belong next to source with mocked external providers and no DB. Behavior requiring PostgreSQL goes under test/integration/**/*.integration.spec.ts using canRunDbTests and real bootHttpApp/fixtureDb. The existing harness at apps/api/test/integration/auth/instance-security.integration.spec.ts:12-25 and :75-115 demonstrates the shared DB gate, permission grants, singleton reset and live application; use its existing listener, not another listen(). Run host DB suites serially against the dedicated resettable test DB, via test:scoped outside NAX_SANDBOXED=1; a skip is not verification. Runner uses bun:test, real SQLite/files and injected dependencies; real local HTTP/process checks must run outside the sandbox and only host-dependent blocks may skip. Web unit tests use Jest; generated nax acceptance files are separate, immutable and not copied into normal test trees. Root quality commands and migration/client generation are verification activities, not ACs. .nax/rules/nathapp-packages.md:9-23 requires querying platform docs when tools are available before implementing Nest code; this planning session had no docs MCP tools.\n\nRisks and completion: The highest risks are SSRF through repo as well as project HTTP, global-token exfiltration to project-selected endpoints, an agent approving its own stdio/tools through its branch, stale session overwrite, approval-replay validation bypass, id collisions, late prewarm tools reopening outside the deadline, leaked pools on startup races, and byte-truncation silently losing discovery. The binding descriptions and tests preserve those boundaries. Deploy additive DB migrations/API first, retain compatibility for old capability reports, then deploy runner 0.95.2 and UI; owner updates the read-only runner context pin and regenerates guidance after the feature. A session snapshots lock/status at open: approvals apply to the next session, and pending tools from concurrent sessions remain last-write-wins. Completion means the native thread can actually invoke an approved MCP tool through the real local HTTP seam, disallowed/private/redirected endpoints and unapproved tools are withheld, settings and status round-trip through API/ingest, every terminal path releases the pool, both languages render, and old web/images/ACP/credential/2FA behaviors remain intact. No CLI status UI, OAuth, global MCP configuration, stdio sandbox, or DNS pinning is added.\n\nSecond-turn adversarial audit: manually enumerated all 215 original spec ACs and retained them in the same story and original array positions: US-001#1-3, US-002#1-15, US-003#1-14, US-004#1-15, US-005#1-14, US-006#1-5, US-007#1-13, US-008#1-15, US-009#1-9, US-010#1-13, US-011#1-15, US-012#1-14, US-013#1-14, US-014#1-11, US-015#1-15, US-016#1-10, US-017#1-7, US-018#1-6, US-019#1-7. Qualifying anchors were retained, notably timeout-only approval preservation, matching withheld fields, duplicate entries carrying the second hash, already-approved matching hashes, existing approved tools retained on save, existing hosts retained on add, unchanged requireTwoFactor and form edits retained after 400. Every story already contains at least one failure/negative-path criterion: permission refusal, malformed input, missing credential/configuration, timeout/abort, rejected open, sealed writer or absent MCP. All 17 Failure Handling rows have matching criteria, including the extra malformed/stale ingest and failed-server isolation cases. Four new regression assertions cover old close-session flags/notices (US-008), refSha/resolveTip feature-first behavior (US-011), exposure-only web opens (US-014) and independent 2FA controls (US-018); they follow the original ACs rather than replace them. All 15 top-level exclusions were compared verbatim and retained. All spec-recommended context files fit within their stories' five-file limit; no new output is also its own context. The extra thread-worktree.spec.ts context is an existing file. All 19 Binding ids, workdirs and dependency arrays remain unchanged.\n\nAudit corrections against actual source: the spec seam name ThreadIngestor.ingest is not an existing method. The real path is PUT /api/fleet/runner/jobs/:jobId/logs/thread (apps/api/src/fleet/logs/log-upload.controller.ts:18-48), LogUploadService.upload/runHooks (:74-111), ThreadIngestHook -> ThreadIngestor.catchUp (:17-20 of thread-ingest.module.ts and :31 of thread-ingestor.ts). Do not invent a new ingest method; old/stale tests replay already-persisted bytes through catchUp rather than bypassing the upload lease fence. parseThreadLine accepts Buffer|string (thread-line.ts:304); compare its parsed servers/withheld projection with the serialized input's fields. Credential tests must enable the vault and supply projectId/repoId/providerId; resolve returns null, not an unspecified missing object (provider-credentials.service.ts:87-101). A colliding project server is excluded as a configuration, not as a map key: the repo server remains under the same id. Connect/disconnect status tests use settled listings so timeout precedence is not contradicted. ThreadJobRun separately declares ThreadOpenResult (thread-job-run.ts:64-66); its ok shape must gain mcp as well as the factory result, and toolLifetime.signal is the existing halt-aborted signal (:283, :1506). A no-web MCP-only fixture has neither thread.web nor input.web; hostPorts.webExposure is the actual backend option, and existing input.web exposure snapshots remain independently meaningful (session-factory.ts:195-226; thread-session-factory-web.spec.ts:85-96). Database Project deletion exercises the declared Cascade relation and does not replace soft-delete API semantics. Pending replacement's exact-storage fixture uses unique non-approved entries, consistent with later dedup/approved-hash filtering. Routing was reduced where only established adapters/forms are extended, while real permissions, credentials, trust checks and session lifecycle retain the mandatory isolated security strategy. No runtime or JSON-parser verification was available in this planning session.",
