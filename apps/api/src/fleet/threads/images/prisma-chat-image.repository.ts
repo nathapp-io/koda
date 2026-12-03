@@ -148,4 +148,12 @@ export class PrismaChatImageRepository
     const { count } = await this.db.chatImage.deleteMany({ where: { id, attachedAt: null } });
     return count > 0;
   }
+
+  async deleteUnattachedOwned(id: string, uploaderId: string, projectId: string | null): Promise<ChatImage | null> {
+    const where = { id, uploaderId, projectId, attachedAt: null };
+    const row = await this.db.chatImage.findFirst({ where });
+    if (row === null) return null;
+    const { count } = await this.db.chatImage.deleteMany({ where });
+    return count > 0 ? this.toDomain(row) : null;
+  }
 }

@@ -81,7 +81,14 @@ export class ProviderCredentialsService {
   async keyStatus(projectId: string, providerId: string): Promise<'available' | 'missing' | 'vault_off'> {
     if (!this.isEnabled()) return 'vault_off';
     const credential = await this.resolve({ projectId, repoId: null, providerId });
-    return credential ? 'available' : 'missing';
+    if (credential) return 'available';
+    // Pre-release review R5-mcp: an MCP server token may be REPO-scoped (thread-mcp spec), and the REPO threads
+    // of that repo receive it, so the project's settings card must not call it missing. A search key keeps the
+    // project-level answer (thread-web-tools AC-5).
+    if (providerId.startsWith('mcp-') && await this.repository.hasActiveRepoKeyInProject(projectId, providerId)) {
+      return 'available';
+    }
+    return 'missing';
   }
 
   async resolve(lookup: ProviderCredentialLookup): Promise<ProviderCredential | null> {

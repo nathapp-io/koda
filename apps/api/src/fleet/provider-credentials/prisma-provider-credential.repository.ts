@@ -106,6 +106,15 @@ export class PrismaProviderCredentialRepository
     return { ...patch };
   }
 
+  async hasActiveRepoKeyInProject(projectId: string, providerId: string): Promise<boolean> {
+    // REPO rows carry the projectId of their repo, so the project's REPO keys are one indexed read.
+    const row = await this.prisma.client.providerCredential.findFirst({
+      where: { scope: 'REPO', projectId, providerId, disabledAt: null },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
   async findActiveCandidates(
     lookup: ProviderCredentialLookup,
   ): Promise<ProviderCredential[]> {

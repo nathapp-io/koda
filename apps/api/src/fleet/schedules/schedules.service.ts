@@ -88,7 +88,14 @@ export class SchedulesService {
     const nextFires: string[] = [];
     let after = now;
     for (let i = 0; i < 3; i += 1) {
-      const fire = nextFireAfter(normalized.cron, normalized.timezone, after);
+      let fire: Date;
+      try {
+        fire = nextFireAfter(normalized.cron, normalized.timezone, after);
+      } catch (error) {
+        // Pre-release review: an expression that passed the gap check but yields no later fire is the
+        // caller's input, so it answers the same 400 as any other cron problem, not a 500.
+        throw cronProblem(new CronInputError('syntax', error instanceof Error ? error.message : String(error)));
+      }
       nextFires.push(fire.toISOString());
       after = fire;
     }

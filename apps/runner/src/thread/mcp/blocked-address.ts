@@ -7,7 +7,9 @@ import * as net from 'node:net';
  * outbound webhook: the "not on the internet" table (this network, the RFC1918 blocks, CGNAT, loopback,
  * link-local and cloud metadata, multicast/reserved/broadcast, and the IPv6 equivalents). The runner
  * cannot import `apps/api`, so the table is repeated here; the two lists are kept in step by the same
- * vectors on both sides.
+ * vectors on both sides. The runner's list is a strict superset since pre-release review R3: it also blocks
+ * `192.0.0.0/24` and `198.18.0.0/15`, and classifies NAT64, 6to4 and IPv4-compatible IPv6 as the IPv4
+ * address they carry.
  *
  * There is no allow-list here, unlike the API classifier: the MCP allowlist is a HOST allowlist that the
  * fetch applies before it looks at any address (see `mcp-fetch.ts`).
@@ -26,24 +28,42 @@ const BLOCKED_RANGES: net.BlockList = (() => {
   list.addSubnet('127.0.0.0', 8, 'ipv4'); // loopback
   list.addSubnet('169.254.0.0', 16, 'ipv4'); // link-local + cloud metadata
   list.addSubnet('172.16.0.0', 12, 'ipv4'); // RFC1918 private
+  list.addSubnet('192.0.0.0', 24, 'ipv4'); // IETF protocol assignments (pre-release review R3)
+  list.addSubnet('198.18.0.0', 15, 'ipv4'); // benchmarking (pre-release review R3)
   list.addSubnet('192.168.0.0', 16, 'ipv4'); // RFC1918 private
   list.addSubnet('224.0.0.0', 3, 'ipv4'); // multicast + reserved + broadcast
   list.addAddress('::', 'ipv6'); // unspecified
   list.addAddress('::1', 'ipv6'); // loopback
   list.addSubnet('fc00::', 7, 'ipv6'); // unique local (RFC4193)
   list.addSubnet('fe80::', 10, 'ipv6'); // link-local
+  list.addSubnet('fec0::', 10, 'ipv6'); // deprecated site-local (review round 2)
+  list.addSubnet('64:ff9b:1::', 48, 'ipv6'); // local-use NAT64, RFC 8215 (review round 2)
+  list.addSubnet('2001::', 32, 'ipv6'); // Teredo: tunnels to an IPv4 peer (review round 2)
   list.addSubnet('ff00::', 8, 'ipv6'); // multicast
   return list;
 })();
 
-/** The IPv4 address an `::ffff:0:0/96` IPv6 address maps, in `a.b.c.d` form; null for anything else. */
-function mappedIpv4(ip: string): string | null {
-  const hextets = expandIpv6(ip);
-  if (hextets === null || hextets.length !== 8) return null;
-  if (hextets.slice(0, 5).some((hextet) => hextet !== 0) || hextets[5] !== 0xffff) return null;
-  const high = hextets[6] ?? 0;
-  const low = hextets[7] ?? 0;
+/** Two hextets as an `a.b.c.d` IPv4 address. */
+function ipv4Of(high: number, low: number): string {
   return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+}
+
+/**
+ * The IPv4 address an IPv6 address carries, in `a.b.c.d` form; null for anything else. Covered forms:
+ * IPv4-mapped `::ffff:0:0/96`, IPv4-compatible `::/96` (`::` and `::1` included, which map into the blocked
+ * `0.0.0.0/8`), NAT64 `64:ff9b::/96` and 6to4 `2002::/16` (pre-release review R3). Each reaches the IPv4
+ * address it carries, so it is classified as that address.
+ */
+function embeddedIpv4(ip: string): string | null {
+  const h = expandIpv6(ip);
+  if (h === null || h.length !== 8) return null;
+  const at = (index: number): number => h[index] ?? 0;
+  const zeroUpTo = (end: number): boolean => h.slice(0, end).every((hextet) => hextet === 0);
+  if (zeroUpTo(5) && at(5) === 0xffff) return ipv4Of(at(6), at(7));
+  if (zeroUpTo(6)) return ipv4Of(at(6), at(7));
+  if (at(0) === 0x64 && at(1) === 0xff9b && h.slice(2, 6).every((hextet) => hextet === 0)) return ipv4Of(at(6), at(7));
+  if (at(0) === 0x2002) return ipv4Of(at(1), at(2));
+  return null;
 }
 
 /**
@@ -93,7 +113,7 @@ function expandIpv6(ip: string): number[] | null {
  * classifier does, so a resolver that answers something unreadable cannot open the door.
  */
 export function isBlockedAddress(ip: string): boolean {
-  const mapped = mappedIpv4(ip);
+  const mapped = embeddedIpv4(ip);
   if (mapped !== null) return isBlockedAddress(mapped);
 
   const version = net.isIP(ip);

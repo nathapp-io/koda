@@ -709,6 +709,33 @@ describe('buildThreadMcp read mode', () => {
   });
 });
 
+describe('buildThreadMcp read mode: the vouching decides (pre-release review R4-mcp)', () => {
+  test('a tool the project admin marked read-only is offered to a read thread even when the server gives no hint', async () => {
+    const h = harness({ docs: async () => [TOOL('search'), TOOL('write')] });
+
+    const built = await buildThreadMcp(h.input({
+      mode: 'read',
+      project: {
+        servers: [PROJECT_SERVER({ approvedTools: { search: HASH, write: HASH }, readOnlyTools: ['search'] })],
+        privateHosts: [],
+      },
+    }));
+
+    expect(await offeredNames(built, 'docs')).toEqual(['search']);
+  });
+
+  test('a tool the repo lock lists read-only is offered to a read thread without a server hint', async () => {
+    const h = harness({ graph: async () => [TOOL('search'), TOOL('fetch')] });
+
+    const built = await buildThreadMcp(h.input({
+      mode: 'read',
+      repo: REPO({ servers: { graph: REPO_HTTP() }, lock: READ_ONLY_LOCK }),
+    }));
+
+    expect(await offeredNames(built, 'graph')).toEqual(['search']);
+  });
+});
+
 describe('buildThreadMcp failures', () => {
   test('a provider that throws before answering is one dropped server, not a failed build', async () => {
     const started: string[] = [];

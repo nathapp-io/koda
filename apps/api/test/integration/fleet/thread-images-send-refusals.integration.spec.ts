@@ -452,4 +452,17 @@ describeIntegration('thread image send refusals (PG, thread-images US-006)', () 
     expect(await written(projectThread)).toMatchObject({ messages: 1, jobs: 1 });
     expect(await written(workspaceThread)).toMatchObject({ messages: 1, jobs: 1 });
   });
+
+  it('R3-img: an image send into a live session on a runner disabled mid-session is not refused, like a text send', async () => {
+    const threadId = await liveSession();
+    const image = await uploadPng();
+    await prisma.runner.update({ where: { id: runnerId }, data: { enabled: false } });
+    try {
+      const res = await send(threadId, sendBody({ text: 'with image', imageIds: [image.id] }));
+      expect(res.status).toBe(201);
+      expect((await imageRow(image.id)).attachedAt).not.toBeNull();
+    } finally {
+      await prisma.runner.update({ where: { id: runnerId }, data: { enabled: true } });
+    }
+  });
 });

@@ -35,6 +35,9 @@
   "mcpServerNotFound": {
     "404": "该项目中未找到该 MCP 服务"
   },
+  "mcpEndpointChanged": {
+    "409": "MCP 服务 {serverId} 在此批准请求之后更改了端点，请重新审核其工具"
+  },
   "mcpApprovalInvalid": {
     "-2": "MCP 工具批准请求无效",
     "400": "MCP 工具批准请求无效"

@@ -1,4 +1,5 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { ValidationAppException } from '@nathapp/nestjs-common';
 import { ApprovalCommandRegistry } from '../../approvals/approval-command.registry';
 import { parseBody } from '../../approvals/route/parse-body';
 import { parseRouteInput } from '../../approvals/route/parse-route-input';
@@ -63,16 +64,16 @@ export class ProjectMcpRouteCommands implements OnModuleInit {
     );
 
     this.commands.register(
-      routeCommand<{ slug: string; projectId: string; serverId: string; approval: ApproveProjectMcpToolsDto }, Awaited<ReturnType<ProjectMcpService['approve']>>>({
+      routeCommand<{ slug: string; projectId: string; serverId: string; approval: ApproveProjectMcpToolsDto; endpointChangedAt: string | null }, Awaited<ReturnType<ProjectMcpService['approve']>>>({
         key: 'project.update', variant: PROJECT_MCP_ROUTE_VARIANTS.approve,
         parse: (input) => {
           const route = parseRouteInput(input, ['slug', 'projectId', 'serverId']);
           const value = typeof input === 'object' && input !== null ? input as Record<string, unknown> : {};
           const approval = parseBody(ApproveProjectMcpToolsDto, value['approval'] ?? {});
           this.servers.assertApproval(approval);
-          return { ...route, approval };
+          return { ...route, approval, endpointChangedAt: endpointMarkerOf(value['endpointChangedAt']) };
         },
-        run: (_principal, input) => this.servers.approve(input.projectId, input.serverId, input.approval),
+        run: (_principal, input) => this.servers.approve(input.projectId, input.serverId, input.approval, input.endpointChangedAt),
         toResult: (result) => result,
       }, this.loader),
     );
@@ -88,4 +89,14 @@ export class ProjectMcpRouteCommands implements OnModuleInit {
       }, this.loader),
     );
   }
+}
+
+/**
+ * Pre-release review R6: the endpoint marker frozen with an approval — an ISO time, or null for a server whose
+ * endpoint never changed. Anything else is refused, so a malformed frozen input cannot match by accident.
+ */
+function endpointMarkerOf(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'string' && !Number.isNaN(Date.parse(value))) return value;
+  throw new ValidationAppException({ field: 'endpointChangedAt', property: 'endpointChangedAt' }, 'projects.mcpApprovalInvalid');
 }

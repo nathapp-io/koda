@@ -124,7 +124,7 @@ export class ProjectMcpService {
           (patch.tokenHeader !== undefined && patch.tokenHeader !== current.tokenHeader) ||
           (patch.tokenScheme !== undefined && patch.tokenScheme !== current.tokenScheme);
         const persistedPatch: ProjectMcpServerPatch = endpointChanged
-          ? { ...patch, approvedTools: {}, readOnlyTools: [], pendingTools: [] }
+          ? { ...patch, approvedTools: {}, readOnlyTools: [], pendingTools: [], endpointChangedAt: new Date() }
           : patch;
         const server = await this.repository.patch(projectId, serverId, persistedPatch);
         if (server === null) throw this.notFound();
@@ -149,19 +149,38 @@ export class ProjectMcpService {
     }
   }
 
-  /** Replaces approvals and read-only flags, removing approved tool names from pending discoveries. */
+  /**
+   * Pre-release review R6: the server's endpoint marker (`endpointChangedAt`, ISO, or null when never changed)
+   * as the approve route captures it when the approval is asked for. 404 when the project has no such server.
+   */
+  async endpointMarker(projectId: string, serverId: string): Promise<string | null> {
+    const server = await this.repository.findByServerId(projectId, serverId);
+    if (server === null) throw this.notFound();
+    return server.endpointChangedAt?.toISOString() ?? null;
+  }
+
+  /**
+   * Replaces approvals and read-only flags, removing approved tool names from pending discoveries.
+   *
+   * Pre-release review R6: `endpointMarker` is the marker captured when the approval was asked for. An
+   * approval gated for review can run long after; if the endpoint changed meanwhile, the hashes were judged
+   * for another server and are refused (409) rather than installed on the new endpoint.
+   */
   async approve(
     projectId: string,
     serverId: string,
     body: ApproveProjectMcpToolsDto,
+    endpointMarker: string | null,
   ): Promise<ProjectMcpServerDto> {
     this.assertApproval(body);
     const approvedTools = Object.fromEntries(body.tools.map(({ name, schemaHash }) => [name, schemaHash]));
+    const expected = endpointMarker === null ? null : new Date(endpointMarker);
     const updated = await this.audit.audited(
       async () => {
-        const server = await this.repository.approveTools(projectId, serverId, approvedTools, body.readOnly);
-        if (server === null) throw this.notFound();
-        return server;
+        const server = await this.repository.approveTools(projectId, serverId, approvedTools, body.readOnly, expected);
+        if (server !== null) return server;
+        if ((await this.repository.findByServerId(projectId, serverId)) === null) throw this.notFound();
+        throw new ConflictAppException({ field: 'serverId', property: 'serverId', serverId }, 'projects.mcpEndpointChanged');
       },
       (server) => ({
         key: 'project.update', resourceType: 'project_mcp_server', resourceId: server.id, projectId,
@@ -196,10 +215,13 @@ export class ProjectMcpService {
     projectId: string,
     serverId: string,
     entries: readonly PendingMcpToolEntry[],
+    configuredAt: Date | null,
   ): Promise<void> {
-    const replaced = await this.repository.replacePendingTools(projectId, serverId, entries);
+    const replaced = await this.repository.replacePendingTools(projectId, serverId, entries, configuredAt);
     if (!replaced) {
-      this.logger.debug(`No project MCP server ${serverId} in project ${projectId}; the withheld tools changed nothing`);
+      this.logger.debug(
+        `No project MCP server ${serverId} in project ${projectId} for this session (absent, or its endpoint changed since); the withheld tools changed nothing`,
+      );
     }
   }
 

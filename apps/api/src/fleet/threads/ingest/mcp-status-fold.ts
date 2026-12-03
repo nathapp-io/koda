@@ -7,7 +7,12 @@ import type { McpStatusThreadLine } from './thread-line';
  * satisfies it; declaring the shape here keeps this module independent of the project MCP module graph.
  */
 export interface ProjectMcpPendingToolsWriter {
-  replacePendingTools(projectId: string, serverId: string, entries: readonly PendingMcpToolEntry[]): Promise<void>;
+  replacePendingTools(
+    projectId: string,
+    serverId: string,
+    entries: readonly PendingMcpToolEntry[],
+    configuredAt: Date | null,
+  ): Promise<void>;
 }
 
 export interface McpStatusFoldContext {
@@ -15,6 +20,11 @@ export interface McpStatusFoldContext {
   projectId: string;
   /** The instant stamped on each pending entry: the line's own `at`, else the fold's time. */
   at: string;
+  /**
+   * Pre-release review R6: when the reporting job was assigned, which is when placement read the project's MCP
+   * servers into its configuration. A server whose endpoint changed later is not refilled from this session.
+   */
+  configuredAt: Date | null;
   projectMcp: ProjectMcpPendingToolsWriter;
 }
 
@@ -62,6 +72,6 @@ export function mcpStatusOf(line: McpStatusThreadLine): ThreadMcpStatus {
  */
 export async function foldMcpStatusLine(line: McpStatusThreadLine, context: McpStatusFoldContext): Promise<void> {
   for (const { serverId, entries } of pendingToolsByServer(line, context.at)) {
-    await context.projectMcp.replacePendingTools(context.projectId, serverId, entries);
+    await context.projectMcp.replacePendingTools(context.projectId, serverId, entries, context.configuredAt);
   }
 }

@@ -14,7 +14,7 @@
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { extractApiError } from '~/composables/useApi'
-import { IMAGE_ACCEPT, THREAD_IMAGE_LIMITS, checkImageFile, filesFrom, uploadThreadImage } from '~/lib/thread-image-upload'
+import { IMAGE_ACCEPT, THREAD_IMAGE_LIMITS, checkImageFile, discardThreadImage, filesFrom, uploadThreadImage } from '~/lib/thread-image-upload'
 import type { FileListLike, ThreadImageRefusal } from '~/lib/thread-image-upload'
 
 /** Why the control refuses to add a file: the per-file reasons, plus the message's own two caps. */
@@ -39,6 +39,11 @@ interface DraftImage {
 const props = defineProps<{
   /** The upload path `postRaw` POSTs to: `/projects/<slug>/thread-images` or `/thread-images`. */
   uploadPath: string
+  /**
+   * True while the parent's submission is on the wire: chips cannot be removed, because removing one deletes
+   * its upload and the submission names it (review round 2).
+   */
+  locked?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -151,6 +156,8 @@ async function upload(key: string, file: File): Promise<void> {
   try {
     const image = await uploadThreadImage($api, props.uploadPath, file)
     if (patch(key, { state: 'uploaded', progress: 100, id: image.id })) emitImages()
+    // Removed while uploading: nothing will ever send it, so release its quota slot now (R5).
+    else discard(image.id)
   }
   catch (err: unknown) {
     if (patch(key, { state: 'failed', error: extractApiError(err) })) emitImages()
@@ -171,11 +178,30 @@ function patch(key: string, next: Partial<DraftImage>): boolean {
   return true
 }
 
+/**
+ * Ids a submission named that is still undecided (a send held for approval): removing their chip drops them from
+ * the draft but never deletes the upload, which the approved message will attach (review round 2). The nightly
+ * sweep removes one the approval never uses.
+ */
+const heldOnServer = new Set<string>()
+
+function holdOnServer(ids: readonly string[]): void {
+  for (const id of ids) heldOnServer.add(id)
+}
+
+/** Releases an upload's quota slot unless a pending submission still names it. */
+function discard(id: string): void {
+  if (!heldOnServer.has(id)) void discardThreadImage($api, props.uploadPath, id)
+}
+
 function remove(key: string): void {
+  if (props.locked === true) return
   const target = images.value.find((image) => image.key === key)
   if (target === undefined) return
   releasePreview(target.previewUrl)
   images.value = images.value.filter((image) => image.key !== key)
+  // An uploaded image would hold a slot of the unattached quota until the nightly sweep (R5).
+  if (target.id !== null) discard(target.id)
   emitImages()
   syncBusy()
 }
@@ -246,7 +272,7 @@ onBeforeUnmount(() => {
 
 // The seam US-014 (composer) and US-016 (new-thread pages) drive: paste and drop they receive, the chips one sent
 // message takes with it (`clearSent`), and a whole reset.
-defineExpose({ addFiles, handlePaste, handleDrop, clearSent, reset })
+defineExpose({ addFiles, handlePaste, handleDrop, clearSent, reset, holdOnServer })
 </script>
 
 <template>
@@ -295,6 +321,7 @@ defineExpose({ addFiles, handlePaste, handleDrop, clearSent, reset })
           size="icon"
           :aria-label="t('fleet.threads.images.remove', { name: image.name })"
           data-testid="thread-image-remove"
+          :disabled="props.locked === true"
           @click="remove(image.key)"
         >
           <span aria-hidden="true">×</span>

@@ -411,6 +411,45 @@ describe('ThreadEventWriter mcpStatus line (US-015)', () => {
     for (const entry of kept) expect([...entry.description]).toHaveLength(200);
   });
 
+  test('R4: a status with thousands of withheld tools keeps at most 200 entries, cut names, and counts the rest', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    const withheld = Array.from({ length: 5_000 }, (_, index) => ({
+      serverId: `s${index}`.padEnd(300, 'x'), source: 'repo' as const, name: `t${index}`.padEnd(300, 'n'),
+      reason: 'absent-from-lock' as const, schemaHash: '0123456789abcdef', description: '',
+    }));
+    writer.mcpStatus({ servers: [], withheld, withheldOmitted: 7 });
+    const line = (await readLines(path))[0] ?? {};
+    const kept = line.withheld as Array<{ name: string; serverId: string }>;
+    expect(kept.length).toBeLessThanOrEqual(200);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(line.withheldOmitted).toBe(5_007 - kept.length);
+    for (const entry of kept) {
+      expect([...entry.name].length).toBeLessThanOrEqual(128);
+      expect([...entry.serverId].length).toBeLessThanOrEqual(128);
+    }
+  });
+
+  test('R4b: servers past the 50-server cap are reported as a cap drop, not a byte-limit drop', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const path = join(testRoot, `${crypto.randomUUID()}.jsonl`);
+    const warnings: string[] = [];
+    const writer = new ThreadEventWriter({
+      path, jobId: 'job-1', leaseEpoch: 1, logs, wakeGapMs: 0,
+      now: () => new Date('2026-01-01T00:00:00.000Z'), sleep: async () => undefined,
+      onCap: () => undefined, onWarn: (message) => warnings.push(message),
+    });
+    const servers = Array.from({ length: 53 }, (_, index) => ({
+      id: `s${index}`, source: 'project' as const, transport: 'http' as const, state: 'attached' as const,
+    }));
+
+    writer.mcpStatus({ servers, withheld: [] });
+
+    const line = (await readLines(path))[0] ?? {};
+    expect((line.servers as unknown[]).length).toBe(50);
+    expect(warnings).toEqual(['dropped 3 server entries from the mcp_status line (50-server limit)']);
+  });
+
   test('F1: no line near the 60000-byte threshold exceeds it, withheldOmitted included', async () => {
     await mkdir(testRoot, { recursive: true });
     const entry = (descriptionChars: number, index: number) => ({
@@ -478,7 +517,12 @@ describe('ThreadEventWriter mcpStatus line (US-015)', () => {
     expect(kept.length).toBeGreaterThan(0);
     expect(kept.length).toBeLessThan(servers.length);
     for (const entry of kept) expect([...entry.reason]).toHaveLength(300);
-    expect(warnings).toEqual([`dropped ${servers.length - kept.length} server entries from the mcp_status line (60000-byte limit)`]);
+    // The 50-server cap (pre-release review) drops first; the byte limit then drops what still does not fit.
+    const byteDropped = 50 - kept.length;
+    expect(warnings).toEqual([
+      `dropped ${servers.length - 50} server entries from the mcp_status line (50-server limit)`,
+      ...(byteDropped > 0 ? [`dropped ${byteDropped} server entries from the mcp_status line (60000-byte limit)`] : []),
+    ]);
     // The head of the list is what survives: the first server a person needs is the one that is named.
     expect(kept[0]?.id).toBe('server-0');
   });

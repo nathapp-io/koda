@@ -87,6 +87,31 @@ describeIntegration('project provider credential status API (PG)', () => {
     expect(data<StatusResponse>(response)).toEqual({ status: 'missing' });
   });
 
+  it('R5-mcp: answers available for a REPO-scoped mcp credential of a repo in the project', async () => {
+    await credentials().create({ data: {
+      scope: 'REPO', scopeKey: `repo:${world.repoId}`, projectId: world.projectId, repoId: world.repoId,
+      providerId: 'mcp-docs', name: 'docs', encryptedKey: 'ciphertext', last4: '1234',
+      fingerprint: 'abcdef012345', createdById: world.ids.root, updatedById: world.ids.root,
+    } });
+
+    const response = await request(server()).get(STATUS('web', 'mcp-docs')).set(root()).expect(200);
+
+    // REPO threads of that repo receive this key, so the settings card must not call it missing.
+    expect(data<StatusResponse>(response)).toEqual({ status: 'available' });
+  });
+
+  it('R5-mcp: a disabled REPO-scoped mcp credential is still missing', async () => {
+    await credentials().create({ data: {
+      scope: 'REPO', scopeKey: `repo:${world.repoId}`, projectId: world.projectId, repoId: world.repoId,
+      providerId: 'mcp-docs', name: 'docs', encryptedKey: 'ciphertext', last4: '1234', disabledAt: new Date(),
+      fingerprint: 'abcdef012345', createdById: world.ids.root, updatedById: world.ids.root,
+    } });
+
+    const response = await request(server()).get(STATUS('web', 'mcp-docs')).set(root()).expect(200);
+
+    expect(data<StatusResponse>(response)).toEqual({ status: 'missing' });
+  });
+
   it('AC-3: answers missing when no matching key exists', async () => {
     const response = await request(server()).get(STATUS('web')).set(root()).expect(200);
 

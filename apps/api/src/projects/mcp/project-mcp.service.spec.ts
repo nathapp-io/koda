@@ -95,6 +95,8 @@ describe('ProjectMcpService.update — the endpoint decision is taken on the loc
       approvedTools: {},
       readOnlyTools: [],
       pendingTools: [],
+      // Pre-release review R6: an endpoint change is stamped, so older approvals and sessions stop counting.
+      endpointChangedAt: expect.any(Date),
     });
   });
 

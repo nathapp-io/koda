@@ -91,3 +91,56 @@ describe('ThreadImagesService (thread-images US-004)', () => {
     expect(artifacts.delete).not.toHaveBeenCalled();
   });
 });
+
+describe('ThreadImagesService reads during expiry (pre-release review R4-img)', () => {
+  const attached: ChatImage = {
+    id: 'img-1', uploaderId: 'user-1', projectId: 'project-1', threadId: 'thread-1', messageId: 'm-1', position: 0,
+    mime: 'image/png', sizeBytes: 8, sha256: 'a'.repeat(64), width: 4, height: 4,
+    storageKey: 'thread-images/img-1', createdAt: new Date(), attachedAt: new Date(), expiredAt: null,
+  };
+  const enoent = (): NodeJS.ErrnoException => Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' });
+
+  it('a human read whose object the retention pass already deleted answers 410, not 500', async () => {
+    const images = { findAttachedForThread: vi.fn(async () => attached) } as unknown as ChatImageRepository;
+    const artifacts = { get: vi.fn(async () => { throw enoent(); }) } as unknown as ArtifactStore;
+    const threads = { get: vi.fn(async () => ({ id: 'thread-1' })) };
+    const service = new ThreadImagesService(images, artifacts, {} as AuditRecorder, threads as never, {} as never, {} as never, {} as never);
+
+    await expect(service.readForThread({ kind: 'project', projectId: 'project-1' } as never, { id: 'user-1' } as never, 'thread-1', 'img-1'))
+      .rejects.toMatchObject({ status: 410 });
+  });
+
+  it('another store failure still propagates', async () => {
+    const failure = new Error('disk on fire');
+    const images = { findAttachedForThread: vi.fn(async () => attached) } as unknown as ChatImageRepository;
+    const artifacts = { get: vi.fn(async () => { throw failure; }) } as unknown as ArtifactStore;
+    const threads = { get: vi.fn(async () => ({ id: 'thread-1' })) };
+    const service = new ThreadImagesService(images, artifacts, {} as AuditRecorder, threads as never, {} as never, {} as never, {} as never);
+
+    await expect(service.readForThread({ kind: 'project', projectId: 'project-1' } as never, { id: 'user-1' } as never, 'thread-1', 'img-1'))
+      .rejects.toBe(failure);
+  });
+});
+
+describe('ThreadImagesService.discard (pre-release review R5)', () => {
+  const removed: ChatImage = {
+    id: 'img-1', uploaderId: 'user-1', projectId: 'project-1', threadId: null, messageId: null, position: null,
+    mime: 'image/png', sizeBytes: 8, sha256: 'a'.repeat(64), width: 4, height: 4,
+    storageKey: 'thread-images/img-1', createdAt: new Date(), attachedAt: null, expiredAt: null,
+  };
+  const audit = { audited: vi.fn(async (fn: () => Promise<unknown>) => fn()) } as unknown as AuditRecorder;
+
+  it('a failed object delete after the row is gone resolves, and is logged', async () => {
+    const { Logger } = await import('@nestjs/common');
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const images = { deleteUnattachedOwned: vi.fn(async () => removed) } as unknown as ChatImageRepository;
+    const artifacts = { delete: vi.fn(async () => { throw new Error('disk gone'); }) } as unknown as ArtifactStore;
+    const service = new ThreadImagesService(images, artifacts, audit, {} as never, {} as never, {} as never, {} as never);
+
+    await expect(service.discard({ projectId: 'project-1' }, 'user-1', 'img-1')).resolves.toBeUndefined();
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('img-1'));
+    warn.mockRestore();
+  });
+});
+

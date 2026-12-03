@@ -300,6 +300,21 @@ describeDb('enrollment at sign-in with the encryption key set (PG)', () => {
     expect(await db.twoFactorChallenge.count({ where: { userId, consumedAt: { not: null } } })).toBe(0);
   });
 
+  it('R8: setup with a challenge minted before a password change answers 401 and keeps the pending secret', async () => {
+    await requireEnrollment(true);
+    const { challengeToken } = await enrollmentChallenge();
+    const { secret } = data<Setup>(await setup(challengeToken).expect(200));
+    const before = await factor();
+    await db.user.update({ where: { id: userId }, data: { passwordHash: await bcrypt.hash('changed-password', 4) } });
+
+    await setup(challengeToken).expect(401);
+
+    // The stale challenge must not replace the real user's pending secret.
+    const after = await factor();
+    expect(after?.secretEncrypted).toBe(before?.secretEncrypted);
+    expect(secret).toEqual(expect.any(String));
+  });
+
   it('AC-12: the enrollment audits one two-factor enabled entry attributed to the user', async () => {
     await requireEnrollment(true);
     const { challengeToken } = await enrollmentChallenge();

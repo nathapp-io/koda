@@ -33,6 +33,9 @@ export interface TwoFactorChallengeRow {
   expiresAt: Date;
 }
 
+/** How long past its expiry a challenge row is kept before a later challenge insert removes it. */
+const CHALLENGE_PURGE_GRACE_MS = 3_600_000;
+
 /** The columns a challenge insert names; `attempts`, `consumedAt` and `createdAt` keep their defaults. */
 export interface TwoFactorChallengeInsert {
   userId: string;
@@ -108,12 +111,16 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
   }
 
   /**
-   * Deletes the claim row for `key` once it has expired. A row still in the future is left alone, and the
-   * insert that follows is then the one that reports the collision.
+   * Deletes every claim row that has expired, the claiming key's own included. A row still in the future is
+   * left alone, and the insert that follows is then the one that reports the collision.
+   *
+   * Pre-release review R7: a claim key carries its TOTP time step, which never repeats, so deleting only the
+   * claiming key's row removed nothing and the table grew with every accepted code. An expired claim blocks
+   * nothing, so every claim sweeps them all (indexed on `expiresAt`, and the live set is one window wide).
    */
-  async deleteExpiredReplayClaim(key: string, now: Date): Promise<number> {
+  async deleteExpiredReplayClaims(now: Date): Promise<number> {
     const { count } = await this.db.totpReplayClaim.deleteMany({
-      where: { key, expiresAt: { lte: now } },
+      where: { expiresAt: { lte: now } },
     });
     return count;
   }
@@ -210,8 +217,18 @@ export class PrismaTwoFactorRepository extends AbstractPrismaRepository<
     await this.db.twoFactorRecoveryCode.deleteMany({ where: { userId } });
   }
 
-  /** Stores one challenge row. The caller has already hashed the token; the plaintext never reaches here. */
+  /**
+   * Stores one challenge row. The caller has already hashed the token; the plaintext never reaches here.
+   *
+   * Pre-release review R7: it first removes challenges that expired over {@link CHALLENGE_PURGE_GRACE_MS} ago,
+   * consumed or not. An expired challenge can no longer be claimed, so it is inert; the grace keeps a row
+   * that a request claimed just before its expiry until that request has consumed it. Without this, every
+   * password step of a 2FA account left a row forever.
+   */
   async createChallenge(input: TwoFactorChallengeInsert): Promise<void> {
+    await this.db.twoFactorChallenge.deleteMany({
+      where: { expiresAt: { lt: new Date(Date.now() - CHALLENGE_PURGE_GRACE_MS) } },
+    });
     await this.db.twoFactorChallenge.create({ data: input });
   }
 

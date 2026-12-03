@@ -23,6 +23,14 @@ const MCP_STATUS_MAX_BYTES = 60_000;
 const MCP_DESCRIPTION_MAX_CHARS = 200;
 /** thread-mcp US-015: a server's drop reason is cut to this many characters, as the API's ingest cuts it. */
 const MCP_REASON_MAX_CHARS = 300;
+/**
+ * The API's own `mcp_status` caps (`apps/api/src/fleet/threads/ingest/thread-line.ts`): entries past them are
+ * dropped there anyway, so the writer drops them first. Capping before measuring keeps the size loop bounded,
+ * since it re-measures the whole line after each drop (pre-release review R4).
+ */
+const MCP_SERVERS_MAX = 50;
+const MCP_WITHHELD_MAX = 200;
+const MCP_NAME_MAX_CHARS = 128;
 const WHITESPACE = /\s/;
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/;
 const LOW_SURROGATE = /[\uDC00-\uDFFF]/;
@@ -167,16 +175,19 @@ function mcpStatusLine(
   at: string,
   warn: (message: string) => void = () => undefined,
 ): Record<string, unknown> {
-  const servers = status.servers.map((server) => (
+  const servers = status.servers.slice(0, MCP_SERVERS_MAX).map((server) => (
     typeof server.reason === 'string'
-      ? { ...server, reason: cutTo(server.reason, MCP_REASON_MAX_CHARS) }
-      : { ...server }
+      ? { ...server, id: cutTo(server.id, MCP_NAME_MAX_CHARS), reason: cutTo(server.reason, MCP_REASON_MAX_CHARS) }
+      : { ...server, id: cutTo(server.id, MCP_NAME_MAX_CHARS) }
   ));
-  const withheld = status.withheld.map((entry) => ({
+  const withheld = status.withheld.slice(0, MCP_WITHHELD_MAX).map((entry) => ({
     ...entry,
+    serverId: cutTo(entry.serverId, MCP_NAME_MAX_CHARS),
+    name: cutTo(entry.name, MCP_NAME_MAX_CHARS),
     description: cutTo(entry.description, MCP_DESCRIPTION_MAX_CHARS),
   }));
-  let omitted = status.withheldOmitted ?? 0;
+  let omitted = (status.withheldOmitted ?? 0) + (status.withheld.length - withheld.length);
+  const cappedServers = Math.max(0, status.servers.length - servers.length);
   let droppedServers = 0;
   let line: Record<string, unknown> = {};
   for (;;) {
@@ -194,6 +205,9 @@ function mcpStatusLine(
     if (servers.length === 0) break;
     servers.pop();
     droppedServers += 1;
+  }
+  if (cappedServers > 0) {
+    warn(`dropped ${cappedServers} server entries from the mcp_status line (${MCP_SERVERS_MAX}-server limit)`);
   }
   if (droppedServers > 0) {
     warn(`dropped ${droppedServers} server entries from the mcp_status line (${MCP_STATUS_MAX_BYTES}-byte limit)`);

@@ -1,4 +1,4 @@
-import { Controller, Headers, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
+import { Controller, Delete, Headers, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiParam, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal } from '@nathapp/nestjs-auth';
 import { JsonResponse } from '@nathapp/nestjs-common';
@@ -76,5 +76,41 @@ export class ThreadImagesController {
     @Req() req: unknown,
   ) {
     return JsonResponse.Ok(await this.images.upload({ projectId: null }, principal.id, contentType, requestStream(req)));
+  }
+
+  /**
+   * Pre-release review R5: the composer's chip remove. Only the uploader's own unattached image in this
+   * scope can be removed; anything else answers 404. Same keys as the upload, so not approvable either.
+   */
+  @Delete('projects/:slug/thread-images/:imageId')
+  @HttpCode(204)
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('thread.image.upload')
+  @ApiParam({ name: 'slug', required: true, schema: { type: 'string' } })
+  @ApiParam({ name: 'imageId', required: true, schema: { type: 'string' } })
+  @ApiOperation({ summary: 'Remove one of your unsent project thread images (thread.image.upload)' })
+  @ApiResponse({ status: 204, description: 'Removed; its slot in the unattached quota is free' })
+  @ApiResponse({ status: 404, description: 'Not your unsent image in this project' })
+  async discardForProject(
+    @CurrentProject() ctx: ProjectContext,
+    @Principal() principal: KodaPrincipal,
+    @Param('imageId') imageId: string,
+  ): Promise<void> {
+    await this.images.discard({ projectId: ctx.project.id }, principal.id, imageId);
+  }
+
+  @Delete('thread-images/:imageId')
+  @HttpCode(204)
+  @UseGuards(RequiresGuard)
+  @Requires('thread.workspace.image.upload')
+  @ApiParam({ name: 'imageId', required: true, schema: { type: 'string' } })
+  @ApiOperation({ summary: 'Remove one of your unsent workspace thread images (thread.workspace.image.upload)' })
+  @ApiResponse({ status: 204, description: 'Removed; its slot in the unattached quota is free' })
+  @ApiResponse({ status: 404, description: 'Not your unsent workspace image' })
+  async discardForWorkspace(
+    @Principal() principal: KodaPrincipal,
+    @Param('imageId') imageId: string,
+  ): Promise<void> {
+    await this.images.discard({ projectId: null }, principal.id, imageId);
   }
 }

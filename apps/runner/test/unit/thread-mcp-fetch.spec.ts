@@ -187,6 +187,16 @@ describe('createMcpFetch', () => {
     expect(transport.calls).toHaveLength(1);
   });
 
+  test('R4c: a refused 3xx answer has its body cancelled, so its connection is released', async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({ cancel: () => { cancelled = true; } });
+    const transport = recorder(() => new Response(body, { status: 307, headers: { location: 'https://elsewhere.example/x' } }));
+    const mcpFetch = createMcpFetch({ privateHosts: [], lookup: resolver(['93.184.216.34']).lookup, fetch: transport.fetch });
+
+    expect(await rejectionOf(mcpFetch('https://mcp.example.com/mcp'))).toBeInstanceOf(McpAddressError);
+    expect(cancelled).toBe(true);
+  });
+
   test('AC-13: a scheme other than http or https rejects', async () => {
     const transport = recorder();
     const mcpFetch = createMcpFetch({ privateHosts: [], lookup: resolver(['93.184.216.34']).lookup, fetch: transport.fetch });

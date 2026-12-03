@@ -258,6 +258,7 @@ const submit = handleSubmit(async (formValues: WorkspaceThreadCreateFormValues) 
       <ThreadImageAttach
         v-if="canUploadImages"
         upload-path="/thread-images"
+        :locked="isSubmitting"
         @update:images="firstMessageImageIds = $event"
         @busy="firstMessageImageBusy = $event"
       />

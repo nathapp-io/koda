@@ -56,7 +56,7 @@ export class PrismaTotpReplayStore extends TotpReplayStore {
 async function claim(repo: PrismaTwoFactorRepository, key: string, ttlMs: number): Promise<boolean> {
   const now = Date.now();
   return await bookkeeping('auth.two-factor-verify', async () => {
-    await repo.deleteExpiredReplayClaim(key, new Date(now));
+    await repo.deleteExpiredReplayClaims(new Date(now));
     try {
       await repo.insertReplayClaim(key, new Date(now + ttlMs));
       return true;

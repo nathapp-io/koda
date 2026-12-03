@@ -35,6 +35,9 @@
   "mcpServerNotFound": {
     "404": "MCP server not found in this project"
   },
+  "mcpEndpointChanged": {
+    "409": "The MCP server {serverId} changed its endpoint after this approval was requested; review its tools again"
+  },
   "mcpApprovalInvalid": {
     "-2": "Invalid MCP tool approval request",
     "400": "Invalid MCP tool approval request"

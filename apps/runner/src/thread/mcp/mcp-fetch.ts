@@ -1,8 +1,10 @@
 import * as dns from 'node:dns';
 import * as net from 'node:net';
+import type { LookupFunction } from 'node:net';
 import { errorMessage } from '../../errors';
 import { isBlockedAddress } from './blocked-address';
 import { matchesMcpHost } from './mcp-host-rule';
+import { createNodeTransport } from './mcp-node-transport';
 
 /**
  * thread-mcp US-010 — the `fetch` every runner MCP HTTP request goes through.
@@ -21,8 +23,10 @@ import { matchesMcpHost } from './mcp-host-rule';
  * 4. the request is made with `redirect: 'manual'` and a 3xx answer refuses, so a redirect cannot walk
  *    the request past these checks.
  *
- * The DNS answer is not pinned to the connection, so a host whose DNS changes between the check and the
- * connection is not caught; the check runs on every connection, which is the mitigation the design takes.
+ * 5. the default transport (`node:http` / `node:https`, see `mcp-node-transport.ts`) builds every
+ *    connection from a checked lookup ({@link checkedLookup}), so the addresses classified are the addresses
+ *    the socket connects to: a name whose DNS answers differently at connect time (rebinding) is refused
+ *    there too (pre-release review R3). An empty answer is refused at both points (fail closed).
  */
 
 /** Why an MCP request was refused: the host is not allowed, or it answered a redirect. */
@@ -36,7 +40,10 @@ export class McpAddressError extends Error {
 /** The addresses a name resolves to, lowercase-agnostic and in no particular order. */
 export type McpLookup = (host: string) => Promise<readonly string[]>;
 
-/** The transport seam: the global `fetch` unless a caller injects one. */
+/** `dns.lookup`'s shape: the resolver a checked connection is built from. */
+export type DnsLookup = LookupFunction;
+
+/** The transport seam: the checked `node:http(s)` transport unless a caller injects one. */
 export type McpFetchFn = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 export interface McpFetchOptions {
@@ -44,8 +51,13 @@ export interface McpFetchOptions {
   readonly privateHosts: readonly string[];
   /** Resolves a name; `dns.promises.lookup(host, { all: true })` unless a caller injects one. */
   readonly lookup?: McpLookup;
-  /** The transport; the global `fetch` unless a caller injects one. */
+  /**
+   * The transport; when absent, a `node:http(s)` transport whose connections resolve through
+   * {@link checkedLookup} (skipped for an allowlisted host). Injected only by tests.
+   */
   readonly fetch?: McpFetchFn;
+  /** The connect-time resolver behind {@link checkedLookup}; `dns.lookup` unless a test injects one. */
+  readonly resolve?: DnsLookup;
 }
 
 /** `dns.promises.lookup` with `all: true`, reduced to the addresses the check needs. */
@@ -53,6 +65,28 @@ const defaultLookup: McpLookup = async (host) => {
   const records = await dns.promises.lookup(host, { all: true });
   return records.map((record) => record.address);
 };
+
+/**
+ * A `lookup` for `node:http(s)` that classifies every address the resolver answers and refuses the
+ * connection when any is blocked or the answer is empty. Node connects to what this calls back with, so
+ * the check and the connection cannot disagree.
+ */
+export function checkedLookup(resolve: DnsLookup = dns.lookup as DnsLookup): LookupFunction {
+  return (hostname, options, callback) => {
+    resolve(hostname, options, (error, address, family) => {
+      if (error !== null) {
+        callback(error, address, family);
+        return;
+      }
+      const answers = typeof address === 'string' ? [address] : address.map((entry) => entry.address);
+      if (answers.length === 0 || answers.some(isBlockedAddress)) {
+        callback(new McpAddressError(`MCP host ${hostname} is not allowed`) as NodeJS.ErrnoException, address, family);
+        return;
+      }
+      callback(null, address, family);
+    });
+  };
+}
 
 /**
  * A `fetch` that refuses an MCP request whose host the instance allowlist does not admit and whose
@@ -63,7 +97,9 @@ const defaultLookup: McpLookup = async (host) => {
  */
 export function createMcpFetch(options: McpFetchOptions): typeof fetch {
   const lookup = options.lookup ?? defaultLookup;
-  const transport = options.fetch ?? fetch;
+  const connectLookup = checkedLookup(options.resolve);
+  const checkedTransport = createNodeTransport(connectLookup);
+  const allowlistedTransport = createNodeTransport();
 
   const mcpFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const requested = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
@@ -88,12 +124,17 @@ export function createMcpFetch(options: McpFetchOptions): typeof fetch {
       // An IP literal is classified as written: asking a resolver about `127.0.0.1` could answer
       // anything, and the address in the URL is the one the connection goes to.
       const literal = ipLiteralOf(host);
-      const blocked = literal === null ? (await lookup(host)).some(isBlockedAddress) : isBlockedAddress(literal);
+      const addresses = literal === null ? await lookup(host) : [literal];
+      // An empty answer vouches for nothing: refused, like a blocked one (fail closed).
+      const blocked = addresses.length === 0 || addresses.some(isBlockedAddress);
       if (blocked) throw new McpAddressError(`MCP host ${host} is not allowed`);
     }
 
+    const transport = options.fetch ?? (allowlisted ? allowlistedTransport : checkedTransport);
     const response = await transport(input, { ...init, redirect: 'manual' });
     if (response.status >= 300 && response.status < 400) {
+      // The answer is refused, so its body is never read: cancel it, which releases the connection now.
+      await response.body?.cancel().catch(() => undefined);
       throw new McpAddressError(`MCP server ${host} redirected; redirects are not followed`);
     }
     return response;

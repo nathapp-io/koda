@@ -76,4 +76,10 @@ export interface ChatImageRepository {
   findStaleUnattached(before: Date, afterId: string | null, limit: number): Promise<ChatImage[]>;
   /** Deletes the row only while it is still unattached; true when it deleted one. */
   deleteIfUnattached(id: string): Promise<boolean>;
+  /**
+   * Pre-release review R5: deletes the caller's own unattached upload in the given scope (a project id, or
+   * null for a workspace upload) and answers the deleted row; null when no such row was deleted (not theirs,
+   * another scope, attached, or already gone). An attach racing the delete wins: the delete is conditional.
+   */
+  deleteUnattachedOwned(id: string, uploaderId: string, projectId: string | null): Promise<ChatImage | null>;
 }

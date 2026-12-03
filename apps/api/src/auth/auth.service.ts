@@ -245,6 +245,9 @@ export class AuthService {
    */
   async startTwoFactorEnrollment(challenge: TwoFactorChallenge): Promise<TwoFactorSetupDto> {
     const user = await this.accountOf(challenge);
+    // Pre-release review R8: the same password binding the completion checks. A challenge minted before a
+    // password change must not replace the account's pending secret, which would break the real owner's setup.
+    if (passwordFingerprint(user.passwordHash) !== challenge.binding) throw new AuthException({}, 'auth');
     return await this.twoFactor.setup(user.id, user.email);
   }
 
