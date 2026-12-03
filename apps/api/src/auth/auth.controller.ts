@@ -107,6 +107,7 @@ export class AuthController {
   @ApiResponse({ status: 200, type: AuthResponseDto })
   @ApiResponse({ status: 401, description: 'Unknown, expired, spent or unclaimed challenge' })
   @ApiResponse({ status: 403, description: 'Missing or wrong two-factor code' })
+  @ApiResponse({ status: 503, description: 'Two-factor verification is unavailable (the code could not be checked); retry later' })
   @Public()
   @TwoFactorChallengeKind('signIn')
   @UseGuards(RequiresGuard, TwoFactorChallengeGuard, TwoFactorStepUpGuard, TwoFactorForceGuard)

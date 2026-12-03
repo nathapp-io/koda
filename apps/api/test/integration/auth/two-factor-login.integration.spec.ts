@@ -6,6 +6,7 @@ import { NathApplication } from '@nathapp/nestjs-app';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { generateRecoveryCodes, hashRecoveryCode } from '@nathapp/nestjs-auth-2fa';
 import { RecoveryCodeService } from '../../../src/auth/two-factor/recovery-code.service';
+import { PrismaTotpReplayStore } from '../../../src/auth/two-factor/prisma-totp-replay.store';
 import {
   CHALLENGE_TTL_SECONDS,
   PrismaTwoFactorChallengeStore,
@@ -254,6 +255,19 @@ describeDb('two-step sign-in (PG)', () => {
     try {
       const response = await complete({ challengeToken, recoveryCode: recoveryCodes[0] }).expect(503);
       expect(response.body.ret).toBe(40009);
+      expect(await sessions()).toBe(0);
+    } finally {
+      consume.mockRestore();
+    }
+  });
+
+  it('#572: a TOTP replay-store failure answers 503/40009 without issuing a session', async () => {
+    const { challengeToken } = await challenge();
+    const consume = vi.spyOn(app.get(PrismaTotpReplayStore), 'consume').mockRejectedValueOnce(new Error('store unavailable'));
+    try {
+      const response = await complete({ challengeToken, '2fa': authenticator.generate(secret) }).expect(503);
+      expect(response.body.ret).toBe(40009);
+      expect(consume).toHaveBeenCalledTimes(1);
       expect(await sessions()).toBe(0);
     } finally {
       consume.mockRestore();
