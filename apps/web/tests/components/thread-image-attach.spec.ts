@@ -56,9 +56,9 @@ const uploaded = (id: string, mime = 'image/png'): ThreadImageDto => ({ id, mime
 const imageFile = (name: string, type = 'image/png', bytes = 1_000): File =>
   new File([new Uint8Array(bytes)], name, { type })
 
-const mountAttach = (postRaw: unknown, del: unknown = jest.fn(async () => undefined)): Mounted =>
+const mountAttach = (postRaw: unknown, del: unknown = jest.fn(async () => undefined), props: Record<string, unknown> = {}): Mounted =>
   mountSfc(attachFile, {
-    props: { uploadPath: UPLOAD_PATH },
+    props: { uploadPath: UPLOAD_PATH, ...props },
     components: uiStubs,
     // The real extractApiError, so a failed upload shows the API's own message (AC-11).
     alias: { '~/composables/useApi': apiModule },
@@ -445,3 +445,40 @@ describe('pre-release review R5: removing a chip releases its upload', () => {
     app.unmount()
   })
 })
+
+describe('review round 2: uploads a submission names are never discarded', () => {
+  const removeButton = (app: Mounted) => app.find('[data-testid="thread-image-remove"]')[0]
+
+  test('while locked the remove button is disabled and a remove does nothing', async () => {
+    const { postRaw } = stubbedApi(async () => uploaded('img_1'))
+    const del = jest.fn(async () => undefined)
+    const app = mountAttach(postRaw, del, { locked: true })
+
+    paste(app, [imageFile('shot.png')])
+    await settle()
+
+    expect(removeButton(app)?.props.disabled).toBe(true)
+    ;(removeButton(app)?.props.onClick as () => void)()
+    await settle()
+    expect(chips(app)).toHaveLength(1)
+    expect(del).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('an id held for a pending approval is removed from the draft but not from the server', async () => {
+    const { postRaw } = stubbedApi(async () => uploaded('img_1'))
+    const del = jest.fn(async () => undefined)
+    const app = mountAttach(postRaw, del)
+
+    paste(app, [imageFile('shot.png')])
+    await settle()
+    ;(exposed(app).holdOnServer as (ids: string[]) => void)(['img_1'])
+    ;(removeButton(app)?.props.onClick as () => void)()
+    await settle()
+
+    expect(chips(app)).toHaveLength(0)
+    expect(del).not.toHaveBeenCalled()
+    app.unmount()
+  })
+})
+

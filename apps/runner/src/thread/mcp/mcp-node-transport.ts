@@ -10,6 +10,10 @@ import { Readable } from 'node:stream';
  * address the socket then connects to (DNS rebinding). `node:http` / `node:https` take a `lookup`: the
  * connection is built from exactly the answer that lookup returns, so a checked lookup closes the gap.
  *
+ * Proxies: `node:http` does not read `HTTP(S)_PROXY` (Bun's global `fetch` does), so a runner host that reaches
+ * the internet only through a proxy cannot reach remote MCP servers. Not supported yet; documented in the runner
+ * context.
+ *
  * Only what an MCP client sends is supported: a string, bytes, a Blob or URLSearchParams body (or none),
  * a plain header set, and an abort signal. Redirects are never followed (`node:http` never follows them);
  * the caller refuses a 3xx.
@@ -73,12 +77,18 @@ const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([101, 204, 205, 304]);
  * connection is built from; when absent the platform resolver is used.
  */
 export function createNodeTransport(lookup?: LookupFunction): (input: FetchInput, init?: RequestInit) => Promise<Response> {
+  // Review round 2: this transport's own agents, with no keep-alive. A pooled socket is reused without calling the
+  // new request's `lookup`, so the process default agents would let a socket another client opened (nax-agent's
+  // web fetch, or this runner's allowlisted transport) carry a checked request, or the reverse. Without
+  // keep-alive every request connects through this transport's `lookup`, and a session leaves no idle sockets.
+  const agents = { http: new http.Agent({ keepAlive: false }), https: new https.Agent({ keepAlive: false }) };
   return async (input, init) => {
     const request = await requestOf(input, init);
     const { signal } = request;
     if (signal?.aborted) throw abortErrorOf(signal);
 
-    const client = request.url.protocol === 'https:' ? https : http;
+    const secure = request.url.protocol === 'https:';
+    const client = secure ? https : http;
     const headers: Record<string, string> = {};
     request.headers.forEach((value, name) => { headers[name] = value; });
     if (request.body !== undefined && headers['content-length'] === undefined) {
@@ -91,6 +101,7 @@ export function createNodeTransport(lookup?: LookupFunction): (input: FetchInput
       const outgoing = client.request(request.url, {
         method: request.method,
         headers,
+        agent: secure ? agents.https : agents.http,
         ...(lookup === undefined ? {} : { lookup }),
       }, (incoming) => {
         incomingRef = incoming;

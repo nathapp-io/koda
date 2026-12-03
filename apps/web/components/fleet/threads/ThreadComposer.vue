@@ -15,6 +15,7 @@ interface AttachHandle {
   handlePaste: (event: unknown) => void
   handleDrop: (event: unknown) => void
   clearSent: (sentIds: readonly string[]) => void
+  holdOnServer: (ids: readonly string[]) => void
 }
 
 /**
@@ -147,6 +148,8 @@ async function sendDraft(): Promise<void> {
     if (!valid) return
     const result = await props.send(text, submittedImages)
     pendingApprovalId.value = result.pendingApproval ?? null
+    // The held request names these images: removing a chip now must not delete what the approval will attach.
+    if (result.pendingApproval) attach.value?.holdOnServer(submittedImages)
     if (!result.ok) return
     if (String(draft.value ?? '') === submittedDraft) resetField({ value: '' })
     // The images travelled with this message, so those chips must not be sent twice. Only the submitted ids go: a chip
@@ -193,6 +196,7 @@ function stop(): void {
         v-if="props.canUploadImages"
         ref="attach"
         :upload-path="props.uploadPath"
+        :locked="sending"
         @update:images="attachedImages = $event"
         @busy="busy = $event"
       />

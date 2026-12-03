@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import type { LookupAddress } from 'node:dns';
 import { isBlockedAddress } from '../../src/thread/mcp/blocked-address';
 import { checkedLookup, createMcpFetch, McpAddressError, type DnsLookup } from '../../src/thread/mcp/mcp-fetch';
+import { createNodeTransport } from '../../src/thread/mcp/mcp-node-transport';
+import * as http from 'node:http';
 
 /**
  * Pre-release review R3: the address check must hold at connect time, not only in a lookup made before the
@@ -129,6 +131,33 @@ describe('MCP connect-time address guard (R3)', () => {
   });
 });
 
+describe('MCP transport socket pool (review round 2)', () => {
+  test('R3-10: a keep-alive socket another client left in the default pool is never reused past the checked lookup', async () => {
+    const plain = http.createServer((_req, res) => res.end('ok'))
+    await new Promise<void>((resolve) => plain.listen(0, '127.0.0.1', resolve))
+    const port = (plain.address() as { port: number }).port
+    try {
+      // Another component of the runner (nax-agent's web fetch) uses the process default agent.
+      await new Promise<void>((resolve, reject) => {
+        http.get({ host: 'localhost', port, path: '/', agent: http.globalAgent, headers: { connection: 'keep-alive' } }, (res) => {
+          res.resume()
+          res.on('end', resolve)
+        }).on('error', reject)
+      })
+      let lookups = 0
+      const refuse = ((_host: string, _options: unknown, callback: (error: Error) => void) => {
+        lookups += 1
+        callback(new McpAddressError('refused'))
+      }) as unknown as DnsLookup
+      const error = await rejectionOf(createNodeTransport(refuse)(`http://localhost:${port}/x`))
+      expect(error).toBeInstanceOf(McpAddressError)
+      expect(lookups).toBe(1)
+    } finally {
+      plain.close()
+    }
+  })
+})
+
 describe('isBlockedAddress embedded IPv4 forms (R3)', () => {
   test('R3-7: NAT64, 6to4 and IPv4-compatible forms of a private address are blocked', () => {
     expect(isBlockedAddress('64:ff9b::a00:1')).toBe(true); // NAT64 of 10.0.0.1
@@ -141,6 +170,13 @@ describe('isBlockedAddress embedded IPv4 forms (R3)', () => {
   test('R3-8: NAT64 and 6to4 forms of a public address are not blocked', () => {
     expect(isBlockedAddress('64:ff9b::5db8:d822')).toBe(false); // 93.184.216.34
     expect(isBlockedAddress('2002:5db8:d822::1')).toBe(false);
+  });
+
+  test('R3-11: local-use NAT64, deprecated site-local and Teredo addresses are blocked', () => {
+    expect(isBlockedAddress('64:ff9b:1::a00:1')).toBe(true);
+    expect(isBlockedAddress('fec0::1')).toBe(true);
+    expect(isBlockedAddress('2001:0:4136:e378:8000:63bf:3fff:fdd2')).toBe(true);
+    expect(isBlockedAddress('2001:db9::1')).toBe(false);
   });
 
   test('R3-9: the IETF protocol block and the benchmarking range are blocked', () => {

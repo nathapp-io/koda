@@ -36,6 +36,9 @@ const BLOCKED_RANGES: net.BlockList = (() => {
   list.addAddress('::1', 'ipv6'); // loopback
   list.addSubnet('fc00::', 7, 'ipv6'); // unique local (RFC4193)
   list.addSubnet('fe80::', 10, 'ipv6'); // link-local
+  list.addSubnet('fec0::', 10, 'ipv6'); // deprecated site-local (review round 2)
+  list.addSubnet('64:ff9b:1::', 48, 'ipv6'); // local-use NAT64, RFC 8215 (review round 2)
+  list.addSubnet('2001::', 32, 'ipv6'); // Teredo: tunnels to an IPv4 peer (review round 2)
   list.addSubnet('ff00::', 8, 'ipv6'); // multicast
   return list;
 })();
