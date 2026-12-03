@@ -407,6 +407,20 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     expect(data<ServerBody>(res).approvedTools).toEqual({ search: '0123456789abcdef' });
   }, TEST_TIMEOUT_MS);
 
+  it('US-005 AC-1: approving __proto__ survives the JSONB round trip', async () => {
+    const project = await createProject('mcp-approve-proto', 'MAPR');
+    await givenServer(project.id);
+
+    const res = await approveServer('mcp-approve-proto', 'docs', {
+      tools: [{ name: '__proto__', schemaHash: '0123456789abcdef' }],
+      readOnly: ['__proto__'],
+    }).expect(200);
+
+    const approvedTools = data<ServerBody>(res).approvedTools;
+    expect(Object.hasOwn(approvedTools, '__proto__')).toBe(true);
+    expect(approvedTools['__proto__']).toBe('0123456789abcdef');
+  }, TEST_TIMEOUT_MS);
+
   it('US-005 AC-2: approve sets readOnlyTools', async () => {
     const project = await createProject('mcp-approve-readonly', 'MAR');
     await givenServer(project.id);
@@ -420,6 +434,43 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     await initializedToolState(project.id);
     const res = await approveServer('mcp-approve-pending', 'docs', { tools: [{ name: 'search', schemaHash: '0123456789abcdef' }], readOnly: [] }).expect(200);
     expect(data<ServerBody>(res).pendingTools.map(({ name }) => name)).toEqual(['fetch']);
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-3: an ingest replacement after approval cannot re-add an approved tool', async () => {
+    const project = await createProject('mcp-approve-ingest-race', 'MIR');
+    await givenServer(project.id);
+    await approveServer('mcp-approve-ingest-race', 'docs', {
+      tools: [{ name: 'search', schemaHash: '0123456789abcdef' }],
+      readOnly: [],
+    }).expect(200);
+    const discovered: PendingMcpToolEntry[] = [
+      { name: 'search', reason: 'schema-changed', schemaHash: '0123456789abcdef', description: '', at: '2026-12-23T09:00:00.000Z' },
+      { name: 'fetch', reason: 'absent-from-lock', schemaHash: 'fedcba9876543210', description: '', at: '2026-12-23T09:00:00.000Z' },
+    ];
+
+    await withTestActor({ type: 'SYSTEM', id: 'ingest' }, () => service.replacePendingTools(project.id, 'docs', discovered));
+
+    expect((await stored(project.id, 'docs'))?.pendingTools.map(({ name }) => name)).toEqual(['fetch']);
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-3: concurrent approval and ingest leave no approved tool pending', async () => {
+    const project = await createProject('mcp-approve-ingest-concurrent', 'MIC');
+    await givenServer(project.id);
+    const discovered: PendingMcpToolEntry[] = [
+      { name: 'search', reason: 'schema-changed', schemaHash: '0123456789abcdef', description: '', at: '2026-12-23T09:00:00.000Z' },
+      { name: 'fetch', reason: 'absent-from-lock', schemaHash: 'fedcba9876543210', description: '', at: '2026-12-23T09:00:00.000Z' },
+    ];
+
+    await Promise.all([
+      approveServer('mcp-approve-ingest-concurrent', 'docs', {
+        tools: [{ name: 'search', schemaHash: '0123456789abcdef' }],
+        readOnly: [],
+      }).expect(200),
+      withTestActor({ type: 'SYSTEM', id: 'seed' }, () =>
+        service.replacePendingTools(project.id, 'docs', discovered)),
+    ]);
+
+    expect((await stored(project.id, 'docs'))?.pendingTools.map(({ name }) => name)).not.toContain('search');
   }, TEST_TIMEOUT_MS);
 
   it('US-005 AC-4: an empty approval revokes all tools', async () => {

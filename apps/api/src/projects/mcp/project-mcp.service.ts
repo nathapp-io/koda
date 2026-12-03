@@ -137,16 +137,9 @@ export class ProjectMcpService {
   ): Promise<ProjectMcpServerDto> {
     this.assertApproval(body);
     const approvedTools = Object.fromEntries(body.tools.map(({ name, schemaHash }) => [name, schemaHash]));
-    const approvedNames = new Set(Object.keys(approvedTools));
     const updated = await this.audit.audited(
       async () => {
-        const current = await this.repository.findByServerId(projectId, serverId);
-        if (current === null) throw this.notFound();
-        const server = await this.repository.patch(projectId, serverId, {
-          approvedTools,
-          readOnlyTools: body.readOnly,
-          pendingTools: current.pendingTools.filter(({ name }) => !approvedNames.has(name)),
-        });
+        const server = await this.repository.approveTools(projectId, serverId, approvedTools, body.readOnly);
         if (server === null) throw this.notFound();
         return server;
       },

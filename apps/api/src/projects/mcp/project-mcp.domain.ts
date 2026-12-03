@@ -140,11 +140,19 @@ export interface IProjectMcpServerRepository {
   insert(data: NewProjectMcpServer): Promise<ProjectMcpServer>;
   /** Answers the updated row, or null when the project has no such server. */
   patch(projectId: string, serverId: string, patch: ProjectMcpServerPatch): Promise<ProjectMcpServer | null>;
+  /** Atomically replaces approvals/read-only flags and filters the current pending entries. */
+  approveTools(
+    projectId: string,
+    serverId: string,
+    approvedTools: Record<string, string>,
+    readOnlyTools: readonly string[],
+  ): Promise<ProjectMcpServer | null>;
   /** Hard-deletes one project server; true when a row was deleted. */
   remove(projectId: string, serverId: string): Promise<boolean>;
   /**
-   * Replaces `pendingTools` with `entries`. Answers false when the project has no such server — the
-   * ingest's quiet no-op, so a runner naming a server a human since removed changes nothing.
+   * Replaces `pendingTools` with `entries` minus names currently approved on that row. The filter and
+   * write are atomic, so ingest cannot re-add an approved tool after a concurrent approval. Answers
+   * false when the project has no such server.
    */
   replacePendingTools(projectId: string, serverId: string, entries: readonly PendingMcpToolEntry[]): Promise<boolean>;
 }

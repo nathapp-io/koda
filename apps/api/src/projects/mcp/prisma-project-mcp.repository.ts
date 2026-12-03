@@ -166,6 +166,37 @@ export class PrismaProjectMcpRepository
     }
   }
 
+  /**
+   * Writes approval state and removes matching current pending entries in one row update. PostgreSQL
+   * serializes this with concurrent ingest replacements; the pending array is read from the row being
+   * updated, so no pre-update service snapshot can overwrite a newer ingest.
+   */
+  async approveTools(
+    projectId: string,
+    serverId: string,
+    approvedTools: Record<string, string>,
+    readOnlyTools: readonly string[],
+  ): Promise<ProjectMcpServer | null> {
+    const approvedJson = JSON.stringify(approvedTools);
+    const readOnlyJson = JSON.stringify(readOnlyTools);
+    const rows = await this.prisma.client.$queryRaw<ProjectMcpServerRow[]>(Prisma.sql`
+      UPDATE "ProjectMcpServer" AS server
+      SET "approvedTools" = ${approvedJson}::jsonb,
+          "readOnlyTools" = ${readOnlyJson}::jsonb,
+          "pendingTools" = (
+            SELECT COALESCE(jsonb_agg(item.entry ORDER BY item.ordinality), '[]'::jsonb)
+            FROM jsonb_array_elements(COALESCE(server."pendingTools", '[]'::jsonb))
+              WITH ORDINALITY AS item(entry, ordinality)
+            WHERE NOT (${approvedJson}::jsonb ? (item.entry ->> 'name'))
+          ),
+          "updatedAt" = CURRENT_TIMESTAMP
+      WHERE server."projectId" = ${projectId} AND server."serverId" = ${serverId}
+      RETURNING server.*
+    `);
+    const [row] = rows;
+    return row === undefined ? null : this.toDomain(row);
+  }
+
   async remove(projectId: string, serverId: string): Promise<boolean> {
     // Delete is hard: a project server is configuration, not history. The route's 404 comes from the
     // count, so a second delete of the same name is a 404 rather than a silent success.
@@ -174,27 +205,36 @@ export class PrismaProjectMcpRepository
   }
 
   /**
-   * The ingest's write (US-008): `pendingTools` is the whole array, replaced in one statement scoped to
-   * the project and the server. A project without that server answers false and touches nothing —
-   * a runner's withheld list is untrusted input, never a create.
+   * The ingest's write (US-008): replaces `pendingTools` with the supplied list minus names currently
+   * in the row's approvals. Filtering and writing happen in one statement scoped to the project and
+   * server, so an ingest racing an approval cannot reintroduce an approved name.
    */
   async replacePendingTools(
     projectId: string,
     serverId: string,
     entries: readonly PendingMcpToolEntry[],
   ): Promise<boolean> {
-    const { count } = await this.prisma.client.projectMcpServer.updateMany({
-      where: { projectId, serverId },
-      data: { pendingTools: entries as unknown as Prisma.InputJsonValue },
-    });
-    return count > 0;
+    const entriesJson = JSON.stringify(entries);
+    const rows = await this.prisma.client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      UPDATE "ProjectMcpServer" AS server
+      SET "pendingTools" = (
+            SELECT COALESCE(jsonb_agg(item.entry ORDER BY item.ordinality), '[]'::jsonb)
+            FROM jsonb_array_elements(${entriesJson}::jsonb)
+              WITH ORDINALITY AS item(entry, ordinality)
+            WHERE NOT (COALESCE(server."approvedTools", '{}'::jsonb) ? (item.entry ->> 'name'))
+          ),
+          "updatedAt" = CURRENT_TIMESTAMP
+      WHERE server."projectId" = ${projectId} AND server."serverId" = ${serverId}
+      RETURNING server."id"
+    `);
+    return rows.length > 0;
   }
 }
 
 /** A JSON column holding an object of strings; anything else reads as empty. */
 function stringRecord(value: Prisma.JsonValue | null | undefined): Record<string, string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
-  const record: Record<string, string> = {};
+  const record = Object.create(null) as Record<string, string>;
   for (const [key, entry] of Object.entries(value)) {
     if (typeof entry === 'string') record[key] = entry;
   }
