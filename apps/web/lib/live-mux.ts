@@ -104,6 +104,13 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
       }
       for (const listener of target.listeners[type] ?? []) listener({ data })
     }
+    // Pre-release review R1: with every channel refused the server ends the response normally, and an
+    // EventSource reopens an ended stream by itself every few seconds, outside every stream client's backoff.
+    // Closing it here leaves the retry to the stream clients: their reopen finds no connection and schedules one.
+    const connection = physical
+    if (type === MUX_CLOSED && connection && connection.channels.every((c) => connection.closedChannels.has(c))) {
+      closePhysical()
+    }
   }
 
   /**
