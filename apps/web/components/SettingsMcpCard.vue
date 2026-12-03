@@ -14,13 +14,18 @@ interface McpServer { serverId: string; url: string; headers: Record<string,stri
 const servers = ref<McpServer[]>([])
 const busy = ref(false)
 const error = ref('')
+const listError = ref('')
+const listLoading = ref(false)
 const pending = ref(false)
 const editing = ref<string | null>(null)
 const form = ref({ serverId: '', url: '', tokenHeader: '', tokenScheme: '', headers: '{}', allowedTools: '', timeoutMs: '30000', enabled: true, instructions: '' })
 const statuses = ref<Record<string,string>>({})
 async function load() {
+  listLoading.value = true
+  listError.value = ''
   try { servers.value = await $api.get<McpServer[]>(apiPath`/projects/${props.slug}/mcp-servers`) }
-  catch { servers.value = [] }
+  catch (err) { listError.value = extractApiError(err) }
+  finally { listLoading.value = false }
 }
 watch(() => [servers.value.map(s => s.serverId).join(','), can('project.credential.read')], async () => {
   if (!can('project.credential.read')) return
@@ -59,7 +64,8 @@ async function remove(server: McpServer) {
     <header><h2 class="text-lg font-semibold">{{ t('projects.settings.mcp.title') }}</h2><p class="text-sm text-muted-foreground">{{ t('projects.settings.mcp.description') }}</p></header>
     <p v-if="pending" role="status" data-testid="mcp-pending">{{ t('projects.settings.mcp.pendingApproval') }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="servers.length === 0">{{ t('projects.settings.mcp.empty') }}</p>
+    <div v-if="listError" class="space-y-2" data-testid="mcp-list-error"><p role="alert">{{ listError }}</p><button type="button" data-testid="mcp-list-retry" :disabled="listLoading" @click="load">{{ t('common.retry') }}</button></div>
+    <p v-else-if="servers.length === 0 && !listLoading">{{ t('projects.settings.mcp.empty') }}</p>
     <article v-for="server in servers" :key="server.serverId" class="rounded border border-border p-4 space-y-2">
       <h3>{{ server.serverId }}</h3><p>{{ server.url }}</p>
       <p v-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'missing'" role="status">{{ t('projects.settings.mcp.tokenMissing', { provider:`mcp-${server.serverId}` }) }}</p>
