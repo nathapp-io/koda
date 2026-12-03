@@ -3,7 +3,7 @@
   "feature": "thread-mcp",
   "branchName": "feat/thread-mcp",
   "createdAt": "2026-12-03T06:08:21.684Z",
-  "updatedAt": "2026-12-03T09:31:25.473Z",
+  "updatedAt": "2026-12-03T09:48:15.591Z",
   "userStories": [
     {
       "id": "US-001",
@@ -864,14 +864,17 @@
         "US-010",
         "US-011"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "New integration merges trust sources and transient credentials into a session-owned pool with schema-lock authorization."
+        "reasoning": "New integration merges trust sources and transient credentials into a session-owned pool with schema-lock authorization.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/thread/web/session-web.ts",
@@ -887,7 +890,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "7b5f079beecb2797f6b9696f17a2771af33c9fce"
     },
     {
       "id": "US-013",
