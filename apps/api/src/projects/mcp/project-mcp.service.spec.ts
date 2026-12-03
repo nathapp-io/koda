@@ -157,4 +157,17 @@ describe('ProjectMcpService.create — the project quota (review B8)', () => {
       .rejects.toThrow(/projects\.mcpServerDuplicate/);
     expect(repository.insert).not.toHaveBeenCalled();
   });
+
+  // Review B8 (this round): the same locking read says whether there is a project to create under. A project
+  // soft-deleted between the route's resolution and this write answers null, and the create is refused before the
+  // duplicate pre-read and the insert — a soft-deleted parent still satisfies the foreign key.
+  it('refuses a create under a project that is gone or soft-deleted, before reading for a duplicate', async () => {
+    const { service, repository } = fixture(null);
+    repository.lockProjectAndCountServers.mockResolvedValue(null);
+
+    await expect(service.create('p1', { serverId: 'docs', url: 'https://docs.example/mcp' }))
+      .rejects.toThrow(/projects\.404/);
+    expect(repository.findByServerId).not.toHaveBeenCalled();
+    expect(repository.insert).not.toHaveBeenCalled();
+  });
 });

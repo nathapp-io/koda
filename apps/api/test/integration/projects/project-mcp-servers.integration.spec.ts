@@ -559,21 +559,27 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
   }, TEST_TIMEOUT_MS);
 
   /**
-   * Review B2: two edits of one row serialise on its `FOR UPDATE` lock, so each one's decision is taken on the state
-   * the other committed. Both answer, and the endpoint edit that ran clears the tool state it can no longer trust.
+   * Review B2 (this round): two edits that are valid on their own but invalid together are decided on the row the
+   * write sees. `headers: { Authorization }` is a fine endpoint while no token header is set; `tokenHeader:
+   * Authorization` is a fine one while no static header is named like it. A non-allowlisted pair — a static header
+   * named like the token header — is refused. Under the row's `FOR UPDATE` lock the second request reads the first
+   * one's committed row, so exactly one of the two commits and the other answers 400; an unlocked
+   * read-compare-write would let both through and store an endpoint the API refuses to create.
    */
-  it('B2: two interleaved endpoint edits of one server both answer and leave the cleared tool state', async () => {
-    const project = await endpointPatchState('mcp-patch-interleaved', 'MPIL');
+  it('B2: concurrent header and token-header edits that are invalid together leave only one committed', async () => {
+    const project = await endpointPatchState('mcp-patch-conflict', 'MPCO');
 
     const [first, second] = await Promise.all([
-      patchServer('mcp-patch-interleaved', 'docs', { url: 'https://one.example/mcp' }),
-      patchServer('mcp-patch-interleaved', 'docs', { tokenHeader: 'X-Token' }),
+      patchServer('mcp-patch-conflict', 'docs', { headers: { Authorization: 'static-value' } }),
+      patchServer('mcp-patch-conflict', 'docs', { tokenHeader: 'Authorization' }),
     ]);
 
-    expect([first.status, second.status]).toEqual([200, 200]);
+    expect([first.status, second.status].sort()).toEqual([200, 400]);
     const row = await stored(project.id, 'docs');
-    expect(row?.url).toBe('https://one.example/mcp');
-    expect(row?.tokenHeader).toBe('X-Token');
+    // Exactly one endpoint field changed: the refused edit stored nothing.
+    expect([row?.headers, row?.tokenHeader].filter((value) => value !== null && JSON.stringify(value) !== '{}'))
+      .toHaveLength(1);
+    // And the edit that did commit was an endpoint change, so the approvals it invalidated are gone.
     expect(row?.approvedTools).toEqual({});
     expect(row?.readOnlyTools).toEqual([]);
     expect(row?.pendingTools).toEqual([]);
@@ -611,6 +617,36 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     const res = await listServers('mcp-quota-slot').expect(200);
     expect(data<ServerBody[]>(res)).toHaveLength(200);
     expect(data<ServerBody[]>(res).map((entry) => entry.serverId)).toContain('extra');
+  }, TEST_TIMEOUT_MS);
+
+  /**
+   * Review B8 (this round): the create is also the project's own boundary. A project soft-deleted after the route
+   * resolved it still satisfies the foreign key, so without a check the insert would succeed under a project nobody
+   * can list — the settings route would then answer 404 for the project while the row exists. The create's locking
+   * read answers null for such a project and refuses before counting or inserting.
+   */
+  it('B8: a create under a project soft-deleted after resolution answers 404 and stores nothing', async () => {
+    const project = await createProject('mcp-create-gone', 'MCG');
+    await db.project.update({ where: { id: project.id }, data: { deletedAt: new Date() } });
+
+    const attempt = withTestActor({ type: 'SYSTEM', id: 'seed' }, () => service.create(project.id, {
+      serverId: 'docs', url: 'https://mcp.example.com/mcp',
+    }));
+    // The project-not-found 404 the settings route's own guard answers, not the server 404.
+    await expect(attempt).rejects.toMatchObject({ httpStatus: 404 });
+    await expect(attempt).rejects.toThrow('projects.404');
+    expect(readProjectTranslation('en', '404')).toBe('Project not found');
+
+    expect(await db.projectMcpServer.count({ where: { projectId: project.id } })).toBe(0);
+  }, TEST_TIMEOUT_MS);
+
+  it('B8: a create under a live project still answers, so the refusal is the missing project alone', async () => {
+    const project = await createProject('mcp-create-live', 'MCL');
+
+    const created = await createServer('mcp-create-live', { serverId: 'docs', url: 'https://mcp.example.com/mcp' }).expect(201);
+
+    expect(data<ServerBody>(created).serverId).toBe('docs');
+    expect(await db.projectMcpServer.count({ where: { projectId: project.id } })).toBe(1);
   }, TEST_TIMEOUT_MS);
 
   /**

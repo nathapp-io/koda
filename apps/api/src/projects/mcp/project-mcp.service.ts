@@ -61,6 +61,10 @@ export class ProjectMcpService {
    * {@link PROJECT_MCP_SERVERS_MAX} servers, so the settings list never truncates one away and placement
    * never leaves an enabled server out of a thread. That lock is also what makes the duplicate pre-read safe:
    * two creates take turns, so the second one sees the row the first inserted and answers 409, never two rows.
+   *
+   * The same lock decides that there is a project to create under (review B8): a project soft-deleted between the
+   * route's resolution and this write has no row for the lock, and the create is refused as a 404 — a soft-deleted
+   * parent still satisfies the foreign key, so the insert would otherwise succeed unseen.
    */
   async create(projectId: string, body: CreateProjectMcpServerBody): Promise<ProjectMcpServerDto> {
     this.assertServerId(body.serverId);
@@ -68,6 +72,7 @@ export class ProjectMcpService {
     const created = await this.audit.audited(
       async () => {
         const count = await this.repository.lockProjectAndCountServers(projectId);
+        if (count === null) throw this.projectNotFound();
         if ((await this.repository.findByServerId(projectId, body.serverId)) !== null) throw this.duplicate(body.serverId);
         if (count >= PROJECT_MCP_SERVERS_MAX) throw this.limitReached();
         try {
@@ -261,6 +266,14 @@ export class ProjectMcpService {
 
   private notFound(): NotFoundAppException {
     return new NotFoundAppException({}, 'projects.mcpServerNotFound');
+  }
+
+  /**
+   * The project the create was resolved under is gone (review B8): the settings route's own guard would answer
+   * this for a project it could not resolve, so a delete that lands mid-request answers the same 404.
+   */
+  private projectNotFound(): NotFoundAppException {
+    return new NotFoundAppException({}, 'projects');
   }
 }
 

@@ -23,6 +23,20 @@ const tick = async () => { await nextTick(); await Promise.resolve(); await next
 const input = async (app: ReturnType<typeof mount>, id: string, value: string) => { const n=app.one(`[data-testid="${id}"]`); (n?.props.onInput as (e: {target:{value:string}})=>void)({target:{value}}); await nextTick() }
 const select = async (app: ReturnType<typeof mount>, id: string, value: string) => { const n=app.one(`[data-testid="${id}"]`); (n?.props.onChange as (e: {target:{value:string}})=>void)({target:{value}}); await nextTick() }
 const toggle = async (app: ReturnType<typeof mount>, id: string, value: boolean) => { const n=app.one(`[data-testid="${id}"]`); (n?.props.onChange as (e: {target:{checked:boolean}})=>void)({target:{checked:value}}); await nextTick() }
+/** Appends a name row and types into it: the tool filter is a list of names, one entry each (review B3). */
+const addTool = async (app: ReturnType<typeof mount>, name: string) => {
+  app.one('[data-testid="mcp-tool-add"]')?.props.onClick?.()
+  await nextTick()
+  const rows = app.find('[data-testid="mcp-tool-name"]')
+  const type = rows[rows.length - 1]?.props.onInput as ((e: {target:{value:string}}) => void) | undefined
+  type?.({target:{value:name}})
+  await nextTick()
+}
+const removeTool = async (app: ReturnType<typeof mount>, index: number) => {
+  const remove = app.find('[data-testid="mcp-tool-remove"]')[index]?.props.onClick as (() => void) | undefined
+  remove?.()
+  await nextTick()
+}
 const submit = async (app: ReturnType<typeof mount>, id: string) => { const n=app.one(`[data-testid="${id}"]`); await (n?.props.onSubmit as (e:{preventDefault:()=>void})=>Promise<void>)({preventDefault:jest.fn()}); await tick() }
 afterEach(() => { get.mockReset().mockImplementation(async () => []); post.mockReset().mockImplementation(async () => ({})); patch.mockReset().mockImplementation(async () => ({})); del.mockReset().mockImplementation(async () => ({})); permissions = new Set(['project.update','project.credential.read']); confirm = jest.fn(async () => true) })
 
@@ -59,9 +73,53 @@ describe('SettingsMcpCard acceptance', () => {
    await input(a,'mcp-server-id','docs')
    await input(a,'mcp-server-url',server.url)
    await toggle(a,'mcp-all-tools',false)
-   await input(a,'mcp-allowed-tools',' search , fetch ')
+   await addTool(a,'search')
+   await addTool(a,'fetch')
    await submit(a,'mcp-add-form')
    expect(post).toHaveBeenCalledWith('/projects/web/mcp-servers', expect.objectContaining({ allowedTools:['search','fetch'] }))
+   a.unmount()
+ })
+
+ // Review B3: a tool name is one list entry, never a comma-separated string, so a name the API accepts with a comma
+ // in it (['a,b']) is one tool and not two.
+ test('B3: a tool name carrying a comma stays one name', async () => {
+   const a=mount()
+   await input(a,'mcp-server-id','docs')
+   await input(a,'mcp-server-url',server.url)
+   await toggle(a,'mcp-all-tools',false)
+   await addTool(a,'a,b')
+   await addTool(a,'search')
+   await submit(a,'mcp-add-form')
+   expect(post).toHaveBeenCalledWith('/projects/web/mcp-servers', expect.objectContaining({ allowedTools:['a,b','search'] }))
+   a.unmount()
+ })
+
+ // Review B3: an untouched filter is not sent at all, so a stored allowlist never round-trips through the control
+ // when the person changed an unrelated field.
+ test('B3: an unrelated edit does not send an untouched tool filter', async () => {
+   get.mockResolvedValue([{ ...server, allowedTools: ['a,b'] }])
+   const a=mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   expect(a.one('[data-testid="mcp-tool-name"]')?.props.value).toBe('a,b')
+   await input(a,'mcp-server-url','https://changed.example/mcp')
+   await submit(a,'mcp-add-form')
+   const [, payload] = patch.mock.calls[0] as [string, Record<string, unknown>]
+   expect(payload).toEqual({ url:'https://changed.example/mcp' })
+   a.unmount()
+ })
+
+ // Review B3: an edit of the filter sends every name in order, still one entry each.
+ test('B3: an edited filter sends its names unchanged', async () => {
+   get.mockResolvedValue([{ ...server, allowedTools: ['a,b','fetch'] }])
+   const a=mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   await removeTool(a,1)
+   await submit(a,'mcp-add-form')
+   expect(patch).toHaveBeenCalledWith('/projects/web/mcp-servers/docs',{ allowedTools:['a,b'] })
    a.unmount()
  })
 
@@ -85,7 +143,7 @@ describe('SettingsMcpCard acceptance', () => {
    a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
    await nextTick()
    expect(a.one('[data-testid="mcp-all-tools"]')?.props.checked).toBe(false)
-   expect(a.one('[data-testid="mcp-allowed-tools"]')?.props.value).toBe('')
+   expect(a.find('[data-testid="mcp-tool-name"]')).toHaveLength(0)
    await input(a,'mcp-server-url','https://changed.example/mcp')
    await submit(a,'mcp-add-form')
    const [, payload] = patch.mock.calls[0] as [string, Record<string, unknown>]

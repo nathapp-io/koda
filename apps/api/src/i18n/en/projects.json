@@ -1,5 +1,6 @@
 {
   "notFound": "Project not found",
+  "404": "Project not found",
   "slugTaken": "Project slug is already in use",
   "keyTaken": "Project key is already in use",
   "slugInvalid": "Project slug must be lowercase alphanumeric with hyphens",

@@ -469,9 +469,11 @@
           "bearer": "Bearer (the header carries 'Bearer <token>')",
           "raw": "Raw (the header carries the token)"
         },
-        "allowedTools": "Allowed tools (comma-separated)",
+        "allowedTools": "Allowed tools",
         "offerAllTools": "Offer every tool the server lists",
         "allowedToolsHint": "The names this server may offer; leave empty to offer none.",
+        "addTool": "Add tool name",
+        "removeTool": "Remove",
         "timeoutMs": "Timeout (milliseconds)",
         "enabled": "Enabled",
         "instructions": "Instructions",

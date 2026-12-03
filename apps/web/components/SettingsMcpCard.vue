@@ -25,9 +25,9 @@ const DEFAULT_TOKEN_SCHEME: TokenScheme = 'bearer'
 /** The selector's value as a wire value: a value the schema does not admit falls back to the default. */
 const schemeFrom = (value: string): TokenScheme => TOKEN_SCHEME.catch(DEFAULT_TOKEN_SCHEME).parse(value)
 
-/** The form's own shape: every field is text, a checkbox or the scheme selector. */
-interface McpForm { serverId: string; url: string; headers: string; tokenHeader: string; tokenScheme: TokenScheme; allTools: boolean; allowedTools: string; timeoutMs: string; enabled: boolean; instructions: string }
-const emptyForm = (): McpForm => ({ serverId:'', url:'', headers:'{}', tokenHeader:'', tokenScheme:DEFAULT_TOKEN_SCHEME, allTools:true, allowedTools:'', timeoutMs:'30000', enabled:true, instructions:'' })
+/** The form's own shape: every field is text, a checkbox or the scheme selector; the tool filter is a name list. */
+interface McpForm { serverId: string; url: string; headers: string; tokenHeader: string; tokenScheme: TokenScheme; allTools: boolean; allowedTools: string[]; timeoutMs: string; enabled: boolean; instructions: string }
+const emptyForm = (): McpForm => ({ serverId:'', url:'', headers:'{}', tokenHeader:'', tokenScheme:DEFAULT_TOKEN_SCHEME, allTools:true, allowedTools:[], timeoutMs:'30000', enabled:true, instructions:'' })
 
 const servers = ref<McpServer[]>([])
 const busy = ref(false)
@@ -37,6 +37,12 @@ const listLoading = ref(false)
 const pending = ref(false)
 const editing = ref<string | null>(null)
 const form = ref<McpForm>(emptyForm())
+/**
+ * Whether the person touched the tool filter. A PATCH carries `allowedTools` only when they did (review B3): the
+ * control round-trips the server's own names exactly, but an untouched filter is not an edit at all, so a value the
+ * API stored keeps its spelling without passing through a form at all.
+ */
+const toolsEdited = ref(false)
 /** The server the form was opened on: a PATCH sends only what the person changed against it. */
 const original = ref<McpServer | null>(null)
 const statuses = ref<Record<string,string>>({})
@@ -54,38 +60,56 @@ watch(() => [servers.value.map(s => s.serverId).join(','), can('project.credenti
   }))
 }, { immediate: true, deep: true })
 watch(() => props.slug, load, { immediate: true })
-function reset() { form.value = emptyForm(); editing.value = null; original.value = null; error.value = ''; pending.value = false }
-const toolNames = (value: string): string[] => value.split(',').map(v => v.trim()).filter(Boolean)
-/** A server's tool filter as the form shows it: `null` (every tool the server lists) has no text and checks the box. */
-const toolsText = (tools: string[] | null): string => tools === null ? '' : tools.join(', ')
+function reset() { form.value = emptyForm(); editing.value = null; original.value = null; error.value = ''; pending.value = false; toolsEdited.value = false }
+/**
+ * The tool filter as the wire asks for it: `null` when every tool the server lists is offered, the typed names
+ * otherwise.
+ *
+ * The two are different requests, not two spellings of one (review B5): the API reads an absent filter as "every
+ * tool", and an empty list as "no tool" — the box tells them apart, so a server can be created unrestricted and an
+ * existing empty allowlist round-trips as it is.
+ *
+ * Each name is one list entry, so a name that carries a comma is one tool, not two (review B3, this round). A blank
+ * row is a row the person added and did not fill in: it is not a name and is left out. Nothing else is rewritten —
+ * the names are sent exactly as the server states them.
+ */
+function allowedTools(): string[] | null {
+  return form.value.allTools ? null : form.value.allowedTools.filter((name) => name.trim() !== '')
+}
+/** One name of the filter changed: the field is now the person's, not the server's. */
+function setToolName(index: number, value: string) {
+  form.value.allowedTools = form.value.allowedTools.map((name, at) => at === index ? value : name)
+  toolsEdited.value = true
+}
+/** Appends an empty row; the person names it next. */
+function addTool() {
+  form.value.allowedTools = [...form.value.allowedTools, '']
+  toolsEdited.value = true
+}
+/** Drops one row. */
+function removeTool(index: number) {
+  form.value.allowedTools = form.value.allowedTools.filter((_, at) => at !== index)
+  toolsEdited.value = true
+}
+/** The "every tool" switch: its two positions are two different filters, so flipping it is an edit. */
+function setAllTools(value: boolean) {
+  form.value.allTools = value
+  toolsEdited.value = true
+}
 function edit(server: McpServer) {
   original.value = server
   editing.value = server.serverId
   form.value = {
     serverId: server.serverId, url: server.url, headers: JSON.stringify(server.headers ?? {}),
     tokenHeader: server.tokenHeader ?? '', tokenScheme: server.tokenScheme === 'raw' ? 'raw' : DEFAULT_TOKEN_SCHEME,
-    allTools: server.allowedTools === null, allowedTools: toolsText(server.allowedTools),
+    allTools: server.allowedTools === null, allowedTools: [...(server.allowedTools ?? [])],
     timeoutMs: String(server.timeoutMs), enabled: server.enabled, instructions: server.instructions ?? '',
   }
   error.value = ''
+  toolsEdited.value = false
 }
 function headers(): Record<string, string> {
   try { return JSON.parse(form.value.headers) as Record<string,string> } catch { throw new Error(t('projects.settings.mcp.headersInvalid')) }
-}
-/**
- * The tool filter the form asks for: `null` when every tool the server lists is offered, the typed names otherwise.
- *
- * The two are different requests, not two spellings of one (review B5): the API reads an absent filter as "every
- * tool", and an empty list as "no tool" — the box tells them apart, so a server can be created unrestricted and an
- * existing empty allowlist round-trips as it is.
- */
-function allowedTools(): string[] | null {
-  return form.value.allTools ? null : toolNames(form.value.allowedTools)
-}
-/** Whether two tool lists ask for the same filter; both null is "no filter". */
-function sameTools(next: string[] | null, current: string[] | null): boolean {
-  if (next === null || current === null) return next === current
-  return next.length === current.length && next.every((name, index) => name === current[index])
 }
 /** The create body: the whole server, with the endpoint defaults spelled out. */
 function createBody() {
@@ -105,18 +129,18 @@ function createBody() {
  * The patch body: only the fields the person changed, and never `serverId` — the API refuses a PATCH that names it,
  * even with the value the server already has (review B3).
  *
- * An untouched tool filter is left out, so a server stored with an intentionally empty allowlist keeps it: the box
- * and the text spell out "every tool" and "these names" separately (review B5).
+ * An untouched tool filter is left out entirely (review B3, this round): the names are sent only when the person
+ * changed the filter, so a server stored with an intentionally empty allowlist keeps it, and a stored name that
+ * reads unusually through any control never round-trips through one.
  */
 function patchBody(server: McpServer) {
   const patch: Record<string, unknown> = {}
   const nextHeaders = headers()
-  const nextTools = allowedTools()
   if (form.value.url !== server.url) patch.url = form.value.url
   if (!sameHeaders(nextHeaders, server.headers ?? {})) patch.headers = nextHeaders
   if ((form.value.tokenHeader || null) !== server.tokenHeader) patch.tokenHeader = form.value.tokenHeader || null
   if (form.value.tokenScheme !== (server.tokenScheme === 'raw' ? 'raw' : DEFAULT_TOKEN_SCHEME)) patch.tokenScheme = form.value.tokenScheme
-  if (!sameTools(nextTools, server.allowedTools)) patch.allowedTools = nextTools
+  if (toolsEdited.value) patch.allowedTools = allowedTools()
   if (Number(form.value.timeoutMs) !== server.timeoutMs) patch.timeoutMs = Number(form.value.timeoutMs)
   if (form.value.enabled !== server.enabled) patch.enabled = form.value.enabled
   if ((form.value.instructions || null) !== server.instructions) patch.instructions = form.value.instructions || null
@@ -169,8 +193,16 @@ async function remove(server: McpServer) {
       <label>{{ t('projects.settings.mcp.headers') }}<textarea v-model="form.headers" :disabled="busy" /></label>
       <label>{{ t('projects.settings.mcp.tokenHeader') }}<input data-testid="mcp-token-header" :value="form.tokenHeader" :disabled="busy" @input="form.tokenHeader = ($event.target as HTMLInputElement).value"></label>
       <label>{{ t('projects.settings.mcp.tokenScheme') }}<select data-testid="mcp-token-scheme" :value="form.tokenScheme" :disabled="busy" @change="form.tokenScheme = schemeFrom(($event.target as HTMLSelectElement).value)"><option v-for="scheme in TOKEN_SCHEMES" :key="scheme" :value="scheme">{{ t(`projects.settings.mcp.tokenSchemeValues.${scheme}`) }}</option></select></label>
-      <label class="flex items-center gap-2"><input data-testid="mcp-all-tools" type="checkbox" :checked="form.allTools" :disabled="busy" @change="form.allTools = ($event.target as HTMLInputElement).checked"><span>{{ t('projects.settings.mcp.offerAllTools') }}</span></label>
-      <label>{{ t('projects.settings.mcp.allowedTools') }}<input data-testid="mcp-allowed-tools" :value="form.allowedTools" :disabled="busy || form.allTools" @input="form.allowedTools = ($event.target as HTMLInputElement).value"><span class="text-xs text-muted-foreground">{{ t('projects.settings.mcp.allowedToolsHint') }}</span></label>
+      <label class="flex items-center gap-2"><input data-testid="mcp-all-tools" type="checkbox" :checked="form.allTools" :disabled="busy" @change="setAllTools(($event.target as HTMLInputElement).checked)"><span>{{ t('projects.settings.mcp.offerAllTools') }}</span></label>
+      <fieldset class="space-y-2">
+        <legend>{{ t('projects.settings.mcp.allowedTools') }}</legend>
+        <div v-for="(toolName, index) in form.allowedTools" :key="index" class="flex items-center gap-2">
+          <input data-testid="mcp-tool-name" :data-index="String(index)" :value="toolName" :disabled="busy || form.allTools" @input="setToolName(index, ($event.target as HTMLInputElement).value)">
+          <button type="button" data-testid="mcp-tool-remove" :data-index="String(index)" :disabled="busy || form.allTools" @click="removeTool(index)">{{ t('projects.settings.mcp.removeTool') }}</button>
+        </div>
+        <button type="button" data-testid="mcp-tool-add" :disabled="busy || form.allTools" @click="addTool">{{ t('projects.settings.mcp.addTool') }}</button>
+        <span class="text-xs text-muted-foreground">{{ t('projects.settings.mcp.allowedToolsHint') }}</span>
+      </fieldset>
       <label>{{ t('projects.settings.mcp.timeoutMs') }}<input v-model="form.timeoutMs" type="number" :disabled="busy"></label>
       <label>{{ t('projects.settings.mcp.enabled') }}<input v-model="form.enabled" type="checkbox" :disabled="busy"></label>
       <label>{{ t('projects.settings.mcp.instructions') }}<textarea v-model="form.instructions" :disabled="busy" /></label>

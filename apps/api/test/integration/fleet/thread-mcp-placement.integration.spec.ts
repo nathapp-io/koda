@@ -43,6 +43,11 @@ describeIntegration('thread MCP placement (US-007)', () => {
   const createThread = async (slug: string) => data<{ id: string }>(await request(server)
     .post(`/api/projects/${slug}/threads`).set(asDev())
     .send({ kind: 'PROJECT', title: 'MCP placement', backend: { kind: 'native', model: 'm1' } }).expect(201)).id;
+  /** A REPO thread on the project's repo: the only kind that reads the repository's own MCP configuration. */
+  const createRepoThread = async (slug: string, repo: { id: string; defaultBranch: string }) => data<{ id: string }>(await request(server)
+    .post(`/api/projects/${slug}/threads`).set(asDev())
+    .send({ kind: 'REPO', repoId: repo.id, feature: next('mcp-repo'), baseRef: repo.defaultBranch, title: 'MCP placement', backend: { kind: 'native', model: 'm1' } })
+    .expect(201)).id;
   const send = (slug: string, threadId: string) => request(server)
     .post(`/api/projects/${slug}/threads/${threadId}/messages`).set(asDev())
     .send({ text: 'Use project MCP', clientMessageId: next('message') }).expect(201);
@@ -135,18 +140,19 @@ describeIntegration('thread MCP placement (US-007)', () => {
   });
 
   /**
-   * Review B6: the instance allowlist is what admits a private HTTP endpoint, and a REPO thread's own servers come
-   * from the repository's config. A project with no server of its own must still hand the runner the allowlist, or
-   * an allowlisted repository endpoint is refused only because no unrelated project server was configured.
+   * Review B6 (this round): the instance allowlist is what admits a private HTTP endpoint, and a REPO thread's own
+   * servers come from the repository's config. A project with no server of its own must still hand the runner the
+   * allowlist, or an allowlisted repository endpoint is refused only because no unrelated project server was
+   * configured.
    */
-  it('B6: assigns the instance private hosts to a thread whose project has no MCP server', async () => {
-    const { project } = await projectWithRepo();
+  it('B6: assigns the instance private hosts to a REPO thread whose project has no MCP server', async () => {
+    const { project, repo } = await projectWithRepo();
     await prisma.instanceSecuritySetting.upsert({
       where: { id: 'default' },
       create: { id: 'default', mcpPrivateHosts: ['mcp.lan:443'] },
       update: { mcpPrivateHosts: ['mcp.lan:443'] },
     });
-    const threadId = await createThread(project.slug);
+    const threadId = await createRepoThread(project.slug, repo);
     const runner = await enrollRunner(server, world.tokens.root, next('allowlist-runner'), { capabilities: threadCaps({ threadMcp: true, projectThreads: true }) });
     await send(project.slug, threadId);
     const job = await jobFor(threadId);
@@ -157,24 +163,61 @@ describeIntegration('thread MCP placement (US-007)', () => {
   });
 
   /**
-   * Review B5/B7: a server created with the settings card's default body carries no tool filter (`allowedTools`
-   * null), and an approval on it keeps that: the thread offers every tool the server lists, filtered by the lock.
+   * Review B6 (this round): a PROJECT thread reads no repository MCP configuration, so an allowlist-only block would
+   * carry nothing that session can use — the spec's rule that a project with no enabled server leaves the thread
+   * unchanged holds there, and the ASSIGN carries no `mcp`.
    */
-  it('B5: a server created unrestricted keeps a null filter after an approval', async () => {
+  it('B6: leaves thread.mcp off a PROJECT thread whose project has no MCP server', async () => {
+    const { project } = await projectWithRepo();
+    await prisma.instanceSecuritySetting.upsert({
+      where: { id: 'default' },
+      create: { id: 'default', mcpPrivateHosts: ['mcp.lan:443'] },
+      update: { mcpPrivateHosts: ['mcp.lan:443'] },
+    });
+    const threadId = await createThread(project.slug);
+    const runner = await enrollRunner(server, world.tokens.root, next('project-allowlist-runner'), { capabilities: threadCaps({ threadMcp: true, projectThreads: true }) });
+    await send(project.slug, threadId);
+    const job = await jobFor(threadId);
+    const assigned = await sync(runner.apiKey, threadCaps({ threadMcp: true, projectThreads: true }));
+
+    expect(payloadFor(assigned, job.id).thread).not.toHaveProperty('mcp');
+    await prisma.instanceSecuritySetting.update({ where: { id: 'default' }, data: { mcpPrivateHosts: [] } });
+  });
+
+  /**
+   * Review B5 (this round): the approval is the application's own — the settings card's `POST …/approve` route — on a
+   * server created with the card's default body, which carries no tool filter (`allowedTools` null). The assignment
+   * the runner receives then pins the approved hash and keeps "every tool" as the filter, which is what makes a
+   * listing offer the tool: the runner's merged lock is the approved map, and nax's provider admits only a tool whose
+   * live schema hashes to it. `apps/runner/test/integration/thread-mcp-http.integration.spec.ts` AC-10 opens a
+   * session on exactly this assignment shape and lists `<server>__echo`.
+   */
+  it('B5: an approval through the approve route reaches the assignment and keeps the server unrestricted', async () => {
     const { project } = await projectWithRepo();
     const serverId = next('docs');
-    await prisma.projectMcpServer.create({ data: {
-      projectId: project.id, serverId, url: 'https://docs.example/mcp', tokenHeader: null, tokenScheme: 'bearer',
-      allowedTools: null, timeoutMs: 30_000, enabled: true, instructions: null,
-    } });
-    await prisma.projectMcpServer.update({
-      where: { projectId_serverId: { projectId: project.id, serverId } },
-      data: { approvedTools: { search: '0123456789abcdef' }, readOnlyTools: ['search'] },
-    });
+    const asRoot = { Authorization: `Bearer ${world.tokens.root}` };
+
+    const created = await request(server).post(`/api/projects/${project.slug}/mcp-servers`).set(asRoot)
+      .send({
+        serverId, url: 'https://docs.example/mcp', headers: {}, tokenHeader: null, tokenScheme: 'bearer',
+        allowedTools: null, timeoutMs: 30_000, enabled: true, instructions: null,
+      })
+      .expect(201);
+    expect(data<{ allowedTools: unknown; approvedTools: unknown }>(created))
+      .toMatchObject({ allowedTools: null, approvedTools: {} });
+
+    const approved = await request(server).post(`/api/projects/${project.slug}/mcp-servers/${serverId}/approve`).set(asRoot)
+      .send({ tools: [{ name: 'search', schemaHash: '0123456789abcdef' }], readOnly: ['search'] })
+      .expect(200);
+    expect(data<{ approvedTools: unknown }>(approved)).toMatchObject({ approvedTools: { search: '0123456789abcdef' } });
 
     const repository = new PrismaFleetJobRepository({ client: prisma } as never);
     const result = await repository.findProjectMcp(project.id);
 
-    expect(result.servers[0]).toMatchObject({ id: serverId, allowedTools: null, approvedTools: { search: '0123456789abcdef' } });
+    expect(result.servers).toEqual([{
+      id: serverId, url: 'https://docs.example/mcp', headers: {}, tokenHeader: null, tokenScheme: 'bearer',
+      allowedTools: null, timeoutMs: 30_000, instructions: null,
+      approvedTools: { search: '0123456789abcdef' }, readOnlyTools: ['search'],
+    }]);
   });
 });

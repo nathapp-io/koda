@@ -56,11 +56,35 @@ describe('thread MCP assignment helpers (US-007)', () => {
     expect(withThreadMcp(source, { servers: [], privateHosts: [] })).not.toHaveProperty('mcp');
   });
 
-  // Review B6: a REPO thread's own HTTP servers are admitted by the same allowlist, so the instance's private
-  // hosts reach the runner even when the project has no server of its own.
-  it('B6: carries the instance private hosts to a thread with no project server', () => {
+  // Review B6 (this round): a REPO thread's own HTTP servers are admitted by the same allowlist, so the instance's
+  // private hosts reach the runner even when the project has no server of its own.
+  it('B6: carries the instance private hosts to a REPO thread with no project server', () => {
     expect(withThreadMcp(thread(), { servers: [], privateHosts: ['mcp.lan:443'] })).toEqual({
       ...thread(), mcp: { servers: [], privateHosts: ['mcp.lan:443'] },
+    });
+  });
+
+  // An older API wrote no `kind`; absent means REPO, so the allowlist-only block reaches it.
+  it('B6: treats an absent kind as REPO for the allowlist-only block', () => {
+    const source = thread({ kind: undefined });
+    expect(withThreadMcp(source, { servers: [], privateHosts: ['mcp.lan'] })).toEqual({
+      ...source, mcp: { servers: [], privateHosts: ['mcp.lan'] },
+    });
+  });
+
+  // Review B6 (this round): PROJECT and WORKSPACE threads read no repository configuration, so an allowlist-only
+  // block would carry nothing they can use. The spec's rule — no enabled server leaves the thread unchanged — holds
+  // for them.
+  it.each(['PROJECT', 'WORKSPACE'] as const)('B6: leaves a %s thread without a block when no server is enabled', (kind) => {
+    const source = thread({ kind });
+    expect(withThreadMcp(source, { servers: [], privateHosts: ['mcp.lan:443'] })).toBe(source);
+    expect(withThreadMcp(source, { servers: [], privateHosts: [] })).toBe(source);
+  });
+
+  // A project server is project configuration, so every kind carries it (with the allowlist beside it).
+  it.each(['REPO', 'PROJECT', 'WORKSPACE', undefined] as const)('B6: a %s thread still carries an enabled server', (kind) => {
+    expect(withThreadMcp(thread({ kind }), { servers: [docs], privateHosts: [] })).toEqual({
+      ...thread({ kind }), mcp: { servers: [docs], privateHosts: [] },
     });
   });
 });
@@ -105,6 +129,10 @@ function placementFixture(threadAssign: ThreadAssign, capabilities: RunnerCapabi
 }
 
 describe('PlacementService thread MCP gate (US-007)', () => {
+  /** The capability a thread of this kind needs before a runner may host it (placement-rules `threadCapabilityMisfit`). */
+  const kindCaps = (kind: 'PROJECT' | 'WORKSPACE'): RunnerCapabilities =>
+    kind === 'PROJECT' ? caps({ projectThreads: true }) : caps({ workspaceThreads: true });
+
   it('AC-12: does not read project MCP settings for an ACP THREAD assignment', async () => {
     const { service, repo, now } = placementFixture(
       thread({ backend: { kind: 'acp', agent: 'claude' } }),
@@ -133,5 +161,22 @@ describe('PlacementService thread MCP gate (US-007)', () => {
     expect(repo.createCommand).toHaveBeenCalledWith(expect.objectContaining({
       payload: expect.objectContaining({ thread: expect.objectContaining({ mcp: { servers: [], privateHosts: ['mcp.lan'] } }) }),
     }));
+  });
+
+  // Review B6: a PROJECT/WORKSPACE thread reads no repository configuration, so an allowlist-only block would carry
+  // nothing it can use and the ASSIGN leaves it off — while a project server still reaches it.
+  it.each(['PROJECT', 'WORKSPACE'] as const)('B6: leaves thread.mcp off a %s ASSIGN when no server is enabled', async (kind) => {
+    const { service, repo, now } = placementFixture(thread({ kind }), kindCaps(kind));
+    repo.findProjectMcp.mockResolvedValue({ servers: [], privateHosts: ['mcp.lan'] });
+    expect(await service.placeJob('j1', now)).toMatchObject({ assigned: true });
+    const [command] = repo.createCommand.mock.calls[0] as [{ payload: { thread: Record<string, unknown> } }];
+    expect(command.payload.thread).not.toHaveProperty('mcp');
+  });
+
+  it.each(['PROJECT', 'WORKSPACE'] as const)('B6: still attaches a project server to a %s ASSIGN', async (kind) => {
+    const { service, repo, now } = placementFixture(thread({ kind }), kindCaps(kind));
+    expect(await service.placeJob('j1', now)).toMatchObject({ assigned: true });
+    const [command] = repo.createCommand.mock.calls[0] as [{ payload: { thread: { mcp?: unknown } } }];
+    expect(command.payload.thread.mcp).toEqual({ servers: [docs], privateHosts: ['mcp.lan'] });
   });
 });

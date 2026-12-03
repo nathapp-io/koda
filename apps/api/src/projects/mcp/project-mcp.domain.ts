@@ -143,10 +143,11 @@ export interface IProjectMcpServerRepository {
    */
   lockByServerId(projectId: string, serverId: string): Promise<ProjectMcpServer | null>;
   /**
-   * `SELECT … FOR UPDATE` on the project row, then the number of servers the project holds. Two creates
-   * racing each other both take this lock, so the count they read is the count they write from.
+   * `SELECT … FOR UPDATE` on the project row, then the number of servers the project holds — or `null` when the
+   * project is gone or soft-deleted, which refuses the create. Two creates racing each other both take this lock,
+   * so the count they read is the count they write from.
    */
-  lockProjectAndCountServers(projectId: string): Promise<number>;
+  lockProjectAndCountServers(projectId: string): Promise<number | null>;
   /** Inserts, filling the columns the write leaves out with the row defaults. Throws P2002 on a duplicate. */
   insert(data: NewProjectMcpServer): Promise<ProjectMcpServer>;
   /** Answers the updated row, or null when the project has no such server. */

@@ -141,13 +141,18 @@ export class PrismaProjectMcpRepository
 
   /**
    * Review B8: the create quota's read. The project row is locked FOR UPDATE first, so two creates racing each
-   * other take turns and the second sees the server the first inserted. A project the caller cannot see answers 0,
-   * and the insert that follows fails on its foreign key.
+   * other take turns and the second sees the server the first inserted. The lock query also decides whether there
+   * is a project to create under: a project that is gone, or soft-deleted between the route's resolution and this
+   * write, has no row for the lock, so the create is refused — a soft-deleted parent still satisfies the foreign key,
+   * and without this check the insert would succeed under a project nobody can see.
+   *
+   * Answers `null` for such a project, before the count and before any insert.
    */
-  async lockProjectAndCountServers(projectId: string): Promise<number> {
-    await this.prisma.client.$queryRaw`
+  async lockProjectAndCountServers(projectId: string): Promise<number | null> {
+    const locked = await this.prisma.client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id" FROM "Project" WHERE "id" = ${projectId} AND "deletedAt" IS NULL FOR UPDATE
-    `;
+    `);
+    if (locked.length === 0) return null;
     return this.prisma.client.projectMcpServer.count({ where: { projectId } });
   }
 
