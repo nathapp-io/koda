@@ -1459,6 +1459,12 @@
           "title": "Title must be 1 to 200 characters without control characters"
         }
       },
+      "mcp": {
+        "title": "MCP server status",
+        "approveInSettings": "Approve this tool in project settings.",
+        "pinInRepoLock": "Pin this tool in the repository lock file.",
+        "withheldOmitted": "{count} additional withheld tools omitted."
+      },
       "detail": {
         "title": "Thread",
         "unavailable": "This thread is unavailable or you do not have access to it.",

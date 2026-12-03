@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
+import ThreadMcpStatus from './ThreadMcpStatus.vue'
 import type { FleetJobDto } from '~/lib/fleet-types'
 import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
 import { buildThreadTimeline } from '~/lib/thread-timeline'
@@ -62,6 +63,7 @@ function onAnswer(requestId: string, text: string): void {
     <div v-if="props.thread.session && props.thread.session.contextReset" class="rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground" data-testid="thread-context-reset">
       {{ t('fleet.threads.detail.contextReset') }}
     </div>
+    <ThreadMcpStatus v-if="props.thread.session?.mcp" :mcp="props.thread.session.mcp" />
     <template v-for="entry in entries" :key="entry.key">
       <FleetThreadsThreadMessage v-if="entry.kind === 'message'" :message="entry.message" :slug="props.slug" :image-base-path="props.imageBasePath" />
       <FleetThreadsThreadWriteMarker v-else-if="entry.kind === 'write'" :write="entry.write" />

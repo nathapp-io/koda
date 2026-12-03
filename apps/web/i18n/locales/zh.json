@@ -1459,6 +1459,12 @@
           "title": "标题需为 1 至 200 个字符且不能包含控制字符"
         }
       },
+      "mcp": {
+        "title": "MCP 服务器状态",
+        "approveInSettings": "请在项目设置中批准此工具。",
+        "pinInRepoLock": "请在仓库锁定文件中固定此工具。",
+        "withheldOmitted": "另有 {count} 个被拦截的工具未显示。"
+      },
       "detail": {
         "title": "线程",
         "unavailable": "此线程不可用，或你无权访问。",
