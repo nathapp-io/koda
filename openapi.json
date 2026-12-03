@@ -17231,6 +17231,259 @@
         ]
       }
     },
+    "/api/projects/{slug}/mcp-servers": {
+      "get": {
+        "operationId": "ProjectMcpServersController_list",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectMcpServerDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "project.read is missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the project's MCP servers, ordered by serverId (project.read)",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "ProjectMcpServersController_create",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProjectMcpServerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMcpServerDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "projects.mcpServerIdInvalid or projects.mcpServerIdReserved"
+          },
+          "403": {
+            "description": "project.update is missing"
+          },
+          "409": {
+            "description": "projects.mcpServerDuplicate: the project already has that serverId"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Connect an MCP server to the project (project.update)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mcp-servers/{serverId}": {
+      "patch": {
+        "operationId": "ProjectMcpServersController_update",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProjectMcpServerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMcpServerDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field the patch may not carry (serverId), or an invalid value"
+          },
+          "403": {
+            "description": "project.update is missing"
+          },
+          "404": {
+            "description": "projects.mcpServerNotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change an MCP server's configuration (project.update)",
+        "tags": [
+          "projects"
+        ]
+      },
+      "delete": {
+        "operationId": "ProjectMcpServersController_remove",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "description": "project.update is missing"
+          },
+          "404": {
+            "description": "projects.mcpServerNotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove an MCP server from the project (project.update)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/permissions/catalog": {
       "get": {
         "operationId": "PermissionCatalogController_list",
@@ -29781,6 +30034,205 @@
         "required": [
           "password"
         ]
+      },
+      "ProjectMcpServerDto": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string",
+            "description": "The project's name for the server; the route key"
+          },
+          "url": {
+            "type": "string",
+            "description": "Absolute URL of the MCP endpoint"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra request headers; never carries a token"
+          },
+          "tokenHeader": {
+            "type": "string",
+            "nullable": true,
+            "description": "The header the vault token is sent in"
+          },
+          "tokenScheme": {
+            "enum": [
+              "bearer",
+              "raw"
+            ],
+            "type": "string"
+          },
+          "allowedTools": {
+            "nullable": true,
+            "description": "null offers every tool the server lists",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timeoutMs": {
+            "type": "number"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "instructions": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvedTools": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Tool name → the schema hash a human approved"
+          },
+          "readOnlyTools": {
+            "description": "Approved names a read-only thread may use",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pendingTools": {
+            "description": "Withheld discoveries the ingest recorded: `{ name, reason, schemaHash, description, at }[]`",
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "ISO 8601"
+          }
+        },
+        "required": [
+          "serverId",
+          "url",
+          "headers",
+          "tokenScheme",
+          "timeoutMs",
+          "enabled",
+          "approvedTools",
+          "readOnlyTools",
+          "pendingTools",
+          "updatedAt"
+        ]
+      },
+      "CreateProjectMcpServerDto": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string",
+            "description": "The project's name for the server: lowercase, dashes/underscores, no `__`, not `web` or `koda`"
+          },
+          "url": {
+            "type": "string",
+            "description": "Absolute URL of the MCP endpoint (HTTP transport only)"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra request headers, never secret: a token belongs in the vault"
+          },
+          "tokenHeader": {
+            "type": "string",
+            "nullable": true,
+            "description": "The header the vault token is sent in; null sends no token"
+          },
+          "tokenScheme": {
+            "enum": [
+              "bearer",
+              "raw"
+            ],
+            "type": "string",
+            "description": "How the token is written into that header"
+          },
+          "allowedTools": {
+            "nullable": true,
+            "description": "Tool names the server may offer; null offers every tool",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timeoutMs": {
+            "type": "number",
+            "description": "Connect timeout in milliseconds; its range is validated by the MCP server validation story"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the server is offered to the project's native threads"
+          },
+          "instructions": {
+            "type": "string",
+            "nullable": true,
+            "description": "Notes a thread's agent reads about this server"
+          }
+        },
+        "required": [
+          "serverId",
+          "url"
+        ]
+      },
+      "UpdateProjectMcpServerDto": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string",
+            "description": "Refused: a server id is fixed when the server is created",
+            "deprecated": true
+          },
+          "url": {
+            "type": "string",
+            "description": "Absolute URL of the MCP endpoint"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra request headers, never secret"
+          },
+          "tokenHeader": {
+            "type": "string",
+            "nullable": true,
+            "description": "The header the vault token is sent in; null sends no token"
+          },
+          "tokenScheme": {
+            "enum": [
+              "bearer",
+              "raw"
+            ],
+            "type": "string"
+          },
+          "allowedTools": {
+            "nullable": true,
+            "description": "Tool names the server may offer; null offers every tool",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timeoutMs": {
+            "type": "number",
+            "description": "Connect timeout in milliseconds; its range is validated by the MCP server validation story"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the server is offered to the project's native threads"
+          },
+          "instructions": {
+            "type": "string",
+            "nullable": true,
+            "description": "Notes a thread's agent reads about this server"
+          }
+        }
       },
       "PermissionCatalogEntryDto": {
         "type": "object",

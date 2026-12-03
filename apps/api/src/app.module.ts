@@ -19,6 +19,7 @@ import { ProjectsModule } from './projects/projects.module';
 import { ProjectMembersModule } from './projects/members/project-members.module';
 import { ProjectAssigneesModule } from './projects/assignees/project-assignees.module';
 import { ProjectInvitesModule } from './projects/invites/project-invites.module';
+import { ProjectMcpModule } from './projects/mcp/project-mcp.module';
 import { TicketsModule } from './tickets/tickets.module';
 import { CommentsModule } from './comments/comments.module';
 import { LabelsModule } from './labels/labels.module';
@@ -133,6 +134,8 @@ import { ConfigBridgeModule } from './config/config-bridge.module';
     FleetModule,
     HomeModule,
     ProjectInvitesModule,
+    // thread-mcp US-003: the project's HTTP MCP servers.
+    ProjectMcpModule,
     SkillsModule,
     // Permissions P1a: imports the module so SystemRoleSeeder seeds the system roles at bootstrap.
     PermissionsModule,

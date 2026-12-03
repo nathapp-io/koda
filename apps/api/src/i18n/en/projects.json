@@ -8,6 +8,21 @@
     "-2": "A search base URL needs the searxng search backend",
     "400": "A search base URL needs the searxng search backend"
   },
+  "mcpServerIdInvalid": {
+    "-2": "serverId {serverId} is not a valid MCP server id: 1-44 lowercase letters, digits, dashes or underscores, starting with a letter or digit, and no double underscore",
+    "400": "serverId {serverId} is not a valid MCP server id: 1-44 lowercase letters, digits, dashes or underscores, starting with a letter or digit, and no double underscore"
+  },
+  "mcpServerIdReserved": {
+    "-2": "serverId {serverId} is reserved for one of Koda's own tool providers",
+    "400": "serverId {serverId} is reserved for one of Koda's own tool providers"
+  },
+  "mcpServerIdImmutable": "serverId cannot be changed: remove the MCP server and add it again",
+  "mcpServerDuplicate": {
+    "409": "This project already has an MCP server named {serverId}"
+  },
+  "mcpServerNotFound": {
+    "404": "MCP server not found in this project"
+  },
   "404": "Project not found",
   "409": "Project {field} is already in use",
   "-2": "Validation error",
