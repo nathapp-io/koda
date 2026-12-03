@@ -3,7 +3,7 @@
   "feature": "thread-mcp",
   "branchName": "feat/thread-mcp",
   "createdAt": "2026-12-03T06:08:21.684Z",
-  "updatedAt": "2026-12-03T11:28:13.212Z",
+  "updatedAt": "2026-12-03T11:38:21.080Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1127,14 +1127,17 @@
         "US-004",
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The CRUD card uses existing settings, confirmation and pendingApproval patterns without a new UI architecture; permission checks and vault-status access require isolated security TDD."
+        "reasoning": "The CRUD card uses existing settings, confirmation and pendingApproval patterns without a new UI architecture; permission checks and vault-status access require isolated security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/SettingsWebCard.vue",
@@ -1169,7 +1172,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "03c30dbdcc5503eb5dc54c77c96e91d72f13b219"
     },
     {
       "id": "US-017",
