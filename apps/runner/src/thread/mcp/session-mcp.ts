@@ -1,17 +1,21 @@
 import {
   createMcpPool as packageCreateMcpPool,
   createMcpProviders as packageCreateMcpProviders,
+  redactMcpReason,
   type McpLockFile,
   type McpServerConfig,
+  type McpServerEvent,
   type McpWithheldEntry,
 } from '@nathapp/nax-agent/mcp';
-import type { ToolProvider } from '@nathapp/nax-agent';
+import type { ProviderTool, ToolProvider } from '@nathapp/nax-agent';
 import type { ThreadMcpAssign, ThreadMcpServerAssign, ThreadMcpStatusLine, ThreadMode } from '@nathapp/fleet-protocol';
+import { errorMessage } from '../../errors';
 import { createMcpFetch as packageCreateMcpFetch, type McpFetchOptions } from './mcp-fetch';
 import type { RepoMcp } from './repo-mcp';
 
 /**
- * thread-mcp US-012: one native thread's MCP pool, its providers and the lock they are admitted by.
+ * thread-mcp US-012/US-013: one native thread's MCP pool, its providers, the lock they are admitted by, and
+ * the status a person reads.
  *
  * koda does not own a pool, a lock or a provider: nax-agent does. What belongs here is only the merge both
  * halves of a thread's configuration need — the repository's `.nax/config.json` servers (read by
@@ -28,6 +32,10 @@ import type { RepoMcp } from './repo-mcp';
  * - the pool announces itself as `koda-runner` and sends every request of every HTTP server through the
  *   address-checked fetch built from the project's private hosts.
  *
+ * One open then warms every server at once ({@link MCP_OPEN_DEADLINE_MS}): what a server offered at the
+ * cutoff is what it offers for the whole session, and what it did by then is what the status reports. A
+ * `read` thread is offered only the tools a lock vouches as read-only.
+ *
  * The pool lives as long as the session, so `close()` is the session's own disposal and idempotent: a halt,
  * a close and a failed open can all reach it. A token never leaves this module except as a header value: it
  * is never logged, never in `status`, and never in the ASSIGN.
@@ -39,6 +47,15 @@ export const THREAD_MCP_CLIENT_NAME = 'koda-runner';
 /** Where a withheld tool is approved: the project's own MCP settings, or the repository lock for repo servers. */
 export const THREAD_MCP_LOCK_HINT =
   'approve the tools in the project settings (MCP servers), or pin them in the repository .nax/mcp-lock.json';
+
+/**
+ * How long a thread session's open waits for its MCP servers to list their tools (spec step 5).
+ *
+ * Without it `nativeBackend` lists the providers one after another while the session opens, each up to nax's
+ * 15-second connect timeout, so two silent servers would hold the session for half a minute and answer
+ * nothing for it. A server that has not answered by this cutoff offers no tools for that session.
+ */
+export const MCP_OPEN_DEADLINE_MS = 20_000;
 
 /** The provider/pool factories. nax-agent's own functions unless a caller (a spec, a host) injects one. */
 export type CreateMcpPool = typeof packageCreateMcpPool;
@@ -85,6 +102,12 @@ export interface BuiltThreadMcp {
 /** Which half of the configuration a kept server came from. */
 type ServerSource = 'repo' | 'project';
 
+/** What one server's listing did by the prewarm cutoff: answered, failed, or never answered at all. */
+type ListingOutcome =
+  | { readonly state: 'settled'; readonly tools: readonly ProviderTool[] }
+  | { readonly state: 'failed'; readonly error: unknown }
+  | { readonly state: 'pending' };
+
 /** A repo server as the session runs it: every stage, and only when it is enabled at all. */
 function repoServerConfig(server: McpServerConfig): McpServerConfig {
   return { ...server, stages: ['*'] };
@@ -121,9 +144,220 @@ async function projectServerConfig(
   };
 }
 
-/** A session with no MCP at all: no pool was built, so there is nothing to close and nothing to report. */
-function noServers(): BuiltThreadMcp {
-  return { providers: [], status: { servers: [], withheld: [] }, close: () => Promise.resolve() };
+/** A session's status line is made of these: one entry per server, one per withheld tool. */
+type ServerStatus = ThreadMcpStatusLine['servers'][number];
+type WithheldEntry = ThreadMcpStatusLine['withheld'][number];
+
+/** Why a repo command server is dropped: the repository's own lock never pinned it, so it was not started. */
+const NOT_IN_REPOSITORY_LOCK = 'not in the repository lock';
+
+/** Why a server is dropped: it had not listed its tools by the prewarm cutoff. */
+const LISTING_TIMED_OUT = 'listing timed out';
+
+/** A session with no pool: nothing ran, and only the repo servers the lock never pinned are reported. */
+function noServers(unlocked: readonly string[]): BuiltThreadMcp {
+  return {
+    providers: [],
+    status: { servers: unlocked.map(unlockedStatus), withheld: [] },
+    close: () => Promise.resolve(),
+  };
+}
+
+/**
+ * The status line of a repo command server the repository lock does not name. `repo-mcp.ts` keeps such a
+ * server out of the pool entirely — its command is repository-controlled, so it is never spawned without a
+ * lock entry — and this is the only place a person learns why it is not running.
+ *
+ * Every unlocked server is a command server (`repo-mcp.ts` unlocks nothing else), hence stdio.
+ */
+function unlockedStatus(id: string): ServerStatus {
+  return { id, source: 'repo', transport: 'stdio', state: 'dropped', reason: NOT_IN_REPOSITORY_LOCK };
+}
+
+/** What a server talks over: a `url` is streamable HTTP, a `command` is a stdio child. */
+function transportOf(server: McpServerConfig | undefined): 'stdio' | 'http' {
+  return server?.url === undefined ? 'stdio' : 'http';
+}
+
+/** The last event the pool recorded for this server in this workdir; the workdir is part of the pool's key. */
+function latestEvent(events: readonly McpServerEvent[], serverId: string, workdir: string): McpServerEvent | undefined {
+  let latest: McpServerEvent | undefined;
+  for (const event of events) {
+    if (event.serverId === serverId && event.workdir === workdir) latest = event;
+  }
+  return latest;
+}
+
+/**
+ * A rejected listing's message, with the server's own secrets masked: an error usually quotes the url it
+ * could not reach, and every query value and header value is a credential.
+ */
+function listingFailureReason(error: unknown, server: McpServerConfig | undefined): string {
+  const message = errorMessage(error);
+  return server === undefined ? message : redactMcpReason(message, server);
+}
+
+/**
+ * One server's entry in the status, in the order the spec fixes:
+ *
+ * 1. a repo server the repository lock does not name is dropped before anything is asked of it;
+ * 2. a listing that had not settled by the cutoff is dropped, whatever the pool events say — the session
+ *    never saw that server's tools;
+ * 3. a settled listing whose latest event is a failed connect, or a disconnect the pool will not recover
+ *    from, is dropped with the event's reason (the pool redacts it where it is recorded);
+ * 4. a listing that rejected is dropped with its message;
+ * 5. everything else is attached — including a server the pool is reconnecting to, whose tools are pinned
+ *    for the session and whose connection it will replace on the next call.
+ */
+function serverStatus(args: {
+  readonly id: string;
+  readonly source: ServerSource;
+  readonly server: McpServerConfig | undefined;
+  readonly listing: ListingOutcome;
+  readonly latest: McpServerEvent | undefined;
+}): ServerStatus {
+  const entry: Omit<ServerStatus, 'state' | 'reason'> = {
+    id: args.id,
+    source: args.source,
+    transport: transportOf(args.server),
+  };
+  if (args.listing.state === 'pending') return { ...entry, state: 'dropped', reason: LISTING_TIMED_OUT };
+
+  const { latest } = args;
+  if (latest?.kind === 'connect-failed') return { ...entry, state: 'dropped', reason: latest.reason };
+  if (latest?.kind === 'disconnected' && !latest.reconnect) return { ...entry, state: 'dropped', reason: latest.reason };
+
+  if (args.listing.state === 'failed') {
+    return { ...entry, state: 'dropped', reason: listingFailureReason(args.listing.error, args.server) };
+  }
+  return { ...entry, state: 'attached' };
+}
+
+/** A withheld tool is one line per (server, tool): a listing that repeats a tool must not double it. */
+function dedupeWithheld(entries: readonly WithheldEntry[]): WithheldEntry[] {
+  const seen = new Set<string>();
+  const unique: WithheldEntry[] = [];
+  for (const entry of entries) {
+    // NUL cannot appear in a server id (`McpServerSchema`) or a tool name, so the pair cannot collide.
+    const key = `${entry.serverId}\u0000${entry.name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(entry);
+  }
+  return unique;
+}
+
+/**
+ * The status the prewarm fixes: one entry per pool server, then one per repo server the lock never pinned.
+ * Nothing here is read later — a session's surface does not change under it, so the same line would not
+ * change either.
+ */
+function fixedStatus(args: {
+  readonly servers: Readonly<Record<string, McpServerConfig>>;
+  readonly sources: ReadonlyMap<string, ServerSource>;
+  readonly unlocked: readonly string[];
+  readonly listings: ReadonlyMap<string, ListingOutcome>;
+  readonly events: readonly McpServerEvent[];
+  readonly withheld: readonly WithheldEntry[];
+  readonly workdir: string;
+}): ThreadMcpStatus {
+  const servers: ServerStatus[] = [];
+  for (const [id, server] of Object.entries(args.servers)) {
+    servers.push(serverStatus({
+      id,
+      source: args.sources.get(id) ?? 'repo',
+      server,
+      listing: args.listings.get(id) ?? { state: 'pending' },
+      latest: latestEvent(args.events, id, args.workdir),
+    }));
+  }
+  for (const id of args.unlocked) servers.push(unlockedStatus(id));
+  return { servers, withheld: dedupeWithheld(args.withheld) };
+}
+
+/**
+ * List every server's tools at once, and stop waiting at {@link MCP_OPEN_DEADLINE_MS} or when the run halts.
+ *
+ * One deadline for the whole set, not one per server: the session's open is what must stay bounded, and a
+ * second server must not start a second wait. A listing that answers after the cutoff is recorded on the map
+ * the caller no longer reads — the answer it returns is a snapshot — so a late server cannot widen a session
+ * that has already opened.
+ *
+ * An abort is the session's own end: the pool it built is closed here, because nothing owns it yet.
+ */
+async function prewarmListings(
+  providers: readonly ToolProvider[],
+  workdir: string,
+  signal: AbortSignal,
+  close: () => Promise<void>,
+): Promise<Map<string, ListingOutcome>> {
+  if (signal.aborted) {
+    await close();
+    throw signal.reason;
+  }
+
+  const outcomes = new Map<string, ListingOutcome>();
+  // Every listing is started before any of them is awaited: the point of the prewarm is one wait for all.
+  const started = providers.map((provider) => {
+    outcomes.set(provider.id, { state: 'pending' });
+    return provider.tools(workdir).then(
+      (tools: readonly ProviderTool[]) => {
+        outcomes.set(provider.id, { state: 'settled', tools });
+      },
+      (error: unknown) => {
+        outcomes.set(provider.id, { state: 'failed', error });
+      },
+    );
+  });
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    const settles = Promise.all(started).then(() => 'settled' as const);
+    const deadline = new Promise<'deadline'>((resolve) => {
+      timer = setTimeout(resolve, MCP_OPEN_DEADLINE_MS, 'deadline');
+    });
+    const aborted = new Promise<'abort'>((resolve) => {
+      onAbort = () => resolve('abort');
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    if ((await Promise.race([settles, deadline, aborted])) === 'abort') {
+      await close();
+      throw signal.reason;
+    }
+  } finally {
+    clearTimeout(timer);
+    if (onAbort !== undefined) signal.removeEventListener('abort', onAbort);
+  }
+
+  return new Map(outcomes);
+}
+
+/**
+ * One provider as the session sees it for this open: the tools it had at the cutoff, and nothing else.
+ *
+ * The underlying provider is never asked again. A second listing would put the session's own tool resolution
+ * back on a server that already failed to answer, and a server that answered late would advertise tools the
+ * prewarm's status never accounted for.
+ *
+ * A `read` thread is offered only what a lock vouches as read-only: nax's provider sets `readOnly` on a tool
+ * only when the server hinted it AND the lock lists it (or a project's admin approved it read-only), so this
+ * filter is the repository's or an operator's decision, never the server's own claim.
+ */
+function wrappedProvider(provider: ToolProvider, listing: ListingOutcome, mode: ThreadMode): ToolProvider {
+  const answered = listing.state === 'settled' ? listing.tools : [];
+  const offered = mode === 'read' ? answered.filter((tool) => tool.readOnly === true) : answered;
+  const wrapped: ToolProvider = {
+    id: provider.id,
+    kind: provider.kind,
+    stages: provider.stages,
+    tools: () => Promise.resolve(offered),
+  };
+  // Instructions describe how to use a server that offered tools; a server that answered nothing has
+  // nothing to say, and asking it would reach a connection this session never established.
+  if (listing.state !== 'settled' || provider.instructions === undefined) return wrapped;
+  const instructions = provider.instructions.bind(provider);
+  return { ...wrapped, instructions: (workdir: string) => instructions(workdir) };
 }
 
 export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltThreadMcp> {
@@ -167,7 +401,11 @@ export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltT
     ? { version: 1, servers: lockedServers }
     : { version: 1, servers: lockedServers, readOnly: readOnlyNames };
 
-  if (Object.keys(servers).length === 0) return noServers();
+  // A repo command server the repository's own lock does not pin is never started, and never entered the
+  // pool: `repo-mcp.ts` reports it separately, so it is carried to the status from there.
+  const unlocked = input.repo?.unlocked ?? [];
+
+  if (Object.keys(servers).length === 0) return noServers(unlocked);
 
   const createFetch = input.createMcpFetch ?? packageCreateMcpFetch;
   const fetchOptions: McpFetchOptions = { privateHosts: input.project?.privateHosts ?? [] };
@@ -214,5 +452,21 @@ export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltT
     throw error;
   }
 
-  return { providers, status: { servers: [], withheld }, close };
+  const listings = await prewarmListings(providers, input.workdir, input.signal, close);
+  const wrapped = providers.map((provider) => wrappedProvider(
+    provider,
+    listings.get(provider.id) ?? { state: 'pending' },
+    input.mode,
+  ));
+  const status = fixedStatus({
+    servers,
+    sources,
+    unlocked,
+    listings,
+    events: pool.events(),
+    withheld,
+    workdir: input.workdir,
+  });
+
+  return { providers: wrapped, status, close };
 }
