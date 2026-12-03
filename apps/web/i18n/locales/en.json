@@ -466,7 +466,12 @@
         "tokenAvailable": "Vault key mcp-{serverId} is available.",
         "tokenMissing": "Vault key {provider} is missing.",
         "vaultOff": "The credential vault is unavailable.",
-        "pendingApproval": "This change is waiting for approval."
+        "pendingApproval": "This change is waiting for approval.",
+        "pending": { "none": "No pending or approved tools." },
+        "approveTool": "Approve tool",
+        "approvedTool": "Approved",
+        "readOnly": "Read-only",
+        "saveTools": "Save approved tools"
       }
     },
     "members": {

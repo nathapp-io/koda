@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import { pendingApproval } from '~/lib/approval-requests'
+import SettingsMcpPendingTools from './SettingsMcpPendingTools.vue'
 
 const props = defineProps<{ slug: string }>()
 const { $api } = useApi()
@@ -10,7 +11,7 @@ const { t } = useI18n()
 const { permissions } = useProjectPermissions(props.slug)
 const can = (key: string) => permissions.value.has(key)
 const { confirm } = useConfirm()
-interface McpServer { serverId: string; url: string; headers: Record<string,string>; tokenHeader: string | null; tokenScheme: string | null; allowedTools: string[]; timeoutMs: number; enabled: boolean; instructions: string | null; approvedTools: unknown[]; readOnlyTools: string[]; pendingTools: unknown[]; updatedAt: string }
+interface McpServer { serverId: string; url: string; headers: Record<string,string>; tokenHeader: string | null; tokenScheme: string | null; allowedTools: string[]; timeoutMs: number; enabled: boolean; instructions: string | null; approvedTools: Record<string,string>; readOnlyTools: string[]; pendingTools: Array<{ name: string; reason: string; schemaHash: string; description: string; at: string }>; updatedAt: string }
 const servers = ref<McpServer[]>([])
 const busy = ref(false)
 const error = ref('')
@@ -68,6 +69,7 @@ async function remove(server: McpServer) {
     <p v-else-if="servers.length === 0 && !listLoading">{{ t('projects.settings.mcp.empty') }}</p>
     <article v-for="server in servers" :key="server.serverId" class="rounded border border-border p-4 space-y-2">
       <h3>{{ server.serverId }}</h3><p>{{ server.url }}</p>
+      <SettingsMcpPendingTools :slug="slug" :server="server" @saved="load" />
       <p v-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'missing'" role="status">{{ t('projects.settings.mcp.tokenMissing', { provider:`mcp-${server.serverId}` }) }}</p>
       <p v-else-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'available'" role="status">{{ t('projects.settings.mcp.tokenAvailable') }}</p>
       <p v-else-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'vault_off'" role="status">{{ t('projects.settings.mcp.vaultOff') }}</p>
