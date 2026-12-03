@@ -29,7 +29,7 @@ function cleanServer(value: unknown): ThreadMcpServerAssign | null {
   if (allowedTools !== null && !strings(allowedTools)) return null;
   if (typeof timeoutMs !== 'number' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1) return null;
   if (instructions !== null && typeof instructions !== 'string') return null;
-  if (!stringRecord(approvedTools) || Object.values(approvedTools).some((hash) => !/^[a-f0-9]{64}$/.test(hash))) return null;
+  if (!stringRecord(approvedTools) || Object.values(approvedTools).some((hash) => !/^[a-f0-9]{16}$/.test(hash))) return null;
   if (!strings(readOnlyTools)) return null;
   return {
     id, url, headers: { ...headers }, tokenHeader, tokenScheme: tokenScheme as ThreadMcpTokenScheme,

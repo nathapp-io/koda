@@ -8,7 +8,7 @@ const VALID = {
   servers: [{
     id: 'docs', url: 'https://mcp.example.com', headers: { 'x-api-key': 'secret' }, tokenHeader: null,
     tokenScheme: 'bearer', allowedTools: ['search'], timeoutMs: 5000, instructions: null,
-    approvedTools: { search: 'a'.repeat(64) }, readOnlyTools: ['search'],
+    approvedTools: { search: 'a'.repeat(16) }, readOnlyTools: ['search'],
   }],
   privateHosts: ['mcp.internal'],
 } satisfies ThreadMcpAssign;
