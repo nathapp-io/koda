@@ -107,6 +107,33 @@ describe('US-018 AC-6: rejected host list retains edits', () => {
     mounted.unmount()
   })
 })
+describe('US-018 MCP save concurrency', () => {
+  test('editing controls are unavailable and mutations are ignored while a save is pending', async () => {
+    let resolvePatch: ((answer: unknown) => void) | undefined
+    patch.mockReturnValue(new Promise(resolve => { resolvePatch = resolve }))
+    const mounted = mountSecurity(); await settle()
+
+    fire(mounted.one('[data-testid="mcp-host-save"]'))
+    await settle()
+    expect(mounted.one('[data-testid="mcp-host-remove-0"]')?.props.disabled).toBe(true)
+    expect(mounted.one('[data-testid="mcp-host-add"]')?.props.disabled).toBe(true)
+    expect(mounted.one('[data-testid="mcp-host-input"]')?.props.disabled).toBe(true)
+
+    fillHost(mounted, 'other.lan')
+    fire(mounted.one('[data-testid="mcp-host-add"]'))
+    fire(mounted.one('[data-testid="mcp-host-remove-0"]'))
+    expect(mounted.text()).toContain('mcp.lan')
+    expect(mounted.text()).not.toContain('other.lan')
+    expect(patch).toHaveBeenCalledWith('/admin/security/mcp-hosts', { hosts: ['mcp.lan'] })
+
+    resolvePatch?.({ hosts: ['mcp.lan'] })
+    await settle()
+    expect(mounted.text()).toContain('mcp.lan')
+    expect(mounted.text()).not.toContain('other.lan')
+    mounted.unmount()
+  })
+})
+
 describe('US-018 AC-7: MCP writes preserve the independent two-factor setting', () => {
   test('AC-7: add, remove and save leave requireTwoFactor at the GET value', async () => {
     const mounted = mountSecurity(); await settle()

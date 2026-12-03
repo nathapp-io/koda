@@ -56,7 +56,7 @@ async function loadMcpHosts(): Promise<void> {
 }
 
 function addMcpHost(): void {
-  if (!canUpdate.value) return
+  if (!canUpdate.value || mcpHostsSaving.value) return
   const host = newMcpHost.value.trim()
   if (!host || mcpHosts.value.includes(host)) return
   mcpHosts.value.push(host)
@@ -66,7 +66,7 @@ function addMcpHost(): void {
 }
 
 function removeMcpHost(index: number): void {
-  if (!canUpdate.value) return
+  if (!canUpdate.value || mcpHostsSaving.value) return
   mcpHosts.value.splice(index, 1)
   mcpHostsError.value = ''
   mcpHostsNotice.value = ''
@@ -206,6 +206,7 @@ onMounted(() => { void load(); void loadMcpHosts() })
               size="sm"
               variant="outline"
               :data-testid="`mcp-host-remove-${index}`"
+              :disabled="mcpHostsSaving"
               @click="removeMcpHost(index)"
             >{{ t('admin.security.mcpHosts.remove') }}</Button>
           </li>
@@ -217,10 +218,11 @@ onMounted(() => { void load(); void loadMcpHosts() })
             :aria-label="t('admin.security.mcpHosts.inputLabel')"
             :placeholder="t('admin.security.mcpHosts.placeholder')"
             data-testid="mcp-host-input"
+            :disabled="mcpHostsSaving"
             @input="newMcpHost = ($event.target as HTMLInputElement).value"
             @keydown.enter.prevent="addMcpHost"
           >
-          <Button data-testid="mcp-host-add" size="sm" variant="outline" @click="addMcpHost">{{ t('admin.security.mcpHosts.add') }}</Button>
+          <Button data-testid="mcp-host-add" size="sm" variant="outline" :disabled="mcpHostsSaving" @click="addMcpHost">{{ t('admin.security.mcpHosts.add') }}</Button>
           <Button data-testid="mcp-host-save" size="sm" :disabled="mcpHostsSaving" @click="saveMcpHosts">{{ t('admin.security.mcpHosts.save') }}</Button>
         </div>
         <p v-if="mcpHostsNotice" class="text-xs text-status-review" data-testid="mcp-host-pending">{{ mcpHostsNotice }}</p>
