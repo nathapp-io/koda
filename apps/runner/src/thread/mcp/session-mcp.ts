@@ -300,7 +300,17 @@ async function prewarmListings(
   // Every listing is started before any of them is awaited: the point of the prewarm is one wait for all.
   const started = providers.map((provider) => {
     outcomes.set(provider.id, { state: 'pending' });
-    return provider.tools(workdir).then(
+    // A provider that throws before it answers is a server that failed, not a build that failed. nax's own
+    // provider defers to the pool, but a host-injected one may refuse outright (a spawn helper, a policy
+    // check), and one such server must not take the session — or the other servers' tools — with it.
+    let listing: Promise<readonly ProviderTool[]>;
+    try {
+      listing = provider.tools(workdir);
+    } catch (error) {
+      outcomes.set(provider.id, { state: 'failed', error });
+      return Promise.resolve();
+    }
+    return listing.then(
       (tools: readonly ProviderTool[]) => {
         outcomes.set(provider.id, { state: 'settled', tools });
       },
@@ -452,21 +462,32 @@ export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltT
     throw error;
   }
 
-  const listings = await prewarmListings(providers, input.workdir, input.signal, close);
+  // From here the pool exists and the session does not own it yet: whatever ends this build — an abort, a
+  // listing that throws where even `prewarmListings` cannot catch it, a status that cannot be built — must
+  // not leave its connections behind. `close()` is idempotent, so the abort path's own close is not a second.
+  let listings: Map<string, ListingOutcome>;
+  let status: ThreadMcpStatus;
+  try {
+    listings = await prewarmListings(providers, input.workdir, input.signal, close);
+    status = fixedStatus({
+      servers,
+      sources,
+      unlocked,
+      listings,
+      events: pool.events(),
+      withheld,
+      workdir: input.workdir,
+    });
+  } catch (error) {
+    await close();
+    throw error;
+  }
+
   const wrapped = providers.map((provider) => wrappedProvider(
     provider,
     listings.get(provider.id) ?? { state: 'pending' },
     input.mode,
   ));
-  const status = fixedStatus({
-    servers,
-    sources,
-    unlocked,
-    listings,
-    events: pool.events(),
-    withheld,
-    workdir: input.workdir,
-  });
 
   return { providers: wrapped, status, close };
 }

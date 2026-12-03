@@ -7,6 +7,7 @@ import {
   type McpToolDescriptor,
 } from '@nathapp/nax-agent/mcp';
 import type { ThreadMcpServerAssign, ThreadMode } from '@nathapp/fleet-protocol';
+import type { ProviderTool } from '@nathapp/nax-agent';
 import { McpAddressError } from '../../src/thread/mcp/mcp-fetch';
 import type { RepoMcp } from '../../src/thread/mcp/repo-mcp';
 import {
@@ -129,11 +130,22 @@ interface PrewarmHarness {
   input(over?: Partial<BuildThreadMcpInput>): BuildThreadMcpInput;
 }
 
+interface HarnessOptions {
+  /** Replaces nax's provider factory, for a provider that throws before it answers. */
+  readonly createMcpProviders?: CreateMcpProviders;
+  /** Makes the pool's `events()` throw, which no real pool does; it proves a failed build closes the pool. */
+  readonly eventsThrow?: boolean;
+}
+
 /**
  * The seams, plus nax-agent's own provider factory wrapped so a test can see which listings were started.
  * The wrapper adds no behaviour: it records the call and hands it to the real provider.
+ *
+ * `options.createMcpProviders` replaces that factory entirely, for the one case nax's own factory cannot
+ * produce: a provider that throws before it ever answers. `options.eventsThrow` makes the pool's `events()`
+ * throw, which is the only failure a build can meet after its providers exist.
  */
-function harness(table: Record<string, ListingFn> = {}): PrewarmHarness {
+function harness(table: Record<string, ListingFn> = {}, options: HarnessOptions = {}): PrewarmHarness {
   const poolCalls: PoolArgs[] = [];
   const providerCalls: ProviderArgs[] = [];
   const toolsStarted: string[] = [];
@@ -144,8 +156,8 @@ function harness(table: Record<string, ListingFn> = {}): PrewarmHarness {
 
   const createMcpFetch: CreateMcpFetch = () => (async () => new Response('ok')) as unknown as typeof fetch;
 
-  const createMcpPool: CreateMcpPool = (options) => {
-    poolCalls.push(options);
+  const createMcpPool: CreateMcpPool = (options_) => {
+    poolCalls.push(options_);
     return {
       listTools: (serverId, workdir) => {
         listToolsCalls.push(serverId);
@@ -155,14 +167,17 @@ function harness(table: Record<string, ListingFn> = {}): PrewarmHarness {
       call: async () => {
         throw new Error('a prewarm makes no MCP call');
       },
-      events: () => events,
+      events: () => {
+        if (options.eventsThrow === true) throw new Error('the pool cannot read its events');
+        return events;
+      },
       close: async () => {
         closed.count += 1;
       },
     };
   };
 
-  const createMcpProviders: CreateMcpProviders = (args) => {
+  const createMcpProviders: CreateMcpProviders = options.createMcpProviders ?? ((args) => {
     providerCalls.push(args);
     return packageCreateMcpProviders(args).map((provider) => ({
       ...provider,
@@ -171,7 +186,7 @@ function harness(table: Record<string, ListingFn> = {}): PrewarmHarness {
         return provider.tools(workdir);
       },
     }));
-  };
+  });
 
   return {
     poolCalls,
@@ -610,6 +625,32 @@ const READ_ONLY_LOCK = {
   readOnly: { graph: ['search'] },
 };
 
+/** A tool of a provider this spec builds by hand, for a provider nax's factory cannot produce. */
+const PROVIDER_TOOL = (name: string): ProviderTool => ({
+  localName: name,
+  description: `${name} on this server`,
+  inputSchema: INPUT_SCHEMA,
+  run: async () => ({ content: `${name} ran` }),
+});
+
+/**
+ * A providers factory whose `tools(workdir)` throws where `throwing` names it — the case a host-wrapped
+ * provider can produce and nax's own factory (which defers to the pool) cannot. Every listing is recorded,
+ * so a test can prove the throwing server did not stop the other one from starting.
+ */
+function throwingProviders(throwing: string, started: string[]): CreateMcpProviders {
+  return (args) => Object.entries(args.config?.servers ?? {}).map(([id, server]) => ({
+    id,
+    kind: 'discovered' as const,
+    stages: [...server.stages],
+    tools: () => {
+      started.push(id);
+      if (id === throwing) throw new Error(`${id} could not be spawned`);
+      return Promise.resolve([PROVIDER_TOOL('search')]);
+    },
+  }));
+}
+
 /** The tools `graph` offers this session, by their unqualified names. */
 async function offeredNames(built: { providers: readonly { id: string }[] }, id: string): Promise<string[]> {
   const tools = await providerOf(built, id).tools('/work');
@@ -665,5 +706,40 @@ describe('buildThreadMcp read mode', () => {
 
     expect(await offeredNames(built, 'docs')).toEqual(['search']);
     expect(built.status.servers).toEqual([{ id: 'docs', source: 'project', transport: 'http', state: 'attached' }]);
+  });
+});
+
+describe('buildThreadMcp failures', () => {
+  test('a provider that throws before answering is one dropped server, not a failed build', async () => {
+    const started: string[] = [];
+    const h = harness({}, { createMcpProviders: throwingProviders('broken', started) });
+
+    const built = await buildThreadMcp(h.input({
+      repo: REPO({
+        servers: { broken: REPO_STDIO({ command: 'broken-mcp' }), graph: REPO_HTTP() },
+        lock: { version: 1, servers: { graph: { search: HASH } } },
+      }),
+    }));
+
+    // Both listings were still started, and the throwing one did not stop the other from answering.
+    expect(started).toEqual(['broken', 'graph']);
+    expect(built.status.servers).toEqual([
+      { id: 'broken', source: 'repo', transport: 'stdio', state: 'dropped', reason: 'broken could not be spawned' },
+      { id: 'graph', source: 'repo', transport: 'http', state: 'attached' },
+    ]);
+    expect(await offeredNames(built, 'broken')).toEqual([]);
+    expect(await offeredNames(built, 'graph')).toEqual(['search']);
+    // The session opened: the pool it holds is still its own to close.
+    expect(h.closes()).toBe(0);
+    await built.close();
+    expect(h.closes()).toBe(1);
+  });
+
+  test('a build that fails after the pool exists closes it before the error escapes', async () => {
+    const h = harness({ graph: async () => [] }, { eventsThrow: true });
+
+    await expect(buildThreadMcp(h.input({ repo: REPO({ servers: { graph: REPO_HTTP() } }) })))
+      .rejects.toThrow('the pool cannot read its events');
+    expect(h.closes()).toBe(1);
   });
 });
