@@ -1,7 +1,7 @@
 import { type IAuditStorage } from '@nathapp/nestjs-audit';
 import { type ITransactionManager } from '@nathapp/nestjs-data';
 import { OtpLibTwoFactorAuthProvider } from '@nathapp/nestjs-auth-2fa';
-import { TwoFactorInvalidException } from '@nathapp/nestjs-common';
+import { TwoFactorInvalidException, TwoFactorUnavailableException } from '@nathapp/nestjs-common';
 import { authenticator } from 'otplib';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
@@ -154,12 +154,21 @@ describe('TwoFactorService.enable', () => {
     expect(storage.record).not.toHaveBeenCalled();
   });
 
-  it('a verification that throws propagates instead of answering 403', async () => {
+  it('a verification that throws answers 503/40009 instead of 403 (#572)', async () => {
     vi.spyOn(provider, 'verify').mockImplementation(() => {
       throw new Error('replay store unavailable');
     });
 
-    await expect(service.enable('u1', '123456')).rejects.toThrow('replay store unavailable');
+    const failure = service.enable('u1', '123456');
+    await expect(failure).rejects.toBeInstanceOf(TwoFactorUnavailableException);
+    await expect(failure).rejects.not.toBeInstanceOf(TwoFactorInvalidException);
+    expect(recoveryCodes.replace).not.toHaveBeenCalled();
+  });
+
+  it('a verification that rejects answers 503/40009 (#572)', async () => {
+    vi.spyOn(provider, 'verify').mockRejectedValue(new Error('replay store unavailable'));
+
+    await expect(service.enable('u1', '123456')).rejects.toBeInstanceOf(TwoFactorUnavailableException);
     expect(recoveryCodes.replace).not.toHaveBeenCalled();
   });
 

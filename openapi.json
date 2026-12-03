@@ -133,6 +133,9 @@
           },
           "403": {
             "description": "Missing or wrong two-factor code"
+          },
+          "503": {
+            "description": "Two-factor verification is unavailable (the code could not be checked); retry later"
           }
         },
         "summary": "Complete a two-factor sign-in with the challenge token and a code",
@@ -217,7 +220,7 @@
             "description": "Nothing is pending, or two-factor authentication is already on"
           },
           "503": {
-            "description": "This server cannot offer two-factor authentication"
+            "description": "This server cannot offer two-factor authentication, or the code could not be checked; retry later"
           }
         },
         "summary": "Complete the two-factor enrollment a sign-in demanded and sign in",
@@ -598,7 +601,7 @@
             "description": "Nothing is pending, or two-factor authentication is already on"
           },
           "503": {
-            "description": "This server cannot offer two-factor authentication"
+            "description": "This server cannot offer two-factor authentication, or the code could not be checked; retry later"
           }
         },
         "security": [
@@ -642,6 +645,9 @@
           },
           "403": {
             "description": "The current password or the two-factor code is incorrect"
+          },
+          "503": {
+            "description": "Two-factor verification is unavailable (the code could not be checked); retry later"
           }
         },
         "security": [
@@ -678,6 +684,9 @@
           },
           "403": {
             "description": "The current password or the two-factor code is incorrect"
+          },
+          "503": {
+            "description": "Two-factor verification is unavailable (the code could not be checked); retry later"
           }
         },
         "security": [
