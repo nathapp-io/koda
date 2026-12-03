@@ -110,6 +110,19 @@ describe('SettingsMcpCard acceptance', () => {
    a.unmount()
  })
 
+ test('adding a tool preserves a stored single-space name and skips empty rows', async () => {
+   get.mockResolvedValueOnce([{ ...server, allowedTools: [' '] }])
+   const a = mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   await addTool(a, 'search')
+   await addTool(a, '')
+   await submit(a, 'mcp-add-form')
+   expect(patch).toHaveBeenCalledWith('/projects/web/mcp-servers/docs', { allowedTools: [' ', 'search'] })
+   a.unmount()
+ })
+
  // Review B3: an edit of the filter sends every name in order, still one entry each.
  test('B3: an edited filter sends its names unchanged', async () => {
    get.mockResolvedValue([{ ...server, allowedTools: ['a,b','fetch'] }])

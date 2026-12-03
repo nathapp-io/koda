@@ -74,7 +74,7 @@ function reset() { form.value = emptyForm(); editing.value = null; original.valu
  * the names are sent exactly as the server states them.
  */
 function allowedTools(): string[] | null {
-  return form.value.allTools ? null : form.value.allowedTools.filter((name) => name.trim() !== '')
+  return form.value.allTools ? null : form.value.allowedTools.filter((name) => name.length > 0)
 }
 /** One name of the filter changed: the field is now the person's, not the server's. */
 function setToolName(index: number, value: string) {

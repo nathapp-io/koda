@@ -22,6 +22,8 @@ import { resetDb } from '../../helpers/reset-db';
 import { createMemberWithToken } from '../../helpers/user-fixtures';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
+import { backendPid, waitForBlockedWrite } from '../../helpers/wait-for-blocked-write';
+import { PrismaProjectMcpRepository } from '../../../src/projects/mcp/prisma-project-mcp.repository';
 import { ProjectMcpService } from '../../../src/projects/mcp/project-mcp.service';
 import type { PendingMcpToolEntry } from '../../../src/projects/mcp/project-mcp.domain';
 
@@ -569,16 +571,36 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
   it('B2: concurrent header and token-header edits that are invalid together leave only one committed', async () => {
     const project = await endpointPatchState('mcp-patch-conflict', 'MPCO');
 
-    const [first, second] = await Promise.all([
-      patchServer('mcp-patch-conflict', 'docs', { headers: { Authorization: 'static-value' } }),
-      patchServer('mcp-patch-conflict', 'docs', { tokenHeader: 'Authorization' }),
-    ]);
+    const repo = app.get(PrismaProjectMcpRepository);
+    const read = repo.lockByServerId.bind(repo);
+    let holder: number | undefined;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const barrier = vi.spyOn(repo, 'lockByServerId').mockImplementationOnce(async (...args) => {
+      const row = await read(...args);
+      holder = await backendPid(db); // same transaction as the read, before any write
+      await gate;
+      return row;
+    });
 
-    expect([first.status, second.status].sort()).toEqual([200, 400]);
+    const first = Promise.resolve(patchServer(project.slug, 'docs', { headers: { Authorization: 'static-value' } }));
+    let second: Promise<request.Response> | undefined;
+    try {
+      const pid = await vi.waitUntil(() => holder, { timeout: 2_000 });
+      second = Promise.resolve(patchServer(project.slug, 'docs', { tokenHeader: 'Authorization' }));
+      await vi.waitFor(() => expect(barrier).toHaveBeenCalledTimes(2), { timeout: 2_000 });
+      await waitForBlockedWrite(db, pid, second, 'the second PATCH row read', 2_000);
+    } finally {
+      release();
+      barrier.mockRestore();
+      await Promise.allSettled([first, second]);
+    }
+
+    expect((await first).status).toBe(200);
+    expect((await second)?.status).toBe(400);
     const row = await stored(project.id, 'docs');
-    // Exactly one endpoint field changed: the refused edit stored nothing.
-    expect([row?.headers, row?.tokenHeader].filter((value) => value !== null && JSON.stringify(value) !== '{}'))
-      .toHaveLength(1);
+    expect(row?.headers).toEqual({ Authorization: 'static-value' });
+    expect(row?.tokenHeader).toBeNull();
     // And the edit that did commit was an endpoint change, so the approvals it invalidated are gone.
     expect(row?.approvedTools).toEqual({});
     expect(row?.readOnlyTools).toEqual([]);
