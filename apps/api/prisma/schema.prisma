@@ -86,6 +86,8 @@ model TwoFactorChallenge {
   createdAt           DateTime  @default(now())
 
   @@index([userId])
+  // Pre-release review R7: a challenge insert deletes rows expired over an hour ago.
+  @@index([expiresAt])
 }
 
 // account-2fa US-001: a claimed TOTP step, so a code cannot be replayed inside its window.
@@ -93,6 +95,9 @@ model TwoFactorChallenge {
 model TotpReplayClaim {
   key       String   @id
   expiresAt DateTime
+
+  // Pre-release review R7: every claim deletes the expired rows.
+  @@index([expiresAt])
 }
 
 // account-2fa US-007: the one instance-wide security setting. The row is created by the first write;
@@ -807,6 +812,8 @@ model Symbol {
   @@index([projectId])
   @@index([projectId, symbolId])
   @@index([projectId, file])
+  // Pre-release review: the code-intel status read (`DISTINCT ON ("repoId") ... ORDER BY "repoId", "updatedAt" DESC`).
+  @@index([projectId, repoId, updatedAt(sort: Desc)])
 }
 
 model MemoryItem {
@@ -1611,6 +1618,9 @@ model ChatImage {
   @@index([messageId])
   @@index([uploaderId, attachedAt])
   @@index([attachedAt, expiredAt])
+  // Pre-release review: the nightly expiry read (`expiredAt IS NULL AND attachedAt < before`) seeks the
+  // unexpired rows only, instead of every row ever expired.
+  @@index([expiredAt, attachedAt])
 }
 
 /// Fleet S5a §1: one THREAD job's input (1:1, like FleetConfigEdit for config jobs).

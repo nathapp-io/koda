@@ -601,7 +601,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         if (input.assertServed) {
           if (imageIds.length > 0) {
             const liveRunnerId = feedsLiveSession ? currentAfterLock?.runnerId ?? null : null;
-            await input.assertServed({ ...serveNeedOf(thread), images: true, ...(liveRunnerId ? { runnerId: liveRunnerId } : {}) });
+            // A live session keeps running on its runner even after an admin disables it (a text send still feeds
+            // it), so only the image rule is judged there; `enabledOnly` applies to a turn that must be placed.
+            const { enabledOnly, ...need } = serveNeedOf(thread);
+            await input.assertServed(liveRunnerId
+              ? { ...need, images: true, runnerId: liveRunnerId }
+              : { ...need, enabledOnly, images: true });
           } else if (!feedsLiveSession) {
             await input.assertServed(serveNeedOf(thread));
           }

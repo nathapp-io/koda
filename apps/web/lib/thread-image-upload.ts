@@ -41,6 +41,7 @@ export interface ThreadImageDto {
  */
 export interface ThreadImageApi {
   postRaw: <T = unknown>(path: string, body: Blob, contentType: string) => Promise<T>
+  delete: <T = unknown>(path: string) => Promise<T>
 }
 
 /** A clipboard or drag payload, as much of it as reading files needs. */
@@ -80,6 +81,19 @@ export async function uploadThreadImage(
   file: File,
 ): Promise<ThreadImageDto> {
   return api.postRaw<ThreadImageDto>(uploadPath, file, file.type)
+}
+
+/**
+ * Pre-release review R5: removes an unsent upload (`DELETE <uploadPath>/<id>`), which frees its slot in the
+ * per-user unattached quota. Best-effort: a failure is ignored, and the nightly sweep is the backstop.
+ */
+export async function discardThreadImage(api: ThreadImageApi, uploadPath: string, id: string): Promise<void> {
+  try {
+    await api.delete(`${uploadPath}/${id}`)
+  }
+  catch {
+    // The chip is already gone; the stale-upload sweep removes the row later.
+  }
 }
 
 /**

@@ -91,6 +91,39 @@ describeIntegration('two-factor store on PostgreSQL', () => {
     });
   });
 
+  describe('expired rows are purged (pre-release review R7)', () => {
+    it('R7-1: a claim removes every expired replay claim, not only its own key, and keeps live ones', async () => {
+      const past = new Date(Date.now() - 1_000);
+      const future = new Date(Date.now() + 60_000);
+      await prismaService.client.totpReplayClaim.createMany({ data: [
+        { key: 'old-a', expiresAt: past }, { key: 'old-b', expiresAt: past }, { key: 'live', expiresAt: future },
+      ] });
+
+      await expect(store.consume('k-new', 60_000)).resolves.toBe(true);
+
+      const keys = (await prismaService.client.totpReplayClaim.findMany({ select: { key: true } })).map((row) => row.key).sort();
+      expect(keys).toEqual(['k-new', 'live']);
+    });
+
+    it('R7-2: creating a challenge removes challenges that expired more than an hour ago, consumed or not', async () => {
+      const userId = await createUser();
+      const longAgo = new Date(Date.now() - 2 * 3_600_000);
+      const recent = new Date(Date.now() - 60_000);
+      const base = { userId, passwordFingerprint: 'fp', enrollment: false };
+      await prismaService.client.twoFactorChallenge.createMany({ data: [
+        { ...base, tokenHash: 'old-open', expiresAt: longAgo },
+        { ...base, tokenHash: 'old-spent', expiresAt: longAgo, consumedAt: longAgo },
+        { ...base, tokenHash: 'just-expired', expiresAt: recent },
+      ] });
+
+      await repo.createChallenge({ ...base, tokenHash: 'fresh', expiresAt: new Date(Date.now() + 300_000) });
+
+      const hashes = (await prismaService.client.twoFactorChallenge.findMany({ where: { userId }, select: { tokenHash: true } }))
+        .map((row) => row.tokenHash).sort();
+      expect(hashes).toEqual(['fresh', 'just-expired']);
+    });
+  });
+
   describe('KodaTwoFactorSettingProvider.getTwoFactorSettings', () => {
     it('AC-13: resolves [] for a user with no UserTwoFactor row', async () => {
       const userId = await createUser();

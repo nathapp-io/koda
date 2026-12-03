@@ -14,7 +14,7 @@
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { extractApiError } from '~/composables/useApi'
-import { IMAGE_ACCEPT, THREAD_IMAGE_LIMITS, checkImageFile, filesFrom, uploadThreadImage } from '~/lib/thread-image-upload'
+import { IMAGE_ACCEPT, THREAD_IMAGE_LIMITS, checkImageFile, discardThreadImage, filesFrom, uploadThreadImage } from '~/lib/thread-image-upload'
 import type { FileListLike, ThreadImageRefusal } from '~/lib/thread-image-upload'
 
 /** Why the control refuses to add a file: the per-file reasons, plus the message's own two caps. */
@@ -151,6 +151,8 @@ async function upload(key: string, file: File): Promise<void> {
   try {
     const image = await uploadThreadImage($api, props.uploadPath, file)
     if (patch(key, { state: 'uploaded', progress: 100, id: image.id })) emitImages()
+    // Removed while uploading: nothing will ever send it, so release its quota slot now (R5).
+    else void discardThreadImage($api, props.uploadPath, image.id)
   }
   catch (err: unknown) {
     if (patch(key, { state: 'failed', error: extractApiError(err) })) emitImages()
@@ -176,6 +178,8 @@ function remove(key: string): void {
   if (target === undefined) return
   releasePreview(target.previewUrl)
   images.value = images.value.filter((image) => image.key !== key)
+  // An uploaded image would hold a slot of the unattached quota until the nightly sweep (R5).
+  if (target.id !== null) void discardThreadImage($api, props.uploadPath, target.id)
   emitImages()
   syncBusy()
 }

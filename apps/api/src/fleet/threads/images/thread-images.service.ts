@@ -82,7 +82,7 @@ export class ThreadImagesService {
     const image = await this.images.findAttachedForThread(thread.id, imageId);
     if (!image) throw new ThreadImageException(404, 'threads.imageNotFound');
     if (image.expiredAt !== null) throw new ThreadImageException(410, 'threads.imageExpired');
-    return { mime: image.mime, body: await this.store.get(image.storageKey) };
+    return { mime: image.mime, body: await this.getOrExpired(image.storageKey) };
   }
 
   /** Read only an image attached to the fenced THREAD job's conversation. */
@@ -113,7 +113,21 @@ export class ThreadImagesService {
     if (outcome.kind === 'fenced') throw new ConflictAppException({}, 'fleet.jobState');
     if (outcome.kind === 'state') throw new ConflictAppException({ state: outcome.state }, 'fleet.jobState');
     if (outcome.kind === 'expired') throw new ThreadImageException(410, 'threads.imageExpired');
-    return this.store.get(outcome.storageKey);
+    return this.getOrExpired(outcome.storageKey);
+  }
+
+  /**
+   * Pre-release review R4-img: the retention pass deletes the object before it marks the row expired (so a
+   * failed delete is retried), and a read in between finds an unexpired row with no bytes. That image is
+   * expiring, so it answers 410 like an expired one rather than a 500.
+   */
+  private async getOrExpired(storageKey: string): Promise<Readable> {
+    try {
+      return await this.store.get(storageKey);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') throw new ThreadImageException(410, 'threads.imageExpired');
+      throw error;
+    }
   }
 
   async upload(scope: ThreadImageScope, callerId: string, contentType: string | undefined, body: Readable): Promise<ThreadImageUpload> {
@@ -160,6 +174,35 @@ export class ThreadImagesService {
       // before the error reaches the client.
       await this.store.delete(storageKey);
       throw error;
+    }
+  }
+
+  /**
+   * Pre-release review R5: removes the caller's own unattached upload (the composer's chip remove), which
+   * frees its slot in the unattached quota. Anything else — another user's image, another scope, an image
+   * already attached to a message — answers 404, so the route reveals nothing about images it may not touch.
+   * The row goes first; the bytes after, best-effort, as the nightly sweep does (a row-less object is
+   * unreachable either way).
+   */
+  async discard(scope: ThreadImageScope, callerId: string, imageId: string): Promise<void> {
+    const removed = await this.audit.audited(
+      async () => {
+        const image = await this.images.deleteUnattachedOwned(imageId, callerId, scope.projectId);
+        if (image === null) throw new NotFoundAppException();
+        return image;
+      },
+      (image) => ({
+        key: scope.projectId === null ? 'thread.workspace.image.upload' : 'thread.image.upload',
+        resourceType: 'thread-image',
+        resourceId: image.id,
+        projectId: scope.projectId,
+        summary: 'removed an unsent upload',
+      }),
+    );
+    try {
+      await this.store.delete(removed.storageKey);
+    } catch {
+      // The row is gone, so the upload is removed and its quota slot free; only the bytes are orphaned.
     }
   }
 }

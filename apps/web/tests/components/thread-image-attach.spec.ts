@@ -56,7 +56,7 @@ const uploaded = (id: string, mime = 'image/png'): ThreadImageDto => ({ id, mime
 const imageFile = (name: string, type = 'image/png', bytes = 1_000): File =>
   new File([new Uint8Array(bytes)], name, { type })
 
-const mountAttach = (postRaw: unknown): Mounted =>
+const mountAttach = (postRaw: unknown, del: unknown = jest.fn(async () => undefined)): Mounted =>
   mountSfc(attachFile, {
     props: { uploadPath: UPLOAD_PATH },
     components: uiStubs,
@@ -64,7 +64,7 @@ const mountAttach = (postRaw: unknown): Mounted =>
     alias: { '~/composables/useApi': apiModule },
     globals: {
       useI18n: () => i18nStub(),
-      useApi: () => ({ $api: { postRaw } }),
+      useApi: () => ({ $api: { postRaw, delete: del } }),
     },
   })
 
@@ -373,6 +373,75 @@ describe('US-013: the paste/drop/add/reset seam and the chip', () => {
     expect(chips(app)).toHaveLength(0)
     expect(emittedIds(app).flat()).not.toContain('img_1')
     expect(app.emitted('busy')).toEqual([[true], [false]])
+    app.unmount()
+  })
+})
+
+describe('pre-release review R5: removing a chip releases its upload', () => {
+  const removeFirstChip = (app: Mounted): void => {
+    ;(app.find('[data-testid="thread-image-remove"]')[0]?.props.onClick as () => void)()
+  }
+
+  test('removing an uploaded chip deletes its upload, freeing the quota slot', async () => {
+    const { postRaw } = stubbedApi(async () => uploaded('img_1'))
+    const del = jest.fn(async () => undefined)
+    const app = mountAttach(postRaw, del)
+
+    paste(app, [imageFile('shot.png')])
+    await settle()
+    removeFirstChip(app)
+    await settle()
+
+    expect(del).toHaveBeenCalledWith(`${UPLOAD_PATH}/img_1`)
+    app.unmount()
+  })
+
+  test('a chip removed while uploading deletes the upload once it answers', async () => {
+    let resolveUpload: ((image: ThreadImageDto) => void) | undefined
+    const { postRaw } = stubbedApi(() => new Promise<ThreadImageDto>((resolve) => { resolveUpload = resolve }))
+    const del = jest.fn(async () => undefined)
+    const app = mountAttach(postRaw, del)
+
+    paste(app, [imageFile('shot.png')])
+    await settle()
+    removeFirstChip(app)
+    await settle()
+    expect(del).not.toHaveBeenCalled()
+
+    resolveUpload?.(uploaded('img_9'))
+    await settle()
+
+    expect(del).toHaveBeenCalledWith(`${UPLOAD_PATH}/img_9`)
+    app.unmount()
+  })
+
+  test('a failed delete is ignored: the chip is still gone and nothing throws', async () => {
+    const { postRaw } = stubbedApi(async () => uploaded('img_1'))
+    const del = jest.fn(async () => { throw new Error('offline') })
+    const app = mountAttach(postRaw, del)
+
+    paste(app, [imageFile('shot.png')])
+    await settle()
+    removeFirstChip(app)
+    await settle()
+
+    expect(del).toHaveBeenCalledTimes(1)
+    expect(chips(app)).toHaveLength(0)
+    expect(lastIds(app)).toEqual([])
+    app.unmount()
+  })
+
+  test('removing a chip whose upload failed deletes nothing', async () => {
+    const { postRaw } = stubbedApi(async () => { throw new Error('refused') })
+    const del = jest.fn(async () => undefined)
+    const app = mountAttach(postRaw, del)
+
+    paste(app, [imageFile('shot.png')])
+    await settle()
+    removeFirstChip(app)
+    await settle()
+
+    expect(del).not.toHaveBeenCalled()
     app.unmount()
   })
 })

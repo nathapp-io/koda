@@ -23,16 +23,16 @@ function duplicateClaim(): Prisma.PrismaClientKnownRequestError {
 }
 
 describe('PrismaTotpReplayStore', () => {
-  const deleteExpiredReplayClaim = vi.fn<() => Promise<number>>();
+  const deleteExpiredReplayClaims = vi.fn<() => Promise<number>>();
   const insertReplayClaim = vi.fn<() => Promise<void>>();
-  const repo = { deleteExpiredReplayClaim, insertReplayClaim } as unknown as PrismaTwoFactorRepository;
+  const repo = { deleteExpiredReplayClaims, insertReplayClaim } as unknown as PrismaTwoFactorRepository;
   const store = new PrismaTotpReplayStore(repo);
 
   beforeEach(() => {
-    for (const mock of [deleteExpiredReplayClaim, insertReplayClaim]) {
+    for (const mock of [deleteExpiredReplayClaims, insertReplayClaim]) {
       mock.mockReset();
     }
-    deleteExpiredReplayClaim.mockResolvedValue(0);
+    deleteExpiredReplayClaims.mockResolvedValue(0);
     insertReplayClaim.mockResolvedValue(undefined);
   });
 
@@ -63,9 +63,9 @@ describe('PrismaTotpReplayStore', () => {
       clock.mockRestore();
     }
 
-    expect(deleteExpiredReplayClaim).toHaveBeenCalledWith('k1', new Date(now));
+    expect(deleteExpiredReplayClaims).toHaveBeenCalledWith(new Date(now));
     expect(insertReplayClaim).toHaveBeenCalledWith('k1', new Date(now + 60_000));
-    expect(deleteExpiredReplayClaim.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(deleteExpiredReplayClaims.mock.invocationCallOrder[0]).toBeLessThan(
       insertReplayClaim.mock.invocationCallOrder[0],
     );
   });
@@ -73,7 +73,7 @@ describe('PrismaTotpReplayStore', () => {
   it('makes the claim under the auth.two-factor-verify bookkeeping reason', async () => {
     let reasonDuringDelete: BookkeepingReason | undefined;
     let reasonDuringInsert: BookkeepingReason | undefined;
-    deleteExpiredReplayClaim.mockImplementation(async () => {
+    deleteExpiredReplayClaims.mockImplementation(async () => {
       reasonDuringDelete = currentBookkeepingReason();
       return 0;
     });
@@ -98,7 +98,7 @@ describe('PrismaTotpReplayStore', () => {
   it('AC-5: claims under the SYSTEM anonymous context when the caller has none', async () => {
     let contextDuringDelete: ActionContext | undefined;
     let contextDuringInsert: ActionContext | undefined;
-    deleteExpiredReplayClaim.mockImplementation(async () => {
+    deleteExpiredReplayClaims.mockImplementation(async () => {
       contextDuringDelete = currentContext();
       return 0;
     });
