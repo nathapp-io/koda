@@ -3,7 +3,7 @@
   "feature": "thread-mcp",
   "branchName": "feat/thread-mcp",
   "createdAt": "2026-12-03T06:08:21.684Z",
-  "updatedAt": "2026-12-03T08:14:20.926Z",
+  "updatedAt": "2026-12-03T08:21:03.741Z",
   "userStories": [
     {
       "id": "US-001",
@@ -419,14 +419,17 @@
         "credentials"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The runtime edit is small, but changes credential isolation and grant resolution, triggering the security override."
+        "reasoning": "The runtime edit is small, but changes credential isolation and grant resolution, triggering the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/provider-credentials/provider-credentials.service.ts",
@@ -446,7 +449,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "3b040f64d11bc00505771d4adab4e2b0b40b7e8c"
     },
     {
       "id": "US-007",
