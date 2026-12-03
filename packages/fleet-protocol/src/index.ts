@@ -92,6 +92,8 @@ export interface RunnerCapabilities {
   threadWeb?: true;
   /** thread-images: the runner accepts image inputs on thread sessions. */
   threadImages?: true;
+  /** thread-mcp: the runner supports MCP servers on native thread sessions. */
+  threadMcp?: true;
   /** Fleet S5b 1d: the runner hosts WORKSPACE threads with no checkout. Absent on older runners. */
   workspaceThreads?: true;
   /** Fleet PR review: nax supports injected bot forge identity and `nax bot review`. */
