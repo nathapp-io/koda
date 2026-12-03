@@ -112,7 +112,13 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     });
   }
 
-  /** Non-secret enabled MCP settings for an eligible native thread, plus the instance allowlist. */
+  /**
+   * Non-secret enabled MCP settings for an eligible native thread, plus the instance allowlist.
+   *
+   * The read is bounded by the project's own server quota (thread-mcp review B8: `ProjectMcpService.create` refuses a
+   * server past {@link PROJECT_MCP_SERVERS_MAX} under the project's row lock), so every enabled server reaches the
+   * thread — the bound is here for the unbounded-`findMany` rule, not to leave a configured server out.
+   */
   async findProjectMcp(projectId: string): Promise<ProjectMcpForAssign> {
     const [servers, setting] = await Promise.all([
       this.db.projectMcpServer.findMany({

@@ -33,12 +33,32 @@ const MAX_ENTRY_LENGTH = 260;
  * - the bracketed alternative admits only the characters an IPv6 literal is written with; whether the
  *   value is a real IPv6 address is decided by the URL parser below, which refuses the others;
  * - the unbracketed alternative starts and ends with an alphanumeric, so `-x`, `.x` and `x.` are not
- *   hosts, and it admits no colon — that is what refuses an unbracketed IPv6 literal;
+ *   hosts, and it admits no colon — that is what refuses an unbracketed IPv6 literal. Its labels are
+ *   checked one by one by {@link isDnsName}: this shape alone still lets `mcp..lan` and `mcp.-lan` through;
  * - the optional port is 1 to 5 digits; the range is checked below, because `70000` is five digits and
  *   `0` is a number the URL parser accepts but the grammar does not.
  */
 const HOST_ENTRY =
   /^(?:\[(?<ipv6>[0-9A-Fa-f:.]+)\]|(?<name>[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?))(?::(?<port>\d{1,5}))?$/;
+
+/** One DNS label (RFC 1123): 1 to 63 characters, alphanumeric at both ends, hyphens only inside. */
+const DNS_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+
+/** The longest name the DNS grammar admits, dots included. */
+const MAX_DNS_NAME_LENGTH = 253;
+
+/**
+ * Whether `name` is a dotted DNS name — or a dotted IPv4 literal, which has the same shape (the URL parser
+ * decides which of the two an all-numeric name is).
+ *
+ * Review B10: a host is a sequence of non-empty labels, so `mcp..lan` (an empty label) and `mcp.-lan` (a label
+ * that starts with a hyphen) are not names. Both parse as URLs, so without this check they would be stored as
+ * allowlist entries that no real host matches — and, worse, an admin would believe the host was allowlisted.
+ */
+function isDnsName(name: string): boolean {
+  if (name.length > MAX_DNS_NAME_LENGTH) return false;
+  return name.split('.').every((label) => DNS_LABEL.test(label));
+}
 
 /** The port a URL's scheme implies when the URL names none. */
 const DEFAULT_PORTS: Readonly<Record<string, number>> = { 'http:': 80, 'https:': 443 };
@@ -59,6 +79,9 @@ export function normalizeMcpHostEntry(entry: string): string | null {
 
   const match = HOST_ENTRY.exec(entry);
   if (match === null) return null;
+
+  const name = match.groups?.['name'];
+  if (name !== undefined && !isDnsName(name)) return null;
 
   const port = match.groups?.['port'];
   if (port !== undefined && !isPortInRange(port)) return null;

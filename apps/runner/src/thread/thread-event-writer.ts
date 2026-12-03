@@ -21,6 +21,8 @@ const CAP_RESERVE_BYTES = 4096;
 const MCP_STATUS_MAX_BYTES = 60_000;
 /** thread-mcp US-015: a withheld tool's description is cut to this many characters. */
 const MCP_DESCRIPTION_MAX_CHARS = 200;
+/** thread-mcp US-015: a server's drop reason is cut to this many characters, as the API's ingest cuts it. */
+const MCP_REASON_MAX_CHARS = 300;
 const WHITESPACE = /\s/;
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/;
 const LOW_SURROGATE = /[\uDC00-\uDFFF]/;
@@ -151,26 +153,52 @@ function cutTo(value: string, max: number): string {
 }
 
 /**
- * thread-mcp US-015: one bounded `mcp_status` line. Descriptions are cut to {@link MCP_DESCRIPTION_MAX_CHARS}, and
- * while the line is still over {@link MCP_STATUS_MAX_BYTES} the last withheld entry is dropped and counted in
- * `withheldOmitted` — the person still learns how many tools are missing, and the API still parses the line whole.
+ * thread-mcp US-015: one bounded `mcp_status` line. Descriptions are cut to {@link MCP_DESCRIPTION_MAX_CHARS}
+ * and drop reasons to {@link MCP_REASON_MAX_CHARS}, and while the line is still over {@link MCP_STATUS_MAX_BYTES}
+ * entries are dropped from the end — withheld tools first, each counted in `withheldOmitted`, then servers — so the
+ * person still learns that the rest existed and the API still parses the line whole. A line over the cap is not
+ * parsed at all, which would lose the servers as well as the withheld tools (review B7).
+ *
+ * The drops are bounded by the entries themselves: with both arrays empty the line is `type`, `at` and the count,
+ * so the loop always terminates with a line that was measured and fits.
  */
-function mcpStatusLine(status: ThreadMcpStatus, at: string): Record<string, unknown> {
+function mcpStatusLine(
+  status: ThreadMcpStatus,
+  at: string,
+  warn: (message: string) => void = () => undefined,
+): Record<string, unknown> {
+  const servers = status.servers.map((server) => (
+    typeof server.reason === 'string'
+      ? { ...server, reason: cutTo(server.reason, MCP_REASON_MAX_CHARS) }
+      : { ...server }
+  ));
   const withheld = status.withheld.map((entry) => ({
     ...entry,
     description: cutTo(entry.description, MCP_DESCRIPTION_MAX_CHARS),
   }));
-  const line = { type: 'mcp_status', at, servers: status.servers.map((server) => ({ ...server })), withheld };
   let omitted = status.withheldOmitted ?? 0;
-  // Every candidate is measured whole, the `withheldOmitted` field the drops add included, so the line that is
-  // written is a line that was measured and the bound holds at the threshold. Nothing is left to drop once the
-  // entries are gone: only the servers remain, and those are the API's own bounded list.
+  let droppedServers = 0;
+  let line: Record<string, unknown> = {};
   for (;;) {
-    const candidate = omitted === 0 ? line : { ...line, withheldOmitted: omitted };
-    if (lineBytes(candidate) <= MCP_STATUS_MAX_BYTES || withheld.length === 0) return candidate;
-    withheld.pop();
-    omitted += 1;
+    // Every candidate is measured whole, the `withheldOmitted` field the drops add included, so the line that is
+    // written is a line that was measured and the bound holds at the threshold.
+    line = omitted === 0
+      ? { type: 'mcp_status', at, servers, withheld }
+      : { type: 'mcp_status', at, withheldOmitted: omitted, servers, withheld };
+    if (lineBytes(line) <= MCP_STATUS_MAX_BYTES) break;
+    if (withheld.length > 0) {
+      withheld.pop();
+      omitted += 1;
+      continue;
+    }
+    if (servers.length === 0) break;
+    servers.pop();
+    droppedServers += 1;
   }
+  if (droppedServers > 0) {
+    warn(`dropped ${droppedServers} server entries from the mcp_status line (${MCP_STATUS_MAX_BYTES}-byte limit)`);
+  }
+  return line;
 }
 
 /**
@@ -257,14 +285,15 @@ export class ThreadEventWriter {
    * nothing can change it later.
    *
    * The line is bounded twice (spec §"Runner: job run"): descriptions are cut to
-   * {@link MCP_DESCRIPTION_MAX_CHARS}, and the withheld entries are dropped from the end while the line is still over
-   * {@link MCP_STATUS_MAX_BYTES}, each drop counted in `withheldOmitted`. A sealed stream carries no line at all, as
-   * it carries none after `closed` or `failed`.
+   * {@link MCP_DESCRIPTION_MAX_CHARS}, and entries are dropped from the end while the line is still over
+   * {@link MCP_STATUS_MAX_BYTES} — withheld tools first, each counted in `withheldOmitted`, then servers, each
+   * reported through `onWarn` (review B7: the servers alone can exceed the budget, and a line over it is parsed as
+   * nothing at all). A sealed stream carries no line at all, as it carries none after `closed` or `failed`.
    */
   mcpStatus(status: ThreadMcpStatus): void {
     if (this.sealed) return;
     this.releaseAll();
-    this.appendRunner(mcpStatusLine(status, this.now().toISOString()));
+    this.appendRunner(mcpStatusLine(status, this.now().toISOString(), this.onWarn));
   }
 
   inputConsumed(messageId: string): void {

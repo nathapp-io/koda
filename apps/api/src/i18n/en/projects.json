@@ -28,6 +28,9 @@
   "mcpServerDuplicate": {
     "409": "This project already has an MCP server named {serverId}"
   },
+  "mcpServerLimitReached": {
+    "409": "This project already holds {limit} MCP servers; remove one before adding another"
+  },
   "mcpServerNotFound": {
     "404": "MCP server not found in this project"
   },

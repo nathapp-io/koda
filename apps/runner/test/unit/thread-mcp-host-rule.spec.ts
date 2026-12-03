@@ -129,6 +129,32 @@ describe('normalizeMcpHostEntry — parity with the API copy', () => {
     expect(normalizeMcpHostEntry('mcp.lan:80:90')).toBeNull();
   });
 
+  // Review B10: the same vectors as the API copy — a host is non-empty labels, and no label starts or ends with a
+  // hyphen. Both of these parse as URLs, so the URL parser is not what refuses them.
+  test('refuses a name with an empty label', () => {
+    expect(normalizeMcpHostEntry('mcp..lan')).toBeNull();
+    expect(normalizeMcpHostEntry('mcp.lan.')).toBeNull();
+    expect(normalizeMcpHostEntry('.mcp.lan')).toBeNull();
+    expect(normalizeMcpHostEntry('mcp..lan:8080')).toBeNull();
+  });
+
+  test('refuses a label that starts or ends with a hyphen', () => {
+    expect(normalizeMcpHostEntry('mcp.-lan')).toBeNull();
+    expect(normalizeMcpHostEntry('mcp.lan-')).toBeNull();
+    expect(normalizeMcpHostEntry('mcp-.lan')).toBeNull();
+    expect(normalizeMcpHostEntry('mcp.-lan:8080')).toBeNull();
+  });
+
+  test('refuses a label longer than 63 characters', () => {
+    expect(normalizeMcpHostEntry(`${'a'.repeat(64)}.lan`)).toBeNull();
+    expect(normalizeMcpHostEntry(`${'a'.repeat(63)}.lan`)).toBe(`${'a'.repeat(63)}.lan`);
+  });
+
+  test('keeps a name whose hyphens are inside its labels', () => {
+    expect(normalizeMcpHostEntry('mcp-lab.lan:8080')).toBe('mcp-lab.lan:8080');
+    expect(normalizeMcpHostEntry('a-b.c-d.example')).toBe('a-b.c-d.example');
+  });
+
   test('keeps the largest allowlist entry the grammar allows', () => {
     expect(normalizeMcpHostEntry('[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:65535'))
       .toBe('[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:65535');

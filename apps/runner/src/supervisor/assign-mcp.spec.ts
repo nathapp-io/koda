@@ -29,6 +29,11 @@ describe('cleanThreadMcp (US-009)', () => {
   test('AC-5: replaces malformed privateHosts with an empty list', () => {
     expect(cleanThreadMcp({ ...VALID, privateHosts: ['ok', 1] })?.privateHosts).toEqual([]);
   });
+  // Review B6: a REPO thread's own HTTP servers are checked against this allowlist, so the block arrives with no
+  // project server at all — an empty server list must not drop the hosts with it.
+  test('B6: keeps an allowlist-only block whose server list is empty', () => {
+    expect(cleanThreadMcp({ servers: [], privateHosts: ['mcp.lan:443'] })).toEqual({ servers: [], privateHosts: ['mcp.lan:443'] });
+  });
 });
 
 const cmd = (payload: unknown): FleetCommandOut => ({ commandId: 'c1', type: 'ASSIGN', jobId: 'j1', leaseEpoch: 1, payload: payload as never });

@@ -232,17 +232,25 @@ export const fleetGlobals = (over: Record<string, unknown>): Record<string, unkn
 })
 
 /**
- * thread-web-tools US-014: `pages/[project]/settings.vue` imports `SettingsWebCard` explicitly, and
- * an explicit import wins over a `components`-registry stub (mount-sfc resolves the import). Specs
- * that mount the settings page for a different tab spread this into `alias`, so the real card —
- * which reads `useProjectPermissions` — never mounts and their own assertions stay on the page.
+ * thread-web-tools US-014 / thread-mcp US-016: `pages/[project]/settings.vue` imports `SettingsWebCard` and
+ * `SettingsMcpCard` explicitly, and an explicit import wins over a `components`-registry stub (mount-sfc
+ * resolves the import). Specs that mount the settings page for a different tab spread this into `alias`, so
+ * the real cards — which read `useProjectPermissions` — never mount and their own assertions stay on the
+ * page (review B9: the MCP card joined the page and broke six suites that stubbed only the web card).
  */
-export const settingsWebCardStub: Record<string, unknown> = {
+export const settingsPageCardsStub: Record<string, unknown> = {
   '~/components/SettingsWebCard.vue': {
     __esModule: true,
     default: defineComponent({
       name: 'StubSettingsWebCard',
-      setup: () => () => h('x-stub-stub', { 'data-stub': 'settings-web-card' }),
+      setup: () => () => h('x-stub-settings-web-card', { 'data-stub': 'settings-web-card' }),
+    }),
+  },
+  '~/components/SettingsMcpCard.vue': {
+    __esModule: true,
+    default: defineComponent({
+      name: 'StubSettingsMcpCard',
+      setup: () => () => h('x-stub-settings-mcp-card', { 'data-stub': 'settings-mcp-card' }),
     }),
   },
 }

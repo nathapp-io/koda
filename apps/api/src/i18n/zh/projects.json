@@ -28,6 +28,9 @@
   "mcpServerDuplicate": {
     "409": "该项目已存在名为 {serverId} 的 MCP 服务"
   },
+  "mcpServerLimitReached": {
+    "409": "该项目已有 {limit} 个 MCP 服务，请先移除一个再添加"
+  },
   "mcpServerNotFound": {
     "404": "该项目中未找到该 MCP 服务"
   },

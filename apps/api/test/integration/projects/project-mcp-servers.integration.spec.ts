@@ -538,6 +538,102 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     expect((await stored(project.id, 'docs'))?.approvedTools).toEqual({ old: 'ffffffffffffffff' });
   }, TEST_TIMEOUT_MS);
 
+  /**
+   * Review B2: "did the endpoint change" is decided on the row the write sees. Resending the headers the server
+   * already carries is not an endpoint change — the mapping's header record has no prototype, so a `node:util` deep
+   * compare against a JSON body's object called it one and cleared every approval.
+   */
+  it('B2: a PATCH that resends the headers the server already has keeps its approvals', async () => {
+    const project = await endpointPatchState('mcp-patch-same-headers', 'MPSH');
+    await db.projectMcpServer.update({
+      where: { projectId_serverId: { projectId: project.id, serverId: 'docs' } },
+      data: { headers: { 'X-Org': 'koda' } },
+    });
+
+    const res = await patchServer('mcp-patch-same-headers', 'docs', { headers: { 'X-Org': 'koda' }, timeoutMs: 30_000 })
+      .expect(200);
+
+    expect(data<ServerBody>(res).approvedTools).toEqual({ old: 'ffffffffffffffff' });
+    expect(data<ServerBody>(res).readOnlyTools).toEqual(['old']);
+    expect((await stored(project.id, 'docs'))?.pendingTools).toHaveLength(2);
+  }, TEST_TIMEOUT_MS);
+
+  /**
+   * Review B2: two edits of one row serialise on its `FOR UPDATE` lock, so each one's decision is taken on the state
+   * the other committed. Both answer, and the endpoint edit that ran clears the tool state it can no longer trust.
+   */
+  it('B2: two interleaved endpoint edits of one server both answer and leave the cleared tool state', async () => {
+    const project = await endpointPatchState('mcp-patch-interleaved', 'MPIL');
+
+    const [first, second] = await Promise.all([
+      patchServer('mcp-patch-interleaved', 'docs', { url: 'https://one.example/mcp' }),
+      patchServer('mcp-patch-interleaved', 'docs', { tokenHeader: 'X-Token' }),
+    ]);
+
+    expect([first.status, second.status]).toEqual([200, 200]);
+    const row = await stored(project.id, 'docs');
+    expect(row?.url).toBe('https://one.example/mcp');
+    expect(row?.tokenHeader).toBe('X-Token');
+    expect(row?.approvedTools).toEqual({});
+    expect(row?.readOnlyTools).toEqual([]);
+    expect(row?.pendingTools).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  /**
+   * Review B8: the create is the quota's boundary. The settings list is the project's whole inventory — a create
+   * that would hide a server from it is refused, and the last slot is still usable.
+   */
+  it('B8: a create at the 200-server quota answers 409 and stores nothing', async () => {
+    const project = await createProject('mcp-quota-full', 'MQF');
+    await db.projectMcpServer.createMany({
+      data: Array.from({ length: 200 }, (_, index) => ({
+        projectId: project.id, serverId: `s${String(index).padStart(3, '0')}`, url: 'https://mcp.example.com/mcp',
+      })),
+    });
+
+    const res = await createServer('mcp-quota-full', { serverId: 'extra', url: 'https://mcp.example.com/mcp' }).expect(409);
+
+    expect(res.body.message).toBe(sentence('en', 'mcpServerLimitReached', CODE_CONFLICT, { limit: '200' }));
+    expect(await stored(project.id, 'extra')).toBeNull();
+    expect(await db.projectMcpServer.count({ where: { projectId: project.id } })).toBe(200);
+  }, TEST_TIMEOUT_MS);
+
+  it('B8: a create at 199 servers answers 201, and the list answers all 200', async () => {
+    const project = await createProject('mcp-quota-slot', 'MQS');
+    await db.projectMcpServer.createMany({
+      data: Array.from({ length: 199 }, (_, index) => ({
+        projectId: project.id, serverId: `s${String(index).padStart(3, '0')}`, url: 'https://mcp.example.com/mcp',
+      })),
+    });
+
+    await createServer('mcp-quota-slot', { serverId: 'extra', url: 'https://mcp.example.com/mcp' }).expect(201);
+
+    const res = await listServers('mcp-quota-slot').expect(200);
+    expect(data<ServerBody[]>(res)).toHaveLength(200);
+    expect(data<ServerBody[]>(res).map((entry) => entry.serverId)).toContain('extra');
+  }, TEST_TIMEOUT_MS);
+
+  /**
+   * Review B3/B4/B5: the settings card's own bodies. A create sends the whole server with `tokenScheme: 'bearer'`
+   * and `allowedTools: null`; a PATCH sends only the fields the person changed and never `serverId`.
+   */
+  it('B3/B4/B5: the settings card\'s default create body and its one-field patch are accepted', async () => {
+    const project = await createProject('mcp-card-contract', 'MCQ');
+
+    const created = await createServer('mcp-card-contract', {
+      serverId: 'docs', url: 'https://mcp.example.com/mcp', headers: {}, tokenHeader: null, tokenScheme: 'bearer',
+      allowedTools: null, timeoutMs: 30000, enabled: true, instructions: null,
+    }).expect(201);
+    expect(data<ServerBody>(created)).toMatchObject({ allowedTools: null, tokenScheme: 'bearer', tokenHeader: null });
+    expect((await stored(project.id, 'docs'))?.allowedTools).toBeNull();
+
+    const patched = await patchServer('mcp-card-contract', 'docs', { url: 'https://changed.example/mcp' }).expect(200);
+    expect(data<ServerBody>(patched).url).toBe('https://changed.example/mcp');
+
+    // The API refuses a PATCH that names serverId at all, which is why the card must not send it.
+    await patchServer('mcp-card-contract', 'docs', { serverId: 'docs', url: 'https://changed.example/mcp' }).expect(400);
+  }, TEST_TIMEOUT_MS);
+
   it('US-005 AC-13: a project member without project.update cannot approve tools', async () => {
     const project = await createProject('mcp-approve-forbidden', 'MAF');
     await givenServer(project.id);

@@ -159,6 +159,20 @@ describeDb('instance MCP host allowlist (PG)', () => {
     expect(await storedSetting()).toBeNull();
   });
 
+  // Review B10: a host is a sequence of non-empty labels, and no label starts or ends with a hyphen. Both entries
+  // parse as URLs, so the route is the only thing that refuses them.
+  it('B10: PATCH refuses an entry with an empty label', async () => {
+    await patchHosts({ hosts: ['mcp..lan'] }, admin).expect(400);
+
+    expect(await storedSetting()).toBeNull();
+  });
+
+  it('B10: PATCH refuses an entry whose label starts with a hyphen', async () => {
+    await patchHosts({ hosts: ['mcp.-lan'] }, admin).expect(400);
+
+    expect(await storedSetting()).toBeNull();
+  });
+
   it('AC-8: PATCH refuses more than 50 hosts', async () => {
     const hosts = Array.from({ length: 51 }, (_, index) => `host${index}.lan`);
 

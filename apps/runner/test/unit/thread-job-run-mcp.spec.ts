@@ -449,4 +449,37 @@ describe('ThreadEventWriter mcpStatus line (US-015)', () => {
     writer.mcpStatus({ servers: [], withheld: [] });
     expect(await readFile(path, 'utf8')).toBe(before);
   });
+
+  // Review B7: the servers alone can exceed the budget — a dropped repository or project server carries its
+  // connect error as the reason, and one multibyte reason is hundreds of bytes. A line over the cap is parsed as
+  // nothing at all, so the writer bounds that half too and says so.
+  test('B7: a servers-only status whose reasons are long multibyte text stays under 60000 bytes', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const path = join(testRoot, `${crypto.randomUUID()}.jsonl`);
+    const warnings: string[] = [];
+    const writer = new ThreadEventWriter({
+      path, jobId: 'job-1', leaseEpoch: 1, logs, wakeGapMs: 0,
+      now: () => new Date('2026-01-01T00:00:00.000Z'), sleep: async () => undefined,
+      onCap: () => undefined, onWarn: (message) => warnings.push(message),
+    });
+    const servers = Array.from({ length: 300 }, (_, index) => ({
+      id: `server-${index}`, source: 'project' as const, transport: 'http' as const, state: 'dropped' as const,
+      reason: '连接失败：'.repeat(200),
+    }));
+
+    writer.mcpStatus({ servers, withheld: [] });
+
+    const lines = await readLines(path);
+    expect(lines).toHaveLength(1);
+    const line = lines[0] ?? {};
+    expect(Buffer.byteLength(JSON.stringify(line), 'utf8')).toBeLessThanOrEqual(60_000);
+    const kept = line.servers as Array<{ id: string; reason: string }>;
+    // Both halves are non-trivial: servers survive, servers were dropped, and every kept reason is cut to 300.
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(servers.length);
+    for (const entry of kept) expect([...entry.reason]).toHaveLength(300);
+    expect(warnings).toEqual([`dropped ${servers.length - kept.length} server entries from the mcp_status line (60000-byte limit)`]);
+    // The head of the list is what survives: the first server a person needs is the one that is named.
+    expect(kept[0]?.id).toBe('server-0');
+  });
 });

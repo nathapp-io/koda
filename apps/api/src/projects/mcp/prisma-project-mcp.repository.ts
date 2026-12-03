@@ -125,6 +125,33 @@ export class PrismaProjectMcpRepository
   }
 
   /**
+   * Review B2: the row an update compares against is read under `SELECT … FOR UPDATE`, inside the caller's
+   * `txManager.run`. Two PATCHes of one server therefore serialise: the second one's "did the endpoint change"
+   * decision is taken on the state the first one committed, and no approval can slip between the read and the write.
+   */
+  async lockByServerId(projectId: string, serverId: string): Promise<ProjectMcpServer | null> {
+    const rows = await this.prisma.client.$queryRaw<ProjectMcpServerRow[]>(Prisma.sql`
+      SELECT * FROM "ProjectMcpServer"
+      WHERE "projectId" = ${projectId} AND "serverId" = ${serverId}
+      FOR UPDATE
+    `);
+    const [row] = rows;
+    return row === undefined ? null : this.toDomain(row);
+  }
+
+  /**
+   * Review B8: the create quota's read. The project row is locked FOR UPDATE first, so two creates racing each
+   * other take turns and the second sees the server the first inserted. A project the caller cannot see answers 0,
+   * and the insert that follows fails on its foreign key.
+   */
+  async lockProjectAndCountServers(projectId: string): Promise<number> {
+    await this.prisma.client.$queryRaw`
+      SELECT "id" FROM "Project" WHERE "id" = ${projectId} AND "deletedAt" IS NULL FOR UPDATE
+    `;
+    return this.prisma.client.projectMcpServer.count({ where: { projectId } });
+  }
+
+  /**
    * The columns the write leaves out keep their row defaults — `headers {}`, `tokenScheme bearer`,
    * `timeoutMs 60000`, `enabled true`, and the empty approval state — so a create body that names only
    * the endpoint still stores the whole server.

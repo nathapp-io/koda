@@ -465,7 +465,13 @@
         "headersInvalid": "请求头必须是有效的 JSON 对象。",
         "tokenHeader": "保险库令牌请求头",
         "tokenScheme": "令牌方案",
+        "tokenSchemeValues": {
+          "bearer": "Bearer（请求头写入 'Bearer <令牌>'）",
+          "raw": "原始（请求头直接写入令牌）"
+        },
         "allowedTools": "允许的工具（逗号分隔）",
+        "offerAllTools": "提供该服务器列出的全部工具",
+        "allowedToolsHint": "该服务器可提供的工具名称；留空表示不提供任何工具。",
         "timeoutMs": "超时时间（毫秒）",
         "enabled": "启用",
         "instructions": "说明",

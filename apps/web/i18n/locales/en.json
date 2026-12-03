@@ -465,7 +465,13 @@
         "headersInvalid": "Headers must be a valid JSON object.",
         "tokenHeader": "Vault token header",
         "tokenScheme": "Token scheme",
+        "tokenSchemeValues": {
+          "bearer": "Bearer (the header carries 'Bearer <token>')",
+          "raw": "Raw (the header carries the token)"
+        },
         "allowedTools": "Allowed tools (comma-separated)",
+        "offerAllTools": "Offer every tool the server lists",
+        "allowedToolsHint": "The names this server may offer; leave empty to offer none.",
         "timeoutMs": "Timeout (milliseconds)",
         "enabled": "Enabled",
         "instructions": "Instructions",

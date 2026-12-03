@@ -1,5 +1,4 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { isDeepStrictEqual } from 'node:util';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
@@ -9,6 +8,7 @@ import { assertProjectMcpUrl } from './mcp-url-rule';
 import { ApproveProjectMcpToolsDto, ProjectMcpServerDto } from './dto/project-mcp-server.dto';
 import {
   PROJECT_MCP_REPOSITORY,
+  PROJECT_MCP_SERVERS_MAX,
   hasProjectMcpToolSeparator,
   isReservedProjectMcpServerId,
   matchesProjectMcpServerIdPattern,
@@ -54,14 +54,22 @@ export class ProjectMcpService {
 
   /**
    * Creates one server. The id rules answer a 400 that names the field, and the project's own
-   * `@@unique([projectId, serverId])` answers a 409 — read from the database's violation, not from a
-   * pre-read, so two creates racing each other still produce exactly one server.
+   * `@@unique([projectId, serverId])` answers a 409 for a name the project already holds — the route reads for that
+   * name first, under the project's row lock, and the database's violation stays the backstop.
+   *
+   * The project row is locked before the count is read (review B8): a project holds at most
+   * {@link PROJECT_MCP_SERVERS_MAX} servers, so the settings list never truncates one away and placement
+   * never leaves an enabled server out of a thread. That lock is also what makes the duplicate pre-read safe:
+   * two creates take turns, so the second one sees the row the first inserted and answers 409, never two rows.
    */
   async create(projectId: string, body: CreateProjectMcpServerBody): Promise<ProjectMcpServerDto> {
     this.assertServerId(body.serverId);
     await this.assertConfiguration(body.url, body);
     const created = await this.audit.audited(
       async () => {
+        const count = await this.repository.lockProjectAndCountServers(projectId);
+        if ((await this.repository.findByServerId(projectId, body.serverId)) !== null) throw this.duplicate(body.serverId);
+        if (count >= PROJECT_MCP_SERVERS_MAX) throw this.limitReached();
         try {
           return await this.repository.insert({
             projectId,
@@ -91,21 +99,28 @@ export class ProjectMcpService {
   /**
    * Changes the fields the body names. `serverId` comes from the path and never changes, and the tool
    * approval state is not a patch field: the approve route and the ingest own it.
+   *
+   * Review B2: the row is read under `SELECT … FOR UPDATE` inside the audited transaction, and the
+   * configuration check, the endpoint comparison, the invalidation and the write all happen on that locked
+   * row. A PATCH that resends the endpoint it read therefore cannot restore an endpoint another request
+   * already replaced, and it cannot keep approvals that belong to the other endpoint. Concurrent edits that
+   * each look valid against a stale snapshot — a header that collides with a token header another request
+   * just set — are refused against the state the write sees.
    */
   async update(projectId: string, serverId: string, patch: UpdateProjectMcpServerBody): Promise<ProjectMcpServerDto> {
-    const current = await this.repository.findByServerId(projectId, serverId);
-    if (current === null) throw this.notFound();
-    const effective = { ...current, ...patch };
-    await this.assertConfiguration(effective.url, effective);
-    const endpointChanged = (patch.url !== undefined && patch.url !== current.url) ||
-      (patch.headers !== undefined && !isDeepStrictEqual(patch.headers, current.headers)) ||
-      (patch.tokenHeader !== undefined && patch.tokenHeader !== current.tokenHeader) ||
-      (patch.tokenScheme !== undefined && patch.tokenScheme !== current.tokenScheme);
-    const persistedPatch: ProjectMcpServerPatch = endpointChanged
-      ? { ...patch, approvedTools: {}, readOnlyTools: [], pendingTools: [] }
-      : patch;
     const updated = await this.audit.audited(
       async () => {
+        const current = await this.repository.lockByServerId(projectId, serverId);
+        if (current === null) throw this.notFound();
+        const effective = { ...current, ...patch };
+        await this.assertConfiguration(effective.url, effective);
+        const endpointChanged = (patch.url !== undefined && patch.url !== current.url) ||
+          (patch.headers !== undefined && !sameHeaders(patch.headers, current.headers)) ||
+          (patch.tokenHeader !== undefined && patch.tokenHeader !== current.tokenHeader) ||
+          (patch.tokenScheme !== undefined && patch.tokenScheme !== current.tokenScheme);
+        const persistedPatch: ProjectMcpServerPatch = endpointChanged
+          ? { ...patch, approvedTools: {}, readOnlyTools: [], pendingTools: [] }
+          : patch;
         const server = await this.repository.patch(projectId, serverId, persistedPatch);
         if (server === null) throw this.notFound();
         return server;
@@ -239,7 +254,26 @@ export class ProjectMcpService {
     return new ConflictAppException({ field: 'serverId', property: 'serverId', serverId }, 'projects.mcpServerDuplicate');
   }
 
+  /** The project already holds {@link PROJECT_MCP_SERVERS_MAX} servers: the settings list is the whole inventory. */
+  private limitReached(): ConflictAppException {
+    return new ConflictAppException({ field: 'serverId', property: 'serverId', limit: PROJECT_MCP_SERVERS_MAX }, 'projects.mcpServerLimitReached');
+  }
+
   private notFound(): NotFoundAppException {
     return new NotFoundAppException({}, 'projects.mcpServerNotFound');
   }
+}
+
+/**
+ * Whether a patch's headers are the ones the row already carries.
+ *
+ * The mapping builds a header record with no prototype; a JSON body's object has `Object.prototype`. A
+ * `node:util` deep compare of the two is unequal on the prototype alone, so an unchanged `headers` would
+ * read as an endpoint change and clear the server's approvals (review B2). The comparison is on the entries
+ * alone: order and prototype of a header set mean nothing.
+ */
+function sameHeaders(next: Record<string, string>, current: Record<string, string>): boolean {
+  const keys = Object.keys(next);
+  if (keys.length !== Object.keys(current).length) return false;
+  return keys.every((key) => Object.hasOwn(current, key) && current[key] === next[key]);
 }

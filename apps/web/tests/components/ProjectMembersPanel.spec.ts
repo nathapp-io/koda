@@ -10,7 +10,7 @@ import { describe, expect, jest, test } from '@jest/globals'
 import { nextTick, ref } from 'vue'
 import { h } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
-import { enI18n, settingsWebCardStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
+import { enI18n, settingsPageCardsStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
 import type { Mounted } from '../helpers/mount-sfc'
 
@@ -48,7 +48,7 @@ async function mountSettings(project: { loading: boolean; data: unknown }): Prom
       LoadingState: inert('loading'),
       ErrorState: inert('error'),
     },
-    alias: { '~/composables/useApi': apiModule, ...settingsWebCardStub },
+    alias: { '~/composables/useApi': apiModule, ...settingsPageCardsStub },
     globals: {
       useRoute: () => ({ params: { project: 'web' } }), useRouter: () => ({ replace: async () => undefined }),
       useApi: () => ({ $api: { get: jest.fn(async () => ({})) } }),

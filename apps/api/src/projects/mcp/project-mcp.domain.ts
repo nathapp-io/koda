@@ -33,9 +33,10 @@ export const PROJECT_MCP_TOKEN_SCHEMES = ['bearer', 'raw'] as const;
 export type ProjectMcpTokenScheme = (typeof PROJECT_MCP_TOKEN_SCHEMES)[number];
 
 /**
- * Hard cap on one project's server list. The route answers the project's whole inventory, and the
- * api-data rule refuses an unbounded `findMany`, so the read is bounded and says so in the log when a
- * project reaches it — far above any real project's settings page.
+ * Hard cap on one project's server list: a quota the create enforces under the project's row lock, so the
+ * inventory the settings route answers is the whole inventory — a project never holds a server the list
+ * cannot show, and placement never leaves one out. The read is bounded by the same number for the
+ * `api-data` rule's sake (no unbounded `findMany`), which the quota makes unreachable in practice.
  */
 export const PROJECT_MCP_SERVERS_MAX = 200;
 
@@ -136,6 +137,16 @@ export interface IProjectMcpServerRepository {
   listByProject(projectId: string): Promise<ProjectMcpServer[]>;
   /** One server by its project name, or null. */
   findByServerId(projectId: string, serverId: string): Promise<ProjectMcpServer | null>;
+  /**
+   * One server by its project name, read under `SELECT … FOR UPDATE` — the row a comparison is taken on,
+   * inside the caller's `txManager.run`. Null when the project has no such server.
+   */
+  lockByServerId(projectId: string, serverId: string): Promise<ProjectMcpServer | null>;
+  /**
+   * `SELECT … FOR UPDATE` on the project row, then the number of servers the project holds. Two creates
+   * racing each other both take this lock, so the count they read is the count they write from.
+   */
+  lockProjectAndCountServers(projectId: string): Promise<number>;
   /** Inserts, filling the columns the write leaves out with the row defaults. Throws P2002 on a duplicate. */
   insert(data: NewProjectMcpServer): Promise<ProjectMcpServer>;
   /** Answers the updated row, or null when the project has no such server. */

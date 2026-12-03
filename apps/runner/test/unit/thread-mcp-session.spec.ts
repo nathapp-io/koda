@@ -183,6 +183,22 @@ describe('buildThreadMcp', () => {
     expect(h.poolCalls[0].fetch).toBe(h.fetch);
   });
 
+  // Review B6: a REPO thread's own HTTP server on an allowlisted private host attaches through the same fetch, with
+  // no project server configured at all — the allowlist is the instance's, not the project's server list.
+  test('B6: a repo-only private HTTP server attaches with the assign allowlist and no project server', async () => {
+    const h = harness();
+    await buildThreadMcp(h.input({
+      repo: REPO({ servers: { graph: REPO_SERVER({ url: 'http://mcp.lan/mcp' }) } }),
+      project: { servers: [], privateHosts: ['mcp.lan'] },
+    }));
+
+    expect(Object.keys(h.poolCalls[0].servers ?? {})).toEqual(['graph']);
+    expect(h.poolCalls[0].servers?.graph.url).toBe('http://mcp.lan/mcp');
+    expect(h.fetchCalls).toEqual([{ privateHosts: ['mcp.lan'] }]);
+    expect(h.poolCalls[0].fetch).toBe(h.fetch);
+    expect(h.warnings).toEqual([]);
+  });
+
   test('AC-6: a bearer token becomes an Authorization Bearer header', async () => {
     const h = harness();
     await buildThreadMcp(h.input({

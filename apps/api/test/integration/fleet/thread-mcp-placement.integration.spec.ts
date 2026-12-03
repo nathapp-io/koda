@@ -133,4 +133,48 @@ describeIntegration('thread MCP placement (US-007)', () => {
     const assigned = await sync(runner.apiKey, threadCaps({ projectThreads: true }));
     expect(payloadFor(assigned, job.id).thread).not.toHaveProperty('mcp');
   });
+
+  /**
+   * Review B6: the instance allowlist is what admits a private HTTP endpoint, and a REPO thread's own servers come
+   * from the repository's config. A project with no server of its own must still hand the runner the allowlist, or
+   * an allowlisted repository endpoint is refused only because no unrelated project server was configured.
+   */
+  it('B6: assigns the instance private hosts to a thread whose project has no MCP server', async () => {
+    const { project } = await projectWithRepo();
+    await prisma.instanceSecuritySetting.upsert({
+      where: { id: 'default' },
+      create: { id: 'default', mcpPrivateHosts: ['mcp.lan:443'] },
+      update: { mcpPrivateHosts: ['mcp.lan:443'] },
+    });
+    const threadId = await createThread(project.slug);
+    const runner = await enrollRunner(server, world.tokens.root, next('allowlist-runner'), { capabilities: threadCaps({ threadMcp: true, projectThreads: true }) });
+    await send(project.slug, threadId);
+    const job = await jobFor(threadId);
+    const assigned = await sync(runner.apiKey, threadCaps({ threadMcp: true, projectThreads: true }));
+
+    expect(payloadFor(assigned, job.id).thread?.mcp).toEqual({ servers: [], privateHosts: ['mcp.lan:443'] });
+    await prisma.instanceSecuritySetting.update({ where: { id: 'default' }, data: { mcpPrivateHosts: [] } });
+  });
+
+  /**
+   * Review B5/B7: a server created with the settings card's default body carries no tool filter (`allowedTools`
+   * null), and an approval on it keeps that: the thread offers every tool the server lists, filtered by the lock.
+   */
+  it('B5: a server created unrestricted keeps a null filter after an approval', async () => {
+    const { project } = await projectWithRepo();
+    const serverId = next('docs');
+    await prisma.projectMcpServer.create({ data: {
+      projectId: project.id, serverId, url: 'https://docs.example/mcp', tokenHeader: null, tokenScheme: 'bearer',
+      allowedTools: null, timeoutMs: 30_000, enabled: true, instructions: null,
+    } });
+    await prisma.projectMcpServer.update({
+      where: { projectId_serverId: { projectId: project.id, serverId } },
+      data: { approvedTools: { search: '0123456789abcdef' }, readOnlyTools: ['search'] },
+    });
+
+    const repository = new PrismaFleetJobRepository({ client: prisma } as never);
+    const result = await repository.findProjectMcp(project.id);
+
+    expect(result.servers[0]).toMatchObject({ id: serverId, allowedTools: null, approvedTools: { search: '0123456789abcdef' } });
+  });
 });

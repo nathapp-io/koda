@@ -55,6 +55,14 @@ describe('thread MCP assignment helpers (US-007)', () => {
     expect(withThreadMcp(source, { servers: [], privateHosts: [] })).toBe(source);
     expect(withThreadMcp(source, { servers: [], privateHosts: [] })).not.toHaveProperty('mcp');
   });
+
+  // Review B6: a REPO thread's own HTTP servers are admitted by the same allowlist, so the instance's private
+  // hosts reach the runner even when the project has no server of its own.
+  it('B6: carries the instance private hosts to a thread with no project server', () => {
+    expect(withThreadMcp(thread(), { servers: [], privateHosts: ['mcp.lan:443'] })).toEqual({
+      ...thread(), mcp: { servers: [], privateHosts: ['mcp.lan:443'] },
+    });
+  });
 });
 
 /** A minimal in-memory placement fixture that reaches assign without a database. */
@@ -114,5 +122,16 @@ describe('PlacementService thread MCP gate (US-007)', () => {
       payload: expect.objectContaining({ thread: expect.objectContaining({ mcp: { servers: [docs], privateHosts: ['mcp.lan'] } }) }),
     }));
     expect(repo.findProjectMcp).toHaveBeenCalledWith('p1');
+  });
+
+  // Review B6: a REPO thread's repository HTTP servers are admitted by the same allowlist, so the ASSIGN carries
+  // the private hosts even when the project configured no server of its own.
+  it('B6: writes an ASSIGN carrying the private hosts of a project with no MCP server', async () => {
+    const { service, repo, now } = placementFixture(thread(), caps());
+    repo.findProjectMcp.mockResolvedValue({ servers: [], privateHosts: ['mcp.lan'] });
+    expect(await service.placeJob('j1', now)).toMatchObject({ assigned: true });
+    expect(repo.createCommand).toHaveBeenCalledWith(expect.objectContaining({
+      payload: expect.objectContaining({ thread: expect.objectContaining({ mcp: { servers: [], privateHosts: ['mcp.lan'] } }) }),
+    }));
   });
 });
