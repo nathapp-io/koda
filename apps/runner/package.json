@@ -1,6 +1,6 @@
 {
   "name": "@nathapp/koda-runner",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "Koda fleet runner daemon: executes nax jobs dispatched by the koda API",
   "type": "module",
   "bin": {
