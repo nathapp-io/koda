@@ -3,7 +3,7 @@
   "feature": "thread-mcp",
   "branchName": "feat/thread-mcp",
   "createdAt": "2026-12-03T06:08:21.684Z",
-  "updatedAt": "2026-12-03T08:32:34.216Z",
+  "updatedAt": "2026-12-03T08:55:15.093Z",
   "userStories": [
     {
       "id": "US-001",
@@ -560,14 +560,17 @@
         "US-001",
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Untrusted input updates session ownership and project tool-authorization state under transaction/replay rules across module boundaries."
+        "reasoning": "Untrusted input updates session ownership and project tool-authorization state under transaction/replay rules across module boundaries.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/ingest/thread-line.ts",
@@ -624,7 +627,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "69bf1f97c29dd9c987a0011ed3550de446072db8"
     },
     {
       "id": "US-009",
