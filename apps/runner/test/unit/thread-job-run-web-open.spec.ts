@@ -94,6 +94,9 @@ function setup(options: SetupOptions = {}) {
     homeDir, workspaceRoot,
     async prepareWorktree() { return { ok: true as const, worktree: WORKTREE, tipSha: 'b'.repeat(40) }; },
     async ensureSkills() { return { ok: true as const }; },
+    // thread-mcp US-015: this spec is about the web input, so the repository's MCP read is stubbed out — the
+    // `git remote -v` call asserted below stays the only git call this harness makes on the worktree.
+    async readRepoMcp() { return { servers: {}, lock: undefined, unlocked: [], warnings: [] }; },
   };
   const log = createMemoryLogger();
   const logs = { register() { state.streamRegistered = true; }, wake() {}, async drain() { return 'drained' as const; }, stopJob() {} };

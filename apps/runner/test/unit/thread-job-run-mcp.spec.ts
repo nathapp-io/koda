@@ -1,0 +1,406 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdir, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ThreadAssign } from '@nathapp/fleet-protocol';
+import type { AgentSession } from '@nathapp/nax-agent';
+import type { CredentialProvider } from '../../src/credentials/broker';
+import type { Git, GitOptions, GitResult } from '../../src/executor/git';
+import { Journal } from '../../src/journal/journal';
+import type { JobRow } from '../../src/journal/types';
+import { createMemoryLogger } from '../../src/logger';
+import type { RepoMcp } from '../../src/thread/mcp/repo-mcp';
+import type { ThreadMcpInput, ThreadMcpStatus } from '../../src/thread/mcp/session-mcp';
+import type { SessionMcp } from '../../src/thread/session-factory';
+import { THREAD_EVENTS_FILE, ThreadJobRun } from '../../src/thread/thread-job-run';
+import { ThreadEventWriter } from '../../src/thread/thread-event-writer';
+import { assignFor } from '../helpers/assign';
+import { manualClock } from '../helpers/manual-clock';
+import { waitFor } from '../helpers/wait';
+
+/**
+ * thread-mcp US-015 — the job run's half of MCP: the input both open paths hand `sessions.open`, the warnings it
+ * forwards, the bounded `mcp_status` line the stream carries right after `session_started`, and the pool close on
+ * every path that ends the session.
+ *
+ * `readRepoMcp` is the injected seam and the session opener is the run's own seam, so nothing here touches a
+ * repository, a network or a real pool.
+ */
+
+const root = join(import.meta.dir, `.thread-job-run-mcp-${crypto.randomUUID()}`);
+const homeDir = join(root, 'runner-home');
+const workspaceRoot = join(root, 'workspace');
+const jobId = 'thread-job-m1';
+const threadId = 'thread-m1';
+const leaseEpoch = 1;
+const SOCKET = '/run/provider-keys.sock';
+/** The worktree the seam prepares: the directory a REPO thread's repository config is read from. */
+const WORKTREE = join(root, 'wt');
+const BASE_REF = 'main';
+const streamPath = join(workspaceRoot, '.jobs', jobId, THREAD_EVENTS_FILE);
+const tuning = {
+  threadIdleMs: 60_000, threadHeartbeatMs: 30_000, threadWakeGapMs: 0,
+  threadSearchTimeoutMs: 1_000, threadSkillFetchTimeoutMs: 1_000,
+  logDrainTimeoutMs: 1_000, threadCloseTimeoutMs: 10_000, threadRunningAckPollMs: 250, threadRunningAckWaitMs: 0,
+};
+
+const session: AgentSession = {
+  id: threadId, backend: { kind: 'native', capabilities: {} }, lastTurn: undefined,
+  async *send() { yield { type: 'turn_end', sessionId: threadId, turnId: 'turn-1', at: new Date(0).toISOString(), status: 'completed' } as never; },
+  answer: () => 'accepted', cancel: () => undefined, close: async () => undefined,
+};
+
+/** The project's MCP block an ASSIGN carries; distinctive so an assertion cannot pass on a default. */
+const PROJECT_MCP: NonNullable<ThreadAssign['mcp']> = {
+  servers: [{
+    id: 'docs', url: 'https://mcp.example.com/mcp', headers: {}, tokenHeader: 'Authorization', tokenScheme: 'bearer',
+    allowedTools: null, timeoutMs: 30_000, instructions: null, approvedTools: {}, readOnlyTools: [],
+  }],
+  privateHosts: [],
+};
+
+/** What the injected `readRepoMcp` answers: one repo server, no warning. */
+const REPO_MCP: RepoMcp = {
+  servers: { graph: { url: 'https://graph.example.com/mcp', args: [], env: {}, stages: ['*'], timeoutMs: 30_000, enabled: true } },
+  lock: undefined,
+  unlocked: [],
+  warnings: [],
+};
+
+/** The status a session's pool reports; distinctive so AC-10 cannot pass on an empty default. */
+const MCP_STATUS: ThreadMcpStatus = {
+  servers: [{ id: 'docs', source: 'project', transport: 'http', state: 'attached' }],
+  withheld: [{
+    serverId: 'docs', source: 'project', name: 'search', reason: 'absent-from-lock',
+    schemaHash: '0123456789abcdef', description: 'search the docs',
+  }],
+};
+
+function threadFor(options: { kind?: 'REPO' | 'PROJECT' | 'WORKSPACE'; mcp?: ThreadAssign['mcp'] }): ThreadAssign {
+  const kind = options.kind;
+  return {
+    threadId, action: 'SESSION', ...(kind === undefined ? {} : { kind }), feature: `thread-${threadId}`, resume: false,
+    instructions: 'be helpful', backend: { kind: 'native', model: 'minimax/MiniMax-M3' },
+    skills: [], initialMessage: null,
+    ...(options.mcp === undefined ? {} : { mcp: options.mcp }),
+    ...(kind === 'PROJECT'
+      ? { projectRepos: [{ repoId: 'r1', owner: 'acme', name: 'app', defaultBranch: 'main', cloneUrl: 'https://github.com/acme/app.git' }] }
+      : {}),
+  };
+}
+
+interface SetupOptions {
+  kind?: 'REPO' | 'PROJECT' | 'WORKSPACE';
+  mcp?: ThreadAssign['mcp'];
+  /** What the injected repository reader answers. */
+  repoMcp?: RepoMcp;
+  /** Make the injected repository reader throw instead of answering. */
+  repoMcpThrows?: boolean;
+  /** The broker's answer to `granted('mcp-<id>')`. */
+  granted?: boolean;
+  /** Whether the opened session carries an MCP pool. */
+  sessionMcp?: 'ok' | 'none';
+  /** Hold `sessions.open` until the test releases it, so a halt can land inside the open. */
+  holdOpen?: boolean;
+}
+
+function setup(options: SetupOptions = {}) {
+  const thread = threadFor(options);
+  const journal = Journal.open(':memory:');
+  journal.insertJob({ assign: assignFor('THREAD', { jobId, thread }), leaseEpoch, repoKey: 'acme/app', jobDir: join(workspaceRoot, '.jobs', jobId) });
+  const state: { open?: Record<string, unknown>; streamRegistered?: boolean } = {};
+  const repoReads: Array<{ git: Git; repoDir: string; baseRef: string }> = [];
+  const grantedCalls: string[] = [];
+  const keyCalls: string[] = [];
+  const mcpCloses = { count: 0 };
+  let releaseOpen: () => void = () => undefined;
+  const openGate = options.holdOpen === true
+    ? new Promise<void>((resolve) => { releaseOpen = resolve; })
+    : Promise.resolve();
+  const mcp: SessionMcp = { status: MCP_STATUS, close: async () => { mcpCloses.count += 1; } };
+  const run = async (args: readonly string[], gitOptions: GitOptions): Promise<GitResult> => {
+    void args;
+    void gitOptions;
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const git: Git = { run, async ok(args, gitOptions) { return (await run(args, gitOptions)).stdout; } };
+  const credentials: CredentialProvider = {
+    async acquire() { return { ok: true as const, credentials: { helper: '/job/git-cred', binDir: null } }; },
+    async release() {},
+    async serveProviderKeys() { return SOCKET; },
+    async providerKeyGranted(_job: JobRow, providerId: string) { grantedCalls.push(providerId); return options.granted ?? true; },
+    async providerKey(job, providerId) { void job; keyCalls.push(providerId); return 'k1'; },
+    async releaseProviderKeys() {},
+  };
+  const host = {
+    sessions: {
+      async open(input: Record<string, unknown>) {
+        state.open = input;
+        await openGate;
+        return {
+          ok: true as const, session, resumed: false,
+          ...(options.sessionMcp === 'none' ? {} : { mcp }),
+        };
+      },
+    },
+    credentials,
+    git,
+    homeDir, workspaceRoot,
+    async prepareWorktree() { return { ok: true as const, worktree: WORKTREE, tipSha: 'b'.repeat(40) }; },
+    async ensureSkills() { return { ok: true as const }; },
+    async readRepoMcp(input: { git: Git; repoDir: string; baseRef: string }) {
+      repoReads.push({ git: input.git, repoDir: input.repoDir, baseRef: input.baseRef });
+      if (options.repoMcpThrows === true) throw new Error('git refused');
+      return options.repoMcp ?? REPO_MCP;
+    },
+  };
+  const log = createMemoryLogger();
+  const logs = { register() { state.streamRegistered = true; }, wake() {}, async drain() { return 'drained' as const; }, stopJob() {} };
+  const clock = manualClock(Date.parse('2026-01-01T00:00:00.000Z'));
+  const deps = {
+    journal, log, now: () => new Date(clock.nowMs()), sleep: clock.sleep,
+    mutex: { acquire: async () => () => undefined }, logs, host, tuning,
+  };
+  return {
+    journal, log, state, repoReads, grantedCalls, keyCalls, git, clock,
+    mcpCloses: () => mcpCloses.count,
+    releaseOpen: () => { releaseOpen(); },
+    run: new ThreadJobRun(deps, jobId, leaseEpoch),
+  };
+}
+
+type Context = ReturnType<typeof setup>;
+
+/** Every line the run wrote to the stream file, parsed. */
+async function streamLines(): Promise<Record<string, unknown>[]> {
+  const content = await readFile(streamPath, 'utf8');
+  return content.trimEnd().split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+/** The job-log warnings the run wrote, as the person in the thread reads them. */
+function lifecycleWarnings(journal: Journal): string[] {
+  const messages: string[] = [];
+  for (const event of journal.pendingEvents(jobId, leaseEpoch, 200)) {
+    if (event.type !== 'lifecycle') continue;
+    const payload = event.payload as { level?: unknown; message?: unknown };
+    if (payload.level === 'warn' && typeof payload.message === 'string') messages.push(payload.message);
+  }
+  return messages;
+}
+
+/** A run that reached RUNNING with its stream registered, so `sessions.open` has been called and answered. */
+async function running(options: SetupOptions = {}) {
+  const context = setup(options);
+  await mkdir(join(workspaceRoot, '.jobs', jobId), { recursive: true });
+  const starting = context.run.start('prepare');
+  await waitFor(() => context.journal.getJob(jobId, leaseEpoch)?.state === 'RUNNING' && context.state.streamRegistered === true);
+  return {
+    ...context,
+    mcpInput: () => context.state.open?.['mcp'] as ThreadMcpInput | undefined,
+    finish: async () => { context.run.halt(); await starting; context.journal.close(); },
+  };
+}
+
+type RunningContext = Awaited<ReturnType<typeof running>>;
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+describe('ThreadJobRun MCP input at open (US-015)', () => {
+  test('AC-1: a REPO thread reads the repository MCP config from its worktree at the ASSIGN ref', async () => {
+    const ctx = await running({ kind: 'REPO' });
+    expect(ctx.repoReads).toHaveLength(1);
+    expect(ctx.repoReads[0]?.repoDir).toBe(WORKTREE);
+    expect(ctx.repoReads[0]?.baseRef).toBe(BASE_REF);
+    expect(ctx.repoReads[0]?.git).toBe(ctx.git);
+    await ctx.finish();
+  });
+
+  test('AC-2: the open carries an mcp input whose repo is the readRepoMcp result', async () => {
+    const ctx = await running({ kind: 'REPO' });
+    expect(ctx.mcpInput()?.repo).toBe(REPO_MCP);
+    await ctx.finish();
+  });
+
+  test('AC-3: the open carries an mcp input whose project is thread.mcp', async () => {
+    const ctx = await running({ kind: 'REPO', mcp: PROJECT_MCP });
+    // The block travels through the journal with the ASSIGN, so it is deep-equal to what the API sent and nothing here
+    // re-derived it (the input's project is the ASSIGN's own value, not a rebuilt copy).
+    expect(ctx.mcpInput()?.project).toEqual(PROJECT_MCP);
+    // The repo half travels beside it, never instead of it.
+    expect(ctx.mcpInput()?.repo).toBe(REPO_MCP);
+    await ctx.finish();
+  });
+
+  test('AC-4: a PROJECT thread never reads the repository MCP config', async () => {
+    const ctx = await running({ kind: 'PROJECT', mcp: PROJECT_MCP });
+    expect(ctx.repoReads).toHaveLength(0);
+    expect(ctx.mcpInput()?.project).toEqual(PROJECT_MCP);
+    // Positive control: the same harness DOES record a read for a REPO thread, so the zero above is the kind.
+    const repo = await running({ kind: 'REPO', mcp: PROJECT_MCP });
+    expect(repo.repoReads).toHaveLength(1);
+    await repo.finish();
+    await ctx.finish();
+  });
+
+  test('AC-5: tokens("docs") answers the broker key for mcp-docs when that provider is granted', async () => {
+    const ctx = await running({ kind: 'REPO', mcp: PROJECT_MCP, granted: true });
+    expect(await ctx.mcpInput()?.tokens('docs')).toBe('k1');
+    expect(ctx.grantedCalls).toEqual(['mcp-docs']);
+    expect(ctx.keyCalls).toEqual(['mcp-docs']);
+    await ctx.finish();
+  });
+
+  test('AC-6: tokens("docs") answers undefined when the provider is not granted', async () => {
+    const ctx = await running({ kind: 'REPO', mcp: PROJECT_MCP, granted: false });
+    expect(await ctx.mcpInput()?.tokens('docs')).toBeUndefined();
+    expect(ctx.grantedCalls).toEqual(['mcp-docs']);
+    await ctx.finish();
+  });
+
+  test('AC-7: an ungranted provider never reaches the broker key lookup', async () => {
+    const ctx = await running({ kind: 'REPO', mcp: PROJECT_MCP, granted: false });
+    await ctx.mcpInput()?.tokens('docs');
+    expect(ctx.keyCalls).toHaveLength(0);
+    // Positive control: the same harness DOES ask the broker when the provider is granted.
+    const granted = await running({ kind: 'REPO', mcp: PROJECT_MCP, granted: true });
+    await granted.mcpInput()?.tokens('docs');
+    expect(granted.keyCalls).toEqual(['mcp-docs']);
+    await granted.finish();
+    await ctx.finish();
+  });
+
+  test('AC-8: a warning passed to the mcp input warn reaches the job log as a lifecycle warn', async () => {
+    const ctx: RunningContext = await running({ kind: 'REPO', mcp: PROJECT_MCP });
+    ctx.mcpInput()?.warn('MCP: server docs is defined by the repository; the project server is skipped');
+    expect(lifecycleWarnings(ctx.journal)).toContain('MCP: server docs is defined by the repository; the project server is skipped');
+    await ctx.finish();
+  });
+
+  test('AC-9: a readRepoMcp warning reaches the job log as a lifecycle warn', async () => {
+    // A repository whose config could not be read: nothing attaches, and the warning is still the person's to read.
+    const ctx: RunningContext = await running({
+      kind: 'REPO',
+      repoMcp: { servers: {}, lock: undefined, unlocked: [], warnings: ['MCP: base ref nope not found'] },
+    });
+    expect(lifecycleWarnings(ctx.journal)).toContain('MCP: base ref nope not found');
+    await ctx.finish();
+  });
+
+  test('a repository reader that throws is one warning and no repository servers', async () => {
+    const ctx: RunningContext = await running({ kind: 'REPO', mcp: PROJECT_MCP, repoMcpThrows: true });
+    expect(ctx.mcpInput()?.repo).toBeUndefined();
+    // The project's servers still attach: a repository config that cannot be read costs only the repository's half.
+    expect(ctx.mcpInput()?.project).toEqual(PROJECT_MCP);
+    expect(lifecycleWarnings(ctx.journal).some((message) => message.startsWith('MCP: could not read the repository MCP config:'))).toBe(true);
+    await ctx.finish();
+  });
+
+  test('the mcp input signal is the run halt signal', async () => {
+    const ctx = await running({ kind: 'REPO', mcp: PROJECT_MCP });
+    const signal = ctx.mcpInput()?.signal;
+    expect(signal?.aborted).toBe(false);
+    await ctx.finish();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  test('AC-10: the run writes one mcp_status line after session_started carrying the session status', async () => {
+    const ctx = await running({ kind: 'REPO', mcp: PROJECT_MCP });
+    await waitFor(async () => (await streamLines()).some((line) => line.type === 'mcp_status'));
+    const lines = await streamLines();
+    const started = lines.findIndex((line) => line.type === 'session_started');
+    const statuses = lines.map((line, index) => ({ line, index })).filter((entry) => entry.line.type === 'mcp_status');
+    expect(started).toBeGreaterThanOrEqual(0);
+    expect(statuses).toHaveLength(1);
+    expect(statuses[0]?.index).toBeGreaterThan(started);
+    expect(statuses[0]?.line).toMatchObject({ type: 'mcp_status', servers: MCP_STATUS.servers, withheld: MCP_STATUS.withheld });
+    await ctx.finish();
+  });
+
+  test('AC-13: a session opened without MCP writes no mcp_status line', async () => {
+    const ctx = await running({ kind: 'REPO', mcp: PROJECT_MCP, sessionMcp: 'none' });
+    // The input was still built, so the absence below is the session's own MCP handle rather than a missing input.
+    expect(ctx.mcpInput()).toBeDefined();
+    await waitFor(async () => (await streamLines()).some((line) => line.type === 'session_started'));
+    expect((await streamLines()).some((line) => line.type === 'mcp_status')).toBe(false);
+    await ctx.finish();
+  });
+});
+
+describe('ThreadJobRun closes the session MCP pool (US-015)', () => {
+  test('AC-11: closing the session through startSessionClose closes the pool once', async () => {
+    const ctx = await running({ kind: 'REPO', mcp: PROJECT_MCP });
+    expect(ctx.run.command('THREAD_CLOSE', {})).toEqual({ result: 'ok' });
+    await waitFor(() => ctx.journal.getJob(jobId, leaseEpoch)?.state === 'COMPLETED');
+    expect(ctx.mcpCloses()).toBe(1);
+    // A second close path (the halt every run's exit takes) finds the pool already gone.
+    ctx.run.halt();
+    expect(ctx.mcpCloses()).toBe(1);
+    await ctx.finish();
+  });
+
+  test('AC-12: a halt between sessions.open and createStream closes the pool once', async () => {
+    const ctx = setup({ kind: 'REPO', mcp: PROJECT_MCP, holdOpen: true });
+    await mkdir(join(workspaceRoot, '.jobs', jobId), { recursive: true });
+    const starting = ctx.run.start('prepare');
+    // The open is held: the halt lands while `sessions.open` is still pending, so the pool the session returns is
+    // the one nobody else can close.
+    await waitFor(() => ctx.state.open !== undefined);
+    ctx.run.halt();
+    ctx.releaseOpen();
+    await starting;
+    await waitFor(() => ctx.mcpCloses() === 1);
+    expect(ctx.mcpCloses()).toBe(1);
+    ctx.journal.close();
+  });
+});
+
+describe('ThreadEventWriter mcpStatus line (US-015)', () => {
+  const testRoot = join(root, 'writer');
+  const logs = { wake: (_jobId: string, _leaseEpoch: number) => undefined };
+
+  function makeWriter(): { path: string; writer: ThreadEventWriter } {
+    const path = join(testRoot, `${crypto.randomUUID()}.jsonl`);
+    const writer = new ThreadEventWriter({
+      path, jobId: 'job-1', leaseEpoch: 1, logs, wakeGapMs: 0,
+      now: () => new Date('2026-01-01T00:00:00.000Z'), sleep: async () => undefined,
+      onCap: () => undefined, onWarn: () => undefined,
+    });
+    return { path, writer };
+  }
+
+  async function readLines(path: string): Promise<Record<string, unknown>[]> {
+    const content = await readFile(path, 'utf8');
+    return content.trimEnd().split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+  }
+
+  test('AC-14: 300 withheld entries of 400-byte descriptions write at most 60000 bytes and count the dropped ones', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    const withheld = Array.from({ length: 300 }, (_, index) => ({
+      serverId: `s${index}`, source: 'repo' as const, name: `tool${index}`, reason: 'absent-from-lock' as const,
+      schemaHash: '0123456789abcdef', description: 'd'.repeat(400),
+    }));
+    writer.mcpStatus({ servers: [], withheld });
+    const lines = await readLines(path);
+    expect(lines).toHaveLength(1);
+    const line = lines[0] ?? {};
+    expect(Buffer.byteLength(JSON.stringify(line), 'utf8')).toBeLessThanOrEqual(60_000);
+    const kept = line.withheld as Array<{ description: string }>;
+    const omitted = line.withheldOmitted as number;
+    expect(omitted).toBe(300 - kept.length);
+    // Both halves are non-trivial: entries survive, and entries were dropped.
+    expect(kept.length).toBeGreaterThan(0);
+    expect(omitted).toBeGreaterThan(0);
+    for (const entry of kept) expect([...entry.description]).toHaveLength(200);
+  });
+
+  test('AC-15: mcpStatus after the writer is sealed appends nothing', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    writer.closed('closed');
+    const before = await readFile(path, 'utf8');
+    writer.mcpStatus({ servers: [], withheld: [] });
+    expect(await readFile(path, 'utf8')).toBe(before);
+  });
+});
