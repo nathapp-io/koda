@@ -75,6 +75,18 @@ describeIntegration('project provider credential status API (PG)', () => {
     expect(data<StatusResponse>(response)).toEqual({ status: 'available' });
   });
 
+  it('US-006 AC-5: answers missing for a GLOBAL mcp credential', async () => {
+    await credentials().create({ data: {
+      scope: 'GLOBAL', scopeKey: 'global', projectId: null, repoId: null,
+      providerId: 'mcp-docs', name: 'docs', encryptedKey: 'ciphertext', last4: '1234',
+      fingerprint: 'abcdef012345', createdById: world.ids.root, updatedById: world.ids.root,
+    } });
+
+    const response = await request(server()).get(STATUS('web', 'mcp-docs')).set(root()).expect(200);
+
+    expect(data<StatusResponse>(response)).toEqual({ status: 'missing' });
+  });
+
   it('AC-3: answers missing when no matching key exists', async () => {
     const response = await request(server()).get(STATUS('web')).set(root()).expect(200);
 

@@ -81,6 +81,36 @@ describe('ProviderCredentialsService', () => {
     await expect(service.resolve({ projectId: 'p1', repoId: null, providerId: 'openrouter' })).resolves.toBeNull();
   });
 
+  it('US-006 AC-1: does not resolve a GLOBAL mcp credential', async () => {
+    const { service, repository } = setup();
+    vi.mocked(repository.findActiveCandidates).mockResolvedValue([
+      makeCredential({ id: 'global-mcp', providerId: 'mcp-docs', scope: 'GLOBAL', scopeKey: 'global', projectId: null }),
+    ]);
+    await expect(service.resolve({ projectId: 'p1', repoId: null, providerId: 'mcp-docs' })).resolves.toBeNull();
+  });
+
+  it('US-006 AC-2: resolves a PROJECT mcp credential', async () => {
+    const { service, repository } = setup();
+    const project = makeCredential({ id: 'project-mcp', providerId: 'mcp-docs' });
+    vi.mocked(repository.findActiveCandidates).mockResolvedValue([project]);
+    await expect(service.resolve({ projectId: 'p1', repoId: null, providerId: 'mcp-docs' })).resolves.toEqual(project);
+  });
+
+  it('US-006 AC-3: prefers a REPO mcp credential', async () => {
+    const { service, repository } = setup();
+    const repo = makeCredential({ id: 'repo-mcp', providerId: 'mcp-docs', scope: 'REPO', repoId: 'r1' });
+    const project = makeCredential({ id: 'project-mcp', providerId: 'mcp-docs' });
+    vi.mocked(repository.findActiveCandidates).mockResolvedValue([project, repo]);
+    await expect(service.resolve({ projectId: 'p1', repoId: 'r1', providerId: 'mcp-docs' })).resolves.toEqual(repo);
+  });
+
+  it('US-006 AC-4: continues resolving GLOBAL non-MCP credentials', async () => {
+    const { service, repository } = setup();
+    const global = makeCredential({ id: 'global-tavily', providerId: 'tavily', scope: 'GLOBAL', scopeKey: 'global', projectId: null });
+    vi.mocked(repository.findActiveCandidates).mockResolvedValue([global]);
+    await expect(service.resolve({ projectId: 'p1', repoId: null, providerId: 'tavily' })).resolves.toEqual(global);
+  });
+
   it('AC-6: does not resolve disabled global credentials', async () => {
     const { service, repository } = setup();
     vi.mocked(repository.findActiveCandidates).mockResolvedValue([
