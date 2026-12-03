@@ -63,6 +63,23 @@ describe('SettingsMcpPendingTools acceptance', () => {
     })
     app.unmount()
   })
+  test('tool names that collide with object properties are saved and not implicitly read-only', async () => {
+    const unusualNames = { ...server, approvedTools: {}, readOnlyTools: [], pendingTools: [
+      { name: '__proto__', reason: 'absent-from-lock', description: 'Prototype-named tool', schemaHash: 'e'.repeat(64), at: '' },
+      { name: 'constructor', reason: 'absent-from-lock', description: 'Constructor-named tool', schemaHash: 'f'.repeat(64), at: '' },
+    ] }
+    const app = mount({ server: unusualNames })
+    await change(app, '[data-testid="mcp-pending-__proto__"]', true)
+    await change(app, '[data-testid="mcp-pending-constructor"]', true)
+    await save(app)
+    expect(post).toHaveBeenCalledWith('/projects/web/mcp-servers/docs/approve', {
+      tools: [
+        { name: '__proto__', schemaHash: 'e'.repeat(64) },
+        { name: 'constructor', schemaHash: 'f'.repeat(64) },
+      ], readOnly: [],
+    })
+    app.unmount()
+  })
   test('AC-3: setting an approved tool read-only saves it in readOnly', async () => {
     const app = mount()
     await change(app, '[data-testid="mcp-readonly-lookup"]', true)
