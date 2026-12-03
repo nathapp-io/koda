@@ -8,6 +8,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  MaxLength,
   Validate,
   ValidateIf,
   ValidatorConstraint,
@@ -36,8 +37,9 @@ export class CreateProjectMcpServerDto {
   @IsNotEmpty({ message: 'common.validation.required' })
   declare serverId: string;
 
-  @ApiProperty({ description: 'Absolute URL of the MCP endpoint (HTTP transport only)' })
+  @ApiProperty({ description: 'Absolute URL of the MCP endpoint (HTTP transport only)', maxLength: 2048 })
   @IsString({ message: 'common.validation.isString' })
+  @MaxLength(2048, { message: 'projects.mcpUrlInvalid' })
   @IsNotEmpty({ message: 'common.validation.required' })
   declare url: string;
 
@@ -106,9 +108,10 @@ export class UpdateProjectMcpServerDto {
   @Validate(ProjectMcpServerIdImmutableConstraint, { message: 'projects.mcpServerIdImmutable' })
   declare serverId?: string;
 
-  @ApiPropertyOptional({ description: 'Absolute URL of the MCP endpoint' })
+  @ApiPropertyOptional({ description: 'Absolute URL of the MCP endpoint', maxLength: 2048 })
   @ValidateIf((_object, value) => value !== undefined)
   @IsString({ message: 'common.validation.isString' })
+  @MaxLength(2048, { message: 'projects.mcpUrlInvalid' })
   declare url?: string;
 
   @ApiPropertyOptional({ description: 'Extra request headers, never secret', type: Object })

@@ -30131,6 +30131,7 @@
           },
           "url": {
             "type": "string",
+            "maxLength": 2048,
             "description": "Absolute URL of the MCP endpoint (HTTP transport only)"
           },
           "headers": {
@@ -30190,6 +30191,7 @@
           },
           "url": {
             "type": "string",
+            "maxLength": 2048,
             "description": "Absolute URL of the MCP endpoint"
           },
           "headers": {

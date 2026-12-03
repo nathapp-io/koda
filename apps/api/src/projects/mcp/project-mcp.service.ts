@@ -3,6 +3,8 @@ import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-co
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
+import { InstanceSecurityService } from '../../auth/two-factor/instance-security.service';
+import { assertProjectMcpUrl } from './mcp-url-rule';
 import { ProjectMcpServerDto } from './dto/project-mcp-server.dto';
 import {
   PROJECT_MCP_REPOSITORY,
@@ -40,6 +42,7 @@ export class ProjectMcpService {
   constructor(
     @Inject(PROJECT_MCP_REPOSITORY) private readonly repository: IProjectMcpServerRepository,
     private readonly audit: AuditRecorder,
+    private readonly instanceSecurity: InstanceSecurityService,
   ) {}
 
   /** The project's servers, ordered by `serverId` (the read route's answer). */
@@ -55,6 +58,7 @@ export class ProjectMcpService {
    */
   async create(projectId: string, body: CreateProjectMcpServerBody): Promise<ProjectMcpServerDto> {
     this.assertServerId(body.serverId);
+    await this.assertConfiguration(body.url, body);
     const created = await this.audit.audited(
       async () => {
         try {
@@ -88,6 +92,10 @@ export class ProjectMcpService {
    * approval state is not a patch field: the approve route and the ingest own it.
    */
   async update(projectId: string, serverId: string, patch: UpdateProjectMcpServerBody): Promise<ProjectMcpServerDto> {
+    const current = await this.repository.findByServerId(projectId, serverId);
+    if (current === null) throw this.notFound();
+    const effective = { ...current, ...patch };
+    await this.assertConfiguration(effective.url, effective);
     const updated = await this.audit.audited(
       async () => {
         const server = await this.repository.patch(projectId, serverId, patch);
@@ -150,6 +158,40 @@ export class ProjectMcpService {
     if (isReservedProjectMcpServerId(serverId)) {
       throw new ValidationAppException(field, 'projects.mcpServerIdReserved');
     }
+  }
+
+  private async assertConfiguration(
+    url: string,
+    config: {
+      headers?: unknown;
+      tokenHeader?: unknown;
+      tokenScheme?: unknown;
+      allowedTools?: unknown;
+      timeoutMs?: unknown;
+      instructions?: unknown;
+    },
+  ): Promise<void> {
+    assertProjectMcpUrl(url, await this.instanceSecurity.mcpPrivateHosts());
+    const fail = (field: string): never => {
+      throw new ValidationAppException({ field, property: field }, 'projects.mcpConfigurationInvalid');
+    };
+    const headerName = /^[A-Za-z0-9-]{1,64}$/;
+    const headers = config.headers === undefined ? {} : config.headers;
+    if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) fail('headers');
+    const entries = Object.entries(headers as Record<string, unknown>);
+    if (entries.length > 10) fail('headers');
+    for (const [name, value] of entries) {
+      if (!headerName.test(name) || typeof value !== 'string' || value.length > 1024) fail('headers');
+      if (config.tokenHeader != null && name.toLowerCase() === String(config.tokenHeader).toLowerCase()) fail('headers');
+    }
+    if (config.tokenHeader != null && (typeof config.tokenHeader !== 'string' || !headerName.test(config.tokenHeader))) {
+      fail('tokenHeader');
+    }
+    if (config.tokenScheme !== undefined && config.tokenScheme !== 'bearer' && config.tokenScheme !== 'raw') fail('tokenScheme');
+    if (config.allowedTools != null && (!Array.isArray(config.allowedTools) || config.allowedTools.length > 100 ||
+      config.allowedTools.some((name) => typeof name !== 'string' || name.length < 1 || name.length > 128))) fail('allowedTools');
+    if (config.timeoutMs !== undefined && (!Number.isInteger(config.timeoutMs) || Number(config.timeoutMs) < 1000 || Number(config.timeoutMs) > 600000)) fail('timeoutMs');
+    if (config.instructions != null && (typeof config.instructions !== 'string' || config.instructions.length > 2000)) fail('instructions');
   }
 
   private duplicate(serverId: string): ConflictAppException {

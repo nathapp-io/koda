@@ -17,6 +17,14 @@
     "400": "serverId {serverId} is reserved for one of Koda's own tool providers"
   },
   "mcpServerIdImmutable": "serverId cannot be changed: remove the MCP server and add it again",
+  "mcpUrlInvalid": {
+    "-2": "url must be an allowed absolute HTTPS URL without user information",
+    "400": "url must be an allowed absolute HTTPS URL without user information"
+  },
+  "mcpConfigurationInvalid": {
+    "-2": "Invalid MCP server configuration for {field}",
+    "400": "Invalid MCP server configuration for {field}"
+  },
   "mcpServerDuplicate": {
     "409": "This project already has an MCP server named {serverId}"
   },

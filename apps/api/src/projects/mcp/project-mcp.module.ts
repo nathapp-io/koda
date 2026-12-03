@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '@nathapp/nestjs-prisma';
 import { ApprovalEngineModule } from '../../approvals/approval-engine.module';
+import { TwoFactorModule } from '../../auth/two-factor/two-factor.module';
 import { AuthRepositoryModule } from '../../auth/auth-repository.module';
 import { ProjectAccessModule } from '../../projects/project-access.module';
 import { PrismaProjectMcpRepository } from './prisma-project-mcp.repository';
@@ -18,7 +19,7 @@ import { ProjectMcpService } from './project-mcp.service';
  * register their commands on, and `AuthRepositoryModule` the principal loader those commands execute as.
  */
 @Module({
-  imports: [ApprovalEngineModule, AuthRepositoryModule, PrismaModule, ProjectAccessModule],
+  imports: [ApprovalEngineModule, AuthRepositoryModule, PrismaModule, ProjectAccessModule, TwoFactorModule],
   controllers: [ProjectMcpServersController],
   providers: [
     PrismaProjectMcpRepository,
