@@ -373,7 +373,19 @@
       "updateRequired": "You can read this setting but not change it: changing it needs the instance.security.update permission.",
       "saved": "Security setting saved",
       "pending": "Your change is waiting for approval. The setting stays as it is until then.",
-      "loadFailed": "Could not load the security setting."
+      "loadFailed": "Could not load the security setting.",
+      "mcpHosts": {
+        "title": "MCP private hosts",
+        "hint": "Hosts on this list may be used by MCP servers that need access to private networks.",
+        "empty": "No private hosts are allowed.",
+        "inputLabel": "Host or host and port",
+        "placeholder": "mcp.lan:8080",
+        "add": "Add host",
+        "remove": "Remove",
+        "save": "Save hosts",
+        "saved": "MCP private hosts saved.",
+        "pending": "Your change is waiting for approval. The host list stays as it is until then."
+      }
     }
   },
   "projects": {

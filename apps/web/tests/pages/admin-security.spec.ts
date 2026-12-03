@@ -16,7 +16,7 @@ import { globalPermissionsStub } from '../helpers/permission-nav'
 
 const pagePath = webFile('pages', 'admin', 'security.vue')
 
-const get = jest.fn<(path: string) => Promise<{ requireTwoFactor: boolean }>>()
+const get = jest.fn<(path: string) => Promise<unknown>>()
 const patch = jest.fn<(path: string, body: Record<string, unknown>) => Promise<unknown>>()
 const toast = { success: jest.fn<(message: string) => void>(), error: jest.fn<(message: string) => void>() }
 
@@ -101,7 +101,7 @@ function fireSwitch(mounted: Mounted, next: boolean): void {
 }
 
 beforeEach(() => {
-  get.mockReset().mockResolvedValue({ requireTwoFactor: false })
+  get.mockReset().mockImplementation(async path => path === '/admin/security' ? { requireTwoFactor: false } : { hosts: [] })
   patch.mockReset().mockResolvedValue({ requireTwoFactor: true })
   toast.success.mockClear()
   toast.error.mockClear()

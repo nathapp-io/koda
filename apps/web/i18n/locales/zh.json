@@ -373,7 +373,19 @@
       "updateRequired": "你可以查看此设置，但不能修改：修改需要 instance.security.update 权限。",
       "saved": "安全设置已保存",
       "pending": "你的修改正在等待审批。在此之前设置保持不变。",
-      "loadFailed": "无法加载安全设置。"
+      "loadFailed": "无法加载安全设置。",
+      "mcpHosts": {
+        "title": "MCP 私有主机",
+        "hint": "此列表中的主机可供需要访问私有网络的 MCP 服务器使用。",
+        "empty": "尚未允许任何私有主机。",
+        "inputLabel": "主机或主机及端口",
+        "placeholder": "mcp.lan:8080",
+        "add": "添加主机",
+        "remove": "移除",
+        "save": "保存主机",
+        "saved": "MCP 私有主机已保存。",
+        "pending": "你的修改正在等待审批。在此之前主机列表保持不变。"
+      }
     }
   },
   "projects": {
