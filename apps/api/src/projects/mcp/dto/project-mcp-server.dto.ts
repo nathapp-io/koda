@@ -2,14 +2,16 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsBoolean,
-  IsEmpty,
   IsIn,
   IsInt,
   IsNotEmpty,
   IsObject,
   IsOptional,
   IsString,
+  Validate,
   ValidateIf,
+  ValidatorConstraint,
+  type ValidatorConstraintInterface,
 } from 'class-validator';
 import {
   PROJECT_MCP_TOKEN_SCHEMES,
@@ -77,16 +79,31 @@ export class CreateProjectMcpServerDto {
 }
 
 /**
+ * Refuses any value it is asked about; the skip is the caller's `@ValidateIf`, not this constraint.
+ *
+ * `@IsEmpty()` was the earlier answer and was wrong in the other direction: it accepts `null` and `''`,
+ * so `{ serverId: null, enabled: false }` passed validation and applied the rest of the patch instead of
+ * answering 400 (fix round 2, F2). "The body names a serverId" is a presence rule, not a value rule.
+ */
+@ValidatorConstraint({ name: 'projectMcpServerIdImmutable', async: false })
+class ProjectMcpServerIdImmutableConstraint implements ValidatorConstraintInterface {
+  validate(): boolean {
+    return false;
+  }
+}
+
+/**
  * The `PATCH` body: the configuration fields, all optional.
  *
  * `serverId` is declared only to refuse it. The global pipe runs with `whitelist: true`, which *drops*
  * an undeclared property instead of rejecting it, so a body that renames a server would answer 200 and
- * change nothing. `@IsEmpty` keeps the property and rejects any value, which is the 400 the story
- * requires; the route command re-validates the same body through the same DTO.
+ * change nothing. The property is kept and refused instead — for every value it can carry, `null` and
+ * the empty string included — and the route command re-validates the same body through the same DTO.
  */
 export class UpdateProjectMcpServerDto {
   @ApiPropertyOptional({ description: 'Refused: a server id is fixed when the server is created', deprecated: true })
-  @IsEmpty({ message: 'projects.mcpServerIdImmutable' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @Validate(ProjectMcpServerIdImmutableConstraint, { message: 'projects.mcpServerIdImmutable' })
   declare serverId?: string;
 
   @ApiPropertyOptional({ description: 'Absolute URL of the MCP endpoint' })

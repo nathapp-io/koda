@@ -287,6 +287,31 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     expect((await stored(project.id, 'docs'))?.enabled).toBe(true);
   }, TEST_TIMEOUT_MS);
 
+  /**
+   * Fix round 2 (F2): "the body names a serverId" is a presence rule, not a value rule. An explicit
+   * `null` and an empty string are both attempts to rename, and both used to slip past validation and
+   * apply the rest of the patch.
+   */
+  it('AC-11: PATCH with a null serverId answers 400 and changes nothing', async () => {
+    const project = await createProject('mcp-immutable-null', 'MNU');
+    await givenServer(project.id);
+
+    const res = await patchServer('mcp-immutable-null', 'docs', { serverId: null, enabled: false }).expect(400);
+
+    expect(res.body.message).toBe(readProjectTranslation('en', 'mcpServerIdImmutable'));
+    expect((await stored(project.id, 'docs'))?.enabled).toBe(true);
+  }, TEST_TIMEOUT_MS);
+
+  it('AC-11: PATCH with an empty serverId answers 400 and changes nothing', async () => {
+    const project = await createProject('mcp-immutable-empty', 'MEM');
+    await givenServer(project.id);
+
+    const res = await patchServer('mcp-immutable-empty', 'docs', { serverId: '', enabled: false }).expect(400);
+
+    expect(res.body.message).toBe(readProjectTranslation('en', 'mcpServerIdImmutable'));
+    expect((await stored(project.id, 'docs'))?.enabled).toBe(true);
+  }, TEST_TIMEOUT_MS);
+
   it('AC-12: POST by a project member without project.update answers 403', async () => {
     const project = await createProject('mcp-forbidden', 'MFB');
     await joinProject('mcp-forbidden');
