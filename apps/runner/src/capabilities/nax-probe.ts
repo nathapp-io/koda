@@ -229,6 +229,7 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         // entry, so the API may send a `web` block with a native SESSION ASSIGN.
         threadWeb: true,
         threadImages: true,
+        threadMcp: true,
         // C10 US-010: this machine's nax asks koda for provider keys, so a job here needs no `nax auth` per provider.
         // The key is always present while `boundReport` measures, so the byte budget (and therefore every trimming
         // decision) is the same with and without a helper; it is stripped again below when there is none.

@@ -1,0 +1,52 @@
+import { describe, expect, test } from 'bun:test';
+import type { FleetCommandOut, ThreadAssign, ThreadMcpAssign } from '@nathapp/fleet-protocol';
+import { assignFor } from '../../test/helpers/assign';
+import { parseAssign } from './assign-parser';
+import { cleanThreadMcp } from './assign-mcp';
+
+const VALID = {
+  servers: [{
+    id: 'docs', url: 'https://mcp.example.com', headers: { 'x-api-key': 'secret' }, tokenHeader: null,
+    tokenScheme: 'bearer', allowedTools: ['search'], timeoutMs: 5000, instructions: null,
+    approvedTools: { search: 'a'.repeat(64) }, readOnlyTools: ['search'],
+  }],
+  privateHosts: ['mcp.internal'],
+} satisfies ThreadMcpAssign;
+
+describe('cleanThreadMcp (US-009)', () => {
+  test('AC-1: keeps a valid MCP block exactly', () => {
+    expect(cleanThreadMcp(VALID)).toEqual(VALID);
+  });
+  test('AC-2: drops servers with reserved double-underscore ids and keeps valid peers', () => {
+    expect(cleanThreadMcp({ ...VALID, servers: [{ ...VALID.servers[0], id: 'bad__id' }, VALID.servers[0]] })?.servers).toEqual(VALID.servers);
+  });
+  test('AC-3: drops servers whose URL is not an absolute HTTP(S) URL', () => {
+    expect(cleanThreadMcp({ ...VALID, servers: [{ ...VALID.servers[0], url: 'file:///tmp/mcp' }, VALID.servers[0]] })?.servers).toEqual(VALID.servers);
+  });
+  test("AC-4: drops servers with an unknown token scheme", () => {
+    expect(cleanThreadMcp({ ...VALID, servers: [{ ...VALID.servers[0], tokenScheme: 'basic' }, VALID.servers[0]] })?.servers).toEqual(VALID.servers);
+  });
+  test('AC-5: replaces malformed privateHosts with an empty list', () => {
+    expect(cleanThreadMcp({ ...VALID, privateHosts: ['ok', 1] })?.privateHosts).toEqual([]);
+  });
+});
+
+const cmd = (payload: unknown): FleetCommandOut => ({ commandId: 'c1', type: 'ASSIGN', jobId: 'j1', leaseEpoch: 1, payload: payload as never });
+const THREAD: ThreadAssign = {
+  threadId: 't1', action: 'SESSION', feature: 'thread-t1', resume: false, instructions: '',
+  backend: { kind: 'native' }, skills: [], initialMessage: { messageId: 'm1', text: 'hello' },
+};
+
+describe('parseAssign MCP (US-009)', () => {
+  const payload = (thread: Record<string, unknown>) => ({ ...assignFor('THREAD', { feature: 'thread-t1', thread: { ...THREAD, ...thread } } as never) });
+  test('AC-6: carries validated thread MCP on a THREAD assignment', () => {
+    const parsed = parseAssign(cmd(payload({ mcp: VALID })));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.assign.thread?.mcp).toEqual(VALID);
+  });
+  test('AC-7: leaves mcp absent for a legacy THREAD assignment', () => {
+    const parsed = parseAssign(cmd(payload({})));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.assign.thread).not.toHaveProperty('mcp');
+  });
+});

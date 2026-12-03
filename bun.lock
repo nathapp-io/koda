@@ -122,8 +122,8 @@
         "koda-runner": "./dist/main.js",
       },
       "dependencies": {
-        "@nathapp/nax-agent": "0.95.0",
-        "@nathapp/nax-agent-acp": "0.95.0",
+        "@nathapp/nax-agent": "0.95.2",
+        "@nathapp/nax-agent-acp": "0.95.2",
         "commander": "^12.0.0",
       },
       "devDependencies": {
@@ -842,11 +842,11 @@
 
     "@nathapp/koda-web": ["@nathapp/koda-web@workspace:apps/web"],
 
-    "@nathapp/nax-agent": ["@nathapp/nax-agent@0.95.0", "", { "dependencies": { "@anthropic-ai/sandbox-runtime": "0.0.77", "@modelcontextprotocol/sdk": "^1.32.1", "@nathapp/nax-ai": "0.95.0", "zod": "^4.6.6" } }, "sha512-ABIYwLvOQeSBW8kBF4Tu79v8/lHJM3VdZCsfrMqzTqWsUGXaW9C3QWjyg5ZpzAdKizSSdVNaygFfH9Yphk1QAA=="],
+    "@nathapp/nax-agent": ["@nathapp/nax-agent@0.95.2", "", { "dependencies": { "@anthropic-ai/sandbox-runtime": "0.0.77", "@modelcontextprotocol/sdk": "^1.32.1", "@nathapp/nax-ai": "0.95.2", "zod": "^4.6.6" } }, "sha512-K2l5JobCVjnlAUYtYjIYBIiRhNpLX5XVAZnrkm2pMWVSMEpu0XZq1D7Jy+qxp/W0XrKpySR11ATTynzIVi09Ig=="],
 
-    "@nathapp/nax-agent-acp": ["@nathapp/nax-agent-acp@0.95.0", "", { "dependencies": { "@agentclientprotocol/sdk": "~1.7.0", "@modelcontextprotocol/sdk": "^1.32.1", "zod": "^4.6.6" }, "peerDependencies": { "@nathapp/nax-agent": "^0.95.0" }, "bin": { "nax-agent": "bin/nax-agent.js" } }, "sha512-tp3p6d2bc/sVTB0P9C46IP7q4rJVSZvT3R/uBKeVj9b0dG5Yo5Euqm1y5xKdkb8CqA1OPQAVloC1RspJN9xUkg=="],
+    "@nathapp/nax-agent-acp": ["@nathapp/nax-agent-acp@0.95.2", "", { "dependencies": { "@agentclientprotocol/sdk": "~1.7.0", "@modelcontextprotocol/sdk": "^1.32.1", "zod": "^4.6.6" }, "peerDependencies": { "@nathapp/nax-agent": "^0.95.2" }, "bin": { "nax-agent": "bin/nax-agent.js" } }, "sha512-Wk2XOH3cBVewLzSxlfi/Jdov9PtPjbv87L9RwFAxekCQcAqkyEKXqi3WtOG5mzvG5xor7TgmHl4C3dUPiML/eA=="],
 
-    "@nathapp/nax-ai": ["@nathapp/nax-ai@0.95.0", "", { "dependencies": { "@earendil-works/pi-ai": "1.5.0", "proper-lockfile": "4.1.2" } }, "sha512-GyeYlfbhpiKFyWMdHlzwAjEmi9+0B3OiQ0VTsJsCV+Q8ZpOHp2q3w4qFGmJVXkJIf9Od1Vj1ps8JnXMSRV059Q=="],
+    "@nathapp/nax-ai": ["@nathapp/nax-ai@0.95.2", "", { "dependencies": { "@earendil-works/pi-ai": "1.5.0", "proper-lockfile": "4.1.2" } }, "sha512-ddnNIwcBDTWv9Cl9Y4VeEYwuVtPU0aNKWQUEy67TEXqUnyyrsn3DfFqdwHlIGcbl/IPqR8lnsHyhkKNQCgQ8Og=="],
 
     "@nathapp/nestjs-app": ["@nathapp/nestjs-app@4.10.0", "", { "dependencies": { "@nathapp/nestjs-auth": "^4.10.0", "@nathapp/nestjs-common": "^4.10.0", "nestjs-i18n": "^10.5.1" }, "peerDependencies": { "@fastify/helmet": "*", "@nathapp/auth": "^1.0.2", "@nathapp/nestjs-cache": "^4.0.0-rc.0", "@nathapp/nestjs-microservices": "^4.0.0-rc.0", "@nestjs/common": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/config": "^3.0.0 || ^4.0.0 || ^12.0.0", "@nestjs/core": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/microservices": "*", "@nestjs/passport": "^10.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/platform-express": "*", "@nestjs/platform-fastify": "*", "@nestjs/swagger": "^7.1.1 || ^8.0.0 || ^11.0.0 || ^12.0.0", "@nestjs/websockets": "*", "cache-manager": ">=6", "class-transformer": "*", "class-validator": "*", "helmet": "*", "rxjs": "*" }, "optionalPeers": ["@fastify/helmet", "@nathapp/nestjs-cache", "@nathapp/nestjs-microservices", "@nestjs/microservices", "@nestjs/platform-express", "@nestjs/platform-fastify", "@nestjs/websockets", "cache-manager", "helmet"] }, "sha512-Nu71IGFmFajUV989x08XpMD085gsyWzE/GRwmDwrIGCbb/CmtzTnEogCsdqqjDkOp35yGQwPYqdJhCGoZxNYRw=="],
 
