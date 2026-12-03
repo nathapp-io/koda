@@ -18,8 +18,11 @@ import {
   appendPendingApproval, readPendingApprovals, removePendingApproval, type ThreadPendingApproval,
 } from '../domain/pending-approvals';
 import { ACTIVE_STATES, isTerminal } from '../../jobs/job-state';
-import type { ApprovalRequestedThreadLine, AssistantThreadLine, QuestionThreadLine, SessionThreadLine, ThreadLine, ToolThreadLine, UsageThreadLine } from './thread-line';
+import type { ApprovalRequestedThreadLine, AssistantThreadLine, McpStatusThreadLine, QuestionThreadLine, SessionThreadLine, ThreadLine, ToolThreadLine, UsageThreadLine } from './thread-line';
 import { writeLinePatch, type WriteFoldPatch, type WriteLine } from './thread-write-fold';
+import { foldMcpStatusLine, mcpStatusOf } from './mcp-status-fold';
+import { ProjectMcpService } from '../../../projects/mcp/project-mcp.service';
+import type { ThreadMcpStatus } from '../domain/chat-thread.domain';
 import {
   upsertInformationalQuestion, upsertToolSummary, type ToolSummaryEntry,
 } from './tool-summary';
@@ -32,7 +35,7 @@ const UNFOLDED_STREAM_LIMIT = 200;
 const QUESTION_TEXT_MAX = 2048;
 
 /** A ThreadSession as stored in `ChatThread.session` (the API `session` JSON). */
-interface StoredSession { jobId: string; state: 'live' | 'closed' | 'failed'; resumed: boolean; contextReset: boolean; reason: string | null; at: string; stale?: true; kodaToolsUnavailableOn?: string; projectCodeUnavailableOn?: string }
+interface StoredSession { jobId: string; state: 'live' | 'closed' | 'failed'; resumed: boolean; contextReset: boolean; reason: string | null; at: string; stale?: true; kodaToolsUnavailableOn?: string; projectCodeUnavailableOn?: string; mcp?: ThreadMcpStatus }
 
 /** Reads a message's stored `toolSummary` (JSON, written only by this fold) as its typed entries. */
 const readSummary = (json: Prisma.JsonValue | null): ToolSummaryEntry[] => (json as unknown as ToolSummaryEntry[] | null) ?? [];
@@ -43,6 +46,7 @@ const isSessionLine = (line: ThreadLine): line is SessionThreadLine =>
   line.type === 'session_started' || line.type === 'session_closed' || line.type === 'session_failed';
 const isWriteLine = (line: ThreadLine): line is WriteLine =>
   line.type === 'write_doc' || line.type === 'published' || line.type === 'publish_failed' || line.type === 'discarded' || line.type === 'discard_failed';
+const isMcpStatusLine = (line: ThreadLine): line is McpStatusThreadLine => line.type === 'mcp_status';
 
 @Injectable()
 export class PrismaThreadIngestRepository implements ThreadIngestRepository {
@@ -53,6 +57,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly budgets: BudgetEvaluator,
     private readonly audit: AuditRecorder,
+    private readonly projectMcp: ProjectMcpService,
     private readonly emitter: EventEmitter2,
   ) {}
 
@@ -157,6 +162,10 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
             else if (isWriteLine(line)) {
               const publication = await this.foldWriteLine(batch, threadId, line);
               if (publication) publications.push(publication);
+              threadChanged = true;
+            }
+            else if (isMcpStatusLine(line)) {
+              await this.foldMcpStatus(batch, job.projectId, threadId, line, stale);
               threadChanged = true;
             }
             else if (line.type === 'usage') {
@@ -526,6 +535,8 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       ...(current?.projectCodeUnavailableOn !== undefined ? { projectCodeUnavailableOn: current.projectCodeUnavailableOn } : {}),
       // Closing a stale session must leave Discard available; only a successful discard clears it.
       ...(current?.stale === true ? { stale: true as const } : {}),
+      // thread-mcp US-008: the status the session opened with outlives the session itself.
+      ...(current?.mcp === undefined ? {} : { mcp: current.mcp }),
       reason: line.reason,
       at,
     };
@@ -570,6 +581,25 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       ...(capabilities?.kodaTools === true ? {} : { kodaToolsUnavailableOn: runner.name }),
       ...(thread?.kind === 'PROJECT' && capabilities?.projectCode !== true ? { projectCodeUnavailableOn: runner.name } : {}),
     };
+  }
+
+  /**
+   * thread-mcp US-008: folds an `mcp_status` line. The session keeps the status only when the stored session belongs to
+   * this very job and the attempt is current — a replay from an older job or a stale attempt must not overwrite the
+   * session a newer attempt owns. The project servers the line names are always updated: a withheld tool is a fact about
+   * the repository or the server, not about one attempt, so even a replay still fills the approval inbox.
+   *
+   * The caller holds the thread row lock and the job's lock, and this runs inside the fold transaction, so the
+   * pending-tool replacement commits with the cursor that records the line as folded.
+   */
+  private async foldMcpStatus(batch: ThreadIngestBatch, projectId: string, threadId: string, line: McpStatusThreadLine, stale: boolean): Promise<void> {
+    const db = this.prisma.client;
+    const previous = (await db.chatThread.findUnique({ where: { id: threadId }, select: { session: true } }))?.session as unknown as StoredSession | null | undefined;
+    if (!stale && previous?.jobId === batch.jobId) {
+      const session: StoredSession = { ...previous, mcp: mcpStatusOf(line) };
+      await db.chatThread.update({ where: { id: threadId }, data: { session: session as unknown as Prisma.InputJsonValue } });
+    }
+    await foldMcpStatusLine(line, { projectId, at: line.at ?? new Date().toISOString(), projectMcp: this.projectMcp });
   }
 
   /**

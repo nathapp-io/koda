@@ -104,10 +104,10 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
   return { client, messages, thread };
 }
 
-function repoWith(client: unknown, audit = { record: vi.fn().mockResolvedValue(undefined) }, emitter = new EventEmitter2(), committed = () => {}): PrismaThreadIngestRepository {
+function repoWith(client: unknown, audit = { record: vi.fn().mockResolvedValue(undefined) }, emitter = new EventEmitter2(), committed = () => {}, projectMcp: unknown = { replacePendingTools: vi.fn(async () => undefined) }): PrismaThreadIngestRepository {
   const prisma = { client } as never;
   const txManager = { run: async (fn: () => Promise<unknown>) => { const result = await fn(); committed(); return result; } } as never;
-  return new PrismaThreadIngestRepository(prisma, txManager, { signal: vi.fn() } as never, audit as never, emitter);
+  return new PrismaThreadIngestRepository(prisma, txManager, { signal: vi.fn() } as never, audit as never, projectMcp as never, emitter);
 }
 
 function batch(lines: ThreadLine[], overrides: Partial<ThreadIngestBatch> = {}): ThreadIngestBatch {

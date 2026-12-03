@@ -24,14 +24,17 @@ function makeRepository(options: { hasMessage: boolean }) {
     $executeRaw: vi.fn(async () => 0),
   };
   const budgets = { signal: vi.fn(() => { expect(committed).toBe(true); }) };
+  // US-008: the fold takes the project MCP service; this batch names no server, so the stub's calls stay unused.
+  const projectMcp = { replacePendingTools: vi.fn(async () => undefined) };
   const repository = new PrismaThreadIngestRepository(
     { client } as never,
     { run: async (fn: () => Promise<unknown>) => { const result = await fn(); committed = true; return result; } } as never,
     budgets as never,
     { record: vi.fn().mockResolvedValue(undefined) } as never,
+    projectMcp as never,
     new EventEmitter2(),
   );
-  return { repository, client, budgets };
+  return { repository, client, budgets, projectMcp };
 }
 
 const costBatch = (turnId: string): ThreadIngestBatch => ({

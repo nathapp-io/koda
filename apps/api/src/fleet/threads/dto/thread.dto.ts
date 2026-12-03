@@ -58,7 +58,35 @@ export class ThreadDto {
   @ApiProperty({ nullable: true }) specPath: string | null;
   @ApiProperty({ nullable: true }) pendingQuestion: unknown;
   @ApiProperty({ type: [ThreadPendingApprovalDto], description: 'The answerable session approvals the thread waits on, oldest first (US-007)' }) pendingApprovals: ThreadPendingApprovalDto[];
-  @ApiProperty({ nullable: true, type: 'object', properties: { jobId: { type: 'string' }, state: { type: 'string', enum: ['live', 'closed', 'failed'] }, resumed: { type: 'boolean' }, contextReset: { type: 'boolean' }, reason: { type: 'string', nullable: true }, at: { type: 'string' }, stale: { type: 'boolean' }, kodaToolsUnavailableOn: { type: 'string', description: 'Set when the hosting runner does not advertise kodaTools (S5b 1b-D4)' }, projectCodeUnavailableOn: { type: 'string', description: 'Set when the hosting runner does not advertise projectCode on a PROJECT thread (S5b 1c-b-D8)' } } }) session: ThreadSession | null;
+  @ApiProperty({ nullable: true, type: 'object', properties: {
+    jobId: { type: 'string' }, state: { type: 'string', enum: ['live', 'closed', 'failed'] }, resumed: { type: 'boolean' },
+    contextReset: { type: 'boolean' }, reason: { type: 'string', nullable: true }, at: { type: 'string' }, stale: { type: 'boolean' },
+    kodaToolsUnavailableOn: { type: 'string', description: 'Set when the hosting runner does not advertise kodaTools (S5b 1b-D4)' },
+    projectCodeUnavailableOn: { type: 'string', description: 'Set when the hosting runner does not advertise projectCode on a PROJECT thread (S5b 1c-b-D8)' },
+    // thread-mcp US-008: the MCP status the session opened with, kept when the same job closes it.
+    mcp: {
+      type: 'object',
+      description: 'The MCP servers the session opened with, and the tools it could not offer (thread-mcp US-008)',
+      properties: {
+        servers: { type: 'array', items: { type: 'object', properties: {
+          id: { type: 'string' },
+          source: { type: 'string', enum: ['repo', 'project'] },
+          transport: { type: 'string', enum: ['stdio', 'http'] },
+          state: { type: 'string', enum: ['attached', 'dropped'] },
+          reason: { type: 'string', description: 'Why the server was dropped; absent on one that attached' },
+        } } },
+        withheld: { type: 'array', items: { type: 'object', properties: {
+          serverId: { type: 'string' },
+          source: { type: 'string', enum: ['repo', 'project'] },
+          name: { type: 'string' },
+          reason: { type: 'string', enum: ['absent-from-lock', 'schema-changed'] },
+          schemaHash: { type: 'string' },
+          description: { type: 'string' },
+        } } },
+        withheldOmitted: { type: 'number', description: 'Withheld entries the runner dropped to fit the line (US-015)' },
+      },
+    },
+  } }) session: ThreadSession | null;
   @ApiProperty() lastActivityAt: Date;
   @ApiProperty() createdAt: Date;
   @ApiProperty({ nullable: true, type: 'object', properties: { id: { type: 'string' }, state: { type: 'string' }, requesterUserId: { type: 'string', nullable: true } } }) activeJob: { id: string; state: string; requesterUserId: string | null } | null;
