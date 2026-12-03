@@ -17484,6 +17484,87 @@
         ]
       }
     },
+    "/api/projects/{slug}/mcp-servers/{serverId}/approve": {
+      "post": {
+        "operationId": "ProjectMcpServersController_approve",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveProjectMcpToolsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMcpServerDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid tool hash, tool count or readOnly name"
+          },
+          "403": {
+            "description": "project.update is missing"
+          },
+          "404": {
+            "description": "projects.mcpServerNotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve MCP tools by their input-schema hash (project.update)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/permissions/catalog": {
       "get": {
         "operationId": "PermissionCatalogController_list",
@@ -30235,6 +30316,47 @@
             "description": "Notes a thread's agent reads about this server"
           }
         }
+      },
+      "ApproveProjectMcpToolDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Discovered MCP tool name"
+          },
+          "schemaHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$",
+            "description": "16-character lowercase hexadecimal input-schema hash"
+          }
+        },
+        "required": [
+          "name",
+          "schemaHash"
+        ]
+      },
+      "ApproveProjectMcpToolsDto": {
+        "type": "object",
+        "properties": {
+          "tools": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApproveProjectMcpToolDto"
+            }
+          },
+          "readOnly": {
+            "description": "Approved tool names that read-mode threads may use",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "tools",
+          "readOnly"
+        ]
       },
       "PermissionCatalogEntryDto": {
         "type": "object",

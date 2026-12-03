@@ -1,11 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { InstanceSecurityService } from '../../auth/two-factor/instance-security.service';
 import { assertProjectMcpUrl } from './mcp-url-rule';
-import { ProjectMcpServerDto } from './dto/project-mcp-server.dto';
+import { ApproveProjectMcpToolsDto, ProjectMcpServerDto } from './dto/project-mcp-server.dto';
 import {
   PROJECT_MCP_REPOSITORY,
   hasProjectMcpToolSeparator,
@@ -96,15 +97,62 @@ export class ProjectMcpService {
     if (current === null) throw this.notFound();
     const effective = { ...current, ...patch };
     await this.assertConfiguration(effective.url, effective);
+    const endpointChanged = (patch.url !== undefined && patch.url !== current.url) ||
+      (patch.headers !== undefined && !isDeepStrictEqual(patch.headers, current.headers)) ||
+      (patch.tokenHeader !== undefined && patch.tokenHeader !== current.tokenHeader) ||
+      (patch.tokenScheme !== undefined && patch.tokenScheme !== current.tokenScheme);
+    const persistedPatch: ProjectMcpServerPatch = endpointChanged
+      ? { ...patch, approvedTools: {}, readOnlyTools: [], pendingTools: [] }
+      : patch;
     const updated = await this.audit.audited(
       async () => {
-        const server = await this.repository.patch(projectId, serverId, patch);
+        const server = await this.repository.patch(projectId, serverId, persistedPatch);
         if (server === null) throw this.notFound();
         return server;
       },
       (server) => ({
         key: 'project.update', resourceType: 'project_mcp_server', resourceId: server.id, projectId,
         summary: `updated mcp server ${server.serverId}`,
+      }),
+    );
+    return ProjectMcpServerDto.from(updated);
+  }
+
+  /** Validates the approval invariants shared by HTTP and replay-safe route-command parsing. */
+  assertApproval(body: ApproveProjectMcpToolsDto): void {
+    if (body.tools.length > 200 || body.tools.some(({ schemaHash }) => !/^[0-9a-f]{16}$/.test(schemaHash))) {
+      throw new ValidationAppException({ field: 'tools', property: 'tools' }, 'projects.mcpApprovalInvalid');
+    }
+    const names = new Set(body.tools.map(({ name }) => name));
+    if (body.readOnly.some((name) => !names.has(name))) {
+      throw new ValidationAppException({ field: 'readOnly', property: 'readOnly' }, 'projects.mcpApprovalInvalid');
+    }
+  }
+
+  /** Replaces approvals and read-only flags, removing approved tool names from pending discoveries. */
+  async approve(
+    projectId: string,
+    serverId: string,
+    body: ApproveProjectMcpToolsDto,
+  ): Promise<ProjectMcpServerDto> {
+    this.assertApproval(body);
+    const approvedTools = Object.fromEntries(body.tools.map(({ name, schemaHash }) => [name, schemaHash]));
+    const approvedNames = new Set(Object.keys(approvedTools));
+    const updated = await this.audit.audited(
+      async () => {
+        const current = await this.repository.findByServerId(projectId, serverId);
+        if (current === null) throw this.notFound();
+        const server = await this.repository.patch(projectId, serverId, {
+          approvedTools,
+          readOnlyTools: body.readOnly,
+          pendingTools: current.pendingTools.filter(({ name }) => !approvedNames.has(name)),
+        });
+        if (server === null) throw this.notFound();
+        return server;
+      },
+      (server) => ({
+        key: 'project.update', resourceType: 'project_mcp_server', resourceId: server.id, projectId,
+        summary: `approved ${Object.keys(approvedTools).length} tools for mcp server ${server.serverId}`,
       }),
     );
     return ProjectMcpServerDto.from(updated);

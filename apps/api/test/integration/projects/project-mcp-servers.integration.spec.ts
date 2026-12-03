@@ -382,4 +382,127 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     expect((await stored(owner.id, 'docs'))?.pendingTools).toEqual(entries);
     expect((await stored(other.id, 'docs'))?.pendingTools).toEqual([]);
   }, TEST_TIMEOUT_MS);
+
+  const approveServer = (slug: string, serverId: string, body: Record<string, unknown>, who: 'root' | 'member' = 'root'): request.Test =>
+    request(server()).post(`/api/projects/${slug}/mcp-servers/${serverId}/approve`).set(auth(who)).send(body);
+
+  const initializedToolState = async (projectId: string): Promise<void> => {
+    await db.projectMcpServer.update({
+      where: { projectId_serverId: { projectId, serverId: 'docs' } },
+      data: {
+        approvedTools: { old: 'ffffffffffffffff' },
+        readOnlyTools: ['old'],
+        pendingTools: [
+          { name: 'search', reason: 'absent-from-lock', schemaHash: '0123456789abcdef', description: '', at: '2026-12-23T09:00:00.000Z' },
+          { name: 'fetch', reason: 'absent-from-lock', schemaHash: 'fedcba9876543210', description: '', at: '2026-12-23T09:00:00.000Z' },
+        ],
+      },
+    });
+  };
+
+  it('US-005 AC-1: approve replaces approvedTools with the supplied schema hash', async () => {
+    const project = await createProject('mcp-approve-map', 'MAM');
+    await givenServer(project.id);
+    const res = await approveServer('mcp-approve-map', 'docs', { tools: [{ name: 'search', schemaHash: '0123456789abcdef' }], readOnly: ['search'] }).expect(200);
+    expect(data<ServerBody>(res).approvedTools).toEqual({ search: '0123456789abcdef' });
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-2: approve sets readOnlyTools', async () => {
+    const project = await createProject('mcp-approve-readonly', 'MAR');
+    await givenServer(project.id);
+    const res = await approveServer('mcp-approve-readonly', 'docs', { tools: [{ name: 'search', schemaHash: '0123456789abcdef' }], readOnly: ['search'] }).expect(200);
+    expect(data<ServerBody>(res).readOnlyTools).toEqual(['search']);
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-3: approve removes approved names but preserves other pending tools', async () => {
+    const project = await createProject('mcp-approve-pending', 'MAP');
+    await givenServer(project.id);
+    await initializedToolState(project.id);
+    const res = await approveServer('mcp-approve-pending', 'docs', { tools: [{ name: 'search', schemaHash: '0123456789abcdef' }], readOnly: [] }).expect(200);
+    expect(data<ServerBody>(res).pendingTools.map(({ name }) => name)).toEqual(['fetch']);
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-4: an empty approval revokes all tools', async () => {
+    const project = await createProject('mcp-approve-revoke', 'MAV');
+    await givenServer(project.id);
+    await initializedToolState(project.id);
+    const res = await approveServer('mcp-approve-revoke', 'docs', { tools: [], readOnly: [] }).expect(200);
+    expect(data<ServerBody>(res).approvedTools).toEqual({});
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-5: invalid schema hashes answer 400', async () => {
+    const project = await createProject('mcp-approve-hash', 'MAH');
+    await givenServer(project.id);
+    await approveServer('mcp-approve-hash', 'docs', { tools: [{ name: 'search', schemaHash: 'XYZ' }], readOnly: [] }).expect(400);
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-6: readOnly names must be approved tools', async () => {
+    const project = await createProject('mcp-approve-readonly-invalid', 'MRI');
+    await givenServer(project.id);
+    await approveServer('mcp-approve-readonly-invalid', 'docs', { tools: [{ name: 'search', schemaHash: '0123456789abcdef' }], readOnly: ['other'] }).expect(400);
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-7: more than 200 tools answer 400', async () => {
+    const project = await createProject('mcp-approve-too-many', 'MAT');
+    await givenServer(project.id);
+    const tools = Array.from({ length: 201 }, (_, i) => ({ name: `tool-${i}`, schemaHash: '0123456789abcdef' }));
+    await approveServer('mcp-approve-too-many', 'docs', { tools, readOnly: [] }).expect(400);
+  }, TEST_TIMEOUT_MS);
+
+  const endpointPatchState = (slug: string, id: string) => createProject(slug, id).then(async (project) => {
+    await givenServer(project.id);
+    await initializedToolState(project.id);
+    return project;
+  });
+
+  it('US-005 AC-8: changing url clears every tool state field', async () => {
+    const project = await endpointPatchState('mcp-patch-url', 'MPU');
+    const res = await patchServer('mcp-patch-url', 'docs', { url: 'https://new.example.com/mcp' }).expect(200);
+    expect(data<ServerBody>(res)).toMatchObject({ approvedTools: {}, readOnlyTools: [], pendingTools: [] });
+    expect((await stored(project.id, 'docs'))?.approvedTools).toEqual({});
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-9: changing headers clears approved tools', async () => {
+    await endpointPatchState('mcp-patch-headers', 'MPH');
+    const res = await patchServer('mcp-patch-headers', 'docs', { headers: { 'X-New': 'value' } }).expect(200);
+    expect(data<ServerBody>(res).approvedTools).toEqual({});
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-10: changing tokenScheme clears approved tools', async () => {
+    await endpointPatchState('mcp-patch-scheme', 'MPS');
+    const res = await patchServer('mcp-patch-scheme', 'docs', { tokenScheme: 'raw' }).expect(200);
+    expect(data<ServerBody>(res).approvedTools).toEqual({});
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-11: changing tokenHeader clears approved tools', async () => {
+    await endpointPatchState('mcp-patch-token-header', 'MPTH');
+    const res = await patchServer('mcp-patch-token-header', 'docs', { tokenHeader: 'X-Token' }).expect(200);
+    expect(data<ServerBody>(res).approvedTools).toEqual({});
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-12: changing only timeout preserves approved tools', async () => {
+    const project = await endpointPatchState('mcp-patch-timeout', 'MPTO');
+    const res = await patchServer('mcp-patch-timeout', 'docs', { timeoutMs: 30_000 }).expect(200);
+    expect(data<ServerBody>(res).approvedTools).toEqual({ old: 'ffffffffffffffff' });
+    expect((await stored(project.id, 'docs'))?.approvedTools).toEqual({ old: 'ffffffffffffffff' });
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-13: a project member without project.update cannot approve tools', async () => {
+    const project = await createProject('mcp-approve-forbidden', 'MAF');
+    await givenServer(project.id);
+    await joinProject('mcp-approve-forbidden');
+    await approveServer('mcp-approve-forbidden', 'docs', { tools: [], readOnly: [] }, 'member').expect(403);
+  }, TEST_TIMEOUT_MS);
+
+  it('US-005 AC-14: another project\'s server is absent from the approval scope and answers the domain 404', async () => {
+    const target = await createProject('mcp-approve-not-found', 'MAN');
+    const owner = await createProject('mcp-approve-owner', 'MAO');
+    await givenServer(owner.id, 'docs');
+
+    const res = await approveServer('mcp-approve-not-found', 'docs', { tools: [], readOnly: [] }).expect(404);
+
+    expect(res.body.message).toBe(sentence('en', 'mcpServerNotFound', 404));
+    expect((await stored(owner.id, 'docs'))?.approvedTools).toEqual({});
+    expect(await db.projectMcpServer.count({ where: { projectId: target.id } })).toBe(0);
+  }, TEST_TIMEOUT_MS);
 });

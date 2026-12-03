@@ -92,6 +92,9 @@ export class PrismaProjectMcpRepository
     if (patch.timeoutMs !== undefined) data.timeoutMs = patch.timeoutMs;
     if (patch.enabled !== undefined) data.enabled = patch.enabled;
     if (patch.instructions !== undefined) data.instructions = patch.instructions;
+    if (patch.approvedTools !== undefined) data.approvedTools = patch.approvedTools as unknown as Prisma.InputJsonValue;
+    if (patch.readOnlyTools !== undefined) data.readOnlyTools = patch.readOnlyTools as unknown as Prisma.InputJsonValue;
+    if (patch.pendingTools !== undefined) data.pendingTools = patch.pendingTools as unknown as Prisma.InputJsonValue;
     return data;
   }
 

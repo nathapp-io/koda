@@ -93,7 +93,8 @@ export interface NewProjectMcpServer {
 /**
  * The fields a `PATCH` may change. `serverId` is not here on purpose: a server id is the project's name
  * for the server, and the runner block, the vault provider id and the thread status all key on it.
- * The tool approval state is not here either — only the approve route and the ingest write it.
+ * The DTO never exposes tool-state fields for arbitrary patches; the service uses these internal fields
+ * to make endpoint invalidation and approval updates atomic with the configuration update.
  */
 export interface ProjectMcpServerPatch {
   url?: string;
@@ -104,6 +105,10 @@ export interface ProjectMcpServerPatch {
   timeoutMs?: number;
   enabled?: boolean;
   instructions?: string | null;
+  /** Internal fields: endpoint edits invalidate approval and approval writes replace these states. */
+  approvedTools?: Record<string, string>;
+  readOnlyTools?: string[];
+  pendingTools?: PendingMcpToolEntry[];
 }
 
 /** Whether `serverId` fits the grammar at all (before the reserved and separator rules). */

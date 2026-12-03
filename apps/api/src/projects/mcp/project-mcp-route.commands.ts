@@ -4,7 +4,7 @@ import { parseBody } from '../../approvals/route/parse-body';
 import { parseRouteInput } from '../../approvals/route/parse-route-input';
 import { routeCommand } from '../../approvals/route/route-command';
 import { ActorPrincipalLoader } from '../../auth/principal/actor-principal.loader';
-import { CreateProjectMcpServerDto, UpdateProjectMcpServerDto } from './dto/project-mcp-server.dto';
+import { ApproveProjectMcpToolsDto, CreateProjectMcpServerDto, UpdateProjectMcpServerDto } from './dto/project-mcp-server.dto';
 import { ProjectMcpService } from './project-mcp.service';
 
 /**
@@ -22,6 +22,7 @@ export const PROJECT_MCP_ROUTE_VARIANTS = {
   create: 'rest:project-mcp-servers.create',
   update: 'rest:project-mcp-servers.update',
   delete: 'rest:project-mcp-servers.delete',
+  approve: 'rest:project-mcp-servers.approve',
 } as const;
 
 @Injectable()
@@ -57,6 +58,21 @@ export class ProjectMcpRouteCommands implements OnModuleInit {
           return { ...route, patch: parseBody(UpdateProjectMcpServerDto, value['patch'] ?? {}) };
         },
         run: (_principal, input) => this.servers.update(input.projectId, input.serverId, input.patch),
+        toResult: (result) => result,
+      }, this.loader),
+    );
+
+    this.commands.register(
+      routeCommand<{ slug: string; projectId: string; serverId: string; approval: ApproveProjectMcpToolsDto }, Awaited<ReturnType<ProjectMcpService['approve']>>>({
+        key: 'project.update', variant: PROJECT_MCP_ROUTE_VARIANTS.approve,
+        parse: (input) => {
+          const route = parseRouteInput(input, ['slug', 'projectId', 'serverId']);
+          const value = typeof input === 'object' && input !== null ? input as Record<string, unknown> : {};
+          const approval = parseBody(ApproveProjectMcpToolsDto, value['approval'] ?? {});
+          this.servers.assertApproval(approval);
+          return { ...route, approval };
+        },
+        run: (_principal, input) => this.servers.approve(input.projectId, input.serverId, input.approval),
         toResult: (result) => result,
       }, this.loader),
     );

@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -8,7 +10,9 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
+  ValidateNested,
   Validate,
   ValidateIf,
   ValidatorConstraint,
@@ -149,6 +153,34 @@ export class UpdateProjectMcpServerDto {
   @IsOptional()
   @IsString({ message: 'common.validation.isString' })
   declare instructions?: string | null;
+}
+
+/** One tool hash a project administrator explicitly approves. */
+export class ApproveProjectMcpToolDto {
+  @ApiProperty({ description: 'Discovered MCP tool name' })
+  @IsString({ message: 'common.validation.isString' })
+  @IsNotEmpty({ message: 'common.validation.required' })
+  declare name: string;
+
+  @ApiProperty({ description: '16-character lowercase hexadecimal input-schema hash', pattern: '^[0-9a-f]{16}$' })
+  @IsString({ message: 'common.validation.isString' })
+  @Matches(/^[0-9a-f]{16}$/, { message: 'projects.mcpApprovalInvalid' })
+  declare schemaHash: string;
+}
+
+/** The replace-all approval request. */
+export class ApproveProjectMcpToolsDto {
+  @ApiProperty({ type: [ApproveProjectMcpToolDto], maxItems: 200 })
+  @IsArray({ message: 'common.validation.isArray' })
+  @ArrayMaxSize(200, { message: 'projects.mcpApprovalInvalid' })
+  @ValidateNested({ each: true })
+  @Type(() => ApproveProjectMcpToolDto)
+  declare tools: ApproveProjectMcpToolDto[];
+
+  @ApiProperty({ type: [String], description: 'Approved tool names that read-mode threads may use' })
+  @IsArray({ message: 'common.validation.isArray' })
+  @IsString({ each: true, message: 'common.validation.isString' })
+  declare readOnly: string[];
 }
 
 /** One project MCP server (spec §"API: project MCP servers"). */

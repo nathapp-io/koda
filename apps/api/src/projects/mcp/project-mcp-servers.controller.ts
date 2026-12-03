@@ -9,7 +9,7 @@ import type { ProjectContext } from '../../projects/project-context';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
-import { CreateProjectMcpServerDto, ProjectMcpServerDto, UpdateProjectMcpServerDto } from './dto/project-mcp-server.dto';
+import { ApproveProjectMcpToolsDto, CreateProjectMcpServerDto, ProjectMcpServerDto, UpdateProjectMcpServerDto } from './dto/project-mcp-server.dto';
 import { PROJECT_MCP_ROUTE_VARIANTS } from './project-mcp-route.commands';
 import { ProjectMcpService } from './project-mcp.service';
 
@@ -81,6 +81,30 @@ export class ProjectMcpServersController {
     const outcome = await this.routeGate.run<ProjectMcpServerDto>({
       key: 'project.update', variant: PROJECT_MCP_ROUTE_VARIANTS.update, projectId: ctx.project.id,
       input: { slug: ctx.project.slug, projectId: ctx.project.id, serverId, patch: dto },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
+  }
+
+  @Post(':serverId/approve')
+  @HttpCode(200)
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('project.update')
+  @ApprovalGated()
+  @ApiOperation({ summary: 'Approve MCP tools by their input-schema hash (project.update)' })
+  @ApiParam({ name: 'serverId', required: true, schema: { type: 'string' } })
+  @ApiResponse({ status: 200, type: ProjectMcpServerDto })
+  @ApiResponse({ status: 400, description: 'Invalid tool hash, tool count or readOnly name' })
+  @ApiResponse({ status: 403, description: 'project.update is missing' })
+  @ApiResponse({ status: 404, description: 'projects.mcpServerNotFound' })
+  async approve(
+    @Param('serverId') serverId: string,
+    @Body() dto: ApproveProjectMcpToolsDto,
+    @CurrentProject() ctx: ProjectContext,
+  ) {
+    const outcome = await this.routeGate.run<ProjectMcpServerDto>({
+      key: 'project.update', variant: PROJECT_MCP_ROUTE_VARIANTS.approve, projectId: ctx.project.id,
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, serverId, approval: dto },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);
