@@ -3,7 +3,7 @@
   "feature": "thread-mcp",
   "branchName": "feat/thread-mcp",
   "createdAt": "2026-12-03T06:08:21.684Z",
-  "updatedAt": "2026-12-03T11:48:59.664Z",
+  "updatedAt": "2026-12-03T11:57:53.689Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1263,14 +1263,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Established page/form patterns, but instance-security permissions, allowlist editing and approval handling require isolated security TDD."
+        "reasoning": "Established page/form patterns, but instance-security permissions, allowlist editing and approval handling require isolated security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/admin/security.vue",
@@ -1298,7 +1301,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "e98e505c9bf8baa9048bac0295a963ef0e060a76"
     },
     {
       "id": "US-019",
