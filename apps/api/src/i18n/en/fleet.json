@@ -26,6 +26,11 @@
     "trigger": "Trigger must be \"interval\" or \"instant\"",
     "intervalMinutes": "Interval minutes must be a whole number from 1 to 1440"
   },
+  "webhook": {
+    "-2": "The X-GitHub-Event header is required to classify a delivery",
+    "40000": "The X-Hub-Signature-256 header is missing or does not match the delivery",
+    "404": "GitHub review webhook is not configured"
+  },
   "fixChecks": { "422": "Detected checks cannot be trusted: {reason}." },
   "fixUnprotected": { "422": "FIX on an unprotected default branch cannot be allowed: {reason}." },
   "ruleOverride": { "-2": "Invalid rule override: {reason}", "400": "Invalid rule override: {reason}" },

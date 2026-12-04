@@ -305,9 +305,17 @@ describe('OpenAPI contract for 158 gated operations', () => {
     expect(openapi.paths['/api/projects/{slug}/flows/{flowId}/answers']?.post?.responses).toHaveProperty('202');
   });
 
-  it('AC-5: 202 responses exist on exactly the 158 gated operations', () => {
+  /**
+   * AC-5 — a 202 in this API means one thing: the write is waiting for an approval. The GitHub review
+   * webhook is the one operation that answers 202 for a different reason — every accepted delivery is
+   * acknowledged with it (auto-review-trigger US-005) — and it is public rather than gated, so it is
+   * named here instead of joining the approval list.
+   */
+  const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github'];
+
+  it('AC-5: 202 responses exist on exactly the 158 gated operations, plus the webhook ack', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
     expect(expected).toHaveLength(158);
-    expect(operationsWith202()).toEqual(expected);
+    expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });

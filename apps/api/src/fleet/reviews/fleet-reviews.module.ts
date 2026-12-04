@@ -20,6 +20,7 @@ import { FleetReviewClaimService } from './fleet-review-claim.service';
 import { PrDispatchAccessService } from './pr-dispatch-access.service';
 import { ReviewDispatchLimiter, REVIEW_SLEEP, reviewSleep } from './review-dispatch-limiter';
 import { ReviewRepoScheduler } from './review-repo-scheduler';
+import { FleetGithubReviewWebhookController } from './fleet-github-review-webhook.controller';
 
 /**
  * Fleet auto-review (spec §"The pass and the poller"): the polling pass, the enabler gate, the
@@ -32,9 +33,14 @@ import { ReviewRepoScheduler } from './review-repo-scheduler';
  * US-004 adds the two pieces the instant path shares with the poller: the per-repo single flight
  * (`ReviewRepoScheduler`, which the pass binds its own `runRepo` to at module init) and the rolling
  * dispatch budget (`ReviewDispatchLimiter`), plus the injected sleep a webhook's one re-list awaits.
+ *
+ * US-005 adds the instant trigger's intake (`FleetGithubReviewWebhookController`), which hands a
+ * delivery to that same per-repo scheduler. It lives here because the scheduler does: the poller and
+ * the webhook must share one single flight per repo, so a second module would own a second one.
  */
 @Module({
   imports: [MemoryModule, FleetReposModule, FleetJobsModule, GitBrokerModule, OutboxModule],
+  controllers: [FleetGithubReviewWebhookController],
   providers: [
     PrismaFleetPrReviewRepository,
     { provide: FLEET_PR_REVIEW_REPOSITORY, useExisting: PrismaFleetPrReviewRepository },

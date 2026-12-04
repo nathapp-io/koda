@@ -142,6 +142,13 @@ export interface IFleetRepoRepository {
    */
   findByIdentity(provider: string, owner: string, name: string): Promise<FleetRepoRecord | null>;
   /**
+   * US-005: the GitHub repo a review delivery names by its `repository.full_name` — the owner and the
+   * name compare case-insensitively, and only rows of `https://github.com` are matched, because a
+   * delivery signed with the instance's App secret comes from there. One row (the oldest registered),
+   * or null when no GitHub repo carries that identity.
+   */
+  findGithubByFullName(owner: string, name: string): Promise<FleetRepoRecord | null>;
+  /**
    * GitLab rows carrying one of the given canonical identities (host, namespace and name), matched
    * case-insensitively, in stable registration order. The read is bounded (the repository's
    * `MAX_GITLAB_REMOTE_CANDIDATES` rows), and the bound applies to the rows that already carry the

@@ -71,10 +71,11 @@ describeIntegration('permission contract over the booted API (US-011)', () => {
   // (gitlab-repo-credentials); 150 after the runner re-probe request (e2e-1121-acp-probe US-005);
   // 152 after instance security and admin factor reset (account-2fa US-009); 153 after the instance MCP
   // host allowlist (thread-mcp US-002); 156 after the three project MCP server writes (thread-mcp US-003);
-  // 157 after the project MCP tool approval route (thread-mcp US-005).
+  // 157 after the project MCP tool approval route (thread-mcp US-005); 158 after the instance review
+  // setting write (auto-review-trigger US-002).
   // The OpenAPI contract pins the same operations.
-  it('AC-12 (US-007): collects exactly 157 gated routes over the booted app', () => {
-    expect(declarations.routes.filter((route) => route.gated).length).toBe(157);
+  it('AC-12 (US-007): collects exactly 158 gated routes over the booted app', () => {
+    expect(declarations.routes.filter((route) => route.gated).length).toBe(158);
   });
 
   it('AC-2: reports no permission contract violations over the booted app', () => {

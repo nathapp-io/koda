@@ -212,6 +212,34 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
   }
 
   /**
+   * US-005: the GitHub repo a review delivery names by its `repository.full_name` (`owner/name`). The
+   * two segments compare case-insensitively — a forge's event and a registered row do not agree on
+   * case — and only rows of GitHub's own host are matched: a delivery signed with the instance's App
+   * secret comes from github.com, so a GitLab row (or a GitHub Enterprise one) that happens to carry
+   * the same owner and name is not the repo it names.
+   *
+   * The comparison is literal case-insensitive equality (`LOWER(a) = LOWER(b)`) and never Prisma's
+   * `mode: 'insensitive'`, which compiles to `ILIKE`: there a `_` in a repo name such as `foo_bar` is
+   * a wildcard that also matches `fooXbar`, so a delivery could resolve to a repo it did not name.
+   * One row is read (the oldest, `id` as the tiebreak), so a name that repeats cannot scan the table.
+   */
+  async findGithubByFullName(owner: string, name: string): Promise<FleetRepoRecord | null> {
+    const ids = await this.db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id" FROM "FleetRepo"
+      WHERE "provider" = 'github'
+        AND (LOWER("host") = LOWER('https://github.com'::text) OR LOWER("host") = LOWER('https://github.com/'::text))
+        AND LOWER("owner") = LOWER(${owner}::text)
+        AND LOWER("name") = LOWER(${name}::text)
+      ORDER BY "createdAt" ASC, "id" ASC
+      LIMIT 1
+    `);
+    const id = ids[0]?.id;
+    if (id === undefined) return null;
+    const row = await this.db.fleetRepo.findUnique({ where: { id } });
+    return row ? this.toDomain(row) : null;
+  }
+
+  /**
    * GitLab repos carrying one of the given canonical identities, in deterministic registration order.
    *
    * The identity is the row's whole identity — host, namespace and name — so the filter is the

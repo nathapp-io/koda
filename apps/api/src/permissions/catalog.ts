@@ -50,6 +50,9 @@ export const PUBLIC_KEYS: ReadonlySet<string> = new Set([
   'invite.accept',
   'ci.webhook.ingest',
   'vcs.webhook.ingest',
+  // US-005 (auto-review-trigger): the GitHub review webhook intake. GitHub cannot authenticate, and
+  // the delivery authenticates itself with the App's webhook secret.
+  'fleet.webhook.ingest',
 ]);
 
 /**
@@ -198,6 +201,10 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // `update` the gated write an approval policy may hold back.
   'instance.security.read': 'global',
   'instance.security.update': 'global',
+  // US-005 (auto-review-trigger): the GitHub review webhook intake, beside `vcs.webhook.ingest`. The
+  // declared scope is unused — a non-role key's scope derives to `any` — and the key is listed here
+  // because the permission inventory predates the route.
+  'fleet.webhook.ingest': 'any',
 };
 
 const NEW_KEYS: readonly string[] = Object.keys(NEW_KEY_SCOPES);

@@ -20,6 +20,7 @@ import { FLEET_REVIEW_EVENT_REPOSITORY } from './domain/fleet-review-event.domai
 import { ReviewDecisionWriter } from '../../memory/review-decision.writer';
 import { REVIEW_SLEEP, ReviewDispatchLimiter, type ReviewSleep } from './review-dispatch-limiter';
 import { ReviewRepoScheduler } from './review-repo-scheduler';
+import { FleetGithubReviewWebhookController } from './fleet-github-review-webhook.controller';
 
 /**
  * US-009 — the wiring of the auto-review module, without a database.
@@ -94,6 +95,14 @@ describe('FleetReviewsModule', () => {
     expect(module.get(ReviewDispatchLimiter)).toBeInstanceOf(ReviewDispatchLimiter);
     // The injected sleep is the production one: a promise that settles after the given delay.
     expect(typeof module.get<ReviewSleep>(REVIEW_SLEEP)).toBe('function');
+  });
+
+  it('US-005: registers the GitHub review webhook controller with its collaborators', async () => {
+    module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
+
+    // The route has no service of its own: an unregistered controller would be a webhook GitHub posts
+    // to and gets a 404 from, so the registration is what this pins.
+    expect(module.get(FleetGithubReviewWebhookController)).toBeInstanceOf(FleetGithubReviewWebhookController);
   });
 
   it('US-004: the initialized pass binds its own per-repo run to the scheduler', async () => {

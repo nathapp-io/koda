@@ -597,6 +597,19 @@ export class FleetReposService {
   }
 
   /**
+   * US-005: the repo a GitHub review delivery names by its `repository.full_name`. The name is split
+   * here, so the repository's lookup takes the two segments it compares; a name that is not exactly
+   * `owner/name` (empty, or more than one slash) resolves to nothing rather than to a guessed repo.
+   */
+  findGithubRepoByFullName(fullName: string): Promise<FleetRepoRecord | null> {
+    const segments = fullName.split('/');
+    if (segments.length !== 2) return Promise.resolve(null);
+    const [owner, name] = segments;
+    if (owner === '' || name === '') return Promise.resolve(null);
+    return this.repo.findGithubByFullName(owner, name);
+  }
+
+  /**
    * Resolve a canonical GitLab remote against the registered host, namespace and repo name.
    *
    * The row is matched on that whole identity, and the repository filters on it before it reads a

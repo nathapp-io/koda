@@ -10719,6 +10719,49 @@
         ]
       }
     },
+    "/api/fleet/webhooks/github": {
+      "post": {
+        "operationId": "FleetGithubReviewWebhookController_handle",
+        "parameters": [
+          {
+            "name": "x-hub-signature-256",
+            "required": true,
+            "in": "header",
+            "description": "`sha256=<hex HMAC-SHA256>` over the raw body, keyed by GITHUB_APP_WEBHOOK_SECRET.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-github-event",
+            "required": true,
+            "in": "header",
+            "description": "The GitHub event name; only `pull_request` deliveries with a reviewed action are acted on.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Delivery accepted — a review scheduled, or nothing to do for it"
+          },
+          "400": {
+            "description": "No X-GitHub-Event header (checked only after a valid signature)"
+          },
+          "401": {
+            "description": "Invalid or missing X-Hub-Signature-256"
+          },
+          "404": {
+            "description": "GITHUB_APP_WEBHOOK_SECRET is not configured, so this deployment takes no deliveries"
+          }
+        },
+        "summary": "Accept a GitHub pull-request delivery and schedule the repo's review pass (fleet.webhook.ingest, public)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/fleet/repos/{repoId}/nax-files": {
       "get": {
         "operationId": "ProjectRepoConfigController_list",
