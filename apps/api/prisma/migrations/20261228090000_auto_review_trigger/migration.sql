@@ -2,7 +2,7 @@ CREATE TABLE "FleetReviewSetting" (
     "id" TEXT NOT NULL DEFAULT 'default',
     "trigger" TEXT NOT NULL DEFAULT 'interval',
     "intervalMinutes" INTEGER NOT NULL DEFAULT 5,
-    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "FleetReviewSetting_pkey" PRIMARY KEY ("id")
 );
