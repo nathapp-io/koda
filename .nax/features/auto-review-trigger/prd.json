@@ -3,7 +3,7 @@
   "feature": "auto-review-trigger",
   "branchName": "feat/auto-review-trigger",
   "createdAt": "2026-12-04T12:54:17.394Z",
-  "updatedAt": "2026-12-04T14:31:25.734Z",
+  "updatedAt": "2026-12-04T14:56:58.205Z",
   "userStories": [
     {
       "id": "US-001",
@@ -355,14 +355,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The specified in-process map/rolling-window algorithms add shared concurrency abstractions and change pass/module wiring, but require no novel distributed architecture; enabler writer scope and credential-path reuse retain the strict security strategy."
+        "reasoning": "The specified in-process map/rolling-window algorithms add shared concurrency abstractions and change pass/module wiring, but require no novel distributed architecture; enabler writer scope and credential-path reuse retain the strict security strategy.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/reviews/fleet-pr-review.pass.ts",
@@ -418,7 +421,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "f482bac9202c1bc10057d85a04e8e887dc08eadb"
     },
     {
       "id": "US-005",
