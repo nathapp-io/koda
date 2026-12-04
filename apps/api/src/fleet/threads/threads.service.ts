@@ -2,6 +2,7 @@ import { threadModeKey, validateThreadMode } from './thread-mode';
 import { PermissionService } from '../../permissions/permission.service';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { bookkeeping } from '../../action-context/audit-coverage';
 import { AfterCommitService } from '../../permissions/after-commit.service';
 import { ConfigType } from '@nestjs/config';
 import { ForbiddenAppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
@@ -10,7 +11,7 @@ import { FLEET_CFG, fleetConfig } from '../../config/fleet.config';
 import { isUniqueViolation } from '../../common/utils/prisma-errors';
 import { SkillsService } from '../../skills/skills.service';
 import { FLEET_REPO_REPOSITORY, type IFleetRepoRepository } from '../repos/domain/fleet-repo.domain';
-import { CHAT_THREAD_REPOSITORY, repoThreadFields, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type ThreadServeNeed, type ThreadListStatus } from './domain/chat-thread.domain';
+import { CHAT_THREAD_REPOSITORY, repoThreadFields, type ChatMessageRecord, type ChatThreadDetail, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type ThreadPrContext, type ThreadPrReviewUpdate, type ThreadServeNeed, type ThreadListStatus } from './domain/chat-thread.domain';
 import { isMaxCostUsd, validateCreateThread, type CreateThreadInput } from './thread-input';
 import { validateImageIds } from './images/attach-images';
 import { assertThreadServed } from './thread-backend-served';
@@ -255,6 +256,24 @@ export class ThreadsService {
 
   publish(projectId: string, threadId: string, userId: string, canOperate = false, openPr = false): Promise<{ jobId: string | null }> {
     return this.threads.publish(projectId, threadId, userId, canOperate, openPr);
+  }
+
+  /**
+   * thread-publish-pr US-005: what dispatching a thread's first-PR review is built from — its project, the repo
+   * with the auto-review settings a review runs with, and the principal that asked for the PR. Null when the
+   * thread is gone. The listener asks this after the publish commits, never inside the ingest transaction.
+   */
+  prContext(threadId: string): Promise<ThreadPrContext | null> {
+    return this.threads.prContext(threadId);
+  }
+
+  /**
+   * thread-publish-pr US-005: stores the review outcome on the thread — the dispatched job, or (US-006) the skip
+   * reason. It is bookkeeping beside a job that already exists or was already refused, so it counts no write of
+   * its own: the dispatch it follows records `system.thread-pr-review.dispatch`.
+   */
+  recordPrReview(threadId: string, update: ThreadPrReviewUpdate): Promise<void> {
+    return bookkeeping('fleet.thread-pr-bookkeeping', () => this.threads.recordPrReview(threadId, update));
   }
 
   discard(projectId: string, threadId: string, userId: string, canOperate = false): Promise<{ jobId: string }> {

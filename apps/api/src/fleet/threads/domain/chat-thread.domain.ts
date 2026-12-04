@@ -132,6 +132,25 @@ export interface ThreadHandoffJob { jobId: string; state: string; stateReason: s
 export type ChatThreadHandoff = { plan: ThreadHandoffJob | null; run: ThreadHandoffJob | null };
 
 /**
+ * thread-publish-pr US-005: everything a thread's first-PR review dispatch is built from — the project the job
+ * belongs to, the thread's repository with the auto-review settings a review runs with, and the principal that
+ * asked for the PR (the dispatch's requester). `repoId` is null when the thread has no repo or the repo row is
+ * gone; the review is then refused (US-006), never dispatched against another repo.
+ */
+export interface ThreadPrContext {
+  projectId: string;
+  repoId: string | null;
+  autoReviewProfiles: string[];
+  /** The repo's cap, as its 4-decimal decimal string (`FleetRepoRecord.autoReviewMaxCostUsd`); '0.0000' with no repo. */
+  autoReviewMaxCostUsd: string;
+  /** `ChatThread.prRequestedById`/`prRequestedByType`; null on a thread whose PR request was never recorded. */
+  requestedBy: { id: string; type: 'USER' | 'AGENT' } | null;
+}
+
+/** What the review dispatch recorded on the thread: the job it created, or the reason there is none (US-006). */
+export type ThreadPrReviewUpdate = { jobId: string } | { error: string };
+
+/**
  * US-001 (#424): what a thread needs from the fleet to be hosted — its kind, its mode and its backend. The judge is
  * the same rule placement applies to a thread job, so a create or a mode change refuses exactly what placement
  * would skip.
@@ -233,6 +252,16 @@ export interface ChatThreadRepository {
    */
   sendMessage(input: { scope: ThreadScope; threadId: string; userId: string; text: string; clientMessageId: string; imageIds?: readonly string[]; repoContext?: string; canOperate?: boolean; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }>;
   publish(projectId: string, threadId: string, userId: string, canOperate?: boolean, openPr?: boolean): Promise<{ jobId: string | null }>;
+  /**
+   * thread-publish-pr US-005: the project, repo settings and PR requester a thread's first-PR review dispatch
+   * needs, or null when the thread row is gone. A repo row that no longer exists answers `repoId: null`.
+   */
+  prContext(threadId: string): Promise<ThreadPrContext | null>;
+  /**
+   * thread-publish-pr US-005: stores the review dispatch outcome on the thread — the job it created, or the
+   * reason there is none. A stored job id clears the error, so a retried dispatch never leaves a stale reason.
+   */
+  recordPrReview(threadId: string, update: ThreadPrReviewUpdate): Promise<void>;
   discard(projectId: string, threadId: string, userId: string, canOperate?: boolean): Promise<{ jobId: string }>;
   archivedThreadIds(runnerId: string): Promise<string[]>;
   changeMode(projectId: string, threadId: string, actor: { id: string; type: 'USER' | 'AGENT' }, mode: ThreadMode, canOperate: boolean): Promise<ChatThreadRecord>;

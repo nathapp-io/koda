@@ -13,6 +13,8 @@ import { WorkspaceThreadRouteCommands } from './workspace-thread-route.commands'
 import { WorkspaceThreadsService } from './workspace-threads.service';
 import { WorkspaceThreadsController } from './workspace-threads.controller';
 import { WorkspaceThreadEventsController, WorkspaceThreadEventsGuard } from './workspace-thread-events.controller';
+import { ThreadPrReviewListener } from './thread-pr-review.listener';
+import { PrDispatchAccessService } from '../reviews/pr-dispatch-access.service';
 
 /**
  * DI guard, as approval-store.module.spec.ts: a missing provider or an import cycle fails
@@ -39,6 +41,10 @@ describe('ThreadsModule', () => {
       expect(moduleRef.get(CHAT_THREAD_REPOSITORY)).toBeDefined();
       expect(moduleRef.get(ProjectBriefService)).toBeInstanceOf(ProjectBriefService);
       expect(moduleRef.get(CHAT_IMAGE_REPOSITORY)).toBeInstanceOf(PrismaChatImageRepository);
+      // thread-publish-pr US-005: the PR review listener and the access check it asks — resolvable only because
+      // the module imports FleetReviewsModule and provides the listener itself.
+      expect(moduleRef.get(ThreadPrReviewListener)).toBeInstanceOf(ThreadPrReviewListener);
+      expect(moduleRef.get(PrDispatchAccessService)).toBeInstanceOf(PrDispatchAccessService);
     } finally {
       await moduleRef.close();
     }

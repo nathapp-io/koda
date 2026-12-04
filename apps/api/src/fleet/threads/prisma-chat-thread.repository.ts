@@ -30,7 +30,7 @@ import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { sendRefusal, type ThreadSendRefusal } from './thread-send-rules';
-import { allocateThreadSeq, repoThreadFields, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus } from './domain/chat-thread.domain';
+import { allocateThreadSeq, repoThreadFields, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
 import type { ThreadSkillSource } from '../../skills/skill-catalog.domain';
@@ -52,6 +52,12 @@ const mapThreadKind = (kind: string | null | undefined): ChatThreadKind =>
 
 /** A budget refusal carries the paused policy so the 409 names its scope. */
 type SendRefusalResult = { refusal: 'budgetPaused'; pausedPolicy: BudgetPolicyRecord } | { refusal: Exclude<ThreadSendRefusal, 'budgetPaused'> | null; pausedPolicy: null };
+
+/**
+ * thread-publish-pr US-005: the cap a thread with no repository reports. No dispatch is allowed on it (US-006
+ * refuses), so the value only has to be a valid decimal string in the same 4-decimal shape as a repo's.
+ */
+const NO_REPO_CAP = '0.0000';
 
 /** A runner row that stored no capabilities hosts nothing: every thread rule misfits on it. */
 const NO_CAPABILITIES = { threadBackends: undefined } as unknown as RunnerCapabilities;
@@ -520,6 +526,46 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     if (notifyRunnerId) this.notifier.notify(notifyRunnerId);
     if (placeJobId) await this.placement.placeJob(placeJobId);
     return result;
+  }
+
+  /**
+   * thread-publish-pr US-005: the dispatch context of a thread's first-PR review. The repo row is read on its
+   * own, so a thread whose repo was deleted answers `repoId: null` (never another repo's settings) instead of
+   * failing; the caller refuses that dispatch (US-006). The cap keeps the 4-decimal shape a `FleetRepoRecord`
+   * carries, so the caller's `Number(...)` reads the same value the auto-review pass would use.
+   */
+  async prContext(threadId: string): Promise<ThreadPrContext | null> {
+    const thread = await this.prisma.client.chatThread.findUnique({
+      where: { id: threadId },
+      select: { projectId: true, repoId: true, prRequestedById: true, prRequestedByType: true },
+    });
+    if (!thread) return null;
+    const repo = thread.repoId === null ? null : await this.prisma.client.fleetRepo.findUnique({
+      where: { id: thread.repoId },
+      select: { autoReviewProfiles: true, autoReviewMaxCostUsd: true },
+    });
+    const requestedByType = thread.prRequestedByType === 'AGENT' ? 'AGENT' : 'USER';
+    return {
+      projectId: thread.projectId,
+      repoId: repo === null ? null : thread.repoId,
+      autoReviewProfiles: repo === null ? [] : [...repo.autoReviewProfiles],
+      autoReviewMaxCostUsd: repo === null ? NO_REPO_CAP : repo.autoReviewMaxCostUsd.toFixed(4),
+      requestedBy: thread.prRequestedById === null ? null : { id: thread.prRequestedById, type: requestedByType },
+    };
+  }
+
+  /**
+   * thread-publish-pr US-005: the review outcome on the thread. A job id also clears `prReviewError`, so the
+   * thread never shows an old refusal beside a live review job. Written without a lock: the row it touches is
+   * this thread's own bookkeeping and nothing else reads it inside a transaction.
+   */
+  async recordPrReview(threadId: string, update: ThreadPrReviewUpdate): Promise<void> {
+    await this.prisma.client.chatThread.update({
+      where: { id: threadId },
+      data: 'jobId' in update
+        ? { prReviewJobId: update.jobId, prReviewError: null }
+        : { prReviewError: update.error },
+    });
   }
 
   /**

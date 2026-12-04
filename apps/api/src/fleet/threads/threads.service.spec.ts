@@ -9,7 +9,7 @@ import { fleetConfig } from '../../config/fleet.config';
 import { SkillsService } from '../../skills/skills.service';
 import type { IFleetRepoRepository, FleetRepoRecord } from '../repos/domain/fleet-repo.domain';
 import type { FleetJobsService } from '../jobs/fleet-jobs.service';
-import type { ChatThreadRecord, ChatMessageRecord, ChatThreadRepository } from './domain/chat-thread.domain';
+import type { ChatThreadRecord, ChatMessageRecord, ChatThreadRepository, ThreadPrContext } from './domain/chat-thread.domain';
 import type { ProjectBriefService } from './project-brief.service';
 import { ThreadsService } from './threads.service';
 
@@ -804,5 +804,53 @@ describe('ThreadsService.sendMessage serve check (#436)', () => {
     const { service, threadServeMisfit } = build(null);
     await expect(send(service)).resolves.toMatchObject({ deduplicated: false });
     expect(threadServeMisfit).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * thread-publish-pr US-005: the two thread methods the PR review listener uses — the context a first-PR
+ * dispatch is built from, and the bookkeeping that records its outcome on the thread.
+ */
+describe('ThreadsService.prContext / recordPrReview (thread-publish-pr US-005)', () => {
+  function build(context: ThreadPrContext | null = null) {
+    const threads = {
+      prContext: vi.fn(async () => context),
+      recordPrReview: vi.fn(async () => undefined),
+    };
+    const service = new ThreadsService(
+      threads as unknown as ChatThreadRepository,
+      {} as unknown as IFleetRepoRepository,
+      {} as unknown as SkillsService,
+      { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
+      {} as unknown as FleetJobsService, briefStub(), new AfterCommitService(), permissionStub(),
+    );
+    return { service, threads };
+  }
+
+  it('AC-12: prContext for a thread whose repo row was deleted returns repoId null', async () => {
+    const context: ThreadPrContext = {
+      projectId: 'p1', repoId: null, autoReviewProfiles: [], autoReviewMaxCostUsd: '0.0000', requestedBy: { id: 'u1', type: 'USER' },
+    };
+    const { service, threads } = build(context);
+    await expect(service.prContext('t1')).resolves.toEqual(context);
+    await expect(service.prContext('t1')).resolves.toMatchObject({ repoId: null });
+    expect(threads.prContext).toHaveBeenCalledWith('t1');
+  });
+
+  it('answers null for a thread that no longer exists', async () => {
+    const { service } = build(null);
+    await expect(service.prContext('gone')).resolves.toBeNull();
+  });
+
+  it('records a dispatched job id on the thread', async () => {
+    const { service, threads } = build();
+    await service.recordPrReview('t1', { jobId: 'J1' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { jobId: 'J1' });
+  });
+
+  it('records a refused dispatch as the thread error', async () => {
+    const { service, threads } = build();
+    await service.recordPrReview('t1', { error: 'dispatch_refused' });
+    expect(threads.recordPrReview).toHaveBeenCalledExactlyOnceWith('t1', { error: 'dispatch_refused' });
   });
 });

@@ -28,16 +28,19 @@ import { ArtifactStoreModule } from '../artifacts/artifact-store.module';
 import { RunnerThreadImagesController } from './images/runner-thread-images.controller';
 import { SyncModule } from '../sync/sync.module';
 import { ThreadImageRetentionProcessor } from './images/thread-image-retention.processor';
+import { FleetReviewsModule } from '../reviews/fleet-reviews.module';
+import { ThreadPrReviewListener } from './thread-pr-review.listener';
 
 @Module({
   // GitBrokerModule exports GitHubAppClient, which ProjectBriefService reads the repository context with (1c-D3).
-  imports: [ApprovalEngineModule, AuthRepositoryModule, ProjectsModule, ProjectAccessModule, SkillsModule, FleetReposModule, ThreadStoreModule, FleetJobsModule, GitBrokerModule, AuthModule, LiveModule, ArtifactStoreModule, SyncModule],
+  // FleetReviewsModule (thread-publish-pr US-005) exports the dispatch access check the PR review listener asks.
+  imports: [ApprovalEngineModule, AuthRepositoryModule, ProjectsModule, ProjectAccessModule, SkillsModule, FleetReposModule, ThreadStoreModule, FleetJobsModule, GitBrokerModule, AuthModule, LiveModule, ArtifactStoreModule, SyncModule, FleetReviewsModule],
   controllers: [WorkspaceThreadsController, WorkspaceThreadEventsController, ThreadsController, ThreadEventsController, ThreadImagesController, ThreadImageReadController, RunnerThreadImagesController],
   // CHAT_IMAGE_REPOSITORY is module-internal on purpose: the image service (US-004) is provided here too,
   // and no other module may read images through the repository (`api-data.md`). ThreadImageRetentionProcessor
   // is US-010's nightly purge; ArtifactStoreModule is imported for it (and for the upload service) so the
   // images work never depends on a story that ships a controller.
-  providers: [ThreadRouteCommands, WorkspaceThreadRouteCommands, WorkspaceThreadsService, WorkspaceThreadEventsGuard, ThreadsService, ThreadEventsGuard, ProjectBriefService, PrismaChatImageRepository, { provide: CHAT_IMAGE_REPOSITORY, useExisting: PrismaChatImageRepository }, ThreadImagesService, ThreadImageRetentionProcessor],
+  providers: [ThreadRouteCommands, WorkspaceThreadRouteCommands, WorkspaceThreadsService, WorkspaceThreadEventsGuard, ThreadsService, ThreadEventsGuard, ProjectBriefService, PrismaChatImageRepository, { provide: CHAT_IMAGE_REPOSITORY, useExisting: PrismaChatImageRepository }, ThreadImagesService, ThreadImageRetentionProcessor, ThreadPrReviewListener],
   exports: [ThreadsService],
 })
 export class ThreadsModule {}

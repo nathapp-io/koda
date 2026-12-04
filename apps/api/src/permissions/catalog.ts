@@ -182,6 +182,10 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   'system.flow.respec': 'any',
   'system.flow.advance': 'any',
   'system.flow.ticket': 'any',
+  // thread-publish-pr US-005: the listener that dispatches a thread's first draft-PR review on the
+  // publisher's behalf. Its own key, so a grant or policy for the repo-wide auto-review dispatch
+  // (`system.pr-review.dispatch`) never reaches the thread path.
+  'system.thread-pr-review.dispatch': 'any',
   // review-1119 US-002: the two nightly retention purges of this story. Their system actor ids
   // (`webhook-delivery`, `audit`) are derived from the key's second segment.
   'system.webhook-delivery.retention': 'any',

@@ -49,6 +49,7 @@ import { FleetFlowPublishListener } from '../fleet/flows/fleet-flow-publish.list
 import { FleetFlowTicker } from '../fleet/flows/fleet-flow.ticker';
 import { FleetFlowStopTicketSubscriber } from '../fleet/flows/fleet-flow-stop-ticket.subscriber';
 import { TicketPrLinkRetrySubscriber } from '../tickets/ticket-pr-link-retry.subscriber';
+import { ThreadPrReviewListener } from '../fleet/threads/thread-pr-review.listener';
 
 const writers = new Map<Function, string>([
   [EmailDispatcher, 'system.email.dispatch'],
@@ -106,6 +107,9 @@ const writers = new Map<Function, string>([
   [FleetFlowStopTicketSubscriber, 'system.flow.ticket'],
   // Review B2: the durable retry of a classic auto-PR link write after the forge PR exists.
   [TicketPrLinkRetrySubscriber, 'system.ticket-link.pr-refresh'],
+  // thread-publish-pr US-005: the one bot review a thread's first draft PR starts, dispatched on the
+  // publisher's behalf after the publish result is committed.
+  [ThreadPrReviewListener, 'system.thread-pr-review.dispatch'],
 ]);
 
 const reflector = new Reflector();
@@ -130,7 +134,7 @@ describe('@SystemWriter', () => {
   it('AC-4: reads the complete class-to-key declaration map', () => {
     const actual = new Map([...writers].map(([writer]) => [writer.name, reflector.get<string>(SYSTEM_WRITER_METADATA, writer)]));
     const expected = new Map([...writers].map(([writer, key]) => [writer.name, key]));
-    expect(writers).toHaveLength(48);
+    expect(writers).toHaveLength(49);
     expect(actual).toEqual(expected);
   });
 
