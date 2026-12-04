@@ -18,7 +18,7 @@ export function publishedLineFits(paths: readonly string[], ignored: readonly st
     } else {
       if (!['no_credentials', 'push_rejected', 'push_failed', 'pr_failed'].includes(pr.error) ||
         Object.keys(pr).some((key) => key !== 'error' && key !== 'detail') ||
-        (pr.detail !== undefined && (typeof pr.detail !== 'string' || pr.detail.length < 1 || pr.detail.length > THREAD_PR_LIMITS.maxDetailChars))) return false;
+        (pr.detail !== undefined && (typeof pr.detail !== 'string' || [...pr.detail].length < 1 || [...pr.detail].length > THREAD_PR_LIMITS.maxDetailChars))) return false;
     }
   }
   const worstCase = {
@@ -30,6 +30,6 @@ export function publishedLineFits(paths: readonly string[], ignored: readonly st
 
 export function worstCaseThreadPr(): ThreadPublishedPr {
   const success: ThreadPublishedPr = { url: 'u'.repeat(THREAD_PR_LIMITS.maxUrlChars), number: THREAD_PR_LIMITS.maxNumber, created: true };
-  const failure: ThreadPublishedPr = { error: 'pr_failed', detail: '𐀀'.repeat(THREAD_PR_LIMITS.maxDetailChars) };
+  const failure: ThreadPublishedPr = { error: 'pr_failed', detail: '\u0000'.repeat(THREAD_PR_LIMITS.maxDetailChars) };
   return Buffer.byteLength(JSON.stringify(success), 'utf8') >= Buffer.byteLength(JSON.stringify(failure), 'utf8') ? success : failure;
 }

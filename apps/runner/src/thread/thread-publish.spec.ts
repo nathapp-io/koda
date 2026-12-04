@@ -5,16 +5,38 @@ import { makeTempDirs } from '../../test/helpers/tmp';
 import type { Git, GitResult } from '../executor/git';
 import { publishThreadDocs } from './thread-publish';
 import { publishedLineFits, worstCaseThreadPr } from './thread-published-line';
+import { THREAD_PR_LIMITS } from '@nathapp/fleet-protocol';
 
 const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
 const ok = (stdout = ''): GitResult => ({ code: 0, stdout, stderr: '' });
 
 describe('publishThreadDocs PR reservation (US-009)', () => {
+  test('AC-10 reservation covers control characters in a maximum-length PR error detail', () => {
+    const reservation = worstCaseThreadPr();
+    const controls = { error: 'pr_failed' as const, detail: '\u0000'.repeat(THREAD_PR_LIMITS.maxDetailChars) };
+    expect(Buffer.byteLength(JSON.stringify(reservation), 'utf8')).toBeGreaterThanOrEqual(Buffer.byteLength(JSON.stringify(controls), 'utf8'));
+    let edgePaths: string[] | null = null;
+    for (let size = 4; size <= 512; size += 1) {
+      const paths = Array.from({ length: 200 }, (_, index) => `${String(index).padStart(3, '0')}/${'p'.repeat(size - 4)}`);
+      if (!publishedLineFits([], paths, reservation)) break;
+      edgePaths = paths;
+    }
+    if (edgePaths === null) throw new Error('No path set fits the reserved published line');
+    expect(reservation).toEqual(controls);
+    expect(publishedLineFits([], edgePaths, reservation)).toBe(true);
+    expect(publishedLineFits([], edgePaths, controls)).toBe(true);
+  });
+
   test('AC-10 refuses before commit when paths only fit without the worst-case PR', async () => {
     const worktree = await tmp.make('publish-reserve-pr');
     await mkdir(join(worktree, '.git'));
-    const paths = Array.from({ length: 200 }, (_, index) => `${String(index).padStart(3, '0')}/${'p'.repeat(300)}`);
+    let paths: string[] = [];
+    for (let size = 4; size <= 512; size += 1) {
+      const candidate = Array.from({ length: 200 }, (_, index) => `${String(index).padStart(3, '0')}/${'p'.repeat(size - 4)}`);
+      if (!publishedLineFits([], candidate)) break;
+      paths = candidate;
+    }
     expect(publishedLineFits([], paths)).toBe(true);
     expect(publishedLineFits([], paths, worstCaseThreadPr())).toBe(false);
     let commitCalled = false;
