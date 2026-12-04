@@ -161,6 +161,17 @@ export interface FleetRuleOverrideBody {
   context: { content: string; mode: 'append' | 'replace' } | null
 }
 
+export type FleetReviewTrigger = 'interval' | 'instant'
+
+/** GET/PATCH /fleet/review-settings instance defaults and webhook availability. */
+export interface FleetReviewSettings {
+  trigger: FleetReviewTrigger
+  intervalMinutes: number
+  githubWebhookUrl: string | null
+  githubWebhookConfigured: boolean
+  webhookBaseUrl: string | null
+}
+
 export interface FleetRepo {
   id: string
   projectId: string
@@ -179,6 +190,12 @@ export interface FleetRepo {
   autoReviewEnabledById: string | null
   autoReviewEnabledByType: 'USER' | 'AGENT' | null
   autoReviewEnabledAt: string | null
+  /** Null follows the instance timing default; optional for older fixtures. */
+  autoReviewTrigger?: FleetReviewTrigger | null
+  autoReviewIntervalMinutes?: number | null
+  autoReviewLastPolledAt?: string | null
+  /** False on GitHub rows; optional for older fixtures. */
+  gitlabWebhookSecretSet?: boolean
   fixTrustDetectedChecks: boolean
   /** FIX may push although the default branch is unprotected (audited override, default off). */
   fixAllowUnprotected: boolean

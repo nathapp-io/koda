@@ -313,6 +313,7 @@ export function fleetComponentGlobals(): Record<string, unknown> {
 }
 
 const FLEET_COMPONENT_FILES: Record<FleetComponentName, string> = {
+  ReviewTimingCard: 'ReviewTimingCard.vue',
   FleetAge: 'Age.vue',
   FleetRunnerCapabilityChips: 'RunnerCapabilityChips.vue',
   FleetRepoReachabilityBadge: 'RepoReachabilityBadge.vue',
@@ -460,7 +461,7 @@ export const webFile = (...parts: string[]): string => join(webRoot, ...parts)
 
 /** The `components/fleet/*.vue` files, by the name Nuxt auto-imports them under. */
 export type FleetComponentName =
-  | 'FleetAge' | 'FleetRunnerCapabilityChips' | 'FleetRepoReachabilityBadge' | 'FleetRepoAutoReview' | 'FleetRepoFixChecks' | 'FleetRepoFixUnprotected' | 'FleetRepoRuleOverrideDialog' | 'FleetNativeSelect' | 'FleetBudgetTable'
+  | 'ReviewTimingCard' | 'FleetAge' | 'FleetRunnerCapabilityChips' | 'FleetRepoReachabilityBadge' | 'FleetRepoAutoReview' | 'FleetRepoFixChecks' | 'FleetRepoFixUnprotected' | 'FleetRepoRuleOverrideDialog' | 'FleetNativeSelect' | 'FleetBudgetTable'
   | 'FleetScheduleTable' | 'FleetScheduleHistory'
   | 'FleetJobApprovals' | 'FleetJobWorkflow'
   | 'FleetAnalyticsPanel' | 'FleetAnalyticsBarList' | 'FleetAnalyticsSeriesLegend' | 'FleetAnalyticsChartDataTable'

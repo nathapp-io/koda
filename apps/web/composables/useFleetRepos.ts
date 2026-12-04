@@ -3,12 +3,13 @@ import { apiPath } from '~/lib/api-path'
 import { extractApiError } from '~/composables/useApi'
 import { mapLimit } from '~/lib/map-limit'
 import { FLEET_LIST_SIZE } from '~/lib/fleet-types'
-import type { FleetGitlabCredentialsBody, FleetPage, FleetRepo, FleetRepoCheck, FleetRuleOverride, FleetRuleOverrideBody, NewFleetRepo } from '~/lib/fleet-types'
+import type { FleetGitlabCredentialsBody, FleetPage, FleetRepo, FleetRepoCheck, FleetReviewSettings, FleetRuleOverride, FleetRuleOverrideBody, NewFleetRepo } from '~/lib/fleet-types'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 
 export type AutoReviewBody = { enabled: false } | { enabled: true; profiles?: string[]; maxCostUsd?: number }
 export type AutoReviewResult = { kind: 'saved'; repo: FleetRepo } | { kind: 'pending'; request: ApprovalRequestSummary }
 export type RuleOverrideResult = AutoReviewResult
+export type ReviewSettingsResult = { kind: 'saved'; settings: FleetReviewSettings } | { kind: 'pending'; request: ApprovalRequestSummary }
 
 export type RepoCheckState =
   | { status: 'checking' }
@@ -90,6 +91,16 @@ export function useFleetRepos() {
     return data
   }
 
+  async function getReviewSettings(): Promise<FleetReviewSettings> {
+    return await $api.get<FleetReviewSettings>('/fleet/review-settings')
+  }
+
+  async function setReviewSettings(body: { trigger?: 'interval' | 'instant'; intervalMinutes?: number }): Promise<ReviewSettingsResult> {
+    const data = await $api.patch<FleetReviewSettings | ApprovalRequestSummary>('/fleet/review-settings', body)
+    if ('permissionKey' in data) return { kind: 'pending', request: data }
+    return { kind: 'saved', settings: data }
+  }
+
   async function setAutoReview(id: string, body: AutoReviewBody): Promise<AutoReviewResult> {
     const data = await $api.patch<FleetRepo | ApprovalRequestSummary>(apiPath`/fleet/repos/${id}/auto-review`, body)
     if ('permissionKey' in data) return { kind: 'pending', request: data }
@@ -136,5 +147,5 @@ export function useFleetRepos() {
     checks.value = Object.fromEntries(Object.entries(checks.value).filter(([key]) => key !== id))
   }
 
-  return { repos, hasMore, pending, checks, projects, load, loadProjects, check, checkAll, create, rotateGitlabCredentials, setAutoReview, setFixChecks, setFixUnprotected, getRuleOverride, setRuleOverride, clearRuleOverride, remove }
+  return { repos, hasMore, pending, checks, projects, load, loadProjects, check, checkAll, create, rotateGitlabCredentials, getReviewSettings, setReviewSettings, setAutoReview, setFixChecks, setFixUnprotected, getRuleOverride, setRuleOverride, clearRuleOverride, remove }
 }

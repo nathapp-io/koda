@@ -25,8 +25,8 @@ import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { useFleetRepos } from '~/composables/useFleetRepos'
-import type { FleetRepo } from '~/lib/fleet-types'
-const props = defineProps<{ repo: FleetRepo }>()
+import type { FleetRepo, FleetReviewSettings } from '~/lib/fleet-types'
+const props = defineProps<{ repo: FleetRepo; reviewSettings: FleetReviewSettings | null }>()
 const emit = defineEmits<{ (e: 'saved', repo: FleetRepo): void }>()
 const { t } = useI18n()
 const { permissions } = useGlobalPermissions()

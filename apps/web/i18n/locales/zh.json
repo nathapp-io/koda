@@ -2369,7 +2369,11 @@
         "branch": "默认分支",
         "reachability": "可达性"
       },
+      "reviewTiming": {
+        "title": "审查频率", "every": "每隔", "instant": "即时", "minutes": "分钟", "backup": "仓库仍会每 {minutes} 分钟检查一次，作为备用。", "githubUrl": "GitHub webhook URL", "githubEvents": "内容类型：application/json；事件：Pull requests", "githubSecret": "设置 GITHUB_APP_WEBHOOK_SECRET 以接收 GitHub 事件", "publicUrl": "即时触发需要公开的 webhook URL（FLEET_WEBHOOK_PUBLIC_URL，包含 /api）", "save": "保存", "saving": "正在保存…", "saved": "审查频率已保存。", "pending": "审批待处理；已保存的默认值尚未更改。", "validation": "请输入 1 至 1440 的整数。"
+      },
       "autoReview": {
+        "timing": { "label": "频率", "followDefault": "沿用默认值（{trigger}，{minutes} 分钟）", "interval": "每 {minutes} 分钟", "instant": "即时", "effective": "实际触发方式：{trigger}" },
         "heading": "自动化", "label": "自动审查", "toggle": "启用自动审查", "edit": "编辑", "title": "自动审查设置", "profiles": "配置档案（逗号分隔）", "maxCost": "最高费用（美元）", "save": "保存", "pending": "审批待处理；已保存的设置尚未更改。", "profilesInvalid": "最多使用 8 个配置档案，每个不超过 64 个字符。", "maxCostInvalid": "请输入 0.0001 至 10000 且最多 4 位小数的费用。"
       },
       "fixUnprotected": {
