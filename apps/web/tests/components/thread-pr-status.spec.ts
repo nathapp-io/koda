@@ -15,7 +15,7 @@ describe('ThreadPrStatus', () => {
     const view = mount({ slug: 'web', prUrl: 'https://github.com/o/r/pull/7', prNumber: 7 })
     const link = view.one('[data-testid="thread-pr-link"]')
     expect(link?.props.href).toBe('https://github.com/o/r/pull/7')
-    expect(view.textOf(link!)).toContain('#7')
+    expect(link === undefined ? '' : view.textOf(link)).toContain('#7')
     view.unmount()
   })
 
