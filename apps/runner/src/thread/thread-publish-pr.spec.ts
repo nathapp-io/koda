@@ -53,6 +53,16 @@ describe('publishThreadPullRequest', () => {
     expect(t.events.indexOf('acquire')).toBeLessThan(t.events.indexOf('git'));
     expect(t.events.indexOf('release')).toBeGreaterThan(t.events.indexOf('tool'));
   });
+  test('releases credentials exactly once after the existing-PR lookup when creation fails', async () => {
+    const url = 'https://github.com/o/r/pull/12';
+    const t = setup({ pr: { ok: true, url, created: false } });
+    expect(await publishThreadPullRequest(t.input)).toEqual({ url, number: 12, created: false });
+    expect(t.toolCalls).toHaveLength(2);
+    expect(t.toolCalls[0]?.argv).toContain('create');
+    expect(t.toolCalls[1]?.argv).toContain('view');
+    expect(t.calls).toEqual(['acquire', 'release']);
+    expect(t.events.indexOf('release')).toBeGreaterThan(t.events.lastIndexOf('tool'));
+  });
   test('passes acquired helper to push and opens a draft PR with all requested fields', async () => {
     const t = setup();
     await publishThreadPullRequest(t.input);
