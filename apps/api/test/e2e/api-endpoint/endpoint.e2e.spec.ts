@@ -5217,8 +5217,8 @@ describeIntegration('API Integration Tests', () => {
       request(httpServer).post(`/api/projects/${projectSlug}/threads/${id}/messages`)
         .set('Authorization', `Bearer ${token}`).send(payload);
 
-    const publishThread = (id: string, token = world.tokens.dev) => request(httpServer)
-      .post(`/api/projects/${projectSlug}/threads/${id}/publish`).set('Authorization', `Bearer ${token}`).send({});
+    const publishThread = (id: string, token = world.tokens.dev, payload: Record<string, unknown> = {}) => request(httpServer)
+      .post(`/api/projects/${projectSlug}/threads/${id}/publish`).set('Authorization', `Bearer ${token}`).send(payload);
 
     const discardThread = (id: string, token = world.tokens.dev) => request(httpServer)
       .post(`/api/projects/${projectSlug}/threads/${id}/discard`).set('Authorization', `Bearer ${token}`).send({});
@@ -5265,6 +5265,13 @@ describeIntegration('API Integration Tests', () => {
       expect(await db().fleetThreadTurn.findUniqueOrThrow({ where: { jobId: result.jobId } })).toMatchObject({
         action: 'PUBLISH', initialMessageId: null, resume: false,
       });
+    });
+
+    it('US-003 publish: rejects a non-boolean openPr body', async () => {
+      const runner = await publishRunner('publish-invalid-open-pr');
+      const thread = await newThread('publish-invalid-open-pr', { runnerId: runner.id, mode: 'full' });
+      await publishThread(thread.id, world.tokens.dev, { openPr: 'yes' }).expect(400);
+      expect(await db().fleetJob.count({ where: { threadId: thread.id } })).toBe(0);
     });
 
     it('US-003 publish: refuses when no paths are available', async () => {

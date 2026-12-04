@@ -47,10 +47,12 @@ describeDb('US-003 thread publish', () => {
     title: 'Publish test', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
     specPath: '.nax/features/publish/spec.md', ...over,
   } });
-  const publish = (id: string, token = world.tokens.dev) => request(httpServer)
-    .post(`/api/projects/web/threads/${id}/publish`).set('Authorization', `Bearer ${token}`).send({});
-  const makeRunner = (name: string) => db.runner.create({ data: {
-    name, apiKeyHash: name, os: 'linux', arch: 'x64', labels: [], capacity: 2, capabilities: { threadWrite: true },
+  const publish = (id: string, token = world.tokens.dev, body?: unknown) => {
+    const req = request(httpServer).post(`/api/projects/web/threads/${id}/publish`).set('Authorization', `Bearer ${token}`);
+    return body === undefined ? req : req.send(body);
+  };
+  const makeRunner = (name: string, capabilities: Record<string, unknown> = { threadWrite: true }) => db.runner.create({ data: {
+    name, apiKeyHash: name, os: 'linux', arch: 'x64', labels: [], capacity: 2, capabilities,
     daemonVersion: '0.1.0', protocolVersion: 4, bootId: name, enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
   } });
   const send = (id: string) => request(httpServer).post(`/api/projects/web/threads/${id}/messages`)
@@ -245,6 +247,46 @@ describeDb('US-003 thread publish', () => {
     const response = await publish(thread.id).expect(409);
     expect(response.body.message).toContain('nothing to publish');
     expect(await db.fleetJob.count({ where: { threadId: thread.id } })).toBe(0);
+  });
+
+  it('US-003 AC-2: rejects a non-boolean openPr without creating work', async () => {
+    const runner = await makeRunner(`publish-invalid-${Math.random().toString(36).slice(2)}`);
+    const thread = await makeThread({ runnerId: runner.id, mode: 'full' });
+    await publish(thread.id, world.tokens.dev, { openPr: 'yes' }).expect(400);
+    expect(await db.fleetJob.count({ where: { threadId: thread.id } })).toBe(0);
+    expect(await db.fleetCommand.count({ where: { job: { threadId: thread.id } } })).toBe(0);
+  });
+
+  it('US-003 AC-3: rejects openPr on read mode without creating work', async () => {
+    const runner = await makeRunner(`publish-read-pr-${Math.random().toString(36).slice(2)}`, { threadWrite: true, threadPublishPr: true });
+    const thread = await makeThread({ runnerId: runner.id, mode: 'read', writtenPaths: ['docs/a.md'] });
+    const response = await publish(thread.id, world.tokens.dev, { openPr: true }).expect(400);
+    expect(response.body.message).toContain('Draft pull requests are not allowed');
+    expect(await db.fleetJob.count({ where: { threadId: thread.id } })).toBe(0);
+    expect(await db.fleetCommand.count({ where: { job: { threadId: thread.id } } })).toBe(0);
+  });
+
+  it('US-003 AC-4: rejects an outdated runner without creating work', async () => {
+    const runner = await makeRunner(`publish-outdated-pr-${Math.random().toString(36).slice(2)}`);
+    const thread = await makeThread({ runnerId: runner.id, mode: 'full' });
+    const response = await publish(thread.id, world.tokens.dev, { openPr: true }).expect(409);
+    expect(response.body.message).toContain('outdated');
+    expect(await db.fleetJob.count({ where: { threadId: thread.id } })).toBe(0);
+    expect(await db.fleetCommand.count({ where: { job: { threadId: thread.id } } })).toBe(0);
+  });
+
+  it('US-003 AC-5: accepted openPr records the requesting caller', async () => {
+    const runner = await makeRunner(`publish-pr-${Math.random().toString(36).slice(2)}`, { threadWrite: true, threadPublishPr: true });
+    const thread = await makeThread({ runnerId: runner.id, mode: 'full' });
+    await publish(thread.id, world.tokens.dev, { openPr: true }).expect(200);
+    expect(await db.chatThread.findUniqueOrThrow({ where: { id: thread.id }, select: { prRequestedById: true, prRequestedByType: true } })).toEqual({ prRequestedById: world.ids.dev, prRequestedByType: 'USER' });
+  });
+
+  it('US-003 AC-6: publish without openPr preserves the stored requester', async () => {
+    const runner = await makeRunner(`publish-pr-false-${Math.random().toString(36).slice(2)}`);
+    const thread = await makeThread({ runnerId: runner.id, mode: 'full', prRequestedById: world.ids.dev, prRequestedByType: 'USER' });
+    await publish(thread.id).expect(200);
+    expect(await db.chatThread.findUniqueOrThrow({ where: { id: thread.id }, select: { prRequestedById: true, prRequestedByType: true } })).toEqual({ prRequestedById: world.ids.dev, prRequestedByType: 'USER' });
   });
 
   // B1 live-session coverage: an ask/full thread with no written path publishes INTO its idle live session.

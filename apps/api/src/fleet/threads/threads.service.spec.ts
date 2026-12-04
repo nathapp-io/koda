@@ -594,7 +594,7 @@ describe('ThreadsService canOperate (US-002)', () => {
     expect(threads.command).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', 'THREAD_STOP_TURN', {}, true);
     expect(threads.command).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', 'THREAD_CLOSE', {}, true);
     expect(threads.command).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', 'THREAD_ANSWER', { requestId: 'q1', text: 'yes' }, true);
-    expect(threads.publish).toHaveBeenCalledWith('p1', 't1', 'u1', true);
+    expect(threads.publish).toHaveBeenCalledWith('p1', 't1', 'u1', true, false);
     expect(threads.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ threadId: 't1', userId: 'u1', canOperate: true }));
   });
 
@@ -615,7 +615,7 @@ describe('ThreadsService canOperate (US-002)', () => {
 
     expect(threads.updateCap).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', '3', false);
     expect(threads.command).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1', 'u1', 'THREAD_STOP_TURN', {}, false);
-    expect(threads.publish).toHaveBeenCalledWith('p1', 't1', 'u1', false);
+    expect(threads.publish).toHaveBeenCalledWith('p1', 't1', 'u1', false, false);
     expect(threads.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ canOperate: false }));
   });
 

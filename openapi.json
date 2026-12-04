@@ -14497,6 +14497,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishThreadDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -29102,6 +29112,15 @@
             "type": "string",
             "default": "raw",
             "description": "gated/escalate relay bash asks to the approvals inbox. Needs a runner with the approval relay."
+          }
+        }
+      },
+      "PublishThreadDto": {
+        "type": "object",
+        "properties": {
+          "openPr": {
+            "type": "boolean",
+            "description": "Open a draft pull request for the published changes"
           }
         }
       },

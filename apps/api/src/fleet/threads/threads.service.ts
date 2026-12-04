@@ -253,8 +253,8 @@ export class ThreadsService {
     }, { threadId, auditKey: 'thread.run' });
   }
 
-  publish(projectId: string, threadId: string, userId: string, canOperate = false): Promise<{ jobId: string | null }> {
-    return this.threads.publish(projectId, threadId, userId, canOperate);
+  publish(projectId: string, threadId: string, userId: string, canOperate = false, openPr = false): Promise<{ jobId: string | null }> {
+    return this.threads.publish(projectId, threadId, userId, canOperate, openPr);
   }
 
   discard(projectId: string, threadId: string, userId: string, canOperate = false): Promise<{ jobId: string }> {

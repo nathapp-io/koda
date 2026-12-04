@@ -44,7 +44,7 @@ function publishRepo(opts: Opts = {}) {
   const commands: Array<Record<string, unknown>> = [];
   const prisma = {
     client: {
-      chatThread: { findFirst: vi.fn(async () => (opts.thread === null ? null : thread)) },
+      chatThread: { findFirst: vi.fn(async () => (opts.thread === null ? null : thread)), update: vi.fn(async () => ({})) },
       fleetJob: { findFirst: vi.fn(async () => (active
         // The live job's requester: the caller who started the turn (permissions P1's `assertOwnLiveSession`).
         ? { requestedById: thread.createdById, requestedByType: 'USER', ...active, threadTurn: { action: active.action ?? null } }
@@ -77,6 +77,32 @@ function publishRepo(opts: Opts = {}) {
 }
 
 describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)', () => {
+  it('US-003 AC-3: refuses openPr for read mode before creating work', async () => {
+    const { repo, jobs, prisma } = publishRepo({ thread: { mode: 'read', writtenPaths: ['docs/a.md'] }, runner: { lastSeenAt: seenNow(), protocolVersion: 4, capabilities: { threadWrite: true, threadPublishPr: true } } });
+    await expect(repo.publish('P', 'T', 'U', false, true)).rejects.toMatchObject({ prefix: 'threads.openPrNotAllowed' });
+    expect(jobs.createJob).not.toHaveBeenCalled();
+    expect(prisma.client.chatThread.update).not.toHaveBeenCalled();
+  });
+
+  it('US-003 AC-4: refuses openPr when runner capability is missing before creating work', async () => {
+    const { repo, jobs, prisma } = publishRepo({ thread: { mode: 'full', writtenPaths: [] } });
+    await expect(repo.publish('P', 'T', 'U', false, true)).rejects.toMatchObject({ prefix: 'threads.runnerOutdated' });
+    expect(jobs.createJob).not.toHaveBeenCalled();
+    expect(prisma.client.chatThread.update).not.toHaveBeenCalled();
+  });
+
+  it('US-003 AC-5/6: stores publisher only when openPr is accepted', async () => {
+    const { repo, prisma: { client } } = publishRepo({
+      thread: { mode: 'full', writtenPaths: [] },
+      runner: { lastSeenAt: seenNow(), protocolVersion: 4, capabilities: { threadWrite: true, threadPublishPr: true } },
+    });
+    await repo.publish('P', 'T', 'U', false, true);
+    expect(client.chatThread.update).toHaveBeenCalledExactlyOnceWith({ where: { id: 'T' }, data: { prRequestedById: 'U', prRequestedByType: 'USER' } });
+    client.chatThread.update.mockClear();
+    await repo.publish('P', 'T', 'U', false, false);
+    expect(client.chatThread.update).not.toHaveBeenCalled();
+  });
+
   it('B1: a read thread with no written path still refuses as nothingToPublish and creates no job', async () => {
     const { repo, jobs } = publishRepo({ thread: { mode: 'read', writtenPaths: [] } });
     await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.nothingToPublish' });
