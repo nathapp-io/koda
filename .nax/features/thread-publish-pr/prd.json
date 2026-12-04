@@ -3,7 +3,7 @@
   "feature": "thread-publish-pr",
   "branchName": "feat/thread-publish-pr",
   "createdAt": "2026-12-04T06:36:46.401Z",
-  "updatedAt": "2026-12-04T08:15:32.571Z",
+  "updatedAt": "2026-12-04T08:22:51.143Z",
   "userStories": [
     {
       "id": "US-001",
@@ -582,14 +582,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "A focused retry/helper change, but credential-helper handling, authentication-error classification and secret redaction activate the security override."
+        "reasoning": "A focused retry/helper change, but credential-helper handling, authentication-error classification and secret redaction activate the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/executor/config-job/open-pr.ts",
@@ -617,7 +620,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "74955e81a26c48695ec4b1742125b6a6ee3b6415"
     },
     {
       "id": "US-008",
