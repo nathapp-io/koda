@@ -137,4 +137,20 @@ describe('FleetPrReviewPoller', () => {
 
     expect(intervalSpy).toHaveBeenCalledWith(expect.any(Function), 60_000);
   });
+
+  it.each<[string, (config: PollerConfig) => void]>([
+    ['prReviewEnabled is false', (c) => { c.prReviewEnabled = false; }],
+    ['sweepEnabled is false', (c) => { c.sweepEnabled = false; }],
+  ])('US-003 AC-10: still warns about the legacy variable at init when %s', (_name, disable) => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockClear();
+    config.prReviewLegacyPollMsSet = true;
+    disable(config);
+
+    poller.onModuleInit();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('FLEET_PR_REVIEW_TICK_MS');
+    // The warning says the variable is ignored; it does not start a poller that the gates keep off.
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

@@ -16,12 +16,13 @@ export class FleetPrReviewPoller implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    if (!this.config.sweepEnabled || !this.config.prReviewEnabled) return;
     // The old env-wide poll interval is ignored: the tick is FLEET_PR_REVIEW_TICK_MS, and the due rule
-    // decides which repos a tick reviews. A deployment that still sets it is told once, at boot.
+    // decides which repos a tick reviews. A deployment that still sets it is told once, at boot — whether
+    // or not this deployment runs the poller, because the variable never takes effect either way.
     if (this.config.prReviewLegacyPollMsSet) {
       this.logger.warn('FLEET_PR_REVIEW_POLL_MS is ignored; the auto-review tick is FLEET_PR_REVIEW_TICK_MS');
     }
+    if (!this.config.sweepEnabled || !this.config.prReviewEnabled) return;
     this.timer = setInterval(() => void this.poll(), this.config.prReviewTickMs);
     this.timer.unref();
   }
