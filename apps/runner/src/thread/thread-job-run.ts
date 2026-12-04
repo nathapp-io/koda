@@ -424,6 +424,7 @@ export class ThreadJobRun {
         deps: { ...this.deps, publishPullRequest: this.prStep(row, thread, threadWorktreeDir(this.deps.host.homeDir, thread.threadId)) },
         row, thread, writer,
         transition: (to, reason) => this.events.transition(to, reason), halted: () => this.halted,
+        cancelled: () => this.cancelRequested() || this.halted,
       });
       this.releaseEnd();
       return;

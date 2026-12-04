@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { AgentSession, SessionEvent } from '@nathapp/nax-agent';
 import type { ThreadAssign, ThreadPublishedPr } from '@nathapp/fleet-protocol';
 import type { Git } from '../../src/executor/git';
+import { StoppedError } from '../../src/executor/config-job/types';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
 import { ThreadJobRun, type ThreadPublishResult } from '../../src/thread/thread-job-run';
@@ -334,4 +335,37 @@ test('AC-11: a live publish cancelled while the PR step is pending writes no pub
   expect(lines).toContainEqual(expect.objectContaining({ type: 'session_closed', reason: 'cancelled' }));
   expect(lines.filter((line) => line.type === 'published' || line.type === 'publish_failed')).toEqual([]);
   harness.journal.close();
+});
+
+test('F1: a PUBLISH job cancelled while the PR step is pending writes no publication line', async () => {
+  const pr = deferred<ThreadPublishedPr>();
+  // The finding's case: a cancelled credential acquire answers `no_credentials`, an outcome and not a stop.
+  const ctx = actionHarness({ openPr: true, prStep: () => pr.promise });
+  const starting = ctx.start();
+  await waitFor(() => ctx.prInputs.length === 1);
+  expect(ctx.run.requestCancel()).toBe(true);
+  pr.resolve({ error: 'no_credentials' });
+  await starting;
+  const lines = await ctx.stream();
+  expect(lines.filter((line) => line.type === 'published' || line.type === 'publish_failed')).toEqual([]);
+  expect(ctx.states().at(-1)).toEqual({ to: 'CANCELLED', reason: 'cancelled' });
+  expect(ctx.journal.getJob(ctx.jobId, 1)?.doneAt).not.toBeNull();
+  ctx.journal.close();
+});
+
+test('F1: a PUBLISH job whose PR step stops on a cancel writes no publication line', async () => {
+  const gate = deferred<void>();
+  const ctx = actionHarness({
+    openPr: true,
+    prStep: async () => { await gate.promise; throw new StoppedError(); },
+  });
+  const starting = ctx.start();
+  await waitFor(() => ctx.prInputs.length === 1);
+  expect(ctx.run.requestCancel()).toBe(true);
+  gate.resolve();
+  await starting;
+  const lines = await ctx.stream();
+  expect(lines.filter((line) => line.type === 'published' || line.type === 'publish_failed')).toEqual([]);
+  expect(ctx.states().at(-1)).toEqual({ to: 'CANCELLED', reason: 'cancelled' });
+  ctx.journal.close();
 });
