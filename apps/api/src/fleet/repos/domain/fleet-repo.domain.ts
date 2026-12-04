@@ -65,6 +65,10 @@ export interface FleetRepoRecord {
   createdById: string;
   createdAt: Date;
   autoReview: boolean;
+  /** Optional for old fixtures; absent database values are null. */
+  autoReviewTrigger?: string | null;
+  autoReviewIntervalMinutes?: number | null;
+  autoReviewLastPolledAt?: Date | null;
   autoReviewProfiles: string[];
   autoReviewMaxCostUsd: string;
   autoReviewEnabledById: string | null;

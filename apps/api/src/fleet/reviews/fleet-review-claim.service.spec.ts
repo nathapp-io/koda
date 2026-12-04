@@ -22,7 +22,7 @@ describe('FleetReviewClaimService', () => {
       removeStalePending: vi.fn().mockResolvedValue(true), findPrincipalAccess: vi.fn(),
     };
     jobs = { findReviewJobIdBetween: vi.fn().mockResolvedValue(null) };
-    service = new FleetReviewClaimService(repository, { prReviewPollMs: 60_000 }, jobs as never);
+    service = new FleetReviewClaimService(repository, { prReviewClaimStaleMs: 60_000 }, jobs as never);
   });
 
   it('AC-1: returns the inserted claim id', async () => {

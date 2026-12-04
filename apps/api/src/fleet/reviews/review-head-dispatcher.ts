@@ -20,7 +20,7 @@ import {
 export interface DispatchRepoOptions {
   now: Date;
   /**
-   * `prReviewPollMs`: a `pending` row older than this is a claim a dead pass left behind (spec call 8). It also
+   * `prReviewClaimStaleMs`: a `pending` row older than this is a claim a dead pass left behind (spec call 8). It also
    * bounds the stale claim's job lookup window (US-006).
    */
   pollMs: number;

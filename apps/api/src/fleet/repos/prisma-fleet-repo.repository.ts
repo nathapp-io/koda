@@ -147,7 +147,8 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
   }
 
   private toDomain(row: FleetRepoRow): FleetRepoRecord {
-    return { ...row, autoReviewMaxCostUsd: row.autoReviewMaxCostUsd.toFixed(4),
+    return { ...row, autoReviewTrigger: row.autoReviewTrigger ?? null, autoReviewIntervalMinutes: row.autoReviewIntervalMinutes ?? null,
+      autoReviewLastPolledAt: row.autoReviewLastPolledAt ?? null, autoReviewMaxCostUsd: row.autoReviewMaxCostUsd.toFixed(4),
       autoReviewEnabledByType: row.autoReviewEnabledByType === 'USER' || row.autoReviewEnabledByType === 'AGENT' ? row.autoReviewEnabledByType : null,
       ruleOverride: toSummary(row.ruleOverride),
       gitlabCredential: row.gitlabCredential ?? null,

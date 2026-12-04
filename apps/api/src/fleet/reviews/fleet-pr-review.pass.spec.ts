@@ -70,7 +70,7 @@ function build(options: BuildOptions = {}) {
   };
   const config = testFleetConfig({
     prReviewMaxDispatch: options.maxDispatch ?? 10,
-    prReviewPollMs: POLL_MS,
+    prReviewClaimStaleMs: POLL_MS,
   });
   const pass = new FleetPrReviewPass(
     repoService as never,

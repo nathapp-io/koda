@@ -17,7 +17,7 @@ export class FleetReviewClaimService {
 
   constructor(
     @Inject(FLEET_PR_REVIEW_REPOSITORY) private readonly reviews: IFleetPrReviewRepository,
-    @Inject(FLEET_CFG) private readonly config: Pick<IFleetConfig, 'prReviewPollMs'>,
+    @Inject(FLEET_CFG) private readonly config: Pick<IFleetConfig, 'prReviewClaimStaleMs'>,
     private readonly jobs: FleetJobsService,
   ) {}
 
@@ -29,15 +29,15 @@ export class FleetReviewClaimService {
     if (existing.jobId !== null) return { kind: 'owned', jobId: existing.jobId };
     if (existing.outcome.startsWith('failed:')) return { kind: 'failed', outcome: existing.outcome };
     if (existing.outcome !== 'pending') return { kind: 'busy' };
-    if (existing.createdAt.getTime() >= now.getTime() - this.config.prReviewPollMs) return { kind: 'busy' };
-    const staleBefore = new Date(now.getTime() - this.config.prReviewPollMs);
+    if (existing.createdAt.getTime() >= now.getTime() - this.config.prReviewClaimStaleMs) return { kind: 'busy' };
+    const staleBefore = new Date(now.getTime() - this.config.prReviewClaimStaleMs);
     // US-006: the stale claim's pass may have created the head's job before it died. A job created inside the
     // claim's dispatch window is this head's job, so the claim is linked to it instead of being dropped and the
     // head dispatched a second time. A failed lookup leaves the claim as it is for this pass.
     let jobId: string | null;
     try {
       jobId = await this.jobs.findReviewJobIdBetween(
-        repoId, prNumber, existing.createdAt, new Date(existing.createdAt.getTime() + this.config.prReviewPollMs),
+        repoId, prNumber, existing.createdAt, new Date(existing.createdAt.getTime() + this.config.prReviewClaimStaleMs),
       );
     } catch (error) {
       this.logger.warn(`Review job lookup failed for repo ${repoId} PR ${prNumber}: ${error instanceof Error ? error.constructor.name : 'UnknownError'}`);

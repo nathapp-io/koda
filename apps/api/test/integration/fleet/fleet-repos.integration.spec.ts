@@ -81,11 +81,23 @@ describeIntegration('fleet repos (PG)', () => {
     await expect(expectGuardActive(app)).resolves.toBeUndefined();
   });
 
-  it('registers a GitHub repo under its canonical name; a second registration in any case is 409', async () => {
+  it('AC-14/15: migrated timing defaults are null and auto-review remains opt-in', async () => {
     const repo = data<{ owner: string; name: string; defaultBranch: string; githubInstallationId: string }>(
       await request(server).post('/api/fleet/repos').set(auth(admin)).send({ projectSlug: 'web', provider: 'github', owner: 'Acme', name: 'App' }).expect(201),
     );
     expect(repo).toEqual(expect.objectContaining({ owner: 'acme', name: 'app', defaultBranch: 'trunk', githubInstallationId: '77' }));
+    const stored = await fixtureDb(app).$queryRaw<Array<{
+      autoReview: boolean;
+      autoReviewTrigger: string | null;
+      autoReviewIntervalMinutes: number | null;
+      autoReviewLastPolledAt: Date | null;
+    }>>`
+      SELECT "autoReview", "autoReviewTrigger", "autoReviewIntervalMinutes", "autoReviewLastPolledAt"
+      FROM "FleetRepo" WHERE "owner" = 'acme' AND "name" = 'app'
+    `;
+    expect(stored[0]).toEqual({
+      autoReview: false, autoReviewTrigger: null, autoReviewIntervalMinutes: null, autoReviewLastPolledAt: null,
+    });
     await request(server).post('/api/fleet/repos').set(auth(admin)).send({ projectSlug: 'web', provider: 'github', owner: 'acme', name: 'app' }).expect(409);
   });
 

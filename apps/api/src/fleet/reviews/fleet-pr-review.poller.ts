@@ -12,12 +12,12 @@ export class FleetPrReviewPoller implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly pass: FleetPrReviewPass,
     @Inject(FLEET_CFG)
-    private readonly config: Pick<IFleetConfig, 'sweepEnabled' | 'prReviewEnabled' | 'prReviewPollMs'>,
+    private readonly config: Pick<IFleetConfig, 'sweepEnabled' | 'prReviewEnabled' | 'prReviewTickMs'>,
   ) {}
 
   onModuleInit(): void {
     if (!this.config.sweepEnabled || !this.config.prReviewEnabled) return;
-    this.timer = setInterval(() => void this.poll(), this.config.prReviewPollMs);
+    this.timer = setInterval(() => void this.poll(), this.config.prReviewTickMs);
     this.timer.unref();
   }
 

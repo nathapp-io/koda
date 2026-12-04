@@ -4,7 +4,7 @@ import { FleetPrReviewPass } from './fleet-pr-review.pass';
 import { FleetPrReviewPoller } from './fleet-pr-review.poller';
 
 type ReviewPass = Pick<FleetPrReviewPass, 'run'>;
-type PollerConfig = Pick<IFleetConfig, 'sweepEnabled' | 'prReviewEnabled' | 'prReviewPollMs'>;
+type PollerConfig = Pick<IFleetConfig, 'sweepEnabled' | 'prReviewEnabled' | 'prReviewTickMs'>;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -24,7 +24,7 @@ describe('FleetPrReviewPoller', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     pass = { run: vi.fn().mockResolvedValue(undefined) };
-    config = { sweepEnabled: true, prReviewEnabled: true, prReviewPollMs: 1234 };
+    config = { sweepEnabled: true, prReviewEnabled: true, prReviewTickMs: 1234 };
     poller = new FleetPrReviewPoller(pass, config);
   });
 

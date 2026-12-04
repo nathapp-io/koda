@@ -100,6 +100,14 @@ model TotpReplayClaim {
   @@index([expiresAt])
 }
 
+// auto-review US-001: instance defaults are created on first write; a missing row means interval / 5.
+model FleetReviewSetting {
+  id               String   @id @default("default")
+  trigger          String   @default("interval")
+  intervalMinutes  Int      @default(5)
+  updatedAt        DateTime @updatedAt
+}
+
 // account-2fa US-007: the one instance-wide security setting. The row is created by the first write;
 // neither migration inserts one, and a missing row reads as `requireTwoFactor: false`.
 model InstanceSecuritySetting {
@@ -981,6 +989,9 @@ model FleetRepo {
   createdById          String
   createdAt            DateTime @default(now())
   autoReview Boolean @default(false)
+  autoReviewTrigger String?
+  autoReviewIntervalMinutes Int?
+  autoReviewLastPolledAt DateTime?
   autoReviewProfiles String[] @default([])
   autoReviewMaxCostUsd Decimal @default(1.0000) @db.Decimal(10, 4)
   autoReviewEnabledById String?
@@ -1008,6 +1019,7 @@ model FleetRepo {
   @@unique([provider, host, owner, name])
   @@index([projectId])
   @@index([autoReview])
+  @@index([autoReview, autoReviewLastPolledAt])
 }
 
 /// GitLab parity F1: the connection of one GitLab fleet repo — its numeric project id and its two
@@ -1022,6 +1034,7 @@ model FleetRepoGitlabCredential {
   gitlabProjectId     Int
   encryptedReadToken  String
   encryptedWriteToken String
+  encryptedWebhookSecret String?
   readTokenUserId     Int
   readTokenUsername   String
   writeTokenUserId    Int

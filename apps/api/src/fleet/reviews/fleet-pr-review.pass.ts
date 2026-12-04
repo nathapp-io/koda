@@ -46,7 +46,7 @@ export class FleetPrReviewPass {
     private readonly gate: EnablerGate,
     private readonly github: GitHubAppClient,
     private readonly dispatcher: ReviewHeadDispatcher,
-    @Inject(FLEET_CFG) private readonly config: Pick<IFleetConfig, 'prReviewMaxDispatch' | 'prReviewPollMs'>,
+    @Inject(FLEET_CFG) private readonly config: Pick<IFleetConfig, 'prReviewMaxDispatch' | 'prReviewClaimStaleMs'>,
     private readonly gitlabCredentials: GitLabRepoCredentials,
     private readonly gitlab: GitLabAccessChecker,
   ) {}
@@ -97,7 +97,7 @@ export class FleetPrReviewPass {
             : await this.githubList(repo);
           return await this.dispatcher.dispatchRepo(repo, prs, {
             now,
-            pollMs: this.config.prReviewPollMs,
+            pollMs: this.config.prReviewClaimStaleMs,
             remaining,
             onAttempt: countAttempt,
           });

@@ -85,11 +85,31 @@ describe('fleet config', () => {
     delete process.env.FLEET_REVIEW_MINT_POLL_MS;
   });
 
-  it('defaults PR review polling configuration and accepts a case-insensitive disable flag', () => {
+  it('AC-5: defaults the PR review tick to 60 seconds', () => {
+    delete process.env.FLEET_PR_REVIEW_TICK_MS;
+    expect(fleetConfig().prReviewTickMs).toBe(60_000);
+  });
+
+  it('AC-6: defaults the PR review claim stale window to five minutes', () => {
+    delete process.env.FLEET_PR_REVIEW_CLAIM_STALE_MS;
+    expect(fleetConfig().prReviewClaimStaleMs).toBe(300_000);
+  });
+
+  it('AC-7: reports when the ignored legacy review poll key is set', () => {
+    process.env.FLEET_PR_REVIEW_POLL_MS = '300000';
+    expect(fleetConfig().prReviewLegacyPollMsSet).toBe(true);
+  });
+
+  it('AC-10: strips a trailing slash from the public webhook base URL', () => {
+    process.env.FLEET_WEBHOOK_PUBLIC_URL = 'https://koda.example/api/';
+    expect(fleetConfig().webhookPublicUrl).toBe('https://koda.example/api');
+  });
+
+  it('defaults PR review configuration and accepts a case-insensitive disable flag', () => {
     delete process.env.FLEET_PR_REVIEW_ENABLED;
     delete process.env.FLEET_PR_REVIEW_POLL_MS;
     delete process.env.FLEET_PR_REVIEW_MAX_DISPATCH;
-    expect(fleetConfig()).toEqual(expect.objectContaining({ prReviewEnabled: true, prReviewPollMs: 300_000, prReviewMaxDispatch: 10 }));
+    expect(fleetConfig()).toEqual(expect.objectContaining({ prReviewEnabled: true, prReviewMaxDispatch: 10 }));
     process.env.FLEET_PR_REVIEW_ENABLED = 'FALSE';
     expect(fleetConfig().prReviewEnabled).toBe(false);
   });
