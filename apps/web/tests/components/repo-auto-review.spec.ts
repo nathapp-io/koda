@@ -213,6 +213,45 @@ describe('FleetRepoAutoReview', () => {
     expect(patch).toHaveBeenCalledWith('/fleet/repos/r1/auto-review', { enabled: true, profiles: ['native-ds', 'review'], maxCostUsd: 2.5 })
     app.unmount()
   })
+  /**
+   * B6: a repo already on an interval override opens the dialog with that choice selected, so the minutes
+   * input is visible without touching the select. Editing only those minutes is a timing edit: sending no
+   * timing field at all silently discarded it.
+   */
+  test('B6: editing only the minutes of a saved interval override sends both timing fields', async () => {
+    const { app, patch } = mounted({ saved: true, current: repo({ autoReview: true, autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 5 }) })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    expect(app.one('[data-testid="review-trigger"]')?.props.value).toBe('interval')
+    const minuteInput = app.find('[data-stub="input"]').find((input) => input.props.type === 'number')
+    ;(minuteInput?.props['onUpdate:modelValue'] as (value: string) => void)('30')
+    await Vue.nextTick()
+    await (app.one('form')?.props.onSubmit as (event: { preventDefault: () => void }) => Promise<void>)({ preventDefault: () => undefined })
+    expect(patch).toHaveBeenCalledWith('/fleet/repos/r1/auto-review', expect.objectContaining({ trigger: 'interval', intervalMinutes: 30 }))
+    app.unmount()
+  })
+  test('B6: an interval override the admin never edited still sends no timing fields', async () => {
+    const { app, patch } = mounted({ saved: true, current: repo({ autoReview: true, autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 5 }) })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    // The minutes input is the number one; the profiles field is the plain text input beside it.
+    const profiles = app.find('[data-stub="input"]').find((input) => input.props.type !== 'number' && input.props.inputmode !== 'decimal')
+    ;(profiles?.props['onUpdate:modelValue'] as (value: string) => void)('native-ds')
+    await (app.one('form')?.props.onSubmit as (event: { preventDefault: () => void }) => Promise<void>)({ preventDefault: () => undefined })
+    const body = patch.mock.calls[0][1] as Record<string, unknown>
+    expect(body).not.toHaveProperty('trigger')
+    expect(body).not.toHaveProperty('intervalMinutes')
+    app.unmount()
+  })
+  test('B6: an edited minute outside 1..1440 is refused inline, before any request', async () => {
+    const { app, patch } = mounted({ saved: true, current: repo({ autoReview: true, autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 5 }) })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    const minuteInput = app.find('[data-stub="input"]').find((input) => input.props.type === 'number')
+    ;(minuteInput?.props['onUpdate:modelValue'] as (value: string) => void)('0')
+    await Vue.nextTick()
+    await (app.one('form')?.props.onSubmit as (event: { preventDefault: () => void }) => Promise<void>)({ preventDefault: () => undefined })
+    expect(patch).not.toHaveBeenCalled()
+    expect(app.text()).toContain('fleet.repos.reviewTiming.intervalInvalid')
+    app.unmount()
+  })
   test('switch-off API refusal is visible outside dialog (AC-12)', async () => {
     const { app } = mounted({ current: repo({ autoReview: true }), fail: new Error('denied by policy') })
     await (app.one('[data-stub="switch"]')?.props['onUpdate:checked'] as (v: boolean) => Promise<void>)(false); await Vue.nextTick()

@@ -112,8 +112,10 @@ function mountRepos(
         },
       }),
     },
-    // The reachability badge is mounted for real: its label is the page's main output.
-    fleetComponents: ['ReviewTimingCard', 'FleetRepoReachabilityBadge', 'FleetRepoAutoReview', 'FleetRepoFixChecks', 'FleetRepoFixUnprotected'],
+    // Registered under the names Nuxt auto-imports them with: a components/ subdirectory prefixes the
+    // file name, so `components/fleet/ReviewTimingCard.vue` is FleetReviewTimingCard and a page writing
+    // `<ReviewTimingCard>` resolves nothing (which is how this page shipped a card that never mounted).
+    fleetComponents: ['FleetReviewTimingCard', 'FleetRepoReachabilityBadge', 'FleetRepoAutoReview', 'FleetRepoFixChecks', 'FleetRepoFixUnprotected'],
     alias: {
       '~/composables/useApi': apiModule,
       // The row components ask the same composable the page uses, so a save replaces the page's

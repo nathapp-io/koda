@@ -189,8 +189,10 @@ export const fleetConfig = registerAs(FLEET_CFG, (): IFleetConfig => {
     knowledgeIndexEnabled: process.env['KNOWLEDGE_INDEX_ENABLED'] === 'true',
     knowledgePollMs: knowledgePollMs(),
     prReviewEnabled: (process.env['FLEET_PR_REVIEW_ENABLED'] ?? 'true').toLowerCase() === 'true',
-    prReviewTickMs: int('FLEET_PR_REVIEW_TICK_MS', 60_000),
-    prReviewClaimStaleMs: int('FLEET_PR_REVIEW_CLAIM_STALE_MS', 300_000),
+    // Joi accepts numeric notation such as 6e4; Number preserves the value Joi validated, where
+    // parseInt would read only the prefix (6e4 → 6 and bypass the range the rule enforces).
+    prReviewTickMs: Number(process.env['FLEET_PR_REVIEW_TICK_MS'] ?? 60_000),
+    prReviewClaimStaleMs: Number(process.env['FLEET_PR_REVIEW_CLAIM_STALE_MS'] ?? 300_000),
     prReviewLegacyPollMsSet: process.env['FLEET_PR_REVIEW_POLL_MS'] !== undefined,
     githubAppWebhookSecret: process.env['GITHUB_APP_WEBHOOK_SECRET'] || null,
     webhookPublicUrl: webhookPublicUrl(),

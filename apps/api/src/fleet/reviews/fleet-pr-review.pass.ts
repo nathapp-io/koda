@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { bookkeeping } from '../../action-context/audit-coverage';
 import { runAsSystem, runAsSystemWriter } from '../../action-context/action-context';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import type { PrincipalRef } from '../../permissions/permissions.types';
@@ -101,9 +102,7 @@ export class FleetPrReviewPass implements OnModuleInit {
     const now = new Date();
     const remaining = this.limiter.remaining(now);
     if (remaining <= 0) return;
-    const outcome = await this.step(repo, now, remaining, hint);
-    if (cutShortOf(outcome, remaining)) return;
-    await this.stamp(repoId, now);
+    await this.stepAndStamp(repo, now, remaining, hint);
   }
 
   private async pass(now: Date): Promise<void> {
@@ -124,22 +123,37 @@ export class FleetPrReviewPass implements OnModuleInit {
       if (remaining <= 0) return;
       // US-004: a repo an instant run is already reviewing is skipped, not reviewed twice at once, and a
       // skip is not a poll: the repo stays due.
-      const outcome = await this.scheduler.tryRun(repo.id, () => this.step(repo, now, remaining, null));
+      const outcome = await this.scheduler.tryRun(repo.id, () => this.stepAndStamp(repo, now, remaining, null));
       if (outcome === false) continue;
       // Cut short by the cap: heads this repo still had were never looked at, so it stays due too.
       if (cutShortOf(outcome, remaining)) return;
-      await this.stamp(repo.id, now);
     }
+  }
+
+  /**
+   * One repo's step and, unless the budget cut it short, its stamp. Both run inside the repo's own scheduled
+   * run: the scheduler drains the follow-up runs a delivery asked for before `tryRun` answers, and a follow-up
+   * `runRepo` stamps its own, newer pass time — stamping the poller's older `now` after it would move the
+   * repo's polling state backwards.
+   */
+  private async stepAndStamp(repo: FleetRepoRecord, now: Date, remaining: number, hint: ReviewHint): Promise<StepOutcome> {
+    const outcome = await this.step(repo, now, remaining, hint);
+    if (!cutShortOf(outcome, remaining)) await this.stamp(repo.id, now);
+    return outcome;
   }
 
   /**
    * US-003: the repo has had its step, so it is stamped as polled and the next tick skips it until its
    * interval elapses again. A stamp that fails is not fatal: the repo is reviewed again next tick, which
    * is the safe direction, and the pass moves on to the next repo.
+   *
+   * The stamp is bookkeeping, not a domain write: it only starts the repo's next backup interval and records
+   * nothing a reader audits. A dispatch the pass made records `system.pr-review.dispatch` itself, so a quiet
+   * pass (gate turned the repo off, or nothing to dispatch) must not fail its own audit coverage.
    */
   private async stamp(repoId: string, now: Date): Promise<void> {
     try {
-      await this.repos.markAutoReviewPolled(repoId, now);
+      await bookkeeping('fleet.pr-review-poll-stamp', () => this.repos.markAutoReviewPolled(repoId, now));
     } catch (error) {
       this.logger.warn(`Auto-review pass could not stamp repo ${repoId}: ${errorName(error)}`);
     }

@@ -72,6 +72,15 @@ describeIntegration('fleet repo auto-review route (PG)', () => {
     await request(server()).post(`/api/approvals/${id}/decisions`).set(auth(world.tokens.root))
       .send({ decision: 'approve' }).expect(200),
   );
+  /** Waits until a backend is blocked on a lock, so a concurrent write is provably waiting, not racing. */
+  const waitForWaitingBackend = async (): Promise<void> => {
+    for (let attempt = 0; attempt < 150; attempt += 1) {
+      const rows = await db.$queryRaw<Array<{ waiting: number }>>`SELECT count(*)::int AS "waiting" FROM pg_locks WHERE NOT granted`;
+      if ((rows[0]?.waiting ?? 0) > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('no backend became blocked on a lock');
+  };
 
   beforeAll(async () => {
     await resetDb();
@@ -280,6 +289,41 @@ describeIntegration('fleet repo auto-review route (PG)', () => {
 
     expect(body).toMatchObject({ autoReview: false, autoReviewTrigger: 'instant', autoReviewEnabledAt: null });
     expect(await stored(target.id)).toMatchObject({ autoReview: false, autoReviewTrigger: 'instant' });
+  });
+
+  /**
+   * B3: the minutes invariant is decided against the stored trigger, so the row's timing must not change
+   * between that read and the write. The read is a locking read: a concurrent trigger change lands first and
+   * the minutes-only request then validates against the committed trigger. Without the lock it read the old
+   * interval row, waited at its own UPDATE, and stored `instant` beside 30 minutes.
+   */
+  it('B3: refuses minutes that a concurrently committed trigger change made invalid', async () => {
+    const target = await repo({ autoReview: true, autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 5 });
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    // The other writer holds the row and switches it to instant; it commits once the request is provably blocked.
+    const holder = db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "FleetRepo" WHERE "id" = ${target.id} FOR UPDATE`;
+      await held;
+      await tx.fleetRepo.update({
+        where: { id: target.id },
+        data: { autoReviewTrigger: 'instant', autoReviewIntervalMinutes: null },
+      });
+    }, { timeout: 20_000 });
+
+    // Started before the trigger change lands, so the two writes really do overlap.
+    const minutesOnly = new Promise<{ status: number }>((resolve, reject) => {
+      patch(target.id, { enabled: true, intervalMinutes: 30 }).end((error, response) => {
+        if (error) reject(error);
+        else resolve(response as { status: number });
+      });
+    });
+    await waitForWaitingBackend();
+    release();
+    await holder;
+
+    expect((await minutesOnly).status).toBe(400);
+    expect(await stored(target.id)).toMatchObject({ autoReviewTrigger: 'instant', autoReviewIntervalMinutes: null });
   });
 
   it('AC-12: the repo listing answers gitlabWebhookSecretSet false for a GitHub repo', async () => {

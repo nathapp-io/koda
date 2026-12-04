@@ -17,7 +17,7 @@
               <option value="interval">{{ t('fleet.repos.reviewTiming.everyMinutes', { minutes: minutesDraft || effectiveInterval }) }}</option>
               <option value="instant">{{ t('fleet.repos.reviewTiming.instant') }}</option>
             </select>
-            <Input v-if="timingChoice === 'interval'" :model-value="minutesDraft" @update:modelValue="minutesDraft = String($event)" type="number" min="1" max="1440" inputmode="numeric" :aria-label="t('fleet.repos.reviewTiming.intervalMinutes')" />
+            <Input v-if="timingChoice === 'interval'" :model-value="minutesDraft" @update:modelValue="setMinutes($event)" type="number" min="1" max="1440" inputmode="numeric" :aria-label="t('fleet.repos.reviewTiming.intervalMinutes')" />
             <p v-if="timingError" role="alert" class="text-xs text-status-rejected">{{ timingError }}</p>
           </div>
           <div v-if="showGitlabWebhook" class="space-y-2 rounded-md border border-border p-3">
@@ -75,6 +75,12 @@ const schema = toTypedSchema(z.object({
 }))
 const { handleSubmit, resetForm } = useForm({ validationSchema: schema, initialValues: { profiles: '', maxCost: '1' } })
 function setTimingChoice(choice: string) { if (choice === 'default' || choice === 'interval' || choice === 'instant') { timingChoice.value = choice; timingChanged.value = true; timingError.value = '' } }
+/**
+ * Editing the minutes is a timing edit too: a repo already on an interval override opens the dialog on
+ * that choice, so changing its minutes alone must send both timing fields instead of being discarded.
+ * An untouched draft still sends neither (openDialog resets `timingChanged`).
+ */
+function setMinutes(value: string | number) { minutesDraft.value = String(value); timingChanged.value = true; timingError.value = '' }
 function clearSecret() { secretValue.value = ''; secretPending.value = false; secretBusy.value = false; secretError.value = '' }
 function closeDialog() { secretSession += 1; clearSecret(); dialogOpen.value = false }
 function setDialogOpen(open: boolean) { if (open) dialogOpen.value = true; else closeDialog() }

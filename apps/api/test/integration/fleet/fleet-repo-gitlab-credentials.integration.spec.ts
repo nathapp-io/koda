@@ -132,9 +132,12 @@ describeIntegration('fleet repo GitLab credentials (PG)', () => {
       writeTokenExpiresAt: null,
       readTokenInvalidAt: null,
       writeTokenInvalidAt: null,
+      // US-002: the projection also answers whether a review webhook secret is stored — never the secret.
+      webhookSecretSet: false,
     });
     expect(row?.gitlabCredential).not.toHaveProperty('encryptedReadToken');
     expect(row?.gitlabCredential).not.toHaveProperty('encryptedWriteToken');
+    expect(row?.gitlabCredential).not.toHaveProperty('encryptedWebhookSecret');
     expect(row?.host).toBe('https://gitlab.example.com');
   });
 

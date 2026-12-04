@@ -117,7 +117,7 @@ onMounted(() => reload())
     <p v-if="adminOnly" class="text-sm text-muted-foreground">{{ t('fleet.common.adminOnly') }}</p>
 
     <template v-else>
-      <ReviewTimingCard v-if="reviewSettings" :review-settings="reviewSettings" @saved="reviewSettings = $event" />
+      <FleetReviewTimingCard v-if="reviewSettings" :review-settings="reviewSettings" @saved="reviewSettings = $event" />
       <LoadingState v-if="pending && repos.length === 0" />
       <EmptyState v-else-if="repos.length === 0" :message="t('fleet.repos.empty')" />
       <Table v-else>

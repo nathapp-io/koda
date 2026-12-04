@@ -248,7 +248,11 @@ export class FleetReposService {
 
   async configureAutoReview(principal: UserPrincipal | AgentPrincipal, id: string, dto: UpdateAutoReviewDto): Promise<FleetRepoDto> {
     return this.txManager.run(async () => {
-      const row = await this.repo.findById(id);
+      // A locking read: the timing patch is derived from the stored trigger, so a concurrent write must not
+      // land between the read and this write. Without the lock a minutes-only update could validate against
+      // an interval row another request had already switched to `instant` (or cleared), leaving minutes
+      // stored beside a non-interval trigger — which the invariant forbids.
+      const row = await this.repo.lockById(id);
       if (!row) throw new NotFoundAppException({}, 'fleet.repos');
       const patch: AutoReviewPatch = dto.enabled
         ? { autoReview: true }

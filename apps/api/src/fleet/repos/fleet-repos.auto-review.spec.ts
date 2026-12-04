@@ -11,7 +11,7 @@ describe('FleetReposService.configureAutoReview', () => {
     autoReviewProfiles: ['stored'], autoReviewMaxCostUsd: '3.2500', autoReviewEnabledById: null,
     autoReviewEnabledByType: null, autoReviewEnabledAt: null, ...overrides,
   });
-  let repo: { findById: ReturnType<typeof vi.fn>; updateAutoReview: ReturnType<typeof vi.fn> };
+  let repo: { lockById: ReturnType<typeof vi.fn>; updateAutoReview: ReturnType<typeof vi.fn> };
   let tx: { run: ReturnType<typeof vi.fn> };
   let audit: { record: ReturnType<typeof vi.fn> };
   let permissions: { canHoldKey: ReturnType<typeof vi.fn> };
@@ -26,7 +26,7 @@ describe('FleetReposService.configureAutoReview', () => {
     service().configureAutoReview(principal(actorType), 'r1', { enabled, ...extra } as UpdateAutoReviewDto);
 
   beforeEach(() => {
-    repo = { findById: vi.fn().mockResolvedValue(row()), updateAutoReview: vi.fn().mockImplementation(async (_id, patch) => row(patch)) };
+    repo = { lockById: vi.fn().mockResolvedValue(row()), updateAutoReview: vi.fn().mockImplementation(async (_id, patch) => row(patch)) };
     tx = { run: vi.fn((fn: () => Promise<unknown>) => fn()) };
     audit = { record: vi.fn() };
     permissions = { canHoldKey: vi.fn().mockResolvedValue(true) };
@@ -39,7 +39,7 @@ describe('FleetReposService.configureAutoReview', () => {
   it('AC-3 attributes agent callers', async () => { await configure(true, {}, 'agent'); expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({ autoReviewEnabledById: 'a1', autoReviewEnabledByType: 'AGENT' })); });
   it('AC-4/AC-5 sets activation time once and preserves it on re-save', async () => {
     await configure(true); expect(repo.updateAutoReview.mock.calls[0][1].autoReviewEnabledAt).toBeInstanceOf(Date);
-    const enabledAt = new Date('2026-11-01T00:00:00Z'); repo.findById.mockResolvedValue(row({ autoReview: true, autoReviewEnabledAt: enabledAt }));
+    const enabledAt = new Date('2026-11-01T00:00:00Z'); repo.lockById.mockResolvedValue(row({ autoReview: true, autoReviewEnabledAt: enabledAt }));
     await configure(true); expect(repo.updateAutoReview.mock.calls[1][1].autoReviewEnabledAt).toBe(enabledAt);
   });
   it('AC-6 keeps omitted fields when enabling', async () => { await configure(true); expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.not.objectContaining({ autoReviewProfiles: expect.anything(), autoReviewMaxCostUsd: expect.anything() })); });
@@ -49,23 +49,23 @@ describe('FleetReposService.configureAutoReview', () => {
     expect(repo.updateAutoReview.mock.calls[0][1]).not.toHaveProperty('autoReviewProfiles');
   });
   it('AC-1: enables auto-review for GitLab with credentials and attributes principal id', async () => {
-    repo.findById.mockResolvedValue(row({ provider: 'gitlab', githubInstallationId: null, gitlabCredential: {} }));
+    repo.lockById.mockResolvedValue(row({ provider: 'gitlab', githubInstallationId: null, gitlabCredential: {} }));
     await configure(true);
     expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({ autoReview: true, autoReviewEnabledById: 'u1' }));
   });
   it('AC-2: refuses GitLab without credentials before update or audit', async () => {
-    repo.findById.mockResolvedValue(row({ provider: 'gitlab', githubInstallationId: null, gitlabCredential: null }));
+    repo.lockById.mockResolvedValue(row({ provider: 'gitlab', githubInstallationId: null, gitlabCredential: null }));
     await expect(configure(true)).rejects.toMatchObject({ reason: 'gitlab credentials required', status: 422 });
     expect(repo.updateAutoReview).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
   it('AC-3: refuses GitLab with no credential field', async () => {
     const { gitlabCredential: _ignored, ...gitlabRow } = row({ provider: 'gitlab', githubInstallationId: null, gitlabCredential: {} });
-    repo.findById.mockResolvedValue(gitlabRow);
+    repo.lockById.mockResolvedValue(gitlabRow);
     await expect(configure(true)).rejects.toMatchObject({ reason: 'gitlab credentials required' });
   });
   it('preserves GitHub installation refusal', async () => {
-    repo.findById.mockResolvedValue(row({ githubInstallationId: null }));
+    repo.lockById.mockResolvedValue(row({ githubInstallationId: null }));
     await expect(configure(true)).rejects.toMatchObject({ reason: 'github app required', status: 422 });
   });
   it('AC-11/AC-12 rejects reserved profiles and duplicates', async () => {
@@ -78,8 +78,17 @@ describe('FleetReposService.configureAutoReview', () => {
     expect(permissions.canHoldKey).toHaveBeenCalledWith({ type: actorType === 'user' ? 'USER' : 'AGENT', id: actorType === 'user' ? 'u1' : 'a1' }, 'fleet.job.dispatch', { projectId: 'p1' });
   });
   it('AC-14 404s an unknown repo with fleet.repos key', async () => {
-    repo.findById.mockResolvedValue(null);
+    repo.lockById.mockResolvedValue(null);
     await expect(configure(true)).rejects.toMatchObject({ name: 'NotFoundAppException', prefix: 'fleet.repos' });
+  });
+  /**
+   * B3: the row is read with the locking read, so a concurrent trigger change cannot land between the read
+   * and the write this patch is derived from (the timing invariant is checked against the stored trigger).
+   * The integration spec `fleet-repo-auto-review-route` proves the concurrency itself.
+   */
+  it('B3: derives the patch from the repo row’s locking read', async () => {
+    await configure(true, { trigger: 'interval', intervalMinutes: 30 });
+    expect(repo.lockById).toHaveBeenCalledWith('r1');
   });
   /**
    * US-002: the per-repo timing. A stored `autoReviewIntervalMinutes` is non-null only while the
@@ -103,7 +112,7 @@ describe('FleetReposService.configureAutoReview', () => {
     });
 
     it('AC-9: an instant trigger clears the stored minutes', async () => {
-      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 }));
+      repo.lockById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 }));
       await configure(true, { trigger: 'instant' });
       expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({
         autoReviewTrigger: 'instant', autoReviewIntervalMinutes: null,
@@ -111,7 +120,7 @@ describe('FleetReposService.configureAutoReview', () => {
     });
 
     it('AC-9: a null trigger follows the instance default and clears the stored minutes', async () => {
-      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 }));
+      repo.lockById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 }));
       await configure(true, { trigger: null });
       expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({
         autoReviewTrigger: null, autoReviewIntervalMinutes: null,
@@ -119,21 +128,21 @@ describe('FleetReposService.configureAutoReview', () => {
     });
 
     it('AC-10: a body without timing keeps the stored trigger', async () => {
-      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'instant' }));
+      repo.lockById.mockResolvedValue(row({ autoReviewTrigger: 'instant' }));
       await configure(true);
       expect(repo.updateAutoReview.mock.calls[0][1]).not.toHaveProperty('autoReviewTrigger');
       expect(repo.updateAutoReview.mock.calls[0][1]).not.toHaveProperty('autoReviewIntervalMinutes');
     });
 
     it('AC-11: disabling keeps the stored trigger', async () => {
-      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'instant' }));
+      repo.lockById.mockResolvedValue(row({ autoReviewTrigger: 'instant' }));
       await configure(false);
       expect(repo.updateAutoReview.mock.calls[0][1]).not.toHaveProperty('autoReviewTrigger');
       expect(repo.updateAutoReview.mock.calls[0][1]).not.toHaveProperty('autoReviewIntervalMinutes');
     });
 
     it('AC-11: disabling still applies a timing change the body names', async () => {
-      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 }));
+      repo.lockById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 }));
       await configure(false, { trigger: 'instant' });
       expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({
         autoReview: false, autoReviewTrigger: 'instant', autoReviewIntervalMinutes: null,
@@ -141,7 +150,7 @@ describe('FleetReposService.configureAutoReview', () => {
     });
 
     it('keeps the stored trigger and stores minutes when only minutes are given', async () => {
-      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 5 }));
+      repo.lockById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 5 }));
       await configure(true, { intervalMinutes: 120 });
       expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({
         autoReviewIntervalMinutes: 120,
@@ -150,7 +159,7 @@ describe('FleetReposService.configureAutoReview', () => {
     });
 
     it('refuses minutes when the stored trigger is instant', async () => {
-      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'instant' }));
+      repo.lockById.mockResolvedValue(row({ autoReviewTrigger: 'instant' }));
       await expect(configure(true, { intervalMinutes: 120 }))
         .rejects.toMatchObject({ name: 'ValidationAppException', prefix: 'fleet.autoReviewTiming' });
       expect(repo.updateAutoReview).not.toHaveBeenCalled();
@@ -162,7 +171,7 @@ describe('FleetReposService.configureAutoReview', () => {
     });
 
     it('clears the stored minutes when the body names null minutes', async () => {
-      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 }));
+      repo.lockById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 }));
       await configure(true, { intervalMinutes: null });
       expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({
         autoReviewIntervalMinutes: null,

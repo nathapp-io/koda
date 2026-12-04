@@ -62,7 +62,7 @@ async function save(): Promise<void> {
       </label>
       <p v-if="trigger === 'instant'" class="pl-6 text-sm text-muted-foreground">{{ t('fleet.repos.reviewTiming.backup', { minutes: reviewSettings.intervalMinutes }) }}</p>
     </fieldset>
-    <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+    <p v-if="error" role="alert" class="text-sm text-status-rejected">{{ error }}</p>
     <p v-if="notice" role="status" class="text-sm text-muted-foreground">{{ notice }}</p>
     <div class="space-y-2 text-sm text-muted-foreground">
       <div v-if="reviewSettings.githubWebhookUrl">

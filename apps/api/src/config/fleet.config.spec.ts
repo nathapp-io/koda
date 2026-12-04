@@ -100,6 +100,23 @@ describe('fleet config', () => {
     expect(fleetConfig().prReviewLegacyPollMsSet).toBe(true);
   });
 
+  /**
+   * B4: Joi accepts numeric notation (`6e4` is 60000 and passes the 10000..3600000 rule), so the reader has
+   * to keep the value Joi validated. `parseInt` read only the prefix, loading 6 ms — a value below both
+   * bounds that no validation refused.
+   */
+  it.each([
+    ['FLEET_PR_REVIEW_TICK_MS', 'prReviewTickMs', '6e4', 60_000],
+    ['FLEET_PR_REVIEW_TICK_MS', 'prReviewTickMs', '3.6e6', 3_600_000],
+    ['FLEET_PR_REVIEW_TICK_MS', 'prReviewTickMs', '10000.0', 10_000],
+    ['FLEET_PR_REVIEW_CLAIM_STALE_MS', 'prReviewClaimStaleMs', '6e5', 600_000],
+    ['FLEET_PR_REVIEW_CLAIM_STALE_MS', 'prReviewClaimStaleMs', '8.64e7', 86_400_000],
+  ] as const)('B4: validates %s and resolves %s from %s (numeric notation)', (key, field, raw, expected) => {
+    process.env[key] = raw;
+    expect(validate({ ...BASE, [key]: raw })[key]).toBe(expected);
+    expect(fleetConfig()[field]).toBe(expected);
+  });
+
   it('AC-10: strips a trailing slash from the public webhook base URL', () => {
     process.env.FLEET_WEBHOOK_PUBLIC_URL = 'https://koda.example/api/';
     expect(fleetConfig().webhookPublicUrl).toBe('https://koda.example/api');

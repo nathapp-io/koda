@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { currentBookkeepingReason, noteAuditWrite, type BookkeepingReason } from '../../action-context/audit-coverage';
 import { currentContext, type ActionContext } from '../../action-context/action-context';
 import { testFleetConfig } from '../../common/test-helpers/fleet-config';
 import type { PrincipalRef } from '../../permissions/permissions.types';
@@ -57,10 +58,19 @@ function build(options: BuildOptions = {}) {
   const running = options.runningRepos ?? [];
   const gate = options.gate ?? { check: vi.fn(async () => ENABLER) };
   const contexts: (ActionContext | undefined)[] = [];
+  /** The bookkeeping reason active at each stamp, so a test can pin that the stamp is marked as such. */
+  const stampReasons: (BookkeepingReason | undefined)[] = [];
   const repoService = {
     listDueAutoReviewRepos: vi.fn(async () => [...listed]),
+    /** US-004: `runRepo`'s own read, so a follow-up run the scheduler owes can run inside these tests. */
+    findAutoReviewRepo: vi.fn(async (repoId: string) => listed.find((row) => row.id === repoId) ?? null),
     markAutoReviewPolled: vi.fn(async (repoId: string) => {
+      stampReasons.push(currentBookkeepingReason());
       if (options.stampFailsFor?.includes(repoId) === true) throw new Error('stamp boom');
+      // The real write counts into the entry point's audit scope through the Prisma write guard. Counting it
+      // here is what makes a pass that only stamped fail with UnauditedWriteError when the stamp is not
+      // marked as bookkeeping (B5).
+      noteAuditWrite('FleetRepo.update');
     }),
   };
   const settings = { get: vi.fn(async () => ({ ...SETTING, ...options.setting })) };
@@ -129,7 +139,7 @@ function build(options: BuildOptions = {}) {
     (dispatcher.dispatchRepo.mock.calls[call][2] as { remaining: number }).remaining;
   const optionsSeenBy = (call: number) => dispatcher.dispatchRepo.mock.calls[call][2];
   return {
-    pass, repoService, settings, gate, github, dispatcher, config, scheduler, limiter, sleep,
+    pass, repoService, settings, gate, github, dispatcher, config, scheduler, limiter, sleep, stampReasons,
     contextSeenBy: (call: number) => contexts[call],
     repoSeenBy, remainingSeenBy, optionsSeenBy,
   };
@@ -429,6 +439,51 @@ describe('FleetPrReviewPass.run', () => {
 
       expect(h.optionsSeenBy(0)).toMatchObject({ claimStaleMs: CLAIM_STALE_MS });
       expect(h.optionsSeenBy(0)).not.toHaveProperty('pollMs');
+    });
+
+    /**
+     * B5: the stamp is a counted domain write (`FleetRepo.update`). A pass that stamped and dispatched
+     * nothing recorded no audit entry, so it rejected with UnauditedWriteError in throw mode and logged an
+     * audit violation in production. The write is bookkeeping, marked with its own reason.
+     */
+    it('B5: a quiet pass that only stamps settles under the real audit guard', async () => {
+      const h = build({ gate: { check: vi.fn(async () => null) } });
+
+      // The pass runs in the writer's audit scope, which rejects a pass that wrote and recorded nothing.
+      await expect(h.pass.run(NOW)).resolves.toBeUndefined();
+      expect(h.gate.check).toHaveBeenCalledTimes(1);
+      expect(h.dispatcher.dispatchRepo).not.toHaveBeenCalled();
+      expect(h.repoService.markAutoReviewPolled).toHaveBeenCalledWith('r1', NOW);
+      // The stamp runs as that bookkeeping reason, which is what keeps it out of the scope's tally.
+      expect(h.stampReasons).toEqual(['fleet.pr-review-poll-stamp']);
+    });
+
+    /**
+     * B7: the stamp belongs to the run that made it. `tryRun` awaits the follow-up runs a delivery asked
+     * for before it answers, and a follow-up `runRepo` stamps a newer pass time; stamping the poller's older
+     * `now` afterwards moved the repo's polling state backwards.
+     */
+    it('B7: writes the poller’s stamp inside its own run, before a follow-up run a delivery asked for', async () => {
+      const h = build();
+      // The real scheduler drains the follow-ups a request made during the run: `runRepo` runs before
+      // `tryRun` answers, exactly as ReviewRepoScheduler.tryRun does.
+      h.scheduler.tryRun.mockImplementation(async (repoId: string, fn: () => Promise<unknown>) => {
+        const outcome = await fn();
+        await h.pass.runRepo(repoId, { prNumber: 7, headSha: 'sha7' });
+        return outcome;
+      });
+
+      await h.pass.run(NOW);
+
+      const stamps = h.repoService.markAutoReviewPolled.mock.calls;
+      const stampOrders = h.repoService.markAutoReviewPolled.mock.invocationCallOrder;
+      const followUpStart = h.repoService.findAutoReviewRepo.mock.invocationCallOrder[0];
+      expect(stamps).toHaveLength(2);
+      expect(stamps[0][1]).toBe(NOW);
+      // The poller's stamp precedes the follow-up run; the follow-up's own stamp is the last write, so the
+      // stored time is the newer one and not the poller's older pass time.
+      expect(stampOrders[0]).toBeLessThan(followUpStart);
+      expect(stampOrders[1]).toBeGreaterThan(followUpStart);
     });
   });
 
