@@ -47,6 +47,12 @@ export interface GitLabCredentialView {
   writeTokenExpiresAt: Date | null;
   readTokenInvalidAt: Date | null;
   writeTokenInvalidAt: Date | null;
+  /**
+   * US-002: whether the connection carries a stored GitLab webhook secret, so the admin page can offer
+   * "Regenerate" instead of "Create". The encrypted secret itself never leaves the store, so this is a
+   * projection of `encryptedWebhookSecret !== null` and not the column.
+   */
+  webhookSecretSet: boolean;
 }
 
 export interface FleetRepoRecord {
@@ -121,6 +127,7 @@ export interface GitLabRemoteIdentity {
 
 export type AutoReviewPatch = Partial<Pick<FleetRepoRecord,
   'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt'
+  | 'autoReviewTrigger' | 'autoReviewIntervalMinutes'
 >>;
 
 export interface IFleetRepoRepository {

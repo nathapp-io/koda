@@ -81,6 +81,95 @@ describe('FleetReposService.configureAutoReview', () => {
     repo.findById.mockResolvedValue(null);
     await expect(configure(true)).rejects.toMatchObject({ name: 'NotFoundAppException', prefix: 'fleet.repos' });
   });
+  /**
+   * US-002: the per-repo timing. A stored `autoReviewIntervalMinutes` is non-null only while the
+   * stored `autoReviewTrigger` is `interval`, so the two fields are decided together: a trigger that
+   * is not `interval` clears the minutes, and minutes that the resulting trigger cannot carry are a
+   * 400 before anything is written.
+   */
+  describe('US-002 timing', () => {
+    it('AC-7: stores interval with the body minutes', async () => {
+      await configure(true, { trigger: 'interval', intervalMinutes: 30 });
+      expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({
+        autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30,
+      }));
+    });
+
+    it('AC-8: refuses minutes with an instant trigger before writing or auditing', async () => {
+      await expect(configure(true, { trigger: 'instant', intervalMinutes: 30 }))
+        .rejects.toMatchObject({ name: 'ValidationAppException', prefix: 'fleet.autoReviewTiming', httpStatus: 400 });
+      expect(repo.updateAutoReview).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('AC-9: an instant trigger clears the stored minutes', async () => {
+      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 }));
+      await configure(true, { trigger: 'instant' });
+      expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({
+        autoReviewTrigger: 'instant', autoReviewIntervalMinutes: null,
+      }));
+    });
+
+    it('AC-9: a null trigger follows the instance default and clears the stored minutes', async () => {
+      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 }));
+      await configure(true, { trigger: null });
+      expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({
+        autoReviewTrigger: null, autoReviewIntervalMinutes: null,
+      }));
+    });
+
+    it('AC-10: a body without timing keeps the stored trigger', async () => {
+      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'instant' }));
+      await configure(true);
+      expect(repo.updateAutoReview.mock.calls[0][1]).not.toHaveProperty('autoReviewTrigger');
+      expect(repo.updateAutoReview.mock.calls[0][1]).not.toHaveProperty('autoReviewIntervalMinutes');
+    });
+
+    it('AC-11: disabling keeps the stored trigger', async () => {
+      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'instant' }));
+      await configure(false);
+      expect(repo.updateAutoReview.mock.calls[0][1]).not.toHaveProperty('autoReviewTrigger');
+      expect(repo.updateAutoReview.mock.calls[0][1]).not.toHaveProperty('autoReviewIntervalMinutes');
+    });
+
+    it('AC-11: disabling still applies a timing change the body names', async () => {
+      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 }));
+      await configure(false, { trigger: 'instant' });
+      expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({
+        autoReview: false, autoReviewTrigger: 'instant', autoReviewIntervalMinutes: null,
+      }));
+    });
+
+    it('keeps the stored trigger and stores minutes when only minutes are given', async () => {
+      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 5 }));
+      await configure(true, { intervalMinutes: 120 });
+      expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({
+        autoReviewIntervalMinutes: 120,
+      }));
+      expect(repo.updateAutoReview.mock.calls[0][1]).not.toHaveProperty('autoReviewTrigger');
+    });
+
+    it('refuses minutes when the stored trigger is instant', async () => {
+      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'instant' }));
+      await expect(configure(true, { intervalMinutes: 120 }))
+        .rejects.toMatchObject({ name: 'ValidationAppException', prefix: 'fleet.autoReviewTiming' });
+      expect(repo.updateAutoReview).not.toHaveBeenCalled();
+    });
+
+    it('refuses minutes when the body trigger is null', async () => {
+      await expect(configure(true, { trigger: null, intervalMinutes: 120 }))
+        .rejects.toMatchObject({ name: 'ValidationAppException', prefix: 'fleet.autoReviewTiming' });
+    });
+
+    it('clears the stored minutes when the body names null minutes', async () => {
+      repo.findById.mockResolvedValue(row({ autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 }));
+      await configure(true, { intervalMinutes: null });
+      expect(repo.updateAutoReview).toHaveBeenCalledWith('r1', expect.objectContaining({
+        autoReviewIntervalMinutes: null,
+      }));
+    });
+  });
+
   it('AC-15 records audit in the transaction containing update', async () => {
     const events: string[] = [];
     tx.run.mockImplementation(async (fn) => { events.push('begin'); const value = await fn(); events.push('end'); return value; });
@@ -116,5 +205,26 @@ describe('UpdateAutoReviewDto validation', () => {
 
   it.each([true, false])('rejects an explicit null maxCostUsd when enabled is %s', (enabled) => {
     expect(errors({ enabled, maxCostUsd: null as never }).map((error) => error.property)).toEqual(['maxCostUsd']);
+  });
+
+  /** US-002: the per-repo timing. `null` is a value here — follow the instance default — so it passes. */
+  it('accepts both triggers and an explicit null trigger', () => {
+    expect(errors({ trigger: 'interval' })).toHaveLength(0);
+    expect(errors({ trigger: 'instant' })).toHaveLength(0);
+    expect(errors({ trigger: null })).toHaveLength(0);
+  });
+
+  it.each(['sometimes', '', 'INTERVAL', 1])('rejects the trigger %o', (trigger) => {
+    expect(errors({ trigger: trigger as never }).map((error) => error.property)).toEqual(['trigger']);
+  });
+
+  it('accepts minutes in range and an explicit null', () => {
+    expect(errors({ intervalMinutes: 1 })).toHaveLength(0);
+    expect(errors({ intervalMinutes: 1440 })).toHaveLength(0);
+    expect(errors({ intervalMinutes: null })).toHaveLength(0);
+  });
+
+  it.each([0, 1441, 5.5, -1, '30'])('rejects the minutes %o', (intervalMinutes) => {
+    expect(errors({ intervalMinutes: intervalMinutes as never }).map((error) => error.property)).toEqual(['intervalMinutes']);
   });
 });

@@ -244,6 +244,7 @@ export class FleetReposService {
       const patch: AutoReviewPatch = dto.enabled
         ? { autoReview: true }
         : { autoReview: false, autoReviewEnabledById: null, autoReviewEnabledByType: null, autoReviewEnabledAt: null };
+      Object.assign(patch, autoReviewTimingPatch(row, dto));
 
       if (dto.enabled) {
         if (row.provider === 'github' && row.githubInstallationId === null) throw new AutoReviewException('github app required');
@@ -792,4 +793,32 @@ export class FleetReposService {
 /** A repo row without its credential summary: the summary is not part of the row's identity. */
 function withoutCredential(row: FleetRepoRecord | null): FleetRepoRecord | null {
   return row === null ? null : { ...row, gitlabCredential: undefined };
+}
+
+/**
+ * US-002: the timing half of an auto-review patch, decided together because the two columns are one
+ * setting.
+ *
+ * A field the body omits keeps what the repo stores; an explicit `null` means "follow the instance
+ * default", and both are applied whether the switch is being turned on or off. A stored
+ * `autoReviewIntervalMinutes` is non-null only while the stored `autoReviewTrigger` is `interval`, so
+ * a trigger that is not `interval` clears the minutes and the patch never leaves the two disagreeing.
+ * Minutes the resulting trigger cannot carry are refused here — the body's trigger when it names one,
+ * else the stored one — before anything is written or audited.
+ */
+function autoReviewTimingPatch(
+  row: Pick<FleetRepoRecord, 'autoReviewTrigger' | 'autoReviewIntervalMinutes'>,
+  dto: UpdateAutoReviewDto,
+): AutoReviewPatch {
+  const resultingTrigger = dto.trigger === undefined ? (row.autoReviewTrigger ?? null) : dto.trigger;
+  if (dto.intervalMinutes !== undefined && dto.intervalMinutes !== null && resultingTrigger !== 'interval') {
+    throw new ValidationAppException({}, 'fleet.autoReviewTiming');
+  }
+
+  const patch: AutoReviewPatch = {};
+  if (dto.trigger !== undefined) patch.autoReviewTrigger = dto.trigger;
+  if (dto.intervalMinutes !== undefined) patch.autoReviewIntervalMinutes = dto.intervalMinutes;
+  // The invariant: a stored interval is non-null only while the stored trigger is `interval`.
+  if (dto.trigger !== undefined && dto.trigger !== 'interval') patch.autoReviewIntervalMinutes = null;
+  return patch;
 }

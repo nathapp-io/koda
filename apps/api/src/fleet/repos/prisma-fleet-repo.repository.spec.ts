@@ -83,3 +83,52 @@ describe('PrismaFleetRepoRepository.findGitLabByRemote', () => {
     expect(queryRaw).not.toHaveBeenCalled();
   });
 });
+/**
+ * US-002 AC-12: the webhook secret is projected as a boolean, never as the ciphertext. The admin page
+ * has to know whether a repo has a secret (to offer "Regenerate"), and the encrypted column holds it:
+ * the read answers `webhookSecretSet` and drops the column, so no answer can leak the ciphertext.
+ */
+describe('PrismaFleetRepoRepository gitlab webhook secret projection', () => {
+  function buildRead(row: Record<string, unknown>) {
+    const findUnique = vi.fn(async (_args: Record<string, unknown>) => row);
+    const repo = new PrismaFleetRepoRepository({
+      client: { fleetRepo: { findUnique } },
+    } as unknown as PrismaService<PrismaClient>);
+    return { repo, findUnique };
+  }
+
+  const gitlabRow = (encryptedWebhookSecret: string | null): Record<string, unknown> => ({
+    ...repoRow('r1'),
+    gitlabCredential: {
+      gitlabProjectId: 42, readTokenUsername: 'koda-read', writeTokenUsername: 'koda-bot',
+      writeTokenIsBot: true, readTokenExpiresAt: null, writeTokenExpiresAt: null,
+      readTokenInvalidAt: null, writeTokenInvalidAt: null, encryptedWebhookSecret,
+    },
+  });
+
+  it('answers webhookSecretSet true without carrying the ciphertext', async () => {
+    const { repo } = buildRead(gitlabRow('enc-secret-ciphertext'));
+
+    const found = await repo.findById('r1');
+
+    expect(found?.gitlabCredential?.webhookSecretSet).toBe(true);
+    expect(found?.gitlabCredential).not.toHaveProperty('encryptedWebhookSecret');
+    expect(JSON.stringify(found)).not.toContain('enc-secret-ciphertext');
+  });
+
+  it('answers webhookSecretSet false when the column is null', async () => {
+    const { repo } = buildRead(gitlabRow(null));
+
+    expect((await repo.findById('r1'))?.gitlabCredential?.webhookSecretSet).toBe(false);
+  });
+
+  it('selects the encrypted column without selecting anything it must not answer', async () => {
+    const { repo, findUnique } = buildRead(gitlabRow(null));
+
+    await repo.findById('r1');
+
+    // The select names the boolean's source; the token columns are not part of it either.
+    expect(JSON.stringify(findUnique.mock.calls[0][0])).toContain('encryptedWebhookSecret');
+    expect(JSON.stringify(findUnique.mock.calls[0][0])).not.toContain('encryptedReadToken');
+  });
+});

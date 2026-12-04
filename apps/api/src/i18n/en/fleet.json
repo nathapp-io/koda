@@ -21,6 +21,11 @@
     "gitlab_project_mismatch": "The GitLab token belongs to another project"
   },
   "autoReview": { "422": "Auto-review cannot be configured: {reason}." },
+  "autoReviewTiming": { "-2": "Interval minutes can only be set while the trigger is \"interval\"" },
+  "reviewSettings": {
+    "trigger": "Trigger must be \"interval\" or \"instant\"",
+    "intervalMinutes": "Interval minutes must be a whole number from 1 to 1440"
+  },
   "fixChecks": { "422": "Detected checks cannot be trusted: {reason}." },
   "fixUnprotected": { "422": "FIX on an unprotected default branch cannot be allowed: {reason}." },
   "ruleOverride": { "-2": "Invalid rule override: {reason}", "400": "Invalid rule override: {reason}" },

@@ -22,6 +22,7 @@ import { retentionConfig } from '../../config/retention.config';
 import { LIVE_CFG, ILiveConfig } from '../../config/live.config';
 import { WEBHOOK_CFG, IWebhookConfig } from '../../config/webhook.config';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
+import { EMAIL_CFG, type IEmailConfig } from '../../config/email.config';
 import {
   IProviderCredentialsConfig,
   PROVIDER_CREDENTIALS_CFG,
@@ -181,6 +182,21 @@ export const mockWebhookConfig: IWebhookConfig = {
 
 export const mockFleetConfig: IFleetConfig = testFleetConfig();
 
+/**
+ * `EMAIL_CFG` is provided by the global `ConfigBridgeModule` in the running app, and the fleet review
+ * timing reads the web public URL from it. A module spec that reaches `FleetReposModule` needs it, so
+ * it is stubbed here beside the other global configs rather than in each spec.
+ */
+export const mockEmailConfig: IEmailConfig = {
+  webPublicUrl: null,
+  smtpUrl: null,
+  from: null,
+  delaySec: 300,
+  approvalDelaySec: 60,
+  maxAttempts: 5,
+  inviteTtlDays: 7,
+};
+
 /** Provider credential vault (US-001): off by default, exactly as an unset env value behaves. */
 export const mockProviderCredentialsConfig: IProviderCredentialsConfig = { encryptionKey: undefined };
 
@@ -222,9 +238,10 @@ export const mockTwoFactorConfig: ITwoFactorConfig = { encryptionKey: undefined 
     { provide: LIVE_CFG, useValue: mockLiveConfig },
     { provide: WEBHOOK_CFG, useValue: mockWebhookConfig },
     { provide: FLEET_CFG, useValue: mockFleetConfig },
+    { provide: EMAIL_CFG, useValue: mockEmailConfig },
     { provide: PROVIDER_CREDENTIALS_CFG, useValue: mockProviderCredentialsConfig },
     { provide: TWO_FACTOR_CFG, useValue: mockTwoFactorConfig },
   ],
-  exports: [AuditRecorder, PrismaService, TRANSACTION_MANAGER, ConfigModule, AgentsService, CacheManager, OutboxService, PREFERENCE_SERVICE, NOTIFY_SERVICE, EmailAvailability, EmailScheduleService, PermissionService, MembershipService, RoleAdminService, AfterCommitService, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG],
+  exports: [AuditRecorder, PrismaService, TRANSACTION_MANAGER, ConfigModule, AgentsService, CacheManager, OutboxService, PREFERENCE_SERVICE, NOTIFY_SERVICE, EmailAvailability, EmailScheduleService, PermissionService, MembershipService, RoleAdminService, AfterCommitService, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, EMAIL_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG],
 })
 export class GlobalStubsModule {}

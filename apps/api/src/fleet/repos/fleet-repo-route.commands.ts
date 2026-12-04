@@ -6,8 +6,10 @@ import { redactSecret } from '../../approvals/route/redact-secret';
 import { routeCommand } from '../../approvals/route/route-command';
 import { ActorPrincipalLoader } from '../../auth/principal/actor-principal.loader';
 import { FleetReposService } from './fleet-repos.service';
+import { FleetReviewSettingsService } from './fleet-review-settings.service';
 import { CreateFleetRepoDto } from './dto/create-fleet-repo.dto';
 import { FleetRepoDto } from './dto/fleet-repo.dto';
+import { FleetReviewSettingsDto, UpdateReviewSettingsDto } from './dto/review-settings.dto';
 import { RepoCheckResultDto } from './dto/repo-check-result.dto';
 import { UpdateAutoReviewDto } from './dto/update-auto-review.dto';
 import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
@@ -25,7 +27,18 @@ export const FLEET_REPO_ROUTE_VARIANTS = {
   gitlabCredentials: 'rest:fleet-repos.gitlab-credentials',
   ruleOverrideSet: 'rest:fleet-repos.rule-override.set',
   ruleOverrideClear: 'rest:fleet-repos.rule-override.clear',
+  /** US-002: the instance-wide review timing, whose route has no id at all. */
+  reviewSettings: 'rest:fleet-repos.review-settings',
 } as const;
+
+/**
+ * US-002: the review-settings route's frozen input. The body is handed over as `{ settings }`, the
+ * way the instance-security routes hand theirs over, so the command owns its validation and a body
+ * the pipe would refuse is refused here too.
+ */
+interface ReviewSettingsInput {
+  settings: UpdateReviewSettingsDto;
+}
 
 /** The `{ id, patch }` input the auto-review route freezes: an id-addressed write with a body. */
 interface AutoReviewInput {
@@ -67,6 +80,8 @@ export class FleetRepoRouteCommands implements OnModuleInit {
     private readonly commands: ApprovalCommandRegistry,
     private readonly repos: FleetReposService,
     private readonly loader: ActorPrincipalLoader,
+    /** US-002: the instance-wide review timing behind the settings route. */
+    private readonly settings: FleetReviewSettingsService,
   ) {}
 
   onModuleInit(): void {
@@ -159,6 +174,21 @@ export class FleetRepoRouteCommands implements OnModuleInit {
       key: 'fleet.repo.rules.configure', variant: FLEET_REPO_ROUTE_VARIANTS.ruleOverrideClear,
       parse: (input) => parseRouteInput(input, ['id']),
       run: (principal, input) => this.repos.clearRuleOverride(principal, input.id),
+      toResult: (result) => result,
+    }, this.loader));
+    // US-002: the instance review timing. It holds the same key as the repo writes — the same
+    // permission configures when auto-review runs, for a repo or for the whole instance — but its own
+    // variant, so an approval frozen for a repo never runs the instance setting and vice versa.
+    this.commands.register(routeCommand<ReviewSettingsInput, FleetReviewSettingsDto>({
+      key: 'fleet.repo.review.configure', variant: FLEET_REPO_ROUTE_VARIANTS.reviewSettings,
+      parse: (input) => {
+        parseRouteInput(input, []);
+        const source = input as Record<string, unknown>;
+        // The route hands the body over as `{ settings }`, so a frozen input without that key is not
+        // one this command can run: it would otherwise update the instance with an empty body.
+        return { settings: parseBody(UpdateReviewSettingsDto, source['settings']) };
+      },
+      run: (principal, input) => this.settings.update(principal, input.settings),
       toResult: (result) => result,
     }, this.loader));
   }

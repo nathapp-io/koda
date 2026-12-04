@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { gitlabTokenStatus } from '../../git-broker/gitlab-repo-credentials';
+import type { ReviewTrigger } from '../../reviews/review-timing';
+import { REVIEW_INTERVAL_MAX_MINUTES, REVIEW_INTERVAL_MIN_MINUTES, REVIEW_TRIGGERS } from '../domain/fleet-review-setting.domain';
 import type { FleetRepoRecord, FleetRepoRuleOverrideRecord, GitLabCredentialView } from '../domain/fleet-repo.domain';
 
 /** One rule file of a repo's override: its path under the rules directory and its body. */
@@ -138,6 +140,17 @@ export class FleetRepoDto {
   @ApiPropertyOptional({ nullable: true }) declare autoReviewEnabledById: string | null;
   @ApiPropertyOptional({ enum: ['USER', 'AGENT'], nullable: true }) declare autoReviewEnabledByType: 'USER' | 'AGENT' | null;
   @ApiPropertyOptional({ nullable: true }) declare autoReviewEnabledAt: string | null;
+  @ApiPropertyOptional({ enum: REVIEW_TRIGGERS, nullable: true, description: 'This repo\'s review trigger; null follows the instance default' })
+  declare autoReviewTrigger: ReviewTrigger | null;
+  @ApiPropertyOptional({
+    type: Number, nullable: true, minimum: REVIEW_INTERVAL_MIN_MINUTES, maximum: REVIEW_INTERVAL_MAX_MINUTES,
+    description: 'This repo\'s backup interval in minutes; null follows the instance default',
+  })
+  declare autoReviewIntervalMinutes: number | null;
+  @ApiPropertyOptional({ nullable: true, description: 'When the backup poller last ran this repo (ISO 8601)' })
+  declare autoReviewLastPolledAt: string | null;
+  @ApiProperty({ description: 'Whether the repo\'s GitLab connection has a stored webhook secret; always false for a GitHub repo' })
+  declare gitlabWebhookSecretSet: boolean;
   @ApiProperty({ description: 'Allow FIX to run the check commands it detects for a base branch without nax check commands' })
   declare fixTrustDetectedChecks: boolean;
   @ApiProperty({ description: 'Allow FIX to push although the default branch is unprotected (override, default off)' })
@@ -158,6 +171,12 @@ export class FleetRepoDto {
       autoReviewMaxCostUsd: Number(r.autoReviewMaxCostUsd).toFixed(4), autoReviewEnabledById: r.autoReviewEnabledById,
       autoReviewEnabledByType: r.autoReviewEnabledByType,
       autoReviewEnabledAt: r.autoReviewEnabledAt?.toISOString() ?? null,
+      autoReviewTrigger: r.autoReviewTrigger === 'interval' || r.autoReviewTrigger === 'instant' ? r.autoReviewTrigger : null,
+      autoReviewIntervalMinutes: r.autoReviewIntervalMinutes ?? null,
+      autoReviewLastPolledAt: r.autoReviewLastPolledAt?.toISOString() ?? null,
+      // A GitHub repo has no GitLab connection at all, so the answer is a plain false rather than null:
+      // the admin page renders one boolean either way.
+      gitlabWebhookSecretSet: r.gitlabCredential?.webhookSecretSet === true,
       fixTrustDetectedChecks: r.fixTrustDetectedChecks === true,
       fixAllowUnprotected: r.fixAllowUnprotected === true,
       ruleOverride: r.ruleOverride === undefined || r.ruleOverride === null ? null : Object.assign(new RuleOverrideSummaryDto(), {

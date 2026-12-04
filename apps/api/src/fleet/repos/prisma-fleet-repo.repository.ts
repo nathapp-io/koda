@@ -28,7 +28,9 @@ const RULE_OVERRIDE_SUMMARY_SELECT = {
 
 /**
  * The GitLab credential columns a repo row carries: the connection's health, never its secrets.
- * The encrypted tokens stay in the table, where only the credential store reads them.
+ * The encrypted tokens stay in the table, where only the credential store reads them; the webhook
+ * secret is read as the one boolean that says whether it exists (US-002), so a listing can offer
+ * "Regenerate" without a route that hands the ciphertext out.
  */
 const GITLAB_CREDENTIAL_SELECT = {
   gitlabProjectId: true,
@@ -39,6 +41,7 @@ const GITLAB_CREDENTIAL_SELECT = {
   writeTokenExpiresAt: true,
   readTokenInvalidAt: true,
   writeTokenInvalidAt: true,
+  encryptedWebhookSecret: true,
 } as const;
 
 /**
@@ -81,9 +84,22 @@ interface RuleOverrideSummaryRow {
 /** A repo row with the rule-override summary relation, when the query asked for it. */
 type FleetRepoRow = Prisma.FleetRepoGetPayload<object> & {
   ruleOverride?: RuleOverrideSummaryRow | null;
-  gitlabCredential?: GitLabCredentialView | null;
+  gitlabCredential?: GitLabCredentialRow | null;
   project?: FleetRepoProjectView | null;
 };
+
+/**
+ * The GitLab credential columns a repo read asks for: the health of the connection plus the source of
+ * the "has a webhook secret" boolean. The encrypted secret is read here and dropped by
+ * {@link toCredentialView}, so the domain record carries the answer and never the ciphertext.
+ */
+type GitLabCredentialRow = Omit<GitLabCredentialView, 'webhookSecretSet'> & { encryptedWebhookSecret: string | null };
+
+/** The GitLab connection of a repo without its secrets: the webhook secret becomes its presence. */
+function toCredentialView(row: GitLabCredentialRow): GitLabCredentialView {
+  const { encryptedWebhookSecret, ...health } = row;
+  return { ...health, webhookSecretSet: encryptedWebhookSecret !== null };
+}
 
 /** The summary a stored override row answers, or null when the repo has none. */
 function toSummary(row: RuleOverrideSummaryRow | null | undefined): RuleOverrideSummary | null {
@@ -151,7 +167,7 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
       autoReviewLastPolledAt: row.autoReviewLastPolledAt ?? null, autoReviewMaxCostUsd: row.autoReviewMaxCostUsd.toFixed(4),
       autoReviewEnabledByType: row.autoReviewEnabledByType === 'USER' || row.autoReviewEnabledByType === 'AGENT' ? row.autoReviewEnabledByType : null,
       ruleOverride: toSummary(row.ruleOverride),
-      gitlabCredential: row.gitlabCredential ?? null,
+      gitlabCredential: row.gitlabCredential === undefined || row.gitlabCredential === null ? null : toCredentialView(row.gitlabCredential),
       project: row.project ?? null };
   }
 

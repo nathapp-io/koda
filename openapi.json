@@ -10630,6 +10630,95 @@
         ]
       }
     },
+    "/api/fleet/review-settings": {
+      "get": {
+        "operationId": "FleetReviewSettingsController_read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetReviewSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.repo.read is missing globally"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read the instance review timing and the webhook facts (fleet.repo.read, global)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "patch": {
+        "operationId": "FleetReviewSettingsController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReviewSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetReviewSettingsDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The trigger or the interval is not one the setting takes"
+          },
+          "403": {
+            "description": "fleet.repo.review.configure is missing globally"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change when auto-review runs for every repo without its own timing (fleet.repo.review.configure, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/projects/{slug}/fleet/repos/{repoId}/nax-files": {
       "get": {
         "operationId": "ProjectRepoConfigController_list",
@@ -24447,6 +24536,31 @@
             "type": "string",
             "nullable": true
           },
+          "autoReviewTrigger": {
+            "nullable": true,
+            "enum": [
+              "interval",
+              "instant"
+            ],
+            "type": "string",
+            "description": "This repo's review trigger; null follows the instance default"
+          },
+          "autoReviewIntervalMinutes": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "This repo's backup interval in minutes; null follows the instance default"
+          },
+          "autoReviewLastPolledAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the backup poller last ran this repo (ISO 8601)"
+          },
+          "gitlabWebhookSecretSet": {
+            "type": "boolean",
+            "description": "Whether the repo's GitLab connection has a stored webhook secret; always false for a GitHub repo"
+          },
           "fixTrustDetectedChecks": {
             "type": "boolean",
             "description": "Allow FIX to run the check commands it detects for a base branch without nax check commands"
@@ -24498,6 +24612,7 @@
           "autoReview",
           "autoReviewProfiles",
           "autoReviewMaxCostUsd",
+          "gitlabWebhookSecretSet",
           "fixTrustDetectedChecks",
           "fixAllowUnprotected"
         ]
@@ -24567,6 +24682,22 @@
             "minimum": 0.0001,
             "maximum": 10000,
             "description": "USD, at most 4 decimals"
+          },
+          "trigger": {
+            "enum": [
+              "interval",
+              "instant"
+            ],
+            "type": "string",
+            "nullable": true,
+            "description": "This repo's review trigger; null follows the instance default"
+          },
+          "intervalMinutes": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "Minutes between backup passes; null follows the instance default"
           }
         },
         "required": [
@@ -24696,6 +24827,63 @@
           "sha256",
           "updatedAt"
         ]
+      },
+      "FleetReviewSettingsDto": {
+        "type": "object",
+        "properties": {
+          "trigger": {
+            "enum": [
+              "interval",
+              "instant"
+            ],
+            "type": "string",
+            "description": "The instance-wide default trigger"
+          },
+          "intervalMinutes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "The instance-wide backup interval, in minutes"
+          },
+          "githubWebhookUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "The GitHub review webhook URL, when a public base URL is configured"
+          },
+          "githubWebhookConfigured": {
+            "type": "boolean",
+            "description": "Whether GITHUB_APP_WEBHOOK_SECRET is set, so GitHub events can be verified"
+          },
+          "webhookBaseUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "The public base URL of this API, which the webhook URLs hang off"
+          }
+        },
+        "required": [
+          "trigger",
+          "intervalMinutes",
+          "githubWebhookConfigured"
+        ]
+      },
+      "UpdateReviewSettingsDto": {
+        "type": "object",
+        "properties": {
+          "trigger": {
+            "enum": [
+              "interval",
+              "instant"
+            ],
+            "type": "string",
+            "description": "How auto-review is triggered"
+          },
+          "intervalMinutes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "Minutes between backup passes when the trigger is interval"
+          }
+        }
       },
       "NaxFileEntryDto": {
         "type": "object",
