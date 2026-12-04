@@ -5,16 +5,21 @@
  * keeps every field the body omits, stores the merged value, records an audit entry inside the same
  * transaction, and answers the shape the read does — the web card replaces its whole settings object
  * with the save's answer.
+ *
+ * The repository is faked with the contract the Prisma adapter has: a patch names only the columns
+ * it changes and the merge happens against the stored value, so a test can interleave two updates and
+ * see whether either one loses the other's field (review finding F1).
  */
 import type { IEmailConfig } from '../../config/email.config';
 import type { IFleetConfig } from '../../config/fleet.config';
 import { testFleetConfig } from '../../common/test-helpers/fleet-config';
 import type { FleetReviewSettingValue } from '../reviews/review-timing';
+import { DEFAULT_FLEET_REVIEW_SETTING, type FleetReviewSettingPatch } from './domain/fleet-review-setting.domain';
 import { FleetReviewSettingsService } from './fleet-review-settings.service';
 
 describe('FleetReviewSettingsService', () => {
   let stored: FleetReviewSettingValue | null;
-  let repo: { find: ReturnType<typeof vi.fn>; write: ReturnType<typeof vi.fn> };
+  let repo: { find: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
   let tx: { run: ReturnType<typeof vi.fn> };
   let audit: { record: ReturnType<typeof vi.fn> };
   let fleet: Pick<IFleetConfig, 'githubAppWebhookSecret' | 'webhookPublicUrl'>;
@@ -27,9 +32,14 @@ describe('FleetReviewSettingsService', () => {
     stored = null;
     repo = {
       find: vi.fn(async () => stored),
-      write: vi.fn(async (value: FleetReviewSettingValue) => {
-        stored = value;
-        return value;
+      // The adapter's contract: only the named columns change, merged over the stored value.
+      update: vi.fn(async (patch: FleetReviewSettingPatch) => {
+        const base = stored ?? DEFAULT_FLEET_REVIEW_SETTING;
+        stored = {
+          trigger: patch.trigger ?? base.trigger,
+          intervalMinutes: patch.intervalMinutes ?? base.intervalMinutes,
+        };
+        return stored;
       }),
     };
     tx = { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
@@ -44,7 +54,7 @@ describe('FleetReviewSettingsService', () => {
       trigger: 'interval', intervalMinutes: 5,
       githubWebhookUrl: null, githubWebhookConfigured: false, webhookBaseUrl: null,
     });
-    expect(repo.write).not.toHaveBeenCalled();
+    expect(repo.update).not.toHaveBeenCalled();
   });
 
   it('answers the stored row', async () => {
@@ -84,7 +94,8 @@ describe('FleetReviewSettingsService', () => {
       trigger: 'instant', intervalMinutes: 15,
       githubWebhookUrl: null, githubWebhookConfigured: false, webhookBaseUrl: null,
     });
-    expect(repo.write).toHaveBeenCalledExactlyOnceWith({ trigger: 'instant', intervalMinutes: 15 });
+    // Only the field the body names is written: the minutes stay whatever the row holds.
+    expect(repo.update).toHaveBeenCalledExactlyOnceWith({ trigger: 'instant' });
   });
 
   it('keeps the stored trigger when the body only names minutes', async () => {
@@ -93,19 +104,37 @@ describe('FleetReviewSettingsService', () => {
     await expect(service().update(principal, { intervalMinutes: 45 })).resolves.toMatchObject({
       trigger: 'interval', intervalMinutes: 45,
     });
+    expect(repo.update).toHaveBeenCalledExactlyOnceWith({ intervalMinutes: 45 });
   });
 
-  it('writes the default as the stored row when nothing had been written yet', async () => {
+  /**
+   * F1: two partial updates that name different fields must both land. The write names only what the
+   * body names, so neither update can overwrite the other's column with a value it read before the
+   * other committed.
+   */
+  it('F1: two concurrent partial updates keep both fields', async () => {
+    stored = { trigger: 'interval', intervalMinutes: 5 };
+
+    await Promise.all([
+      service().update(principal, { trigger: 'instant' }),
+      service().update(principal, { intervalMinutes: 45 }),
+    ]);
+
+    expect(stored).toEqual({ trigger: 'instant', intervalMinutes: 45 });
+  });
+
+  it('writes the default-shaped row on the first write and names only the given field', async () => {
     await service().update(principal, { intervalMinutes: 10 });
 
-    expect(repo.write).toHaveBeenCalledExactlyOnceWith({ trigger: 'interval', intervalMinutes: 10 });
+    expect(repo.update).toHaveBeenCalledExactlyOnceWith({ intervalMinutes: 10 });
+    expect(stored).toEqual({ trigger: 'interval', intervalMinutes: 10 });
   });
 
   /** AC-6 (the service's half): the audit entry names the setting row, inside the write's transaction. */
   it('AC-6: records the audit entry inside the transaction that writes the setting', async () => {
     const events: string[] = [];
     tx.run.mockImplementation(async (fn: () => Promise<unknown>) => { events.push('begin'); const value = await fn(); events.push('end'); return value; });
-    repo.write.mockImplementation(async (value: FleetReviewSettingValue) => { events.push('write'); return value; });
+    repo.update.mockImplementation(async (patch: FleetReviewSettingPatch) => { events.push('write'); return { ...DEFAULT_FLEET_REVIEW_SETTING, ...patch }; });
     audit.record.mockImplementation(async () => { events.push('audit'); });
 
     await service().update(principal, { trigger: 'instant' });

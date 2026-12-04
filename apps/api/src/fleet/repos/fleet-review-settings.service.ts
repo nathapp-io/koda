@@ -9,6 +9,7 @@ import {
   DEFAULT_FLEET_REVIEW_SETTING,
   FLEET_REVIEW_SETTING_ID,
   FLEET_REVIEW_SETTING_REPOSITORY,
+  type FleetReviewSettingPatch,
   type IFleetReviewSettingRepository,
 } from './domain/fleet-review-setting.domain';
 import { FleetReviewSettingsDto, UpdateReviewSettingsDto } from './dto/review-settings.dto';
@@ -46,9 +47,10 @@ export class FleetReviewSettingsService {
   }
 
   /**
-   * Stores a partial change: a field the body omits keeps the value the instance has, and the merged
-   * value is what the row stores. The audit entry names the one row and is written in the same
-   * transaction as the write, so an entry never describes a change that rolled back.
+   * Stores a partial change: a field the body omits keeps the value the instance has, and the
+   * repository merges the named fields over the row it locked, so a concurrent save of the other
+   * field cannot be lost. The audit entry names the one row and is written in the same transaction as
+   * the write, so an entry never describes a change that rolled back.
    *
    * The principal is part of the signature because the approval engine re-enters this method as the
    * requesting actor; the setting records no attribution, so the entry's actor is the context's.
@@ -58,11 +60,11 @@ export class FleetReviewSettingsService {
     dto: UpdateReviewSettingsDto,
   ): Promise<FleetReviewSettingsDto> {
     return this.txManager.run(async () => {
-      const current = await this.value();
-      const stored = await this.settings.write({
-        trigger: dto.trigger ?? current.trigger,
-        intervalMinutes: dto.intervalMinutes ?? current.intervalMinutes,
-      });
+      const patch: FleetReviewSettingPatch = {
+        ...(dto.trigger === undefined ? {} : { trigger: dto.trigger }),
+        ...(dto.intervalMinutes === undefined ? {} : { intervalMinutes: dto.intervalMinutes }),
+      };
+      const stored = await this.settings.update(patch);
       await this.audit.record({
         key: 'fleet.repo.review.configure',
         resourceType: 'fleet-review-setting',
