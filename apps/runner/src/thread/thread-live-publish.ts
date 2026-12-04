@@ -1,3 +1,4 @@
+import { THREAD_PR_LIMITS } from '@nathapp/fleet-protocol';
 import type { RepoMutex } from '../supervisor/repo-mutex';
 import type { ThreadPublishInput, ThreadPublishResult } from './thread-job-run';
 import type { ThreadEventWriter } from './thread-event-writer';
@@ -17,7 +18,8 @@ export class ThreadLivePublish {
   private pending: Promise<void> | null = null;
   constructor(private readonly options: ThreadLivePublishOptions) {}
 
-  command(): { result: 'ok' | 'rejected'; detail?: string } {
+  command(payload: unknown = {}): { result: 'ok' | 'rejected'; detail?: string } {
+    if (!isPublishPayload(payload)) return { result: 'rejected', detail: 'bad_payload' };
     if (this.options.turnRunning()) return { result: 'rejected', detail: 'turn_running' };
     if (this.pending !== null) return { result: 'rejected', detail: 'publishing' };
     this.options.stopIdle();
@@ -48,6 +50,15 @@ export class ThreadLivePublish {
       if (!this.options.stopped()) this.options.armIdle();
     }
   }
+}
+
+function isPublishPayload(payload: unknown): boolean {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return false;
+  const value = payload as Record<string, unknown>;
+  const keys = Object.keys(value);
+  if (keys.length === 0) return true;
+  return keys.length === 2 && keys.includes('openPr') && keys.includes('prBody') && value['openPr'] === true &&
+    typeof value['prBody'] === 'string' && value['prBody'].length >= 1 && value['prBody'].length <= THREAD_PR_LIMITS.maxBodyChars;
 }
 
 export function publishInputMutex(mutex: Pick<RepoMutex, 'acquire'> & Partial<Pick<RepoMutex, 'isLocked'>>): Pick<RepoMutex, 'acquire' | 'isLocked'> {

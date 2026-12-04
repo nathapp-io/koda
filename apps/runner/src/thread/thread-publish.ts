@@ -5,7 +5,7 @@ import { isAllowedThreadDocPath } from '@nathapp/fleet-protocol';
 import { sanitizeDiagnostic } from '../diagnostics';
 import type { Git } from '../executor/git';
 import type { RepoMutex } from '../supervisor/repo-mutex';
-import { publishedLineFits } from './thread-published-line';
+import { publishedLineFits, worstCaseThreadPr } from './thread-published-line';
 
 export const PUBLISH_GIT_TIMEOUT_MS = 60_000;
 const ZERO_SHA = '0'.repeat(40);
@@ -20,6 +20,7 @@ export interface PublishThreadDocsInput {
   readonly title: string;
   readonly identity: GitIdentity;
   readonly mode: 'read' | 'ask' | 'full';
+  readonly reservePr?: boolean;
 }
 export type PublishThreadDocsResult =
   | { ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean }
@@ -75,7 +76,7 @@ export async function publishThreadDocs(input: PublishThreadDocsInput): Promise<
     else throw new Error(existing.stderr || `git show-ref failed (exit ${existing.code})`);
     if (current !== null && current !== head) return { ok: false, reason: 'branch_moved' };
     // `published` is a single protocol line: refuse an unreportable result before changing HEAD or its feature ref.
-    if (!publishedLineFits(paths, ignored)) {
+    if (!publishedLineFits(paths, ignored, input.reservePr ? worstCaseThreadPr() : undefined)) {
       return { ok: false, reason: 'git_error', detail: 'publication result exceeds thread stream line limit' };
     }
 
