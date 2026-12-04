@@ -3,7 +3,7 @@
   "feature": "auto-review-trigger",
   "branchName": "feat/auto-review-trigger",
   "createdAt": "2026-12-04T12:54:17.394Z",
-  "updatedAt": "2026-12-04T14:04:25.981Z",
+  "updatedAt": "2026-12-04T14:31:25.734Z",
   "userStories": [
     {
       "id": "US-001",
@@ -237,14 +237,17 @@
         "US-001",
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "SQL fairness, failure stamping and cross-consumer claim expiry span several modules; the enabler system-writer and forge credential paths invoke strict security isolation. Extend real-PG repository tests and unit lifecycle/dispatch tests."
+        "reasoning": "SQL fairness, failure stamping and cross-consumer claim expiry span several modules; the enabler system-writer and forge credential paths invoke strict security isolation. Extend real-PG repository tests and unit lifecycle/dispatch tests.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/reviews/fleet-pr-review.poller.ts",
@@ -319,7 +322,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "45b6633b39f86a59e42119c67d1f367b43e38600"
     },
     {
       "id": "US-004",
