@@ -143,11 +143,25 @@ export interface ThreadMcpAssign {
   privateHosts: string[];
 }
 
+export type ThreadPrError = 'no_credentials' | 'push_rejected' | 'push_failed' | 'pr_failed';
+
+export type ThreadPublishedPr =
+  | { url: string; number: number; created: boolean }
+  | { error: ThreadPrError; detail?: string };
+
+export type ThreadPublishPayload = Record<string, never> | { openPr: true; prBody: string };
+
+export const THREAD_PR_LIMITS = { maxBodyChars: 4000, maxUrlChars: 512, maxDetailChars: 500, maxNumber: 2_147_483_647 } as const;
+
 export interface ThreadAssign {
   threadId: string;
   /** Absent on older APIs means read. */
   mode?: ThreadMode;
   action: ThreadAction;
+  /** Present only for PUBLISH assignments that requested a draft PR. */
+  openPr?: true;
+  /** PR description, present with openPr. */
+  prBody?: string;
   /** Fleet S5b 1a-R1: `REPO`, `PROJECT` or `WORKSPACE`; absent means `REPO` (older API). `WORKSPACE`: a personal
    *  thread, no checkout, no project repositories. */
   kind?: ChatThreadKind;
@@ -228,7 +242,7 @@ export type ThreadRunnerLine =
   | { type: 'input_consumed'; at: string; messageId: string }
   | { type: 'session_failed'; at: string; reason: ThreadFailReason }
   | { type: 'write_doc'; at: string; path: string; bytes: number }
-  | { type: 'published'; at: string; sha: string; paths: string[]; ignored: string[]; specPresent: boolean }
+  | { type: 'published'; at: string; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; pr?: ThreadPublishedPr }
   | { type: 'publish_failed'; at: string; reason: ThreadPublishFailReason }
   | ThreadMcpStatusLine
   | { type: 'discarded'; at: string; tipSha: string }

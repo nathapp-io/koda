@@ -378,6 +378,22 @@ describe('KODA_TOOL_LIMITS (US-001 AC4)', () => {
   });
 });
 
+describe('parseCapabilitiesCore threadPublishPr (thread-publish-pr US-001)', () => {
+  it('AC-1: keeps threadPublishPr: true', () => {
+    expect(parseCapabilitiesCore({ ...valid, threadPublishPr: true })).toHaveProperty('threadPublishPr', true);
+  });
+
+  it('AC-2: omits threadPublishPr when absent', () => {
+    expect(parseCapabilitiesCore(valid)).not.toHaveProperty('threadPublishPr');
+  });
+
+  it('AC-3: rejects threadPublishPr: false', () => {
+    const err = rejection({ ...valid, threadPublishPr: false });
+    expect(err).toBeInstanceOf(CapabilityValidationError);
+    expect(err).toMatchObject({ reason: 'threadPublishPr' });
+  });
+});
+
 describe('parseCapabilitiesCore threadWrite (US-001 AC3-AC6)', () => {
   it('US-001 AC3: keeps threadWrite: true', () => {
     const parsed = parseCapabilitiesCore({ ...valid, threadWrite: true });

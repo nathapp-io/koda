@@ -94,6 +94,8 @@ export interface RunnerCapabilities {
   threadImages?: true;
   /** thread-mcp: the runner supports MCP servers on native thread sessions. */
   threadMcp?: true;
+  /** thread-publish-pr: the runner can push published thread work and open draft PRs. */
+  threadPublishPr?: true;
   /** Fleet S5b 1d: the runner hosts WORKSPACE threads with no checkout. Absent on older runners. */
   workspaceThreads?: true;
   /** Fleet PR review: nax supports injected bot forge identity and `nax bot review`. */
