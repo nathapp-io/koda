@@ -1,5 +1,6 @@
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
+import type { FleetReviewSettingValue } from '../../reviews/review-timing';
 import type { RuleOverrideInput } from '../rule-override';
 
 export const FLEET_REPO_REPOSITORY = Symbol('FLEET_REPO_REPOSITORY');
@@ -163,7 +164,14 @@ export interface IFleetRepoRepository {
    */
   findAnchor(projectId: string): Promise<FleetRepoRecord | null>;
   findPage(filters: { projectId?: string }, page: IPageOption): Promise<IPageResult<FleetRepoRecord>>;
-  findAutoReviewPage(limit: number): Promise<FleetRepoRecord[]>;
+  /**
+   * US-003: the auto-review repos due at `now`, longest-waiting first (nulls first, then id), bounded
+   * by `limit`. The due rule is the repository's SQL, because it compares each row's last poll against
+   * that row's own backup interval (the repo's minutes or the instance ones).
+   */
+  findDueAutoReviewPage(now: Date, setting: FleetReviewSettingValue, limit: number): Promise<FleetRepoRecord[]>;
+  /** US-003: stamps the repo's last poll, which starts its next backup interval. */
+  markAutoReviewPolled(id: string, at: Date): Promise<void>;
   /**
    * The compare-and-set turn-off (auto-review spec, call 4): clears the flag and its three attribution
    * columns only while `autoReviewEnabledById` is still `expectedEnablerId`, keeping profiles and cost.

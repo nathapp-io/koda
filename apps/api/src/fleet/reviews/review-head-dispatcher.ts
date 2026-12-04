@@ -21,9 +21,10 @@ export interface DispatchRepoOptions {
   now: Date;
   /**
    * `prReviewClaimStaleMs`: a `pending` row older than this is a claim a dead pass left behind (spec call 8). It also
-   * bounds the stale claim's job lookup window (US-006).
+   * bounds the stale claim's job lookup window (US-006). US-003: it is its own setting, no longer the poll
+   * interval — how often the pass runs says nothing about how long a claim may stay unsettled.
    */
-  pollMs: number;
+  claimStaleMs: number;
   /** Dispatch calls this repo may still make, the pass's `prReviewMaxDispatch` accounting for earlier repos. */
   remaining: number;
   /**
@@ -60,13 +61,13 @@ export class ReviewHeadDispatcher {
     // so a repo without one cannot be dispatched on anyone's behalf.
     if (actorId === null) return 0;
 
-    const staleBefore = opts.now.getTime() - opts.pollMs;
+    const staleBefore = opts.now.getTime() - opts.claimStaleMs;
     const ordered = [...prs].sort((left, right) => left.number - right.number);
     let calls = 0;
 
     for (const pr of ordered) {
       if (skips(repo, pr)) continue;
-      if (!(await this.headIsOpen(repo, pr, staleBefore, opts.pollMs))) continue;
+      if (!(await this.headIsOpen(repo, pr, staleBefore, opts.claimStaleMs))) continue;
       if (calls >= opts.remaining) break;
       const pending = await bookkeeping('fleet.pr-review-bookkeeping', () => this.reviews.insertPending(repo.id, pr.number, pr.headSha));
       if (pending === null) continue;
@@ -85,9 +86,9 @@ export class ReviewHeadDispatcher {
    * (call 8): US-006 first looks for the job that pass may already have created, and only removes the claim
    * when none is found.
    */
-  private async headIsOpen(repo: FleetRepoRecord, pr: OpenPullRequest, staleBefore: number, pollMs: number): Promise<boolean> {
+  private async headIsOpen(repo: FleetRepoRecord, pr: OpenPullRequest, staleBefore: number, claimStaleMs: number): Promise<boolean> {
     const row = await this.reviews.findHead(repo.id, pr.number, pr.headSha);
-    return row === null || (await this.reopenStaleClaim(row, staleBefore, pollMs));
+    return row === null || (await this.reopenStaleClaim(row, staleBefore, claimStaleMs));
   }
 
   /**
@@ -100,12 +101,12 @@ export class ReviewHeadDispatcher {
    * lookup and the delete, and an unconditional delete would drop that freshly settled claim and let the head
    * be dispatched again. Only a removal this pass actually made reopens the head.
    */
-  private async reopenStaleClaim(row: FleetPrReviewRecord, staleBefore: number, pollMs: number): Promise<boolean> {
+  private async reopenStaleClaim(row: FleetPrReviewRecord, staleBefore: number, claimStaleMs: number): Promise<boolean> {
     if (row.outcome !== PENDING) return false;
     if (row.createdAt.getTime() >= staleBefore) return false;
     let jobId: string | null;
     try {
-      jobId = await this.jobs.findReviewJobIdBetween(row.repoId, row.prNumber, row.createdAt, new Date(row.createdAt.getTime() + pollMs));
+      jobId = await this.jobs.findReviewJobIdBetween(row.repoId, row.prNumber, row.createdAt, new Date(row.createdAt.getTime() + claimStaleMs));
     } catch (error) {
       this.logger.warn(`Review job lookup failed for repo ${row.repoId} PR ${row.prNumber}: ${error instanceof Error ? error.constructor.name : 'UnknownError'}`);
       return false;

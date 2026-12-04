@@ -7,7 +7,7 @@ import { ReviewHeadDispatcher } from './review-head-dispatcher';
 const ENABLED_AT = new Date('2026-11-01T00:00:00.000Z');
 const UPDATED_AT = new Date('2026-11-02T00:00:00.000Z');
 const NOW = new Date('2026-11-03T00:00:00.000Z');
-const POLL_MS = 300_000;
+const CLAIM_STALE_MS = 300_000;
 const MINUTE = 60_000;
 
 const repoRecord = (over: Partial<FleetRepoRecord> = {}): FleetRepoRecord => ({
@@ -115,7 +115,7 @@ function run(
   opts: { repo?: FleetRepoRecord; remaining?: number; onAttempt?: () => void } = {},
 ): Promise<number> {
   return dispatcher.dispatchRepo(opts.repo ?? repoRecord(), prs, {
-    now: NOW, pollMs: POLL_MS, remaining: opts.remaining ?? 10,
+    now: NOW, claimStaleMs: CLAIM_STALE_MS, remaining: opts.remaining ?? 10,
     ...(opts.onAttempt === undefined ? {} : { onAttempt: opts.onAttempt }),
   });
 }
@@ -206,7 +206,7 @@ describe('ReviewHeadDispatcher.dispatchRepo', () => {
     const { dispatcher, reviews, jobs } = createDispatcher(createReviews([stale]));
 
     expect(await run(dispatcher, [pullRequest()])).toBe(1);
-    expect(reviews.removeStalePending).toHaveBeenCalledWith('row-1', new Date(NOW.getTime() - POLL_MS));
+    expect(reviews.removeStalePending).toHaveBeenCalledWith('row-1', new Date(NOW.getTime() - CLAIM_STALE_MS));
     expect(jobs.dispatch).toHaveBeenCalledTimes(1);
   });
 
@@ -354,7 +354,7 @@ describe('ReviewHeadDispatcher stale claim recovery', () => {
     await run(dispatcher, [pullRequest()]);
 
     expect(jobs.findReviewJobIdBetween).toHaveBeenCalledWith(
-      'r1', 7, stale.createdAt, new Date(stale.createdAt.getTime() + POLL_MS),
+      'r1', 7, stale.createdAt, new Date(stale.createdAt.getTime() + CLAIM_STALE_MS),
     );
   });
 
@@ -429,7 +429,7 @@ describe('ReviewHeadDispatcher stale claim recovery', () => {
     reviews.removeStalePending.mockResolvedValue(false);
 
     expect(await run(dispatcher, [pullRequest()])).toBe(0);
-    expect(reviews.removeStalePending).toHaveBeenCalledWith('row-1', new Date(NOW.getTime() - POLL_MS));
+    expect(reviews.removeStalePending).toHaveBeenCalledWith('row-1', new Date(NOW.getTime() - CLAIM_STALE_MS));
     expect(reviews.remove).not.toHaveBeenCalled();
     expect(jobs.dispatch).not.toHaveBeenCalled();
   });

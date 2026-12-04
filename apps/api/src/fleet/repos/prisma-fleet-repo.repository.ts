@@ -5,6 +5,7 @@ import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { ACTIVE_STATES, TERMINAL_STATES } from '../jobs/job-state';
+import type { FleetReviewSettingValue } from '../reviews/review-timing';
 import type { RuleOverrideInput } from './rule-override';
 import type {
   AutoReviewPatch,
@@ -263,19 +264,53 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
     return row ? this.toDomain(row) : null;
   }
 
-  async findAutoReviewPage(limit: number): Promise<FleetRepoRecord[]> {
-    const rows = await this.db.fleetRepo.findMany({
-      where: {
-        autoReview: true,
-        project: { deletedAt: null },
-        OR: [
-          { provider: 'github', githubInstallationId: { not: null } },
-          { provider: 'gitlab', gitlabCredential: { isNot: null } },
-        ],
-      },
-      orderBy: { id: 'asc' }, take: limit,
+  /**
+   * US-003: the repos due for an auto-review pass at `now`, in the order the pass should take them.
+   *
+   * The due rule is one statement, because it is the answer and not a page the caller filters: the
+   * eligible rows of today's provider/credential filter whose last poll is null or at least their
+   * backup interval old. `backupIntervalMinutes` mirrors `effectiveReviewTiming` in SQL — the repo's
+   * own minutes while its effective trigger is `interval`, else the instance minutes — so a repo on
+   * `instant` (or with no per-repo timing) falls back to the instance interval.
+   *
+   * The order is last-polled ascending with nulls first, then id: the longest-waiting repo goes first,
+   * so repos past the page limit cannot starve behind rows that keep coming due. Rows are replayed in
+   * that order after hydration, so the SQL order survives the second read.
+   */
+  async findDueAutoReviewPage(now: Date, setting: FleetReviewSettingValue, limit: number): Promise<FleetRepoRecord[]> {
+    const effectiveTrigger = Prisma.sql`CASE WHEN r."autoReviewTrigger" IN ('instant', 'interval') THEN r."autoReviewTrigger" ELSE ${setting.trigger}::text END`;
+    const backupMinutes = Prisma.sql`CASE WHEN (${effectiveTrigger}) = 'interval' AND r."autoReviewIntervalMinutes" IS NOT NULL
+      THEN r."autoReviewIntervalMinutes" ELSE ${setting.intervalMinutes}::int END`;
+    const ids = await this.db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT r."id" AS "id"
+      FROM "FleetRepo" AS r
+      JOIN "Project" AS p ON p."id" = r."projectId"
+      LEFT JOIN "FleetRepoGitlabCredential" AS c ON c."repoId" = r."id"
+      WHERE r."autoReview" = TRUE
+        AND p."deletedAt" IS NULL
+        AND (
+          (r."provider" = 'github' AND r."githubInstallationId" IS NOT NULL)
+          OR (r."provider" = 'gitlab' AND c."repoId" IS NOT NULL)
+        )
+        AND (
+          r."autoReviewLastPolledAt" IS NULL
+          OR r."autoReviewLastPolledAt" <= ${now}::timestamptz - ((${backupMinutes}) * INTERVAL '1 minute')
+        )
+      ORDER BY r."autoReviewLastPolledAt" ASC NULLS FIRST, r."id" ASC
+      LIMIT ${limit}
+    `);
+    if (ids.length === 0) return [];
+    const rows = await this.db.fleetRepo.findMany({ where: { id: { in: ids.map((row) => row.id) } }, take: limit });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.flatMap(({ id }) => {
+      const row = byId.get(id);
+      return row === undefined ? [] : [this.toDomain(row)];
     });
-    return rows.map((row) => this.toDomain(row));
+  }
+
+  /** US-003: stamps the repo as polled at `at`, so the due rule waits one backup interval before taking it again. */
+  async markAutoReviewPolled(id: string, at: Date): Promise<void> {
+    await this.db.fleetRepo.update({ where: { id }, data: { autoReviewLastPolledAt: at } });
   }
 
   async findPage(filters: { projectId?: string }, page: IPageOption): Promise<IPageResult<FleetRepoRecord>> {

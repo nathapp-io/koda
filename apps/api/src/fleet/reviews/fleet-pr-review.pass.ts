@@ -9,6 +9,7 @@ import { GitLabRepoCredentials } from '../git-broker/gitlab-repo-credentials';
 import { GitLabAccessChecker } from '../git-broker/gitlab-access-checker';
 import type { FleetRepoRecord } from '../repos/domain/fleet-repo.domain';
 import { FleetReposService } from '../repos/fleet-repos.service';
+import { FleetReviewSettingsService } from '../repos/fleet-review-settings.service';
 import { EnablerGate } from './enabler-gate';
 import { ReviewHeadDispatcher } from './review-head-dispatcher';
 
@@ -36,7 +37,7 @@ function storedEnabler(repo: FleetRepoRecord): PrincipalRef | null {
 @Injectable()
 @SystemWriter('system.pr-review.dispatch')
 export class FleetPrReviewPass {
-  /** Spec §"The pass and the poller" call 1: one page of at most 50 repos, in id order. */
+  /** Spec §"The pass and the poller" call 1: one page of at most 50 due repos, longest-waiting first. */
   static readonly REPO_PAGE = 50;
 
   private readonly logger = new Logger(FleetPrReviewPass.name);
@@ -49,6 +50,8 @@ export class FleetPrReviewPass {
     @Inject(FLEET_CFG) private readonly config: Pick<IFleetConfig, 'prReviewMaxDispatch' | 'prReviewClaimStaleMs'>,
     private readonly gitlabCredentials: GitLabRepoCredentials,
     private readonly gitlab: GitLabAccessChecker,
+    /** US-003: the instance timing the due rule falls back to. */
+    private readonly settings: FleetReviewSettingsService,
   ) {}
 
   /**
@@ -60,18 +63,39 @@ export class FleetPrReviewPass {
   }
 
   private async pass(now: Date): Promise<void> {
-    const repos = await this.repos.listAutoReviewRepos(FleetPrReviewPass.REPO_PAGE);
+    // US-003: the due rule needs the instance timing, so it is read before the repo page is asked for.
+    const setting = await this.settings.get();
+    const repos = await this.repos.listDueAutoReviewRepos(now, setting, FleetPrReviewPass.REPO_PAGE);
     if (repos.length >= FleetPrReviewPass.REPO_PAGE) {
       this.logger.warn(
-        `Auto-review pass read a full page of ${FleetPrReviewPass.REPO_PAGE} repos; repos past the first page by id wait for a later pass`,
+        `Auto-review pass read a full page of ${FleetPrReviewPass.REPO_PAGE} due repos; the rest wait for a later tick`,
       );
     }
 
     // Call 9: the cap is the pass's, not the repo's — calls earlier repos made leave the later ones less.
     let remaining = this.config.prReviewMaxDispatch;
     for (const repo of repos) {
+      // A repo whose step cannot dispatch anything stays due: it is not stamped, so the next tick sees it.
       if (remaining <= 0) return;
-      remaining -= await this.pollRepo(repo, now, remaining);
+      const budget = remaining;
+      const attempts = await this.pollRepo(repo, now, budget);
+      remaining -= attempts;
+      // Cut short by the cap: heads this repo still had were never looked at, so it stays due too.
+      if (attempts >= budget) return;
+      await this.stamp(repo.id, now);
+    }
+  }
+
+  /**
+   * US-003: the repo has had its step, so it is stamped as polled and the next tick skips it until its
+   * interval elapses again. A stamp that fails is not fatal: the repo is reviewed again next tick, which
+   * is the safe direction, and the pass moves on to the next repo.
+   */
+  private async stamp(repoId: string, now: Date): Promise<void> {
+    try {
+      await this.repos.markAutoReviewPolled(repoId, now);
+    } catch (error) {
+      this.logger.warn(`Auto-review pass could not stamp repo ${repoId}: ${errorName(error)}`);
     }
   }
 
@@ -97,7 +121,7 @@ export class FleetPrReviewPass {
             : await this.githubList(repo);
           return await this.dispatcher.dispatchRepo(repo, prs, {
             now,
-            pollMs: this.config.prReviewClaimStaleMs,
+            claimStaleMs: this.config.prReviewClaimStaleMs,
             remaining,
             onAttempt: countAttempt,
           });

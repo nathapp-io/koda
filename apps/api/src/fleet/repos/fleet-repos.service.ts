@@ -26,6 +26,7 @@ import type { RepoCheckReason } from '../git-broker/repo-check.exception';
 import type { GitLabTokenKind } from '../git-broker/prisma-gitlab-credential.repository';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import { FLEET_REPO_REPOSITORY, IFleetRepoRepository } from './domain/fleet-repo.domain';
+import type { FleetReviewSettingValue } from '../reviews/review-timing';
 import { gitLabRemoteIdentities } from './gitlab-remote-identity';
 import type { FleetRepoRecord } from './domain/fleet-repo.domain';
 import { CreateFleetRepoDto } from './dto/create-fleet-repo.dto';
@@ -635,8 +636,17 @@ export class FleetReposService {
     return { id: row.id, projectId, owner, name, githubInstallationId, defaultBranch, provider, host };
   }
 
-  async listAutoReviewRepos(limit: number): Promise<FleetRepoRecord[]> {
-    return this.repo.findAutoReviewPage(limit);
+  /**
+   * US-003: the repos due for an auto-review pass at `now`, longest-waiting first. The due rule lives in
+   * the repository's SQL because each row is compared against its own backup interval.
+   */
+  async listDueAutoReviewRepos(now: Date, setting: FleetReviewSettingValue, limit: number): Promise<FleetRepoRecord[]> {
+    return this.repo.findDueAutoReviewPage(now, setting, limit);
+  }
+
+  /** US-003: marks a repo as polled at `at`, so the due rule waits its backup interval before taking it again. */
+  async markAutoReviewPolled(id: string, at: Date): Promise<void> {
+    return this.repo.markAutoReviewPolled(id, at);
   }
 
   /**

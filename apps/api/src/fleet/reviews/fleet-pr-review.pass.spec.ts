@@ -8,8 +8,10 @@ import { EnablerGate } from './enabler-gate';
 import { FleetPrReviewPass } from './fleet-pr-review.pass';
 
 const NOW = new Date('2026-11-14T10:00:00.000Z');
-const POLL_MS = 300_000;
+const CLAIM_STALE_MS = 300_000;
 const ENABLER: PrincipalRef = { type: 'USER', id: 'u1' };
+/** US-003: the instance timing the pass reads and hands to the due rule. */
+const SETTING = { trigger: 'interval' as const, intervalMinutes: 5 };
 
 const repoRecord = (over: Partial<FleetRepoRecord> = {}): FleetRepoRecord => ({
   id: 'r1', projectId: 'p1', provider: 'github', owner: 'o', name: 'n', defaultBranch: 'main',
@@ -41,6 +43,10 @@ interface BuildOptions {
    * bookkeeping write fails), reporting each attempt through `onAttempt` as the real dispatcher does.
    */
   attemptsBeforeThrow?: number;
+  /** US-003: the instance timing `FleetReviewSettingsService.get()` answers. */
+  setting?: { trigger: 'interval' | 'instant'; intervalMinutes: number };
+  /** US-003: the repo ids whose `markAutoReviewPolled` rejects. */
+  stampFailsFor?: readonly string[];
 }
 
 function build(options: BuildOptions = {}) {
@@ -48,7 +54,13 @@ function build(options: BuildOptions = {}) {
   const calls = [...(options.dispatchCalls ?? [])];
   const gate = options.gate ?? { check: vi.fn(async () => ENABLER) };
   const contexts: (ActionContext | undefined)[] = [];
-  const repoService = { listAutoReviewRepos: vi.fn(async () => [...listed]) };
+  const repoService = {
+    listDueAutoReviewRepos: vi.fn(async () => [...listed]),
+    markAutoReviewPolled: vi.fn(async (repoId: string) => {
+      if (options.stampFailsFor?.includes(repoId) === true) throw new Error('stamp boom');
+    }),
+  };
+  const settings = { get: vi.fn(async () => ({ ...SETTING, ...options.setting })) };
   const github = {
     mintInstallationToken: vi.fn(async () => ({ token: 'tok-1', expiresAt: new Date('2026-11-14T11:00:00.000Z') })),
     listOpenPullRequests: vi.fn(async () => [...PRS]),
@@ -70,7 +82,7 @@ function build(options: BuildOptions = {}) {
   };
   const config = testFleetConfig({
     prReviewMaxDispatch: options.maxDispatch ?? 10,
-    prReviewClaimStaleMs: POLL_MS,
+    prReviewClaimStaleMs: CLAIM_STALE_MS,
   });
   const pass = new FleetPrReviewPass(
     repoService as never,
@@ -80,14 +92,16 @@ function build(options: BuildOptions = {}) {
     config,
     { call: vi.fn() } as never,
     { listOpenMergeRequests: vi.fn() } as never,
+    settings as never,
   );
   const repoSeenBy = (call: number) => dispatcher.dispatchRepo.mock.calls[call][0];
   const remainingSeenBy = (call: number) =>
     (dispatcher.dispatchRepo.mock.calls[call][2] as { remaining: number }).remaining;
+  const optionsSeenBy = (call: number) => dispatcher.dispatchRepo.mock.calls[call][2];
   return {
-    pass, repoService, gate, github, dispatcher, config,
+    pass, repoService, settings, gate, github, dispatcher, config,
     contextSeenBy: (call: number) => contexts[call],
-    repoSeenBy, remainingSeenBy,
+    repoSeenBy, remainingSeenBy, optionsSeenBy,
   };
 }
 
@@ -95,7 +109,7 @@ describe('FleetPrReviewPass.run', () => {
   it('AC-1: reads one page of 50 auto-review repos', async () => {
     const h = build();
     await h.pass.run(NOW);
-    expect(h.repoService.listAutoReviewRepos).toHaveBeenCalledWith(50);
+    expect(h.repoService.listDueAutoReviewRepos).toHaveBeenCalledWith(NOW, SETTING, 50);
   });
 
   it("AC-2: mints an installation token with the repo's installation id and name", async () => {
@@ -110,12 +124,12 @@ describe('FleetPrReviewPass.run', () => {
     expect(h.github.listOpenPullRequests).toHaveBeenCalledWith('tok-1', 'nathapp', 'koda');
   });
 
-  it('AC-4: runs the dispatcher with the repo, the listed PRs, the pass time, one poll interval and the cap', async () => {
+  it('AC-4: runs the dispatcher with the repo, the listed PRs, the pass time, the claim window and the cap', async () => {
     const h = build();
     await h.pass.run(NOW);
     expect(h.dispatcher.dispatchRepo).toHaveBeenCalledWith(repoRecord(), [...PRS], {
       now: NOW,
-      pollMs: POLL_MS,
+      claimStaleMs: CLAIM_STALE_MS,
       remaining: 10,
       onAttempt: expect.any(Function),
     });
@@ -286,7 +300,7 @@ describe('FleetPrReviewPass.run', () => {
 
     await h.pass.run(NOW);
 
-    expect(h.repoService.listAutoReviewRepos).toHaveBeenCalledWith(50);
+    expect(h.repoService.listDueAutoReviewRepos).toHaveBeenCalledWith(NOW, SETTING, 50);
     expect(h.gate.check).toHaveBeenCalledTimes(50);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toContain('50');
@@ -296,5 +310,95 @@ describe('FleetPrReviewPass.run', () => {
     const h = build();
     await h.pass.run(NOW);
     expect(currentContext()).toBeUndefined();
+  });
+
+  /** US-003: the pass reads the instance timing and stamps each repo it finished. */
+  describe('US-003 due-first polling', () => {
+    it('US-003 AC-6: hands the value FleetReviewSettingsService.get() answers to the due listing', async () => {
+      const answered = { trigger: 'instant' as const, intervalMinutes: 42 };
+      const h = build();
+      h.settings.get.mockResolvedValueOnce(answered);
+
+      await h.pass.run(NOW);
+
+      expect(h.settings.get).toHaveBeenCalledTimes(1);
+      expect(h.repoService.listDueAutoReviewRepos).toHaveBeenCalledTimes(1);
+      // The very object the setting read answered, not a copy of the fields the pass happens to use.
+      expect(h.repoService.listDueAutoReviewRepos.mock.calls[0][1]).toBe(answered);
+      expect(h.repoService.listDueAutoReviewRepos.mock.calls[0][0]).toBe(NOW);
+      expect(h.repoService.listDueAutoReviewRepos.mock.calls[0][2]).toBe(50);
+    });
+
+    it.each<[string, (h: ReturnType<typeof build>) => void, string]>([
+      ['the enabler gate', (h) => vi.mocked(h.gate.check).mockRejectedValue(new Error('check boom')), 'Error'],
+      ['the PR listing', (h) => h.github.listOpenPullRequests.mockRejectedValue(new RangeError('list boom')), 'RangeError'],
+      ['the dispatch', (h) => vi.mocked(h.dispatcher.dispatchRepo).mockRejectedValue(new SyntaxError('dispatch boom')), 'SyntaxError'],
+    ])('US-003 AC-7: stamps the repo and warns with its id when %s throws', async (_name, arrange, errorName) => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockClear();
+      const h = build();
+      arrange(h);
+
+      await h.pass.run(NOW);
+
+      expect(h.repoService.markAutoReviewPolled).toHaveBeenCalledWith('r1', NOW);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const message = String(warn.mock.calls[0][0]);
+      expect(message).toContain('r1');
+      expect(message).toContain(errorName);
+    });
+
+    it('US-003 AC-8: does not stamp a repo whose dispatch made as many attempts as its remaining', async () => {
+      const h = build({ maxDispatch: 3, dispatchCalls: [3] });
+
+      await h.pass.run(NOW);
+
+      expect(h.remainingSeenBy(0)).toBe(3);
+      expect(h.repoService.markAutoReviewPolled).not.toHaveBeenCalled();
+    });
+
+    it('US-003 AC-8: does not stamp a repo whose step started with nothing remaining', async () => {
+      const h = build({ maxDispatch: 0 });
+
+      await h.pass.run(NOW);
+
+      expect(h.gate.check).not.toHaveBeenCalled();
+      expect(h.repoService.markAutoReviewPolled).not.toHaveBeenCalled();
+    });
+
+    it('US-003 AC-8: stamps a repo whose dispatch made fewer attempts than its remaining', async () => {
+      const h = build({ repos: [repoRecord({ id: 'r1' }), repoRecord({ id: 'r2', owner: 'o2' })], dispatchCalls: [2, 1] });
+
+      await h.pass.run(NOW);
+
+      expect(h.repoService.markAutoReviewPolled).toHaveBeenCalledWith('r1', NOW);
+      expect(h.repoService.markAutoReviewPolled).toHaveBeenCalledWith('r2', NOW);
+    });
+
+    it('US-003 AC-9: a failed stamp warns with the repo id and the pass runs the next repo', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockClear();
+      const h = build({
+        repos: [repoRecord({ id: 'r1' }), repoRecord({ id: 'r2', owner: 'o2' })],
+        dispatchCalls: [1, 1],
+        stampFailsFor: ['r1'],
+      });
+
+      await h.pass.run(NOW);
+
+      expect(h.repoService.markAutoReviewPolled).toHaveBeenNthCalledWith(1, 'r1', NOW);
+      expect(h.repoService.markAutoReviewPolled).toHaveBeenNthCalledWith(2, 'r2', NOW);
+      expect(h.gate.check).toHaveBeenCalledTimes(2);
+      expect(h.repoSeenBy(1).id).toBe('r2');
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain('r1');
+    });
+
+    it('US-003 AC-11: passes prReviewClaimStaleMs to the dispatcher as claimStaleMs', async () => {
+      const h = build();
+
+      await h.pass.run(NOW);
+
+      expect(h.optionsSeenBy(0)).toMatchObject({ claimStaleMs: CLAIM_STALE_MS });
+      expect(h.optionsSeenBy(0)).not.toHaveProperty('pollMs');
+    });
   });
 });

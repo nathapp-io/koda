@@ -18,7 +18,7 @@ vi.mock('node:dns', async (importOriginal) => {
 });
 
 describe('FleetReposService', () => {
-  const repo = { findProject: vi.fn(), create: vi.fn(), findById: vi.fn(), findPage: vi.fn(), findAutoReviewPage: vi.fn(), delete: vi.fn(), lockForDelete: vi.fn(), countUnfinishedJobs: vi.fn(), findGitLabByRemote: vi.fn(), captureCleanupTargets: vi.fn() };
+  const repo = { findProject: vi.fn(), create: vi.fn(), findById: vi.fn(), findPage: vi.fn(), findDueAutoReviewPage: vi.fn(), markAutoReviewPolled: vi.fn(), delete: vi.fn(), lockForDelete: vi.fn(), countUnfinishedJobs: vi.fn(), findGitLabByRemote: vi.fn(), captureCleanupTargets: vi.fn() };
   const github = { verifyRepo: vi.fn() };
   const gitlab = { getTokenSelf: vi.fn(), getCurrentUser: vi.fn(), findProject: vi.fn() };
   /** US-004: the per-repo credential store replaces the old project-wide token source. */
@@ -101,11 +101,20 @@ describe('FleetReposService', () => {
     });
   });
 
-  it('delegates the auto-review repo limit to the repository', async () => {
+  it('delegates the due auto-review listing, its setting and its limit to the repository', async () => {
     const records = [created()];
-    repo.findAutoReviewPage.mockResolvedValue(records);
-    await expect(make().listAutoReviewRepos(50)).resolves.toBe(records);
-    expect(repo.findAutoReviewPage).toHaveBeenCalledWith(50);
+    const setting = { trigger: 'interval' as const, intervalMinutes: 5 };
+    const now = new Date('2026-01-01T12:00:00.000Z');
+    repo.findDueAutoReviewPage.mockResolvedValue(records);
+    await expect(make().listDueAutoReviewRepos(now, setting, 50)).resolves.toBe(records);
+    expect(repo.findDueAutoReviewPage).toHaveBeenCalledWith(now, setting, 50);
+  });
+
+  it('delegates the polled stamp to the repository', async () => {
+    const at = new Date('2026-01-01T12:00:00.000Z');
+    repo.markAutoReviewPolled.mockResolvedValue(undefined);
+    await make().markAutoReviewPolled('fr1', at);
+    expect(repo.markAutoReviewPolled).toHaveBeenCalledWith('fr1', at);
   });
 
   it('prepared checks refuse a target changed during HTTP without calling the forge again', async () => {
