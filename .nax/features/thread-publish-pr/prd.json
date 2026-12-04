@@ -3,7 +3,7 @@
   "feature": "thread-publish-pr",
   "branchName": "feat/thread-publish-pr",
   "createdAt": "2026-12-04T06:36:46.401Z",
-  "updatedAt": "2026-12-04T07:22:58.655Z",
+  "updatedAt": "2026-12-04T07:42:15.159Z",
   "userStories": [
     {
       "id": "US-001",
@@ -318,14 +318,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "A small pure body builder and additive turn/command fields reuse existing config injection and ASSIGN projection; neither authorization nor transport abstractions change."
+        "reasoning": "A small pure body builder and additive turn/command fields reuse existing config injection and ASSIGN projection; neither authorization nor transport abstractions change.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
@@ -369,7 +372,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "d7903e09d5e1e3f719b64466d7434a836a8b320d"
     },
     {
       "id": "US-005",
