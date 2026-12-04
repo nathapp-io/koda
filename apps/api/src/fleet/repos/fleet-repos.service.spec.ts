@@ -117,6 +117,16 @@ describe('FleetReposService', () => {
     expect(repo.markAutoReviewPolled).toHaveBeenCalledWith('fr1', at);
   });
 
+  it('US-004: answers the repo’s full record, or null for an unknown repo, for the instant path', async () => {
+    const row = created();
+    repo.findById.mockResolvedValue(row);
+    await expect(make().findAutoReviewRepo('fr1')).resolves.toBe(row);
+    expect(repo.findById).toHaveBeenCalledWith('fr1');
+
+    repo.findById.mockResolvedValue(null);
+    await expect(make().findAutoReviewRepo('nope')).resolves.toBeNull();
+  });
+
   it('prepared checks refuse a target changed during HTTP without calling the forge again', async () => {
     repo.findById.mockResolvedValue(created());
     github.verifyRepo.mockResolvedValue({});

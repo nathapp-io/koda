@@ -644,6 +644,16 @@ export class FleetReposService {
     return this.repo.findDueAutoReviewPage(now, setting, limit);
   }
 
+  /**
+   * US-004: one repo's full record for the instant path. A webhook names a repo by id (or by the full name the
+   * event carries, which resolves to one), and the per-repo step needs the whole row — provider, installation,
+   * the stored enabler and the review profiles — so the read is the same full record a listing answers. Null
+   * when no such repo exists.
+   */
+  async findAutoReviewRepo(id: string): Promise<FleetRepoRecord | null> {
+    return this.repo.findById(id);
+  }
+
   /** US-003: marks a repo as polled at `at`, so the due rule waits its backup interval before taking it again. */
   async markAutoReviewPolled(id: string, at: Date): Promise<void> {
     return this.repo.markAutoReviewPolled(id, at);

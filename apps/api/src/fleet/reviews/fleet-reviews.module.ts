@@ -18,6 +18,8 @@ import { FLEET_REVIEW_EVENT_REPOSITORY } from './domain/fleet-review-event.domai
 import { FixFollowUpSubscriber } from './fix-follow-up.subscriber';
 import { FleetReviewClaimService } from './fleet-review-claim.service';
 import { PrDispatchAccessService } from './pr-dispatch-access.service';
+import { ReviewDispatchLimiter, REVIEW_SLEEP, reviewSleep } from './review-dispatch-limiter';
+import { ReviewRepoScheduler } from './review-repo-scheduler';
 
 /**
  * Fleet auto-review (spec §"The pass and the poller"): the polling pass, the enabler gate, the
@@ -26,6 +28,10 @@ import { PrDispatchAccessService } from './pr-dispatch-access.service';
  * Also the home of `FixFollowUpSubscriber` (K3-B1), which reuses the claim repository to settle the
  * head a pushed `FIX` left behind; `OutboxModule` gives it the `FanOutPublisher` it registers on.
  * Exports the review-event service for bundle ingestion; repositories stay module-private.
+ *
+ * US-004 adds the two pieces the instant path shares with the poller: the per-repo single flight
+ * (`ReviewRepoScheduler`, which the pass binds its own `runRepo` to at module init) and the rolling
+ * dispatch budget (`ReviewDispatchLimiter`), plus the injected sleep a webhook's one re-list awaits.
  */
 @Module({
   imports: [MemoryModule, FleetReposModule, FleetJobsModule, GitBrokerModule, OutboxModule],
@@ -36,6 +42,9 @@ import { PrDispatchAccessService } from './pr-dispatch-access.service';
     ReviewHeadDispatcher,
     FleetPrReviewPass,
     FleetPrReviewPoller,
+    ReviewRepoScheduler,
+    ReviewDispatchLimiter,
+    { provide: REVIEW_SLEEP, useValue: reviewSleep },
     FleetReviewEventRepository,
     { provide: FLEET_REVIEW_EVENT_REPOSITORY, useExisting: FleetReviewEventRepository },
     FleetReviewEventsService,

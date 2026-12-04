@@ -18,6 +18,8 @@ import { ReviewHeadDispatcher } from './review-head-dispatcher';
 import { ReviewEventMinter } from './review-event.minter';
 import { FLEET_REVIEW_EVENT_REPOSITORY } from './domain/fleet-review-event.domain';
 import { ReviewDecisionWriter } from '../../memory/review-decision.writer';
+import { REVIEW_SLEEP, ReviewDispatchLimiter, type ReviewSleep } from './review-dispatch-limiter';
+import { ReviewRepoScheduler } from './review-repo-scheduler';
 
 /**
  * US-009 — the wiring of the auto-review module, without a database.
@@ -83,6 +85,25 @@ describe('FleetReviewsModule', () => {
     module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
 
     expect(module.get(FixFollowUpSubscriber)).toBeInstanceOf(FixFollowUpSubscriber);
+  });
+
+  it('US-004: resolves the per-repo scheduler and the shared dispatch limiter', async () => {
+    module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
+
+    expect(module.get(ReviewRepoScheduler)).toBeInstanceOf(ReviewRepoScheduler);
+    expect(module.get(ReviewDispatchLimiter)).toBeInstanceOf(ReviewDispatchLimiter);
+    // The injected sleep is the production one: a promise that settles after the given delay.
+    expect(typeof module.get<ReviewSleep>(REVIEW_SLEEP)).toBe('function');
+  });
+
+  it('US-004: the initialized pass binds its own per-repo run to the scheduler', async () => {
+    module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
+    const scheduler = module.get(ReviewRepoScheduler);
+    const bind = vi.spyOn(scheduler, 'bind');
+
+    module.get(FleetPrReviewPass).onModuleInit();
+
+    expect(bind).toHaveBeenCalledTimes(1);
   });
 
   it('AC-14: FleetModule imports FleetReviewsModule', () => {

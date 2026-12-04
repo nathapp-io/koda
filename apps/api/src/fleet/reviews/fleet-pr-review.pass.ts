@@ -1,9 +1,9 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { runAsSystem, runAsSystemWriter } from '../../action-context/action-context';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import type { PrincipalRef } from '../../permissions/permissions.types';
 import { SystemWriter } from '../../permissions/system-writer.decorator';
-import { GitHubAppClient } from '../git-broker/github-app-client';
+import { GitHubAppClient, type OpenPullRequest } from '../git-broker/github-app-client';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import { GitLabRepoCredentials } from '../git-broker/gitlab-repo-credentials';
 import { GitLabAccessChecker } from '../git-broker/gitlab-access-checker';
@@ -12,6 +12,8 @@ import { FleetReposService } from '../repos/fleet-repos.service';
 import { FleetReviewSettingsService } from '../repos/fleet-review-settings.service';
 import { EnablerGate } from './enabler-gate';
 import { ReviewHeadDispatcher } from './review-head-dispatcher';
+import { REVIEW_SLEEP, REVIEW_SLEEP_MS, ReviewDispatchLimiter, type ReviewSleep } from './review-dispatch-limiter';
+import { ReviewRepoScheduler, type ReviewHint } from './review-repo-scheduler';
 
 /** The system component id: the second segment of `system.pr-review.dispatch` (action-context rule). */
 const COMPONENT = 'pr-review';
@@ -33,10 +35,14 @@ function storedEnabler(repo: FleetRepoRecord): PrincipalRef | null {
  * audit and the dispatch audit both name the principal the work is for.
  *
  * The pass is the system writer of `system.pr-review.dispatch`: the whole body runs in its scope.
+ *
+ * US-004 adds the instant path: `runRepo` is the same per-repo step for one repo a webhook named, and
+ * `ReviewRepoScheduler` is what keeps the two entry points off each other's repo. The dispatch budget is
+ * `ReviewDispatchLimiter`'s rolling one, so a burst of deliveries and a tick share a single minute's cap.
  */
 @Injectable()
 @SystemWriter('system.pr-review.dispatch')
-export class FleetPrReviewPass {
+export class FleetPrReviewPass implements OnModuleInit {
   /** Spec §"The pass and the poller" call 1: one page of at most 50 due repos, longest-waiting first. */
   static readonly REPO_PAGE = 50;
 
@@ -47,12 +53,27 @@ export class FleetPrReviewPass {
     private readonly gate: EnablerGate,
     private readonly github: GitHubAppClient,
     private readonly dispatcher: ReviewHeadDispatcher,
-    @Inject(FLEET_CFG) private readonly config: Pick<IFleetConfig, 'prReviewMaxDispatch' | 'prReviewClaimStaleMs'>,
+    @Inject(FLEET_CFG) private readonly config: Pick<IFleetConfig, 'prReviewClaimStaleMs'>,
     private readonly gitlabCredentials: GitLabRepoCredentials,
     private readonly gitlab: GitLabAccessChecker,
     /** US-003: the instance timing the due rule falls back to. */
     private readonly settings: FleetReviewSettingsService,
+    /** US-004: the per-repo single flight the poller and the webhook path share. */
+    private readonly scheduler: ReviewRepoScheduler,
+    /** US-004: the rolling dispatch-attempt budget both entry points spend from. */
+    private readonly limiter: ReviewDispatchLimiter,
+    /** US-004: the wait before a webhook's one re-list (injected, so a spec answers at once). */
+    @Inject(REVIEW_SLEEP) private readonly sleep: ReviewSleep,
   ) {}
+
+  /**
+   * US-004: the scheduler is given the pass's own per-repo run, rather than holding the pass in its
+   * constructor — the two would close a cycle. `request` (the webhook path) therefore runs exactly the
+   * step the poller's loop runs.
+   */
+  onModuleInit(): void {
+    this.scheduler.bind((repoId, hint) => this.runRepo(repoId, hint));
+  }
 
   /**
    * One pass at the given time. The poller owns the timer and single-flight (US-010); an error reading
@@ -60,6 +81,29 @@ export class FleetPrReviewPass {
    */
   run(now: Date): Promise<void> {
     return runAsSystemWriter(this, () => this.pass(now));
+  }
+
+  /**
+   * US-004: one repo's step, as the instant path runs it. `hint` is the PR and head SHA the delivery named;
+   * it only makes the listing re-list once when that head is not there yet (a head GitHub lists a moment
+   * after the event), and never narrows what is dispatched: the skips, the claims and the budget decide
+   * that, exactly as they do for a tick. A repo that is unknown or off is nothing to do.
+   */
+  runRepo(repoId: string, hint: ReviewHint): Promise<void> {
+    return runAsSystemWriter(this, () => this.runRepoStep(repoId, hint));
+  }
+
+  private async runRepoStep(repoId: string, hint: ReviewHint): Promise<void> {
+    const repo = await this.repos.findAutoReviewRepo(repoId);
+    if (repo === null || !repo.autoReview) return;
+    // US-004: the budget is the process's rolling one, so it is read at the moment of the step; a step that
+    // starts with none is cut short before it costs a request, and its repo stays due for the next tick.
+    const now = new Date();
+    const remaining = this.limiter.remaining(now);
+    if (remaining <= 0) return;
+    const attempts = await this.step(repo, now, remaining, hint);
+    if (attempts >= remaining) return;
+    await this.stamp(repoId, now);
   }
 
   private async pass(now: Date): Promise<void> {
@@ -72,16 +116,18 @@ export class FleetPrReviewPass {
       );
     }
 
-    // Call 9: the cap is the pass's, not the repo's — calls earlier repos made leave the later ones less.
-    let remaining = this.config.prReviewMaxDispatch;
+    // Call 9: the budget is the process's, not the repo's — attempts an instant run (or an earlier repo)
+    // made leave this tick less.
     for (const repo of repos) {
       // A repo whose step cannot dispatch anything stays due: it is not stamped, so the next tick sees it.
+      const remaining = this.limiter.remaining(now);
       if (remaining <= 0) return;
-      const budget = remaining;
-      const attempts = await this.pollRepo(repo, now, budget);
-      remaining -= attempts;
+      // US-004: a repo an instant run is already reviewing is skipped, not reviewed twice at once, and a
+      // skip is not a poll: the repo stays due.
+      const attempts = await this.scheduler.tryRun(repo.id, () => this.step(repo, now, remaining, null));
+      if (attempts === false) continue;
       // Cut short by the cap: heads this repo still had were never looked at, so it stays due too.
-      if (attempts >= budget) return;
+      if (attempts >= remaining) return;
       await this.stamp(repo.id, now);
     }
   }
@@ -101,24 +147,26 @@ export class FleetPrReviewPass {
 
   /**
    * Call 2 for one repo: re-check the enabler, read its open PRs through the App, then dispatch within
-   * what is left of the cap. One repo cannot fail the pass: every failure is a warning naming the repo
+   * what is left of the budget. One repo cannot fail the pass: every failure is a warning naming the repo
    * and the error, and the next repo is polled.
    */
-  private async pollRepo(repo: FleetRepoRecord, now: Date, remaining: number): Promise<number> {
+  private async step(repo: FleetRepoRecord, now: Date, remaining: number, hint: ReviewHint): Promise<number> {
     const enabler = storedEnabler(repo);
     // Call 9 counts attempts, not successes: a run that dispatches and then fails has still spent them, and
-    // its return value never arrives, so the dispatcher reports each attempt as it makes it.
+    // its return value never arrives, so the dispatcher reports each attempt as it makes it. US-004: the
+    // shared limiter is told about every one of them, at the moment it is made.
     let attempts = 0;
-    const countAttempt = () => { attempts += 1; };
+    const countAttempt = () => {
+      attempts += 1;
+      this.limiter.record(new Date());
+    };
     try {
       // The gate's turn-off audit runs inside this context too, so it carries the enabler as well.
       return await runAsSystem(
         COMPONENT,
         async () => {
           if ((await this.gate.check(repo)) === null) return 0;
-          const prs = repo.provider === 'gitlab'
-            ? await this.gitlabCredentials.call(repo, 'read', (access) => this.gitlab.listOpenMergeRequests(access, `${repo.owner}/${repo.name}`))
-            : await this.githubList(repo);
+          const prs = await this.listPrs(repo, hint);
           return await this.dispatcher.dispatchRepo(repo, prs, {
             now,
             claimStaleMs: this.config.prReviewClaimStaleMs,
@@ -134,6 +182,25 @@ export class FleetPrReviewPass {
     }
   }
 
+  /**
+   * US-004: the repo's open PRs. A run that carries a hint waits 10 s and lists once more when the first
+   * listing has no PR with that number and head SHA: a delivery can arrive before the forge lists the head
+   * it names. Two listings at most — a head still missing is the poller's backup to find, and the second
+   * listing is dispatched from either way.
+   */
+  private async listPrs(repo: FleetRepoRecord, hint: ReviewHint): Promise<readonly OpenPullRequest[]> {
+    const first = await this.listOnce(repo);
+    if (hint === null || hasHead(first, hint)) return first;
+    await this.sleep(REVIEW_SLEEP_MS);
+    return this.listOnce(repo);
+  }
+
+  private listOnce(repo: FleetRepoRecord): Promise<readonly OpenPullRequest[]> {
+    return repo.provider === 'gitlab'
+      ? this.gitlabCredentials.call(repo, 'read', (access) => this.gitlab.listOpenMergeRequests(access, `${repo.owner}/${repo.name}`))
+      : this.githubList(repo);
+  }
+
   private async githubList(repo: FleetRepoRecord) {
     const { token } = await this.github.mintInstallationToken(this.installationId(repo), repo.name);
     return this.github.listOpenPullRequests(token, repo.owner, repo.name);
@@ -144,4 +211,9 @@ export class FleetPrReviewPass {
     if (repo.githubInstallationId === null) throw new RepoCheckException('app_not_installed');
     return repo.githubInstallationId;
   }
+}
+
+/** US-004: whether a listing carries the PR the hint named, at the very head it named. */
+function hasHead(prs: readonly OpenPullRequest[], hint: ReviewHint): boolean {
+  return hint !== null && prs.some((pr) => pr.number === hint.prNumber && pr.headSha === hint.headSha);
 }

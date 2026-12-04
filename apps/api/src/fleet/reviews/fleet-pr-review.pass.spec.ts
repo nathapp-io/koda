@@ -34,7 +34,7 @@ interface GateStub {
 interface BuildOptions {
   repos?: readonly FleetRepoRecord[];
   gate?: GateStub;
-  /** `prReviewMaxDispatch`; 10 unless a test needs another cap. */
+  /** `prReviewMaxDispatch`, the shared limiter's budget; 10 unless a test needs another cap. */
   maxDispatch?: number;
   /** The call count `dispatchRepo` answers for each repo, in repo order; 1 unless stated. */
   dispatchCalls?: readonly number[];
@@ -47,11 +47,14 @@ interface BuildOptions {
   setting?: { trigger: 'interval' | 'instant'; intervalMinutes: number };
   /** US-003: the repo ids whose `markAutoReviewPolled` rejects. */
   stampFailsFor?: readonly string[];
+  /** US-004: the repo ids whose run the scheduler reports as already in progress. */
+  runningRepos?: readonly string[];
 }
 
 function build(options: BuildOptions = {}) {
   const listed = options.repos ?? [repoRecord()];
   const calls = [...(options.dispatchCalls ?? [])];
+  const running = options.runningRepos ?? [];
   const gate = options.gate ?? { check: vi.fn(async () => ENABLER) };
   const contexts: (ActionContext | undefined)[] = [];
   const repoService = {
@@ -77,13 +80,30 @@ function build(options: BuildOptions = {}) {
         for (let attempt = 0; attempt < options.attemptsBeforeThrow; attempt += 1) opts.onAttempt?.();
         throw new Error('bookkeeping boom');
       }
-      return calls.shift() ?? 1;
+      const count = calls.shift() ?? 1;
+      for (let attempt = 0; attempt < count; attempt += 1) opts.onAttempt?.();
+      return count;
     }),
   };
   const config = testFleetConfig({
     prReviewMaxDispatch: options.maxDispatch ?? 10,
     prReviewClaimStaleMs: CLAIM_STALE_MS,
   });
+  // US-004: the shared rolling budget, as a counter: every recorded attempt leaves the next step less.
+  let spent = 0;
+  const limiter = {
+    remaining: vi.fn(() => Math.max(0, config.prReviewMaxDispatch - spent)),
+    record: vi.fn(() => {
+      spent += 1;
+    }),
+  };
+  // US-004: the per-repo single flight; a repo already running answers false without running the step.
+  const scheduler = {
+    bind: vi.fn(),
+    tryRun: vi.fn(async (repoId: string, fn: () => Promise<number>) =>
+      (running.includes(repoId) ? false : await fn())),
+  };
+  const sleep = vi.fn(async () => undefined);
   const pass = new FleetPrReviewPass(
     repoService as never,
     gate as never,
@@ -93,13 +113,16 @@ function build(options: BuildOptions = {}) {
     { call: vi.fn() } as never,
     { listOpenMergeRequests: vi.fn() } as never,
     settings as never,
+    scheduler as never,
+    limiter as never,
+    sleep,
   );
   const repoSeenBy = (call: number) => dispatcher.dispatchRepo.mock.calls[call][0];
   const remainingSeenBy = (call: number) =>
     (dispatcher.dispatchRepo.mock.calls[call][2] as { remaining: number }).remaining;
   const optionsSeenBy = (call: number) => dispatcher.dispatchRepo.mock.calls[call][2];
   return {
-    pass, repoService, settings, gate, github, dispatcher, config,
+    pass, repoService, settings, gate, github, dispatcher, config, scheduler, limiter, sleep,
     contextSeenBy: (call: number) => contexts[call],
     repoSeenBy, remainingSeenBy, optionsSeenBy,
   };
@@ -399,6 +422,75 @@ describe('FleetPrReviewPass.run', () => {
 
       expect(h.optionsSeenBy(0)).toMatchObject({ claimStaleMs: CLAIM_STALE_MS });
       expect(h.optionsSeenBy(0)).not.toHaveProperty('pollMs');
+    });
+  });
+
+  /** US-004: the budget is the process's rolling one and each repo runs through the single flight. */
+  describe('US-004 shared limiter and scheduler', () => {
+    it('AC-7: passes the shared limiter’s remaining to the dispatcher', async () => {
+      const h = build();
+      h.limiter.remaining.mockReturnValue(4);
+
+      await h.pass.run(NOW);
+
+      expect(h.limiter.remaining).toHaveBeenCalledWith(NOW);
+      expect(h.remainingSeenBy(0)).toBe(4);
+    });
+
+    it('AC-7: hands the second repo what the first repo’s attempts left of the budget', async () => {
+      const h = build({
+        repos: [repoRecord({ id: 'r1' }), repoRecord({ id: 'r2', owner: 'o2' })],
+        dispatchCalls: [4, 1],
+      });
+
+      await h.pass.run(NOW);
+
+      expect(h.remainingSeenBy(0)).toBe(10);
+      expect(h.remainingSeenBy(1)).toBe(6);
+    });
+
+    it('AC-8: records one attempt with the shared limiter for each attempt the dispatcher reports', async () => {
+      const h = build({ dispatchCalls: [3] });
+
+      await h.pass.run(NOW);
+
+      expect(h.limiter.record).toHaveBeenCalledTimes(3);
+      expect(h.limiter.record).toHaveBeenCalledWith(expect.any(Date));
+    });
+
+    it('AC-8: records the attempts of a run that fails before answering a count', async () => {
+      const h = build({ attemptsBeforeThrow: 2 });
+
+      await h.pass.run(NOW);
+
+      expect(h.limiter.record).toHaveBeenCalledTimes(2);
+    });
+
+    it('AC-9: runs each due repo through the scheduler’s single flight', async () => {
+      const h = build({ repos: [repoRecord({ id: 'r1' }), repoRecord({ id: 'r2', owner: 'o2' })] });
+
+      await h.pass.run(NOW);
+
+      expect(h.scheduler.tryRun).toHaveBeenCalledTimes(2);
+      expect(h.scheduler.tryRun.mock.calls.map(([repoId]) => repoId)).toEqual(['r1', 'r2']);
+      expect(h.scheduler.tryRun.mock.calls[0][1]).toBeInstanceOf(Function);
+    });
+
+    it('AC-9: does not dispatch or stamp a repo the scheduler reports as already running', async () => {
+      const h = build({
+        repos: [repoRecord({ id: 'r1' }), repoRecord({ id: 'r2', owner: 'o2' })],
+        runningRepos: ['r1'],
+        dispatchCalls: [1],
+      });
+
+      await h.pass.run(NOW);
+
+      expect(h.dispatcher.dispatchRepo).toHaveBeenCalledTimes(1);
+      expect(h.repoSeenBy(0).id).toBe('r2');
+      // The skipped repo's step never ran, and a repo another run is working stays due.
+      expect(h.gate.check).toHaveBeenCalledTimes(1);
+      expect(h.repoService.markAutoReviewPolled).toHaveBeenCalledTimes(1);
+      expect(h.repoService.markAutoReviewPolled).toHaveBeenCalledWith('r2', NOW);
     });
   });
 });
