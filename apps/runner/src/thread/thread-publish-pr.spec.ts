@@ -49,7 +49,7 @@ describe('publishThreadPullRequest', () => {
     await publishThreadPullRequest(t.input);
     expect(t.gitCalls).toContain('push origin refs/heads/feat/feature-1:refs/heads/feat/feature-1');
     expect(t.gitOptions[0]).toMatchObject({ credentialHelper: '/helper', cwd: '/work/tree' });
-    expect(t.toolCalls[0]?.argv).toEqual(expect.arrayContaining(['--base', 'main', '--head', 'feat/feature-1', '--title', 'A title', '--body', 'A body', '--draft']));
+    expect(t.toolCalls[0]?.argv).toEqual(expect.arrayContaining(['--repo', 'o/r', '--base', 'main', '--head', 'feat/feature-1', '--title', 'A title', '--body', 'A body', '--draft']));
     expect(t.toolCalls[0]?.env.PATH?.split(':')[0]).toBe('/shim-bin');
   });
   test.each([
