@@ -43,6 +43,24 @@ function prFailure(detail: string): ThreadPublishedPr {
   return { error: 'pr_failed', detail: sanitizeDiagnostic(detail).slice(0, THREAD_PR_LIMITS.maxDetailChars) };
 }
 
+/**
+ * What one publish path's PR step answered: the outcome that goes on the `published` line, or `stopped` — the run was
+ * halted or cancelled while the step was pending, and then no line is written at all (there is no publication verdict
+ * left to report). A `StoppedError` is the one error that is not an outcome; any other throw from a host's own step is
+ * still a successful local publication, reported as `pr_failed` rather than failing the commit.
+ */
+export type ThreadPrStepOutcome = { kind: 'pr'; pr: ThreadPublishedPr } | { kind: 'stopped' };
+
+/** Run the host's PR step for one publication, keeping its one stopped/outcome rule in a single place. */
+export async function runThreadPrStep(step: () => Promise<ThreadPublishedPr>): Promise<ThreadPrStepOutcome> {
+  try {
+    return { kind: 'pr', pr: await step() };
+  } catch (error) {
+    if (error instanceof StoppedError) return { kind: 'stopped' };
+    return { kind: 'pr', pr: prFailure(error instanceof Error ? error.message : String(error)) };
+  }
+}
+
 /** Acquire job credentials, safely push the feature branch, and create/find its draft PR or MR. */
 export async function publishThreadPullRequest(input: ThreadPullRequestInput): Promise<ThreadPublishedPr> {
   const acquired = await input.credentials.acquire(input.row, { wait: true, isCancelled: input.isCancelled });

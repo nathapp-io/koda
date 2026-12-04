@@ -5,10 +5,12 @@ describe('ThreadLivePublish command payload (US-009)', () => {
   function publisher() {
     return new ThreadLivePublish({
       publish: async () => ({ ok: true, sha: 'a'.repeat(40), paths: [], ignored: [], specPresent: false }),
-      input: {} as never,
+      input: () => ({}) as never,
+      publishPullRequest: async () => ({ error: 'pr_failed' }),
       writer: () => null,
       turnRunning: () => false,
       stopped: () => false,
+      cancelled: () => false,
       stopIdle: () => {},
       armIdle: () => {},
     });
