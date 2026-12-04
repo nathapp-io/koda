@@ -5,10 +5,11 @@ import type { PrincipalRef } from '../../permissions/permissions.types';
 import type { OpenPullRequest } from '../git-broker/github-app-client';
 import type { FleetRepoRecord } from '../repos/domain/fleet-repo.domain';
 import { FleetPrReviewPass } from './fleet-pr-review.pass';
-import { REVIEW_SLEEP_MS } from './review-dispatch-limiter';
+import { REVIEW_SLEEP_MS, ReviewDispatchLimiter } from './review-dispatch-limiter';
 import type { ReviewHint } from './review-repo-scheduler';
 
 const CLAIM_STALE_MS = 300_000;
+const NOW = new Date('2026-11-14T10:00:00.000Z');
 const ENABLER: PrincipalRef = { type: 'USER', id: 'u1' };
 const HINT: ReviewHint = { prNumber: 7, headSha: 'abc' };
 const SETTING = { trigger: 'interval' as const, intervalMinutes: 5 };
@@ -38,18 +39,25 @@ interface BuildOptions {
   listings?: readonly (readonly OpenPullRequest[])[];
   /** What the enabler gate answers. */
   gate?: () => Promise<PrincipalRef | null>;
-  /** What the dispatcher answers (the attempts it made). */
+  /** How many dispatch attempts the dispatcher tries to make. */
   attempts?: number;
   /** `prReviewMaxDispatch`, the shared limiter's budget; 10 unless a test needs another cap. */
   maxDispatch?: number;
+  /** F1: answer every repo it is asked about, so two runs of different repos can be started at once. */
+  anyRepo?: boolean;
+  /** F1: use the real limiter (with this budget) instead of the stub, so its arithmetic decides. */
+  realBudget?: number;
 }
 
 function build(options: BuildOptions = {}) {
   const repo = repoRecord(options.repo);
   const listings = [...(options.listings ?? [MATCHING])];
   const contexts: (ActionContext | undefined)[] = [];
+  const admitted: string[] = [];
   const repos = {
-    findAutoReviewRepo: vi.fn(async () => (options.found === undefined ? repo : options.found)),
+    findAutoReviewRepo: vi.fn(async (id: string) =>
+      (options.anyRepo === true ? repoRecord({ id }) : options.found === undefined ? repo : options.found)),
+    listDueAutoReviewRepos: vi.fn(async () => [repo]),
     markAutoReviewPolled: vi.fn(async () => undefined),
   };
   const gate = { check: vi.fn(options.gate ?? (async () => ENABLER)) };
@@ -57,23 +65,38 @@ function build(options: BuildOptions = {}) {
     mintInstallationToken: vi.fn(async () => ({ token: 'tok-1', expiresAt: new Date('2026-11-14T11:00:00.000Z') })),
     listOpenPullRequests: vi.fn(async () => [...(listings.shift() ?? MATCHING)]),
   };
+  const budget = options.realBudget ?? options.maxDispatch ?? 10;
+  // The stub limiter mirrors the real one: an attempt is admitted only while the window has room.
   let spent = 0;
-  const budget = options.maxDispatch ?? 10;
-  const limiter = {
-    remaining: vi.fn(() => Math.max(0, budget - spent)),
-    record: vi.fn(() => {
-      spent += 1;
-    }),
-  };
+  const limiter = options.realBudget === undefined
+    ? {
+      remaining: vi.fn(() => Math.max(0, budget - spent)),
+      record: vi.fn(() => {
+        if (spent >= budget) return false;
+        spent += 1;
+        return true;
+      }),
+    }
+    : new ReviewDispatchLimiter(testFleetConfig({ prReviewMaxDispatch: budget }));
   const dispatcher = {
-    dispatchRepo: vi.fn(async (_repo: FleetRepoRecord, _prs: readonly OpenPullRequest[], opts: { onAttempt?: () => void }) => {
+    dispatchRepo: vi.fn(async (
+      repoId: FleetRepoRecord,
+      _prs: readonly OpenPullRequest[],
+      opts: { reserveAttempt: () => boolean },
+    ) => {
       contexts.push(currentContext());
-      const attempts = options.attempts ?? 1;
-      for (let attempt = 0; attempt < attempts; attempt += 1) opts.onAttempt?.();
-      return attempts;
+      const wanted = options.attempts ?? 1;
+      let made = 0;
+      for (let attempt = 0; attempt < wanted; attempt += 1) {
+        // The real dispatcher reserves each attempt before making it, and stops when the budget refuses.
+        if (!opts.reserveAttempt()) break;
+        made += 1;
+        admitted.push(repoId.id);
+      }
+      return made;
     }),
   };
-  const scheduler = { bind: vi.fn(), tryRun: vi.fn() };
+  const scheduler = { bind: vi.fn(), tryRun: vi.fn(async (_repoId: string, fn: () => Promise<unknown>) => fn()) };
   const sleep = vi.fn(async () => undefined);
   const pass = new FleetPrReviewPass(
     repos as never,
@@ -89,7 +112,7 @@ function build(options: BuildOptions = {}) {
     sleep,
   );
   return {
-    pass, repo, repos, gate, github, dispatcher, limiter, scheduler, sleep,
+    pass, repo, repos, gate, github, dispatcher, limiter, scheduler, sleep, admitted,
     contextSeenBy: (call: number) => contexts[call],
     prsSeenBy: (call: number) => dispatcher.dispatchRepo.mock.calls[call][1],
   };
@@ -115,7 +138,7 @@ describe('FleetPrReviewPass.runRepo', () => {
     expect(h.dispatcher.dispatchRepo).toHaveBeenCalledWith(h.repo, MATCHING, expect.objectContaining({
       claimStaleMs: CLAIM_STALE_MS,
       remaining: 10,
-      onAttempt: expect.any(Function),
+      reserveAttempt: expect.any(Function),
     }));
   });
 
@@ -274,5 +297,53 @@ describe('FleetPrReviewPass.runRepo', () => {
     expect(message).toContain('RangeError');
     // A per-repo failure is stamped like the poller's: the pass did reach the repo.
     expect(h.repos.markAutoReviewPolled).toHaveBeenCalledWith('r1', expect.any(Date));
+  });
+
+  /**
+   * F1 (review round 1): the budget may not be a snapshot read at the start of a run. Two runs that read the
+   * same `remaining` must not both dispatch: each attempt reserves capacity from the shared limiter at the
+   * moment it is made, and a refused reservation ends the run.
+   */
+  describe('shared budget reservation (F1)', () => {
+    it('F1: two concurrent runs of different repos cannot both spend the last dispatch slot', async () => {
+      const h = build({ realBudget: 1, anyRepo: true });
+
+      await Promise.all([h.pass.runRepo('r1', null), h.pass.runRepo('r2', null)]);
+
+      // Both runs listed and reached the dispatcher; only one attempt got through the shared budget.
+      expect(h.dispatcher.dispatchRepo).toHaveBeenCalledTimes(2);
+      expect(h.admitted).toHaveLength(1);
+      expect(h.limiter.remaining(new Date())).toBe(0);
+    });
+
+    it('F1: a budget of two admits one attempt from each of two concurrent runs', async () => {
+      const h = build({ realBudget: 2, anyRepo: true });
+
+      await Promise.all([h.pass.runRepo('r1', null), h.pass.runRepo('r2', null)]);
+
+      expect(h.admitted).toHaveLength(2);
+      expect(h.limiter.remaining(new Date())).toBe(0);
+    });
+
+    it('F1: a run stops at the shared budget mid-repo, and is not stamped', async () => {
+      const h = build({
+        realBudget: 1,
+        attempts: 2,
+        listings: [[pr(7, 'abc'), pr(8, 'sha8')]],
+      });
+
+      await h.pass.runRepo('r1', null);
+
+      expect(h.admitted).toHaveLength(1);
+      expect(h.repos.markAutoReviewPolled).not.toHaveBeenCalled();
+    });
+
+    it('F1: the poller’s pass reserves each attempt the same way', async () => {
+      const h = build({ realBudget: 1, attempts: 2 });
+
+      await h.pass.run(NOW);
+
+      expect(h.admitted).toHaveLength(1);
+    });
   });
 });

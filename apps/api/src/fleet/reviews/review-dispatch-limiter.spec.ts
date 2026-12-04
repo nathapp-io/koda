@@ -54,6 +54,32 @@ describe('ReviewDispatchLimiter', () => {
     limiter.record(NOW);
     expect(limiter.remaining(NOW)).toBe(1);
   });
+
+  it('F1: record reserves an attempt and answers whether the window could take it', () => {
+    const limiter = build(1);
+
+    expect(limiter.record(NOW)).toBe(true);
+    expect(limiter.record(NOW)).toBe(false);
+    expect(limiter.remaining(NOW)).toBe(0);
+  });
+
+  it('F1: a refused attempt is not stored, so a later window is not over-counted', () => {
+    const limiter = build(2);
+    expect(limiter.record(NOW)).toBe(true);
+    expect(limiter.record(NOW)).toBe(true);
+    expect(limiter.record(NOW)).toBe(false);
+
+    // The refused call left no entry behind: once these two age out the whole budget is back.
+    expect(limiter.remaining(new Date(NOW.getTime() + DISPATCH_WINDOW_MS))).toBe(2);
+  });
+
+  it('F1: admits at most prReviewMaxDispatch attempts however many callers ask at once', () => {
+    const limiter = build(3);
+
+    const admitted = Array.from({ length: 10 }, () => limiter.record(NOW));
+
+    expect(admitted.filter(Boolean)).toHaveLength(3);
+  });
 });
 
 describe('reviewSleep', () => {

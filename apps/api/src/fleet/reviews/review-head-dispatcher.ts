@@ -25,14 +25,23 @@ export interface DispatchRepoOptions {
    * interval — how often the pass runs says nothing about how long a claim may stay unsettled.
    */
   claimStaleMs: number;
-  /** Dispatch calls this repo may still make, the pass's `prReviewMaxDispatch` accounting for earlier repos. */
+  /**
+   * An upper bound on this repo's dispatch attempts: the shared budget as the pass last read it. US-004 (fix round
+   * 1): this is only the caller's own early exit — it is a snapshot, so two concurrent runs can both hold the same
+   * value. `reserveAttempt` is what actually keeps the total inside the budget.
+   */
   remaining: number;
   /**
-   * Called once for each dispatch attempt, just before that attempt is made (spec call 9 counts calls, not
-   * successes). The pass keeps one cap across repos, so an attempt this run makes must be visible to it even
-   * when the run then fails — a `markDispatched` that throws, for instance, leaves no return value behind.
+   * Reserves one dispatch attempt from the shared rolling budget, at the moment the attempt is made (spec call 9
+   * counts attempts, not successes). True admits the attempt; false means the window is full and the repo's pass
+   * stops there, with the heads it did not look at left to the next tick.
+   *
+   * US-003 reported attempts through this hook; US-004 (fix round 1) made it the reservation itself, because a
+   * count taken after the fact cannot stop two runs that read the same `remaining` from both spending the last
+   * slot. The reservation also covers a run that fails after dispatching: the attempt is already spent when the
+   * claim is written.
    */
-  onAttempt?: () => void;
+  reserveAttempt: () => boolean;
 }
 
 const PENDING = 'pending';
@@ -69,10 +78,14 @@ export class ReviewHeadDispatcher {
       if (skips(repo, pr)) continue;
       if (!(await this.headIsOpen(repo, pr, staleBefore, opts.claimStaleMs))) continue;
       if (calls >= opts.remaining) break;
+      // F1: the attempt is reserved from the shared budget before the claim is written, so two runs that read the
+      // same `remaining` cannot both spend the window's last slot. A refusal ends this repo's pass: the heads left
+      // were not looked at, so the pass leaves the repo due. Reserving first is also the order that needs no undo —
+      // a claim is never written for an attempt the budget refused.
+      if (!opts.reserveAttempt()) break;
       const pending = await bookkeeping('fleet.pr-review-bookkeeping', () => this.reviews.insertPending(repo.id, pr.number, pr.headSha));
       if (pending === null) continue;
       calls += 1;
-      opts.onAttempt?.();
       const stopRepo = await this.dispatch(actorId, repo, pr, pending);
       if (stopRepo) break;
     }

@@ -40,7 +40,7 @@ interface BuildOptions {
   dispatchCalls?: readonly number[];
   /**
    * Simulates a dispatcher run that makes this many dispatch attempts and then rejects (a post-dispatch
-   * bookkeeping write fails), reporting each attempt through `onAttempt` as the real dispatcher does.
+   * bookkeeping write fails), reserving each attempt through `reserveAttempt` as the real dispatcher does.
    */
   attemptsBeforeThrow?: number;
   /** US-003: the instance timing `FleetReviewSettingsService.get()` answers. */
@@ -72,29 +72,36 @@ function build(options: BuildOptions = {}) {
     dispatchRepo: vi.fn(async (
       _repo: FleetRepoRecord,
       _prs: readonly OpenPullRequest[],
-      opts: { onAttempt?: () => void },
+      opts: { reserveAttempt: () => boolean },
     ) => {
       contexts.push(currentContext());
-      // The real dispatcher reports every attempt before making it, then answers the count on success.
+      // The real dispatcher reserves every attempt before making it, and stops when the budget refuses.
       if (options.attemptsBeforeThrow !== undefined && contexts.length === 1) {
-        for (let attempt = 0; attempt < options.attemptsBeforeThrow; attempt += 1) opts.onAttempt?.();
+        for (let attempt = 0; attempt < options.attemptsBeforeThrow; attempt += 1) opts.reserveAttempt();
         throw new Error('bookkeeping boom');
       }
-      const count = calls.shift() ?? 1;
-      for (let attempt = 0; attempt < count; attempt += 1) opts.onAttempt?.();
-      return count;
+      const wanted = calls.shift() ?? 1;
+      let made = 0;
+      for (let attempt = 0; attempt < wanted; attempt += 1) {
+        if (!opts.reserveAttempt()) break;
+        made += 1;
+      }
+      return made;
     }),
   };
   const config = testFleetConfig({
     prReviewMaxDispatch: options.maxDispatch ?? 10,
     prReviewClaimStaleMs: CLAIM_STALE_MS,
   });
-  // US-004: the shared rolling budget, as a counter: every recorded attempt leaves the next step less.
+  // US-004: the shared rolling budget, as a counter: every admitted attempt leaves the next step less, and a
+  // refused one is what the pass reports as "cut short" (F1).
   let spent = 0;
   const limiter = {
     remaining: vi.fn(() => Math.max(0, config.prReviewMaxDispatch - spent)),
     record: vi.fn(() => {
+      if (spent >= config.prReviewMaxDispatch) return false;
       spent += 1;
+      return true;
     }),
   };
   // US-004: the per-repo single flight; a repo already running answers false without running the step.
@@ -154,7 +161,7 @@ describe('FleetPrReviewPass.run', () => {
       now: NOW,
       claimStaleMs: CLAIM_STALE_MS,
       remaining: 10,
-      onAttempt: expect.any(Function),
+      reserveAttempt: expect.any(Function),
     });
   });
 

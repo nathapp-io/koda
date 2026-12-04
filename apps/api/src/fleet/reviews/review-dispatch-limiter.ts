@@ -33,6 +33,12 @@ export const reviewSleep: ReviewSleep = (ms) =>
  * The store holds only the attempts still inside the window: every call prunes the expired ones first, so
  * a deployment that stops dispatching ends up holding nothing. Attempt timestamps are the attempts' own
  * (the caller hands the clock in), which is what makes the count rolling rather than per pass.
+ *
+ * Fix round 1 (F1): `record` is a *reservation*, not a report. Checking "may I attempt?" and taking the
+ * slot are one synchronous step, because a caller that read `remaining` first would act on a snapshot the
+ * other entry point may already have spent — two concurrent runs would then both dispatch the window's
+ * last slot. `remaining` therefore stays only a cheap upper bound for a caller's own early exit; the
+ * reservation decides.
  */
 @Injectable()
 export class ReviewDispatchLimiter {
@@ -41,16 +47,23 @@ export class ReviewDispatchLimiter {
 
   constructor(@Inject(FLEET_CFG) private readonly config: Pick<IFleetConfig, 'prReviewMaxDispatch'>) {}
 
-  /** How many dispatch attempts may still be made at `now`. */
+  /** How many dispatch attempts may still be made at `now`. A hint for the caller, never the authority. */
   remaining(now: Date): number {
     this.prune(now);
     return Math.max(0, this.config.prReviewMaxDispatch - this.attempts.length);
   }
 
-  /** Records one dispatch attempt made at `now`. */
-  record(now: Date): void {
+  /**
+   * Reserves one dispatch attempt made at `now`. True when the rolling window had room — the attempt is
+   * stored and counts for the rest of the minute; false when it was full, and then nothing is stored. The
+   * check and the store are one synchronous step, so two runs that ask at the same moment cannot both take
+   * the window's last slot.
+   */
+  record(now: Date): boolean {
     this.prune(now);
+    if (this.attempts.length >= this.config.prReviewMaxDispatch) return false;
     this.attempts.push(now.getTime());
+    return true;
   }
 
   /**

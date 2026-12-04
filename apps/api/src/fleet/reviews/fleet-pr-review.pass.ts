@@ -101,8 +101,8 @@ export class FleetPrReviewPass implements OnModuleInit {
     const now = new Date();
     const remaining = this.limiter.remaining(now);
     if (remaining <= 0) return;
-    const attempts = await this.step(repo, now, remaining, hint);
-    if (attempts >= remaining) return;
+    const outcome = await this.step(repo, now, remaining, hint);
+    if (cutShortOf(outcome, remaining)) return;
     await this.stamp(repoId, now);
   }
 
@@ -124,10 +124,10 @@ export class FleetPrReviewPass implements OnModuleInit {
       if (remaining <= 0) return;
       // US-004: a repo an instant run is already reviewing is skipped, not reviewed twice at once, and a
       // skip is not a poll: the repo stays due.
-      const attempts = await this.scheduler.tryRun(repo.id, () => this.step(repo, now, remaining, null));
-      if (attempts === false) continue;
+      const outcome = await this.scheduler.tryRun(repo.id, () => this.step(repo, now, remaining, null));
+      if (outcome === false) continue;
       // Cut short by the cap: heads this repo still had were never looked at, so it stays due too.
-      if (attempts >= remaining) return;
+      if (cutShortOf(outcome, remaining)) return;
       await this.stamp(repo.id, now);
     }
   }
@@ -150,35 +150,42 @@ export class FleetPrReviewPass implements OnModuleInit {
    * what is left of the budget. One repo cannot fail the pass: every failure is a warning naming the repo
    * and the error, and the next repo is polled.
    */
-  private async step(repo: FleetRepoRecord, now: Date, remaining: number, hint: ReviewHint): Promise<number> {
+  private async step(repo: FleetRepoRecord, now: Date, remaining: number, hint: ReviewHint): Promise<StepOutcome> {
     const enabler = storedEnabler(repo);
     // Call 9 counts attempts, not successes: a run that dispatches and then fails has still spent them, and
-    // its return value never arrives, so the dispatcher reports each attempt as it makes it. US-004: the
-    // shared limiter is told about every one of them, at the moment it is made.
+    // its return value never arrives, so it is accounted for as each attempt is made. US-004: the dispatcher
+    // reserves every attempt from the shared limiter, at the moment it is made — a refusal is what "cut short"
+    // means here, and a snapshot allowance can only under-count, never over-count.
     let attempts = 0;
-    const countAttempt = () => {
+    let cutShort = false;
+    const reserveAttempt = (): boolean => {
+      if (!this.limiter.record(new Date())) {
+        cutShort = true;
+        return false;
+      }
       attempts += 1;
-      this.limiter.record(new Date());
+      return true;
     };
     try {
       // The gate's turn-off audit runs inside this context too, so it carries the enabler as well.
       return await runAsSystem(
         COMPONENT,
         async () => {
-          if ((await this.gate.check(repo)) === null) return 0;
+          if ((await this.gate.check(repo)) === null) return { attempts, cutShort };
           const prs = await this.listPrs(repo, hint);
-          return await this.dispatcher.dispatchRepo(repo, prs, {
+          await this.dispatcher.dispatchRepo(repo, prs, {
             now,
             claimStaleMs: this.config.prReviewClaimStaleMs,
             remaining,
-            onAttempt: countAttempt,
+            reserveAttempt,
           });
+          return { attempts, cutShort };
         },
         enabler === null ? undefined : { onBehalfOf: enabler },
       );
     } catch (error) {
       this.logger.warn(`Auto-review pass skipped repo ${repo.id}: ${errorName(error)}`);
-      return attempts;
+      return { attempts, cutShort };
     }
   }
 
@@ -216,4 +223,23 @@ export class FleetPrReviewPass implements OnModuleInit {
 /** US-004: whether a listing carries the PR the hint named, at the very head it named. */
 function hasHead(prs: readonly OpenPullRequest[], hint: ReviewHint): boolean {
   return hint !== null && prs.some((pr) => pr.number === hint.prNumber && pr.headSha === hint.headSha);
+}
+
+/**
+ * What one repo's step did: how many dispatch attempts the shared budget admitted, and whether the budget
+ * refused one (US-004 fix round 1). The dispatcher's own count is not enough — a run that fails after
+ * dispatching leaves no return value behind, and a refusal is exactly what makes the repo stay due.
+ */
+interface StepOutcome {
+  attempts: number;
+  cutShort: boolean;
+}
+
+/**
+ * US-003/DD: a repo whose step was cut short by the dispatch limit stays due for the next tick — it either
+ * started with nothing left (`remaining` 0, handled before the step) or had an attempt refused, or it spent
+ * every attempt its allowance held, in which case heads it still had were never looked at.
+ */
+function cutShortOf(outcome: StepOutcome, remaining: number): boolean {
+  return outcome.cutShort || outcome.attempts >= remaining;
 }
