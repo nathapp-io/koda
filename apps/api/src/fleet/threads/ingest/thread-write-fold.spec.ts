@@ -51,6 +51,25 @@ describe('writeLinePatch (US-002)', () => {
     });
   });
 
+  it('US-002 AC-1: published PR metadata sets URL and number and clears the prior error', () => {
+    const patch = writeLinePatch(EMPTY, { type: 'published', sha: SHA, paths: [], ignored: [], specPresent: true,
+      pr: { url: 'https://github.com/o/r/pull/7', number: 7, created: true } }, CTX);
+    expect(patch).toMatchObject({ prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, prError: null });
+  });
+
+  it('US-002 AC-2: published PR errors set only prError', () => {
+    const patch = writeLinePatch(EMPTY, { type: 'published', sha: SHA, paths: [], ignored: [], specPresent: true,
+      pr: { error: 'push_rejected' } }, CTX);
+    expect(patch).toMatchObject({ prError: 'push_rejected' });
+    expect(patch).not.toHaveProperty('prUrl');
+    expect(patch).not.toHaveProperty('prNumber');
+  });
+
+  it('US-002 AC-3: published lines without PR metadata do not touch PR state', () => {
+    const patch = writeLinePatch(EMPTY, { type: 'published', sha: SHA, paths: [], ignored: [], specPresent: true }, CTX);
+    for (const key of ['prUrl', 'prNumber', 'prError']) expect(patch).not.toHaveProperty(key);
+  });
+
   it('US-002: a publish_failed line sets lastWrite and leaves writtenPaths and the sha alone', () => {
     const patch = writeLinePatch(EMPTY, { type: 'publish_failed', reason: 'branch_moved' }, CTX);
     expect(patch).toEqual({ lastWrite: { kind: 'publish_failed', jobId: 'J', at: CTX.at, reason: 'branch_moved' } });

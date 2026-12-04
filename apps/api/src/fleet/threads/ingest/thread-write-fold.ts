@@ -17,6 +17,9 @@ export interface WriteFoldState {
 export interface WriteFoldPatch {
   writtenPaths?: string[];
   publishedSha?: string;
+  prUrl?: string;
+  prNumber?: number;
+  prError?: string | null;
   specPublished?: boolean;
   lastWrite?: ThreadWriteResult;
   session?: ThreadSession;
@@ -37,6 +40,8 @@ export function writeLinePatch(state: WriteFoldState, line: WriteLine, ctx: { jo
     case 'published':
       return {
         publishedSha: line.sha,
+        ...(line.pr && 'url' in line.pr ? { prUrl: line.pr.url, prNumber: line.pr.number, prError: null } : {}),
+        ...(line.pr && 'error' in line.pr ? { prError: line.pr.error } : {}),
         specPublished: line.specPresent,
         writtenPaths: [],
         lastWrite: { kind: 'published', jobId, at, sha: line.sha, paths: line.paths, ignored: line.ignored },

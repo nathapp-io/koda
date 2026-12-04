@@ -616,9 +616,10 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
    */
   private async foldWriteLine(batch: ThreadIngestBatch, threadId: string, line: WriteLine): Promise<ThreadSpecPublishedEvent | null> {
     const db = this.prisma.client;
-    const thread = await db.chatThread.findUnique({ where: { id: threadId }, select: { writtenPaths: true, session: true, publishedSha: true } });
+    const thread = await db.chatThread.findUnique({ where: { id: threadId }, select: { writtenPaths: true, session: true, publishedSha: true, prNumber: true } });
     if (!thread) throw new Error(`write-path line for missing thread ${threadId}`);
     const previousSha = thread.publishedSha;
+    const previousPrNumber = thread.prNumber;
     const patch: WriteFoldPatch = writeLinePatch(
       {
         writtenPaths: thread.writtenPaths,
@@ -631,7 +632,10 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     // update with empty data. The caller still marks the thread changed, so the live event is emitted.
     const data = this.writePatchData(patch);
     if (Object.keys(data).length > 0) await db.chatThread.update({ where: { id: threadId }, data });
-    return line.type === 'published' ? { threadId, sha: line.sha, paths: line.paths, previousSha } : null;
+    return line.type === 'published' ? {
+      threadId, sha: line.sha, paths: line.paths, previousSha, previousPrNumber,
+      ...(line.pr !== undefined ? { pr: line.pr } : {}),
+    } : null;
   }
 
   /** Maps a fold patch onto `ChatThread` columns. Keys the patch leaves out are not touched. */
@@ -639,6 +643,9 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     const data: Prisma.ChatThreadUncheckedUpdateInput = {};
     if (patch.writtenPaths !== undefined) data.writtenPaths = patch.writtenPaths;
     if (patch.publishedSha !== undefined) data.publishedSha = patch.publishedSha;
+    if (patch.prUrl !== undefined) data.prUrl = patch.prUrl;
+    if (patch.prNumber !== undefined) data.prNumber = patch.prNumber;
+    if (patch.prError !== undefined) data.prError = patch.prError;
     if (patch.specPublished !== undefined) data.specPublished = patch.specPublished;
     if (patch.lastWrite !== undefined) data.lastWrite = patch.lastWrite as unknown as Prisma.InputJsonValue;
     if (patch.session !== undefined) data.session = patch.session as unknown as Prisma.InputJsonValue;

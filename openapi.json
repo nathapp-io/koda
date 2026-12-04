@@ -27444,6 +27444,26 @@
             "nullable": true,
             "additionalProperties": true
           },
+          "prUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "prNumber": {
+            "type": "number",
+            "nullable": true
+          },
+          "prError": {
+            "type": "string",
+            "nullable": true
+          },
+          "prReviewJobId": {
+            "type": "string",
+            "nullable": true
+          },
+          "prReviewError": {
+            "type": "string",
+            "nullable": true
+          },
           "homeProject": {
             "required": [
               "slug",
@@ -27489,7 +27509,12 @@
           "publishedSha",
           "specPublished",
           "preApproval",
-          "lastWrite"
+          "lastWrite",
+          "prUrl",
+          "prNumber",
+          "prError",
+          "prReviewJobId",
+          "prReviewError"
         ]
       },
       "WorkspaceThreadListDto": {
@@ -27904,6 +27929,26 @@
             "nullable": true,
             "additionalProperties": true
           },
+          "prUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "prNumber": {
+            "type": "number",
+            "nullable": true
+          },
+          "prError": {
+            "type": "string",
+            "nullable": true
+          },
+          "prReviewJobId": {
+            "type": "string",
+            "nullable": true
+          },
+          "prReviewError": {
+            "type": "string",
+            "nullable": true
+          },
           "sendRefusal": {
             "nullable": true,
             "enum": [
@@ -27995,6 +28040,11 @@
           "specPublished",
           "preApproval",
           "lastWrite",
+          "prUrl",
+          "prNumber",
+          "prError",
+          "prReviewJobId",
+          "prReviewError",
           "sendRefusal",
           "handoff",
           "pendingActions",
@@ -28538,6 +28588,26 @@
             "type": "object",
             "nullable": true,
             "additionalProperties": true
+          },
+          "prUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "prNumber": {
+            "type": "number",
+            "nullable": true
+          },
+          "prError": {
+            "type": "string",
+            "nullable": true
+          },
+          "prReviewJobId": {
+            "type": "string",
+            "nullable": true
+          },
+          "prReviewError": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -28569,7 +28639,12 @@
           "publishedSha",
           "specPublished",
           "preApproval",
-          "lastWrite"
+          "lastWrite",
+          "prUrl",
+          "prNumber",
+          "prError",
+          "prReviewJobId",
+          "prReviewError"
         ]
       },
       "ThreadListDto": {
@@ -28859,6 +28934,26 @@
             "nullable": true,
             "additionalProperties": true
           },
+          "prUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "prNumber": {
+            "type": "number",
+            "nullable": true
+          },
+          "prError": {
+            "type": "string",
+            "nullable": true
+          },
+          "prReviewJobId": {
+            "type": "string",
+            "nullable": true
+          },
+          "prReviewError": {
+            "type": "string",
+            "nullable": true
+          },
           "sendRefusal": {
             "nullable": true,
             "enum": [
@@ -28935,6 +29030,11 @@
           "specPublished",
           "preApproval",
           "lastWrite",
+          "prUrl",
+          "prNumber",
+          "prError",
+          "prReviewJobId",
+          "prReviewError",
           "sendRefusal",
           "handoff",
           "pendingActions",

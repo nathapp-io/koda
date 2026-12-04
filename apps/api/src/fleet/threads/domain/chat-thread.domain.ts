@@ -119,6 +119,11 @@ export interface ChatThreadRecord {
   specPublished: boolean;
   preApproval: ThreadPreApproval | null;
   lastWrite: ThreadWriteResult | null;
+  prUrl: string | null;
+  prNumber: number | null;
+  prError: string | null;
+  prReviewJobId: string | null;
+  prReviewError: string | null;
   /** Fleet S5b 1d: set only by a workspace-scope read (US-002); a project-scope record never carries it. */
   homeProject?: { slug: string; name: string };
 }

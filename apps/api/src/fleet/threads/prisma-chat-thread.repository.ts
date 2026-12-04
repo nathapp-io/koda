@@ -879,6 +879,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       writtenPaths: row.writtenPaths, publishedSha: row.publishedSha, specPublished: row.specPublished,
       preApproval: (row.preApproval as unknown as ThreadPreApproval | null) ?? null,
       lastWrite: (row.lastWrite as unknown as ThreadWriteResult | null) ?? null,
+      prUrl: row.prUrl, prNumber: row.prNumber, prError: row.prError,
+      prReviewJobId: row.prReviewJobId, prReviewError: row.prReviewError,
     };
   }
 }

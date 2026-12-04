@@ -1547,6 +1547,13 @@ model ChatThread {
   publishedSha    String? // S5a write path: the sha of the last publish
   specPublished   Boolean   @default(false) // S5a write path: a publish has carried the feature spec
   lastWrite       Json? // S5a write path: ThreadWriteResult of the last Publish or Discard
+  prUrl           String?
+  prNumber        Int?
+  prError         String?
+  prRequestedById String?
+  prRequestedByType String?
+  prReviewJobId   String?
+  prReviewError   String?
   nextSeq         Int       @default(1)
   lastActivityAt  DateTime  @default(now())
   createdAt       DateTime  @default(now())
@@ -1637,6 +1644,8 @@ model FleetThreadTurn {
   skills           Json
   resume           Boolean
   mode             String  @default("read")
+  openPr           Boolean @default(false)
+  prBody           String? @db.Text
 
   job    FleetJob   @relation(fields: [jobId], references: [id], onDelete: Cascade)
   thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
