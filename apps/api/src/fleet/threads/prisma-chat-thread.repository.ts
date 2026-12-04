@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { FLEET_CFG, fleetConfig } from '../../config/fleet.config';
-import { EMAIL_CFG, type IEmailConfig } from '../../config/email.config';
+import { emailConfig, type IEmailConfig } from '../../config/email.config';
 import { buildThreadPrBody } from './thread-pr-body';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
@@ -95,7 +95,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     private readonly threadEvents: ThreadEventBus,
   ) {}
 
-  @Inject(EMAIL_CFG)
+  @Inject(emailConfig.KEY)
   private readonly emailConfig!: IEmailConfig;
 
   /**
