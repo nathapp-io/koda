@@ -2,21 +2,27 @@ import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AgentSession, EmbedderTool, SendInput, SessionEvent } from '@nathapp/nax-agent';
-import { THREAD_LIMITS, type ChatThreadKind, type StateEventPayload, type ThreadAssign, type ThreadCommandType, type ThreadImageRef } from '@nathapp/fleet-protocol';
+import { THREAD_LIMITS, type ChatThreadKind, type StateEventPayload, type ThreadAssign, type ThreadCommandType, type ThreadImageRef, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
 import type { CredentialProvider, RepoCredentialProvider } from '../credentials/broker';
 import { buildProjectCodeTools, type ProjectCodePin } from './project-code/code-tools';
 import { projectCodeDirFor, refreshMirror } from './project-code/mirror-store';
 import { sanitizeDiagnostic } from '../diagnostics';
+import { withoutCredentialVars } from '../credentials/credential-env';
 import { errorMessage } from '../errors';
+import { trackedRun } from '../executor/config-job/subprocess';
+import type { ProcResult } from '../executor/config-job/types';
 import type { Git } from '../executor/git';
 import type { JobRow } from '../journal/types';
+import type { Logger } from '../logger';
+import type { Sleep } from '../time';
 import type { DrainResult, LogShipping, ThreadLogJob } from '../logs/types';
 import { assertSegment, jobDirFor, repoDirFor } from '../paths/safe-segment';
 import { JobEvents } from '../supervisor/job-events';
 import type { JobRunDeps, RunStart } from '../supervisor/job-run';
 import type { RepoMutex } from '../supervisor/repo-mutex';
 import { publishThreadDocs, type PublishThreadDocsInput } from './thread-publish';
-import { ThreadLivePublish, publishInputMutex } from './thread-live-publish';
+import { publishThreadPullRequest, type ThreadPullRequestInput } from './thread-publish-pr';
+import { ThreadLivePublish, publishInputMutex, type ThreadPublishRequest } from './thread-live-publish';
 import { runThreadAction, type ThreadDiscardInput, type ThreadDiscardResult } from './thread-action-run';
 import { isTerminalState } from '../supervisor/transitions';
 import { ensureSkills as defaultEnsureSkills, type EnsureSkillsOptions } from './skill-fetch';
@@ -24,7 +30,7 @@ import type { OpenThreadSessionOptions, SessionMcp, ThreadProviderKeys, ThreadWe
 import type { ThreadWorktreeLease, ThreadWorktreeOwners } from './thread-worktree-owners';
 import { ThreadEventWriter } from './thread-event-writer';
 import { prepareThreadWorktree as defaultPrepareThreadWorktree, type PrepareThreadWorktreeInput } from './thread-worktree';
-import { threadScratchDir } from './thread-paths';
+import { threadScratchDir, threadWorktreeDir } from './thread-paths';
 import { cleanThreadImageRefs } from './image-refs';
 import { IMAGES_UNSUPPORTED_REASON, prepareTurnImages, type ThreadImageFetcher } from './images/thread-images';
 import { buildKodaToolProxies, type KodaToolCaller } from './tools/koda-proxies';
@@ -51,7 +57,15 @@ export type ThreadSkillsInput = Seam<EnsureSkillsOptions>;
 export type ThreadOpenInput = Seam<OpenThreadSessionOptions>;
 export type ThreadLogInput = Seam<ThreadLogJob>;
 export type ThreadPublishInput = Seam<PublishThreadDocsInput>;
-export type ThreadPublishResult = { ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean } | { ok: false; reason: string; detail?: string };
+export type ThreadPublishResult =
+  | { ok: true; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; pr?: ThreadPublishedPr }
+  | { ok: false; reason: string; detail?: string };
+
+/**
+ * US-010: how long one gh / glab call of the PR step may run. Long enough for a forge round trip, short enough that a
+ * hung tool cannot hold a session's publish open for the job's whole lifetime.
+ */
+export const THREAD_PR_TIMEOUT_MS = 120_000;
 
 /**
  * The seams answer what the B3a functions answer, except that a refusal `reason` is a plain string: the run
@@ -98,6 +112,11 @@ export interface ThreadHostDeps {
   readonly readRepoMcp?: RepoMcpReader;
   /** An alternate publisher must check `publishedLineFits` before committing; the writer's size guard only runs afterwards. */
   readonly publish?: (input: ThreadPublishInput) => Promise<ThreadPublishResult>;
+  /**
+   * US-010: the push-and-draft-PR step, run after a publish that asked for a PR. Absent, production's own
+   * `publishThreadPullRequest` runs; a spec supplies its own so it can watch the step and its inputs.
+   */
+  readonly publishPullRequest?: (input: ThreadPullRequestInput) => Promise<ThreadPublishedPr>;
   readonly discard?: (input: ThreadDiscardInput) => Promise<ThreadDiscardResult>;
   /**
    * US-011: the thread's exposure store. Production creates the one over `<homeDir>/threads/<threadId>/transcript`;
@@ -338,6 +357,20 @@ export class ThreadJobRun {
     return join(this.deps.host.homeDir, 'skills');
   }
 
+  /**
+   * US-010: this job's PR step, shared by both publish paths. A cancel or a halt ends the step's tool call, and the
+   * step itself (US-008) re-acquires the credentials session setup released before the job ever ran.
+   */
+  private prStep(row: JobRow, thread: ThreadAssign, worktree: string): (prBody: string) => Promise<ThreadPublishedPr> {
+    return threadPrStep({
+      host: this.deps.host,
+      log: this.deps.log,
+      sleep: this.deps.sleep,
+      nowMs: () => this.deps.now().getTime(),
+      isCancelled: () => this.cancelRequested() || this.halted,
+    }, row, thread, worktree);
+  }
+
   async start(from: RunStart): Promise<void> {
     try {
       await this.run(from);
@@ -388,8 +421,10 @@ export class ThreadJobRun {
       const writer = this.writer;
       if (writer === null) throw new Error('thread action stream was not opened');
       await runThreadAction({
-        deps: this.deps, row, thread, writer,
+        deps: { ...this.deps, publishPullRequest: this.prStep(row, thread, threadWorktreeDir(this.deps.host.homeDir, thread.threadId)) },
+        row, thread, writer,
         transition: (to, reason) => this.events.transition(to, reason), halted: () => this.halted,
+        cancelled: () => this.cancelRequested() || this.halted,
       });
       this.releaseEnd();
       return;
@@ -503,11 +538,17 @@ export class ThreadJobRun {
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
     this.livePublish = new ThreadLivePublish({
       publish: this.deps.host.publish ?? publishThreadDocs,
-      input: { git: this.deps.host.git, mutex: publishInputMutex(this.deps.mutex), repoKey: row.repoKey, worktree: prepared.worktree,
-        feature: thread.feature, threadId: thread.threadId, title: thread.title ?? thread.feature, identity: row.assign.gitIdentity, mode: thread.mode ?? 'read' },
+      // US-010: the input is built per command, so a publish that asked for no PR reserves no PR bytes.
+      input: (request: ThreadPublishRequest) => ({
+        git: this.deps.host.git, mutex: publishInputMutex(this.deps.mutex), repoKey: row.repoKey, worktree: prepared.worktree,
+        feature: thread.feature, threadId: thread.threadId, title: thread.title ?? thread.feature, identity: row.assign.gitIdentity, mode: thread.mode ?? 'read',
+        ...(request.reservePr ? { reservePr: true } : {}),
+      }),
+      publishPullRequest: this.prStep(row, thread, prepared.worktree),
       writer: () => this.writer,
       turnRunning: () => this.turnRunning,
       stopped: () => !this.accepting(),
+      cancelled: () => this.cancelRequested() || this.halted,
       stopIdle: () => this.stopIdle(),
       armIdle: () => this.armIdle(),
     });
@@ -1467,7 +1508,7 @@ export class ThreadJobRun {
     // its way to the writer, and in that window a turn could not be streamed — so the run is not ready yet.
     if (this.events.currentState() !== 'RUNNING' || this.writer === null) return { result: 'rejected', detail: 'session_not_ready' };
     if (type === 'THREAD_PUBLISH' && isNoCheckoutKind(this.row()?.assign.thread?.kind)) return { result: 'rejected', detail: 'not_repo_thread' };
-    if (type === 'THREAD_PUBLISH') return this.livePublish?.command() ?? { result: 'rejected', detail: 'session_not_ready' };
+    if (type === 'THREAD_PUBLISH') return this.livePublish?.command(payload) ?? { result: 'rejected', detail: 'session_not_ready' };
     switch (type) {
       case 'THREAD_INPUT': return this.applyInput(payload);
       case 'THREAD_ANSWER': return this.applyAnswer(payload);
@@ -1670,4 +1711,70 @@ export class ThreadJobRun {
       abort.abort();
     }
   }
+}
+
+/** What the PR step needs from a run: the host's seam and the inputs the publish cannot supply. */
+export interface ThreadPrStepDeps {
+  readonly host: ThreadHostDeps;
+  readonly log: Logger;
+  readonly sleep: Sleep;
+  /** The job's clock, in wall-clock milliseconds (the same one `trackedRun` bounds a call with). */
+  readonly nowMs: () => number;
+  /** A cancel was requested or the run was halted. */
+  readonly isCancelled: () => boolean;
+}
+
+/**
+ * US-010: one publication's PR step. It gives both publish paths the same seam, the same default and the same inputs
+ * the publish cannot build — the git credentials are re-acquired inside the step (US-008), because session setup
+ * released the checkout's long before a publish runs.
+ */
+export function threadPrStep(
+  deps: ThreadPrStepDeps,
+  row: JobRow,
+  thread: ThreadAssign,
+  worktree: string,
+): (prBody: string) => Promise<ThreadPublishedPr> {
+  const pullRequest = deps.host.publishPullRequest ?? publishThreadPullRequest;
+  return (prBody) => pullRequest({
+    git: deps.host.git,
+    credentials: deps.host.credentials,
+    row,
+    worktree,
+    feature: thread.feature,
+    title: thread.title ?? thread.feature,
+    prBody,
+    runTool: (argv, env) => runForgeTool(deps, worktree, argv, env),
+    baseEnv: withoutCredentialVars(process.env),
+    isCancelled: deps.isCancelled,
+    sleep: (ms) => deps.sleep(ms),
+    timeoutMs: () => THREAD_PR_TIMEOUT_MS,
+    log: deps.log,
+  });
+}
+
+/**
+ * One gh / glab call of the PR step: the job's shims first on `PATH` (so the credential shim answers, and no token
+ * reaches argv or the environment), the worktree as its directory, and `THREAD_PR_TIMEOUT_MS` as its bound. A cancel
+ * or a halt ends the call, which the PR step reports as a stop — the publication then writes no line.
+ *
+ * The owned-process ledger (`daemon/owned-processes.ts`) covers thread backend processes, not this bounded tool call,
+ * so nothing is journaled here: the call is killed by this watcher or ends on its own within the timeout.
+ */
+async function runForgeTool(
+  deps: ThreadPrStepDeps,
+  worktree: string,
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<ProcResult> {
+  const path = env['PATH'] ?? '';
+  const resolved = [Bun.which(argv[0] ?? '', { PATH: path }) ?? argv[0] ?? '', ...argv.slice(1)];
+  return trackedRun(resolved, {
+    cwd: worktree,
+    env,
+    deadlineMs: deps.nowMs() + THREAD_PR_TIMEOUT_MS,
+    nowMs: deps.nowMs,
+    isStopped: deps.isCancelled,
+    onProcess: () => undefined,
+  });
 }

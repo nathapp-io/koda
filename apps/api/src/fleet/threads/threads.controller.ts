@@ -7,7 +7,7 @@ import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
 import { THREAD_ROUTE_VARIANTS } from './thread-route.commands';
 import type { ChatThreadRecord, ChatThreadDetail, ThreadListStatus } from './domain/chat-thread.domain';
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal } from '@nathapp/nestjs-auth';
 import { JsonResponse, ValidationAppException } from '@nathapp/nestjs-common';
 import type { KodaPrincipal } from '../../auth/principal/koda-principal.types';
@@ -19,6 +19,7 @@ import type { ProjectContext } from '../../projects/project-context';
 import { ThreadsService } from './threads.service';
 import { AnswerQuestionDto, ChatMessageListDto, ChatMessageDto, CreateThreadDto, DecideThreadApprovalDto, SendMessageDto, SendMessageResultDto, ThreadDetailDto, ThreadDto, ThreadListDto, UpdateThreadDto } from './dto/thread.dto';
 import { PlanThreadDto, RunThreadDto } from './dto/thread-handoff.dto';
+import { PublishThreadDto } from './dto/publish-thread.dto';
 import { DispatchResultDto } from '../jobs/dto/fleet-job.dto';
 
 /**
@@ -265,14 +266,15 @@ export class ThreadsController {
   @UseGuards(ProjectMembershipGuard, RequiresGuard)
   @Requires('thread.publish')
   @ApiOperation({ summary: 'Publish thread documents (thread.publish: the creator, or the any-row key)' })
+  @ApiBody({ type: PublishThreadDto, required: false })
   @ApiResponse({ status: 200, schema: { type: 'object', properties: { jobId: { type: 'string', nullable: true } } } })
   @ApiResponse({ status: 403, description: 'The caller neither holds thread.publish nor created the thread' })
   @ApiResponse({ status: 409, description: 'threads.sessionOtherPrincipal when another principal started the live session' })
   @ApprovalGated()
-  async publish(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
+  async publish(@Param('id') id: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal, @Body() body: PublishThreadDto) {
     const outcome = await this.routeGate.run<Awaited<ReturnType<ThreadsService['publish']>>>({
       key: 'thread.publish', variant: THREAD_ROUTE_VARIANTS.publish, projectId: ctx.project.id,
-      input: { slug: ctx.project.slug, projectId: ctx.project.id, id },
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, ...(body?.openPr === true ? { openPr: true } : {}) },
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);

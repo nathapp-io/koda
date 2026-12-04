@@ -12,6 +12,7 @@ import {
   PROVIDER_CREDENTIALS_CFG,
 } from './provider-credentials.config';
 import { ITwoFactorConfig, TWO_FACTOR_CFG } from './two-factor.config';
+import { EMAIL_CFG, type IEmailConfig } from './email.config';
 
 @Global()
 @Module({
@@ -89,6 +90,15 @@ import { ITwoFactorConfig, TWO_FACTOR_CFG } from './two-factor.config';
       inject: [ConfigService],
     },
     {
+      provide: EMAIL_CFG,
+      useFactory: (cs: ConfigService) => {
+        const cfg = cs.get<IEmailConfig>('email');
+        if (!cfg) throw new Error('ConfigBridgeModule: email config not loaded — ensure emailConfig is in ConfigModule.forRoot load array');
+        return cfg;
+      },
+      inject: [ConfigService],
+    },
+    {
       provide: TWO_FACTOR_CFG,
       useFactory: (cs: ConfigService) => {
         const cfg = cs.get<ITwoFactorConfig>('twoFactor');
@@ -98,6 +108,6 @@ import { ITwoFactorConfig, TWO_FACTOR_CFG } from './two-factor.config';
       inject: [ConfigService],
     },
   ],
-  exports: [APP_CFG, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG],
+  exports: [APP_CFG, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG, EMAIL_CFG],
 })
 export class ConfigBridgeModule {}

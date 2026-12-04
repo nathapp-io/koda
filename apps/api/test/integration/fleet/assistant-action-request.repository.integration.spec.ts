@@ -31,6 +31,9 @@ describeDb('AssistantActionRequest committed migration (PG)', () => {
     // Same reason for Project: its three web columns only arrive with the later
     // project_web_settings migration, and the client selects them too.
     await applyMigration(scratch.db, '20261221120000_project_web_settings');
+    // Same reason for ChatThread again: its PR publication columns only arrive with the later
+    // thread_publish_pr migration, and the client selects them too.
+    await applyMigration(scratch.db, '20261225090000_thread_publish_pr');
   }, 120_000);
   afterAll(async () => { await scratch?.drop(); });
 

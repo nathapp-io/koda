@@ -1,4 +1,4 @@
-import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, THREAD_LIMITS, KODA_TOOL_LIMITS, PROJECT_CODE_LIMITS, THREAD_MODEL_ID_RE, isConfigKind, type AgentAssign, type AssignPayload, type BashMode, type FleetCommandOut, type FleetJobKindName, type HandoffAssign, type KodaToolDescriptor, type ProjectRepoAssign, type ProjectRepoUnavailable, type RuleOverrideAssign, type ThreadAgent, type ThreadAssign, type ThreadBackend, type ThreadSkillSource, type ThreadWebAssign, type ReviewDecision, type CallerRuling } from '@nathapp/fleet-protocol';
+import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, THREAD_LIMITS, THREAD_PR_LIMITS, KODA_TOOL_LIMITS, PROJECT_CODE_LIMITS, THREAD_MODEL_ID_RE, isConfigKind, type AgentAssign, type AssignPayload, type BashMode, type FleetCommandOut, type FleetJobKindName, type HandoffAssign, type KodaToolDescriptor, type ProjectRepoAssign, type ProjectRepoUnavailable, type RuleOverrideAssign, type ThreadAgent, type ThreadAssign, type ThreadBackend, type ThreadSkillSource, type ThreadWebAssign, type ReviewDecision, type CallerRuling } from '@nathapp/fleet-protocol';
 import { validateHandoffRecord } from '../executor/handoff-record';
 import { assertCloneUrl, type CloneUrlPolicy } from '../executor/workspace';
 import { COST_RE, isValidBotLogin, PROFILE_NAME, RESERVED_PREFIX } from '../executor/nax-process';
@@ -401,6 +401,12 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
   const rawKind = t['kind'];
   if (rawKind !== undefined && rawKind !== 'REPO' && rawKind !== 'PROJECT' && rawKind !== 'WORKSPACE') return bad('thread kind');
   if ((rawKind === 'PROJECT' || rawKind === 'WORKSPACE') && action !== 'SESSION') return bad('thread action');
+  const hasOpenPr = Object.hasOwn(t, 'openPr');
+  const hasPrBody = Object.hasOwn(t, 'prBody');
+  if (hasOpenPr || hasPrBody) {
+    if (action !== 'PUBLISH' || t['openPr'] !== true || typeof t['prBody'] !== 'string' ||
+      t['prBody'].length < 1 || t['prBody'].length > THREAD_PR_LIMITS.maxBodyChars) return bad('thread PR');
+  }
   if (!checked(() => assertFeature(t['feature']))) return bad('thread feature');
   if (typeof t['resume'] !== 'boolean') return bad('thread resume');
   const instructions = t['instructions'];
@@ -462,6 +468,7 @@ export function parseAssign(command: FleetCommandOut, options: CloneUrlPolicy = 
     ...(rawMode === undefined ? {} : { mode: rawMode }),
     action,
     ...(rawKind !== undefined ? { kind: rawKind } : {}),
+    ...(hasOpenPr ? { openPr: true as const, prBody: t['prBody'] as string } : {}),
     feature: t['feature'] as string,
     resume: t['resume'] as boolean,
     instructions: instructions as string,

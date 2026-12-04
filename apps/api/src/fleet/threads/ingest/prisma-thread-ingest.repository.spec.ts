@@ -31,7 +31,7 @@ function matching(messages: Msg[], where: { threadId: string; turnId?: string; r
 }
 
 /** An in-memory stand-in for the Prisma calls the fold makes. Enough to pin the fold's row effects. */
-function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?: number; messages?: Msg[]; pendingQuestion?: unknown; pendingApprovals?: unknown; session?: unknown; resume?: boolean; writtenPaths?: string[]; jobState?: string; leaseEpoch?: number; runnerId?: string | null; runner?: { name: string; capabilities: unknown } | null; kind?: string } = {}) {
+function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?: number; messages?: Msg[]; pendingQuestion?: unknown; pendingApprovals?: unknown; session?: unknown; resume?: boolean; writtenPaths?: string[]; jobState?: string; leaseEpoch?: number; runnerId?: string | null; runner?: { name: string; capabilities: unknown } | null; kind?: string; prNumber?: number | null } = {}) {
   const messages: Msg[] = [...(opts.messages ?? [])];
   const thread = {
     // 1c-b-D8: the session_started branch reads the thread's kind (PROJECT sessions get the code-tools notice).
@@ -43,6 +43,9 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
     session: (opts.session ?? null) as unknown,
     writtenPaths: [...(opts.writtenPaths ?? [])] as string[],
     publishedSha: null as string | null,
+    prNumber: opts.prNumber ?? null,
+    prUrl: null as string | null,
+    prError: null as string | null,
     specPublished: false,
     lastWrite: null as unknown,
   };
@@ -135,7 +138,43 @@ describe('thread publish events (US-012)', () => {
     const received: unknown[] = [];
     emitter.on('thread.spec.published', (event) => { expect(committed).toBe(true); received.push(event); });
     await repoWith(client, undefined, emitter, () => { committed = true; }).fold(batch([published]));
-    expect(received).toEqual([{ threadId: 'T', sha: 'b'.repeat(40), paths: ['docs/spec.md'], previousSha: null }]);
+    expect(received).toEqual([{ threadId: 'T', sha: 'b'.repeat(40), paths: ['docs/spec.md'], previousSha: null, previousPrNumber: null }]);
+  });
+
+  it('US-002 AC-6: publication event carries PR metadata and a null previous PR number', async () => {
+    const { client, thread } = fakeClient();
+    const emitter = new EventEmitter2();
+    const received: unknown[] = [];
+    emitter.on('thread.spec.published', (event) => received.push(event));
+    const line: ThreadLine = { type: 'published', sha: 'b'.repeat(40), paths: ['docs/spec.md'], ignored: [], specPresent: true,
+      pr: { url: 'https://github.com/o/r/pull/7', number: 7, created: true } };
+    await repoWith(client, undefined, emitter).fold(batch([line]));
+    expect(thread).toMatchObject({ prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, prError: null });
+    expect(received).toEqual([{ threadId: 'T', sha: 'b'.repeat(40), paths: ['docs/spec.md'], previousSha: null,
+      previousPrNumber: null, pr: line.pr }]);
+  });
+
+  it('US-002 AC-7: event snapshots the previous PR number before applying the publication', async () => {
+    const { client } = fakeClient({ prNumber: 7 });
+    const emitter = new EventEmitter2();
+    const received: unknown[] = [];
+    emitter.on('thread.spec.published', (event) => received.push(event));
+    await repoWith(client, undefined, emitter).fold(batch([published]));
+    expect(received).toEqual([{ threadId: 'T', sha: 'b'.repeat(40), paths: ['docs/spec.md'], previousSha: null, previousPrNumber: 7 }]);
+  });
+
+  it('US-002 AC-5: PR error preserves the existing PR URL and number', async () => {
+    const { client, thread } = fakeClient({ prNumber: 7 });
+    thread.prUrl = 'https://github.com/o/r/pull/7';
+    await repoWith(client).fold(batch([{ ...(published as Extract<ThreadLine, { type: 'published' }>), pr: { error: 'push_failed' } }]));
+    expect(thread).toMatchObject({ prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, prError: 'push_failed' });
+  });
+
+  it('US-002 AC-2: PR URL and number are set and the previous PR error is cleared', async () => {
+    const { client, thread } = fakeClient();
+    thread.prError = 'push_failed';
+    await repoWith(client).fold(batch([{ ...(published as Extract<ThreadLine, { type: 'published' }>), pr: { url: 'https://github.com/o/r/pull/7', number: 7, created: true } }]));
+    expect(thread).toMatchObject({ prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, prError: null });
   });
 
   it('AC-2: write_doc alone emits no publication', async () => {

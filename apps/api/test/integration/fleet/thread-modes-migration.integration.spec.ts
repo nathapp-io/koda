@@ -33,6 +33,9 @@ describeDb('thread modes migration over the preceding schema', () => {
     // later fleet_flows migration adds. Apply it so the reads below can use the client; the assertions
     // still cover only what the thread_modes migration writes.
     await applyMigration(db, '20261125090000_fleet_flows');
+    // Same reason once more: the client also selects the seven ChatThread PR columns and the two
+    // FleetThreadTurn publish columns, which only the thread_publish_pr migration adds.
+    await applyMigration(db, '20261225090000_thread_publish_pr');
     expect(await db.chatThread.findUniqueOrThrow({ where: { id: 'old-thread' } })).toMatchObject({ mode: 'read', pendingApprovals: null });
     expect(await db.fleetThreadTurn.findUniqueOrThrow({ where: { jobId } })).toMatchObject({ mode: 'read' });
     const backfill = migrationStatements(MIGRATION).find((s) => s.startsWith('UPDATE "Role"'));

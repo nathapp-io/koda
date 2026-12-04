@@ -1,5 +1,5 @@
-import { THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
-import type { ThreadMode } from '../../common/thread-jobs';
+import { THREAD_PR_LIMITS, THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
+import type { ThreadMode, ThreadPrError, ThreadPublishedPr } from '../../common/thread-jobs';
 import { PENDING_APPROVAL_LIMITS } from '../domain/pending-approvals';
 
 export interface InputConsumedThreadLine {
@@ -188,6 +188,7 @@ export interface PublishedThreadLine {
   paths: string[];
   ignored: string[];
   specPresent: boolean;
+  pr?: ThreadPublishedPr;
 }
 
 export interface PublishFailedThreadLine {
@@ -264,6 +265,31 @@ const isCommitSha = (value: unknown): value is string => isString(value) && /^(?
 
 const isPathList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length <= PATHS_MAX && value.every((entry) => isNonEmptyString(entry, PATH_MAX));
+
+const THREAD_PR_ERRORS: readonly ThreadPrError[] = ['no_credentials', 'push_rejected', 'push_failed', 'pr_failed'];
+
+/** Parse an optional untrusted PR outcome. Invalid metadata is dropped without discarding the published line. */
+function parsePublishedPr(value: unknown): ThreadPublishedPr | undefined {
+  if (!isRecord(value)) return undefined;
+  const keys = Object.keys(value);
+  if (typeof value.url === 'string') {
+    if (keys.length !== 3 || keys.some((key) => !['url', 'number', 'created'].includes(key))) return undefined;
+    if (value.url.length < 1 || value.url.length > THREAD_PR_LIMITS.maxUrlChars ||
+      !Number.isSafeInteger(value.number) || (value.number as number) < 1 || (value.number as number) > THREAD_PR_LIMITS.maxNumber ||
+      typeof value.created !== 'boolean') return undefined;
+    try {
+      const url = new URL(value.url);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+    } catch {
+      return undefined;
+    }
+    return { url: value.url, number: value.number as number, created: value.created };
+  }
+  if (typeof value.error !== 'string' || !THREAD_PR_ERRORS.includes(value.error as ThreadPrError) ||
+    keys.some((key) => !['error', 'detail'].includes(key)) || (keys.length !== 1 && keys.length !== 2)) return undefined;
+  if (value.detail !== undefined && !isNonEmptyString(value.detail, THREAD_PR_LIMITS.maxDetailChars)) return undefined;
+  return { error: value.error as ThreadPrError, ...(typeof value.detail === 'string' ? { detail: value.detail } : {}) };
+}
 
 /** Keeps the runner's `at` only when it parses as a date; the fold stamps its own time otherwise. */
 function withRunnerAt<T extends SessionThreadLine | WriteThreadLine>(line: T, at: unknown): T {
@@ -494,10 +520,15 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
       return isNonEmptyString(value.path, PATH_MAX) && isIntegerAtLeastZero(value.bytes)
         ? withRunnerAt({ type: 'write_doc', path: value.path, bytes: value.bytes }, value.at)
         : { bad: true };
-    case 'published':
-      return isCommitSha(value.sha) && isPathList(value.paths) && isPathList(value.ignored) && typeof value.specPresent === 'boolean'
-        ? withRunnerAt({ type: 'published', sha: value.sha, paths: value.paths, ignored: value.ignored, specPresent: value.specPresent }, value.at)
-        : { bad: true };
+    case 'published': {
+      if (!isCommitSha(value.sha) || !isPathList(value.paths) || !isPathList(value.ignored) || typeof value.specPresent !== 'boolean') return { bad: true };
+      const line: PublishedThreadLine = { type: 'published', sha: value.sha, paths: value.paths, ignored: value.ignored, specPresent: value.specPresent };
+      if (value.pr !== undefined) {
+        const pr = parsePublishedPr(value.pr);
+        if (pr) line.pr = pr;
+      }
+      return withRunnerAt(line, value.at);
+    }
     case 'publish_failed':
       return isNonEmptyString(value.reason, REASON_MAX) ? withRunnerAt({ type: 'publish_failed', reason: value.reason }, value.at) : { bad: true };
     case 'discarded':

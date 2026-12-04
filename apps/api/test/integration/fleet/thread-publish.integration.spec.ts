@@ -47,10 +47,12 @@ describeDb('US-003 thread publish', () => {
     title: 'Publish test', createdById: world.ids.dev, backend: { kind: 'native', model: 'm1' }, skills: [],
     specPath: '.nax/features/publish/spec.md', ...over,
   } });
-  const publish = (id: string, token = world.tokens.dev) => request(httpServer)
-    .post(`/api/projects/web/threads/${id}/publish`).set('Authorization', `Bearer ${token}`).send({});
-  const makeRunner = (name: string) => db.runner.create({ data: {
-    name, apiKeyHash: name, os: 'linux', arch: 'x64', labels: [], capacity: 2, capabilities: { threadWrite: true },
+  const publish = (id: string, token = world.tokens.dev, body?: unknown) => {
+    const req = request(httpServer).post(`/api/projects/web/threads/${id}/publish`).set('Authorization', `Bearer ${token}`);
+    return body === undefined ? req : req.send(body);
+  };
+  const makeRunner = (name: string, capabilities: Record<string, unknown> = { threadWrite: true }) => db.runner.create({ data: {
+    name, apiKeyHash: name, os: 'linux', arch: 'x64', labels: [], capacity: 2, capabilities,
     daemonVersion: '0.1.0', protocolVersion: 4, bootId: name, enabled: true, lastSeenAt: new Date(), createdById: world.ids.root,
   } });
   const send = (id: string) => request(httpServer).post(`/api/projects/web/threads/${id}/messages`)
@@ -94,6 +96,61 @@ describeDb('US-003 thread publish', () => {
     const commands = await db.fleetCommand.findMany({ where: { jobId: job.id, type: 'THREAD_PUBLISH' } });
     expect(commands).toHaveLength(1);
     expect(commands[0]).toMatchObject({ leaseEpoch: 7, payload: {} });
+  });
+
+  it('US-004 AC-8: live openPr publish sends a body containing the thread title', async () => {
+    const runner = await makeRunner(`publish-pr-live-${Math.random().toString(36).slice(2)}`, { threadWrite: true, threadPublishPr: true });
+    const thread = await makeThread({ runnerId: runner.id, mode: 'full', title: 'Ship the feature' });
+    const job = await db.fleetJob.create({ data: {
+      projectId: world.projectId, repoId: world.repoId, ref: 'trunk', command: 'THREAD', feature: `thread-${thread.id}`,
+      profiles: [], maxCostUsd: 5, selectorLabels: [], requestedById: world.ids.dev, state: 'RUNNING', leaseEpoch: 7,
+      runnerId: runner.id, threadId: thread.id,
+    } });
+    await db.fleetThreadTurn.create({ data: {
+      jobId: job.id, threadId: thread.id, action: 'SESSION', initialMessageId: null, instructions: '',
+      backend: { kind: 'native', model: 'm1' }, skills: [], resume: false,
+    } });
+    await publish(thread.id, world.tokens.dev, { openPr: true }).expect(200);
+    const command = await db.fleetCommand.findFirstOrThrow({ where: { jobId: job.id, type: 'THREAD_PUBLISH' } });
+    expect(command.payload).toMatchObject({ openPr: true, prBody: expect.stringContaining('Ship the feature') });
+  });
+
+  it('US-004 AC-9/10: queued PUBLISH turn snapshots openPr/body and its ASSIGN projects them', async () => {
+    const runner = await makeRunner(`publish-pr-queued-${Math.random().toString(36).slice(2)}`, { threadWrite: true, threadPublishPr: true });
+    const thread = await makeThread({ runnerId: runner.id, mode: 'ask', title: 'Queued PR title' });
+    const response = await publish(thread.id, world.tokens.dev, { openPr: true }).expect(200);
+    const jobId = (response.body.data as { jobId: string }).jobId;
+    const turn = await db.fleetThreadTurn.findUniqueOrThrow({ where: { jobId } });
+    expect(turn).toMatchObject({ action: 'PUBLISH', openPr: true, prBody: expect.stringContaining('Queued PR title') });
+    expect(await app.get(PrismaFleetJobRepository).findThreadAssign(jobId)).toMatchObject({ action: 'PUBLISH', openPr: true, prBody: turn.prBody });
+  });
+
+  it('US-004 AC-11: PUBLISH ASSIGN omits PR fields when openPr was not requested', async () => {
+    const runner = await makeRunner(`publish-pr-local-${Math.random().toString(36).slice(2)}`);
+    const thread = await makeThread({ runnerId: runner.id, writtenPaths: ['docs/a.md'] });
+    const response = await publish(thread.id).expect(200);
+    const jobId = (response.body.data as { jobId: string }).jobId;
+    const assign = await app.get(PrismaFleetJobRepository).findThreadAssign(jobId);
+    expect(assign).not.toHaveProperty('openPr');
+    expect(assign).not.toHaveProperty('prBody');
+  });
+
+  it('US-004 AC-13: SESSION and DISCARD ASSIGNs omit PR fields despite prior thread metadata', async () => {
+    const runner = await makeRunner(`publish-pr-history-${Math.random().toString(36).slice(2)}`);
+    for (const action of ['SESSION', 'DISCARD'] as const) {
+      const thread = await makeThread({ runnerId: runner.id, mode: 'full', prUrl: 'https://github.com/acme/app/pull/1', prNumber: 1 });
+      const job = await db.fleetJob.create({ data: {
+        projectId: world.projectId, repoId: world.repoId, ref: 'trunk', command: 'THREAD', feature: `thread-${thread.id}`,
+        profiles: [], maxCostUsd: 0, selectorLabels: [], requestedById: world.ids.dev, state: 'QUEUED', threadId: thread.id,
+      } });
+      await db.fleetThreadTurn.create({ data: {
+        jobId: job.id, threadId: thread.id, action, initialMessageId: null, instructions: '',
+        backend: { kind: 'native', model: 'm1' }, skills: [], resume: false,
+      } });
+      const assign = await app.get(PrismaFleetJobRepository).findThreadAssign(job.id);
+      expect(assign).not.toHaveProperty('openPr');
+      expect(assign).not.toHaveProperty('prBody');
+    }
   });
 
   it('AC-4: refuses publish while a thread message is streaming', async () => {
@@ -245,6 +302,55 @@ describeDb('US-003 thread publish', () => {
     const response = await publish(thread.id).expect(409);
     expect(response.body.message).toContain('nothing to publish');
     expect(await db.fleetJob.count({ where: { threadId: thread.id } })).toBe(0);
+  });
+
+  it('US-003 AC-2: rejects a non-boolean openPr without creating work', async () => {
+    const runner = await makeRunner(`publish-invalid-${Math.random().toString(36).slice(2)}`);
+    const thread = await makeThread({ runnerId: runner.id, mode: 'full' });
+    await publish(thread.id, world.tokens.dev, { openPr: 'yes' }).expect(400);
+    expect(await db.fleetJob.count({ where: { threadId: thread.id } })).toBe(0);
+    expect(await db.fleetCommand.count({ where: { job: { threadId: thread.id } } })).toBe(0);
+  });
+
+  it('US-003 AC-2: rejects a null openPr without creating work', async () => {
+    const runner = await makeRunner(`publish-null-pr-${Math.random().toString(36).slice(2)}`);
+    const thread = await makeThread({ runnerId: runner.id, mode: 'full' });
+    // Omission is legal; `null` is not, and must not quietly become a local-only publish.
+    await publish(thread.id, world.tokens.dev, { openPr: null }).expect(400);
+    expect(await db.fleetJob.count({ where: { threadId: thread.id } })).toBe(0);
+    expect(await db.fleetCommand.count({ where: { job: { threadId: thread.id } } })).toBe(0);
+  });
+
+  it('US-003 AC-3: rejects openPr on read mode without creating work', async () => {
+    const runner = await makeRunner(`publish-read-pr-${Math.random().toString(36).slice(2)}`, { threadWrite: true, threadPublishPr: true });
+    const thread = await makeThread({ runnerId: runner.id, mode: 'read', writtenPaths: ['docs/a.md'] });
+    const response = await publish(thread.id, world.tokens.dev, { openPr: true }).expect(400);
+    expect(response.body.message).toContain('Draft pull requests are not allowed');
+    expect(await db.fleetJob.count({ where: { threadId: thread.id } })).toBe(0);
+    expect(await db.fleetCommand.count({ where: { job: { threadId: thread.id } } })).toBe(0);
+  });
+
+  it('US-003 AC-4: rejects an outdated runner without creating work', async () => {
+    const runner = await makeRunner(`publish-outdated-pr-${Math.random().toString(36).slice(2)}`);
+    const thread = await makeThread({ runnerId: runner.id, mode: 'full' });
+    const response = await publish(thread.id, world.tokens.dev, { openPr: true }).expect(409);
+    expect(response.body.message).toContain('outdated');
+    expect(await db.fleetJob.count({ where: { threadId: thread.id } })).toBe(0);
+    expect(await db.fleetCommand.count({ where: { job: { threadId: thread.id } } })).toBe(0);
+  });
+
+  it('US-003 AC-5: accepted openPr records the requesting caller', async () => {
+    const runner = await makeRunner(`publish-pr-${Math.random().toString(36).slice(2)}`, { threadWrite: true, threadPublishPr: true });
+    const thread = await makeThread({ runnerId: runner.id, mode: 'full' });
+    await publish(thread.id, world.tokens.dev, { openPr: true }).expect(200);
+    expect(await db.chatThread.findUniqueOrThrow({ where: { id: thread.id }, select: { prRequestedById: true, prRequestedByType: true } })).toEqual({ prRequestedById: world.ids.dev, prRequestedByType: 'USER' });
+  });
+
+  it('US-003 AC-6: publish without openPr preserves the stored requester', async () => {
+    const runner = await makeRunner(`publish-pr-false-${Math.random().toString(36).slice(2)}`);
+    const thread = await makeThread({ runnerId: runner.id, mode: 'full', prRequestedById: world.ids.dev, prRequestedByType: 'USER' });
+    await publish(thread.id).expect(200);
+    expect(await db.chatThread.findUniqueOrThrow({ where: { id: thread.id }, select: { prRequestedById: true, prRequestedByType: true } })).toEqual({ prRequestedById: world.ids.dev, prRequestedByType: 'USER' });
   });
 
   // B1 live-session coverage: an ask/full thread with no written path publishes INTO its idle live session.

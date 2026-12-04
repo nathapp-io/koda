@@ -107,6 +107,14 @@ describe('thread image limits (thread-images US-001)', () => {
   });
 });
 
+describe('thread PR limits (thread-publish-pr US-001 AC-15)', () => {
+  it('AC-15: exports and mirrors the pinned THREAD_PR_LIMITS', () => {
+    const expected = { maxBodyChars: 4000, maxUrlChars: 512, maxDetailChars: 500, maxNumber: 2_147_483_647 };
+    expect(pkg.THREAD_PR_LIMITS).toEqual(expected);
+    expect(apiThreads.THREAD_PR_LIMITS).toEqual(expected);
+  });
+});
+
 describe('project code limits (US-001 AC1)', () => {
   it('US-001 AC1: the API PROJECT_CODE_LIMITS deep-equals the package PROJECT_CODE_LIMITS', () => {
     expect(apiThreads.PROJECT_CODE_LIMITS).toEqual(pkg.PROJECT_CODE_LIMITS);

@@ -6,6 +6,35 @@ import { assertOwner, PathError } from '../paths/safe-segment';
 
 const cmd = (payload: unknown, over: Partial<FleetCommandOut> = {}): FleetCommandOut => ({ commandId: 'c1', type: 'ASSIGN', jobId: 'j1', leaseEpoch: 1, payload: payload as never, ...over });
 
+describe('parseAssign thread PR request (US-009)', () => {
+  const thread = (action: 'SESSION' | 'PUBLISH' | 'DISCARD', extra: Record<string, unknown> = {}) => ({
+    threadId: 'thread-1', action, feature: 'feat', resume: false, instructions: '',
+    backend: { kind: 'native' }, skills: [], initialMessage: null,
+    ...extra,
+  });
+  const payload = (action: 'SESSION' | 'PUBLISH' | 'DISCARD', fields: Record<string, unknown> = {}) => ({
+    ...assignFor('THREAD'), thread: thread(action, fields),
+  });
+
+  test('AC-1 keeps openPr and prBody on PUBLISH', () => {
+    expect(parseAssign(cmd(payload('PUBLISH', { openPr: true, prBody: 'body' })))).toMatchObject({
+      ok: true, assign: { thread: { action: 'PUBLISH', openPr: true, prBody: 'body' } },
+    });
+  });
+  test('AC-2 refuses PUBLISH openPr without prBody', () => {
+    expect(parseAssign(cmd(payload('PUBLISH', { openPr: true })))).toMatchObject({ ok: false });
+  });
+  test('AC-3 refuses openPr on SESSION', () => {
+    expect(parseAssign(cmd(payload('SESSION', { openPr: true, prBody: 'body' })))).toMatchObject({ ok: false });
+  });
+  test('AC-4 refuses prBody longer than 4000 characters', () => {
+    expect(parseAssign(cmd(payload('PUBLISH', { openPr: true, prBody: 'x'.repeat(4001) })))).toMatchObject({ ok: false });
+  });
+  test('AC-12 refuses openPr on DISCARD', () => {
+    expect(parseAssign(cmd(payload('DISCARD', { openPr: true, prBody: 'body' })))).toMatchObject({ ok: false });
+  });
+});
+
 describe('parseAssign (D30)', () => {
   test('accepts a well-formed RUN and PLAN payload and returns a clean copy', () => {
     const run = assignFor('RUN', { profiles: ['fast', 'strict'] });

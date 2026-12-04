@@ -88,7 +88,7 @@ export interface ThreadController {
   decideApproval: (requestId: string, decision: ThreadApprovalDecision) => Promise<ThreadActionResult>
   raiseCap: (maxCostUsd: number) => Promise<ThreadActionResult>
   archive: () => Promise<ThreadActionResult>
-  publish: () => Promise<ThreadActionResult>
+  publish: (openPr?: boolean) => Promise<ThreadActionResult>
   discard: () => Promise<ThreadActionResult>
   plan: (body: ThreadHandoffBody) => Promise<ThreadActionResult>
   run: (body: ThreadHandoffBody) => Promise<ThreadActionResult>
@@ -488,7 +488,8 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
   const archive = (): Promise<ThreadActionResult> => postAction(`${threadPath}/archive`)
 
   /** Fleet S5a handoff (US-002): Publish and Discard post an empty body; Plan and Run post their form body. */
-  const publish = (): Promise<ThreadActionResult> => postAction(`${threadPath}/publish`, {})
+  const publish = (openPr?: boolean): Promise<ThreadActionResult> =>
+    postAction(`${threadPath}/publish`, openPr === true ? { openPr: true } : {})
   const discard = (): Promise<ThreadActionResult> => postAction(`${threadPath}/discard`, {})
   const plan = (body: ThreadHandoffBody): Promise<ThreadActionResult> => postAction(`${threadPath}/plan`, { ...body })
   const run = (body: ThreadHandoffBody): Promise<ThreadActionResult> => postAction(`${threadPath}/run`, { ...body })

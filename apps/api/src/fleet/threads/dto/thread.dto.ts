@@ -95,6 +95,11 @@ export class ThreadDto {
   @ApiProperty() specPublished: boolean;
   @ApiProperty({ nullable: true, type: 'object', properties: { userId: { type: 'string' }, at: { type: 'string', format: 'date-time' }, costCapUsd: { type: 'string' } } }) preApproval: { userId: string; at: string; costCapUsd: string } | null;
   @ApiProperty({ nullable: true, type: 'object', additionalProperties: true }) lastWrite: ThreadWriteResult | null;
+  @ApiProperty({ nullable: true, type: String }) prUrl: string | null;
+  @ApiProperty({ nullable: true, type: Number }) prNumber: number | null;
+  @ApiProperty({ nullable: true, type: String }) prError: string | null;
+  @ApiProperty({ nullable: true, type: String }) prReviewJobId: string | null;
+  @ApiProperty({ nullable: true, type: String }) prReviewError: string | null;
 }
 
 /**

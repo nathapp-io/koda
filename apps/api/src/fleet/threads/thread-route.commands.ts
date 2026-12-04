@@ -11,6 +11,7 @@ import { PermissionService } from '../../permissions/permission.service';
 import { ThreadsService } from './threads.service';
 import { AnswerQuestionDto, CreateThreadDto, DecideThreadApprovalDto, SendMessageDto, UpdateThreadDto } from './dto/thread.dto';
 import { PlanThreadDto, RunThreadDto } from './dto/thread-handoff.dto';
+import { PublishThreadDto } from './dto/publish-thread.dto';
 
 export const THREAD_ROUTE_VARIANTS = {
   create: 'rest:threads.create',
@@ -163,12 +164,17 @@ export class ThreadRouteCommands implements OnModuleInit {
       toResult: (result) => result,
     }, this.loader));
 
-    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string }, Awaited<ReturnType<ThreadsService['publish']>>>({
+    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string; openPr?: boolean }, Awaited<ReturnType<ThreadsService['publish']>>>({
       key: 'thread.publish', variant: THREAD_ROUTE_VARIANTS.publish,
-      parse: (input) => parseRouteInput(input, ['slug', 'projectId', 'id']),
+      parse: (input) => {
+        const route = parseRouteInput(input, ['slug', 'projectId', 'id']);
+        const value = typeof input === 'object' && input !== null ? input as Record<string, unknown> : {};
+        const body = parseBody(PublishThreadDto, { openPr: value.openPr });
+        return { ...route, ...(body.openPr === true ? { openPr: true } : {}) };
+      },
       run: async (principal, input) => {
         const canOperate = (await this.permissions.can(principal, 'thread.publish', { projectId: input.projectId })).allowed;
-        return this.threads.publish(input.projectId, input.id, principal.id, canOperate);
+        return this.threads.publish(input.projectId, input.id, principal.id, canOperate, input.openPr === true);
       },
       toResult: (result) => result,
     }, this.loader));

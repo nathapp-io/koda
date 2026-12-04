@@ -159,15 +159,34 @@ describe('ThreadRouteCommands', () => {
     expect(registry.get('thread.discard', THREAD_ROUTE_VARIANTS.discard)).toMatchObject({ key: 'thread.discard', variant: 'rest:threads.discard' });
   });
 
-  it('AC-7: recomputes publish authority and calls publish with requester identity', async () => {
+  it('US-003 AC-8: forwards true openPr and recomputes publish authority', async () => {
     const { registry, threads, permissions, principal } = build();
     permissions.can.mockResolvedValue({ allowed: true });
     const command = registry.get('thread.publish', THREAD_ROUTE_VARIANTS.publish);
     if (!command) throw new Error('Missing publish command');
-    const result = await command.execute(command.parse({ slug: 'web', projectId: 'p1', id: 't1' }));
+    const input = command.parse({ slug: 'web', projectId: 'p1', id: 't1', openPr: true });
+    const result = await command.execute(input);
     expect(permissions.can).toHaveBeenCalledExactlyOnceWith(principal, 'thread.publish', { projectId: 'p1' });
-    expect(threads.publish).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', true);
+    expect(threads.publish).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', true, true);
     expect(command.toResult?.(result)).toEqual({ jobId: 'jp1' });
+  });
+
+  it('passes false when publish input omits openPr', async () => {
+    const { registry, threads } = build();
+    const command = registry.get('thread.publish', THREAD_ROUTE_VARIANTS.publish);
+    if (!command) throw new Error('Missing publish command');
+    await command.execute(command.parse({ slug: 'web', projectId: 'p1', id: 't1' }));
+    expect(threads.publish).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', false, false);
+  });
+
+  it('B4: refuses a null openPr before any publish work — an approval re-execution included', () => {
+    const { registry, threads } = build();
+    const command = registry.get('thread.publish', THREAD_ROUTE_VARIANTS.publish);
+    if (!command) throw new Error('Missing publish command');
+    // Omission stays legal; `null` must not pass through as a local-only publish.
+    expect(command.parse({ slug: 'web', projectId: 'p1', id: 't1' })).not.toHaveProperty('openPr');
+    expect(() => command.parse({ slug: 'web', projectId: 'p1', id: 't1', openPr: null })).toThrow(ValidationAppException);
+    expect(threads.publish).not.toHaveBeenCalled();
   });
 
   it('recomputes discard authority and calls discard with requester identity', async () => {

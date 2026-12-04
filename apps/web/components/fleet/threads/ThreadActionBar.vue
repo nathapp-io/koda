@@ -5,13 +5,13 @@ import type { HandoffAction } from '~/lib/thread-handoff'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
 const props=defineProps<{thread:ThreadDetailDto;messages:ChatMessageDto[];isCreator:boolean}>()
-const emit=defineEmits<{(event:'publish'):void;(event:'plan',body:ThreadHandoffBody):void;(event:'run',body:ThreadHandoffBody):void}>()
+const emit=defineEmits<{(event:'publish',payload:{openPr:boolean}):void;(event:'plan',body:ThreadHandoffBody):void;(event:'run',body:ThreadHandoffBody):void}>()
 const {t}=useI18n()
 const publishOpen=ref(false), handoffOpen=ref(false)
 const command=ref<'PLAN'|'RUN'>('PLAN')
 const actions:HandoffAction[]=['publish','plan','run']
 function openHandoff(value:'PLAN'|'RUN'){command.value=value;handoffOpen.value=true}
-function onPublish(){publishOpen.value=false;emit('publish')}
+function onPublish(payload:{openPr:boolean}){publishOpen.value=false;emit('publish',payload)}
 function onSubmit(body:ThreadHandoffBody){handoffOpen.value=false;if(command.value==='PLAN')emit('plan',body);else emit('run',body)}
 </script>
 <template>
@@ -22,7 +22,7 @@ function onSubmit(body:ThreadHandoffBody){handoffOpen.value=false;if(command.val
         <p v-if="handoffActionState(props.thread,props.messages,action).reason" :id="`thread-action-${action}-reason`" :data-testid="`thread-action-${action}-reason`" class="text-xs text-muted-foreground">{{ t(`fleet.threads.handoff.blocked.${handoffActionState(props.thread,props.messages,action).reason}`) }}</p>
       </div>
     </template>
-    <FleetThreadsThreadPublishDialog :open="publishOpen" :paths="props.thread.writtenPaths" @update:open="publishOpen=$event" @confirm="onPublish" />
+    <FleetThreadsThreadPublishDialog :open="publishOpen" :paths="props.thread.writtenPaths" :thread="props.thread" @update:open="publishOpen=$event" @confirm="onPublish" />
     <FleetThreadsThreadHandoffDialog :open="handoffOpen" :command="command" @update:open="handoffOpen=$event" @submit="onSubmit" />
   </div>
 </template>

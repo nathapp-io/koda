@@ -298,6 +298,50 @@ describe('parseThreadLine session_started mode (US-007)', () => {
   });
 });
 
+describe('parseThreadLine published PR outcome (thread-publish-pr US-001)', () => {
+  const published = (pr?: unknown) => JSON.stringify({
+    type: 'published', sha: 'a'.repeat(40), paths: ['src/a.ts'], ignored: [], specPresent: false,
+    ...(pr === undefined ? {} : { pr }),
+  });
+
+  it('AC-4: keeps a valid GitHub PR result', () => {
+    const pr = { url: 'https://github.com/o/r/pull/7', number: 7, created: true };
+    expect(parseThreadLine(published(pr))).toMatchObject({ type: 'published', pr });
+  });
+  it('AC-5: keeps a valid GitLab MR result', () => {
+    const pr = { url: 'http://git.local/g/r/-/merge_requests/3', number: 3, created: false };
+    expect(parseThreadLine(published(pr))).toMatchObject({ type: 'published', pr });
+  });
+  it('AC-6: keeps a valid error result', () => {
+    const pr = { error: 'pr_failed', detail: 'gh failed' };
+    expect(parseThreadLine(published(pr))).toMatchObject({ type: 'published', pr });
+  });
+  it('AC-7: drops an unknown PR error', () => {
+    expect(parseThreadLine(published({ error: 'bogus' }))).not.toHaveProperty('pr');
+  });
+  it('AC-8: drops a non-http PR URL', () => {
+    expect(parseThreadLine(published({ url: 'javascript:alert(1)', number: 7, created: true }))).not.toHaveProperty('pr');
+  });
+  it('AC-9: drops a PR URL over the character limit', () => {
+    expect(parseThreadLine(published({ url: `https://${'a'.repeat(505)}`, number: 7, created: true }))).not.toHaveProperty('pr');
+  });
+  it('AC-10: drops an outcome containing both URL and error shapes', () => {
+    expect(parseThreadLine(published({ url: 'https://github.com/o/r/pull/7', number: 7, created: true, error: 'pr_failed' }))).not.toHaveProperty('pr');
+  });
+  it('AC-11: drops a PR number above the maximum', () => {
+    expect(parseThreadLine(published({ url: 'https://github.com/o/r/pull/7', number: 2_147_483_648, created: true }))).not.toHaveProperty('pr');
+  });
+  it('AC-12: drops a non-boolean created value', () => {
+    expect(parseThreadLine(published({ url: 'https://github.com/o/r/pull/7', number: 7, created: 'yes' }))).not.toHaveProperty('pr');
+  });
+  it('AC-13: drops an empty error detail', () => {
+    expect(parseThreadLine(published({ error: 'pr_failed', detail: '' }))).not.toHaveProperty('pr');
+  });
+  it('AC-14: keeps a published line with no PR and no pr key', () => {
+    expect(parseThreadLine(published())).not.toHaveProperty('pr');
+  });
+});
+
 describe('parseThreadLine ignored progress types', () => {
   it.each(['thinking_delta', 'compaction', 'tool_progress', 'tool_input_delta'])('ignores %s rather than counting it as bad', type => {
     expect(parseThreadLine(JSON.stringify({ type, round: 1, callId: 'c1', name: 'write', chars: 64 }))).toEqual({ ignored: true });

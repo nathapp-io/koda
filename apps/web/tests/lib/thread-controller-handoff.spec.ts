@@ -58,12 +58,20 @@ function makeHarness(over: { get?: jest.Mock; post?: jest.Mock } = {}): Harness 
 }
 
 describe('US-002 thread-controller handoff actions', () => {
-  test('US-002 AC-1: publish() posts an empty body to the publish route', async () => {
+  test('US-011 AC-11: publish() posts an empty body to the publish route', async () => {
     const h = makeHarness()
 
     await h.ctl.publish()
 
     expect(h.post).toHaveBeenCalledWith('/projects/web/threads/th1/publish', {})
+  })
+
+  test('US-011 AC-10: publish(true) posts openPr to the publish route', async () => {
+    const h = makeHarness()
+
+    await h.ctl.publish(true)
+
+    expect(h.post).toHaveBeenCalledWith('/projects/web/threads/th1/publish', { openPr: true })
   })
 
   test('US-002 AC-2: publish() resolves ok and reloads the thread into the controller ref', async () => {

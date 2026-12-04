@@ -1,5 +1,5 @@
 import { appendFileSync, statSync } from 'node:fs';
-import { THREAD_STREAM_LIMITS, type ThreadBackend } from '@nathapp/fleet-protocol';
+import { THREAD_STREAM_LIMITS, type ThreadBackend, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
 import type { SessionEvent } from '@nathapp/nax-agent';
 import { redactSecrets } from '@nathapp/nax-agent/redact';
 import { TUNING } from '../daemon/tuning';
@@ -55,6 +55,8 @@ export interface ThreadPublishedLine {
   readonly paths: string[];
   readonly ignored: string[];
   readonly specPresent: boolean;
+  /** US-010: the draft PR this publication opened (or found), or why it could not. */
+  readonly pr?: ThreadPublishedPr;
 }
 
 /**
@@ -338,9 +340,10 @@ export class ThreadEventWriter {
   }
 
   /**
-   * A Publish committed (or found nothing to commit): the commit's sha, the paths it took and the ones it skipped.
-   * Returns the line type actually written, since an oversized result is persisted as `publish_failed`. A sealed
-   * stream cannot carry the line at all, so a result that arrives after the terminal marker is `publish_failed`.
+   * A Publish committed (or found nothing to commit): the commit's sha, the paths it took and the ones it skipped,
+   * and — US-010 — the draft PR it opened or why it could not. Returns the line type actually written, since an
+   * oversized result is persisted as `publish_failed`. A sealed stream cannot carry the line at all, so a result that
+   * arrives after the terminal marker is `publish_failed`.
    */
   published(result: ThreadPublishedLine): 'published' | 'publish_failed' {
     if (this.sealed) return 'publish_failed';
@@ -352,8 +355,9 @@ export class ThreadEventWriter {
       paths: [...result.paths],
       ignored: [...result.ignored],
       specPresent: result.specPresent,
+      ...(result.pr === undefined ? {} : { pr: result.pr }),
     };
-    if (!publishedLineFits(line.paths, line.ignored) || lineBytes(line) > LINE_MAX_BYTES) {
+    if (!publishedLineFits(line.paths, line.ignored, result.pr) || lineBytes(line) > LINE_MAX_BYTES) {
       // Never persist a runner line the API cannot parse. The publisher checks this before
       // committing; this is a final guard for alternate host implementations.
       this.onWarn(`oversized publication result (${LINE_MAX_BYTES}-byte line limit)`);

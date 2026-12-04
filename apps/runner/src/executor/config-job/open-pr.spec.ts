@@ -20,17 +20,28 @@ describe('lastUrl', () => {
 describe('openPullRequest (spec §5 step 8, D472)', () => {
   test('GitHub: gh pr create with repo, base, head, title and body', async () => {
     const t = input([res(0, 'https://github.com/acme/app/pull/12\n')], { body: 'Why' });
-    expect(await openPullRequest(t.input)).toEqual({ ok: true, url: 'https://github.com/acme/app/pull/12' });
+    expect(await openPullRequest(t.input)).toEqual({ ok: true, url: 'https://github.com/acme/app/pull/12', created: true });
     expect(t.calls).toEqual([['gh', 'pr', 'create', '--repo', 'acme/app', '--base', 'main', '--head', 'nax-config/cj1', '--title', 'T', '--body', 'Why']]);
+    expect(t.calls[0]).not.toContain('--draft');
+  });
+  test('GitHub: draft create includes --draft', async () => {
+    const t = input([res(0, 'https://github.com/acme/app/pull/12\n')], { draft: true });
+    expect(await openPullRequest(t.input)).toEqual({ ok: true, url: 'https://github.com/acme/app/pull/12', created: true });
+    expect(t.calls[0]).toContain('--draft');
+  });
+  test('GitLab: draft create includes --draft', async () => {
+    const t = input([res(0, 'https://gitlab.com/acme/app/-/merge_requests/12\n')], { provider: 'gitlab', draft: true });
+    expect(await openPullRequest(t.input)).toEqual({ ok: true, url: 'https://gitlab.com/acme/app/-/merge_requests/12', created: true });
+    expect(t.calls[0]).toContain('--draft');
   });
   test('GitHub: a failed create falls back to the PR that already exists for the branch', async () => {
     const t = input([res(1, '', 'a pull request for branch "nax-config/cj1" already exists'), res(0, 'https://github.com/acme/app/pull/9\n')]);
-    expect(await openPullRequest(t.input)).toEqual({ ok: true, url: 'https://github.com/acme/app/pull/9' });
+    expect(await openPullRequest(t.input)).toEqual({ ok: true, url: 'https://github.com/acme/app/pull/9', created: false });
     expect(t.calls[1]).toEqual(['gh', 'pr', 'view', 'nax-config/cj1', '--repo', 'acme/app', '--json', 'url', '--jq', '.url']);
   });
   test('GitLab: glab mr create, fallback reads web_url from mr view json', async () => {
     const t = input([res(1, '', 'already exists'), res(0, JSON.stringify({ web_url: 'https://gitlab.com/acme/app/-/merge_requests/4' }))], { provider: 'gitlab' });
-    expect(await openPullRequest(t.input)).toEqual({ ok: true, url: 'https://gitlab.com/acme/app/-/merge_requests/4' });
+    expect(await openPullRequest(t.input)).toEqual({ ok: true, url: 'https://gitlab.com/acme/app/-/merge_requests/4', created: false });
     expect(t.calls).toEqual([
       ['glab', 'mr', 'create', '--repo', 'acme/app', '--source-branch', 'nax-config/cj1', '--target-branch', 'main', '--title', 'T', '--description', '', '--yes'],
       ['glab', 'mr', 'view', 'nax-config/cj1', '--repo', 'acme/app', '--output', 'json'],

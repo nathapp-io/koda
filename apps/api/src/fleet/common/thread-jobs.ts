@@ -4,7 +4,7 @@ import type { ChatThreadKind, ThreadAgent, ThreadCommandType, ThreadWebSearchBac
 export type {
   AcpProbeError, AcpProbeErrorCode, ChatThreadKind, ProjectRepoAssign, ProjectRepoUnavailable,
   ThreadAction, ThreadAcpOffer, ThreadAgent, ThreadAnswerPayload, ThreadAssign, ThreadBackend, ThreadBackends, ThreadCommandType,
-  ThreadMode, ThreadImageRef, ThreadInputPayload, ThreadSkill, ThreadSkillSource, ThreadWebAssign, ThreadWebSearchBackend,
+  ThreadMode, ThreadImageRef, ThreadInputPayload, ThreadPublishedPr, ThreadPrError, ThreadPublishPayload, ThreadSkill, ThreadSkillSource, ThreadWebAssign, ThreadWebSearchBackend,
 } from '@nathapp/fleet-protocol';
 
 export const THREAD_JOB_KIND = 'THREAD' as const;
@@ -14,6 +14,9 @@ export const CHAT_THREAD_KINDS: readonly ChatThreadKind[] = ['REPO', 'PROJECT', 
 
 export const THREAD_STREAM = 'thread' as const;
 export const THREAD_STREAM_LIMITS = { lineMaxBytes: 65_536, streamMaxBytes: 209_715_200 } as const;
+
+/** Runtime mirror of the package's THREAD_PR_LIMITS; thread-jobs.spec.ts pins them equal. */
+export const THREAD_PR_LIMITS = { maxBodyChars: 4000, maxUrlChars: 512, maxDetailChars: 500, maxNumber: 2_147_483_647 } as const;
 
 export function isThreadKind(command: string): command is typeof THREAD_JOB_KIND {
   return command === THREAD_JOB_KIND;

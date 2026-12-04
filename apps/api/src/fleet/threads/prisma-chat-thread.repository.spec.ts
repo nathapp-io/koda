@@ -1074,3 +1074,68 @@ describe('PrismaChatThreadRepository.threadServeMisfit pinned runner (#436)', ()
     await expect(repoWith([]).threadServeMisfit({ ...need, runnerId: null })).resolves.toBeNull();
   });
 });
+
+/**
+ * thread-publish-pr US-005: the two repository reads/writes the PR review listener uses. `prContext` reads the
+ * repo row on its own, so a thread whose repo was deleted answers `repoId: null` instead of another repo's
+ * settings, and `recordPrReview` stores the outcome on the thread row.
+ */
+describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-publish-pr US-005)', () => {
+  function build(thread: object | null, repo: object | null = null) {
+    const chatThread = {
+      findUnique: vi.fn(async () => thread),
+      update: vi.fn(async () => ({})),
+    };
+    const fleetRepo = { findUnique: vi.fn(async () => repo) };
+    const prisma = { client: { chatThread, fleetRepo } };
+    const repository = new PrismaChatThreadRepository(
+      prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+      { threadsEnabled: true } as never, mockAuditRecorder, new ThreadEventBus(),
+    );
+    return { repository, chatThread, fleetRepo };
+  }
+
+  it('AC-12: a thread whose repo row was deleted answers repoId null, with no profiles and a zero cap', async () => {
+    const { repository, fleetRepo } = build(
+      { projectId: 'P', repoId: 'gone', prRequestedById: 'U', prRequestedByType: 'USER' }, null,
+    );
+    await expect(repository.prContext('T')).resolves.toEqual({
+      projectId: 'P', repoId: null, autoReviewProfiles: [], autoReviewMaxCostUsd: '0.0000',
+      requestedBy: { id: 'U', type: 'USER' },
+    });
+    expect(fleetRepo.findUnique).toHaveBeenCalledWith({ where: { id: 'gone' }, select: { autoReviewProfiles: true, autoReviewMaxCostUsd: true } });
+  });
+
+  it('reads the repo auto-review settings and the PR requester for a dispatch', async () => {
+    const { repository } = build(
+      { projectId: 'P', repoId: 'R', prRequestedById: 'A', prRequestedByType: 'AGENT' },
+      { autoReviewProfiles: ['fast'], autoReviewMaxCostUsd: new Prisma.Decimal('2.5') },
+    );
+    await expect(repository.prContext('T')).resolves.toEqual({
+      projectId: 'P', repoId: 'R', autoReviewProfiles: ['fast'], autoReviewMaxCostUsd: '2.5000',
+      requestedBy: { id: 'A', type: 'AGENT' },
+    });
+  });
+
+  it('answers null for a thread that no longer exists', async () => {
+    const { repository, fleetRepo } = build(null);
+    await expect(repository.prContext('T')).resolves.toBeNull();
+    expect(fleetRepo.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('records a dispatched job id and clears the previous error', async () => {
+    const { repository, chatThread } = build({ projectId: 'P', repoId: 'R' });
+    await repository.recordPrReview('T', { jobId: 'J1' });
+    expect(chatThread.update).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'T' }, data: { prReviewJobId: 'J1', prReviewError: null },
+    });
+  });
+
+  it('records a skip reason without touching the job link', async () => {
+    const { repository, chatThread } = build({ projectId: 'P', repoId: 'R' });
+    await repository.recordPrReview('T', { error: 'dispatch_refused' });
+    expect(chatThread.update).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'T' }, data: { prReviewError: 'dispatch_refused' },
+    });
+  });
+});

@@ -1,6 +1,8 @@
 /** Emitted only after the ingest transaction that applied a published line commits. */
 export const THREAD_SPEC_PUBLISHED = 'thread.spec.published';
 
+import type { ThreadPublishedPr } from '../../common/thread-jobs';
+
 export interface ThreadSpecPublishedEvent {
   threadId: string;
   sha: string;
@@ -11,4 +13,6 @@ export interface ThreadSpecPublishedEvent {
    * rather than carry approval across an unknown or skipped predecessor.
    */
   previousSha?: string | null;
+  pr?: ThreadPublishedPr;
+  previousPrNumber: number | null;
 }

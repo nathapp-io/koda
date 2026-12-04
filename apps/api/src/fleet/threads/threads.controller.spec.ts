@@ -76,6 +76,13 @@ describe('ThreadsController approval gate', () => {
     { key: 'thread.publish', variant: 'rest:threads.publish', input: { id: 't1' }, invoke: (c: ThreadsController) => c.publish('t1', ctx, principal) },
     { key: 'thread.discard', variant: 'rest:threads.discard', input: { id: 't1' }, invoke: (c: ThreadsController) => c.discard('t1', ctx, principal) },
   ];
+  it('US-003 AC-7/9: approval gate receives true openPr in the request input', async () => {
+    const run = vi.fn().mockResolvedValue({ status: 'pending', request: { id: 'approval1' } });
+    const c = new ThreadsController(served(), { run } as unknown as ApprovalRouteGate);
+    await expect((c.publish as unknown as (...args: unknown[]) => Promise<unknown>)('t1', ctx, principal, { openPr: true })).rejects.toBeInstanceOf(ApprovalPending);
+    expect(run).toHaveBeenCalledExactlyOnceWith({ key: 'thread.publish', variant: 'rest:threads.publish', projectId: 'p1', input: { slug: 'web', projectId: 'p1', id: 't1', openPr: true } });
+  });
+
   it.each(cases)('AC-12: $key sends frozen project input and returns executed result', async ({ key, variant, input, invoke }) => {
     const result = { id: 't1', status: 'ARCHIVED' };
     const run = vi.fn().mockResolvedValue({ status: 'executed', result });

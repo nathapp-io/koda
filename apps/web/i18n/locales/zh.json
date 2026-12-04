@@ -1583,10 +1583,26 @@
         "closing": "正在关闭会话，正在重试。",
         "turnRunning": "对话正在进行，请先停止再发送新消息。"
       },
+      "pr": {
+        "link": "草稿 PR #{number}",
+        "reviewJob": "审查任务",
+        "errors": {
+          "no_credentials": "无法获取代码托管凭据。",
+          "push_rejected": "远程分支已变更，未更新 PR。",
+          "push_failed": "无法推送线程分支。",
+          "pr_failed": "无法创建草稿 PR。"
+        },
+        "reviewErrors": {
+          "not_allowed": "发布者无权派发审查。",
+          "budget_paused": "项目预算暂停了审查派发。",
+          "dispatch_refused": "无法派发审查任务。",
+          "dispatch_failed": "审查派发失败。"
+        }
+      },
       "handoff": {
         "actions": { "publish": "发布", "plan": "规划", "run": "运行", "discard": "丢弃", "submit": "提交" },
         "blocked": { "nothingToPublish": "没有可发布的内容", "turnRunning": "有一轮正在运行", "handoffBusy": "交接任务正在运行", "notPublished": "请先发布规格", "sessionActive": "线程任务正在运行", "notPlanned": "请先规划规格", "planNotCompleted": "规划尚未完成" },
-        "publishDialog": { "title": "发布线程更改", "confirm": "发布", "noPaths": "本次发布会提交会话对工作区的所有更改。" },
+        "publishDialog": { "title": "发布线程更改", "confirm": "发布", "noPaths": "本次发布会提交会话对工作区的所有更改。", "openPr": "推送并创建草稿 PR", "openPrExisting": "推送到草稿 PR" },
         "planDialog": { "title": "规划此线程" },
         "runDialog": { "title": "运行此线程" },
         "discardDialog": { "title": "丢弃未发布的更改？", "body": "丢弃此过期会话中的未发布更改？", "confirm": "丢弃" },

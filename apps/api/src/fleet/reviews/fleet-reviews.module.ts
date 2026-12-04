@@ -17,6 +17,7 @@ import { FleetReviewEventRepository } from './fleet-review-event.repository';
 import { FLEET_REVIEW_EVENT_REPOSITORY } from './domain/fleet-review-event.domain';
 import { FixFollowUpSubscriber } from './fix-follow-up.subscriber';
 import { FleetReviewClaimService } from './fleet-review-claim.service';
+import { PrDispatchAccessService } from './pr-dispatch-access.service';
 
 /**
  * Fleet auto-review (spec §"The pass and the poller"): the polling pass, the enabler gate, the
@@ -42,7 +43,9 @@ import { FleetReviewClaimService } from './fleet-review-claim.service';
     ReviewEventMintPoller,
     FixFollowUpSubscriber,
     FleetReviewClaimService,
+    // thread-publish-pr US-005: the access check the thread PR review listener asks before it dispatches.
+    PrDispatchAccessService,
   ],
-  exports: [FleetReviewEventsService, FleetReviewClaimService],
+  exports: [FleetReviewEventsService, FleetReviewClaimService, PrDispatchAccessService],
 })
 export class FleetReviewsModule {}

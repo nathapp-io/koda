@@ -125,7 +125,7 @@ const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision): 
   controller.decideApproval(requestId, decision)
 const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.raiseCap(value))
 const onArchive = (): Promise<void> => runAction(() => controller.archive())
-const onPublish = (): Promise<void> => runAction(() => controller.publish())
+const onPublish = (payload: { openPr: boolean }): Promise<void> => runAction(() => controller.publish(payload.openPr))
 const onPlan = (body: import('~/lib/thread-handoff-form').ThreadHandoffBody): Promise<void> => runAction(() => controller.plan(body))
 const onRun = (body: import('~/lib/thread-handoff-form').ThreadHandoffBody): Promise<void> => runAction(() => controller.run(body))
 const onDiscard = (): Promise<void> => runAction(() => controller.discard())
@@ -135,6 +135,7 @@ const onDiscard = (): Promise<void> => runAction(() => controller.discard())
   <div class="space-y-5">
     <template v-if="controller.thread.value">
       <FleetThreadsThreadHeader :thread="controller.thread.value" :runners="options.runners.value" />
+      <FleetThreadsThreadPrStatus :slug="slug" :pr-url="controller.thread.value.prUrl" :pr-number="controller.thread.value.prNumber" :pr-error="controller.thread.value.prError" :pr-review-job-id="controller.thread.value.prReviewJobId" :pr-review-error="controller.thread.value.prReviewError" />
       <FleetThreadsThreadControls
         :is-creator="isCreator"
         :can-manage="canManage"
