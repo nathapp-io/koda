@@ -6,7 +6,8 @@ import { FLEET_LIST_SIZE } from '~/lib/fleet-types'
 import type { FleetGitlabCredentialsBody, FleetPage, FleetRepo, FleetRepoCheck, FleetReviewSettings, FleetRuleOverride, FleetRuleOverrideBody, NewFleetRepo } from '~/lib/fleet-types'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 
-export type AutoReviewBody = { enabled: false } | { enabled: true; profiles?: string[]; maxCostUsd?: number }
+export type AutoReviewBody = ({ enabled: false } | { enabled: true; profiles?: string[]; maxCostUsd?: number }) & { trigger?: 'interval' | 'instant' | null; intervalMinutes?: number | null }
+export type GitlabWebhookSecretResult = { url: string; secret: string } | ApprovalRequestSummary
 export type AutoReviewResult = { kind: 'saved'; repo: FleetRepo } | { kind: 'pending'; request: ApprovalRequestSummary }
 export type RuleOverrideResult = AutoReviewResult
 export type ReviewSettingsResult = { kind: 'saved'; settings: FleetReviewSettings } | { kind: 'pending'; request: ApprovalRequestSummary }
@@ -91,6 +92,10 @@ export function useFleetRepos() {
     return data
   }
 
+  async function createGitlabWebhookSecret(id: string): Promise<GitlabWebhookSecretResult> {
+    return await $api.post<GitlabWebhookSecretResult>(apiPath`/fleet/repos/${id}/gitlab-webhook-secret`, {})
+  }
+
   async function getReviewSettings(): Promise<FleetReviewSettings> {
     return await $api.get<FleetReviewSettings>('/fleet/review-settings')
   }
@@ -147,5 +152,5 @@ export function useFleetRepos() {
     checks.value = Object.fromEntries(Object.entries(checks.value).filter(([key]) => key !== id))
   }
 
-  return { repos, hasMore, pending, checks, projects, load, loadProjects, check, checkAll, create, rotateGitlabCredentials, getReviewSettings, setReviewSettings, setAutoReview, setFixChecks, setFixUnprotected, getRuleOverride, setRuleOverride, clearRuleOverride, remove }
+  return { repos, hasMore, pending, checks, projects, load, loadProjects, check, checkAll, create, rotateGitlabCredentials, createGitlabWebhookSecret, getReviewSettings, setReviewSettings, setAutoReview, setFixChecks, setFixUnprotected, getRuleOverride, setRuleOverride, clearRuleOverride, remove }
 }

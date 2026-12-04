@@ -24,19 +24,20 @@ const fieldStub = {
   },
 }
 
-const mounted = (options: { saved?: boolean; permitted?: boolean; fail?: unknown; current?: FleetRepo } = {}) => {
+const mounted = (options: { saved?: boolean; permitted?: boolean; fail?: unknown; current?: FleetRepo; settings?: import('../../lib/fleet-types').FleetReviewSettings; secret?: unknown; credentialAllowed?: boolean } = {}) => {
   const patch = jest.fn(async () => { if (options.fail) throw options.fail; return options.saved ? { ...repo(), autoReview: true } : { permissionKey: 'fleet.repo.review.configure' } })
-  const api = { patch }
+  const post = jest.fn(async () => options.secret ?? { url: 'https://hooks.example/fleet/webhooks/gitlab/r1', secret: 'secret-once' })
+  const api = { patch, post }
   const app = mountSfc(webFile('components', 'fleet', 'RepoAutoReview.vue'), {
-    components: { ...uiStubs, FormField: fieldStub }, props: { repo: options.current ?? repo() },
+    components: { ...uiStubs, FormField: fieldStub }, props: { repo: options.current ?? repo(), reviewSettings: options.settings ?? { trigger: 'interval', intervalMinutes: 5, webhookBaseUrl: 'https://hooks.example', githubWebhookUrl: null, githubWebhookConfigured: false } },
     globals: {
-      ref, computed: Vue.computed, useI18n: () => ({ t: (key: string) => key }),
-      useGlobalPermissions: () => ({ permissions: { value: { has: () => options.permitted ?? true } } }),
+      ref, computed: Vue.computed, useI18n: () => ({ t: (key: string, values?: Record<string, unknown>) => key === 'fleet.repos.reviewTiming.followDefault' ? `Follow default (${String(values?.trigger ?? '')})` : key === 'fleet.repos.reviewTiming.everyMinutes' ? `Every ${String(values?.minutes ?? '')} minutes` : key }),
+      useGlobalPermissions: () => ({ permissions: { value: { has: (key: string) => key === 'fleet.repo.credentials.update' ? options.credentialAllowed ?? true : options.permitted ?? true } } }),
       useApi: () => ({ $api: api }),
     },
     alias: { '~/composables/useApi': { extractApiError: (err: unknown) => err instanceof Error ? err.message : 'API error' } },
   })
-  return { app, patch }
+  return { app, patch, post }
 }
 
 describe('FleetRepoAutoReview', () => {
@@ -103,6 +104,100 @@ describe('FleetRepoAutoReview', () => {
     expect(pending.patch).toHaveBeenCalledWith('/fleet/repos/r1/auto-review', { enabled: false })
     expect(pending.app.one('[data-stub="switch"]')?.props.checked).toBe(true)
     expect(pending.app.text()).toContain('fleet.repos.autoReview.pending'); pending.app.unmount()
+  })
+  test('AC-1: inherited timing is selected and labelled with the instance interval', async () => {
+    const { app } = mounted({ current: repo({ autoReview: true }), settings: { trigger: 'interval', intervalMinutes: 5, webhookBaseUrl: null, githubWebhookUrl: null, githubWebhookConfigured: false } })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    expect(app.text()).toContain('Follow default (Every 5 minutes)')
+    expect(app.text()).toContain('Every 5 minutes')
+    expect(app.one('[data-testid="review-trigger"]')?.props.value).toBe('default')
+    app.unmount()
+  })
+  test.each([
+    ['AC-2', 'interval', 30, 'interval', 30],
+    ['AC-3', 'instant', null, 'instant', null],
+    ['AC-4', 'default', 'instant', null, null],
+  ])('%s: changed timing sends both override fields', async (_ac, choice, initialTrigger, expectedTrigger, expectedMinutes) => {
+    const { app, patch } = mounted({ saved: true, current: repo({ autoReview: true, autoReviewTrigger: initialTrigger as 'interval' | 'instant' | null, autoReviewIntervalMinutes: initialTrigger === 'interval' ? 10 : null }) })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    const trigger = app.one('[data-testid="review-trigger"]')
+    ;(trigger?.props.onChange as (event: { target: { value: string } }) => void)({ target: { value: choice } })
+    await Vue.nextTick()
+    if (choice === 'interval') {
+      const minuteInput = app.find('[data-stub="input"]').find((input) => input.props.type === 'number')
+      ;(minuteInput?.props['onUpdate:modelValue'] as (value: string) => void)('30')
+    }
+    const form = app.one('form')
+    await (form?.props.onSubmit as (event: { preventDefault: () => void }) => Promise<void>)({ preventDefault: () => undefined })
+    expect(patch).toHaveBeenCalledWith('/fleet/repos/r1/auto-review', expect.objectContaining({ trigger: expectedTrigger, intervalMinutes: expectedMinutes }))
+    app.unmount()
+  })
+  test('AC-5: saved effective instant timing shows GitLab webhook URL despite unsaved selection', async () => {
+    const { app } = mounted({ current: repo({ provider: 'gitlab', autoReview: true, autoReviewTrigger: 'instant', autoReviewIntervalMinutes: null }) })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    ;(app.one('[data-testid="review-trigger"]')?.props.onChange as (event: { target: { value: string } }) => void)({ target: { value: 'interval' } }); await Vue.nextTick()
+    expect(app.text()).toContain('https://hooks.example/fleet/webhooks/gitlab/r1')
+    app.unmount()
+  })
+  test('AC-6: creates and displays one-time secret with copy control', async () => {
+    const { app, post } = mounted({ current: repo({ provider: 'gitlab', autoReview: true, autoReviewTrigger: 'instant' }) })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    const create = app.find('[data-stub="button"]').find((button) => app.textOf(button).includes('fleet.repos.reviewTiming.createSecret'))
+    await (create?.props.onClick as () => Promise<void>)()
+    expect(post).toHaveBeenCalledWith('/fleet/repos/r1/gitlab-webhook-secret', {})
+    expect(app.text()).toContain('secret-once')
+    expect(app.text()).toContain('fleet.repos.reviewTiming.copySecret')
+    app.unmount()
+  })
+  test('AC-7: an existing GitLab hook secret offers regeneration', async () => {
+    const { app } = mounted({ current: repo({ provider: 'gitlab', autoReview: true, autoReviewTrigger: 'instant', gitlabWebhookSecretSet: true }) })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    expect(app.text()).toContain('fleet.repos.reviewTiming.regenerateSecret')
+    app.unmount()
+  })
+  test('AC-8: approval marker shows pending without revealing a secret', async () => {
+    const { app } = mounted({ current: repo({ provider: 'gitlab', autoReview: true, autoReviewTrigger: 'instant' }), secret: { permissionKey: 'fleet.repo.credentials.update' } })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    const create = app.find('[data-stub="button"]').find((button) => app.textOf(button).includes('fleet.repos.reviewTiming.createSecret'))
+    await (create?.props.onClick as () => Promise<void>)()
+    expect(app.text()).toContain('fleet.repos.reviewTiming.pendingSecret')
+    expect(app.text()).not.toContain('secret-once')
+    app.unmount()
+  })
+  test('AC-9: GitHub repo never shows the secret control', async () => {
+    const gitlab = mounted({ current: repo({ provider: 'gitlab', autoReview: true, autoReviewTrigger: 'instant' }) })
+    ;(gitlab.app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    expect(gitlab.app.text()).toContain('fleet.repos.reviewTiming.createSecret'); gitlab.app.unmount()
+    const github = mounted({ current: repo({ autoReview: true, autoReviewTrigger: 'instant' }) })
+    ;(github.app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    expect(github.app.text()).not.toContain('fleet.repos.reviewTiming.createSecret')
+    github.app.unmount()
+  })
+  test('secret setup control is hidden without fleet.repo.credentials.update', async () => {
+    const { app } = mounted({ credentialAllowed: false, current: repo({ provider: 'gitlab', autoReview: true, autoReviewTrigger: 'instant' }) })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    expect(app.text()).not.toContain('fleet.repos.reviewTiming.createSecret')
+    app.unmount()
+  })
+  test('AC-10: closing and reopening clears the returned secret', async () => {
+    const { app } = mounted({ current: repo({ provider: 'gitlab', autoReview: true, autoReviewTrigger: 'instant' }) })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    const create = app.find('[data-stub="button"]').find((button) => app.textOf(button).includes('fleet.repos.reviewTiming.createSecret'))
+    await (create?.props.onClick as () => Promise<void>)()
+    app.one('[data-stub="dialog"]')?.props['onUpdate:open']?.(false); await Vue.nextTick()
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    expect(app.text()).not.toContain('secret-once')
+    app.unmount()
+  })
+  test('AC-11: untouched timing preserves the exact legacy auto-review body', async () => {
+    const { app, patch } = mounted({ saved: true })
+    ;(app.one('[data-stub="switch"]')?.props['onUpdate:checked'] as (value: boolean) => void)(true); await Vue.nextTick()
+    const inputs = app.find('[data-stub="input"]')
+    ;(inputs[0].props['onUpdate:modelValue'] as (value: string) => void)('native-ds, review')
+    ;(inputs[1].props['onUpdate:modelValue'] as (value: string) => void)('2.5')
+    await (app.one('form')?.props.onSubmit as (event: { preventDefault: () => void }) => Promise<void>)({ preventDefault: () => undefined })
+    expect(patch).toHaveBeenCalledWith('/fleet/repos/r1/auto-review', { enabled: true, profiles: ['native-ds', 'review'], maxCostUsd: 2.5 })
+    app.unmount()
   })
   test('switch-off API refusal is visible outside dialog (AC-12)', async () => {
     const { app } = mounted({ current: repo({ autoReview: true }), fail: new Error('denied by policy') })
