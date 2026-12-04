@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
 import { i18nStub, uiStubs } from '../helpers/fleet-harness'
@@ -41,6 +41,15 @@ describe('US-011 ThreadPublishDialog', () => {
   test('AC-3 REPO read renders no switch', () => {
     const app = mount(thread({ mode: 'read' }))
     expect(app.one('[data-testid="thread-publish-open-pr"]')).toBeUndefined()
+    app.unmount()
+  })
+  test('AC-3 eligibility follows thread changes to read before confirm', async () => {
+    const app = mount(thread({ mode: 'ask' }))
+    app.setProps({ thread: thread({ mode: 'read' }) })
+    await nextTick()
+    expect(app.one('[data-testid="thread-publish-open-pr"]')).toBeUndefined()
+    click(app.one('[data-testid="thread-publish-confirm"]'))
+    expect(app.emitted('confirm')).toEqual([[{ openPr: false }]])
     app.unmount()
   })
   test('AC-4 existing PR uses the existing PR label key', () => {

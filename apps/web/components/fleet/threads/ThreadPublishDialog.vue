@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { ThreadDetailDto } from '~/lib/thread-types'
 
 const props = defineProps<{ open: boolean; paths: string[]; thread: ThreadDetailDto }>()
 const emit = defineEmits<{ (event:'update:open', value:boolean):void; (event:'confirm', value:{openPr:boolean}):void }>()
 const { t } = useI18n()
 const openPr = ref(true)
-const showOpenPr = props.thread.kind === 'REPO' && (props.thread.mode === 'ask' || props.thread.mode === 'full')
+const showOpenPr = computed(() => props.thread.kind === 'REPO' && (props.thread.mode === 'ask' || props.thread.mode === 'full'))
 </script>
 <template>
   <Dialog :open="props.open" @update:open="emit('update:open',$event)">
