@@ -3,7 +3,7 @@
   "feature": "auto-review-trigger",
   "branchName": "feat/auto-review-trigger",
   "createdAt": "2026-12-04T12:54:17.394Z",
-  "updatedAt": "2026-12-04T14:56:58.205Z",
+  "updatedAt": "2026-12-04T15:18:54.024Z",
   "userStories": [
     {
       "id": "US-001",
@@ -455,14 +455,17 @@
         "US-002",
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Public ingress combines raw-body HMAC authentication, timing-safe comparison, installation/provider authorization and catalog contracts; security override mandates isolated tests and signed HTTP integration."
+        "reasoning": "Public ingress combines raw-body HMAC authentication, timing-safe comparison, installation/provider authorization and catalog contracts; security override mandates isolated tests and signed HTTP integration.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/vcs/vcs-webhook.controller.ts",
@@ -519,7 +522,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "09b92e6f072dde557844896ec5361b8b05d07941"
     },
     {
       "id": "US-006",
