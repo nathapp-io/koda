@@ -3,7 +3,7 @@
   "feature": "thread-publish-pr",
   "branchName": "feat/thread-publish-pr",
   "createdAt": "2026-12-04T06:36:46.401Z",
-  "updatedAt": "2026-12-04T09:24:17.890Z",
+  "updatedAt": "2026-12-04T09:35:19.188Z",
   "userStories": [
     {
       "id": "US-001",
@@ -892,14 +892,17 @@
         "US-002",
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "A standard Vue switch and event/body propagation chain with additive DTO and locale fields; backend retains authorization ownership."
+        "reasoning": "A standard Vue switch and event/body propagation chain with additive DTO and locale fields; backend retains authorization ownership.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadPublishDialog.vue",
@@ -954,7 +957,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "eb741990dafd09780d6ef473a422d41eb77ec723"
     },
     {
       "id": "US-012",
