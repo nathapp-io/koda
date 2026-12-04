@@ -24,9 +24,9 @@ const fieldStub = {
   },
 }
 
-const mounted = (options: { saved?: boolean; permitted?: boolean; fail?: unknown; current?: FleetRepo; settings?: import('../../lib/fleet-types').FleetReviewSettings; secret?: unknown; credentialAllowed?: boolean } = {}) => {
+const mounted = (options: { saved?: boolean; permitted?: boolean; fail?: unknown; current?: FleetRepo; settings?: import('../../lib/fleet-types').FleetReviewSettings; secret?: unknown; secretRequest?: () => Promise<unknown>; credentialAllowed?: boolean } = {}) => {
   const patch = jest.fn(async () => { if (options.fail) throw options.fail; return options.saved ? { ...repo(), autoReview: true } : { permissionKey: 'fleet.repo.review.configure' } })
-  const post = jest.fn(async () => options.secret ?? { url: 'https://hooks.example/fleet/webhooks/gitlab/r1', secret: 'secret-once' })
+  const post = jest.fn(() => options.secretRequest ? options.secretRequest() : Promise.resolve(options.secret ?? { url: 'https://hooks.example/fleet/webhooks/gitlab/r1', secret: 'secret-once' }))
   const api = { patch, post }
   const app = mountSfc(webFile('components', 'fleet', 'RepoAutoReview.vue'), {
     components: { ...uiStubs, FormField: fieldStub }, props: { repo: options.current ?? repo(), reviewSettings: options.settings ?? { trigger: 'interval', intervalMinutes: 5, webhookBaseUrl: 'https://hooks.example', githubWebhookUrl: null, githubWebhookConfigured: false } },
@@ -187,6 +187,20 @@ describe('FleetRepoAutoReview', () => {
     app.one('[data-stub="dialog"]')?.props['onUpdate:open']?.(false); await Vue.nextTick()
     ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
     expect(app.text()).not.toContain('secret-once')
+    app.unmount()
+  })
+  test('AC-10: a response from a closed dialog session cannot reveal its secret after reopen', async () => {
+    let resolveSecret!: (value: unknown) => void
+    const { app } = mounted({ current: repo({ provider: 'gitlab', autoReview: true, autoReviewTrigger: 'instant' }), secretRequest: () => new Promise((resolve) => { resolveSecret = resolve }) })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    const create = app.find('[data-stub="button"]').find((button) => app.textOf(button).includes('fleet.repos.reviewTiming.createSecret'))
+    const pendingRequest = (create?.props.onClick as () => Promise<void>)()
+    await Vue.nextTick()
+    app.one('[data-stub="dialog"]')?.props['onUpdate:open']?.(false); await Vue.nextTick()
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    resolveSecret({ url: 'https://hooks.example/fleet/webhooks/gitlab/r1', secret: 'stale-session-secret' })
+    await pendingRequest; await Vue.nextTick()
+    expect(app.text()).not.toContain('stale-session-secret')
     app.unmount()
   })
   test('AC-11: untouched timing preserves the exact legacy auto-review body', async () => {

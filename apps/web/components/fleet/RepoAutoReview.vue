@@ -6,7 +6,7 @@
     <Button v-if="repo.autoReview && allowed" size="sm" variant="outline" @click="openDialog(true)">{{ t('fleet.repos.autoReview.edit') }}</Button>
     <p v-if="notice" class="text-xs text-muted-foreground">{{ notice }}</p>
     <p v-if="error" role="alert" class="text-xs text-muted-foreground">{{ error }}</p>
-    <Dialog :open="dialogOpen" @update:open="dialogOpen = $event">
+    <Dialog :open="dialogOpen" @update:open="setDialogOpen">
       <DialogContent>
         <DialogHeader><DialogTitle>{{ t('fleet.repos.autoReview.title') }}</DialogTitle></DialogHeader>
         <form class="space-y-4" @submit="save">
@@ -34,14 +34,14 @@
           </div>
           <FormField v-slot="{ componentField }" name="profiles"><FormItem><FormLabel>{{ t('fleet.repos.autoReview.profiles') }}</FormLabel><FormControl><Input v-bind="componentField" /></FormControl><FormMessage /></FormItem></FormField>
           <FormField v-slot="{ componentField }" name="maxCost"><FormItem><FormLabel>{{ t('fleet.repos.autoReview.maxCost') }}</FormLabel><FormControl><Input v-bind="componentField" inputmode="decimal" /></FormControl><FormMessage /></FormItem></FormField>
-          <div class="flex justify-end gap-2"><Button type="button" variant="outline" @click="dialogOpen = false">{{ t('common.cancel') }}</Button><Button type="submit" :disabled="saving">{{ t('fleet.repos.autoReview.save') }}</Button></div>
+          <div class="flex justify-end gap-2"><Button type="button" variant="outline" @click="closeDialog">{{ t('common.cancel') }}</Button><Button type="submit" :disabled="saving">{{ t('fleet.repos.autoReview.save') }}</Button></div>
         </form>
       </DialogContent>
     </Dialog>
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
@@ -60,6 +60,7 @@ const timingChoice = ref<'default' | 'interval' | 'instant'>('default')
 const minutesDraft = ref('')
 const timingChanged = ref(false), timingError = ref('')
 const secretValue = ref(''), secretPending = ref(false), secretBusy = ref(false), secretError = ref('')
+let secretSession = 0
 const effectiveTrigger = computed(() => props.repo.autoReviewTrigger ?? props.reviewSettings?.trigger ?? 'interval')
 const effectiveInterval = computed(() => props.repo.autoReviewTrigger === 'interval' && props.repo.autoReviewIntervalMinutes != null
   ? props.repo.autoReviewIntervalMinutes : props.reviewSettings?.intervalMinutes ?? 5)
@@ -74,9 +75,11 @@ const schema = toTypedSchema(z.object({
 }))
 const { handleSubmit, resetForm } = useForm({ validationSchema: schema, initialValues: { profiles: '', maxCost: '1' } })
 function setTimingChoice(choice: string) { if (choice === 'default' || choice === 'interval' || choice === 'instant') { timingChoice.value = choice; timingChanged.value = true; timingError.value = '' } }
-watch(dialogOpen, (opened) => { if (!opened) clearSecret() })
-function clearSecret() { secretValue.value = ''; secretPending.value = false; secretError.value = '' }
+function clearSecret() { secretValue.value = ''; secretPending.value = false; secretBusy.value = false; secretError.value = '' }
+function closeDialog() { secretSession += 1; clearSecret(); dialogOpen.value = false }
+function setDialogOpen(open: boolean) { if (open) dialogOpen.value = true; else closeDialog() }
 function openDialog(edit: boolean) {
+  secretSession += 1
   notice.value = ''; error.value = ''; timingError.value = ''; timingChanged.value = false; clearSecret()
   timingChoice.value = props.repo.autoReviewTrigger === null || props.repo.autoReviewTrigger === undefined ? 'default' : props.repo.autoReviewTrigger
   minutesDraft.value = String(effectiveInterval.value)
@@ -90,12 +93,18 @@ async function toggle(value: boolean) {
   catch (err: unknown) { error.value = extractApiError(err) } finally { saving.value = false }
 }
 async function createSecret() {
+  const requestSession = secretSession
   secretBusy.value = true; secretError.value = ''; secretPending.value = false; secretValue.value = ''
   try {
     const result = await createGitlabWebhookSecret(props.repo.id)
+    if (!dialogOpen.value || requestSession !== secretSession) return
     if ('permissionKey' in result) secretPending.value = true
     else secretValue.value = result.secret
-  } catch (err: unknown) { secretError.value = extractApiError(err) } finally { secretBusy.value = false }
+  } catch (err: unknown) {
+    if (dialogOpen.value && requestSession === secretSession) secretError.value = extractApiError(err)
+  } finally {
+    if (dialogOpen.value && requestSession === secretSession) secretBusy.value = false
+  }
 }
 async function copySecret() {
   if (!secretValue.value) return
@@ -113,7 +122,7 @@ const save = handleSubmit(async (values) => {
     const body = { enabled: true as const, profiles: values.profiles.split(',').map((p) => p.trim()).filter(Boolean), maxCostUsd: Number(values.maxCost), ...(timingChanged.value ? timingChoice.value === 'default' ? { trigger: null, intervalMinutes: null } : timingChoice.value === 'instant' ? { trigger: 'instant' as const, intervalMinutes: null } : { trigger: 'interval' as const, intervalMinutes: Number(minutesDraft.value) } : {}) }
     const result = await setAutoReview(props.repo.id, body)
     if (result.kind === 'pending') notice.value = t('fleet.repos.autoReview.pending')
-    else { emit('saved', result.repo); dialogOpen.value = false }
+    else { emit('saved', result.repo); closeDialog() }
   } catch (err: unknown) { error.value = extractApiError(err) } finally { saving.value = false }
 })
 </script>
