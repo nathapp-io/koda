@@ -2,7 +2,7 @@ import { CONFIG_COMPLETED_OUTCOMES, isConfigKind, type ConfigJobKind, type Snaps
 import type { BundleFile } from '../bundle/build-bundle';
 import type { UploadOutcome } from '../bundle/upload-bundle';
 import { errorMessage } from '../errors';
-import { readDiagnosticTail } from '../diagnostics';
+import { readDiagnosticTail, sanitizeDiagnostic } from '../diagnostics';
 import { fitConfigResult } from '../executor/config-job/result-fit';
 import { fitAgentResult, readAgentResult } from '../executor/agent-job/agent-result';
 import type { ConfigJobRun, JobExecutor, JobWatcher } from '../executor/job-executor';
@@ -789,7 +789,8 @@ export class JobRun {
         if (this.halted) return;
         this.events.transition('UPLOADING');
       }
-      this.events.transition('FAILED', `runner error: ${errorMessage(error)}`);
+      // The reason is read by people on other machines; the log line above keeps the full text.
+      this.events.transition('FAILED', `runner error: ${sanitizeDiagnostic(errorMessage(error))}`);
       await this.cleanup();
     } catch (inner) {
       this.deps.log.error('job failure could not be recorded', { jobId: this.jobId, error: errorMessage(inner) });

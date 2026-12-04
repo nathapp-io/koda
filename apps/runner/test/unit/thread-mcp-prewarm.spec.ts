@@ -8,6 +8,7 @@ import {
 } from '@nathapp/nax-agent/mcp';
 import type { ThreadMcpServerAssign, ThreadMode } from '@nathapp/fleet-protocol';
 import type { ProviderTool } from '@nathapp/nax-agent';
+import { setDiagnosticLocalPaths } from '../../src/diagnostics';
 import { McpAddressError } from '../../src/thread/mcp/mcp-fetch';
 import type { RepoMcp } from '../../src/thread/mcp/repo-mcp';
 import {
@@ -401,6 +402,35 @@ describe('buildThreadMcp status', () => {
       },
       { id: 'flap', source: 'repo', transport: 'stdio', state: 'dropped', reason: 'graph-mcp exited with code 1' },
     ]);
+  });
+
+  test('a dropped server\'s reason names the runner\'s own folders only by placeholder', async () => {
+    setDiagnosticLocalPaths({ runnerHome: '/home/runner-user/.koda-runner', naxHome: '/home/runner-user/.nax', home: '/home/runner-user', tmp: [] });
+    try {
+      const h = harness({ down: async () => [], flap: async () => [] });
+      h.events.push(
+        {
+          kind: 'connect-failed',
+          serverId: 'down',
+          workdir: '/work',
+          at: EVENT_AT,
+          reason: 'MCP server "down" failed to connect at /home/runner-user/.koda-runner/threads/t1/scratch: refused',
+          attempt: 1,
+        },
+        { kind: 'disconnected', serverId: 'flap', workdir: '/work', at: EVENT_AT, reason: 'spawn /home/runner-user/bin/flap ENOENT', reconnect: false },
+      );
+
+      const built = await buildThreadMcp(h.input({
+        repo: REPO({ servers: { down: REPO_HTTP({ url: 'https://down.example/mcp' }), flap: REPO_STDIO() } }),
+      }));
+
+      expect(built.status.servers.map((server) => server.reason)).toEqual([
+        'MCP server "down" failed to connect at <runner-home>/threads/t1/scratch: refused',
+        'spawn ~/bin/flap ENOENT',
+      ]);
+    } finally {
+      setDiagnosticLocalPaths(undefined);
+    }
   });
 
   test('AC-6: a disconnected event that reconnects leaves the server attached', async () => {

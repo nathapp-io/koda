@@ -6,6 +6,7 @@ import { THREAD_LIMITS, type ChatThreadKind, type StateEventPayload, type Thread
 import type { CredentialProvider, RepoCredentialProvider } from '../credentials/broker';
 import { buildProjectCodeTools, type ProjectCodePin } from './project-code/code-tools';
 import { projectCodeDirFor, refreshMirror } from './project-code/mirror-store';
+import { sanitizeDiagnostic } from '../diagnostics';
 import { errorMessage } from '../errors';
 import type { Git } from '../executor/git';
 import type { JobRow } from '../journal/types';
@@ -1017,8 +1018,9 @@ export class ThreadJobRun {
     try {
       await this.openStream(thread, resumed, stale);
     } catch (error) {
-      this.startupFailure = errorMessage(error);
-      this.deps.log.error('thread stream could not be opened', { jobId: this.jobId, error: this.startupFailure });
+      this.deps.log.error('thread stream could not be opened', { jobId: this.jobId, error: errorMessage(error) });
+      // Read in the thread by people on other machines; the local log above keeps the full text.
+      this.startupFailure = sanitizeDiagnostic(errorMessage(error));
     } finally {
       this.closeStartupWindow();
     }
@@ -1435,11 +1437,11 @@ export class ThreadJobRun {
       this.stopIdle();
       this.stopHeartbeat();
       if (this.events.currentState() === 'RUNNING') {
-        this.events.lifecycle('error', `runner error: ${errorMessage(error)}`);
+        this.events.lifecycle('error', `runner error: ${sanitizeDiagnostic(errorMessage(error))}`);
         this.events.transition('UPLOADING');
         this.events.transition('FAILED', SESSION_ERROR);
       } else {
-        this.events.transition('FAILED', `runner error: ${errorMessage(error)}`);
+        this.events.transition('FAILED', `runner error: ${sanitizeDiagnostic(errorMessage(error))}`);
       }
       this.deps.journal.markDone(this.jobId, this.leaseEpoch);
     } catch (inner) {

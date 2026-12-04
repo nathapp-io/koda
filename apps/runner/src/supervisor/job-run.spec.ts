@@ -6,6 +6,7 @@ import type { UploadOutcome } from '../bundle/upload-bundle';
 import { LogShipper } from '../logs/log-shipper';
 import { Journal } from '../journal/journal';
 import { createMemoryLogger } from '../logger';
+import { setDiagnosticLocalPaths } from '../diagnostics';
 import { systemSleep } from '../time';
 import { assignFor } from '../../test/helpers/assign';
 import { FakeExecutor } from '../../test/helpers/fake-executor';
@@ -504,6 +505,22 @@ describe('FIX verdict (US-012)', () => {
     b.ex.dieAfterTicks(1);
     await b.run.start('watch');
     expect(states(b).at(-1)).toEqual({ to: 'FAILED', reason: 'runner error: fix marker unreadable' });
+  });
+
+  test('a runner error reason names the runner home only by placeholder', async () => {
+    setDiagnosticLocalPaths({ runnerHome: '/home/runner-user/.koda-runner', home: '/home/runner-user', tmp: [] });
+    try {
+      const b = build('FIX');
+      b.ex.reviewPosted = true;
+      b.ex.planCost = '0.5000';
+      b.journal.updateJob('j1', 1, { state: 'RUNNING', pid: 4242, pgid: 4242 });
+      b.ex.hasFixStep = async () => { throw new Error("EACCES: open '/home/runner-user/.koda-runner/workspace/.jobs/j1/fix'"); };
+      b.ex.dieAfterTicks(1);
+      await b.run.start('watch');
+      expect(states(b).at(-1)).toEqual({ to: 'FAILED', reason: "runner error: EACCES: open '<runner-home>/workspace/.jobs/j1/fix'" });
+    } finally {
+      setDiagnosticLocalPaths(undefined);
+    }
   });
 
   test('US-003 AC-9: controls-only stderr falls back to fix not pushed after review and fix', async () => {
