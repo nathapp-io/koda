@@ -1583,6 +1583,22 @@
         "closing": "Sending is closing the session - retrying.",
         "turnRunning": "A turn is running. Stop it to send a new message."
       },
+      "pr": {
+        "link": "Draft PR #{number}",
+        "reviewJob": "Review job",
+        "errors": {
+          "no_credentials": "Could not obtain forge credentials.",
+          "push_rejected": "The remote branch moved; the PR was not updated.",
+          "push_failed": "Could not push the thread branch.",
+          "pr_failed": "Could not open the draft PR."
+        },
+        "reviewErrors": {
+          "not_allowed": "The publisher is not allowed to dispatch a review.",
+          "budget_paused": "Review dispatch was paused by the project budget.",
+          "dispatch_refused": "The review job could not be dispatched.",
+          "dispatch_failed": "Review dispatch failed."
+        }
+      },
       "handoff": {
         "actions": { "publish": "Publish", "plan": "Plan", "run": "Run", "discard": "Discard", "submit": "Submit" },
         "blocked": { "nothingToPublish": "Nothing to publish", "turnRunning": "A turn is running", "handoffBusy": "A handoff is already running", "notPublished": "Publish the spec first", "sessionActive": "A thread job is active", "notPlanned": "Plan the spec first", "planNotCompleted": "The plan has not completed" },

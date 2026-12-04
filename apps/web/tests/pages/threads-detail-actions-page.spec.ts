@@ -116,8 +116,9 @@ function mountPage(over: {
   messages?: Ref<ChatMessageDto[]>
   /** The translator the page and its children read; `i18nStub` unless a test asserts rendered copy. */
   i18n?: () => { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean }
+  creatorId?: string
 } = {}): MountedPage {
-  const thread = ref<ThreadDetailDto | null>(threadDetail())
+  const thread = ref<ThreadDetailDto | null>(threadDetail({ createdById: over.creatorId ?? 'u1', prUrl: 'https://github.com/o/r/pull/7', prNumber: 7 }))
   const messages = over.messages ?? ref<ChatMessageDto[]>([])
   const i18n = over.i18n ?? ((): ReturnType<typeof i18nStub> => i18nStub())
   const Composer = composerFor(i18n)
@@ -131,6 +132,11 @@ function mountPage(over: {
       ...uiStubs,
       ThreadHeader: inertThreadStub,
       FleetThreadsThreadHeader: inertThreadStub,
+      FleetThreadsThreadPrStatus: defineComponent({
+        name: 'ThreadPrStatusStub',
+        props: ['slug', 'prUrl', 'prNumber', 'prError', 'prReviewJobId', 'prReviewError'],
+        setup: () => () => h('aside', { 'data-testid': 'thread-pr-status' }),
+      }),
       FleetThreadsThreadStartFlow: { props: ['slug', 'thread'], template: '<aside data-testid="thread-start-flow" />' },
       FleetThreadsThreadPreApprovalCard: { props: ['slug', 'thread'], emits: ['changed'], template: '<button data-testid="thread-preapproval-card" @click="$emit(\'changed\')" />' },
       ThreadTimeline: inertThreadStub,
@@ -270,6 +276,14 @@ describe('US-007 AC5, AC12, AC15: pages/[project]/threads/[id].vue', () => {
     if (button?.props.onClick) (button.props.onClick as () => void)()
     await m.settle()
     expect(m.plan).toHaveBeenCalledWith({ maxCostUsd: 5 })
+    m.app.unmount()
+  })
+
+  test('US-012 AC-7: PR status is rendered for a viewer who is not the thread creator', async () => {
+    const m = mountPage({ creatorId: 'another-user' })
+    await m.settle()
+    expect(m.app.one('[data-testid="thread-pr-status"]')).toBeDefined()
+    expect(m.app.one('[data-testid="thread-pr-status"]')?.props['data-testid']).toBe('thread-pr-status')
     m.app.unmount()
   })
 
