@@ -11,9 +11,10 @@ export interface OpenPrInput {
   readonly head: string;
   readonly title: string;
   readonly body: string | null;
+  readonly draft?: boolean;
 }
 
-export type OpenPrResult = { ok: true; url: string } | { ok: false; output: string };
+export type OpenPrResult = { ok: true; url: string; created: boolean } | { ok: false; output: string };
 
 const URL_RE = /https?:\/\/[^\s"'<>]+/g;
 
@@ -45,14 +46,14 @@ async function existingUrl(input: OpenPrInput): Promise<string | null> {
  */
 export async function openPullRequest(input: OpenPrInput): Promise<OpenPrResult> {
   const create = input.provider === 'github'
-    ? ['gh', 'pr', 'create', '--repo', input.repoSlug, '--base', input.base, '--head', input.head, '--title', input.title, '--body', input.body ?? '']
-    : ['glab', 'mr', 'create', '--repo', input.repoSlug, '--source-branch', input.head, '--target-branch', input.base, '--title', input.title, '--description', input.body ?? '', '--yes'];
+    ? ['gh', 'pr', 'create', '--repo', input.repoSlug, '--base', input.base, '--head', input.head, '--title', input.title, '--body', input.body ?? '', ...(input.draft ? ['--draft'] : [])]
+    : ['glab', 'mr', 'create', '--repo', input.repoSlug, '--source-branch', input.head, '--target-branch', input.base, '--title', input.title, '--description', input.body ?? '', '--yes', ...(input.draft ? ['--draft'] : [])];
   const created = await input.run(create);
   raiseIfInterrupted(created);
   const url = created.code === 0 ? lastUrl(created.stdout) : null;
-  if (url) return { ok: true, url };
+  if (url) return { ok: true, url, created: true };
   const existing = await existingUrl(input);
-  if (existing) return { ok: true, url: existing };
+  if (existing) return { ok: true, url: existing, created: false };
   const detail = sanitizeDiagnostic(`${create.slice(0, 3).join(' ')} failed (exit ${created.code}): ${created.stderr}${created.stdout}`).trim();
   return { ok: false, output: `${detail}\n(the branch is pushed; open the PR by hand)` };
 }
