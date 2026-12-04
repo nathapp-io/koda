@@ -98,6 +98,61 @@ describeDb('US-003 thread publish', () => {
     expect(commands[0]).toMatchObject({ leaseEpoch: 7, payload: {} });
   });
 
+  it('US-004 AC-8: live openPr publish sends a body containing the thread title', async () => {
+    const runner = await makeRunner(`publish-pr-live-${Math.random().toString(36).slice(2)}`, { threadWrite: true, threadPublishPr: true });
+    const thread = await makeThread({ runnerId: runner.id, mode: 'full', title: 'Ship the feature' });
+    const job = await db.fleetJob.create({ data: {
+      projectId: world.projectId, repoId: world.repoId, ref: 'trunk', command: 'THREAD', feature: `thread-${thread.id}`,
+      profiles: [], maxCostUsd: 5, selectorLabels: [], requestedById: world.ids.dev, state: 'RUNNING', leaseEpoch: 7,
+      runnerId: runner.id, threadId: thread.id,
+    } });
+    await db.fleetThreadTurn.create({ data: {
+      jobId: job.id, threadId: thread.id, action: 'SESSION', initialMessageId: null, instructions: '',
+      backend: { kind: 'native', model: 'm1' }, skills: [], resume: false,
+    } });
+    await publish(thread.id, world.tokens.dev, { openPr: true }).expect(200);
+    const command = await db.fleetCommand.findFirstOrThrow({ where: { jobId: job.id, type: 'THREAD_PUBLISH' } });
+    expect(command.payload).toMatchObject({ openPr: true, prBody: expect.stringContaining('Ship the feature') });
+  });
+
+  it('US-004 AC-9/10: queued PUBLISH turn snapshots openPr/body and its ASSIGN projects them', async () => {
+    const runner = await makeRunner(`publish-pr-queued-${Math.random().toString(36).slice(2)}`, { threadWrite: true, threadPublishPr: true });
+    const thread = await makeThread({ runnerId: runner.id, mode: 'ask', title: 'Queued PR title' });
+    const response = await publish(thread.id, world.tokens.dev, { openPr: true }).expect(200);
+    const jobId = (response.body.data as { jobId: string }).jobId;
+    const turn = await db.fleetThreadTurn.findUniqueOrThrow({ where: { jobId } });
+    expect(turn).toMatchObject({ action: 'PUBLISH', openPr: true, prBody: expect.stringContaining('Queued PR title') });
+    expect(await app.get(PrismaFleetJobRepository).findThreadAssign(jobId)).toMatchObject({ action: 'PUBLISH', openPr: true, prBody: turn.prBody });
+  });
+
+  it('US-004 AC-11: PUBLISH ASSIGN omits PR fields when openPr was not requested', async () => {
+    const runner = await makeRunner(`publish-pr-local-${Math.random().toString(36).slice(2)}`);
+    const thread = await makeThread({ runnerId: runner.id, writtenPaths: ['docs/a.md'] });
+    const response = await publish(thread.id).expect(200);
+    const jobId = (response.body.data as { jobId: string }).jobId;
+    const assign = await app.get(PrismaFleetJobRepository).findThreadAssign(jobId);
+    expect(assign).not.toHaveProperty('openPr');
+    expect(assign).not.toHaveProperty('prBody');
+  });
+
+  it('US-004 AC-13: SESSION and DISCARD ASSIGNs omit PR fields despite prior thread metadata', async () => {
+    const runner = await makeRunner(`publish-pr-history-${Math.random().toString(36).slice(2)}`);
+    for (const action of ['SESSION', 'DISCARD'] as const) {
+      const thread = await makeThread({ runnerId: runner.id, mode: 'full', prUrl: 'https://github.com/acme/app/pull/1', prNumber: 1 });
+      const job = await db.fleetJob.create({ data: {
+        projectId: world.projectId, repoId: world.repoId, ref: 'trunk', command: 'THREAD', feature: `thread-${thread.id}`,
+        profiles: [], maxCostUsd: 0, selectorLabels: [], requestedById: world.ids.dev, state: 'QUEUED', threadId: thread.id,
+      } });
+      await db.fleetThreadTurn.create({ data: {
+        jobId: job.id, threadId: thread.id, action, initialMessageId: null, instructions: '',
+        backend: { kind: 'native', model: 'm1' }, skills: [], resume: false,
+      } });
+      const assign = await app.get(PrismaFleetJobRepository).findThreadAssign(job.id);
+      expect(assign).not.toHaveProperty('openPr');
+      expect(assign).not.toHaveProperty('prBody');
+    }
+  });
+
   it('AC-4: refuses publish while a thread message is streaming', async () => {
     const runner = await makeRunner(`publish-streaming-${Math.random().toString(36).slice(2)}`);
     const thread = await makeThread({ runnerId: runner.id });

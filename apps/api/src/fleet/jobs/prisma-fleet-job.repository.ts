@@ -526,6 +526,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       skills: turn.skills as unknown as ThreadAssign['skills'],
       initialMessage: message ? { messageId: message.id, text: await this.initialMessageText(message), ...(images.length > 0 ? { images } : {}) } : null,
       title: thread.title,
+      ...(turn.action === 'PUBLISH' && turn.openPr && typeof turn.prBody === 'string' ? { openPr: true as const, prBody: turn.prBody } : {}),
     };
   }
 

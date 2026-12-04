@@ -45,6 +45,8 @@ function publishRepo(opts: Opts = {}) {
   const prisma = {
     client: {
       chatThread: { findFirst: vi.fn(async () => (opts.thread === null ? null : thread)), update: vi.fn(async () => ({})) },
+      project: { findUnique: vi.fn(async () => ({ slug: 'web' })) },
+      user: { findUnique: vi.fn(async () => ({ name: 'Publisher' })) },
       fleetJob: { findFirst: vi.fn(async () => (active
         // The live job's requester: the caller who started the turn (permissions P1's `assertOwnLiveSession`).
         ? { requestedById: thread.createdById, requestedByType: 'USER', ...active, threadTurn: { action: active.action ?? null } }
@@ -73,6 +75,7 @@ function publishRepo(opts: Opts = {}) {
     { threadsEnabled: opts.threadsEnabled ?? true, runnerOfflineSec: 90 } as never,
     mockAuditRecorder, new ThreadEventBus(),
   );
+  Object.defineProperty(repo, 'emailConfig', { value: { webPublicUrl: 'https://koda.example' } });
   return { repo, prisma, jobs, created, commands, placement, notifier };
 }
 
@@ -163,6 +166,25 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
     expect(commands).toHaveLength(1);
     expect(commands[0]).toMatchObject({ jobId: 'SJ', type: 'THREAD_PUBLISH', leaseEpoch: 7, payload: {} });
     expect(notifier.notify).toHaveBeenCalledWith('RN');
+  });
+
+  it('US-004: live openPr sends PR body while local-only publish keeps an empty payload', async () => {
+    const { repo, commands } = publishRepo({
+      thread: { mode: 'full', writtenPaths: [], title: 'Ship @team #42' },
+      runner: { lastSeenAt: seenNow(), protocolVersion: 4, capabilities: { threadWrite: true, threadPublishPr: true } },
+      active: { id: 'SJ', state: 'RUNNING', command: 'THREAD', runnerId: 'RN', leaseEpoch: 7, action: 'SESSION' },
+    });
+    await repo.publish('P', 'T', 'U', false, true);
+    expect(commands[0]).toMatchObject({ payload: { openPr: true, prBody: expect.stringContaining('Ship @\u200Bteam #\u200B42') } });
+  });
+
+  it('US-004: PUBLISH snapshots PR inputs only when requested', async () => {
+    const { repo, created } = publishRepo({
+      thread: { mode: 'ask', writtenPaths: [], title: 'Offline title' },
+      runner: { lastSeenAt: seenNow(), protocolVersion: 4, capabilities: { threadWrite: true, threadPublishPr: true } },
+    });
+    await repo.publish('P', 'T', 'U', false, true);
+    expect(created[0]?.data).toMatchObject({ action: 'PUBLISH', openPr: true, prBody: expect.stringContaining('Offline title') });
   });
 
   it('B1: a read thread with a written path keeps creating the PUBLISH job', async () => {

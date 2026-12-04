@@ -7,6 +7,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { FLEET_CFG, fleetConfig } from '../../config/fleet.config';
+import { EMAIL_CFG, type IEmailConfig } from '../../config/email.config';
+import { buildThreadPrBody } from './thread-pr-body';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { ForbiddenAppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
@@ -92,6 +94,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     private readonly audit: AuditRecorder,
     private readonly threadEvents: ThreadEventBus,
   ) {}
+
+  @Inject(EMAIL_CFG)
+  private readonly emailConfig!: IEmailConfig;
 
   /**
    * US-001 (#424): the misfit of the runner that got furthest, by placement's own thread rules. Every enabled
@@ -484,6 +489,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const pausedPolicy = this.budgets.snapshot(new Date()).then((snapshot) => snapshot.match(jobGateKeys({ projectId: thread.projectId, repoId: repoFields.repoId, pinnedRunnerId: thread.runnerId })));
       const paused = await pausedPolicy;
       if (paused) throw new BudgetPausedException(paused);
+      const prBody = openPr ? await this.threadPrBody(thread, userId) : null;
       if (active?.command === 'THREAD' && active.action === 'SESSION') {
         const close = await this.prisma.client.fleetCommand.findFirst({ where: effectiveCloseWhere(active.id, active.leaseEpoch), select: { id: true } });
         if (active.state === 'UPLOADING' || (active.state === 'RUNNING' && close)) throw new ConflictAppException({}, 'threads.closing');
@@ -493,7 +499,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         // Permissions P1 US-002: publishing into a live turn steers it, so only the turn's requester may do it.
         this.assertOwnLiveSession(active, userId);
         if (openPr) await this.prisma.client.chatThread.update({ where: { id: thread.id }, data: { prRequestedById: userId, prRequestedByType: actorTypeFor(userId) } });
-        await this.jobs.createCommand({ runnerId: active.runnerId, jobId: active.id, type: FleetCommandType.THREAD_PUBLISH, leaseEpoch: active.leaseEpoch, payload: {} });
+        await this.jobs.createCommand({ runnerId: active.runnerId, jobId: active.id, type: FleetCommandType.THREAD_PUBLISH, leaseEpoch: active.leaseEpoch, payload: openPr ? { openPr: true, prBody } : {} });
         await this.audit.record({ key: threadAuditKey('publish', false), resourceType: 'thread', resourceId: thread.id, projectId: thread.projectId, summary: `publish into session ${active.id}` });
         notifyRunnerId = active.runnerId;
         return { jobId: null };
@@ -504,7 +510,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // diff and the API has nothing to count in advance. `read` keeps the guard: there is nothing else to publish.
       if (thread.mode === 'read' && thread.writtenPaths.length === 0) throw new ConflictAppException({}, 'threads.nothingToPublish');
       if (openPr) await this.prisma.client.chatThread.update({ where: { id: thread.id }, data: { prRequestedById: userId, prRequestedByType: actorTypeFor(userId) } });
-      const job = await this.createThreadJob(thread, 'PUBLISH', undefined, undefined, { id: userId, type: actorTypeFor(userId) });
+      const job = await this.createThreadJob(thread, 'PUBLISH', undefined, undefined, { id: userId, type: actorTypeFor(userId) }, openPr && prBody !== null ? { openPr: true, prBody } : undefined);
       await this.jobs.appendEvent(job.id, { leaseEpoch: 0, runnerSeq: null, type: 'state', payload: { from: null, to: 'QUEUED', by: 'server', reason: null } });
       await this.activity.record({ actorType: 'USER', actorId: userId, action: 'job.dispatched', entityType: 'job', entityId: job.id, jobId: job.id, projectId: thread.projectId, responsibleUserId: userId, payload: { repoId: repoFields.repoId, feature: `thread-${thread.id}`, command: 'THREAD', ref: repoFields.baseRef } });
       await this.audit.record({ key: threadAuditKey('publish', false), resourceType: 'thread', resourceId: thread.id, projectId: thread.projectId, summary: `publish job ${job.id}` });
@@ -747,7 +753,23 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * so the job's `requestedById`/`requestedByType` name the requester and every reader of them (outcome notifications,
    * PR attribution, `responsibleUserOf`) judges that principal.
    */
-  private async createThreadJob(thread: Prisma.ChatThreadGetPayload<object>, action: ThreadAction, message: ChatMessageRecord | undefined, repoContext: string | undefined, requester: { id: string; type: ActorType }) {
+  private async threadPrBody(thread: Prisma.ChatThreadGetPayload<object>, publisherId: string): Promise<string> {
+    const [project, user] = await Promise.all([
+      this.prisma.client.project.findUnique({ where: { id: thread.projectId }, select: { slug: true } }),
+      actorTypeFor(publisherId) === 'USER'
+        ? this.prisma.client.user.findUnique({ where: { id: publisherId }, select: { name: true } })
+        : Promise.resolve(null),
+    ]);
+    return buildThreadPrBody({
+      title: thread.title,
+      publisherName: user?.name || publisherId,
+      slug: project?.slug ?? '',
+      threadId: thread.id,
+      webPublicUrl: this.emailConfig.webPublicUrl,
+    });
+  }
+
+  private async createThreadJob(thread: Prisma.ChatThreadGetPayload<object>, action: ThreadAction, message: ChatMessageRecord | undefined, repoContext: string | undefined, requester: { id: string; type: ActorType }, publishPr?: { openPr: true; prBody: string }) {
     const skills = thread.skills as unknown as ThreadSkillSource[];
     const backend = thread.backend as unknown as ThreadBackend;
     const target = await this.jobTargetFor(thread, repoContext);
@@ -770,6 +792,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       backend: backend as Prisma.InputJsonValue, skills: skills as unknown as Prisma.InputJsonValue,
       mode: thread.mode,
       resume: action === 'SESSION' && previousSession !== null,
+      ...(action === 'PUBLISH' && publishPr ? { openPr: true, prBody: publishPr.prBody } : {}),
     } });
     return job;
   }
