@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { AgentSession } from '@nathapp/nax-agent';
 import type { ThreadAssign } from '@nathapp/fleet-protocol';
 import type { Git } from '../../src/executor/git';
+import { setDiagnosticLocalPaths } from '../../src/diagnostics';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
 import { THREAD_EVENTS_FILE, ThreadJobRun } from '../../src/thread/thread-job-run';
@@ -158,6 +159,24 @@ describe('ThreadJobRun start failures (US-003)', () => {
     ]);
     expect(context.closes()).toBe(1);
     context.journal.close();
+  });
+
+  test('the startup failure a thread reader sees names the runner home only by placeholder', async () => {
+    setDiagnosticLocalPaths({ runnerHome: workspaceRoot, home: '/nonexistent-home', tmp: [] });
+    try {
+      await mkdir(join(workspaceRoot, '.jobs'), { recursive: true });
+      await writeFile(jobDir, 'not a directory');
+      const context = setup();
+      await context.makeRun().start('prepare');
+      const errors = context.journal.pendingEvents(jobId, leaseEpoch, 100)
+        .filter((event) => event.type === 'lifecycle')
+        .map((event) => JSON.stringify(event.payload));
+      expect(errors.some((text) => text.includes('runner error') && text.includes('<runner-home>'))).toBe(true);
+      expect(errors.join('\n')).not.toContain(workspaceRoot);
+      context.journal.close();
+    } finally {
+      setDiagnosticLocalPaths(undefined);
+    }
   });
 
   test('the stream directory is 0700 even when it already exists', async () => {

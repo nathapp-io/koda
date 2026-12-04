@@ -2,6 +2,7 @@ import { ConfigError, loadRunnerConfig, resolveHome } from '../config/runner-con
 import { probeAcpAgents, type AcpAgentProbe } from '../capabilities/acp-agent-probe';
 import { createAcpOfferMemory } from '../capabilities/acp-offer-memory';
 import type { DaemonHandle, DaemonOptions } from '../daemon/daemon';
+import { setDiagnosticLocalPaths } from '../diagnostics';
 import { errorMessage, StartupError } from '../errors';
 import { IdentityError, readIdentity } from '../identity/identity-store';
 import type { Logger } from '../logger';
@@ -25,6 +26,8 @@ export async function runCommand(homeOverride: string | undefined, deps: RunDeps
   let daemon: DaemonHandle;
   try {
     const config = await loadRunnerConfig(home.configPath, deps.env);
+    // Diagnostics that leave this machine name these folders by placeholder (see diagnostics.ts).
+    setDiagnosticLocalPaths({ runnerHome: home.dir, naxHome: config.naxHome });
     const identity = await readIdentity(home.identityPath);
     if (!identity) throw new ConfigError(`this machine is not enrolled; run "koda-runner enroll" first (looked for ${home.identityPath})`);
     if (new URL(identity.serverUrl).origin !== new URL(config.serverUrl).origin) {

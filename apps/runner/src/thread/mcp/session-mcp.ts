@@ -9,6 +9,7 @@ import {
 } from '@nathapp/nax-agent/mcp';
 import type { ProviderTool, ToolProvider } from '@nathapp/nax-agent';
 import type { ThreadMcpAssign, ThreadMcpServerAssign, ThreadMcpStatusLine, ThreadMode } from '@nathapp/fleet-protocol';
+import { sanitizeDiagnostic } from '../../diagnostics';
 import { errorMessage } from '../../errors';
 import { createMcpFetch as packageCreateMcpFetch, type McpFetchOptions } from './mcp-fetch';
 import type { RepoMcp } from './repo-mcp';
@@ -194,7 +195,7 @@ function latestEvent(events: readonly McpServerEvent[], serverId: string, workdi
  */
 function listingFailureReason(error: unknown, server: McpServerConfig | undefined): string {
   const message = errorMessage(error);
-  return server === undefined ? message : redactMcpReason(message, server);
+  return sanitizeDiagnostic(server === undefined ? message : redactMcpReason(message, server));
 }
 
 /**
@@ -224,8 +225,9 @@ function serverStatus(args: {
   if (args.listing.state === 'pending') return { ...entry, state: 'dropped', reason: LISTING_TIMED_OUT };
 
   const { latest } = args;
-  if (latest?.kind === 'connect-failed') return { ...entry, state: 'dropped', reason: latest.reason };
-  if (latest?.kind === 'disconnected' && !latest.reconnect) return { ...entry, state: 'dropped', reason: latest.reason };
+  // The reason is read by people on other machines: the runner's own folders are replaced by placeholders.
+  if (latest?.kind === 'connect-failed') return { ...entry, state: 'dropped', reason: sanitizeDiagnostic(latest.reason) };
+  if (latest?.kind === 'disconnected' && !latest.reconnect) return { ...entry, state: 'dropped', reason: sanitizeDiagnostic(latest.reason) };
 
   if (args.listing.state === 'failed') {
     return { ...entry, state: 'dropped', reason: listingFailureReason(args.listing.error, args.server) };

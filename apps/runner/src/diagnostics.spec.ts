@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { makeTempDirs } from '../test/helpers/tmp';
-import { readDiagnosticTail, sanitizeDiagnostic } from './diagnostics';
+import { readDiagnosticTail, redactLocalPaths, sanitizeDiagnostic, setDiagnosticLocalPaths } from './diagnostics';
 
 const tmp = makeTempDirs();
 afterAll(() => tmp.cleanup());
@@ -43,5 +43,51 @@ describe('diagnostics', () => {
     expect(await readDiagnosticTail(dir)).toBeNull();
     await writeFile(file, '\n \n');
     expect(await readDiagnosticTail(file)).toBeNull();
+  });
+
+  // A diagnostic leaves the runner (thread events, job reasons) and is read by people on other machines: the runner
+  // machine's own folders, and the OS user name inside them, are replaced by placeholders.
+  describe('local paths', () => {
+    const paths = {
+      runnerHome: '/Users/alice/.koda-runner',
+      naxHome: '/Users/alice/.nax',
+      home: '/Users/alice',
+      tmp: ['/var/folders/xy/T', '/private/var/folders/xy/T'],
+    };
+
+    test('replaces the runner home, nax home, OS home and temp folders, the most specific first', () => {
+      const text = [
+        'open /Users/alice/.koda-runner/threads/t1/scratch/x failed',
+        'memory /Users/alice/.nax/memory/p',
+        'clone /Users/alice/work/repo',
+        'tmp /private/var/folders/xy/T/nax-1 and /var/folders/xy/T/nax-2',
+      ].join('\n');
+      expect(redactLocalPaths(text, paths)).toBe([
+        'open <runner-home>/threads/t1/scratch/x failed',
+        'memory <nax-home>/memory/p',
+        'clone ~/work/repo',
+        'tmp <tmp>/nax-1 and <tmp>/nax-2',
+      ].join('\n'));
+    });
+
+    test('replaces a folder only at a path boundary', () => {
+      expect(redactLocalPaths('/Users/alicey/x and /Users/alice', paths)).toBe('/Users/alicey/x and ~');
+      expect(redactLocalPaths('/Users/alice/.koda-runner-old/x', paths)).toBe('~/.koda-runner-old/x');
+    });
+
+    test('ignores a missing or root folder rather than redacting every slash', () => {
+      expect(redactLocalPaths('/etc/hosts', { home: '/', tmp: [] })).toBe('/etc/hosts');
+      expect(redactLocalPaths('/etc/hosts', { home: '', tmp: [''] })).toBe('/etc/hosts');
+    });
+
+    test('sanitizeDiagnostic applies the registered paths', () => {
+      setDiagnosticLocalPaths(paths);
+      try {
+        expect(sanitizeDiagnostic('EACCES: open \'/Users/alice/.koda-runner/threads/t1/events\'', {}))
+          .toBe('EACCES: open \'<runner-home>/threads/t1/events\'');
+      } finally {
+        setDiagnosticLocalPaths(undefined);
+      }
+    });
   });
 });
