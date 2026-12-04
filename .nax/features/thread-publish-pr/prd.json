@@ -1,0 +1,975 @@
+{
+  "project": "koda",
+  "feature": "thread-publish-pr",
+  "branchName": "feat/thread-publish-pr",
+  "createdAt": "2026-12-04T06:36:46.401Z",
+  "updatedAt": "2026-12-04T06:36:46.401Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Protocol fields, capability and published-line parsing",
+      "description": "**Goal** \u2014 Add the additive thread PR wire contract, strict capability validation and tolerant publication parsing.\n\n**Motivation** \u2014 Code an agent writes in a coding thread stops at a local commit on `feat/<feature>` in the runner's clone; the only route out is Plan then Run, which needs a spec.\n\n**Approach** \u2014 Wire shapes:\n- Publish route body: `{ \"openPr\": true }` \u2014 `openPr` is an optional boolean, default `false`; any other type is a 400. The approval-gated route input is `{ slug, projectId, id }` plus `openPr: true` only when the body's `openPr` is true.\n- `THREAD_PUBLISH` command payload: `{}` when `openPr` is false (unchanged), and `{ \"openPr\": true, \"prBody\": \"<text>\" }` when true.\n- `ThreadAssign` of a `PUBLISH` job: optional `openPr: true` and `prBody: string`, present only when the publish asked for a PR (a `SESSION` or `DISCARD` ASSIGN never carries them).\n- `published` runner line: optional `pr` field, exactly one of `{ \"url\": \"<http or https URL>\", \"number\": <integer 1..2147483647>, \"created\": <boolean> }` or `{ \"error\": \"no_credentials\" | \"push_rejected\" | \"push_failed\" | \"pr_failed\", \"detail\"?: \"<non-empty text>\" }`.\n- Runner capability flag `threadPublishPr: true`.\n- `THREAD_PR_LIMITS = { maxBodyChars: 4000, maxUrlChars: 512, maxDetailChars: 500, maxNumber: 2147483647 }`.\n- Thread detail DTO fields: `prUrl`, `prNumber`, `prError`, `prReviewJobId`, `prReviewError` (all nullable).\n\n`RunnerCapabilities` (`packages/fleet-protocol/src/index.ts`) and `parseCapabilitiesCore` (`apps/api/src/fleet/common/capabilities-core.ts`): gain `threadPublishPr?: true`.\n`parseThreadLine` `published` case (`apps/api/src/fleet/threads/ingest/thread-line.ts`). Target: keeps a valid `pr`, drops an invalid one (the line is kept).\n\n**Scope** \u2014 In: ThreadPublishedPr, ThreadPrError, ThreadPublishPayload, THREAD_PR_LIMITS, optional published.pr and ThreadAssign fields, index exports, true-or-absent capability and API parsing. Mirror runtime limits in API-local common/thread-jobs.ts under the existing type-only production import rule. Out: persistence/event/DTO implementation (US-002), route validation (US-003), runner payload enforcement (US-009).\n\n**Interface** \u2014 `ThreadAssign.openPr` / `prBody`; `RunnerCapabilities.threadPublishPr?: true`; `THREAD_PR_LIMITS = { maxBodyChars: 4000, maxUrlChars: 512, maxDetailChars: 500, maxNumber: 2147483647 }`. The success/error wire shapes above define `ThreadPublishedPr`, with error codes represented by `ThreadPrError`.",
+      "acceptanceCriteria": [
+        "[unit] parseCapabilitiesCore keeps threadPublishPr: true when the raw report has threadPublishPr: true.",
+        "[unit] parseCapabilitiesCore returns no threadPublishPr key when the raw report has none.",
+        "[unit] parseCapabilitiesCore throws CapabilityValidationError when the raw report has threadPublishPr: false.",
+        "[unit] parseThreadLine on a published line with pr: { url: \"https://github.com/o/r/pull/7\", number: 7, created: true } returns the line with that pr.",
+        "[unit] parseThreadLine on a published line with pr: { url: \"http://git.local/g/r/-/merge_requests/3\", number: 3, created: false } returns the line with that pr.",
+        "[unit] parseThreadLine on a published line with pr: { error: \"pr_failed\", detail: \"gh failed\" } returns the line with that pr.",
+        "[unit] parseThreadLine on a published line whose pr.error is \"bogus\" returns the line without pr.",
+        "[unit] parseThreadLine on a published line whose pr.url is \"javascript:alert(1)\" returns the line without pr.",
+        "[unit] parseThreadLine on a published line whose pr.url is 513 characters long returns the line without pr.",
+        "[unit] parseThreadLine on a published line whose pr has both url and error returns the line without pr.",
+        "[unit] parseThreadLine on a published line whose pr.number is 2147483648 returns the line without pr.",
+        "[unit] parseThreadLine on a published line whose pr.created is \"yes\" returns the line without pr.",
+        "[unit] parseThreadLine on a published line whose pr.detail is an empty string returns the line without pr.",
+        "[unit] parseThreadLine on a published line with no pr returns a line with no pr key.",
+        "[unit] THREAD_PR_LIMITS imported from @nathapp/fleet-protocol equals { maxBodyChars: 4000, maxUrlChars: 512, maxDetailChars: 500, maxNumber: 2147483647 }."
+      ],
+      "tags": [
+        "thread-publish-pr",
+        "api",
+        "protocol",
+        "validation"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Additive protocol fields and bounded parser/capability validation across known seams; no new execution or authorization abstraction."
+      },
+      "contextFiles": [
+        "packages/fleet-protocol/src/threads.ts",
+        "packages/fleet-protocol/src/index.ts",
+        "apps/api/src/fleet/common/capabilities-core.ts",
+        "apps/api/src/fleet/threads/ingest/thread-line.ts",
+        "apps/api/src/fleet/common/thread-jobs.ts"
+      ],
+      "suggestedCriteria": [
+        "parseThreadLine returns a published line without pr when pr.number is zero, negative or fractional.",
+        "parseThreadLine returns a published line without pr when pr.url is within 512 UTF-16 code units but exceeds 512 UTF-8 bytes.",
+        "parseCapabilitiesCore throws CapabilityValidationError when threadPublishPr is a string, number or null."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "packages/fleet-protocol/src/threads.ts",
+          "reason": "adds ThreadPublishedPr, ThreadPrError, ThreadPublishPayload, THREAD_PR_LIMITS, the optional `pr` on the `published` line and the optional ThreadAssign.openPr and prBody."
+        },
+        {
+          "path": "packages/fleet-protocol/src/index.ts",
+          "reason": "adds the optional RunnerCapabilities.threadPublishPr flag and exports the new types."
+        },
+        {
+          "path": "apps/api/src/fleet/common/capabilities-core.ts",
+          "reason": "validates threadPublishPr strictly and keeps it on the parsed capabilities."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-line.ts",
+          "reason": "the `published` case keeps a valid `pr` and drops an invalid one."
+        },
+        {
+          "path": "apps/api/src/fleet/common/thread-jobs.ts",
+          "reason": "mirrors THREAD_PR_LIMITS at runtime for parseThreadLine and buildThreadPrBody (API production code imports only types from @nathapp/fleet-protocol)."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Thread PR columns, ingest fold, event and DTO",
+      "description": "**Goal** \u2014 Persist PR publication state and expose it through post-commit events and thread detail.\n\n**Motivation** \u2014 Code an agent writes in a coding thread stops at a local commit on `feat/<feature>` in the runner's clone; the only route out is Plan then Run, which needs a spec.\n\n**Approach** \u2014 Adds the `ChatThread` columns `prUrl`, `prNumber`, `prError`, `prRequestedById`, `prRequestedByType`, `prReviewJobId`, `prReviewError` and the `FleetThreadTurn` columns `openPr` (default false) and `prBody`, with a migration; the write fold records the PR; `ThreadSpecPublishedEvent` carries `pr` and `previousPrNumber`; the thread detail DTO exposes the five read fields.\n\nIngest: a `published` line with `pr.url` sets `prUrl`, `prNumber` and clears `prError`; with `pr.error` it sets `prError` and leaves `prUrl` / `prNumber`; without `pr` it touches none of them. The event carries `pr` and the `prNumber` held before the line (`previousPrNumber`).\n\n`ThreadSpecPublishedEvent`. Target: adds `pr?: ThreadPublishedPr` and `previousPrNumber: number | null`.\n`THREAD_SPEC_PUBLISHED` in `apps/api/src/fleet/threads/ingest/thread-spec-published.event.ts`, emitted after the ingest transaction commits; `FleetFlowPublishListener` is the system-writer listener pattern.\n\n**Scope** \u2014 In: additive migration `apps/api/prisma/migrations/20261225090000_thread_publish_pr/migration.sql`, Prisma schema, fold patch and Prisma mapping, prior-PR snapshot, domain/row mapping and five nullable DTO fields; regenerate openapi.json. Update the closed-world event assertion in prisma-thread-ingest.repository.spec.ts to expect previousPrNumber:null and no pr for an ordinary publication, with other fields unchanged. Out: accepting/storing the publisher (US-003), building/delivering turn inputs (US-004), review side effects (US-005/006).\n\n**Interface** \u2014 `pr?: ThreadPublishedPr` and `previousPrNumber: number | null` extend `ThreadSpecPublishedEvent`; thread detail DTO fields: `prUrl`, `prNumber`, `prError`, `prReviewJobId`, `prReviewError` (all nullable). FleetThreadTurn.openPr defaults false and prBody defaults null; old rows remain compatible.",
+      "acceptanceCriteria": [
+        "[unit] writeLinePatch for a published line with pr: { url, number: 7, created: true } returns prUrl = url, prNumber = 7 and prError = null besides the existing published keys.",
+        "[unit] writeLinePatch for a published line with pr: { error: \"push_rejected\" } returns prError = \"push_rejected\" and no prUrl or prNumber key.",
+        "[unit] writeLinePatch for a published line without pr returns no prUrl, prNumber or prError key.",
+        "[integration] Ingesting a published line with pr: { url, number: 7, created: true } through PrismaThreadIngestRepository leaves the thread row with that prUrl and prNumber 7.",
+        "[integration] Ingesting a published line with pr: { error: \"push_failed\" } for a thread whose prUrl is set keeps prUrl and prNumber and sets prError = \"push_failed\".",
+        "[integration] The THREAD_SPEC_PUBLISHED event after ingesting a published line with pr for a thread with no PR carries that pr and previousPrNumber = null.",
+        "[integration] The THREAD_SPEC_PUBLISHED event after ingesting a published line for a thread whose prNumber was 7 carries previousPrNumber = 7.",
+        "[integration] A FleetThreadTurn created without openPr reads back with openPr = false and prBody = null.",
+        "[integration] GET /projects/:slug/threads/:id for a thread stored with prUrl, prNumber 7, prReviewJobId \"J1\" answers those values under the same names.",
+        "[integration] GET /projects/:slug/threads/:id for a thread with no PR answers prUrl, prNumber, prError, prReviewJobId and prReviewError as null.",
+        "[unit] Folding a published line without pr for a thread with no prior PR emits the existing THREAD_SPEC_PUBLISHED event with previousPrNumber:null and no pr key, preserving its existing threadId, sha, paths and previousSha fields unchanged."
+      ],
+      "tags": [
+        "thread-publish-pr",
+        "api",
+        "prisma",
+        "ingest"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Additive columns and DTO/event fields extend an existing locked fold and mapping pipeline without new transaction or event-dispatch abstractions; use focused unit and real-DB tests."
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/fleet/threads/ingest/thread-write-fold.ts",
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+        "apps/api/src/fleet/threads/ingest/thread-spec-published.event.ts",
+        "apps/api/src/fleet/threads/dto/thread.dto.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20261225090000_thread_publish_pr/migration.sql",
+        "apps/api/test/integration/fleet/thread-publish-pr-state.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "A successful publication after a PR failure clears prError while preserving prReviewJobId.",
+        "A publication without pr preserves previously stored PR and review status fields."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "adds the seven ChatThread PR columns and FleetThreadTurn.openPr (default false) and prBody."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-write-fold.ts",
+          "reason": "a `published` line with `pr` sets or clears the PR columns."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+          "reason": "reads prNumber before the fold, maps the PR patch keys and adds `pr` and `previousPrNumber` to the event."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.spec.ts",
+          "reason": "its closed-world event assertion (about line 138) now expects `previousPrNumber: null` and no `pr`; the other fields are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-spec-published.event.ts",
+          "reason": "adds `pr` and `previousPrNumber`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "the row-to-record mapping carries the five PR read fields."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "adds the PR fields to the thread record."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/dto/thread.dto.ts",
+          "reason": "adds the five nullable PR fields to the thread detail DTO."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the thread detail DTO."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Publish route accepts and validates openPr",
+      "description": "**Goal** \u2014 Accept an approval-preserved optional openPr boolean and reject ineligible requests before any command/job creation.\n\n**Motivation** \u2014 Code an agent writes in a coding thread stops at a local commit on `feat/<feature>` in the runner's clone; the only route out is Plan then Run, which needs a spec.\n\n**Approach** \u2014 Publish route body: `{ \"openPr\": true }` \u2014 `openPr` is an optional boolean, default `false`; any other type is a 400. The approval-gated route input is `{ slug, projectId, id }` plus `openPr: true` only when the body's `openPr` is true.\n\n- `PublishThreadDto { openPr?: boolean }` (`apps/api/src/fleet/threads/dto/publish-thread.dto.ts`) is the publish route body.\n- `openPr: true` on a `read` thread is a 400 `threads.openPrNotAllowed`; on a runner whose capabilities lack `threadPublishPr` it is a 409 `threads.runnerOutdated`. Both checks run before any command or job is created.\n\nPublish call chain. Target: `ThreadsController.publish(id, ctx, principal, body: PublishThreadDto)` (body last); the route command calls `ThreadsService.publish(projectId, id, principal.id, canOperate, input.openPr === true)`; `ThreadsService.publish` forwards the fifth argument to `PrismaChatThreadRepository.publish(projectId, threadId, userId, canOperate, openPr)`.\n\nAn accepted `openPr` publish stores the caller on the thread (`prRequestedById`, `prRequestedByType`). In this story keep the false path's live payload `{}` unchanged; body construction and true-path runner delivery follow in US-004. Preserve existing creator/any-row, own-live-session, REPO-only, budget, lock, busy and closing checks. Update the domain repository contract and existing exact-call tests: thread-route.commands.spec.ts and threads.service.spec.ts expect fifth argument false when absent; threads.controller.spec.ts keeps its no-body `{id}` case and gains a true-body case; endpoint.e2e.spec.ts includes the new body. Regenerate openapi.json and add openPrNotAllowed in API en/zh threads.json.\n\n**Scope** \u2014 In: DTO validation, gated input, route/service/repository forwarding, read/outdated guards, publisher storage and ordinary publish compatibility. Out: PR body/turn ASSIGN transport (US-004), review permission checks (US-005/006), runner enforcement (US-009), web switch (US-011). Rendering `openPr` on the approval card beyond storing it in the approval request input. A separate permission for `openPr`: `thread.publish` authorises the push and the draft PR (design \u00a75.6), and the review is dispatched only when the publisher holds `fleet.job.dispatch`.\n\n**Interface** \u2014 `PublishThreadDto { openPr?: boolean }`; `ThreadsController.publish(id, ctx, principal, body: PublishThreadDto)`; `ThreadsService.publish(projectId, id, principal.id, canOperate, input.openPr === true)`; `PrismaChatThreadRepository.publish(projectId, threadId, userId, canOperate, openPr)`.",
+      "acceptanceCriteria": [
+        "[integration] POST /projects/:slug/threads/:id/publish with no body on a live REPO thread creates a THREAD_PUBLISH command with payload {}.",
+        "[integration] POST /projects/:slug/threads/:id/publish with { \"openPr\": \"yes\" } answers 400 and creates no command or job.",
+        "[integration] POST /projects/:slug/threads/:id/publish with { \"openPr\": true } on a read thread answers 400 with message key threads.openPrNotAllowed and creates no command or job.",
+        "[integration] POST /projects/:slug/threads/:id/publish with { \"openPr\": true } when the thread runner's capabilities lack threadPublishPr answers 409 threads.runnerOutdated and creates no command or job.",
+        "[integration] An accepted { \"openPr\": true } publish on a full thread stores the caller's id as prRequestedById and type as prRequestedByType on the thread.",
+        "[integration] A publish without openPr leaves prRequestedById unchanged.",
+        "[integration] An approval-gated publish with { \"openPr\": true } stores openPr: true in the approval request input.",
+        "[unit] The thread.publish route command for input { slug, projectId, id, openPr: true } calls ThreadsService.publish with true as its fifth argument.",
+        "[unit] ThreadsController.publish with body { openPr: true } passes a gated input containing openPr: true."
+      ],
+      "tags": [
+        "thread-publish-pr",
+        "api",
+        "security",
+        "approvals"
+      ],
+      "dependencies": [
+        "US-001",
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The optional boolean follows an existing controller/route-command/repository chain and existing locks, but approval preservation and principal attribution require the access-control security override."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/threads.controller.ts",
+        "apps/api/src/fleet/threads/thread-route.commands.ts",
+        "apps/api/src/fleet/threads/threads.service.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/dto/publish-thread.dto.ts",
+        "apps/api/test/integration/fleet/thread-publish-pr-route.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "POST /projects/:slug/threads/:id/publish with { openPr: false } on a runner lacking threadPublishPr still creates the existing local-only publish command.",
+        "An approval-pending openPr publish creates no command/job and does not change prRequestedById until approval execution.",
+        "An accepted openPr publish by an agent stores the agent id and prRequestedByType = AGENT."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/threads.controller.ts",
+          "reason": "the publish route takes a PublishThreadDto body as its last parameter and adds `openPr: true` to the gated input only when the body asks for it."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-route.commands.ts",
+          "reason": "the publish route command parses an optional `openPr` and passes `input.openPr === true` as the fifth argument."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.ts",
+          "reason": "`publish` takes and forwards `openPr`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "`publish` validates `openPr` and stores the publisher."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-route.commands.spec.ts",
+          "reason": "its exact-call assertion on `threads.publish` (about line 169) now expects a fifth argument `false` for an input without `openPr`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.spec.ts",
+          "reason": "its exact-call assertions on the repository's `publish` (about lines 597 and 618) now expect a fifth argument `false`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.controller.spec.ts",
+          "reason": "the publish row (about line 76) keeps its `{ id }` input for a call with no body; a new row covers `{ openPr: true }`."
+        },
+        {
+          "path": "apps/api/src/i18n/en/threads.json",
+          "reason": "adds `openPrNotAllowed`."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/threads.json",
+          "reason": "adds `openPrNotAllowed`."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the publish route entry covers the new body."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the publish route body."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "PR body and delivery to the runner",
+      "description": "**Goal** \u2014 Build a bounded non-mentioning PR body and deliver the same requested PR inputs through live commands and offline turns/ASSIGN.\n\n**Motivation** \u2014 Code an agent writes in a coding thread stops at a local commit on `feat/<feature>` in the runner's clone; the only route out is Plan then Run, which needs a spec.\n\n**Approach** \u2014 `buildThreadPrBody({ title, publisherName, slug, threadId, webPublicUrl })` in `apps/api/src/fleet/threads/thread-pr-body.ts` returns, in order: the title; \"Published by <name>\"; the line \"Opened as a draft by koda from a thread.\"; and, when `webPublicUrl` is set, `<webPublicUrl>/<slug>/threads/<id>`. In the title and name, an `@` and a `#` followed by a digit are each followed by a zero-width space (U+200B), so the body mentions nobody and references no issue. When the result would pass `maxBodyChars`, the title is cut, never the other lines. The repository reads the project slug and the publisher's display name (a user's name, else the principal id for an agent); `IEmailConfig` is injected.\n\nAn accepted `openPr` publish stores the caller on the thread (`prRequestedById`, `prRequestedByType`), builds the body with `buildThreadPrBody`, and sends `{ openPr: true, prBody }` on the live command, or stores `openPr` and `prBody` on the PUBLISH job's `FleetThreadTurn`, from which `PrismaFleetJobRepository` puts them on the ASSIGN.\n\n- `THREAD_PUBLISH` command payload: `{}` when `openPr` is false (unchanged), and `{ \"openPr\": true, \"prBody\": \"<text>\" }` when true.\n- `ThreadAssign` of a `PUBLISH` job: optional `openPr: true` and `prBody: string`, present only when the publish asked for a PR (a `SESSION` or `DISCARD` ASSIGN never carries them).\n- `IEmailConfig.webPublicUrl: string | null` (`EMAIL_CFG`, `apps/api/src/config/email.config.ts`).\n\nThe repository's new email-config dependency must resolve in its owning ThreadStoreModule as well as ThreadsModule wiring. Extend createThreadJob input only as needed to snapshot the offline PUBLISH fields, not session/discard payloads. Keep the existing payload:{} test for false in prisma-chat-thread.publish.spec.ts and add the true payload assertion.\n\n**Scope** \u2014 In: body helper, email configuration injection, publisher/project reads, live command payload, turn persistence and PUBLISH ASSIGN projection. Out: route/permission refusals (US-003), runner parsing (US-009), PR creation (US-008/010), review dispatch (US-005). Neutralising forge markdown in the PR body beyond `@` mentions and `#<digit>` references.\n\n**Interface** \u2014 `buildThreadPrBody({ title, publisherName, slug, threadId, webPublicUrl })` returns the text above; `IEmailConfig.webPublicUrl: string | null`; true-only runner input is `{ openPr: true, prBody }`.",
+      "acceptanceCriteria": [
+        "[unit] buildThreadPrBody with webPublicUrl \"https://koda.example\", slug \"web\" and thread id \"T1\" returns text containing https://koda.example/web/threads/T1.",
+        "[unit] buildThreadPrBody with webPublicUrl null returns text with no http URL.",
+        "[unit] buildThreadPrBody returns text containing the line \"Opened as a draft by koda from a thread.\".",
+        "[unit] buildThreadPrBody with title \"fix @team bug\" returns text in which the @ is followed by U+200B.",
+        "[unit] buildThreadPrBody with a publisher name \"@alice\" returns text in which the @ is followed by U+200B.",
+        "[unit] buildThreadPrBody with title \"Fixes #12\" returns text in which the # is followed by U+200B.",
+        "[unit] buildThreadPrBody with a 5,000-character title and a webPublicUrl returns text of at most 4,000 characters that still contains the thread URL and the \"Opened as a draft\" line.",
+        "[integration] POST /projects/:slug/threads/:id/publish with { \"openPr\": true } on a live full REPO thread creates a THREAD_PUBLISH command whose payload is { openPr: true, prBody }, where prBody contains the thread's title.",
+        "[integration] POST /projects/:slug/threads/:id/publish with { \"openPr\": true } on an ask REPO thread with no live session creates a PUBLISH job whose FleetThreadTurn has openPr = true and a prBody containing the thread's title.",
+        "[integration] The ASSIGN built for that PUBLISH job carries thread.openPr = true and thread.prBody equal to the turn's prBody.",
+        "[integration] The ASSIGN for a PUBLISH job created without openPr has no openPr and no prBody key on thread.",
+        "[integration] A live publish with openPr:false creates a THREAD_PUBLISH command with payload:{} unchanged from local-only publication.",
+        "[integration] SESSION and DISCARD ASSIGNs contain neither thread.openPr nor thread.prBody, even when the thread has previous PR publication metadata."
+      ],
+      "tags": [
+        "thread-publish-pr",
+        "api",
+        "protocol",
+        "attribution"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A small pure body builder and additive turn/command fields reuse existing config injection and ASSIGN projection; neither authorization nor transport abstractions change."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/src/config/email.config.ts",
+        "apps/api/src/email/email-availability.ts",
+        "apps/api/src/fleet/threads/thread-store.module.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/thread-pr-body.ts",
+        "apps/api/src/fleet/threads/thread-pr-body.spec.ts",
+        "apps/api/test/integration/fleet/thread-publish-pr-delivery.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "buildThreadPrBody neutralizes # followed by a digit in publisherName while retaining an ordinary #word unchanged.",
+        "An agent's accepted openPr publish produces a PR body with Published by followed by that agent's principal id."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "sends `openPr` + `prBody` on the command or stores them on the turn; reads the slug and the publisher's display name; injects IEmailConfig."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+          "reason": "the THREAD ASSIGN carries `openPr` and `prBody` from the turn."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.module.ts",
+          "reason": "provides what the repository's new IEmailConfig injection needs."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.publish.spec.ts",
+          "reason": "its assertion that a live publish command carries `payload: {}` stays for `openPr` false; the `openPr` true case expects `{ openPr: true, prBody }`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/thread-store.module.ts",
+          "reason": "provides what the repository's new IEmailConfig injection needs."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Thread PR review dispatch",
+      "description": "**Goal** \u2014 Dispatch one publisher-authorized REVIEW after the first successful PR publication is committed and record its job link.\n\n**Motivation** \u2014 Owner decisions (2026-12-04): after the draft PR opens, start one bot review (the review, rulings and fix loop belongs to D5); the runner pushes and opens the PR (approach A), reusing the repo-config job's `gh` / `glab` code; the API dispatches the review when it records the publish result.\n\n**Approach** \u2014 `PrDispatchAccessService.mayDispatchOnBehalf(ref, projectId): Promise<boolean>` in `apps/api/src/fleet/reviews/pr-dispatch-access.service.ts`, exported by `FleetReviewsModule`: `mayDispatch` over `findPrincipalAccess(ref)` and `effectiveKeys(ref, { projectId })`.\n\n`ThreadsService.prContext(threadId)` returns `{ projectId, repoId, autoReviewProfiles, autoReviewMaxCostUsd, requestedBy: { id, type } | null }`, or `repoId: null` when the thread's repo no longer exists.\n`ThreadsService.recordPrReview(threadId, { jobId } | { error })` writes `prReviewJobId` or `prReviewError` inside `bookkeeping('fleet.thread-pr-bookkeeping', \u2026)`.\n\n`ThreadPrReviewListener` (`apps/api/src/fleet/threads/thread-pr-review.listener.ts`, `@SystemWriter('system.thread-pr-review.dispatch')`, body under `runAsSystemWriter`) on `THREAD_SPEC_PUBLISHED`: when the event has `pr.url` and `previousPrNumber` is null, it reads `prContext`, checks `mayDispatchOnBehalf` for `requestedBy`, then calls `FleetJobsService.dispatch(requestedBy.id, projectId, { command: 'REVIEW', repoId, prNumber, profiles: autoReviewProfiles, maxCostUsd: Number(autoReviewMaxCostUsd) }, { auditKey: 'system.thread-pr-review.dispatch' })` and records the job id.\n\n`FleetJobsService.dispatch` `opts.auditKey` union: gains `'system.thread-pr-review.dispatch'`.\n`THREAD_SPEC_PUBLISHED` in `apps/api/src/fleet/threads/ingest/thread-spec-published.event.ts`, emitted after the ingest transaction commits; `FleetFlowPublishListener` is the system-writer listener pattern.\n\nRegister `'system.thread-pr-review.dispatch': 'any'` in NEW_KEY_SCOPES and its catalog.spec.ts mirror; INVENTORY_SCOPE_ROWS and the inventory TSV are not touched. Regenerate permissions/__snapshots__/role-matrix.json, update system-writer.decorator.spec.ts writer count/class list, register fleet.thread-pr-bookkeeping, export PrDispatchAccessService from FleetReviewsModule and register/import the listener/module in ThreadsModule. Extend the domain repository and Prisma repository for prContext/recordPrReview. FleetJobsService.dispatch returns DispatchResultDto with the created job under result.job (fleet-jobs.service.ts:185-189), not a bare job id or a top-level id; recordPrReview must receive { jobId: result.job.id }. Successful recording clears prReviewError. Eligibility is first recorded PR (previousPrNumber null), not created=true; a prior pr.error does not consume the first review. The listener never throws; US-006 supplies the full classified skip outcomes. Dispatch has no ingest transaction open.\n\n**Scope** \u2014 In: access service, system writer/audit registration, context and bookkeeping repository/service methods, first-PR listener and successful job recording. Out: detailed failure classifications (US-006), runner PR step (US-008/010), status presentation (US-012). The review, rulings and fix loop after the first review; it belongs with ruling D5 (auto-review). Retrying a skipped review automatically; the existing manual Review action still works. Writing `FleetPrReview` claim rows for the thread review; the auto-review poller skips draft PRs.\n\n**Interface** \u2014 `PrDispatchAccessService.mayDispatchOnBehalf(ref, projectId): Promise<boolean>`; `ThreadsService.prContext(threadId)` returns `{ projectId, repoId, autoReviewProfiles, autoReviewMaxCostUsd, requestedBy: { id, type } | null }`; `ThreadsService.recordPrReview(threadId, { jobId } | { error })`; dispatch call and audit key above are binding.",
+      "acceptanceCriteria": [
+        "[unit] PrDispatchAccessService.mayDispatchOnBehalf returns true for a principal whose access exists, is not disabled, and whose effective keys in the project include fleet.job.dispatch.",
+        "[unit] PrDispatchAccessService.mayDispatchOnBehalf returns false when the effective keys lack fleet.job.dispatch.",
+        "[unit] PrDispatchAccessService.mayDispatchOnBehalf returns false when the principal access reports disabled: true.",
+        "[unit] Decorating a class with @SystemWriter('system.thread-pr-review.dispatch') does not throw.",
+        "[unit] ThreadPrReviewListener passes { auditKey: 'system.thread-pr-review.dispatch' } to FleetJobsService.dispatch.",
+        "[integration] Ingesting a published line with pr: { url, number: 7, created: true } for a thread whose prNumber was null and whose publisher may dispatch calls FleetJobsService.dispatch once with actor prRequestedById and { command: \"REVIEW\", repoId: <thread repo>, prNumber: 7, profiles: <repo autoReviewProfiles>, maxCostUsd: <repo autoReviewMaxCostUsd as a number> }.",
+        "[integration] Ingesting a second published line with pr.number 7 for the same thread does not call FleetJobsService.dispatch again.",
+        "[integration] After the dispatch, the thread's prReviewJobId equals the dispatched job id from DispatchResultDto.job.id and prReviewError is null.",
+        "[integration] Ingesting a published line with pr: { error: \"pr_failed\" } does not call FleetJobsService.dispatch.",
+        "[integration] Ingesting a published line with no pr does not call FleetJobsService.dispatch.",
+        "[integration] For a thread whose first published line carried pr: { error: \"push_rejected\" }, ingesting a later line with pr: { url, number: 7, created: true } calls FleetJobsService.dispatch once.",
+        "[unit] ThreadsService.prContext for a thread whose repo row was deleted returns repoId null."
+      ],
+      "tags": [
+        "thread-publish-pr",
+        "api",
+        "security",
+        "reviews",
+        "audit"
+      ],
+      "dependencies": [
+        "US-002",
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Principal revalidation, system-writer authority, audit bookkeeping and post-commit dispatch are security-critical cross-module mutations."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/reviews/review-head-dispatcher.ts",
+        "apps/api/src/fleet/reviews/enabler-gate.ts",
+        "apps/api/src/fleet/flows/fleet-flow-publish.listener.ts",
+        "apps/api/src/permissions/catalog.ts",
+        "apps/api/src/action-context/audit-coverage.reasons.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/reviews/pr-dispatch-access.service.ts",
+        "apps/api/src/fleet/reviews/pr-dispatch-access.service.spec.ts",
+        "apps/api/src/fleet/threads/thread-pr-review.listener.ts",
+        "apps/api/src/fleet/threads/thread-pr-review.listener.spec.ts",
+        "apps/api/test/integration/fleet/thread-pr-review.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "PrDispatchAccessService.mayDispatchOnBehalf returns false when the publisher principal no longer exists.",
+        "A first publication with created:false and previousPrNumber:null dispatches one REVIEW when the publisher may dispatch.",
+        "The review dispatch observes the ingested prNumber after the ingest transaction has committed.",
+        "An AGENT publisher's review access is evaluated using its agent PrincipalRef rather than a user reference."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-reviews.module.ts",
+          "reason": "provides and exports PrDispatchAccessService."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.module.ts",
+          "reason": "imports FleetReviewsModule and registers ThreadPrReviewListener."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/threads.service.ts",
+          "reason": "adds `prContext(threadId)` and `recordPrReview(threadId, outcome)`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "adds the repository methods behind `prContext` and `recordPrReview`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "implements those two repository methods."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+          "reason": "the `auditKey` union gains `system.thread-pr-review.dispatch`."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.ts",
+          "reason": "adds `'system.thread-pr-review.dispatch': 'any'` to NEW_KEY_SCOPES; INVENTORY_SCOPE_ROWS and the inventory TSV are not touched."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its NEW_KEY_SCOPES mirror gains `'system.thread-pr-review.dispatch': 'any'`."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "regenerated for the new system key."
+        },
+        {
+          "path": "apps/api/src/permissions/system-writer.decorator.spec.ts",
+          "reason": "its writer count grows by one and its class list gains ThreadPrReviewListener."
+        },
+        {
+          "path": "apps/api/src/action-context/audit-coverage.reasons.ts",
+          "reason": "registers the `fleet.thread-pr-bookkeeping` reason."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Thread PR review skip outcomes",
+      "description": "**Goal** \u2014 Record stable non-fatal review skip/failure outcomes without leaking exception messages or rolling back publication.\n\n**Motivation** \u2014 Owner decisions (2026-12-04): after the draft PR opens, start one bot review (the review, rulings and fix loop belongs to D5); the runner pushes and opens the PR (approach A), reusing the repo-config job's `gh` / `glab` code; the API dispatches the review when it records the publish result.\n\n**Approach** \u2014 Skips record `prReviewError`: no `requestedBy` or no access \u2192 `not_allowed`; `repoId` null \u2192 `dispatch_refused`; `BudgetPausedException` \u2192 `budget_paused`; `ConflictAppException`, `ValidationAppException`, `NotFoundAppException`, `FleetDispatchException` \u2192 `dispatch_refused`; anything else \u2192 `dispatch_failed`, logged by class name only. The listener never throws.\n\n`ThreadsService.recordPrReview(threadId, { jobId } | { error })` writes `prReviewJobId` or `prReviewError` inside `bookkeeping('fleet.thread-pr-bookkeeping', \u2026)`.\n`ThreadPrReviewListener` (`apps/api/src/fleet/threads/thread-pr-review.listener.ts`, `@SystemWriter('system.thread-pr-review.dispatch')`, body under `runAsSystemWriter`) on `THREAD_SPEC_PUBLISHED`: when the event has `pr.url` and `previousPrNumber` is null, it reads `prContext`, checks `mayDispatchOnBehalf` for `requestedBy`. Retain that US-005 eligibility and success path; classify skips/refusals without dispatching for missing context/access/repo, and make failure recording safe under actual audit coverage. Disabled, unknown or permission-revoked publishers all fail the same access gate. Arbitrary failures must warn with the exception class name, never secret-text or arbitrary message content.\n\n**Scope** \u2014 In: extend US-005's listener and its existing tests, retain a success-path regression assertion, and add a host DB integration for the not_allowed system-writer path with audit coverage in throw mode. Out: introducing the access service or successful dispatch mechanism (US-005), UI wording (US-012). Retrying a skipped review automatically; the existing manual Review action still works. US-006 only: concurrent ingest of two first-PR lines for one thread; one job attempt writes the stream, and the active-job index refuses a second REVIEW for the same PR as `dispatch_refused`.\n\n**Interface** \u2014 `ThreadsService.recordPrReview(threadId, { jobId } | { error })`; stored `prReviewError` codes are `not_allowed`, `budget_paused`, `dispatch_refused`, `dispatch_failed`. The listener never throws.",
+      "acceptanceCriteria": [
+        "[unit] ThreadPrReviewListener for a first-PR event whose publisher mayDispatchOnBehalf returns false records prReviewError = \"not_allowed\".",
+        "[unit] ThreadPrReviewListener for a first-PR event whose publisher mayDispatchOnBehalf returns false does not call dispatch.",
+        "[unit] ThreadPrReviewListener for a first-PR event whose prContext.requestedBy is null records prReviewError = \"not_allowed\".",
+        "[unit] ThreadPrReviewListener for a first-PR event whose prContext.repoId is null records prReviewError = \"dispatch_refused\" and does not call dispatch.",
+        "[unit] ThreadPrReviewListener when dispatch throws BudgetPausedException records prReviewError = \"budget_paused\".",
+        "[unit] ThreadPrReviewListener when dispatch throws ConflictAppException records prReviewError = \"dispatch_refused\".",
+        "[unit] ThreadPrReviewListener when dispatch throws ValidationAppException records prReviewError = \"dispatch_refused\".",
+        "[unit] ThreadPrReviewListener when dispatch throws NotFoundAppException records prReviewError = \"dispatch_refused\".",
+        "[unit] ThreadPrReviewListener when dispatch throws FleetDispatchException records prReviewError = \"dispatch_refused\".",
+        "[unit] ThreadPrReviewListener when dispatch throws a plain Error(\"secret-text\") records prReviewError = \"dispatch_failed\".",
+        "[unit] ThreadPrReviewListener when dispatch throws a plain Error(\"secret-text\") logs a warning that names Error and does not include \"secret-text\".",
+        "[integration] Ingesting a first-PR published line for a thread whose publisher lacks fleet.job.dispatch, with the real runAsSystemWriter and audit coverage in throw mode, completes without throwing and leaves prReviewError = \"not_allowed\" on the thread.",
+        "[unit] ThreadPrReviewListener records prReviewError = \"not_allowed\" for a first-PR event when the stored publisher principal is unknown.",
+        "[unit] ThreadPrReviewListener records prReviewError = \"not_allowed\" for a first-PR event when the stored publisher principal is disabled.",
+        "[unit] When an authorized first-PR review dispatch resolves to a DispatchResultDto with job.id = 'J1', ThreadPrReviewListener still records prReviewJobId = 'J1' and clears prReviewError, preserving the success path while adding skip classification."
+      ],
+      "tags": [
+        "thread-publish-pr",
+        "api",
+        "security",
+        "reviews",
+        "failure-handling"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Bounded extension to a listener, but principal access refusals, audited system writes and secret-safe logging require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/thread-pr-review.listener.ts",
+        "apps/api/src/fleet/reviews/review-head-dispatcher.ts",
+        "apps/api/src/action-context/audit-coverage.ts",
+        "apps/api/src/fleet/threads/thread-pr-review.listener.spec.ts",
+        "apps/api/test/integration/fleet/thread-pr-review.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/thread-pr-review-skip.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "ThreadPrReviewListener resolves without throwing when prContext rejects with an unexpected error.",
+        "ThreadPrReviewListener resolves without throwing when recording a review outcome fails, and warns without including the database error message."
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Runner draft PR option and no-force branch push",
+      "description": "**Goal** \u2014 Extend the shared forge helper for draft/existing PR outcomes and add bounded, non-force thread branch pushing.\n\n**Motivation** \u2014 Owner decisions (2026-12-04): after the draft PR opens, start one bot review (the review, rulings and fix loop belongs to D5); the runner pushes and opens the PR (approach A), reusing the repo-config job's `gh` / `glab` code; the API dispatches the review when it records the publish result.\n\n**Approach** \u2014 `openPullRequest(input)` / `OpenPrInput` / `OpenPrResult` in `apps/runner/src/executor/config-job/open-pr.ts`. Baseline: no draft option; `OpenPrResult = { ok: true; url } | { ok: false; output }`. Target: `OpenPrInput.draft?: boolean` appends `--draft` to the create argv (both providers); `OpenPrResult = { ok: true; url; created: boolean } | { ok: false; output }`, `created` false when the URL came from the existing-PR lookup. Config jobs pass no `draft` and ignore `created`.\n\nIt runs `git push origin refs/heads/feat/<f>:refs/heads/feat/<f>` in the worktree, never with force (`pushWithRetry` in commit-push.ts is not exported or changed), at most 3 attempts with the `PLAN_PUSH_BACKOFF_MS` back-off through `sleep`, each attempt bounded by `timeoutMs()`. A stderr reporting `non-fast-forward` or `[rejected]` is `rejected` with no retry; `isAuthFailure(stderr)` is `no_credentials`; any other failure after the attempts is `failed` with `sanitizeDiagnostic` output cut to 500 characters.\n\nRead-only integration symbols: `NO_CREDENTIALS_REASON` and `isAuthFailure(stderr)` in `apps/runner/src/executor/git.ts`; `sanitizeDiagnostic` in `apps/runner/src/diagnostics.ts`; `PLAN_PUSH_BACKOFF_MS = [2000, 8000]` in `apps/runner/src/executor/plan-commit.ts`. Preserve credential helper plumbing and non-interactive git behavior. Existing PR lookup returns created:false so repeated publication reuses the remote PR. Keep config-job behavior unchanged when draft is absent.\n\n**Scope** \u2014 In: shared openPullRequest draft/created contract, new thread-push.ts and its outcome/retry algorithm. Out: credential acquire/release and PR URL outcome orchestration (US-008), publication execution paths (US-010). Force-pushing; a branch that moved on the remote is reported as `push_rejected`, never overwritten.\n\n**Interface** \u2014 `apps/runner/src/thread/thread-push.ts` exports:\n```ts\nexport interface ThreadPushInput {\n  git: Git; worktree: string; feature: string; credentialHelper: string | null;\n  timeoutMs: () => number; sleep: (ms: number) => Promise<void>;\n}\nexport type ThreadPushOutcome =\n  | { kind: 'pushed' } | { kind: 'rejected' } | { kind: 'no_credentials' } | { kind: 'failed'; detail: string };\nexport function pushThreadBranch(input: ThreadPushInput): Promise<ThreadPushOutcome>;\n```\n`OpenPrInput.draft?: boolean`; `OpenPrResult = { ok: true; url; created: boolean } | { ok: false; output }`.",
+      "acceptanceCriteria": [
+        "[unit] openPullRequest with provider: \"github\" and draft: true runs a gh pr create argv that includes --draft.",
+        "[unit] openPullRequest with provider: \"gitlab\" and draft: true runs a glab mr create argv that includes --draft.",
+        "[unit] openPullRequest without draft runs a create argv without --draft.",
+        "[unit] openPullRequest returns created: true when the create call prints a URL.",
+        "[unit] openPullRequest returns created: false when the create call fails and the existing-PR lookup returns a URL.",
+        "[unit] pushThreadBranch runs git push origin refs/heads/feat/<f>:refs/heads/feat/<f> in the worktree with the given credential helper.",
+        "[unit] pushThreadBranch never passes --force, -f or --force-with-lease to git.",
+        "[unit] pushThreadBranch returns { kind: \"pushed\" } when git exits 0.",
+        "[unit] pushThreadBranch returns { kind: \"rejected\" } after one attempt when the push stderr contains non-fast-forward.",
+        "[unit] pushThreadBranch returns { kind: \"no_credentials\" } when the push stderr is an auth failure as isAuthFailure classifies it.",
+        "[unit] pushThreadBranch makes 3 attempts, sleeping 2000 ms then 8000 ms through the injected sleep, when every push fails with another error.",
+        "[unit] pushThreadBranch returns { kind: \"failed\", detail } with a detail of at most 500 characters in which the value of a *_TOKEN environment variable set by the test (and restored after it) is masked.",
+        "[unit] pushThreadBranch returns { kind: \"rejected\" } after one attempt when the push stderr contains [rejected]."
+      ],
+      "tags": [
+        "thread-publish-pr",
+        "runner",
+        "git",
+        "forge",
+        "security"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A focused retry/helper change, but credential-helper handling, authentication-error classification and secret redaction activate the security override."
+      },
+      "contextFiles": [
+        "apps/runner/src/executor/config-job/open-pr.ts",
+        "apps/runner/src/executor/config-job/commit-push.ts",
+        "apps/runner/src/executor/git.ts",
+        "apps/runner/src/executor/plan-commit.ts",
+        "apps/runner/src/diagnostics.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/thread-push.ts",
+        "apps/runner/src/thread/thread-push.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "pushThreadBranch uses the latest timeoutMs() value on each git attempt.",
+        "pushThreadBranch returns no_credentials without sleeping or retrying after an auth failure.",
+        "openPullRequest with draft:false preserves the existing non-draft create argv for both providers."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/executor/config-job/open-pr.ts",
+          "reason": "adds the optional `draft` input and the `created` result field."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Runner publishThreadPullRequest",
+      "description": "**Goal** \u2014 Orchestrate job credentials, safe push and draft PR/MR creation into a bounded ThreadPublishedPr outcome.\n\n**Motivation** \u2014 Owner decisions (2026-12-04): after the draft PR opens, start one bot review (the review, rulings and fix loop belongs to D5); the runner pushes and opens the PR (approach A), reusing the repo-config job's `gh` / `glab` code; the API dispatches the review when it records the publish result.\n\n**Approach** \u2014 `apps/runner/src/thread/thread-publish-pr.ts` exports `publishThreadPullRequest(input: ThreadPullRequestInput): Promise<ThreadPublishedPr>`. The input: `git`, `credentials`, `row`, `worktree`, `feature`, `title`, `prBody`, `runTool(argv, env)`, `baseEnv`, `isCancelled`, `sleep`, `timeoutMs`, `log`. The default `publishPullRequest` wiring in `thread-job-run.ts` builds the inputs it does not get from the publish: `runTool` spawns the tool bounded by `THREAD_PR_TIMEOUT_MS = 120000` and raises `StoppedError` when `isCancelled()` turns true; `baseEnv` is `withoutCredentialVars(process.env)`; `isCancelled` is the job's cancel-or-halt check; `sleep` is the real timer. Steps:\n\n1. `credentials.acquire(row, { wait: true, isCancelled })`; refused \u2192 `{ error: 'no_credentials' }`.\n2. `pushThreadBranch` with the acquired helper; `rejected` \u2192 `push_rejected`, `no_credentials` \u2192 `no_credentials`, `failed` \u2192 `push_failed` with its detail. No PR step after a failed push.\n3. `openPullRequest({ provider, repoSlug: owner/name, base: row.assign.ref, head: 'feat/<f>', title, body: prBody, draft: true })`, with `PATH` starting at the acquired `binDir`. `{ ok: true }` \u2192 `{ url, number, created }`, `number` read from `/pull/<n>` or `/merge_requests/<n>`. A URL with no such segment, a URL that is not http(s) or is longer than 512 bytes, or a number above `maxNumber` \u2192 `pr_failed` with detail \"unexpected PR URL\". `{ ok: false }` \u2192 `pr_failed` with the output cut to 500 characters. A `DeadlineError` \u2192 `pr_failed` with detail \"timed out\". A `StoppedError` propagates to the caller, which writes no line (the halted path).\n4. `credentials.release(row)` in a `finally`; a throw is logged and never changes the outcome.\n\nIntegration contracts: `CredentialProvider.acquire(job, options)` / `release(job)` in `apps/runner/src/credentials/broker.ts`; a successful acquire carries `credentials: { helper: string | null; binDir: string | null }`. `withoutCredentialVars(env)` in `apps/runner/src/credentials/credential-env.ts`. The runner journal's `JobRow.assign` is the protocol `AssignPayload`, whose `repo` is `{ provider: 'github' | 'gitlab'; owner; name; defaultBranch; cloneUrl }` and whose `ref` is the thread's base. `StoppedError`, `DeadlineError` and `raiseIfInterrupted` in `apps/runner/src/executor/config-job/types.ts`.\n\nFailure handling: Credential acquire refused or timed out \u2192 `pr: { error: 'no_credentials' }`; local commit stands. Tool/forge failure details must be sanitized with sanitizeDiagnostic before bounded reporting. Distinguish an acquire timeout from a PR-tool DeadlineError. Cleanup warnings must never replace an already selected outcome, including a propagated StoppedError. US-010 owns default runTool/baseEnv wiring; this story exposes the injectable inputs for it.\n\n**Scope** \u2014 In: new orchestration function/input, all success/error mappings, bounded URL/number parsing, credentials lifecycle, shim PATH and sanitized diagnostics. Out: push/helper implementation (US-007), payload/line reservation (US-009), calling and default spawn wiring (US-010). Special handling of a first publish with no commits beyond the base; `gh` / `glab` refuses it and it is reported as `pr_failed`. Detecting that a previously opened PR was merged or closed; a later publish reports whatever PR `gh` / `glab` finds for the branch.\n\n**Interface** \u2014 `publishThreadPullRequest(input: ThreadPullRequestInput): Promise<ThreadPublishedPr>`; input fields are exactly those listed above. Success `{ url, number, created }`; failure `{ error: 'no_credentials' | 'push_rejected' | 'push_failed' | 'pr_failed', detail? }`; bounds from THREAD_PR_LIMITS.",
+      "acceptanceCriteria": [
+        "[unit] publishThreadPullRequest calls credentials.acquire with the job row and wait: true before any git command.",
+        "[unit] publishThreadPullRequest calls credentials.release with the job row after the PR step.",
+        "[unit] publishThreadPullRequest passes the acquired helper to pushThreadBranch.",
+        "[unit] publishThreadPullRequest calls openPullRequest with base = row.assign.ref, head = feat/<feature>, repoSlug = <owner>/<name>, title equal to the given title, body equal to the given prBody, and draft: true.",
+        "[unit] When openPullRequest returns { ok: true, url: \"https://github.com/o/r/pull/12\", created: true }, publishThreadPullRequest returns { url, number: 12, created: true }.",
+        "[unit] When openPullRequest returns { ok: true, url: \"https://gitlab.com/g/r/-/merge_requests/5\", created: false }, publishThreadPullRequest returns { url, number: 5, created: false }.",
+        "[unit] When openPullRequest returns { ok: true, url: \"https://github.com/o/r/compare/x\" }, publishThreadPullRequest returns { error: \"pr_failed\", detail: \"unexpected PR URL\" }.",
+        "[unit] When credentials.acquire returns { ok: false }, publishThreadPullRequest returns { error: \"no_credentials\" } and runs no git or tool command.",
+        "[unit] When pushThreadBranch returns { kind: \"rejected\" }, publishThreadPullRequest returns { error: \"push_rejected\" } and does not call openPullRequest.",
+        "[unit] When pushThreadBranch returns { kind: \"failed\", detail }, publishThreadPullRequest returns { error: \"push_failed\", detail }.",
+        "[unit] When openPullRequest returns { ok: false }, publishThreadPullRequest returns { error: \"pr_failed\" } with a detail of at most 500 characters.",
+        "[unit] When runTool throws DeadlineError, publishThreadPullRequest returns { error: \"pr_failed\", detail: \"timed out\" }.",
+        "[unit] When runTool throws StoppedError, publishThreadPullRequest rejects with that StoppedError after calling credentials.release.",
+        "[unit] When credentials.release throws, publishThreadPullRequest still returns the outcome it reached and calls the injected logger's warn.",
+        "[unit] publishThreadPullRequest runs gh / glab with an environment whose PATH starts with the acquired binDir.",
+        "[unit] When credentials.acquire returns { ok:false, reason:'git token: timeout' } after its token wait times out, publishThreadPullRequest returns { error: \"no_credentials\" } without running git or forge tools.",
+        "[unit] When pushThreadBranch returns { kind: \"no_credentials\" }, publishThreadPullRequest returns { error: \"no_credentials\" } without calling openPullRequest.",
+        "[unit] When openPullRequest reports a non-http(s) URL, publishThreadPullRequest returns { error: \"pr_failed\", detail: \"unexpected PR URL\" }.",
+        "[unit] When openPullRequest reports a URL longer than 512 UTF-8 bytes, publishThreadPullRequest returns { error: \"pr_failed\", detail: \"unexpected PR URL\" }.",
+        "[unit] When openPullRequest reports a PR or MR number above 2147483647, publishThreadPullRequest returns { error: \"pr_failed\", detail: \"unexpected PR URL\" }."
+      ],
+      "tags": [
+        "thread-publish-pr",
+        "runner",
+        "security",
+        "credentials",
+        "forge"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "One new orchestrator composes existing push, forge and interruption helpers with explicit outcomes; credential lifecycle and secret-safe environments still require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-push.ts",
+        "apps/runner/src/executor/config-job/config-job.ts",
+        "apps/runner/src/executor/config-job/types.ts",
+        "apps/runner/src/credentials/broker.ts",
+        "apps/runner/src/diagnostics.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/thread-publish-pr.ts",
+        "apps/runner/src/thread/thread-publish-pr.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "publishThreadPullRequest masks secrets in a PR-failure diagnostic before returning its at-most-500-character detail.",
+        "publishThreadPullRequest calls credentials.release when pushThreadBranch fails before a PR is attempted.",
+        "publishThreadPullRequest preserves a propagated StoppedError when credentials.release also throws."
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "Runner publish request parsing and line limits",
+      "description": "**Goal** \u2014 Enforce paired PR request fields and reserve enough serialized publication space before committing, then advertise support.\n\n**Motivation** \u2014 Code an agent writes in a coding thread stops at a local commit on `feat/<feature>` in the runner's clone; the only route out is Plan then Run, which needs a spec.\n\n**Approach** \u2014 `parseAssign` thread section (`apps/runner/src/supervisor/assign-parser.ts`). Target: keeps `openPr` / `prBody`.\n`ThreadAssign` of a `PUBLISH` job: optional `openPr: true` and `prBody: string`, present only when the publish asked for a PR (a `SESSION` or `DISCARD` ASSIGN never carries them).\n\n`publishThreadDocs` input. Target: `PublishThreadDocsInput.reservePr?: boolean`; when true the pre-commit line-fit check includes a worst-case `pr`, measured in bytes (a 512-byte url and a 500-character detail of 4-byte characters).\n`publishedLineFits(paths, ignored)` in `apps/runner/src/thread/thread-published-line.ts`. Target: `publishedLineFits(paths, ignored, pr?)` also bounds the `pr` object's fields and its serialized bytes.\n\n`ThreadLivePublish.command()` (thread-live-publish.ts). Target: `command(payload: unknown)`; the publish input is built per command, so a payload `{ openPr: true, prBody }` sets `reservePr` and calls the PR step after a successful publish. `ThreadJobRun.command('THREAD_PUBLISH', payload)` passes the payload. US-009 owns payload validation/reservation; US-010 completes the host call and command forwarding.\n\nA live `THREAD_PUBLISH` payload is `{}` or `{ openPr: true, prBody }` with `prBody` a string of 1 to 4,000 characters; anything else is rejected with `{ result: 'rejected', detail: 'bad_payload' }`.\n\nASSIGN with `openPr` true and no `prBody`, or on a non-PUBLISH action \u2192 ASSIGN refused as malformed. Paths fit the line but not with a worst-case `pr` \u2192 `publishThreadDocs` refuses before committing. Keep legacy requests without PR fields; validate the pair and do not silently downgrade malformed requests. Advertise `threadPublishPr: true` in nax-probe.ts, updating both exact capability report objects in nax-probe.spec.ts with every other flag unchanged. Existing timestamp/SHA, path-count and per-path limits remain. Worst-case reservation must fit either success or error union member, including JSON serialization/newline overhead; the URL and error detail are alternatives, not a malformed object carrying both.\n\n**Scope** \u2014 In: ASSIGN field enforcement, live payload validation, bounded optional pr in line-fit checks, pre-commit reservePr and runner capability report. Out: forge push/orchestration (US-007/008), publication writer/result/default execution wiring (US-010), API ingestion parser (US-001).\n\n**Interface** \u2014 `PublishThreadDocsInput.reservePr?: boolean`; `publishedLineFits(paths, ignored, pr?)`; `ThreadLivePublish.command(payload: unknown)` returns `{ result: 'ok' | 'rejected'; detail?: string }`; accepted live inputs are `{}` or `{ openPr: true, prBody }`. THREAD_PR_LIMITS bounds body=4000 characters, URL=512 bytes, detail=500 characters and number=2147483647; THREAD_STREAM_LIMITS.lineMaxBytes still bounds the entire serialized line.",
+      "acceptanceCriteria": [
+        "[unit] parseAssign keeps thread.openPr = true and thread.prBody for a PUBLISH ASSIGN that carries both.",
+        "[unit] parseAssign returns a result with ok:false for a PUBLISH ASSIGN whose thread.openPr is true and has no prBody.",
+        "[unit] parseAssign returns a result with ok:false for a SESSION ASSIGN that carries thread.openPr.",
+        "[unit] parseAssign returns a result with ok:false for an ASSIGN whose thread.prBody is longer than 4,000 characters.",
+        "[unit] ThreadLivePublish.command({ openPr: true }) with no prBody returns { result: \"rejected\", detail: \"bad_payload\" }.",
+        "[unit] ThreadLivePublish.command({ openPr: \"yes\", prBody: \"b\" }) returns { result: \"rejected\", detail: \"bad_payload\" }.",
+        "[unit] ThreadLivePublish.command({}) with no turn running returns { result: \"ok\" }.",
+        "[unit] publishedLineFits returns false when pr.detail is longer than 500 characters.",
+        "[unit] publishedLineFits returns false when a pr with a 500-character detail of 4-byte characters makes the serialized line exceed THREAD_STREAM_LIMITS.lineMaxBytes.",
+        "[unit] publishThreadDocs with reservePr: true and a path set that fits without a pr but not with a worst-case pr returns { ok: false } and creates no commit.",
+        "[unit] The capability report built by the runner's nax probe includes threadPublishPr: true.",
+        "[unit] parseAssign returns a result with ok:false for a DISCARD ASSIGN that carries thread.openPr: true and thread.prBody."
+      ],
+      "tags": [
+        "thread-publish-pr",
+        "runner",
+        "protocol",
+        "validation",
+        "security"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Paired field validation and byte reservations extend five existing parser/publisher seams without new abstractions; retain strict TDD for untrusted thread-session commands and SESSION/DISCARD action isolation."
+      },
+      "contextFiles": [
+        "apps/runner/src/supervisor/assign-parser.ts",
+        "apps/runner/src/thread/thread-published-line.ts",
+        "apps/runner/src/thread/thread-publish.ts",
+        "apps/runner/src/thread/thread-live-publish.ts",
+        "apps/runner/src/capabilities/nax-probe.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/thread-live-publish.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "ThreadLivePublish.command rejects null, arrays, {openPr:false} and an empty prBody with { result: 'rejected', detail: 'bad_payload' }.",
+        "parseAssign refuses thread.prBody when thread.openPr is absent.",
+        "publishedLineFits returns false for a pr object containing both url and error.",
+        "A local-only publish after a PR-requested live publish does not retain reservePr or prBody from the preceding command."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/supervisor/assign-parser.ts",
+          "reason": "the thread section keeps `openPr` and `prBody` and refuses them when malformed or on a non-PUBLISH action."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-published-line.ts",
+          "reason": "`publishedLineFits` takes an optional `pr` and bounds it in bytes."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-publish.ts",
+          "reason": "`reservePr` adds a worst-case `pr` to the pre-commit line-fit check."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-live-publish.ts",
+          "reason": "`command(payload)` validates the payload."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.ts",
+          "reason": "advertises `threadPublishPr: true`."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.spec.ts",
+          "reason": "both exact capability objects gain `threadPublishPr: true`; every other flag is unchanged."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "Runner publish paths open the PR and report it",
+      "description": "**Goal** \u2014 Connect both existing publication paths to the shared PR step and publish its outcome without losing commit or halt semantics.\n\n**Motivation** \u2014 Owner decisions (2026-12-04): after the draft PR opens, start one bot review (the review, rulings and fix loop belongs to D5); the runner pushes and opens the PR (approach A), reusing the repo-config job's `gh` / `glab` code; the API dispatches the review when it records the publish result.\n\n**Approach** \u2014 Both publish paths (the PUBLISH action in `thread-action-run.ts` and `ThreadLivePublish.execute`) pass `reservePr: true` to `publishThreadDocs` when the publish asked for a PR, call `host.publishPullRequest` after it succeeds, and put the outcome on the `published` line. A failed `publishThreadDocs` writes `publish_failed` and skips the PR step.\n\n`ThreadPublishResult` (thread-job-run.ts) and `ThreadPublishedLine` (thread-event-writer.ts). Target: the success member gains optional `pr`. `ThreadEventWriter.published` writes `pr` when present and its guard calls `publishedLineFits(paths, ignored, pr)`.\n`ThreadHostDeps` (thread-job-run.ts). Target: gains `publishPullRequest?: (input: ThreadPullRequestInput) => Promise<ThreadPublishedPr>`, defaulting to `publishThreadPullRequest`, as `publish` defaults to `publishThreadDocs`.\n`ThreadLivePublish.command()` (thread-live-publish.ts). Target: `command(payload: unknown)`; the publish input is built per command, so a payload `{ openPr: true, prBody }` sets `reservePr` and calls the PR step after a successful publish. `ThreadJobRun.command('THREAD_PUBLISH', payload)` passes the payload.\n\nThe default `publishPullRequest` wiring in `thread-job-run.ts` builds the inputs it does not get from the publish: `runTool` spawns the tool bounded by `THREAD_PR_TIMEOUT_MS = 120000` and raises `StoppedError` when `isCancelled()` turns true; `baseEnv` is `withoutCredentialVars(process.env)`; `isCancelled` is the job's cancel-or-halt check; `sleep` is the real timer.\n\nA `StoppedError` propagates to the caller, which writes no line (the halted path).\n\nBoth routes must reacquire credentials through the shared function rather than reuse checkout credentials already released by session setup. A PR error remains successful local publication: write published.pr.error, not publish_failed. Do not swallow StoppedError into git_error. Check cancel/halt after pending operations before appending any publication result and preserve live input/close serialization, idle rearming, log draining and offline terminal transitions. Forward the ASSIGN prBody for offline actions and validated command prBody for live sessions; no-PR requests never call the PR step or reserve unnecessary PR bytes.\n\n**Scope** \u2014 In: host seam/default dependency construction, payload forwarding, per-command input creation, both path integrations, optional result/writer pr serialization and halted outcome. Out: credential/forge outcome algorithm (US-008), payload-validation/line-reservation implementation (US-009), API review (US-005/006). Marking the PR ready for review, merging it, or closing it, including on Discard (the remote branch and PR stay). Changing Plan or Run. Whether `nax run`'s finish step reuses a thread's existing draft PR is checked in the live check after this feature merges, not by a story.\n\n**Interface** \u2014 `publishPullRequest?: (input: ThreadPullRequestInput) => Promise<ThreadPublishedPr>`; `ThreadPublishResult` success and `ThreadPublishedLine` gain optional `pr`; `ThreadEventWriter.published` calls `publishedLineFits(paths, ignored, pr)`; `ThreadJobRun.command('THREAD_PUBLISH', payload)` forwards to `ThreadLivePublish.command(payload)`.",
+      "acceptanceCriteria": [
+        "[integration] A PUBLISH THREAD job whose ASSIGN has thread.openPr true, run through ThreadJobRun.start, calls host.publishPullRequest once, after publishThreadDocs succeeds, with prBody from the ASSIGN.",
+        "[integration] A live session receiving ThreadJobRun.command('THREAD_PUBLISH', { openPr: true, prBody: \"b\" }) calls host.publishPullRequest once with prBody \"b\".",
+        "[integration] A live session receiving ThreadJobRun.command('THREAD_PUBLISH', {}) publishes without calling host.publishPullRequest.",
+        "[integration] A PUBLISH job whose ASSIGN has no openPr publishes without calling host.publishPullRequest.",
+        "[integration] When publishThreadDocs fails on a publish with openPr true, the stream gets publish_failed and host.publishPullRequest is not called.",
+        "[integration] When host.publishPullRequest returns { url, number: 12, created: true }, the published line on the stream carries that pr.",
+        "[integration] When host.publishPullRequest returns { error: \"push_rejected\" }, the stream gets a published line carrying pr: { error: \"push_rejected\" } and no publish_failed line.",
+        "[integration] When the PUBLISH job is halted while host.publishPullRequest is pending, no published line is written.",
+        "[integration] A PUBLISH job whose ASSIGN has thread.openPr true calls host.publish with reservePr: true.",
+        "[integration] A live session receiving THREAD_PUBLISH with { openPr: true, prBody: \"b\" } calls host.publish with reservePr: true, and one receiving {} calls it without reservePr.",
+        "[integration] When a live session is cancelled during the PR step, no published or publish_failed line is written for that pending publication."
+      ],
+      "tags": [
+        "thread-publish-pr",
+        "runner",
+        "security",
+        "execution",
+        "integration"
+      ],
+      "dependencies": [
+        "US-008",
+        "US-009"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Both live/offline state paths integrate credential-bearing tools, environment stripping and cancellation-sensitive reporting through production default seams."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-publish-pr.ts",
+        "apps/runner/src/thread/thread-action-run.ts",
+        "apps/runner/src/thread/thread-live-publish.ts",
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/src/thread/thread-event-writer.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/test/unit/thread-job-run-publish-pr.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "The default PR-tool runner stops the tool and raises DeadlineError after THREAD_PR_TIMEOUT_MS = 120000.",
+        "The default PR-tool runner raises StoppedError when the job cancel-or-halt check becomes true.",
+        "ThreadEventWriter.published retains an optional valid pr outcome while preserving sha, paths, ignored and specPresent.",
+        "A local commit remains on feat/<feature> when the PR step returns no_credentials, push_failed or pr_failed."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "ThreadHostDeps gains `publishPullRequest` with its default wiring; ThreadPublishResult gains `pr`; THREAD_PUBLISH passes its payload."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-action-run.ts",
+          "reason": "the PUBLISH action passes `reservePr` and calls the PR step when `thread.openPr` is true."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-live-publish.ts",
+          "reason": "builds the publish input per command and calls the PR step in `execute`."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-event-writer.ts",
+          "reason": "ThreadPublishedLine gains `pr`; `published` writes it and its guard checks it."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-011",
+      "title": "Web publish switch and openPr delivery",
+      "description": "**Goal** \u2014 Offer an eligible default-on draft-PR switch and forward the explicit publish choice from dialog to API.\n\n**Motivation** \u2014 Code an agent writes in a coding thread stops at a local commit on `feat/<feature>` in the runner's clone; the only route out is Plan then Run, which needs a spec.\n\n**Approach** \u2014 `ThreadPublishDialog` gets the thread and shows a switch `thread-publish-open-pr` (the UI kit's `Switch`), labelled by key `fleet.threads.handoff.publishDialog.openPr` (\"Push and open a draft PR\") or `fleet.threads.handoff.publishDialog.openPrExisting` (\"Push to the draft PR\") when `prUrl` is set, only for a REPO thread in `ask` or `full` mode, on by default. Confirm emits `confirm` with `{ openPr }` (`openPr` false when the switch is hidden). `ThreadActionBar` forwards it in its `publish` event; `pages/[project]/threads/[id].vue` passes it to `controller.publish(openPr)`, which posts `{ openPr: true }` when true and `{}` otherwise.\n\nThread detail DTO fields: `prUrl`, `prNumber`, `prError`, `prReviewJobId`, `prReviewError` (all nullable).\n\nAdd these five fields to web ThreadDetailDto as optional nullable fields for backward compatibility. Update both the ThreadController interface and its returned publish action, preserve existing publish error/toast/reload behavior, and add both label keys in en.json and zh.json. The existing action-bar confirm assertion must now expect its publish event to carry {openPr}. Use Nuxt/Vue SFCs and components/ui/switch, not a native checkbox or React control. Existing path listing and empty-path ask/full explanation stay intact.\n\n**Scope** \u2014 In: dialog thread prop and Switch, explicit confirm/publish payloads, page onPublish forwarding, controller optional boolean/body and web DTO/locale labels. Out: API validation and delivery (US-003/004), thread PR status rendering (US-012). A PR for a `read` thread; its spec still goes Plan then Run. PROJECT and WORKSPACE threads; Publish stays refused for them. Rendering `openPr` on the approval card beyond storing it in the approval request input.\n\n**Interface** \u2014 Dialog `confirm` and action-bar `publish` carry `{ openPr }`; `controller.publish(openPr)` posts `{ openPr: true }` when true and `{}` otherwise; `publish(openPr?)` preserves existing no-argument callers.",
+      "acceptanceCriteria": [
+        "[unit] ThreadPublishDialog for a REPO thread in full mode renders the switch thread-publish-open-pr, on.",
+        "[unit] ThreadPublishDialog for a REPO thread in ask mode renders the switch, on.",
+        "[unit] ThreadPublishDialog for a REPO thread in read mode renders no switch.",
+        "[unit] ThreadPublishDialog for a thread with prUrl set labels the switch with key fleet.threads.handoff.publishDialog.openPrExisting.",
+        "[unit] Confirming ThreadPublishDialog with the switch on emits confirm with { openPr: true }.",
+        "[unit] Confirming ThreadPublishDialog with the switch off emits confirm with { openPr: false }.",
+        "[unit] Confirming ThreadPublishDialog for a read thread emits confirm with { openPr: false }.",
+        "[unit] ThreadActionBar emits publish with the { openPr } its dialog confirmed.",
+        "[unit] The thread page, receiving publish with { openPr: true } from ThreadActionBar, calls controller.publish(true).",
+        "[unit] The thread controller's publish(true) posts { openPr: true } to <threadPath>/publish.",
+        "[unit] The thread controller's publish() posts {} to <threadPath>/publish."
+      ],
+      "tags": [
+        "thread-publish-pr",
+        "web",
+        "nuxt",
+        "publish",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-002",
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A standard Vue switch and event/body propagation chain with additive DTO and locale fields; backend retains authorization ownership."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadPublishDialog.vue",
+        "apps/web/components/fleet/threads/ThreadActionBar.vue",
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/lib/thread-controller.ts",
+        "apps/web/components/ui/switch/Switch.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/thread-publish-dialog.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "ThreadPublishDialog renders no open-PR switch for PROJECT or WORKSPACE threads and confirms openPr:false.",
+        "The thread controller's publish(false) posts {} to <threadPath>/publish.",
+        "ThreadPublishDialog uses the openPr label when prUrl is null."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/fleet/threads/ThreadPublishDialog.vue",
+          "reason": "takes the thread, adds the switch, emits `{ openPr }`."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadActionBar.vue",
+          "reason": "passes the thread to the dialog and forwards `{ openPr }`."
+        },
+        {
+          "path": "apps/web/pages/[project]/threads/[id].vue",
+          "reason": "`onPublish` passes `openPr` to `controller.publish`."
+        },
+        {
+          "path": "apps/web/lib/thread-controller.ts",
+          "reason": "`publish(openPr?)` posts `{ openPr: true }` when true, `{}` otherwise."
+        },
+        {
+          "path": "apps/web/lib/thread-types.ts",
+          "reason": "adds the five PR fields to ThreadDetailDto as optional nullable fields."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds `fleet.threads.handoff.publishDialog.openPr` and `openPrExisting`."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the same two keys."
+        },
+        {
+          "path": "apps/web/tests/components/thread-action-bar.spec.ts",
+          "reason": "its publish-confirm assertion now expects the `publish` event to carry `{ openPr }`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-012",
+      "title": "Web thread PR status",
+      "description": "**Goal** \u2014 Show safe PR and review-job links plus localized publish/review failure status to every thread reader.\n\n**Motivation** \u2014 Owner decisions (2026-12-04): after the draft PR opens, start one bot review (the review, rulings and fix loop belongs to D5); the runner pushes and opens the PR (approach A), reusing the repo-config job's `gh` / `glab` code; the API dispatches the review when it records the publish result.\n\n**Approach** \u2014 `ThreadPrStatus` renders on the thread page for every reader (not inside the creator-only action bar): a link \"Draft PR #<n>\" to `safePrUrl(prUrl)` (plain text when it returns null), a link \"Review job\" to `/<slug>/fleet/jobs/<prReviewJobId>` when set, and one muted line each for `prError` (`fleet.threads.pr.errors.<code>`) and `prReviewError` (`fleet.threads.pr.reviewErrors.<code>`), in `en` and `zh`.\n\nThe web thread page is `pages/[project]/threads/[id].vue`, reached at `/<slug>/threads/<id>`; a job page is `/<slug>/fleet/jobs/<id>`; `safePrUrl(url)` in `apps/web/lib/fleet-jobs.ts` links https URLs only; the UI kit's toggle primitive is `components/ui/switch`.\n\nAdd `fleet.threads.pr.link`, `fleet.threads.pr.reviewJob`, `fleet.threads.pr.errors.*` and `fleet.threads.pr.reviewErrors.*` in both locales. Error codes are no_credentials, push_rejected, push_failed, pr_failed; review errors are not_allowed, budget_paused, dispatch_refused, dispatch_failed. Render nothing when all five PR read fields are null/absent. Use interpolation for untrusted values, safePrUrl for the external href and the existing internal job-link pattern from ThreadJobCard.vue. The component is mounted separately from creator-restricted controls; a reader does not need publish permission to see status.\n\n**Scope** \u2014 In: new ThreadPrStatus.vue, reader-visible page placement, safe links/plain-text fallback, localized muted errors in en/zh and component/page/locale assertions. Out: switch/request flow (US-011), backend review/error recording (US-005/006). Showing the review job's live state on the thread page; the page links to the job, whose own page shows the state.\n\n**Interface** \u2014 Five nullable/optional read fields on ThreadDetailDto: `prUrl`, `prNumber`, `prError`, `prReviewJobId`, `prReviewError`; external href comes only from `safePrUrl(prUrl)` and internal review href is `/<slug>/fleet/jobs/<prReviewJobId>`.",
+      "acceptanceCriteria": [
+        "[unit] ThreadPrStatus for prUrl \"https://github.com/o/r/pull/7\" and prNumber 7 renders a link to that URL whose text contains \"#7\".",
+        "[unit] ThreadPrStatus for prUrl \"javascript:alert(1)\" renders no link.",
+        "[unit] ThreadPrStatus for slug \"web\" and prReviewJobId \"J1\" renders a link to /web/fleet/jobs/J1.",
+        "[unit] ThreadPrStatus for prError \"push_rejected\" renders the text of key fleet.threads.pr.errors.push_rejected.",
+        "[unit] ThreadPrStatus for prReviewError \"not_allowed\" renders the text of key fleet.threads.pr.reviewErrors.not_allowed.",
+        "[unit] ThreadPrStatus for a thread with all five PR fields null renders nothing.",
+        "[unit] The thread page renders ThreadPrStatus for a viewer who is not the thread's creator.",
+        "[unit] Every fleet.threads.pr.* key ThreadPrStatus uses exists in both en.json and zh.json.",
+        "[unit] ThreadPrStatus renders the PR label as plain text, not an external link, when safePrUrl(prUrl) returns null."
+      ],
+      "tags": [
+        "thread-publish-pr",
+        "web",
+        "nuxt",
+        "status",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-005",
+        "US-011"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A small Vue display component, page placement and two-locale wording using the existing safePrUrl policy rather than new security primitives."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/lib/fleet-jobs.ts",
+        "apps/web/components/fleet/threads/ThreadJobCard.vue",
+        "apps/web/lib/thread-types.ts",
+        "apps/web/tests/pages/threads-detail-actions-page.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/fleet/threads/ThreadPrStatus.vue",
+        "apps/web/tests/components/thread-pr-status.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "ThreadPrStatus renders an http PR URL as plain text while retaining an https PR URL as a link.",
+        "ThreadPrStatus renders both muted lines when prError and prReviewError are both set.",
+        "ThreadPrStatus renders nothing when all five optional PR fields are absent in an older-server response."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/threads/[id].vue",
+          "reason": "renders ThreadPrStatus for every reader."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds `fleet.threads.pr.link`, `fleet.threads.pr.reviewJob`, `fleet.threads.pr.errors.*` and `fleet.threads.pr.reviewErrors.*`."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the same keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "FEATURE AND AUTHORITY: This is an enhancement to the existing thread publish pipeline, not a new execution engine. Ship the twelve binding stories together in one PR. The supplied spec and its ACs are authoritative over the older design document: docs/superpowers/specs/2026-12-04-thread-publish-pr-design.md:5 still says draft, and its sections 5.1/5.5/5.6 discuss extra payload inputs, a checkbox, live review state and approval-card rendering; the current spec instead requires the narrow openPr/prBody wire shape, Switch, a review-job link only and approval-input preservation without approval-card UI work. Publish of an ask/full REPO thread remains a local commit first; optional push/PR failure is metadata on published, never publish_failed. Repeat publish uses feat/<feature>, existing-PR lookup, and previousPrNumber to avoid another review. No spec/run detour, force push or new permission is introduced. Code-graph and Nathapp docs MCP tools are unavailable in this session; findings below come from direct reads/searches at the execution repository root. Before implementing NestJS code consult .nax/rules/nathapp-packages.md and available Nathapp documentation tools. App guidance was read from .nax/mono/apps/{api,runner,web}/context.md. Despite the detected Next.js label, apps/web is Nuxt 4 SSR/Vue, not Next.js (.nax/mono/apps/web/context.md:19; apps/web/pages/[project]/threads/[id].vue:26).\n\nPROTOCOL AND PARSING (US-001): packages/fleet-protocol/src/threads.ts:147 defines ThreadAssign, :198 defines the 65536-byte line cap, :200 defines publication path caps, and :223 defines ThreadRunnerLine whose published member currently lacks pr. Extend these types and the index exports/capability report additively. apps/api/src/fleet/common/capabilities-core.ts:181 destructures report flags, :199 and :213 strictly reject non-true optional flags, and :241-247 conditionally retain them; threadPublishPr must follow that exact true-or-absent convention. apps/api/src/fleet/threads/ingest/thread-line.ts:187 defines PublishedThreadLine; extend its published parser to pick only a valid mutually exclusive success/error pr while retaining the rest of a valid publication when pr is bad. PostgreSQL Int bounds explain maxNumber=2147483647, and character limits are not sufficient for UTF-8 byte accounting. API production code may only import types from the workspace protocol package: apps/api/src/fleet/common/thread-jobs.ts:1-16 is the existing runtime-mirror pattern; apps/api/src/fleet/common/protocol.spec.ts:25 scans non-spec source imports. Mirror THREAD_PR_LIMITS locally and pin equality in tests rather than introducing a runtime workspace import. This is supporting work within US-001, not another story.\n\nPERSISTENCE AND EVENTS (US-002): apps/api/prisma/schema.prisma:1522-1560 defines ChatThread and :1630-1644 defines FleetThreadTurn. Add seven nullable thread columns and turn.openPr default false/prBody nullable through the specified additive migration 20261225090000_thread_publish_pr; existing rows must require no backfill, retain null PR status and read openPr=false. Use string actor/error codes, not Prisma enums. Existing repo relation at schema.prisma:1556 cascades on actual repo deletion; prContext must nevertheless tolerate missing/null repo data as explicitly required, without broad deletion-policy changes. apps/api/src/fleet/threads/ingest/thread-write-fold.ts:29-43 currently updates publishedSha/specPublished/writtenPaths/lastWrite; success adds prUrl/prNumber and clears prError, error changes only prError, omission changes none. apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts:617-646 reads previousSha, applies writePatchData and returns the event; include the old prNumber before mutation, map nullable patch keys using undefined checks so null clears persist, and retain previousSha and existing event fields. Emission is already post-commit (:233). The event also feeds FleetFlowPublishListener (apps/api/src/fleet/flows/fleet-flow-publish.listener.ts:9-17); extending it must preserve that consumer. Update row-to-domain mapping, repository interfaces and detail DTO, returning all five read fields explicitly null when absent. Regenerate openapi.json for DTO/route changes; do not hand-edit generated CLI code or generate CLI changes for this feature.\n\nPUBLISH REQUEST AND DELIVERY (US-003/004): apps/api/src/fleet/threads/threads.controller.ts:263-278 is approval-gated and currently has no body; preserve body-last calling compatibility with existing direct tests. apps/api/src/fleet/threads/thread-route.commands.ts:165-174 currently parses only slug/projectId/id and invokes the four-argument service; add optional openPr and explicitly forward false when absent through ThreadsService and the domain repository signature. apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:458-516 performs creator/any-row permission checks, locks the active job and thread, checks runner/threadWrite capabilities and budget, rejects closing/running turns, sends live payload {}, or creates an offline PUBLISH job. Insert read/openPr and threadPublishPr checks before command/job creation while retaining those guards and post-commit wake/placement. Store the actual accepting publisher with existing actor-type conventions, only for an accepted true request, in the same transaction as delivery. Do not overwrite the stored publisher on ordinary publish. For live commands send only {openPr:true,prBody}; for offline work snapshot into FleetThreadTurn, then expose only on PUBLISH ASSIGN in apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:507-530. SESSION/DISCARD must never inherit them. The body helper neutralizes @ and # followed by digits in title/name with U+200B, retains fixed attribution/link lines and truncates only title to 4000 characters. Read publisher display name with agent-id fallback and project slug. apps/api/src/config/email.config.ts:6 defines webPublicUrl; :40-44 strips a trailing slash, with null permitted. DI wrinkle: PrismaChatThreadRepository is provided by ThreadStoreModule (apps/api/src/fleet/threads/thread-store.module.ts:12-15), not directly by ThreadsModule (threads.module.ts:34-41); ensure EMAIL_CFG is actually available in the provider's owning module and update module-compilation mocks as needed.\n\nREVIEW AND AUDIT (US-005/006): Reuse mayDispatch from apps/api/src/fleet/schedules/schedule-access.ts:12-14 (exists, enabled, effective fleet.job.dispatch) with PrincipalRef USER/AGENT access lookup and effectiveKeys as EnablerGate does (apps/api/src/fleet/reviews/enabler-gate.ts:18-29). Export PrDispatchAccessService from FleetReviewsModule, whose current providers/exports are in fleet-reviews.module.ts:28-47, and import the module into ThreadsModule without exposing its repository. Follow the decorated listener/runAsSystemWriter pattern at fleet-flow-publish.listener.ts:9-17, register system.thread-pr-review.dispatch in NEW_KEY_SCOPES only, extend FleetJobsService's auditKey union, register fleet.thread-pr-bookkeeping and regenerate role-matrix snapshot; leave INVENTORY_SCOPE_ROWS and inventory TSV unchanged. ThreadPrReviewListener dispatches after ingest commits, without holding the ingest transaction across dispatch. ReviewHeadDispatcher's call at apps/api/src/fleet/reviews/review-head-dispatcher.ts:127-149 shows actor, profiles and Decimal-to-Number maxCostUsd; :155-171 illustrates error classification/class-name-only logging. FleetJobsService.dispatch returns a DispatchResultDto containing job and placement, not a bare job: apps/api/src/fleet/jobs/fleet-jobs.service.ts:185-189. Read result.job.id when recording prReviewJobId; preserve this actual return shape in injected dispatch doubles. Do not copy its claim/fence behavior: thread reviews write no FleetPrReview claim. Existing auto-review explicitly skips drafts (:175-177). Eligibility is event.pr success and previousPrNumber===null, independent of created, so a found pre-existing PR can be the first recorded PR. Record success clearing prReviewError, or stable skip code inside bookkeeping. The listener never throws, including lookup/bookkeeping failure boundaries; never log arbitrary exception text. No automatic retries of skipped review. Concurrent first-PR ingest is expressly not solved here; the active-job index may refuse a competing dispatch.\n\nRUNNER PUSH/PR AND SAFETY (US-007/008): apps/runner/src/executor/config-job/open-pr.ts:4-16 defines the existing input/result, :25-39 looks up existing PRs for both providers, and :46-57 creates then falls back to lookup. Add optional draft flag without altering config-job default argv, and return created=true/false. That helper is a shared dependency of config jobs and new thread PR orchestration; preserve existing tests/consumers ignoring created. New thread-push.ts uses the public Git seam and PLAN_PUSH_BACKOFF_MS, not exporting/changing commit-push.ts's private retry helper. Push explicit full refs without force, with helper and per-attempt timeout; reject non-fast-forward/[rejected] immediately, classify auth with isAuthFailure and sanitize terminal detail before truncating. New thread-publish-pr.ts acquires credentials again at publication time, pushes before creating a draft, parses a bounded http(s) URL for the PR/MR number and returns bounded protocol outcomes. apps/runner/src/credentials/broker.ts:30-35 defines acquire wait/cancel options and :38-40 acquire/release. The session setup's credential release means credentials from checkout cannot be reused implicitly; do not cache secrets in the new wire payload, journal, PR body or event. Use withoutCredentialVars(process.env), shims binDir first on PATH, bounded cancellable spawn, StoppedError propagation, DeadlineError mapping, and release in finally without overriding outcome. Tool output sent to API must go through sanitizeDiagnostic and be at most 500 characters. Invalid URL includes no number segment, non-http(s), >512 bytes or number above Int range. Local commit survives every post-commit PR failure.\n\nRUNNER REQUESTS, RESERVATION AND EXECUTION (US-009/010): apps/runner/src/supervisor/assign-parser.ts:394-478 currently reconstructs ThreadAssign and drops unknown fields; add strict paired openPr/prBody validation only for PUBLISH. apps/runner/src/thread/thread-live-publish.ts:20-29 currently takes no payload and serializes one in-flight publish, :34-49 invokes a fixed input and writes the outcome; build an input per accepted command so openPr/reservePr cannot leak between calls, preserving turn_running/publishing/idle behavior. apps/runner/src/thread/thread-published-line.ts:9-16 reserves timestamp/SHA and measures serialized JSON plus newline via Buffer.byteLength; include bounded optional pr. apps/runner/src/thread/thread-publish.ts:13-23 defines input and :76-79 checks fit BEFORE commit/update-ref, which must remain the safety boundary. Reserve enough bytes for either maximal success or error pr (512-byte URL, 500 four-byte detail characters), including JSON overhead; do not conflate JS string length and UTF-8 bytes. Runner probe advertising lives at apps/runner/src/capabilities/nax-probe.ts:218-232. apps/runner/src/thread/thread-job-run.ts:52-53 defines the publish seam/result and :80-104 host dependencies; :390 invokes offline runThreadAction, :504 creates live publish, :1470 currently drops command payload. apps/runner/src/thread/thread-action-run.ts:29-44 performs local publish then writes its one result; call shared PR step only after local success and before writer on both paths. Default tool execution is bounded by THREAD_PR_TIMEOUT_MS=120000 and cancellation/halt; no published line after a halted/cancelled PR step. Keep existing job state/log draining behavior. apps/runner/src/thread/thread-event-writer.ts:54-59 defines the result and :345-356 guards publication; propagate pr through its field selection and size guard. Timing constants belong in daemon/tuning.ts if introduced as runner-wide tuning, preserving the fixed 120000-ms contract.\n\nWEB (US-011/012): apps/web/components/fleet/threads/ThreadPublishDialog.vue:2-13 currently takes open/paths and emits a no-argument confirm; ThreadActionBar.vue:7-14 currently emits a no-argument publish and mounts the dialog at :25. Add thread-aware Switch shown only for REPO ask/full, default on, existing-PR copy, and explicit false when hidden. apps/web/pages/[project]/threads/[id].vue:129 currently calls controller.publish() and :169-177 mounts the creator-gated action bar. Forward its payload through onPublish to controller.publish(openPr); controller interface at apps/web/lib/thread-controller.ts:91 also needs the optional boolean and request body change, not just its returned implementation. Add optional nullable fields in thread-types.ts for older-server compatibility. Put ThreadPrStatus beside, not inside, the creator-only action bar so all readers see it. apps/web/lib/fleet-jobs.ts:81-89 only permits https links even though protocol accepts http; unsafe/unaccepted PR URLs must be plain text. Reuse the existing job route pattern, interpolation and token-based muted styling, and both en/zh locale files. Do not add polling or review state logic.\n\nTEST IMPACT AND DELIVERY: Existing exact assertions are regression anchors: apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.spec.ts:129-139 expects post-commit event shape (add previousPrNumber:null but no absent pr); prisma-chat-thread.publish.spec.ts:80-119 covers ask/full empty-path publishing and live behavior (keep payload:{} when false); thread-route.commands.spec.ts and threads.service.spec.ts need the fifth false argument; threads.controller.spec.ts:76 needs no-body and true-body rows; capability exact objects in nax-probe.spec.ts need only the new flag; permissions/catalog.spec.ts, system-writer.decorator.spec.ts and role-matrix snapshot track the system writer. Parser/fold tests already exist as thread-line-write.spec.ts and thread-write-fold.spec.ts; real-DB route/publish coverage exists under apps/api/test/integration/fleet/thread-publish.integration.spec.ts and gated-thread-publish-discard-routes.integration.spec.ts. Runner test/unit/thread-job-run-publish.spec.ts:24-48 supplies injected host, real SQLite, clock and stream, while thread-published-line-fits.spec.ts:29-39 already checks runner/parser parity; extend these plus thread-job-run-actions, halt-safety, writer-write and open-pr.spec.ts. Web tests/components/thread-action-bar.spec.ts:23 currently expects publish=[[]], so update to [{openPr}] while preserving path/no-path regressions; tests/lib/thread-controller-handoff.spec.ts and tests/pages/threads-detail-actions-page.spec.ts cover the handoff chain. Add the new unit/integration specs enumerated in each story's expectedFiles; existing suites can be extended without becoming separate test-only stories. API unit/DI tests use Vitest and no DB, real persistence tests belong under test/integration and must run on host with KODA_DB_TESTS=1 through scoped DB tests; sandbox skips do not verify them. Runner uses bun:test, real temp files/SQLite and injected Git/tool/credential providers; no real credentials or installed forge tools in unit tests. Web uses Jest SFC harness, not React. Generated .nax acceptance files are never edited or moved. Migration and wire changes are additive; deploy schema/API and capable runner together, advertise capability only with full runner support, and preserve legacy {} publication on older runners. Regenerate Prisma client, OpenAPI and permission snapshot through repository tooling, not manual generated edits. Host/live confirmation after merge may check nax Run's reuse of the draft PR, but is not a thirteenth story. Findings and failure-table additions are scoped to their original story; the binding graph/workdirs remain unchanged even US-001 also touches packages/fleet-protocol and API stories regenerate root openapi.json.\n\nREFINE AUDIT: Re-read all 136 numbered spec acceptance criteria and compared each to its same-story acceptanceCriteria entry. Complete preserved mapping (spec ordinal -> same PRD ordinal): US-001 [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]; US-002 [1,2,3,4,5,6,7,8,9,10]; US-003 [1,2,3,4,5,6,7,8,9]; US-004 [1,2,3,4,5,6,7,8,9,10,11]; US-005 [1,2,3,4,5,6,7,8,9,10,11,12]; US-006 [1,2,3,4,5,6,7,8,9,10,11,12]; US-007 [1,2,3,4,5,6,7,8,9,10,11,12]; US-008 [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]; US-009 [1,2,3,4,5,6,7,8,9,10,11]; US-010 [1,2,3,4,5,6,7,8,9,10]; US-011 [1,2,3,4,5,6,7,8,9,10,11]; US-012 [1,2,3,4,5,6,7,8]. No numbered spec AC was removed, relocated or substantively narrowed. Preserved regression qualifiers include US-002.1 besides the existing published keys, US-003.6 unchanged publisher, US-004.7 retained URL/fixed line, US-004.8 body containing the title, US-007.12 masked token with restored environment, US-008.13 release before propagating stop, and US-010.1/10 ordering and no-reservePr legacy branch. US-008.4 explicitly maps input prBody to OpenPrInput.body rather than inventing a prBody property on that helper. US-009 malformed ASSIGN assertions now name the observable ok:false return. Credential wait timeout uses the broker's actual {ok:false,reason:'git token: timeout'} outcome (credentials/broker.ts:364-373), distinct from a forge-tool DeadlineError. All 25 failure-table rows have a corresponding same-story assertion (including table-derived URL, timeout, DISCARD and unknown/disabled-publisher additions); push outcome kind:failed belongs to US-007 and is translated to pr.error:push_failed in US-008. Each story has negative-path assertions: malformed capabilities/pr, ingest error preservation, route refusals, oversized/mention-bearing body and excluded ASSIGN fields, review access/no-pr skips, classified dispatch errors, push/forge failures, credential/tool/URL failures, malformed payload/line overflow, publication failure/halt, read-mode hidden switch, unsafe link. Regression anchors additionally cover the old no-pr event shape, unchanged live payload:{}, SESSION/DISCARD field exclusion and successful review recording after failure classification. There are 151 required assertions after these explicit failure/regression additions, while other optional hardening remains suggestedCriteria. All 16 feature exclusions remain verbatim in outOfScope and near-boundary story scopes echo them. All twelve workdirs/dependency arrays remain exactly binding; every contextFiles entry is existing or produced upstream and no output is listed as same-story context. Restored the spec-recommended endpoint.e2e.spec.ts to US-003's five-file context set. Reduced additive field/builder/orchestrator story complexity to medium where existing seams remove architectural uncertainty; strict security/session strategies remain for approval, credential and command boundaries. These are source-inspection findings, not a claim that implementation tests have run.",
+  "outOfScope": [
+    "The review, rulings and fix loop after the first review; it belongs with ruling D5 (auto-review).",
+    "Marking the PR ready for review, merging it, or closing it, including on Discard (the remote branch and PR stay).",
+    "A PR for a `read` thread; its spec still goes Plan then Run.",
+    "PROJECT and WORKSPACE threads; Publish stays refused for them.",
+    "Force-pushing; a branch that moved on the remote is reported as `push_rejected`, never overwritten.",
+    "A separate permission for `openPr`: `thread.publish` authorises the push and the draft PR (design \u00a75.6), and the review is dispatched only when the publisher holds `fleet.job.dispatch`.",
+    "Retrying a skipped review automatically; the existing manual Review action still works.",
+    "Writing `FleetPrReview` claim rows for the thread review; the auto-review poller skips draft PRs.",
+    "Changing Plan or Run. Whether `nax run`'s finish step reuses a thread's existing draft PR is checked in the live check after this feature merges, not by a story.",
+    "Showing the review job's live state on the thread page; the page links to the job, whose own page shows the state.",
+    "Rendering `openPr` on the approval card beyond storing it in the approval request input.",
+    "Special handling of a first publish with no commits beyond the base; `gh` / `glab` refuses it and it is reported as `pr_failed`.",
+    "Detecting that a previously opened PR was merged or closed; a later publish reports whatever PR `gh` / `glab` finds for the branch.",
+    "Neutralising forge markdown in the PR body beyond `@` mentions and `#<digit>` references.",
+    "A CLI command or generated CLI client change; only `openapi.json` is regenerated.",
+    "US-006 only: concurrent ingest of two first-PR lines for one thread; one job attempt writes the stream, and the active-job index refuses a second REVIEW for the same PR as `dispatch_refused`."
+  ],
+  "routingProfile": "native-codex-ds"
+}

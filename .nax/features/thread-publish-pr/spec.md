@@ -32,7 +32,7 @@ code; the API dispatches the review when it records the publish result.
   `{ "url": "<http or https URL>", "number": <integer 1..2147483647>, "created": <boolean> }` or
   `{ "error": "no_credentials" | "push_rejected" | "push_failed" | "pr_failed", "detail"?: "<non-empty text>" }`.
 - Runner capability flag `threadPublishPr: true`.
-- `THREAD_PR_LIMITS = { maxBodyChars: 4000, maxUrlChars: 512, maxDetailChars: 500, maxNumber: 2147483647 }`.
+- `THREAD_PR_LIMITS = { maxBodyChars: 4000, maxUrlChars: 512, maxDetailChars: 500, maxNumber: 2147483647 }`. The API mirrors it at runtime in `apps/api/src/fleet/common/thread-jobs.ts` (API production code imports only types from the protocol package); `maxUrlChars` counts characters.
 - Thread detail DTO fields: `prUrl`, `prNumber`, `prError`, `prReviewJobId`, `prReviewError` (all nullable).
 
 ### Integration
@@ -435,6 +435,7 @@ Depends on US-005, US-011. Workdir: `apps/web`.
 - `packages/fleet-protocol/src/index.ts` — adds the optional RunnerCapabilities.threadPublishPr flag and exports the new types.
 - `apps/api/src/fleet/common/capabilities-core.ts` — validates threadPublishPr strictly and keeps it on the parsed capabilities.
 - `apps/api/src/fleet/threads/ingest/thread-line.ts` — the `published` case keeps a valid `pr` and drops an invalid one.
+- `apps/api/src/fleet/common/thread-jobs.ts` — mirrors THREAD_PR_LIMITS at runtime for parseThreadLine and buildThreadPrBody (API production code imports only types from @nathapp/fleet-protocol).
 
 **US-002**
 - `apps/api/prisma/schema.prisma` — adds the seven ChatThread PR columns and FleetThreadTurn.openPr (default false) and prBody.
@@ -463,7 +464,7 @@ Depends on US-005, US-011. Workdir: `apps/web`.
 **US-004**
 - `apps/api/src/fleet/threads/prisma-chat-thread.repository.ts` — sends `openPr` + `prBody` on the command or stores them on the turn; reads the slug and the publisher's display name; injects IEmailConfig.
 - `apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts` — the THREAD ASSIGN carries `openPr` and `prBody` from the turn.
-- `apps/api/src/fleet/threads/threads.module.ts` — provides what the repository's new IEmailConfig injection needs.
+- `apps/api/src/fleet/threads/thread-store.module.ts` — provides what the repository's new IEmailConfig injection needs.
 - `apps/api/src/fleet/threads/prisma-chat-thread.publish.spec.ts` — its assertion that a live publish command carries `payload: {}` stays for `openPr` false; the `openPr` true case expects `{ openPr: true, prBody }`.
 
 **US-005**
