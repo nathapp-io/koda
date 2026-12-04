@@ -3,7 +3,7 @@
   "feature": "auto-review-trigger",
   "branchName": "feat/auto-review-trigger",
   "createdAt": "2026-12-04T12:54:17.394Z",
-  "updatedAt": "2026-12-04T13:18:05.185Z",
+  "updatedAt": "2026-12-04T14:04:25.981Z",
   "userStories": [
     {
       "id": "US-001",
@@ -121,14 +121,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Global permission enforcement, approval replay, secret-safe DTO projection and atomic audited persistence span modules and require strict security TDD, with PG/HTTP behavior and existing auto-review regressions."
+        "reasoning": "Global permission enforcement, approval replay, secret-safe DTO projection and atomic audited persistence span modules and require strict security TDD, with PG/HTTP behavior and existing auto-review regressions.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/repos/fleet-repos.controller.ts",
@@ -201,7 +204,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "605cfa94986a0befab4c821a7e1bb4251c8544cd"
     },
     {
       "id": "US-003",
