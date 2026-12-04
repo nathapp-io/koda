@@ -149,14 +149,25 @@ export function runAsSystem<T>(
 /**
  * Runs fn as the system component a `@SystemWriter` class declares: the second segment of its catalog
  * key (`system.schedule.dispatch` → `schedule`). Refuses a class without the key before running fn.
+ *
+ * `opts.onBehalfOf` names the principal the write belongs to when the component acts for someone — a listener
+ * dispatching a review the publisher asked for. The actor stays the writer (`SYSTEM/…`), and the behalf is what
+ * `actorTypeFor` reads, so a service deriving a requester's type from that id keeps an agent an AGENT.
  */
-export function runAsSystemWriter<T>(writer: object, fn: () => T): T {
+export function runAsSystemWriter<T>(
+  writer: object,
+  fn: () => T,
+  opts?: { onBehalfOf?: ActionContext['onBehalfOf'] },
+): T {
   const key: unknown = Reflect.getMetadata(SYSTEM_WRITER_METADATA, writer.constructor);
   if (typeof key !== 'string') {
     throw new Error(`runAsSystemWriter needs a @SystemWriter class, got ${writer.constructor.name}`);
   }
 
-  return runAsSystem(key.split('.')[1], fn, { surface: `writer:${writer.constructor.name}` });
+  return runAsSystem(key.split('.')[1], fn, {
+    surface: `writer:${writer.constructor.name}`,
+    ...(opts?.onBehalfOf === undefined ? {} : { onBehalfOf: opts.onBehalfOf }),
+  });
 }
 
 /** Runs fn with actor as the current actor and origin `rest`; the compatibility helper of P1d US-001. */

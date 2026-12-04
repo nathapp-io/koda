@@ -48,14 +48,19 @@ describe('pushThreadBranch', () => {
     expect(t.calls).toHaveLength(3);
     expect(t.delays).toEqual([2000, 8000]);
   });
+  test('reports a failure with no detail when the push never said why', async () => {
+    const t = setup([result(1, ''), result(1, ''), result(1, '')]);
+    const outcome = await t.push();
+    expect(outcome).toEqual({ kind: 'failed' });
+    expect(t.calls).toHaveLength(3);
+  });
   test('bounds and sanitizes the final diagnostic', async () => {
     const original = process.env.TEST_TOKEN;
     process.env.TEST_TOKEN = 'secret-value-123';
     try {
       const t = setup([result(1, `temporary secret-value-123 ${'x'.repeat(700)}`), result(1, `temporary secret-value-123 ${'x'.repeat(700)}`), result(1, `temporary secret-value-123 ${'x'.repeat(700)}`)]);
       const outcome = await t.push();
-      expect(outcome.kind).toBe('failed');
-      if (outcome.kind !== 'failed') throw new Error('expected failure');
+      if (outcome.kind !== 'failed' || outcome.detail === undefined) throw new Error('expected a failure with a detail');
       expect(outcome.detail.length).toBeLessThanOrEqual(500);
       expect(outcome.detail).not.toContain('secret-value-123');
       expect(outcome.detail).toContain('[redacted]');

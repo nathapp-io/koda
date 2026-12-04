@@ -179,6 +179,16 @@ describe('ThreadRouteCommands', () => {
     expect(threads.publish).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', false, false);
   });
 
+  it('B4: refuses a null openPr before any publish work — an approval re-execution included', () => {
+    const { registry, threads } = build();
+    const command = registry.get('thread.publish', THREAD_ROUTE_VARIANTS.publish);
+    if (!command) throw new Error('Missing publish command');
+    // Omission stays legal; `null` must not pass through as a local-only publish.
+    expect(command.parse({ slug: 'web', projectId: 'p1', id: 't1' })).not.toHaveProperty('openPr');
+    expect(() => command.parse({ slug: 'web', projectId: 'p1', id: 't1', openPr: null })).toThrow(ValidationAppException);
+    expect(threads.publish).not.toHaveBeenCalled();
+  });
+
   it('recomputes discard authority and calls discard with requester identity', async () => {
     const { registry, threads, permissions, principal } = build();
     const command = registry.get('thread.discard', THREAD_ROUTE_VARIANTS.discard);

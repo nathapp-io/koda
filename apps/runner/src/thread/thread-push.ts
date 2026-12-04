@@ -1,3 +1,4 @@
+import { THREAD_PR_LIMITS } from '@nathapp/fleet-protocol';
 import { sanitizeDiagnostic } from '../diagnostics';
 import { isAuthFailure, type Git } from '../executor/git';
 import { PLAN_PUSH_BACKOFF_MS } from '../executor/plan-commit';
@@ -15,7 +16,12 @@ export type ThreadPushOutcome =
   | { kind: 'pushed' }
   | { kind: 'rejected' }
   | { kind: 'no_credentials' }
-  | { kind: 'failed'; detail: string };
+  /**
+   * A push that never reported why it failed (a timeout before any stderr, an empty diagnostic) carries no
+   * `detail` at all: the `published` line's contract is non-empty text, so an empty string would make the line
+   * unfittable and turn a successful local commit into `publish_failed`.
+   */
+  | { kind: 'failed'; detail?: string };
 
 /** Push a thread branch without ever overwriting a newer remote tip. */
 export async function pushThreadBranch(input: ThreadPushInput): Promise<ThreadPushOutcome> {
@@ -33,5 +39,6 @@ export async function pushThreadBranch(input: ThreadPushInput): Promise<ThreadPu
     const backoff = PLAN_PUSH_BACKOFF_MS[attempt];
     if (backoff !== undefined) await input.sleep(backoff);
   }
-  return { kind: 'failed', detail: sanitizeDiagnostic(lastStderr).slice(0, 500) };
+  const detail = sanitizeDiagnostic(lastStderr).slice(0, THREAD_PR_LIMITS.maxDetailChars);
+  return detail === '' ? { kind: 'failed' } : { kind: 'failed', detail };
 }

@@ -1,9 +1,14 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { CredentialProvider } from '../credentials/broker';
 import type { JobRow } from '../journal/types';
 import { DeadlineError, StoppedError } from '../executor/config-job/types';
 import type { Git } from '../executor/git';
 import type { Logger } from '../logger';
+import { ThreadEventWriter } from './thread-event-writer';
+import { publishedLineFits } from './thread-published-line';
 import { publishThreadPullRequest, type ThreadPullRequestInput } from './thread-publish-pr';
 
 const row = {
@@ -12,6 +17,7 @@ const row = {
 } as unknown as JobRow;
 function setup(options: {
   acquire?: { ok: true; credentials: { helper: string | null; binDir: string | null } } | { ok: false; reason: string };
+  acquireError?: Error;
   pr?: { ok: true; url: string; created: boolean } | { ok: false; output: string };
   runError?: Error;
   releaseError?: Error;
@@ -24,7 +30,7 @@ function setup(options: {
   const toolCalls: Array<{ argv: readonly string[]; env: Readonly<Record<string, string | undefined>> }> = [];
   const warnings: string[] = [];
   const credentials: CredentialProvider = {
-    async acquire(job, opts) { calls.push('acquire'); events.push('acquire'); expect(job).toBe(row); expect(opts).toMatchObject({ wait: true }); return options.acquire ?? { ok: true, credentials: { helper: '/helper', binDir: '/shim-bin' } }; },
+    async acquire(job, opts) { calls.push('acquire'); events.push('acquire'); expect(job).toBe(row); expect(opts).toMatchObject({ wait: true }); if (options.acquireError) throw options.acquireError; return options.acquire ?? { ok: true, credentials: { helper: '/helper', binDir: '/shim-bin' } }; },
     async release(job) { calls.push('release'); events.push('release'); expect(job).toBe(row); if (options.releaseError) throw options.releaseError; },
   };
   const git: Git = { async run(args, opts) { events.push('git'); gitCalls.push(args.join(' ')); gitOptions.push(opts); return options.pushResult ?? { code: 0, stdout: '', stderr: '' }; }, async ok() { return ''; } };
@@ -74,7 +80,20 @@ describe('publishThreadPullRequest', () => {
       const t = setup({ acquire });
       expect(await publishThreadPullRequest(t.input)).toEqual({ error: 'no_credentials' });
       expect(t.gitCalls).toEqual([]); expect(t.toolCalls).toEqual([]);
+      // A refusal still acquired something (token demand, the epoch's socket, the shims), so it is released.
+      expect(t.calls).toEqual(['acquire', 'release']);
     }
+  });
+  test('B1: an acquire that throws is still released and reports the publication safely', async () => {
+    const t = setup({ acquireError: new Error('socket dir vanished') });
+    expect(await publishThreadPullRequest(t.input)).toEqual({ error: 'pr_failed', detail: 'socket dir vanished' });
+    expect(t.calls).toEqual(['acquire', 'release']);
+    expect(t.gitCalls).toEqual([]); expect(t.toolCalls).toEqual([]);
+  });
+  test('B1: an acquire that throws a stop signal propagates after releasing', async () => {
+    const t = setup({ acquireError: new StoppedError() });
+    await expect(publishThreadPullRequest(t.input)).rejects.toBeInstanceOf(StoppedError);
+    expect(t.calls).toEqual(['acquire', 'release']);
   });
   test('maps rejected, missing credentials and failed pushes without opening a PR', async () => {
     for (const [pushResult, expected] of [
@@ -102,5 +121,35 @@ describe('publishThreadPullRequest', () => {
     const t = setup({ releaseError: new Error('release failed') });
     expect(await publishThreadPullRequest(t.input)).toEqual({ url: 'https://github.com/o/r/pull/12', number: 12, created: true });
     expect(t.warnings).toHaveLength(1);
+  });
+  test('B3: a silent push failure carries the error code alone, whose line still fits', async () => {
+    const t = setup({ pushResult: { code: 1, stdout: '', stderr: '' } });
+    const pr = await publishThreadPullRequest(t.input);
+    expect(pr).toEqual({ error: 'push_failed' });
+    expect(publishedLineFits(['docs/spec.md'], [], pr)).toBe(true);
+  });
+  test('B3: a tool failure that says nothing carries the error code alone, whose line still fits', async () => {
+    const t = setup({ runError: new Error('') });
+    const pr = await publishThreadPullRequest(t.input);
+    expect(pr).toEqual({ error: 'pr_failed' });
+    expect(publishedLineFits(['docs/spec.md'], [], pr)).toBe(true);
+  });
+  test.each([
+    ['a silent push failure', { pushResult: { code: 1, stdout: '', stderr: '' } }],
+    ['a tool failure that says nothing', { runError: new Error('') }],
+  ])('B3: %s still writes a published line carrying pr.error', async (_case, options) => {
+    const t = setup(options);
+    const pr = await publishThreadPullRequest(t.input);
+    const dir = mkdtempSync(join(tmpdir(), 'koda-thread-publish-pr-'));
+    try {
+      const path = join(dir, 'thread-events.jsonl');
+      const writer = new ThreadEventWriter({ path, jobId: 'job-1', leaseEpoch: 1, logs: { wake() {} }, now: () => new Date('2026-12-04T00:00:00.000Z') });
+      expect(writer.published({ sha: 'a'.repeat(40), paths: ['docs/spec.md'], ignored: [], specPresent: true, pr })).toBe('published');
+      const lines = readFileSync(path, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({ type: 'published', pr });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

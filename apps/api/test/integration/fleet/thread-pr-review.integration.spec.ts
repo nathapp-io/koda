@@ -7,7 +7,7 @@ import { Prisma, PrismaClient } from '../../../src/generated/prisma/client';
 import { FleetJobsService } from '../../../src/fleet/jobs/fleet-jobs.service';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp } from '../../helpers/http-app';
-import { enrollRunner, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
+import { enrollRunner, FleetHttpWorld, rosterFleetAgent, seedFleetHttpAgent, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { putThreadLines, seedThreadJobFor, ThreadJobSeed } from '../../helpers/thread-fixtures';
 import { fixtureDb } from '../../helpers/action-context';
 
@@ -135,6 +135,29 @@ describeIntegration('thread first-PR review dispatch (thread-publish-pr US-005)'
     await publish(seed, published({ url: URL, number: PR_NUMBER, created: false }), size);
     expect(dispatch).toHaveBeenCalledOnce();
     expect(await prisma.fleetJob.count({ where: { repoId: world.repoId, command: 'REVIEW' } })).toBe(reviews);
+  });
+
+  it('B2: an AGENT publisher has its review dispatched as the agent, not as a user', async () => {
+    const agent = await seedFleetHttpAgent(server, world.tokens.root);
+    await rosterFleetAgent(prisma, agent.id, world.projectId);
+    const seed = await seedThreadJobFor(prisma, world, runner, { feature: 'thread-pr-review-agent' });
+    await prisma.chatThread.update({
+      where: { id: seed.threadId },
+      data: { prRequestedById: agent.id, prRequestedByType: 'AGENT' },
+    });
+
+    await publish(seed, published({ url: URL, number: PR_NUMBER, created: true }));
+
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(dispatch.mock.calls[0]?.[0]).toBe(agent.id);
+    // The listener runs as a system writer with the publisher on behalf of, so the stored job keeps the agent's
+    // principal type instead of the USER a behalf-less system context answers with.
+    const dispatched = await dispatchedJob();
+    expect({ requestedById: dispatched.requestedById, requestedByType: dispatched.requestedByType })
+      .toEqual({ requestedById: agent.id, requestedByType: 'AGENT' });
+    // The activity entry the dispatch wrote names the agent too, not a user with the agent's id.
+    const activity = await prisma.fleetActivity.findFirstOrThrow({ where: { jobId: dispatched.id, action: 'job.dispatched' } });
+    expect({ actorId: activity.actorId, actorType: activity.actorType }).toEqual({ actorId: agent.id, actorType: 'AGENT' });
   });
 
   it('AC-8: the thread links the dispatched job id and reports no review error', async () => {

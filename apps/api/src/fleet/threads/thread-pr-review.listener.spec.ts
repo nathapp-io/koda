@@ -2,6 +2,7 @@ import { createMock } from '@golevelup/ts-vitest';
 import { Logger } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { Reflector } from '@nestjs/core';
+import { actorTypeFor, currentContext } from '../../action-context/action-context';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { BudgetPausedException } from '../budgets/budget.exceptions';
 import { FleetDispatchException } from '../jobs/fleet-dispatch.exception';
@@ -63,6 +64,27 @@ describe('ThreadPrReviewListener / first-PR review dispatch', () => {
       { command: 'REVIEW', repoId: 'r1', prNumber: 7, profiles: ['fast'], maxCostUsd: 2.5 },
       { auditKey: 'system.thread-pr-review.dispatch' },
     );
+  });
+
+  it('B2: an AGENT publisher reaches the dispatch as onBehalfOf, keeping the system writer as the actor', async () => {
+    const seen: Array<{ actor?: unknown; behalf?: unknown; requesterType: string }> = [];
+    const { listener, jobs } = build({
+      context: { ...CONTEXT, requestedBy: { id: 'agent-1', type: 'AGENT' } },
+      dispatch: async () => {
+        seen.push({ actor: currentContext()?.actor, behalf: currentContext()?.onBehalfOf, requesterType: actorTypeFor('agent-1') });
+        return { job: { id: 'J1' } } as unknown as DispatchResultDto;
+      },
+    });
+    await listener.onThreadSpecPublished(event());
+    expect(jobs.dispatch).toHaveBeenCalledExactlyOnceWith(
+      'agent-1', 'p1',
+      { command: 'REVIEW', repoId: 'r1', prNumber: 7, profiles: ['fast'], maxCostUsd: 2.5 },
+      { auditKey: 'system.thread-pr-review.dispatch' },
+    );
+    // The writer keeps the authority; the publisher's own type is what `actorTypeFor` answers, so the stored job's
+    // requester is an AGENT rather than the USER a behalf-less system context falls back to.
+    expect(seen).toEqual([{ actor: { type: 'SYSTEM', id: 'thread-pr-review' }, behalf: { type: 'AGENT', id: 'agent-1' }, requesterType: 'AGENT' }]);
+    expect(currentContext()).toBeUndefined();
   });
 
   it('declares the dispatch system writer key on the class', () => {

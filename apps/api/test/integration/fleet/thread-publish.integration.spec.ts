@@ -312,6 +312,15 @@ describeDb('US-003 thread publish', () => {
     expect(await db.fleetCommand.count({ where: { job: { threadId: thread.id } } })).toBe(0);
   });
 
+  it('US-003 AC-2: rejects a null openPr without creating work', async () => {
+    const runner = await makeRunner(`publish-null-pr-${Math.random().toString(36).slice(2)}`);
+    const thread = await makeThread({ runnerId: runner.id, mode: 'full' });
+    // Omission is legal; `null` is not, and must not quietly become a local-only publish.
+    await publish(thread.id, world.tokens.dev, { openPr: null }).expect(400);
+    expect(await db.fleetJob.count({ where: { threadId: thread.id } })).toBe(0);
+    expect(await db.fleetCommand.count({ where: { job: { threadId: thread.id } } })).toBe(0);
+  });
+
   it('US-003 AC-3: rejects openPr on read mode without creating work', async () => {
     const runner = await makeRunner(`publish-read-pr-${Math.random().toString(36).slice(2)}`, { threadWrite: true, threadPublishPr: true });
     const thread = await makeThread({ runnerId: runner.id, mode: 'read', writtenPaths: ['docs/a.md'] });

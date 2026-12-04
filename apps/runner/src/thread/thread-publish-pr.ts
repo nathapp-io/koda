@@ -1,6 +1,6 @@
 import { delimiter } from 'node:path';
-import { THREAD_PR_LIMITS, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
-import type { CredentialProvider } from '../credentials/broker';
+import { THREAD_PR_LIMITS, type ThreadPrError, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
+import type { CredentialProvider, JobCredentials } from '../credentials/broker';
 import type { JobRow } from '../journal/types';
 import type { Logger } from '../logger';
 import { sanitizeDiagnostic } from '../diagnostics';
@@ -39,8 +39,14 @@ function validPrNumber(url: string): number | null {
   return Number.isSafeInteger(number) && number >= 1 && number <= THREAD_PR_LIMITS.maxNumber ? number : null;
 }
 
-function prFailure(detail: string): ThreadPublishedPr {
-  return { error: 'pr_failed', detail: sanitizeDiagnostic(detail).slice(0, THREAD_PR_LIMITS.maxDetailChars) };
+/**
+ * A `pr` failure for the `published` line. `detail` is optional there and must be non-empty text
+ * (`parseThreadLine` drops an empty one, and `publishedLineFits` refuses the line), so a failure with nothing to
+ * say — a silent push, a tool that printed no output — carries the error code alone.
+ */
+function prFailure(error: ThreadPrError, detail: string): ThreadPublishedPr {
+  const text = sanitizeDiagnostic(detail).slice(0, THREAD_PR_LIMITS.maxDetailChars);
+  return text === '' ? { error } : { error, detail: text };
 }
 
 /**
@@ -57,55 +63,22 @@ export async function runThreadPrStep(step: () => Promise<ThreadPublishedPr>): P
     return { kind: 'pr', pr: await step() };
   } catch (error) {
     if (error instanceof StoppedError) return { kind: 'stopped' };
-    return { kind: 'pr', pr: prFailure(error instanceof Error ? error.message : String(error)) };
+    return { kind: 'pr', pr: prFailure('pr_failed', error instanceof Error ? error.message : String(error)) };
   }
 }
 
 /** Acquire job credentials, safely push the feature branch, and create/find its draft PR or MR. */
 export async function publishThreadPullRequest(input: ThreadPullRequestInput): Promise<ThreadPublishedPr> {
-  const acquired = await input.credentials.acquire(input.row, { wait: true, isCancelled: input.isCancelled });
-  if (!acquired.ok) return { error: 'no_credentials' };
-
   let outcome: ThreadPublishedPr;
   try {
-    const pushed = await pushThreadBranch({
-      git: input.git, worktree: input.worktree, feature: input.feature,
-      credentialHelper: acquired.credentials.helper, timeoutMs: input.timeoutMs, sleep: input.sleep,
-    });
-    if (pushed.kind === 'rejected') outcome = { error: 'push_rejected' };
-    else if (pushed.kind === 'no_credentials') outcome = { error: 'no_credentials' };
-    else if (pushed.kind === 'failed') outcome = { error: 'push_failed', detail: pushed.detail };
-    else {
-      const inheritedPath = input.baseEnv.PATH ?? '';
-      const binDir = acquired.credentials.binDir;
-      const env = { ...input.baseEnv, PATH: binDir ? `${binDir}${inheritedPath ? delimiter + inheritedPath : ''}` : inheritedPath };
-      const pr = await openPullRequest({
-        run: async (argv) => {
-          const result = await input.runTool(argv, env);
-          raiseIfInterrupted(result);
-          return result;
-        },
-        provider: input.row.assign.repo.provider,
-        repoSlug: `${input.row.assign.repo.owner}/${input.row.assign.repo.name}`,
-        base: input.row.assign.ref,
-        head: `feat/${input.feature}`,
-        title: input.title,
-        body: input.prBody,
-        draft: true,
-      });
-      if (!pr.ok) {
-        // openPullRequest only returns a URL it can parse; preserve the stricter contract for an invalid scheme too.
-        outcome = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/i.test(pr.output) || /\b(?:javascript|data|file):/i.test(pr.output)
-          ? prFailure('unexpected PR URL')
-          : prFailure(pr.output);
-      } else {
-        const number = validPrNumber(pr.url);
-        outcome = number === null ? prFailure('unexpected PR URL') : { url: pr.url, number, created: pr.created };
-      }
-    }
+    // The acquire belongs inside this block: `CredentialBroker.acquire` registers token demand, opens the epoch's
+    // socket and writes the job's shims BEFORE it waits for a token, so a refusal, a timeout — or an acquire that
+    // throws — leaves those resources behind unless `release` below runs for it too.
+    const acquired = await input.credentials.acquire(input.row, { wait: true, isCancelled: input.isCancelled });
+    outcome = acquired.ok ? await pushAndOpenPr(input, acquired.credentials) : { error: 'no_credentials' };
   } catch (error) {
     if (error instanceof StoppedError) throw error;
-    outcome = error instanceof DeadlineError ? prFailure('timed out') : prFailure(error instanceof Error ? error.message : String(error));
+    outcome = error instanceof DeadlineError ? prFailure('pr_failed', 'timed out') : prFailure('pr_failed', error instanceof Error ? error.message : String(error));
   } finally {
     // Release is best-effort: it must not replace either a selected result or a stop signal.
     try {
@@ -115,4 +88,41 @@ export async function publishThreadPullRequest(input: ThreadPullRequestInput): P
     }
   }
   return outcome;
+}
+
+/** Push the feature branch with the acquired helper, then open or find its draft PR. */
+async function pushAndOpenPr(input: ThreadPullRequestInput, credentials: JobCredentials): Promise<ThreadPublishedPr> {
+  const pushed = await pushThreadBranch({
+    git: input.git, worktree: input.worktree, feature: input.feature,
+    credentialHelper: credentials.helper, timeoutMs: input.timeoutMs, sleep: input.sleep,
+  });
+  if (pushed.kind === 'rejected') return { error: 'push_rejected' };
+  if (pushed.kind === 'no_credentials') return { error: 'no_credentials' };
+  if (pushed.kind === 'failed') return pushed.detail === undefined ? { error: 'push_failed' } : { error: 'push_failed', detail: pushed.detail };
+
+  const inheritedPath = input.baseEnv.PATH ?? '';
+  const binDir = credentials.binDir;
+  const env = { ...input.baseEnv, PATH: binDir ? `${binDir}${inheritedPath ? delimiter + inheritedPath : ''}` : inheritedPath };
+  const pr = await openPullRequest({
+    run: async (argv) => {
+      const result = await input.runTool(argv, env);
+      raiseIfInterrupted(result);
+      return result;
+    },
+    provider: input.row.assign.repo.provider,
+    repoSlug: `${input.row.assign.repo.owner}/${input.row.assign.repo.name}`,
+    base: input.row.assign.ref,
+    head: `feat/${input.feature}`,
+    title: input.title,
+    body: input.prBody,
+    draft: true,
+  });
+  if (!pr.ok) {
+    // openPullRequest only returns a URL it can parse; preserve the stricter contract for an invalid scheme too.
+    return /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/i.test(pr.output) || /\b(?:javascript|data|file):/i.test(pr.output)
+      ? prFailure('pr_failed', 'unexpected PR URL')
+      : prFailure('pr_failed', pr.output);
+  }
+  const number = validPrNumber(pr.url);
+  return number === null ? prFailure('pr_failed', 'unexpected PR URL') : { url: pr.url, number, created: pr.created };
 }

@@ -62,25 +62,33 @@ export class ThreadPrReviewListener {
         await this.recordSafely(threadId, { error: 'not_allowed' }, prNumber);
         return;
       }
+      const requestedBy = context.requestedBy;
       if (context.repoId === null) {
         await this.recordSafely(threadId, { error: 'dispatch_refused' }, prNumber);
         return;
       }
-      if (!(await this.access.mayDispatchOnBehalf(context.requestedBy, context.projectId))) {
+      if (!(await this.access.mayDispatchOnBehalf(requestedBy, context.projectId))) {
         await this.recordSafely(threadId, { error: 'not_allowed' }, prNumber);
         return;
       }
-      const result = await this.jobs.dispatch(
-        context.requestedBy.id,
-        context.projectId,
-        {
-          command: 'REVIEW',
-          repoId: context.repoId,
-          prNumber,
-          profiles: context.autoReviewProfiles,
-          maxCostUsd: Number(context.autoReviewMaxCostUsd),
-        },
-        { auditKey: 'system.thread-pr-review.dispatch' },
+      // The publisher's full principal rides along as `onBehalfOf`: `FleetJobsService.dispatch` derives
+      // `requestedByType` (and every activity entry's actor type) through `actorTypeFor`, which answers USER for a
+      // system writer with no behalf — turning an agent publisher into a user's job.
+      const result = await runAsSystemWriter(
+        this,
+        () => this.jobs.dispatch(
+          requestedBy.id,
+          context.projectId,
+          {
+            command: 'REVIEW',
+            repoId: context.repoId,
+            prNumber,
+            profiles: context.autoReviewProfiles,
+            maxCostUsd: Number(context.autoReviewMaxCostUsd),
+          },
+          { auditKey: 'system.thread-pr-review.dispatch' },
+        ),
+        { onBehalfOf: requestedBy },
       );
       await this.threads.recordPrReview(threadId, { jobId: result.job.id });
       return;
