@@ -80,7 +80,7 @@ const ActionBarStub = defineComponent({
   emits: ['publish', 'plan', 'run'],
   setup(_props, { attrs, emit }) { return () => h('div', { ...attrs }, [
     h('button', { 'data-testid': 'handoff-plan', onClick: () => emit('plan', { maxCostUsd: 5 }) }),
-    h('button', { 'data-testid': 'handoff-publish', onClick: () => emit('publish') }),
+    h('button', { 'data-testid': 'handoff-publish', onClick: () => emit('publish', { openPr: true }) }),
   ]) },
 })
 
@@ -270,6 +270,17 @@ describe('US-007 AC5, AC12, AC15: pages/[project]/threads/[id].vue', () => {
     if (button?.props.onClick) (button.props.onClick as () => void)()
     await m.settle()
     expect(m.plan).toHaveBeenCalledWith({ maxCostUsd: 5 })
+    m.app.unmount()
+  })
+
+  test('US-011 AC-9: publish forwards openPr to the controller', async () => {
+    const publish = jest.fn(async () => ({ ok: true }))
+    const m = mountPage({ publish })
+    await m.settle()
+    const button = m.app.one('[data-testid="handoff-publish"]')
+    if (button?.props.onClick) (button.props.onClick as () => void)()
+    await m.settle()
+    expect(publish).toHaveBeenCalledWith(true)
     m.app.unmount()
   })
 

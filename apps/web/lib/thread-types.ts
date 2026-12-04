@@ -223,6 +223,12 @@ export interface ThreadQueuedTurn {
 }
 
 export interface ThreadDetailDto extends ThreadDto {
+  /** Thread's current draft pull request / merge request, when one has been reported. */
+  prUrl?: string | null
+  prNumber?: number | null
+  prError?: string | null
+  prReviewJobId?: string | null
+  prReviewError?: string | null
   /** Present only when the active queued turn has an actionable placement explanation. */
   queuedTurn?: ThreadQueuedTurn | null
   sendRefusal: ThreadSendRefusal | null
