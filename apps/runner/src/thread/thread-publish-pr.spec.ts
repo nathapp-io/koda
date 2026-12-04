@@ -18,22 +18,23 @@ function setup(options: {
   pushResult?: { code: number; stdout: string; stderr: string };
 } = {}) {
   const calls: string[] = [];
+  const events: string[] = [];
   const gitCalls: string[] = [];
   const gitOptions: Array<Parameters<Git['run']>[1]> = [];
   const toolCalls: Array<{ argv: readonly string[]; env: Readonly<Record<string, string | undefined>> }> = [];
   const warnings: string[] = [];
   const credentials: CredentialProvider = {
-    async acquire(job, opts) { calls.push('acquire'); expect(job).toBe(row); expect(opts).toMatchObject({ wait: true }); return options.acquire ?? { ok: true, credentials: { helper: '/helper', binDir: '/shim-bin' } }; },
-    async release(job) { calls.push('release'); expect(job).toBe(row); if (options.releaseError) throw options.releaseError; },
+    async acquire(job, opts) { calls.push('acquire'); events.push('acquire'); expect(job).toBe(row); expect(opts).toMatchObject({ wait: true }); return options.acquire ?? { ok: true, credentials: { helper: '/helper', binDir: '/shim-bin' } }; },
+    async release(job) { calls.push('release'); events.push('release'); expect(job).toBe(row); if (options.releaseError) throw options.releaseError; },
   };
-  const git: Git = { async run(args, opts) { gitCalls.push(args.join(' ')); gitOptions.push(opts); return options.pushResult ?? { code: 0, stdout: '', stderr: '' }; }, async ok() { return ''; } };
+  const git: Git = { async run(args, opts) { events.push('git'); gitCalls.push(args.join(' ')); gitOptions.push(opts); return options.pushResult ?? { code: 0, stdout: '', stderr: '' }; }, async ok() { return ''; } };
   const log: Logger = { info() {}, error() {}, warn(message) { warnings.push(message); } };
   const input: ThreadPullRequestInput = {
     git, credentials, row, worktree: '/work/tree', feature: 'feature-1', title: 'A title', prBody: 'A body',
-    runTool: async (argv, env) => { toolCalls.push({ argv, env }); if (options.runError) throw options.runError; if (options.pr && !options.pr.ok) return { code: 1, stdout: '', stderr: options.pr.output, timedOut: false, stopped: false }; if (options.pr?.ok && !options.pr.created && argv.includes('view')) return { code: 0, stdout: options.pr.url, stderr: '', timedOut: false, stopped: false }; if (options.pr?.ok && !options.pr.created) return { code: 1, stdout: '', stderr: 'already exists', timedOut: false, stopped: false }; return { code: 0, stdout: options.pr?.ok ? options.pr.url : 'https://github.com/o/r/pull/12', stderr: '', timedOut: false, stopped: false }; },
+    runTool: async (argv, env) => { events.push('tool'); toolCalls.push({ argv, env }); if (options.runError) throw options.runError; if (options.pr && !options.pr.ok) return { code: 1, stdout: '', stderr: options.pr.output, timedOut: false, stopped: false }; if (options.pr?.ok && !options.pr.created && argv.includes('view')) return { code: 0, stdout: options.pr.url, stderr: '', timedOut: false, stopped: false }; if (options.pr?.ok && !options.pr.created) return { code: 1, stdout: '', stderr: 'already exists', timedOut: false, stopped: false }; return { code: 0, stdout: options.pr?.ok ? options.pr.url : 'https://github.com/o/r/pull/12', stderr: '', timedOut: false, stopped: false }; },
     baseEnv: { PATH: '/usr/bin', TOKEN: 'do-not-pass' }, isCancelled: () => false, sleep: async () => {}, timeoutMs: () => 1000, log,
   };
-  return { input, calls, gitCalls, gitOptions, toolCalls, warnings, credentials, git };
+  return { input, calls, events, gitCalls, gitOptions, toolCalls, warnings, credentials, git };
 }
 
 describe('publishThreadPullRequest', () => {
@@ -43,6 +44,8 @@ describe('publishThreadPullRequest', () => {
     expect(t.calls).toEqual(['acquire', 'release']);
     expect(t.gitCalls.length).toBeGreaterThan(0);
     expect(t.toolCalls).toHaveLength(1);
+    expect(t.events.indexOf('acquire')).toBeLessThan(t.events.indexOf('git'));
+    expect(t.events.indexOf('release')).toBeGreaterThan(t.events.indexOf('tool'));
   });
   test('passes acquired helper to push and opens a draft PR with all requested fields', async () => {
     const t = setup();
