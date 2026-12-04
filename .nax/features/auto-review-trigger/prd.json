@@ -3,7 +3,7 @@
   "feature": "auto-review-trigger",
   "branchName": "feat/auto-review-trigger",
   "createdAt": "2026-12-04T12:54:17.394Z",
-  "updatedAt": "2026-12-04T15:44:11.234Z",
+  "updatedAt": "2026-12-04T15:55:33.356Z",
   "userStories": [
     {
       "id": "US-001",
@@ -666,14 +666,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "A conventional card/composable/page extension with clear wire shapes; permission-gated writes and approval handling invoke the security override. Jest tests cover forms, API requests, pending state and bilingual copy."
+        "reasoning": "A conventional card/composable/page extension with clear wire shapes; permission-gated writes and approval handling invoke the security override. Jest tests cover forms, API requests, pending state and bilingual copy.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/admin/fleet/repos.vue",
@@ -716,7 +719,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "40517a6d133a98f83432c5390af6c563b0e734ab"
     },
     {
       "id": "US-008",
