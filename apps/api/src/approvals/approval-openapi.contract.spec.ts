@@ -56,6 +56,8 @@ const gatedOperations = [
   ['patch', '/api/fleet/repos/{id}/fix-checks'],
   ['patch', '/api/fleet/repos/{id}/fix-unprotected'],
   ['patch', '/api/fleet/repos/{id}/gitlab-credentials'],
+  // US-006 (auto-review-trigger): the redeemable GitLab webhook secret.
+  ['post', '/api/fleet/repos/{id}/gitlab-webhook-secret'],
   ['put', '/api/fleet/repos/{id}/rule-override'],
   ['delete', '/api/fleet/repos/{id}/rule-override'],
   // US-002: the instance review timing holds the same approval key as the repo writes.
@@ -211,7 +213,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 158 gated operations', () => {
+describe('OpenAPI contract for 159 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -311,11 +313,11 @@ describe('OpenAPI contract for 158 gated operations', () => {
    * acknowledged with it (auto-review-trigger US-005) — and it is public rather than gated, so it is
    * named here instead of joining the approval list.
    */
-  const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github'];
+  const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 158 gated operations, plus the webhook ack', () => {
+  it('AC-5: 202 responses exist on exactly the 159 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(158);
+    expect(expected).toHaveLength(159);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });

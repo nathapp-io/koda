@@ -31,6 +31,9 @@
     "40000": "The X-Hub-Signature-256 header is missing or does not match the delivery",
     "404": "GitHub review webhook is not configured"
   },
+  "gitlabWebhook": { "40000": "The X-Gitlab-Token header is missing or does not match this repository's stored secret" },
+  "gitlabCredentialsRequired": { "-2": "This GitLab repository has no stored credential yet" },
+  "webhookUrlUnset": { "-2": "No public webhook URL is configured (FLEET_WEBHOOK_PUBLIC_URL)" },
   "fixChecks": { "422": "Detected checks cannot be trusted: {reason}." },
   "fixUnprotected": { "422": "FIX on an unprotected default branch cannot be allowed: {reason}." },
   "ruleOverride": { "-2": "Invalid rule override: {reason}", "400": "Invalid rule override: {reason}" },

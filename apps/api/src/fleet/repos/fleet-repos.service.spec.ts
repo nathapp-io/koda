@@ -30,7 +30,7 @@ describe('FleetReposService', () => {
   const make = () => new FleetReposService(
     repo as never, github as never, gitlab as never, credentials as never, broker as never,
     { gitlabBotName: 'koda-fleet' } as never, activity as never, tx as never,
-    mockAuditRecorder, { canHoldKey: vi.fn().mockResolvedValue(true) } as never,
+    mockAuditRecorder, { canHoldKey: vi.fn().mockResolvedValue(true) } as never, { webPublicUrl: null } as never,
   );
 
   const created = (over = {}) => ({

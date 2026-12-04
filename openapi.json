@@ -10305,6 +10305,81 @@
         ]
       }
     },
+    "/api/fleet/repos/{id}/gitlab-webhook-secret": {
+      "post": {
+        "operationId": "FleetReposController_regenerateGitlabWebhookSecret",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Koda-Approval-Request",
+            "in": "header",
+            "description": "Approval request id to redeem an approved request.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The delivery URL and the new secret, which is answered once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitlabWebhookSecretDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The repo is not a GitLab repo, has no stored credential, or no public webhook URL is configured"
+          },
+          "403": {
+            "description": "fleet.repo.credentials.update is missing globally"
+          },
+          "404": {
+            "description": "No such repo"
+          },
+          "422": {
+            "description": "VCS_ENCRYPTION_KEY is not configured, so no secret can be stored"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or replace the GitLab webhook secret of a registered repo (fleet.repo.credentials.update, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/fleet/repos/{id}/rule-override": {
       "get": {
         "operationId": "FleetReposController_getRuleOverride",
@@ -10757,6 +10832,43 @@
           }
         },
         "summary": "Accept a GitHub pull-request delivery and schedule the repo's review pass (fleet.webhook.ingest, public)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/webhooks/gitlab/{repoId}": {
+      "post": {
+        "operationId": "FleetGitlabReviewWebhookController_handle",
+        "parameters": [
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The fleet repo the hook belongs to"
+          },
+          {
+            "name": "x-gitlab-token",
+            "required": true,
+            "in": "header",
+            "description": "The secret token pasted into the repo's GitLab hook, compared with the stored webhook secret.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Delivery accepted — a review scheduled, or nothing to do for it"
+          },
+          "401": {
+            "description": "The delivery does not authenticate: no such repo, no stored secret, or a wrong X-Gitlab-Token"
+          }
+        },
+        "summary": "Accept a GitLab merge-request delivery and schedule the repo's review pass (fleet.webhook.ingest, public)",
         "tags": [
           "fleet"
         ]
@@ -24791,6 +24903,23 @@
             "description": "Confirm the new write token belongs to a bot account"
           }
         }
+      },
+      "GitlabWebhookSecretDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The URL to paste into GitLab > Settings > Webhooks"
+          },
+          "secret": {
+            "type": "string",
+            "description": "The secret token to paste into the same webhook; it is answered once, at creation or regeneration"
+          }
+        },
+        "required": [
+          "url",
+          "secret"
+        ]
       },
       "RuleOverrideFileDto": {
         "type": "object",

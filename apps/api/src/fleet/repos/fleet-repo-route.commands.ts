@@ -15,6 +15,7 @@ import { UpdateAutoReviewDto } from './dto/update-auto-review.dto';
 import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
 import { UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
+import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { validateRuleOverride } from './rule-override';
 
 export const FLEET_REPO_ROUTE_VARIANTS = {
@@ -25,6 +26,8 @@ export const FLEET_REPO_ROUTE_VARIANTS = {
   fixChecks: 'rest:fleet-repos.fix-checks',
   fixUnprotected: 'rest:fleet-repos.fix-unprotected',
   gitlabCredentials: 'rest:fleet-repos.gitlab-credentials',
+  /** US-006: the GitLab webhook secret, whose redemption is the one answer that carries it. */
+  gitlabWebhookSecret: 'rest:fleet-repos.gitlab-webhook-secret',
   ruleOverrideSet: 'rest:fleet-repos.rule-override.set',
   ruleOverrideClear: 'rest:fleet-repos.rule-override.clear',
   /** US-002: the instance-wide review timing, whose route has no id at all. */
@@ -169,6 +172,17 @@ export class FleetRepoRouteCommands implements OnModuleInit {
       prepare: (_principal, input) => this.repos.prepareRotateGitlabCredentials(input.id, input.patch),
       run: (_principal, input) => this.repos.rotateGitlabCredentials(input.id, input.patch),
       toResult: (result) => result,
+    }, this.loader));
+    // US-006: the GitLab webhook secret. The stored input carries the repo id alone — there is no
+    // secret in the request — so the empty `redeem` is what makes an approval only release the
+    // request instead of running it, and the missing `toResult` is what keeps the secret out of the
+    // row: the request stores a null result and the requester's redemption is the only answer that
+    // ever carries the plaintext.
+    this.commands.register(routeCommand<{ id: string }, GitlabWebhookSecretDto>({
+      key: 'fleet.repo.credentials.update', variant: FLEET_REPO_ROUTE_VARIANTS.gitlabWebhookSecret,
+      parse: (input) => parseRouteInput(input, ['id']),
+      redeem: {},
+      run: (_principal, input) => this.repos.regenerateGitlabWebhookSecret(input.id),
     }, this.loader));
     this.commands.register(routeCommand<{ id: string }, FleetRepoDto>({
       key: 'fleet.repo.rules.configure', variant: FLEET_REPO_ROUTE_VARIANTS.ruleOverrideClear,

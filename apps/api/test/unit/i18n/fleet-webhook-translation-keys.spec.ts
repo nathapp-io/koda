@@ -19,4 +19,19 @@ describe('fleet webhook translation keys', () => {
     expect(load('en').webhook?.[code]?.trim()).toBeTruthy();
     expect(load('zh').webhook?.[code]?.trim()).toBeTruthy();
   });
+
+  /**
+   * US-006: the GitLab route's own two refusals — a delivery that does not authenticate (`40000`, the
+   * `AuthException` code) and the secret route's prerequisites (`-2`, the validation code).
+   */
+  const GITLAB_KEYS: Array<[string, string]> = [
+    ['gitlabWebhook', '40000'],
+    ['gitlabCredentialsRequired', '-2'],
+    ['webhookUrlUnset', '-2'],
+  ];
+
+  it.each(GITLAB_KEYS)('US-006: fleet.%s.%s is translated in en and zh', (key, code) => {
+    expect(load('en')[key]?.[code]?.trim()).toBeTruthy();
+    expect(load('zh')[key]?.[code]?.trim()).toBeTruthy();
+  });
 });

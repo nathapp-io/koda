@@ -240,7 +240,7 @@ describe('the GitLab remote URL reaches the repo lookup', () => {
     };
     return { repository, service: new FleetReposService(repository as never, {} as never, {} as never, {} as never,
       {} as never, { gitlabBotName: 'koda-fleet' } as never, {} as never, mockTransactionManager,
-      mockAuditRecorder, {} as never) };
+      mockAuditRecorder, {} as never, { webPublicUrl: null } as never) };
   };
 
   it('hands the lookup the canonical URL, not the submitted clone URL', async () => {

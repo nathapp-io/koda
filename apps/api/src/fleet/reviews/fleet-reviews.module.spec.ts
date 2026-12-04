@@ -21,6 +21,7 @@ import { ReviewDecisionWriter } from '../../memory/review-decision.writer';
 import { REVIEW_SLEEP, ReviewDispatchLimiter, type ReviewSleep } from './review-dispatch-limiter';
 import { ReviewRepoScheduler } from './review-repo-scheduler';
 import { FleetGithubReviewWebhookController } from './fleet-github-review-webhook.controller';
+import { FleetGitlabReviewWebhookController } from './fleet-gitlab-review-webhook.controller';
 
 /**
  * US-009 — the wiring of the auto-review module, without a database.
@@ -103,6 +104,15 @@ describe('FleetReviewsModule', () => {
     // The route has no service of its own: an unregistered controller would be a webhook GitHub posts
     // to and gets a 404 from, so the registration is what this pins.
     expect(module.get(FleetGithubReviewWebhookController)).toBeInstanceOf(FleetGithubReviewWebhookController);
+  });
+
+  it('US-006: registers the GitLab review webhook controller in the same module as the scheduler', async () => {
+    module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
+
+    // The GitLab intake shares the poller's per-repo single flight, so it must live in this module: a
+    // controller registered anywhere else would hand its deliveries to a scheduler nobody else uses.
+    expect(module.get(FleetGitlabReviewWebhookController)).toBeInstanceOf(FleetGitlabReviewWebhookController);
+    expect(module.get(ReviewRepoScheduler)).toBeInstanceOf(ReviewRepoScheduler);
   });
 
   it('US-004: the initialized pass binds its own per-repo run to the scheduler', async () => {

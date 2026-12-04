@@ -25,6 +25,7 @@ import { RepoCheckException } from '../git-broker/repo-check.exception';
 import type { RepoCheckReason } from '../git-broker/repo-check.exception';
 import type { GitLabTokenKind } from '../git-broker/prisma-gitlab-credential.repository';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
+import { EMAIL_CFG, type IEmailConfig } from '../../config/email.config';
 import { FLEET_REPO_REPOSITORY, IFleetRepoRepository } from './domain/fleet-repo.domain';
 import type { FleetReviewSettingValue } from '../reviews/review-timing';
 import { gitLabRemoteIdentities } from './gitlab-remote-identity';
@@ -37,7 +38,12 @@ import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import type { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
 import { assertRotationGiven, type UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
 import { RepoCheckResultDto } from './dto/repo-check-result.dto';
+import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { fleetWebhookBaseUrl } from '../reviews/review-webhook-url';
+
+/** US-006: the delivery route of one repo's GitLab review webhook, under the public base URL. */
+const GITLAB_WEBHOOK_PATH = '/fleet/webhooks/gitlab';
 
 /**
  * What the registration check answered: the canonical identity of the repo, the host it lives on,
@@ -68,11 +74,13 @@ export class FleetReposService {
     /** US-005 evicts a repo's cached tokens after a rotation; US-004 only registers a repo. */
     private readonly broker: GitTokenBroker,
     /** The GitLab bot account name: a write token of that account is a bot token. */
-    @Inject(FLEET_CFG) private readonly fleetConfig: Pick<IFleetConfig, 'gitlabBotName'>,
+    @Inject(FLEET_CFG) private readonly fleetConfig: Pick<IFleetConfig, 'gitlabBotName' | 'webhookPublicUrl'>,
     private readonly activity: FleetActivityService,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly audit: AuditRecorder,
     private readonly permissions: PermissionService,
+    /** US-006: the public base URL a repo's GitLab webhook URL hangs off, when fleet's own is unset. */
+    @Inject(EMAIL_CFG) private readonly emailConfig: Pick<IEmailConfig, 'webPublicUrl'>,
   ) {}
 
   async create(actorId: string, dto: CreateFleetRepoDto): Promise<FleetRepoDto> {
@@ -508,6 +516,61 @@ export class FleetReposService {
     const row = await this.repo.findById(id);
     if (!row) throw new NotFoundAppException({}, 'fleet.repos');
     if (row.provider !== 'gitlab') throw new ValidationAppException({}, 'fleet.repoNotGitlab');
+  }
+
+  /**
+   * US-006: the repo a GitLab webhook secret belongs to, and the delivery URL it authenticates.
+   *
+   * A repo that is not there is a 404; a GitHub row, a GitLab row without a stored credential and a
+   * deployment without a public webhook base URL are the three 400s the route can answer, each with
+   * its own message. Nothing here calls a forge: a webhook secret is a local credential.
+   */
+  private async gitlabWebhookTarget(id: string): Promise<{ url: string; projectId: string }> {
+    const row = await this.repo.findById(id);
+    if (!row) throw new NotFoundAppException({}, 'fleet.repos');
+    if (row.provider !== 'gitlab') throw new ValidationAppException({}, 'fleet.repoNotGitlab');
+    // The secret is stored on the credential row, which a repo migrated from the shared connection
+    // does not have yet: there is nowhere to keep the secret until the tokens are stored.
+    if (row.gitlabCredential === undefined || row.gitlabCredential === null) {
+      throw new ValidationAppException({}, 'fleet.gitlabCredentialsRequired');
+    }
+    const base = fleetWebhookBaseUrl(this.fleetConfig, this.emailConfig);
+    if (base === null) throw new ValidationAppException({}, 'fleet.webhookUrlUnset');
+    return { url: `${base}${GITLAB_WEBHOOK_PATH}/${id}`, projectId: row.projectId };
+  }
+
+  /**
+   * US-006: the check the secret route makes before it opens an approval request, so a request that
+   * could only fail when it runs is never opened. A deployment without `VCS_ENCRYPTION_KEY` keeps
+   * today's 422 from the credential store.
+   */
+  async assertGitlabWebhookSecretRoute(id: string): Promise<void> {
+    await this.gitlabWebhookTarget(id);
+    this.credentials.assertKeyConfigured();
+  }
+
+  /**
+   * US-006: a new webhook secret for a GitLab repo, replacing any earlier one, and the URL GitLab
+   * posts to.
+   *
+   * The plaintext leaves the server in this call's answer and nowhere else: the row keeps ciphertext,
+   * the audit entry names the write without the secret, and a delivery signed with the previous secret
+   * is refused from now on. The write and its audit share one transaction, so an entry never describes
+   * a secret that rolled back. The tokens are untouched — the store writes that column alone.
+   */
+  async regenerateGitlabWebhookSecret(id: string): Promise<GitlabWebhookSecretDto> {
+    const target = await this.gitlabWebhookTarget(id);
+    this.credentials.assertKeyConfigured();
+    return this.txManager.run(async () => {
+      const current = await this.repo.findById(id);
+      if (!current) throw new NotFoundAppException({}, 'fleet.repos');
+      const secret = await this.credentials.regenerateWebhookSecret(id);
+      await this.audit.record({
+        key: 'fleet.repo.credentials.update', resourceType: 'fleet-repo', resourceId: id,
+        projectId: target.projectId, summary: 'webhook secret regenerated',
+      });
+      return GitlabWebhookSecretDto.from(target.url, secret);
+    });
   }
 
   /**
