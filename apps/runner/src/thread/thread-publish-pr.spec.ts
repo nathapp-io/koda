@@ -1,0 +1,103 @@
+import { describe, expect, test } from 'bun:test';
+import type { CredentialProvider } from '../credentials/broker';
+import type { JobRow } from '../journal/types';
+import { DeadlineError, StoppedError } from '../executor/config-job/types';
+import type { Git } from '../executor/git';
+import type { Logger } from '../logger';
+import { publishThreadPullRequest, type ThreadPullRequestInput } from './thread-publish-pr';
+
+const row = {
+  jobId: 'job-1', leaseEpoch: 1, jobDir: '/job',
+  assign: { ref: 'main', repo: { provider: 'github', owner: 'o', name: 'r', defaultBranch: 'main', cloneUrl: 'https://github.com/o/r' } },
+} as unknown as JobRow;
+function setup(options: {
+  acquire?: { ok: true; credentials: { helper: string | null; binDir: string | null } } | { ok: false; reason: string };
+  pr?: { ok: true; url: string; created: boolean } | { ok: false; output: string };
+  runError?: Error;
+  releaseError?: Error;
+  pushResult?: { code: number; stdout: string; stderr: string };
+} = {}) {
+  const calls: string[] = [];
+  const gitCalls: string[] = [];
+  const gitOptions: Array<Parameters<Git['run']>[1]> = [];
+  const toolCalls: Array<{ argv: readonly string[]; env: Readonly<Record<string, string | undefined>> }> = [];
+  const warnings: string[] = [];
+  const credentials: CredentialProvider = {
+    async acquire(job, opts) { calls.push('acquire'); expect(job).toBe(row); expect(opts).toMatchObject({ wait: true }); return options.acquire ?? { ok: true, credentials: { helper: '/helper', binDir: '/shim-bin' } }; },
+    async release(job) { calls.push('release'); expect(job).toBe(row); if (options.releaseError) throw options.releaseError; },
+  };
+  const git: Git = { async run(args, opts) { gitCalls.push(args.join(' ')); gitOptions.push(opts); return options.pushResult ?? { code: 0, stdout: '', stderr: '' }; }, async ok() { return ''; } };
+  const log: Logger = { info() {}, error() {}, warn(message) { warnings.push(message); } };
+  const input: ThreadPullRequestInput = {
+    git, credentials, row, worktree: '/work/tree', feature: 'feature-1', title: 'A title', prBody: 'A body',
+    runTool: async (argv, env) => { toolCalls.push({ argv, env }); if (options.runError) throw options.runError; if (options.pr && !options.pr.ok) return { code: 1, stdout: '', stderr: options.pr.output, timedOut: false, stopped: false }; if (options.pr?.ok && !options.pr.created && argv.includes('view')) return { code: 0, stdout: options.pr.url, stderr: '', timedOut: false, stopped: false }; if (options.pr?.ok && !options.pr.created) return { code: 1, stdout: '', stderr: 'already exists', timedOut: false, stopped: false }; return { code: 0, stdout: options.pr?.ok ? options.pr.url : 'https://github.com/o/r/pull/12', stderr: '', timedOut: false, stopped: false }; },
+    baseEnv: { PATH: '/usr/bin', TOKEN: 'do-not-pass' }, isCancelled: () => false, sleep: async () => {}, timeoutMs: () => 1000, log,
+  };
+  return { input, calls, gitCalls, gitOptions, toolCalls, warnings, credentials, git };
+}
+
+describe('publishThreadPullRequest', () => {
+  test('acquires credentials before any git command and releases after the PR step', async () => {
+    const t = setup();
+    await publishThreadPullRequest(t.input);
+    expect(t.calls).toEqual(['acquire', 'release']);
+    expect(t.gitCalls.length).toBeGreaterThan(0);
+    expect(t.toolCalls).toHaveLength(1);
+  });
+  test('passes acquired helper to push and opens a draft PR with all requested fields', async () => {
+    const t = setup();
+    await publishThreadPullRequest(t.input);
+    expect(t.gitCalls).toContain('push origin refs/heads/feat/feature-1:refs/heads/feat/feature-1');
+    expect(t.gitOptions[0]).toMatchObject({ credentialHelper: '/helper', cwd: '/work/tree' });
+    expect(t.toolCalls[0]?.argv).toEqual(expect.arrayContaining(['--base', 'main', '--head', 'feat/feature-1', '--title', 'A title', '--body', 'A body', '--draft']));
+    expect(t.toolCalls[0]?.env.PATH?.split(':')[0]).toBe('/shim-bin');
+  });
+  test.each([
+    ['https://github.com/o/r/pull/12', true, 12],
+    ['https://gitlab.com/g/r/-/merge_requests/5', false, 5],
+  ])('parses PR URL %s', async (url, created, number) => {
+    const t = setup({ pr: { ok: true, url, created } });
+    expect(await publishThreadPullRequest(t.input)).toEqual({ url, number, created });
+  });
+  test.each([
+    'https://github.com/o/r/compare/x', 'javascript:alert(1)', `https://github.com/o/r/pull/${2147483648}`,
+    `https://github.com/${'x'.repeat(520)}/pull/1`,
+  ])('rejects invalid PR URL %s', async (url) => {
+    const t = setup({ pr: { ok: true, url, created: true } });
+    expect(await publishThreadPullRequest(t.input)).toEqual({ error: 'pr_failed', detail: 'unexpected PR URL' });
+  });
+  test('refused or timed-out credentials map to no_credentials without git or tools', async () => {
+    for (const acquire of [{ ok: false as const, reason: 'refused' }, { ok: false as const, reason: 'git token: timeout' }]) {
+      const t = setup({ acquire });
+      expect(await publishThreadPullRequest(t.input)).toEqual({ error: 'no_credentials' });
+      expect(t.gitCalls).toEqual([]); expect(t.toolCalls).toEqual([]);
+    }
+  });
+  test('maps rejected, missing credentials and failed pushes without opening a PR', async () => {
+    for (const [pushResult, expected] of [
+      [{ code: 1, stdout: '', stderr: 'non-fast-forward' }, { error: 'push_rejected' }],
+      [{ code: 1, stdout: '', stderr: 'fatal: Authentication failed' }, { error: 'no_credentials' }],
+      [{ code: 1, stdout: '', stderr: 'temporary failure' }, { error: 'push_failed' }],
+    ] as const) {
+      const t = setup({ pushResult });
+      expect(await publishThreadPullRequest(t.input)).toMatchObject(expected);
+      expect(t.toolCalls).toHaveLength(0);
+    }
+  });
+  test('bounds forge failure detail and maps deadline to timed out', async () => {
+    const t = setup({ pr: { ok: false, output: 'x'.repeat(700) } });
+    expect((await publishThreadPullRequest(t.input) as { detail: string }).detail.length).toBeLessThanOrEqual(500);
+    const deadline = setup({ runError: new DeadlineError() });
+    expect(await publishThreadPullRequest(deadline.input)).toEqual({ error: 'pr_failed', detail: 'timed out' });
+  });
+  test('propagates StoppedError after releasing credentials', async () => {
+    const t = setup({ runError: new StoppedError() });
+    await expect(publishThreadPullRequest(t.input)).rejects.toBeInstanceOf(StoppedError);
+    expect(t.calls).toEqual(['acquire', 'release']);
+  });
+  test('release failure warns without changing the result', async () => {
+    const t = setup({ releaseError: new Error('release failed') });
+    expect(await publishThreadPullRequest(t.input)).toEqual({ url: 'https://github.com/o/r/pull/12', number: 12, created: true });
+    expect(t.warnings).toHaveLength(1);
+  });
+});
