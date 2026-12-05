@@ -38,6 +38,7 @@ function deferred<T = void>() {
 function setup(options: {
   send?: (text: string) => AsyncGenerator<SessionEvent>;
   answer?: AgentSession['answer'];
+  steer?: AgentSession['steer'];
   holdDrain?: boolean;
   holdOpen?: boolean;
   holdClose?: boolean;
@@ -84,6 +85,7 @@ function setup(options: {
       answers.push({ requestId, answer: answer as { text: string } | { decision: 'allow' | 'deny' } });
       return options.answer?.(requestId, answer) ?? 'accepted';
     },
+    steer: (text) => { calls.push(`steer:${text}`); return options.steer?.(text) ?? { status: 'unsupported' }; },
     cancel: () => { calls.push('cancel'); },
     close: async () => { calls.push('close'); if (options.holdClose) await closeGate.promise; },
   };
@@ -134,6 +136,21 @@ const running = (context: ReturnType<typeof setup>) => startThreadRun(context, j
 afterAll(async () => { await Promise.all(roots.map((path) => rm(path, { recursive: true, force: true }))); });
 
 describe('ThreadJobRun commands and cancellation (US-005)', () => {
+  test('US-006 AC-1/2: accepted steer acknowledges immediately and records eventual result', async () => {
+    const applied = deferred<boolean>();
+    const turn = deferred<void>();
+    const context = setup({ send: async function* () { await turn.promise; yield completed; }, steer: () => ({ status: 'accepted', applied: applied.promise }) as never });
+    const { started } = await running(context);
+    context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'next' });
+    expect(await eventually(() => context.sent.includes('next'))).toBe(true);
+    expect(context.run.command('THREAD_STEER', { messageId: 'm1', text: 'use X' })).toEqual({ result: 'ok' });
+    expect(context.calls).toContain('steer:use X');
+    applied.resolve(true);
+    expect(await eventually(async () => (await Bun.file(join(context.jobDir, 'thread-events.jsonl')).text()).includes('"type":"steer_result"'))).toBe(true);
+    expect((await Bun.file(join(context.jobDir, 'thread-events.jsonl')).text()).split('\n').some((line) => line.includes('"type":"steer_result"') && line.includes('"messageId":"m1"') && line.includes('"applied":true'))).toBe(true);
+    context.run.halt(); await started; context.journal.close();
+  });
+
   test('US-005 AC-1: THREAD_INPUT sends its text to the session', async () => {
     const context = setup(); const { started } = await running(context);
     expect(context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'next' })).toEqual({ result: 'ok' });
