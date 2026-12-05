@@ -3,7 +3,8 @@ import * as Vue from 'vue'
 import { defineComponent, h, ref } from 'vue'
 import { useField } from 'vee-validate'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
-import { enI18n, i18nStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
+import type { FakeNode } from '../helpers/mount-sfc'
+import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import { projectPermissionsStub } from '../helpers/permission-nav'
 import * as apiModule from '../../composables/useApi'
 
@@ -53,6 +54,10 @@ function mountPage(query: Record<string, unknown> = { ticket: 'WEB-3' }, permiss
   const settle = async () => { for (let i=0;i<6;i++) { await new Promise(r=>setImmediate(r)); await Vue.nextTick() } }
   return { ...mounted, get, post, settle, projectPermissions }
 }
+const mustNode = (node: FakeNode | undefined, label: string): FakeNode => {
+  if (!node) throw new Error(`Missing ${label}`)
+  return node
+}
 const fieldValue = (app: ReturnType<typeof mountPage>, name: string) => app.one(`[data-testid="thread-new-${name === 'firstMessage' ? 'first-message' : name}"]`)?.props.value
 
 describe('project new-thread ticket prefill', () => {
@@ -68,10 +73,10 @@ describe('project new-thread ticket prefill', () => {
   test('AC-5, AC-6: submits the prefilled values and sends the same first message', async () => {
     const m = mountPage()
     await m.settle()
-    const repo = m.one('[data-testid="thread-new-repo"]')!
+    const repo = mustNode(m.one('[data-testid="thread-new-repo"]'), 'repository select')
     ;(repo.props.onChange as (e: unknown) => void)({ target: { value: 'r1' } })
     await Vue.nextTick()
-    const form = m.one('form')!
+    const form = mustNode(m.one('form'), 'create form')
     await (form.props.onSubmit as (e: { preventDefault: () => void }) => Promise<void>)({ preventDefault: jest.fn() })
     expect(m.post.mock.calls[0]).toMatchObject(['/projects/web/threads', { title: 'WEB-3: Add CSV export', feature: 'web-3-add-csv-export' }])
     expect(m.post.mock.calls[1]).toMatchObject(['/projects/web/threads/th9/messages', { text: 'WEB-3: Add CSV export\n\nExport rows\n\nTicket: https://koda.test/web/tickets/WEB-3' }])
@@ -81,9 +86,9 @@ describe('project new-thread ticket prefill', () => {
     const answer = deferred<unknown>()
     const m = mountPage({ ticket: 'WEB-3' }, ['thread.create'], false, answer.promise)
     await m.settle()
-    const title = m.one('[data-testid="thread-new-title"]')!
+    const title = mustNode(m.one('[data-testid="thread-new-title"]'), 'title input')
     ;(title.props.onInput as (e: unknown) => void)({ target: { value: 'Mine' } })
-    const feature = m.one('[data-testid="thread-new-feature"]')!
+    const feature = mustNode(m.one('[data-testid="thread-new-feature"]'), 'feature input')
     ;(feature.props.onInput as (e: unknown) => void)({ target: { value: 'mine' } })
     answer.resolve(ticket)
     await m.settle()
