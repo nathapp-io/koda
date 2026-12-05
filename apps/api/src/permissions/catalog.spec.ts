@@ -173,6 +173,7 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'system.flow.advance': 'any',
   'system.flow.ticket': 'any',
   'system.thread-pr-review.dispatch': 'any',
+  'system.thread-waiting.start': 'any',
   // review-1119 US-002: the nightly webhook-delivery and audit purges.
   'system.webhook-delivery.retention': 'any',
   'system.audit.retention': 'any',

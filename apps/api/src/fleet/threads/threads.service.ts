@@ -280,6 +280,31 @@ export class ThreadsService {
     return this.threads.discard(projectId, threadId, userId, canOperate);
   }
 
+  /**
+   * thread-steer US-005: the author — or, in a project thread, an any-row `thread.message.send` holder — removes one
+   * of the thread's `waiting` messages. `canOperate` is that any-row grant, decided by the route command; the message's
+   * own author is the row check the repository makes under the send's locks.
+   */
+  async discardMessage(projectId: string, threadId: string, messageId: string, userId: string, canOperate = false): Promise<{ message: ChatMessageRecord }> {
+    return { message: await this.threads.discardMessage({ scope: { kind: 'project', projectId }, threadId, messageId, userId, canOperate }) };
+  }
+
+  /**
+   * thread-steer US-004: starts the turn a thread's `waiting` messages asked for. `ThreadWaitingListener` calls it after
+   * the check that leaves those messages behind commits; there is no caller principal, because the batch runs as the
+   * lead message's stored author — which the repository reads from the row, together with the send checks it applies.
+   *
+   * The repository context is resolved here, before the start's transaction: the forge read must not run under its
+   * locks (1c-D1). A start that cannot proceed answers quietly — it either leaves the batch for the next check or
+   * errors it on the thread — so there is nothing to return.
+   */
+  async startWaitingTurn(threadId: string): Promise<void> {
+    const ref = await this.threads.waitingTurnRef(threadId);
+    if (ref === null) return;
+    const repoContext = await this.projectBrief.resolveRepoContext(await this.repoIdForThread(ref.projectId, ref));
+    await this.threads.startWaitingTurn({ threadId, repoContext, assertServed: (need) => this.assertThreadServed(need) });
+  }
+
   async sendMessage(projectId: string, threadId: string, userId: string, input: SendMessageDto, canOperate = false): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }> {
     return (await this.prepareSendMessage(projectId, threadId, userId, input, canOperate))();
   }
@@ -306,7 +331,7 @@ export class ThreadsService {
    * project's anchor repository for a PROJECT thread — the same repo its job lands on — and null when the project has
    * no fleet repo. Both are read at their own default branch (inside `ProjectBriefService`), never the thread's baseRef.
    */
-  private async repoIdForThread(projectId: string, thread: ChatThreadRecord): Promise<string | null> {
+  private async repoIdForThread(projectId: string, thread: Pick<ChatThreadRecord, 'kind' | 'repoId'>): Promise<string | null> {
     if (thread.kind !== 'PROJECT') return thread.repoId;
     return (await this.repos.findAnchor(projectId))?.id ?? null;
   }

@@ -189,6 +189,10 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // publisher's behalf. Its own key, so a grant or policy for the repo-wide auto-review dispatch
   // (`system.pr-review.dispatch`) never reaches the thread path.
   'system.thread-pr-review.dispatch': 'any',
+  // thread-steer US-004: the listener that starts a thread's waiting turn. Its own key, so the writes it
+  // owns (the messages it makes `pending`, the turn it dispatches) are recorded as the system component
+  // that made them — never as the runner whose sync request emitted the check.
+  'system.thread-waiting.start': 'any',
   // review-1119 US-002: the two nightly retention purges of this story. Their system actor ids
   // (`webhook-delivery`, `audit`) are derived from the key's second segment.
   'system.webhook-delivery.retention': 'any',

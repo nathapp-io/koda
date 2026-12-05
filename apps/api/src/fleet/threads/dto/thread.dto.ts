@@ -130,7 +130,7 @@ export class QueuedTurnDto {
 }
 
 export class ThreadDetailDto extends ThreadDto {
-  @ApiProperty({ enum: ['disabled', 'archived', 'costCap', 'budgetPaused', 'runnerOffline', 'runnerOutdated', 'closing', 'turnRunning'], nullable: true }) sendRefusal: ThreadSendRefusal | null;
+  @ApiProperty({ enum: ['disabled', 'archived', 'costCap', 'budgetPaused', 'runnerOffline', 'runnerOutdated', 'closing', 'turnRunning', 'inputQueueFull'], nullable: true }) sendRefusal: ThreadSendRefusal | null;
   @ApiProperty({ type: 'object', properties: { plan: { type: 'object', nullable: true, additionalProperties: true }, run: { type: 'object', nullable: true, additionalProperties: true } } }) handoff: ChatThreadHandoff;
   @ApiProperty({ type: [PendingActionDto], description: 'The thread\'s PENDING actions, oldest first (2a-D12)' }) pendingActions: PendingActionDto[];
   @ApiProperty({ type: QueuedTurnDto, nullable: true }) queuedTurn: QueuedTurnDto | null;
@@ -189,6 +189,11 @@ export class SendMessageDto {
 export class SendMessageResultDto {
   @ApiProperty({ type: ChatMessageDto }) message: ChatMessageDto;
   @ApiProperty({ nullable: true }) jobId: string | null;
+}
+
+/** thread-steer US-005: the message a discard took out of the thread's queue, as it now reads (`discarded`). */
+export class DiscardMessageResultDto {
+  @ApiProperty({ type: ChatMessageDto }) message: ChatMessageDto;
 }
 
 export class ChangeThreadModeDto {

@@ -162,12 +162,16 @@ describeDb('US-005 thread send HTTP guards', () => {
     expect(res.body.message).toContain('closing');
   });
 
-  it('US-005 AC12: refuses while a thread message is pending', async () => {
+  it('US-005 AC12: a send while a thread message is pending waits for the next turn (thread-steer US-002)', async () => {
     const thread = await makeThread();
     await db.chatThread.update({ where: { id: thread.id }, data: { nextSeq: 2 } });
     await db.chatMessage.create({ data: { threadId: thread.id, seq: 1, role: 'user', authorUserId: world.ids.dev, content: 'pending', status: 'pending' } });
-    const res = await send(thread.id).expect(409);
-    expect(res.body.message).toContain('turn');
+    // thread-steer US-002: a turn in flight no longer refuses the send. With no RUNNING job to steer, it waits and
+    // starts no turn of its own, so the thread still holds exactly one open message.
+    const res = await send(thread.id).expect(201);
+    expect(message(res)).toMatchObject({ message: { status: 'waiting' }, jobId: null });
+    expect(await db.chatMessage.count({ where: { threadId: thread.id, status: 'pending' } })).toBe(1);
+    expect(await db.fleetCommand.count({ where: { type: 'THREAD_STEER' } })).toBe(0);
   });
 
   it('US-005 AC13: rejects text larger than 32 KiB in UTF-8 bytes', async () => {

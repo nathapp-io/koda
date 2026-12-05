@@ -146,10 +146,10 @@ const MARKERS: Record<string, Component> = {
   FleetThreadsThreadControls: marker('page-thread-controls', ['isCreator', 'maxCostUsd']),
   ThreadKodaToolsNotice: marker('page-thread-koda-tools-notice'),
   FleetThreadsThreadKodaToolsNotice: marker('page-thread-koda-tools-notice'),
-  ThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath']),
-  FleetThreadsThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath']),
-  ThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages']),
-  FleetThreadsThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages']),
+  ThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath', 'discardAuthority']),
+  FleetThreadsThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath', 'discardAuthority']),
+  ThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages', 'turnRunning', 'backendKind', 'hasWaitingMessage']),
+  FleetThreadsThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages', 'turnRunning', 'backendKind', 'hasWaitingMessage']),
   ThreadActionBar: marker('page-thread-action-bar'),
   FleetThreadsThreadActionBar: marker('page-thread-action-bar'),
   ThreadStaleBanner: marker('page-thread-stale-banner'),
@@ -205,6 +205,20 @@ interface PostCall {
   body: unknown
 }
 
+/**
+ * thread-steer US-007: a timeline that fires the discard a waiting message's control would. The page must relay it to
+ * the controller, which owns the scope-aware route.
+ */
+function discardTimelineMarker(): Component {
+  return defineComponent({
+    name: 'DiscardTimelineMarker',
+    emits: ['discard'],
+    setup(_props: unknown, { emit }: { emit: (event: string, id: string) => void }) {
+      return () => h('button', { 'data-testid': 'page-timeline-discard', onClick: () => emit('discard', 'm2') }, 'discard m2')
+    },
+  })
+}
+
 interface CapturedHead {
   title?: unknown
 }
@@ -243,6 +257,11 @@ function mountPage(over: {
   /** true registers the real thread components (the composer/controls interaction specs). */
   real?: boolean
   timelineMarker?: boolean
+  /**
+   * thread-steer US-007: registers a timeline that only fires `discard` for m2, so the page's relay to the controller
+   * is what a test sees (the real ThreadTimeline is covered by tests/components/thread-timeline.spec.ts).
+   */
+  timelineDiscardMarker?: boolean
   /** The keys `GET /me/permissions?project=acme` answers with (US-012 F2: the home project's permission set). */
   permissionKeys?: string[]
   /** 'resolve' (default) | 'pending' | 'reject': how the home project's permissions answer. */
@@ -252,6 +271,11 @@ function mountPage(over: {
    * is a global permission, so the composer's attach gate reads this second, scope-less read.
    */
   globalPermissionKeys?: string[]
+  /**
+   * branch fix B4: what the discard route answers instead of the default empty object — `ApprovalPendingFilter`
+   * answers the approval request for a held write.
+   */
+  discardAnswer?: () => unknown
 } = {}): PageMount {
   const thread = over.thread ?? workspaceThread()
   const paths: string[] = []
@@ -291,6 +315,7 @@ function mountPage(over: {
     if (path === '/threads/t1/messages' && over.sendError !== undefined) throw over.sendError
     if (path === '/threads/t1/messages' && over.sendAnswer !== undefined) return over.sendAnswer()
     if (path === '/threads/t1/messages') return { message: message({ content: String((body as { text?: unknown } | undefined)?.text ?? '') }) }
+    if (path === '/threads/t1/messages/m2/discard' && over.discardAnswer !== undefined) return over.discardAnswer()
     return {}
   })
   const patch = jest.fn(async () => ({}))
@@ -314,8 +339,11 @@ function mountPage(over: {
     refresh: async (): Promise<void> => undefined,
   }))
 
+  const timeline = over.timelineDiscardMarker === true ? discardTimelineMarker() : null
   const app = mountSfc(pageFile, {
-    components: over.real === true ? { ...uiStubs, ...realComponents(over.timelineMarker === true) } : { ...uiStubs, ...MARKERS },
+    components: over.real === true
+      ? { ...uiStubs, ...realComponents(over.timelineMarker === true) }
+      : { ...uiStubs, ...MARKERS, ...(timeline === null ? {} : { ThreadTimeline: timeline, FleetThreadsThreadTimeline: timeline }) },
     alias: { '~/composables/useApi': apiModule },
     globals: {
       ref, computed, watch, nextTick,
@@ -922,5 +950,118 @@ describe('US-014 AC-10: pages/threads/[id].vue — composer image wiring', () =>
     await denied.settle()
     expect(markerProp(denied.app, 'page-thread-composer', 'canUploadImages')).toBe(false)
     denied.app.unmount()
+  })
+})
+
+/**
+ * thread-steer US-007: the WORKSPACE page hands the composer the same turn context as the project page (a running turn,
+ * its backend kind, whether a message waits) and relays a waiting message's discard to the controller, which builds the
+ * workspace route `/threads/:id/messages/:messageId/discard` from its own `threadPath`.
+ */
+describe('US-007 thread-steer: pages/threads/[id].vue — composer hint context and message discard', () => {
+  test('US-007 AC-3: a running turn on a native thread reaches the composer with its backend kind', async () => {
+    const m = mountPage({
+      thread: workspaceThread({ backend: { kind: 'native' } }),
+      messages: [message({ id: 'm1', seq: 1, status: 'streaming', content: 'working' })],
+    })
+    await m.settle()
+
+    expect(markerProp(m.app, 'page-thread-composer', 'turnRunning')).toBe(true)
+    expect(markerProp(m.app, 'page-thread-composer', 'backendKind')).toBe('native')
+    expect(markerProp(m.app, 'page-thread-composer', 'hasWaitingMessage')).toBe(false)
+    m.app.unmount()
+  })
+
+  test('US-007 AC-4: an ACP thread hands its own backend kind to the composer', async () => {
+    const m = mountPage({
+      thread: workspaceThread({ backend: { kind: 'acp', agent: 'codex' } }),
+      messages: [message({ id: 'm1', seq: 1, status: 'streaming', content: 'working' })],
+    })
+    await m.settle()
+
+    expect(markerProp(m.app, 'page-thread-composer', 'backendKind')).toBe('acp')
+    m.app.unmount()
+  })
+
+  test('US-007: a waiting message reaches the composer as hasWaitingMessage without a running turn', async () => {
+    const m = mountPage({
+      messages: [
+        message({ id: 'm1', seq: 1, status: 'complete', content: 'done' }),
+        message({ id: 'm2', seq: 2, role: 'user', status: 'waiting', content: 'next please' }),
+      ],
+    })
+    await m.settle()
+
+    expect(markerProp(m.app, 'page-thread-composer', 'hasWaitingMessage')).toBe(true)
+    expect(markerProp(m.app, 'page-thread-composer', 'turnRunning')).toBe(false)
+    m.app.unmount()
+  })
+
+  test('US-007 AC-8: a discard from the transcript posts the workspace discard route and refreshes the messages', async () => {
+    const m = mountPage({
+      timelineDiscardMarker: true,
+      messages: [
+        message({ id: 'm1', seq: 1, status: 'complete', content: 'done' }),
+        message({ id: 'm2', seq: 2, role: 'user', status: 'waiting', content: 'next please' }),
+      ],
+    })
+    await m.settle()
+    const readsBefore = m.paths.filter(path => path === '/threads/t1/messages').length
+
+    const button = byTestId(m.app, 'page-timeline-discard')
+    expect(button).toBeDefined()
+    if (button === undefined) return
+    click(button)
+    await m.settle()
+
+    expect(m.posts).toContainEqual({ path: '/threads/t1/messages/m2/discard', body: {} })
+    // The transcript is re-read, so the message shows its new `discarded` state.
+    expect(m.paths.filter(path => path === '/threads/t1/messages').length).toBeGreaterThan(readsBefore)
+    m.app.unmount()
+  })
+
+  /**
+   * branch fix B5: the workspace discard route declares the GLOBAL `thread.workspace.message.send` key, so the page
+   * resolves the viewer's two grants from the scope-less permission read and hands them to the transcript. While those
+   * keys are unknown the authority is closed, which is what hides the control.
+   */
+  test.each([
+    [['thread.workspace.message.send'], true, true],
+    [['thread.workspace.message.send.own'], false, true],
+    [[], false, false],
+  ] as const)('B5: the page hands the transcript the global send grants (%j)', async (keys, anyRow, ownRow) => {
+    const m = mountPage({ globalPermissionKeys: [...keys] })
+    await m.settle()
+
+    expect(markerProp(m.app, 'page-thread-timeline', 'discardAuthority'))
+      .toEqual({ userId: 'u1', anyRow, ownRow })
+    m.app.unmount()
+  })
+
+  /**
+   * branch fix B4: the discard route is approval-gated, so a held discard answers the approval request and nothing was
+   * discarded. The page names that request, and toasts no error.
+   */
+  test('B4: a held workspace discard names the approval request and toasts no error', async () => {
+    const m = mountPage({
+      timelineDiscardMarker: true,
+      messages: [message({ id: 'm2', seq: 2, role: 'user', status: 'waiting', content: 'next please' })],
+      discardAnswer: () => ({
+        id: 'approval-1', permissionKey: 'thread.workspace.message.send', projectId: null, actorType: 'USER',
+        actorId: 'u1', onBehalfOfType: null, onBehalfOfId: null, origin: 'rest', redeem: false, requiredMode: 'human',
+        status: 'pending', satisfiedBy: null, approverType: null, approverId: null, expiresAt: null, decidedAt: null,
+        settledAt: null, createdAt: '2026-12-05T00:00:00.000Z',
+      }),
+    })
+    await m.settle()
+
+    const button = byTestId(m.app, 'page-timeline-discard')
+    if (button === undefined) throw new Error('the discard marker never rendered')
+    click(button)
+    await m.settle()
+
+    expect(m.toasts.successes).toEqual(['fleet.threads.message.discardPendingApproval'])
+    expect(m.toasts.errors).toEqual([])
+    m.app.unmount()
   })
 })

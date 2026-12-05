@@ -86,7 +86,13 @@ describe('PrismaFleetJobRepository.findThreadAssign delivery text (2aw US-001)',
     request: { status: over.status ?? 'rejected', result: over.result ?? null },
   });
 
-  const stub = (opts: { initialMessageId: string | null; delivered?: ReturnType<typeof noteRow>[]; content?: string }) => {
+  const stub = (opts: {
+    initialMessageId: string | null;
+    delivered?: ReturnType<typeof noteRow>[];
+    content?: string;
+    /** thread-steer US-004: the messages joined into the lead's turn, already in `seq` order. */
+    joined?: Array<{ id: string; content: string; images?: unknown[] }>;
+  }) => {
     const fleetThreadTurn = {
       findUnique: vi.fn(async () => ({
         jobId: 'j1', threadId: 't1', action: 'SESSION', initialMessageId: opts.initialMessageId, instructions: 'go',
@@ -99,15 +105,15 @@ describe('PrismaFleetJobRepository.findThreadAssign delivery text (2aw US-001)',
         return Object.fromEntries(Object.keys(args.select).map((k) => [k, row[k]]));
       }),
     };
+    // thread-steer US-004: the turn's lead and the messages joined into it are one read, in `seq` order.
     const chatMessage = {
-      findUnique: vi.fn(async (args: { select: Record<string, boolean> }) => {
-        const row: Record<string, unknown> = { id: opts.initialMessageId, content: opts.content ?? 'go' };
-        return Object.fromEntries(Object.keys(args.select).map((k) => [k, row[k]]));
-      }),
+      findMany: vi.fn(async (args: { select: Record<string, boolean> }) =>
+        [{ id: opts.initialMessageId, content: opts.content ?? 'go', images: [] }, ...(opts.joined ?? [])]
+          .map((row) => Object.fromEntries(Object.keys(args.select).map((k) => [k, (row as Record<string, unknown>)[k] ?? []])))),
     };
     const assistantActionRequest = { findMany: vi.fn(async () => opts.delivered ?? []) };
     const repo = new PrismaFleetJobRepository({ client: { fleetThreadTurn, chatThread, chatMessage, assistantActionRequest } } as never);
-    return { repo, assistantActionRequest };
+    return { repo, assistantActionRequest, chatMessage };
   };
 
   it('delivers the notes of the actions delivered on the initial message, in order, above the content', async () => {
@@ -149,6 +155,23 @@ describe('PrismaFleetJobRepository.findThreadAssign delivery text (2aw US-001)',
     expect(second?.initialMessage).toEqual(first?.initialMessage);
     expect(assistantActionRequest.findMany).toHaveBeenCalledTimes(2);
     expect(assistantActionRequest).not.toHaveProperty('update');
+  });
+
+  it('US-004: joins the messages the batch added to the lead with a blank line, in seq order', async () => {
+    const { repo } = stub({ initialMessageId: 'm1', content: 'alpha', joined: [{ id: 'm2', content: 'beta', images: [] }] });
+
+    expect((await repo.findThreadAssign('j1'))?.initialMessage).toEqual({ messageId: 'm1', text: 'alpha\n\nbeta' });
+  });
+
+  it('US-004: reads the batch by the lead and the messages whose batchLeadId is it, ordered by seq', async () => {
+    const { repo, chatMessage } = stub({ initialMessageId: 'm1', joined: [] });
+
+    await repo.findThreadAssign('j1');
+
+    expect(chatMessage.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { OR: [{ id: 'm1' }, { batchLeadId: 'm1' }] },
+      orderBy: { seq: 'asc' },
+    }));
   });
 
   it('AC-10: reads no actions and answers initialMessage null when the turn has no initial message', async () => {

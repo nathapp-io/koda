@@ -1499,6 +1499,8 @@
         "placeholder": "给线程发消息…",
         "send": "发送",
         "stop": "停止",
+        "steerHint": "将引导正在进行的这一轮",
+        "waitHint": "将在这一轮结束后运行",
         "readOnly": "你可以阅读该线程，但只有创建者可以发送消息。",
         "pendingApproval": "消息等待审批：{id}"
       },
@@ -1563,7 +1565,15 @@
         "tooLong": "消息长度不能超过 32768 字节。",
         "system": "系统消息",
         "you": "你",
-        "assistant": "助手"
+        "assistant": "助手",
+        "discard": "丢弃",
+        "discardPendingApproval": "丢弃操作待审批：{id}",
+        "state": {
+          "steering": "正在引导…",
+          "steered": "已引导这一轮",
+          "waiting": "等待这一轮结束",
+          "discarded": "已丢弃"
+        }
       },
       "action": {
         "title": "助手请求运行 {tool}",
@@ -1581,7 +1591,8 @@
         "runnerOffline": "执行机离线。",
         "runnerOutdated": "执行机版本过旧。",
         "closing": "正在关闭会话，正在重试。",
-        "turnRunning": "对话正在进行，请先停止再发送新消息。"
+        "turnRunning": "对话正在进行，请先停止再发送新消息。",
+        "inputQueueFull": "该线程排队的消息过多，请等待其中一条运行。"
       },
       "pr": {
         "link": "草稿 PR #{number}",

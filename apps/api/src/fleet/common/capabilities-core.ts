@@ -178,7 +178,7 @@ function parseCredential(c: unknown, i: number): RunnerCredential {
 export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
   if (!isObj(raw)) fail('not an object');
   if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > MAX_CAPABILITIES_BYTES) fail('too large');
-  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadPublishPr, workspaceThreads, botReview, botFix, botRulings, providerVault, agentsRun } = raw;
+  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadPublishPr, threadSteer, workspaceThreads, botReview, botFix, botRulings, providerVault, agentsRun } = raw;
 
   if (
     !isObj(nax) || !isStr(nax.version) || !Array.isArray(nax.protocols) || nax.protocols.length === 0 ||
@@ -213,6 +213,8 @@ export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
   if (threadMcp !== undefined && threadMcp !== true) fail('threadMcp');
   // thread-publish-pr: strict capability flag; absent on runners without thread PR publishing support.
   if (threadPublishPr !== undefined && threadPublishPr !== true) fail('threadPublishPr');
+  // thread-steer: strict capability flag; absent on runners that cannot hand a text to the running turn.
+  if (threadSteer !== undefined && threadSteer !== true) fail('threadSteer');
   // Fleet PR review: strict capability flag, absent on older runners.
   if (botReview !== undefined && botReview !== true) fail('botReview');
   // Fleet PR fix: strict capability flag, absent on runners that cannot safely fix PRs.
@@ -248,6 +250,7 @@ export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
     ...(threadImages === true ? { threadImages: true as const } : {}),
     ...(threadMcp === true ? { threadMcp: true as const } : {}),
     ...(threadPublishPr === true ? { threadPublishPr: true as const } : {}),
+    ...(threadSteer === true ? { threadSteer: true as const } : {}),
     ...(workspaceThreads === true ? { workspaceThreads: true as const } : {}),
     ...(botReview === true ? { botReview: true as const } : {}),
     ...(botFix === true ? { botFix: true as const } : {}),

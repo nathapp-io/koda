@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import type { ThreadApprovalDecision } from '~/lib/thread-types'
-import { composerState, isTurnRunning, sessionLabel } from '~/lib/thread-view'
+import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~/lib/thread-view'
 
 /**
  * Fleet S5b 1d (US-006, 1d2-D12): the personal WORKSPACE thread page — the live header, the session
@@ -27,12 +27,18 @@ definePageMeta({ layout: 'default' })
 
 const route = useRoute()
 const threadId = route.params.id as string
+const { t } = useI18n()
 const controller = useWorkspaceThread(threadId)
 const runnerSummaries = useProjectRunnerSummaries()
 const toast = useAppToast()
+const auth = useAuth()
 
 /** The creator is the only possible viewer of a WORKSPACE thread, so a loaded thread is theirs. */
 const isCreator = computed(() => controller.thread.value !== null)
+/** thread-steer US-007: true while a message already waits for the running turn to end (the composer's hint reads it). */
+const hasWaiting = computed(() => hasWaitingMessage(controller.messages.value))
+/** thread-steer US-007: a running turn drives Stop, the tab title and the composer's hint from the same predicate. */
+const turnRunning = computed(() => isTurnRunning(controller.messages.value))
 /**
  * thread-agents-modes US-012: the session approvals the thread waits on. A WORKSPACE thread has no mode control — it
  * has no worktree to publish, so it is always `read`, and the API has no workspace mode route — but the same approval
@@ -53,6 +59,16 @@ const canDecideApprovals = computed(() => isCreator.value && homePermissions.per
  */
 const globalPermissions = useGlobalPermissions()
 const canUploadImages = computed(() => globalPermissions.permissions.value.has('thread.workspace.image.upload'))
+/**
+ * branch fix B5: who may take a waiting message back. The workspace discard route declares the GLOBAL
+ * `thread.workspace.message.send` key, and the repository re-checks the message's author, so the same two grants plus the
+ * viewer's id decide it. Both fail closed while the keys are unknown, which hides the control.
+ */
+const discardAuthority = computed(() => ({
+  userId: auth.user.value?.id ?? null,
+  anyRow: globalPermissions.permissions.value.has('thread.workspace.message.send'),
+  ownRow: globalPermissions.permissions.value.hasOwn('thread.workspace.message.send'),
+}))
 const uploadPath = '/thread-images'
 const imageBasePath = `/threads/${encodeURIComponent(threadId)}/images`
 
@@ -67,7 +83,7 @@ onBeforeUnmount(() => {
 })
 
 useHead(() => ({
-  title: isTurnRunning(controller.messages.value) ? `• ${controller.thread.value?.title ?? ''}` : controller.thread.value?.title ?? '',
+  title: turnRunning.value ? `• ${controller.thread.value?.title ?? ''}` : controller.thread.value?.title ?? '',
 }))
 
 watch(() => controller.thread.value?.homeProject?.slug ?? null, (slug) => {
@@ -102,6 +118,21 @@ const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision): 
   controller.decideApproval(requestId, decision)
 const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.raiseCap(value))
 const onArchive = (): Promise<void> => runAction(() => controller.archive())
+/**
+ * thread-steer US-007: take back one waiting message from the transcript. The controller owns the workspace route
+ * (`/threads/:id/messages/:messageId/discard`) and refreshes the transcript, so the page only surfaces the answer.
+ *
+ * branch fix B4: the route is approval-gated, so a held discard answers with the approval request and the message is
+ * still waiting — the page names that request and toasts no error, exactly as the composer does for a held send.
+ */
+const onDiscardMessage = async (messageId: string): Promise<void> => {
+  const result = await controller.discardMessage(messageId)
+  if (result.pendingApproval !== undefined) {
+    toast.success(t('fleet.threads.message.discardPendingApproval', { id: result.pendingApproval }))
+    return
+  }
+  if (!result.ok) toast.error(extractApiError(result.error))
+}
 </script>
 
 <template>
@@ -133,7 +164,9 @@ const onArchive = (): Promise<void> => runAction(() => controller.archive())
         :can-answer="canDecideApprovals"
         :slug="controller.thread.value.homeProject?.slug ?? ''"
         :image-base-path="imageBasePath"
+        :discard-authority="discardAuthority"
         @answer="onAnswer"
+        @discard="onDiscardMessage"
       />
       <div v-if="pendingApprovals.length > 0" class="space-y-3" data-testid="thread-approvals">
         <FleetThreadsThreadApprovalCard
@@ -146,10 +179,13 @@ const onArchive = (): Promise<void> => runAction(() => controller.archive())
       </div>
       <FleetThreadsThreadComposer
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend: isCreator })"
-        :show-stop="homePermissions.permissions.value.hasOwn('thread.stop') && isTurnRunning(controller.messages.value)"
+        :show-stop="homePermissions.permissions.value.hasOwn('thread.stop') && turnRunning"
         :send="onSend"
         :upload-path="uploadPath"
         :can-upload-images="canUploadImages"
+        :turn-running="turnRunning"
+        :backend-kind="controller.thread.value.backend.kind"
+        :has-waiting-message="hasWaiting"
         @stop="onStop"
       />
     </template>

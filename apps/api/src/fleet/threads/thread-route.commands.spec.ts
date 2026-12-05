@@ -11,7 +11,7 @@ describe('ThreadRouteCommands', () => {
     const registry = new ApprovalCommandRegistry();
     const principal = { id: 'a1', actorType: 'agent', slug: 'agent', status: 'ACTIVE', capabilities: [] } satisfies AgentPrincipal;
     const loader = { forContext: vi.fn().mockResolvedValue(principal) };
-    const threads = { create: vi.fn().mockResolvedValue({ id: 't1' }), updateCap: vi.fn().mockResolvedValue({ id: 't1' }), archive: vi.fn(), get: vi.fn().mockResolvedValue({ id: 't1', status: 'ARCHIVED' }), plan: vi.fn().mockResolvedValue({ job: { id: 'j1' } }), run: vi.fn().mockResolvedValue({ job: { id: 'j2' } }), stop: vi.fn().mockResolvedValue(undefined), endSession: vi.fn().mockResolvedValue(undefined), answer: vi.fn().mockResolvedValue(undefined), decide: vi.fn().mockResolvedValue(undefined), publish: vi.fn().mockResolvedValue({ jobId: 'jp1' }), discard: vi.fn().mockResolvedValue({ jobId: 'jd1' }) };
+    const threads = { create: vi.fn().mockResolvedValue({ id: 't1' }), updateCap: vi.fn().mockResolvedValue({ id: 't1' }), archive: vi.fn(), get: vi.fn().mockResolvedValue({ id: 't1', status: 'ARCHIVED' }), plan: vi.fn().mockResolvedValue({ job: { id: 'j1' } }), run: vi.fn().mockResolvedValue({ job: { id: 'j2' } }), stop: vi.fn().mockResolvedValue(undefined), endSession: vi.fn().mockResolvedValue(undefined), answer: vi.fn().mockResolvedValue(undefined), decide: vi.fn().mockResolvedValue(undefined), publish: vi.fn().mockResolvedValue({ jobId: 'jp1' }), discard: vi.fn().mockResolvedValue({ jobId: 'jd1' }), discardMessage: vi.fn().mockResolvedValue({ message: { id: 'm1', status: 'discarded' } }) };
     const sendResult = { message: { id: 'm1' }, jobId: 'j1', deduplicated: false };
     const mutate = vi.fn().mockResolvedValue(sendResult);
     const messageThreads = { ...threads, sendMessage: vi.fn().mockResolvedValue(sendResult), prepareSendMessage: vi.fn().mockResolvedValue(mutate) };
@@ -197,6 +197,30 @@ describe('ThreadRouteCommands', () => {
     expect(permissions.can).toHaveBeenCalledExactlyOnceWith(principal, 'thread.discard', { projectId: 'p1' });
     expect(threads.discard).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', false);
     expect(command.toResult?.(result)).toEqual({ jobId: 'jd1' });
+  });
+
+  it('thread-steer US-005: registers the message-discard variant under the send key', () => {
+    const { registry } = build();
+    expect(registry.get('thread.message.send', THREAD_ROUTE_VARIANTS.messageDiscard)).toMatchObject({
+      key: 'thread.message.send', variant: 'rest:threads.message-discard',
+    });
+  });
+
+  it('thread-steer US-005: the discard command parses the thread and message ids and recomputes the any-row key', async () => {
+    const { registry, threads, permissions, principal } = build();
+    const command = registry.get('thread.message.send', THREAD_ROUTE_VARIANTS.messageDiscard);
+    if (!command) throw new Error('Missing message-discard command');
+    permissions.can.mockResolvedValue({ allowed: true });
+
+    const result = await command.execute(command.parse({ slug: 'web', projectId: 'p1', id: 't1', messageId: 'm1' }));
+
+    expect(permissions.can).toHaveBeenCalledExactlyOnceWith(principal, 'thread.message.send', { projectId: 'p1' });
+    expect(threads.discardMessage).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'm1', 'a1', true);
+    expect(command.toResult?.(result)).toEqual({ message: { id: 'm1', status: 'discarded' } });
+    // A route id that is missing or unreadable is invalid input, before any work runs.
+    for (const input of [{ slug: 'web', projectId: 'p1', id: 't1' }, { slug: 'web', projectId: 'p1', id: 't1', messageId: '' }]) {
+      expect(() => command.parse(input)).toThrow(ValidationAppException);
+    }
   });
 
   it('archives before reading and stores the archived detail', async () => {

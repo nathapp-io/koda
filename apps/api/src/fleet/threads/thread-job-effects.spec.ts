@@ -1,7 +1,10 @@
+import { Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma } from '../../generated/prisma/client';
 import { FleetCommandType } from '../../common/enums';
 import type { FleetCommandRecord, FleetJobRecord } from '../jobs/domain/fleet-job.domain';
 import { ThreadJobEffects } from './thread-job-effects';
+import { THREAD_WAITING_CHECK } from './thread-waiting-check.event';
 
 function fakePrisma(opts: { threadPendingQuestion?: unknown; threadId?: string } = {}) {
   const thread = { id: opts.threadId ?? 'T', pendingQuestion: (opts.threadPendingQuestion ?? { requestId: 'q1', text: 'Which repo?', expiresAt: 'E' }) as unknown };
@@ -110,36 +113,36 @@ describe('ThreadJobEffects.onInputAck for a decision delivery (B3)', () => {
   it('B3: a rejected decision ack records the rejection on its pending request and returns a thread event', async () => {
     const { prisma, thread } = decisionPrisma({ pendingApprovals: [pendingApproval] });
 
-    const event = await new ThreadJobEffects(prisma).onInputAck(decisionCommand(), 'rejected', 'expired');
+    const events = await new ThreadJobEffects(prisma).onInputAck(decisionCommand(), 'rejected', 'expired');
 
     expect(thread.pendingApprovals).toEqual([
       { ...pendingApproval, delivery: { decision: 'allow', result: 'rejected', detail: 'expired', at: expect.any(String) } },
     ]);
-    expect(event).toMatchObject({ type: 'thread', threadId: 'T' });
+    expect(events).toEqual([expect.objectContaining({ type: 'thread', threadId: 'T' })]);
   });
 
   it('B3: an ok decision ack records the ok delivery too, so a reopened page shows it was delivered', async () => {
     const { prisma, thread } = decisionPrisma({ pendingApprovals: [pendingApproval] });
 
-    const event = await new ThreadJobEffects(prisma).onInputAck(decisionCommand({ requestId: 'q1', decision: 'deny' }), 'ok', '');
+    const events = await new ThreadJobEffects(prisma).onInputAck(decisionCommand({ requestId: 'q1', decision: 'deny' }), 'ok', '');
 
     expect(thread.pendingApprovals).toEqual([
       { ...pendingApproval, delivery: { decision: 'deny', result: 'ok', detail: null, at: expect.any(String) } },
     ]);
-    expect(event).toMatchObject({ type: 'thread', threadId: 'T' });
+    expect(events).toEqual([expect.objectContaining({ type: 'thread', threadId: 'T' })]);
   });
 
   it('B3: a decision for a request the session already resolved writes nothing and returns no event', async () => {
     const { prisma, chatThread } = decisionPrisma({ pendingApprovals: [{ ...pendingApproval, requestId: 'other' }] });
 
-    await expect(new ThreadJobEffects(prisma).onInputAck(decisionCommand(), 'rejected', 'expired')).resolves.toBeNull();
+    await expect(new ThreadJobEffects(prisma).onInputAck(decisionCommand(), 'rejected', 'expired')).resolves.toEqual([]);
     expect(chatThread.update).not.toHaveBeenCalled();
   });
 
   it('B3: a thread with no pending list writes nothing and returns no event', async () => {
     const { prisma, chatThread } = decisionPrisma();
 
-    await expect(new ThreadJobEffects(prisma).onInputAck(decisionCommand(), 'rejected', 'expired')).resolves.toBeNull();
+    await expect(new ThreadJobEffects(prisma).onInputAck(decisionCommand(), 'rejected', 'expired')).resolves.toEqual([]);
     expect(chatThread.update).not.toHaveBeenCalled();
   });
 
@@ -154,7 +157,7 @@ describe('ThreadJobEffects.onInputAck for a decision delivery (B3)', () => {
   it('B3 (control): a text answer ack records no delivery and returns no thread event', async () => {
     const { prisma, chatThread } = decisionPrisma({ pendingApprovals: [pendingApproval] });
 
-    await expect(new ThreadJobEffects(prisma).onInputAck(answerCommand(), 'ok', '')).resolves.toBeNull();
+    await expect(new ThreadJobEffects(prisma).onInputAck(answerCommand(), 'ok', '')).resolves.toEqual([]);
     expect(chatThread.update).not.toHaveBeenCalled();
   });
 });
@@ -223,10 +226,12 @@ const endedJob = (over: Partial<FleetJobRecord> = {}): FleetJobRecord => ({
   id: 'J', command: 'THREAD', threadId: 'T', state: 'CRASHED', ...over,
 } as FleetJobRecord);
 
-function endedPrisma(opts: { open?: Array<{ id: string }>; session?: unknown } = {}) {
+function endedPrisma(opts: { open?: Array<{ id: string }>; steering?: Array<{ id: string }>; session?: unknown } = {}) {
   const thread = { id: 'T', session: opts.session === undefined ? null : opts.session };
   const chatMessage = {
-    findMany: vi.fn(async () => opts.open ?? []),
+    // thread-steer US-003: the end reads the open batch first, then the messages still steering.
+    findMany: vi.fn(async ({ where }: { where: { status?: unknown } } = {}) =>
+      where?.status === 'steering' ? (opts.steering ?? []) : (opts.open ?? [])),
     updateMany: vi.fn(async () => ({ count: (opts.open ?? []).length })),
   };
   const chatThread = {
@@ -340,5 +345,191 @@ describe('ThreadJobEffects.onJobEnded (#264)', () => {
     expect(chatThread.updateMany).toHaveBeenCalledWith({
       where: { id: 'T' }, data: { pendingQuestion: Prisma.DbNull, pendingApprovals: Prisma.DbNull },
     });
+  });
+});
+
+/**
+ * thread-steer US-003: a steer acked rejected never reached the running turn, so its message waits for the next one,
+ * and the check that would start that turn follows the acknowledging commit. A message no longer steering is a
+ * replay: it changes nothing, like the fold's own replay protection.
+ */
+const steerAckCommand = (over: Partial<FleetCommandRecord> = {}): FleetCommandRecord => ({
+  ...answerCommand(),
+  type: FleetCommandType.THREAD_STEER,
+  payload: { messageId: 'm1', text: 'go left' },
+  ...over,
+});
+
+function steerPrisma(opts: { message?: { id: string; threadId: string; status: string } | null } = {}) {
+  const message = opts.message === undefined ? { id: 'm1', threadId: 'T', status: 'steering' } : opts.message;
+  const chatMessage = {
+    findUnique: vi.fn(async () => message),
+    // Prisma's own filter is the idempotence guard, so the fake honours the status in the where clause.
+    updateMany: vi.fn(async ({ where, data }: { where: { id: string; status: string }; data: { status: string } }) => {
+      if (!message || message.id !== where.id || message.status !== where.status) return { count: 0 };
+      Object.assign(message, data);
+      return { count: 1 };
+    }),
+  };
+  const fleetCommand = { update: vi.fn(async () => ({})) };
+  const client = { chatMessage, fleetCommand, fleetJob: { findUnique: vi.fn(async () => ({ id: 'J', threadId: 'T' })) } };
+  return { prisma: { client } as never, message, chatMessage, fleetCommand };
+}
+
+/** A transaction manager whose callbacks run only when the test says the owning transaction committed. */
+function deferringTx() {
+  const pending: Array<() => void | Promise<void>> = [];
+  const tx = {
+    isInTransaction: () => true,
+    afterCommit: (callback: () => void | Promise<void>) => { pending.push(callback); },
+    run: async <T>(fn: () => Promise<T>): Promise<T> => fn(),
+  };
+  const commit = async (): Promise<void> => { for (const callback of pending.splice(0)) await callback(); };
+  return { tx, commit, pending };
+}
+
+describe('ThreadJobEffects.onInputAck for THREAD_STEER (thread-steer US-003)', () => {
+  it('AC-5: a rejected steer ack turns its steering message waiting', async () => {
+    const { prisma, chatMessage } = steerPrisma();
+
+    await new ThreadJobEffects(prisma).onInputAck(steerAckCommand(), 'rejected', 'turn_over');
+
+    expect(chatMessage.updateMany).toHaveBeenCalledWith({ where: { id: 'm1', status: 'steering' }, data: { status: 'waiting' } });
+  });
+
+  it('AC-5: the changed message and the thread are the live events a rejected steer ack returns', async () => {
+    const { prisma } = steerPrisma();
+
+    const events = await new ThreadJobEffects(prisma).onInputAck(steerAckCommand(), 'rejected', 'turn_over');
+
+    expect(events.map((event) => event.type)).toEqual(['message', 'thread']);
+    expect(events[0]).toMatchObject({ type: 'message', messageId: 'm1', threadId: 'T' });
+    expect(events[1]).toMatchObject({ type: 'thread', threadId: 'T' });
+  });
+
+  it('AC-12: an ok steer ack rewrites the command payload to the message id and changes no status', async () => {
+    const { prisma, chatMessage, fleetCommand } = steerPrisma();
+
+    const events = await new ThreadJobEffects(prisma).onInputAck(steerAckCommand(), 'ok', '');
+
+    expect(fleetCommand.update).toHaveBeenCalledWith({ where: { id: 'cmd1' }, data: { payload: { messageId: 'm1' } } });
+    expect(chatMessage.updateMany).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+  });
+
+  it('a rejected steer ack whose message is no longer steering changes nothing (a replay)', async () => {
+    const { prisma, message, chatMessage } = steerPrisma({ message: { id: 'm1', threadId: 'T', status: 'steered' } });
+
+    const events = await new ThreadJobEffects(prisma).onInputAck(steerAckCommand(), 'rejected', 'turn_over');
+
+    expect(message.status).toBe('steered');
+    expect(chatMessage.updateMany).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+  });
+});
+
+describe('ThreadJobEffects.onInputAck for a rejected THREAD_INPUT batch (thread-steer US-003)', () => {
+  const inputAckCommand = (over: Partial<FleetCommandRecord> = {}): FleetCommandRecord =>
+    answerCommand({ type: FleetCommandType.THREAD_INPUT, payload: { messageId: 'm1', text: 'lead' }, ...over });
+
+  /** The input ack reads the lead (for its thread) and the messages joined to it before one bound write. */
+  function inputPrisma(opts: { lead?: { id: string; threadId: string } | null; joined?: Array<{ id: string }> } = {}) {
+    const chatMessage = {
+      findUnique: vi.fn(async () => (opts.lead === undefined ? { id: 'm1', threadId: 'T' } : opts.lead)),
+      findMany: vi.fn(async () => opts.joined ?? []),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+    };
+    const client = { chatMessage, fleetCommand: { update: vi.fn(async () => ({})) }, fleetJob: { findUnique: vi.fn(async () => ({ id: 'J', threadId: 'T' })) } };
+    return { prisma: { client } as never, chatMessage };
+  }
+
+  it('AC-14: errors the lead and every pending message joined to it', async () => {
+    const { prisma, chatMessage } = inputPrisma({ joined: [{ id: 'm2' }] });
+
+    const events = await new ThreadJobEffects(prisma).onInputAck(inputAckCommand(), 'rejected', 'input_failed');
+
+    expect(chatMessage.findMany).toHaveBeenCalledWith({ where: { batchLeadId: 'm1', status: 'pending' }, select: { id: true } });
+    expect(chatMessage.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['m1', 'm2'] } }, data: { status: 'errored', errorReason: 'input_failed' },
+    });
+    expect(events.map((event) => event.type)).toEqual(['message', 'message', 'thread']);
+    expect(events[0]).toMatchObject({ type: 'message', messageId: 'm1', threadId: 'T' });
+    expect(events[1]).toMatchObject({ type: 'message', messageId: 'm2', threadId: 'T' });
+  });
+
+  it('AC-14: an ok THREAD_INPUT ack errors nothing and returns no event', async () => {
+    const { prisma, chatMessage } = inputPrisma({ joined: [{ id: 'm2' }] });
+
+    const events = await new ThreadJobEffects(prisma).onInputAck(inputAckCommand(), 'ok', '');
+
+    expect(chatMessage.updateMany).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+  });
+});
+
+describe('ThreadJobEffects.onJobEnded steering recovery (thread-steer US-003)', () => {
+  it('AC-6: turns the steering messages waiting and keeps the ones already waiting', async () => {
+    const { prisma, chatMessage } = endedPrisma({ open: [{ id: 'm3' }], steering: [{ id: 'm1' }] });
+
+    const events = await new ThreadJobEffects(prisma).onJobEnded(endedJob({ state: 'COMPLETED' }));
+
+    expect(chatMessage.updateMany).toHaveBeenCalledWith({ where: { threadId: 'T', status: 'steering' }, data: { status: 'waiting' } });
+    expect(chatMessage.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ where: { threadId: 'T', status: 'waiting' } }));
+    expect(events.map((event) => event.type)).toEqual(['message', 'message', 'thread']);
+    expect(events[0]).toMatchObject({ type: 'message', threadId: 'T' });
+  });
+});
+
+describe('ThreadJobEffects waiting check (thread-steer US-003)', () => {
+  it('AC-11: the check for a rejected steer waits for the owning transaction to commit', async () => {
+    const { prisma } = steerPrisma();
+    const emitter = new EventEmitter2();
+    const listener = vi.fn();
+    emitter.on(THREAD_WAITING_CHECK, listener);
+    const { tx, commit } = deferringTx();
+
+    await new ThreadJobEffects(prisma, tx as never, emitter).onInputAck(steerAckCommand(), 'rejected', 'turn_over');
+
+    expect(listener).not.toHaveBeenCalled();
+    await commit();
+    expect(listener).toHaveBeenCalledWith({ threadId: 'T' });
+  });
+
+  it('AC-10: ending a THREAD job asks for the check after that transition commits', async () => {
+    const { prisma } = endedPrisma({ open: [] });
+    const emitter = new EventEmitter2();
+    const listener = vi.fn();
+    emitter.on(THREAD_WAITING_CHECK, listener);
+    const { tx, commit } = deferringTx();
+
+    await new ThreadJobEffects(prisma, tx as never, emitter).onJobEnded(endedJob({ state: 'COMPLETED' }));
+    expect(listener).not.toHaveBeenCalled();
+    await commit();
+
+    expect(listener).toHaveBeenCalledWith({ threadId: 'T' });
+  });
+
+  it('never asks for a check for a job that is not a THREAD job', async () => {
+    const { prisma } = endedPrisma({ open: [] });
+    const emitter = new EventEmitter2();
+    const listener = vi.fn();
+    emitter.on(THREAD_WAITING_CHECK, listener);
+
+    await new ThreadJobEffects(prisma, undefined, emitter).onJobEnded(endedJob({ command: 'RUN' }));
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('logs a failing check listener instead of throwing it into the committed caller', async () => {
+    const { prisma } = steerPrisma();
+    const emitter = new EventEmitter2();
+    emitter.on(THREAD_WAITING_CHECK, () => { throw new Error('listener failed'); });
+    const log = vi.spyOn(Logger.prototype, 'error');
+    log.mockClear();
+
+    await expect(new ThreadJobEffects(prisma, undefined, emitter).onInputAck(steerAckCommand(), 'rejected', 'turn_over')).resolves.toBeDefined();
+
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('listener failed'));
+    log.mockRestore();
   });
 });

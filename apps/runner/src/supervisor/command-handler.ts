@@ -208,6 +208,7 @@ export class CommandHandler {
       // Fleet S5a §4: every THREAD command reaches the thread run that holds the (job, epoch); the ack is
       // recorded, so a re-sent command id is answered from the record and never applied twice.
       case 'THREAD_INPUT':
+      case 'THREAD_STEER':
       case 'THREAD_ANSWER':
       case 'THREAD_STOP_TURN':
       case 'THREAD_CLOSE':

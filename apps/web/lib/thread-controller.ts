@@ -16,7 +16,7 @@ import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 import type { ThreadEventHandlers } from '~/lib/thread-event-stream'
 import type { ThreadHandoffBody } from '~/lib/thread-handoff-form'
 import type { ChatMessageDto, ThreadApprovalDecision, ThreadDetailDto, ThreadMode } from '~/lib/thread-types'
-import { applyDelta, isTurnRunning, mergeMessages, newClientMessageId, refetchAfterSeq } from '~/lib/thread-view'
+import { applyDelta, hasQueuedInput, isTurnRunning, mergeMessages, newClientMessageId, refetchAfterSeq } from '~/lib/thread-view'
 
 /** Messages per GET page (the API page size); a shorter page ends the load loop. */
 export const MESSAGES_PAGE_SIZE = 200
@@ -76,6 +76,11 @@ export interface ThreadController {
   stop: () => void
   /** thread-images US-014: the images the message carries, in send order; omitted for a text-only send. */
   send: (text: string, imageIds?: string[]) => Promise<ThreadActionResult>
+  /**
+   * thread-steer US-007: take back one message that waits for the running turn to end. The scope-aware path means a
+   * WORKSPACE thread discards over `/threads/:id/messages/:messageId/discard` all the same.
+   */
+  discardMessage: (messageId: string) => Promise<ThreadActionResult>
   stopTurn: () => Promise<ThreadActionResult>
   endSession: () => Promise<ThreadActionResult>
   answer: (requestId: string, text: string) => Promise<ThreadActionResult>
@@ -113,6 +118,13 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
   // loudly instead of requesting `/projects//threads/<id>`.
   const threadPath = deps.threadPath ?? apiPath`/projects/${deps.slug ?? ''}/threads/${deps.threadId}`
   const messagesPath = `${threadPath}/messages`
+  /**
+   * thread-steer (branch fix B4): the send key each discard route is gated on. A project thread discards under
+   * `thread.message.send`; a WORKSPACE thread names the global `thread.workspace.message.send`. The routes answer the
+   * approval summary instead of the result when the engine holds the write, and the key is how that answer is told
+   * apart from a 202 that really did the work.
+   */
+  const discardPermissionKey = deps.threadPath === undefined ? 'thread.message.send' : 'thread.workspace.message.send'
 
   let stream: { close: () => void } | null = null
   let pollTimer: unknown = null
@@ -246,9 +258,16 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
     pollTimer = deps.setTimer(pollOnce, POLL_INTERVAL_MS)
   }
 
+  /**
+   * thread-steer US-007: a turn is open while a message is in flight — or while the thread holds queued input
+   * (`steering` / `waiting`), which the thread still owes a turn to. Both halves drive the polling fallback and the
+   * `thread`-event refetch: the page must keep up while a person waits for their queued message to run.
+   */
+  const turnOpen = (): boolean => isTurnRunning(messages.value) || hasQueuedInput(messages.value)
+
   const pollOnce = (): void => {
     pollTimer = null
-    if (!started || live.value || !isTurnRunning(messages.value)) return
+    if (!started || live.value || !turnOpen()) return
     inBackground(refreshMessages)
     inBackground(reloadThread)
     armPoll()
@@ -262,11 +281,11 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
   }
 
   /**
-   * The polling fallback: while `live` is false and a turn is running, poll every
-   * `POLL_INTERVAL_MS`; stop as soon as either condition ends.
+   * The polling fallback: while `live` is false and a turn is open, poll every `POLL_INTERVAL_MS`; stop as soon as
+   * either condition ends.
    */
   const syncPolling = (): void => {
-    if (!started || live.value || !isTurnRunning(messages.value)) {
+    if (!started || live.value || !turnOpen()) {
       stopPolling()
       return
     }
@@ -296,8 +315,9 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
     onThread: () => {
       inBackground(reloadThread)
       // A thread event can mean the session or its job ended (#264), so a running turn also refetches
-      // its messages; the refetch cursor starts at the first in-flight one.
-      if (isTurnRunning(messages.value)) inBackground(refreshMessages)
+      // its messages; the refetch cursor starts at the first in-flight or queued message.
+      // thread-steer US-007: a `steering`/`waiting` message can become the next turn from here, so it counts too.
+      if (turnOpen()) inBackground(refreshMessages)
     },
     onResync: () => {
       // US-002: the stream asks for this at every connection's ready frame, so the page collects what it
@@ -451,6 +471,31 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
 
   const stopTurn = (): Promise<ThreadActionResult> => postAction(`${threadPath}/stop`)
   const endSession = (): Promise<ThreadActionResult> => postAction(`${threadPath}/end-session`)
+
+  /**
+   * thread-steer US-007: take back one message that waits for the running turn to end. The route hangs off the messages
+   * route, so the same call covers a project thread and a WORKSPACE one (`threadPath` is the whole path then). A
+   * success refreshes the transcript: the message is `discarded` now and no longer queued, and the thread's own state
+   * (its send refusal among it) may have moved, so the detail is reloaded too.
+   *
+   * branch fix B4: the route is approval-gated, so a held write answers HTTP 202 with the approval request and nothing
+   * is discarded — `{ ok: false, pendingApproval }` is that answer, and the page names the request.
+   */
+  const discardMessage = async (messageId: string): Promise<ThreadActionResult> => {
+    try {
+      const answer = await deps.api.post<{ message: ChatMessageDto } | ApprovalRequestSummary>(
+        `${messagesPath}/${encodeURIComponent(messageId)}/discard`, {},
+      )
+      // branch fix B4: an approval-gated route answers the request for a held write, and nothing was discarded. The
+      // page names that request instead of claiming the message went away.
+      if (pendingApproval(answer, discardPermissionKey)) return { ok: false, pendingApproval: answer.id }
+      await refreshMessages()
+      await reloadThread()
+      return { ok: true }
+    } catch (error: unknown) {
+      return { ok: false, error }
+    }
+  }
   const answer = (requestId: string, text: string): Promise<ThreadActionResult> =>
     postAction(`${threadPath}/answer`, { requestId, text })
 
@@ -502,6 +547,7 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
     start,
     stop,
     send,
+    discardMessage,
     stopTurn,
     endSession,
     answer,

@@ -15,7 +15,7 @@ export * from './agent-jobs';
 export * from './thread-doc-paths';
 import type { ConfigJobKind, ConfigJobResult } from './config-jobs';
 import type { AgentAssign, AgentJobResult } from './agent-jobs';
-import type { ThreadAnswerPayload, ThreadAssign, ThreadBackends, ThreadCommandType, ThreadInputPayload } from './threads';
+import type { ThreadAnswerPayload, ThreadAssign, ThreadBackends, ThreadCommandType, ThreadInputPayload, ThreadSteerPayload } from './threads';
 
 /** S1.5 §1.6: `gated` and `escalate` relay nax bash asks to the approvals inbox (protocol v2 runners only). */
 export type BashMode = 'raw' | 'gated' | 'escalate';
@@ -96,6 +96,8 @@ export interface RunnerCapabilities {
   threadMcp?: true;
   /** thread-publish-pr: the runner can push published thread work and open draft PRs. */
   threadPublishPr?: true;
+  /** thread-steer: the runner hands a text to the turn that is running. Absent on older runners, whose steers wait. */
+  threadSteer?: true;
   /** Fleet S5b 1d: the runner hosts WORKSPACE threads with no checkout. Absent on older runners. */
   workspaceThreads?: true;
   /** Fleet PR review: nax supports injected bot forge identity and `nax bot review`. */
@@ -392,7 +394,7 @@ export interface FleetCommandOut {
   type: FleetCommandTypeName;
   jobId: string;
   leaseEpoch: number;
-  payload: AssignPayload | ReadoptPayload | AbandonPayload | ApprovalAnswerPayload | ThreadInputPayload | ThreadAnswerPayload | Record<string, never>;
+  payload: AssignPayload | ReadoptPayload | AbandonPayload | ApprovalAnswerPayload | ThreadInputPayload | ThreadSteerPayload | ThreadAnswerPayload | Record<string, never>;
 }
 
 /** Fleet S5b 1c-b: `repoId`, present only on a read-only per-repository mint, says which repository the token is for. */

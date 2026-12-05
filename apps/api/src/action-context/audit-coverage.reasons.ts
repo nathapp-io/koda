@@ -7,6 +7,7 @@ export const BOOKKEEPING_REASONS = {
   'runner.command-delivery': 'The delivered mark of a command handed to a runner, and the clearing of a re-probe request the response delivers.',
   'runner.command-ack': "A runner's ack of a command, and an approval answer's delivery outcome, that change no job.",
   'thread.input-ack': "A runner's ack of a thread input, answer or publish command: the message's error mark, the answered question cleared, the command payload trimmed.",
+  'thread.waiting-refused': 'The error marks a waiting batch gets when the start refuses it for good: the messages never reach a turn, nothing is dispatched, and the stored refusal key is what the page shows the sender.',
   'runner.event-log': "Runner event rows, the acked sequence, the job fields mirrored from the runner's reported run facts (cost, progress, `naxRunId`, result branch, sha and PR url, finish result, escalation reason, post-run, stories, config result), and a rejected event's activity row; the state transition that ends a run records its own entry.",
   'runner.fence-abandon': 'The ABANDON command and activity row a fence queues for a stale holder.',
   'runner.provider-key-issue': 'The provider credential issue row of one fenced hand-out, and the `credential.issued` activity row the first issue of a key to a job records.',

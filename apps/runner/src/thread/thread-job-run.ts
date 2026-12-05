@@ -1498,7 +1498,7 @@ export class ThreadJobRun {
    * so a command never waits on a turn, a close or a drain. A `THREAD_INPUT` that returns `ok` has already claimed
    * the turn slot, so a second one in the same batch sees `turn_running` (B3-R5, no input queue).
    */
-  command(type: 'THREAD_INPUT' | 'THREAD_STOP_TURN' | 'THREAD_CLOSE' | 'THREAD_PUBLISH', payload: unknown): ThreadCommandOutcome;
+  command(type: 'THREAD_INPUT' | 'THREAD_STOP_TURN' | 'THREAD_CLOSE' | 'THREAD_PUBLISH' | 'THREAD_STEER', payload: unknown): ThreadCommandOutcome;
   command(type: ThreadCommandType, payload: unknown): ThreadCommandOutcome | Promise<ThreadCommandOutcome>;
   command(type: ThreadCommandType, payload: unknown): ThreadCommandOutcome | Promise<ThreadCommandOutcome> {
     if (this.closing || this.halted) return { result: 'rejected', detail: 'session_closed' };
@@ -1511,11 +1511,29 @@ export class ThreadJobRun {
     if (type === 'THREAD_PUBLISH') return this.livePublish?.command(payload) ?? { result: 'rejected', detail: 'session_not_ready' };
     switch (type) {
       case 'THREAD_INPUT': return this.applyInput(payload);
+      case 'THREAD_STEER': return this.applySteer(payload);
       case 'THREAD_ANSWER': return this.applyAnswer(payload);
       case 'THREAD_STOP_TURN': return this.applyStopTurn();
       case 'THREAD_CLOSE': return this.applyClose();
       default: return { result: 'rejected', detail: 'unsupported' };
     }
+  }
+
+  /** A steer ack is synchronous; only its eventual application is reported to the thread stream. */
+  private applySteer(payload: unknown): ThreadCommandOutcome {
+    const message = readInput(payload);
+    if (message === null || message.images !== undefined) return { result: 'rejected', detail: 'invalid payload' };
+    const report = (applied: boolean) => this.writer?.steerResult(message.messageId, applied);
+    if (!this.turnRunning) { report(false); return { result: 'ok' }; }
+    try {
+      const result = this.session?.steer?.(message.text);
+      if (result === undefined || result.status !== 'accepted') { report(false); return { result: 'ok' }; }
+      this.trackedWeb?.recordMessage(message.text);
+      void result.applied.then(report, () => report(false));
+    } catch {
+      report(false);
+    }
+    return { result: 'ok' };
   }
 
   /** The turn starts in the background; the ack does not wait for it. */

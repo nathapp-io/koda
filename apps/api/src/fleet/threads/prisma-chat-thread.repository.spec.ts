@@ -48,6 +48,65 @@ function commandRepo(opts: { action: 'SESSION' | 'PUBLISH' | 'DISCARD'; pendingQ
   return { repo, jobs, notifier };
 }
 
+/**
+ * thread-steer US-002: `sendRefusalFor`'s `countQueued` option. Only the default (sends) is exercised over PG by
+ * `thread-steer-send.integration.spec.ts`; the counting mode is what US-005's mode change and publish consume, so its
+ * seam is pinned here until they pass it.
+ */
+describe('PrismaChatThreadRepository send refusal and queued input (thread-steer US-002)', () => {
+  /** A repository whose Prisma fake answers `sendRefusalFor` alone: which status lists hold a message, and the job. */
+  function refusalRepo(opts: { open?: boolean; queued?: boolean; job?: { id: string; state: string; leaseEpoch: number } | null } = {}) {
+    const messageFindFirst = vi.fn(async (args: { where: { status: { in: string[] } } }) => {
+      const counts = args.where.status.in.includes('steering');
+      return (counts ? opts.queued : opts.open) ? { id: 'M' } : null;
+    });
+    const prisma = { client: {
+      chatMessage: { findFirst: messageFindFirst, count: vi.fn(async () => 0) },
+      fleetJob: { findFirst: vi.fn(async () => opts.job ?? null) },
+      fleetRepo: { findFirst: vi.fn(async () => null) },
+      runner: { findUnique: vi.fn(async () => null) },
+      fleetCommand: { findFirst: vi.fn(async () => null) },
+    } };
+    const repo = new PrismaChatThreadRepository(
+      prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+      { snapshot: vi.fn(async () => ({ match: () => null })) } as never,
+      { threadsEnabled: true, runnerOfflineSec: 120 } as never, mockAuditRecorder, new ThreadEventBus(),
+    );
+    const sendRefusalFor = (repo as unknown as {
+      sendRefusalFor: (
+        thread: object, job: object | null, options?: { countQueued?: boolean },
+      ) => Promise<{ refusal: string | null; openTurn: boolean; closeRequested: boolean }>;
+    }).sendRefusalFor.bind(repo);
+    const thread = {
+      id: 'T', kind: 'REPO', status: 'ACTIVE', runnerId: null, repoId: null, projectId: 'P',
+      costUsd: new Prisma.Decimal(0), maxCostUsd: new Prisma.Decimal(5),
+    };
+    return { call: (job: object | null, options?: { countQueued?: boolean }) => sendRefusalFor(thread, job, options), messageFindFirst };
+  }
+
+  const runningJob = { id: 'J', state: 'RUNNING', leaseEpoch: 1 };
+
+  it('answers turnRunning for a queued message only when countQueued is set', async () => {
+    const { call } = refusalRepo({ queued: true, job: runningJob });
+
+    await expect(call(runningJob)).resolves.toMatchObject({ refusal: null, openTurn: false });
+    await expect(call(runningJob, { countQueued: true })).resolves.toMatchObject({ refusal: 'turnRunning' });
+  });
+
+  it('answers turnRunning for an open message with or without countQueued', async () => {
+    const { call } = refusalRepo({ open: true, job: runningJob });
+
+    await expect(call(runningJob)).resolves.toMatchObject({ refusal: 'turnRunning', openTurn: true });
+    await expect(call(runningJob, { countQueued: true })).resolves.toMatchObject({ refusal: 'turnRunning' });
+  });
+
+  it('reports the steer facts it read: no open turn and no close on a plain running job', async () => {
+    const { call } = refusalRepo({ job: runningJob });
+
+    await expect(call(runningJob)).resolves.toMatchObject({ refusal: null, openTurn: false, closeRequested: false });
+  });
+});
+
 describe('PrismaChatThreadRepository rejected close retries (US-005)', () => {
   it.each([{ close: null, refusal: null }, { close: { id: 'effective' }, refusal: 'closing' as const }])(
     'AC-6: send uses the current lease effective-close query (effective=$refusal)', async ({ close, refusal }) => {
@@ -57,7 +116,7 @@ describe('PrismaChatThreadRepository rejected close retries (US-005)', () => {
         fleetRepo: { findFirst: vi.fn(async () => null) },
         runner: { findUnique: vi.fn(async () => ({ lastSeenAt: new Date(), protocolVersion: 4 })) },
         fleetCommand: { findFirst: fleetCommandFindFirst },
-        chatMessage: { findFirst: vi.fn(async () => null) },
+        chatMessage: { findFirst: vi.fn(async () => null), count: vi.fn(async () => 0) },
       } };
       const budgets = { snapshot: vi.fn(async () => ({ match: () => null })) };
       const repo = new PrismaChatThreadRepository(
@@ -585,7 +644,7 @@ describe('PrismaChatThreadRepository SESSION turn instructions (S5b US-003)', ()
     const prisma = {
       client: {
         chatThread: { findFirst: vi.fn(async () => row), update: vi.fn(async () => row) },
-        chatMessage: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null), create: vi.fn(async () => messageRow), update: vi.fn(async () => messageRow) },
+        chatMessage: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null), count: vi.fn(async () => 0), create: vi.fn(async () => messageRow), update: vi.fn(async () => messageRow) },
         fleetJob: { findFirst: vi.fn(async () => null) },
         fleetThreadTurn: { findFirst: vi.fn(async () => null), create: turnCreate },
         fleetRepo: { findUnique: repoFindUnique, findFirst: anchorFindFirst },
@@ -744,25 +803,36 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
 
   /**
    * A repository driving one send. `live` queues a `THREAD_INPUT` on a RUNNING SESSION job instead of creating a
-   * turn; `inFlight` makes the refusal gate see a pending message; `threads: false` turns the S5a kill switch off (the
-   * state every test run boots with, and the reason `assistant-action-send-delivery.integration.spec.ts` sets
-   * `FLEET_THREADS_ENABLED=true`). The message fake keeps a clientMessageId set, so a repeated id answers the
-   * duplicate the way the unique index would.
+   * turn; `inFlight` makes the refusal gate see a `pending` message (a turn really running) and `waiting` gives the
+   * thread a queued `waiting` message; `threads: false` turns the S5a kill switch off (the state every test run boots
+   * with, and the reason `assistant-action-send-delivery.integration.spec.ts` sets `FLEET_THREADS_ENABLED=true`). The
+   * message fake keeps a clientMessageId set, so a repeated id answers the duplicate the way the unique index would.
+   *
+   * The runner's stored capabilities carry no `threadSteer`, so a send into a running turn is stored `waiting` here —
+   * the steering branch is covered over PG by `thread-steer-send.integration.spec.ts`.
    */
-  function deliveryRepo(opts: { actions?: readonly StoredAction[]; live?: boolean; thread?: Record<string, unknown>; inFlight?: boolean; threads?: boolean } = {}) {
+  function deliveryRepo(opts: { actions?: readonly StoredAction[]; live?: boolean; thread?: Record<string, unknown>; inFlight?: boolean; waiting?: boolean; threads?: boolean } = {}) {
     const store = pendingStore(opts.actions ?? []);
     const thread = threadRow(opts.thread);
     const job = { id: 'J', state: 'RUNNING', runnerId: 'R', leaseEpoch: 4, command: 'THREAD', threadTurn: { action: 'SESSION' }, requestedById: 'U', requestedByType: 'USER' };
     const created = new Map<string, Record<string, unknown>>();
-    const messageCreate = vi.fn(async (args: { data: { content: string; clientMessageId: string } }) => {
+    const messageCreate = vi.fn(async (args: { data: { content: string; clientMessageId: string; status: string } }) => {
       const createdRow = {
         id: 'M', threadId: 'T', seq: 2, jobId: null, turnId: null, role: 'user', authorUserId: 'U',
-        clientMessageId: args.data.clientMessageId, content: args.data.content, toolSummary: null, status: 'pending',
+        clientMessageId: args.data.clientMessageId, content: args.data.content, toolSummary: null, status: args.data.status,
         errorReason: null, usage: null, costUsd: null, costSource: null, streamRound: null, streamRoundStart: null, createdAt: new Date(0),
       };
       created.set(args.data.clientMessageId, createdRow);
       return createdRow;
     });
+    /** The refusal and steer queries ask by status list; each answers the message this fixture stores for it. */
+    const chatMessageFindFirst = vi.fn(async (args: { where?: { status?: { in?: string[] } } }) => {
+      const statuses = args?.where?.status?.in ?? [];
+      if (statuses.includes('pending') && opts.inFlight) return { id: 'PENDING' };
+      if (statuses.includes('waiting') && opts.waiting) return { id: 'WAITING' };
+      return null;
+    });
+    const chatMessageCount = vi.fn(async (_args: unknown) => (opts.waiting ? 1 : 0));
     const commandCreate = vi.fn(async (_args: unknown) => ({}));
     const jobCreate = vi.fn(async (_args: unknown) => ({ id: 'J2', repoId: 'R', ref: 'trunk' }));
     const prisma = {
@@ -771,14 +841,15 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
         chatMessage: {
           findUnique: vi.fn(async (args: { where: { threadId_clientMessageId: { clientMessageId: string } } }) =>
             created.get(args.where.threadId_clientMessageId.clientMessageId) ?? null),
-          findFirst: vi.fn(async () => (opts.inFlight ? { id: 'PENDING' } : null)),
+          findFirst: chatMessageFindFirst,
+          count: chatMessageCount,
           create: messageCreate, update: vi.fn(async () => ({})),
         },
         fleetJob: { findFirst: vi.fn(async () => (opts.live ? job : null)) },
         fleetThreadTurn: { findFirst: vi.fn(async () => null), create: vi.fn(async () => ({})) },
         fleetRepo: { findUnique: vi.fn(async () => ({ owner: 'acme', name: 'koda' })), findFirst: vi.fn(async () => ({ id: 'A', defaultBranch: 'trunk' })) },
         project: { findUnique: vi.fn(async () => ({ slug: 'sandbox', brief: null })) },
-        runner: { findUnique: vi.fn(async () => ({ lastSeenAt: new Date(), protocolVersion: 5 })) },
+        runner: { findUnique: vi.fn(async () => ({ lastSeenAt: new Date(), protocolVersion: 5, capabilities: {} })) },
         fleetCommand: { findFirst: vi.fn(async () => null) },
         assistantActionRequest: { findMany: store.findMany, updateMany: store.updateMany },
         $queryRaw: vi.fn(async () => [{ nextSeq: 2 }]),
@@ -976,13 +1047,19 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
     expect(rejected.deliveredMessageId).toBe('M');
   });
 
-  it('AC-15/AC-16: a refused send delivers nothing at all', async () => {
+  /**
+   * thread-steer US-002: a send into a running turn no longer refuses — it is stored `waiting` here (the runner in
+   * this fixture advertises no `threadSteer`) and still delivers nothing: the note rides the message that starts the
+   * turn. The refusal side of this AC is covered by the threads kill switch and the archived/cost-cap cases.
+   */
+  it('AC-15/AC-16: a send that starts no turn delivers nothing at all', async () => {
     const executed = action({ id: 'A1' });
     const { repo, store, messageCreate, commandCreate } = deliveryRepo({ actions: [executed], live: true, inFlight: true });
 
-    await expect(send(repo, 'hello')).rejects.toMatchObject({ prefix: 'threads.turnRunning' });
+    const result = await send(repo, 'hello');
 
-    expect(messageCreate).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ jobId: null, deduplicated: false, message: { status: 'waiting' } });
+    expect(messageCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ status: 'waiting', content: 'hello' }) });
     expect(store.findMany).not.toHaveBeenCalled();
     expect(store.updateMany).not.toHaveBeenCalled();
     expect(commandCreate).not.toHaveBeenCalled();

@@ -165,8 +165,9 @@ export type FleetJobKind = (typeof FleetJobKind)[keyof typeof FleetJobKind];
 /** Fleet S1: FleetCommand.type. */
 export const FleetCommandType = {
   ASSIGN: 'ASSIGN', CANCEL: 'CANCEL', READOPT: 'READOPT', ABANDON: 'ABANDON', /** S1.5 §3: a human's answer to a relayed nax bash ask. */ APPROVAL_ANSWER: 'APPROVAL_ANSWER',
-  /** S5a: thread commands (THREAD_PUBLISH is declared, not queued before phase C). */
+  /** S5a: thread commands (THREAD_PUBLISH is declared, not queued before phase C). thread-steer appends THREAD_STEER. */
   THREAD_INPUT: 'THREAD_INPUT', THREAD_ANSWER: 'THREAD_ANSWER', THREAD_STOP_TURN: 'THREAD_STOP_TURN', THREAD_CLOSE: 'THREAD_CLOSE', THREAD_PUBLISH: 'THREAD_PUBLISH',
+  THREAD_STEER: 'THREAD_STEER',
 } as const;
 export type FleetCommandType = (typeof FleetCommandType)[keyof typeof FleetCommandType];
 

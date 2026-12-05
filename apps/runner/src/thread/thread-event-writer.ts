@@ -318,6 +318,12 @@ export class ThreadEventWriter {
     this.appendRunner({ type: 'input_consumed', at: this.now().toISOString(), messageId });
   }
 
+  steerResult(messageId: string, applied: boolean): void {
+    if (this.sealed) return;
+    this.releaseAll();
+    this.appendRunner({ type: 'steer_result', at: this.now().toISOString(), messageId, applied });
+  }
+
   closed(reason: string): void {
     if (this.sealed) return;
     this.releaseAll();

@@ -41,6 +41,8 @@ describe('ThreadsController route keys (US-002)', () => {
     { handler: 'publish', keys: ['thread.publish'] },
     { handler: 'discard', keys: ['thread.discard'] },
     { handler: 'sendMessage', keys: ['thread.message.send'] },
+    // thread-steer US-005: discarding a message is a send-key write (its own variant), the author's row only.
+    { handler: 'discardMessage', keys: ['thread.message.send'] },
   ];
 
   it.each(TABLE)('$handler declares its catalog key(s) at the guard', ({ handler, keys, mode, enforcedBy }) => {

@@ -342,6 +342,42 @@ describe('parseThreadLine published PR outcome (thread-publish-pr US-001)', () =
   });
 });
 
+describe('parseThreadLine steer_result (thread-steer US-001)', () => {
+  it('AC-4: returns a steer_result line with its messageId and applied', () => {
+    expect(parseThreadLine('{ "type": "steer_result", "at": "2026-12-05T00:00:00.000Z", "messageId": "m1", "applied": true }'))
+      .toEqual({ type: 'steer_result', at: '2026-12-05T00:00:00.000Z', messageId: 'm1', applied: true });
+  });
+
+  it('AC-4: keeps applied: false', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'steer_result', at: '2026-12-05T00:00:00.000Z', messageId: 'm1', applied: false })))
+      .toMatchObject({ type: 'steer_result', messageId: 'm1', applied: false });
+  });
+
+  it('AC-5: a steer_result line whose applied is "yes" is a bad line', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'steer_result', at: '2026-12-05T00:00:00.000Z', messageId: 'm1', applied: 'yes' })))
+      .toEqual({ bad: true });
+  });
+
+  it('AC-6: a steer_result line with no messageId is a bad line', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'steer_result', at: '2026-12-05T00:00:00.000Z', applied: true })))
+      .toEqual({ bad: true });
+  });
+
+  it.each([
+    ['an empty messageId', { messageId: '', applied: true }],
+    ['a non-string messageId', { messageId: 7, applied: true }],
+    ['a messageId longer than 64 characters', { messageId: 'm'.repeat(65), applied: true }],
+    ['a missing applied', { messageId: 'm1' }],
+  ])('rejects a steer_result line with %s', (_description, fields) => {
+    expect(parseThreadLine(JSON.stringify({ type: 'steer_result', at: '2026-12-05T00:00:00.000Z', ...fields }))).toEqual({ bad: true });
+  });
+
+  it('drops an unparsable at rather than the whole line', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'steer_result', at: 'not-a-date', messageId: 'm1', applied: true })))
+      .toEqual({ type: 'steer_result', messageId: 'm1', applied: true });
+  });
+});
+
 describe('parseThreadLine ignored progress types', () => {
   it.each(['thinking_delta', 'compaction', 'tool_progress', 'tool_input_delta'])('ignores %s rather than counting it as bad', type => {
     expect(parseThreadLine(JSON.stringify({ type, round: 1, callId: 'c1', name: 'write', chars: 64 }))).toEqual({ ignored: true });

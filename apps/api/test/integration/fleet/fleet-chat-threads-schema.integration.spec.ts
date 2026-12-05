@@ -81,6 +81,18 @@ describeIntegration('fleet chat threads schema (PG)', () => {
       .resolves.toBeDefined();
   });
 
+  it('AC-8: batchLeadId is nullable and round-trips null and "m1" (thread-steer US-001)', async () => {
+    const t = await thread({ feature: 'batch-lead' });
+    // A message created without batchLeadId: the column is nullable, so the insert omits it.
+    const unjoined = await prisma.chatMessage.create({ data: { threadId: t.id, seq: 1, role: 'user', content: 'first', status: 'waiting' } });
+    const joined = await prisma.chatMessage.create({
+      data: { threadId: t.id, seq: 2, role: 'user', content: 'second', status: 'waiting', batchLeadId: 'm1' },
+    });
+
+    expect((await prisma.chatMessage.findUniqueOrThrow({ where: { id: unjoined.id } })).batchLeadId).toBeNull();
+    expect((await prisma.chatMessage.findUniqueOrThrow({ where: { id: joined.id } })).batchLeadId).toBe('m1');
+  });
+
   it('cascades a FleetThreadTurn when its FleetJob is deleted (US-002 AC13)', async () => {
     const t = await thread({ feature: 'turn-cascade' });
     const job = await prisma.fleetJob.create({
@@ -119,6 +131,61 @@ describeIntegration('fleet chat threads schema (PG)', () => {
         `SELECT "threadCapacity" FROM "Runner" WHERE "id" = 'r-pre'`,
       );
       expect(row).toEqual([{ threadCapacity: 2 }]);
+    });
+  });
+
+  // thread-steer US-001: the committed migration that adds the nullable batch lead. It replays the whole history
+  // before it, so it raises the hook timeout like the sibling thread schema specs.
+  describe('the thread-steer migration itself', () => {
+    const STEER = '20261229090000_thread_steer';
+    let scratch: ScratchSchema;
+    beforeAll(async () => {
+      scratch = await scratchSchemaBefore(process.env.DATABASE_URL as string, 'thread_steer_mig', STEER);
+      // A project, a thread and a message written by the schema that precedes the migration; only columns that
+      // schema has are named, because the generated client always selects batchLeadId.
+      await scratch.db.$executeRawUnsafe(
+        `INSERT INTO "Project" ("id", "name", "slug", "key", "autoIndexOnClose", "autoAssign", "graphifyEnabled", "createdAt", "updatedAt")
+         VALUES ('p-pre-steer', 'Pre steer', 'pre-steer', 'PST', true, 'OFF', false, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      );
+      await scratch.db.$executeRawUnsafe(
+        `INSERT INTO "ChatThread" ("id", "projectId", "baseRef", "feature", "title", "createdById", "backend", "status", "skills", "specPath")
+         VALUES ('thread-pre-steer', 'p-pre-steer', 'main', 'pre-steer', 'Pre steer', 'u-pre', '{"kind":"native","model":"m1"}', 'ACTIVE', '[]', '.nax/features/pre-steer/spec.md')`,
+      );
+      await scratch.db.$executeRawUnsafe(
+        `INSERT INTO "ChatMessage" ("id", "threadId", "seq", "role", "content", "status")
+         VALUES ('msg-pre-steer', 'thread-pre-steer', 1, 'user', 'hi', 'complete')`,
+      );
+      await applyMigration(scratch.db, STEER);
+    }, 180_000);
+    afterAll(async () => {
+      await scratch.drop();
+    });
+
+    it('leaves an existing message unjoined and accepts a lead on a new one', async () => {
+      const preExisting = await scratch.db.$queryRawUnsafe<Array<{ batchLeadId: string | null }>>(
+        `SELECT "batchLeadId" FROM "ChatMessage" WHERE "id" = 'msg-pre-steer'`,
+      );
+      expect(preExisting).toEqual([{ batchLeadId: null }]);
+
+      await scratch.db.$executeRawUnsafe(
+        `INSERT INTO "ChatMessage" ("id", "threadId", "seq", "role", "content", "status", "batchLeadId")
+         VALUES ('msg-joined', 'thread-pre-steer', 2, 'user', 'also', 'waiting', 'msg-pre-steer')`,
+      );
+      const joined = await scratch.db.$queryRawUnsafe<Array<{ batchLeadId: string | null }>>(
+        `SELECT "batchLeadId" FROM "ChatMessage" WHERE "id" = 'msg-joined'`,
+      );
+      expect(joined).toEqual([{ batchLeadId: 'msg-pre-steer' }]);
+    });
+
+    // branch fix B7: the batch join is read without a thread restriction (a rejected THREAD_INPUT errors a lead's
+    // joined messages, and a turn's ASSIGN is rebuilt from them), so the migration must ship the column's own index.
+    it('B7: ships an index on batchLeadId for the thread-less batch lookups', async () => {
+      const indexes = await scratch.db.$queryRawUnsafe<Array<{ indexname: string; indexdef: string }>>(
+        `SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'ChatMessage' AND indexdef LIKE '%batchLeadId%'`,
+      );
+      expect(indexes.map(({ indexname }) => indexname)).toContain('ChatMessage_batchLeadId_seq_idx');
+      const definition = indexes.find(({ indexname }) => indexname === 'ChatMessage_batchLeadId_seq_idx')?.indexdef ?? '';
+      expect(definition).toMatch(/\("batchLeadId", seq\)/);
     });
   });
 });

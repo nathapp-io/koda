@@ -7,8 +7,10 @@
 // message (its status as an attribute) and the composer element the page's
 // `FleetThreadsThreadComposer` receives (`canSend` bound to `disabled`, the creator's view) — so a
 // spec can see the transcript and the composer heal without mounting the whole page.
+// thread-steer US-007: `data-turn-running` is the turn the composer no longer blocks on — a send during it steers that
+// turn or waits for the next one — so the healing a spec observes is the turn state, not a disabled composer.
 import { useThread } from '~/composables/useThread'
-import { composerState } from '~/lib/thread-view'
+import { composerState, isTurnRunning } from '~/lib/thread-view'
 
 const controller = useThread('web', 'th1')
 </script>
@@ -32,6 +34,7 @@ const controller = useThread('web', 'th1')
       v-if="controller.thread.value"
       data-testid="composer"
       :disabled="!composerState(controller.thread.value, controller.messages.value, { canSend: true }).canSend"
+      :data-turn-running="isTurnRunning(controller.messages.value)"
     >
   </div>
 </template>

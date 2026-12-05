@@ -52,6 +52,15 @@ const props = defineProps<{
   uploadPath: string
   /** The viewer holds the scope's image-upload key; without it there is no attach control and pastes are ignored. */
   canUploadImages: boolean
+  /**
+   * thread-steer US-007: true while a turn is running, which is when the hint says what a send does — steer that turn
+   * or run after it. Optional so a payload/test written before the feature still mounts; absent means no turn runs.
+   */
+  turnRunning?: boolean
+  /** The thread's backend kind: only a native turn can take a steered message (an ACP agent has no steer). */
+  backendKind?: 'native' | 'acp'
+  /** True while a message already waits for this turn to end, so a new send has to queue behind it. */
+  hasWaitingMessage?: boolean
 }>()
 const emit = defineEmits<{
   (event: 'stop'): void
@@ -135,6 +144,31 @@ const showInput = computed(() => props.composerState.reason !== 'readOnly' && pr
 const sending = ref(false)
 const pendingApprovalId = ref<string | null>(null)
 
+/**
+ * thread-steer US-007: true while the draft carries an image that will or could travel — one whose upload has answered
+ * (its id is in `attachedImages`) or one whose upload is still on the wire (`busy`). A steered turn cannot take an
+ * image, so any of these makes the send a `waiting` one.
+ *
+ * Fix round 1 (F1): the chip is in the draft from the moment the file arrives, but its id only joins `attachedImages`
+ * once the upload answers. Counting only the ids promised a steer during the whole upload. `busy` closes that interval;
+ * the only case it over-counts is an upload still running for a chip the person just removed, where it keeps the safer
+ * "Runs after this turn" — and Send is disabled during that window anyway.
+ */
+const draftHasImage = computed(() => attachedImages.value.length > 0 || busy.value)
+
+/**
+ * thread-steer US-007: what a send does while a turn runs — steer it, or run after it. A steer needs a native turn (an
+ * ACP agent has no steer), a draft with no images (a steered turn cannot take one) and no message already waiting (a
+ * steer would overtake it). Nothing is shown when the composer cannot send at all, because then nothing is decided. The
+ * composer cannot see the runner's `threadSteer` capability, so a native runner without it is promised a steer the API
+ * then stores as waiting — accepted for this story (see its Out of Scope).
+ */
+const hintKey = computed<'fleet.threads.composer.steerHint' | 'fleet.threads.composer.waitHint' | null>(() => {
+  if (props.turnRunning !== true || !props.composerState.canSend) return null
+  const steers = props.backendKind === 'native' && !draftHasImage.value && props.hasWaitingMessage !== true
+  return steers ? 'fleet.threads.composer.steerHint' : 'fleet.threads.composer.waitHint'
+})
+
 async function sendDraft(): Promise<void> {
   // An upload still on the wire has no id yet: sending now would drop the image the person just added.
   if (!props.composerState.canSend || sending.value || busy.value) return
@@ -179,6 +213,9 @@ function stop(): void {
     <template v-else>
       <p v-if="props.composerState.reason !== null" class="text-sm text-muted-foreground" role="status">
         {{ t(`fleet.threads.refusal.${props.composerState.reason}`) }}
+      </p>
+      <p v-if="hintKey !== null" class="text-xs text-muted-foreground" role="status" data-testid="thread-composer-hint">
+        {{ t(hintKey) }}
       </p>
       <Textarea
         :model-value="draft"

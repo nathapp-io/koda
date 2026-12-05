@@ -8,6 +8,7 @@ import { createI18n } from 'vue-i18n'
 import { mountSfc, webFile, loadSfc } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
 import { uiStubs, i18nStub, toastRecorder, enI18n } from '../helpers/fleet-harness'
+import type { ThreadActionResult } from '~/lib/thread-controller'
 import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
 import type { FleetRunnerSummary } from '~/lib/fleet-types'
 import { permissionSet } from '~/lib/permissions'
@@ -178,12 +179,15 @@ interface CapturedHead {
 function composerMarker(): unknown {
   return Vue.defineComponent({
     name: 'ComposerMarker',
-    props: ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages'],
+    props: ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages', 'turnRunning', 'backendKind', 'hasWaitingMessage'],
     setup(props: Record<string, unknown>) {
       return () => Vue.h('div', {
         'data-testid': 'thread-composer',
         'data-upload-path': String(props.uploadPath ?? ''),
         'data-can-upload-images': String(props.canUploadImages),
+        'data-turn-running': String(props.turnRunning),
+        'data-backend-kind': String(props.backendKind ?? ''),
+        'data-has-waiting-message': String(props.hasWaitingMessage),
       })
     },
   })
@@ -217,6 +221,8 @@ function mountPage(over: {
    */
   composerMarker?: boolean
   timelineMarker?: boolean
+  /** branch fix B4: what the transcript's discard action answers (a held write answers `{ ok: false, pendingApproval }`). */
+  discardResult?: ThreadActionResult
 } = {}) {
   const thread = ref(over.thread === undefined ? threadDetail({ createdById: over.creatorId ?? 'u1' }) : over.thread)
   const permissionKeys = ref(over.permissions ?? ['thread.archive'])
@@ -238,6 +244,10 @@ function mountPage(over: {
   // thread-agents-modes US-012: the page binds the mode control and the approval cards to these two controller actions.
   const changeMode = jest.fn(async () => ({ ok: true }))
   const decideApproval = jest.fn(async () => ({ ok: true }))
+  // thread-steer US-007: the transcript's Discard control runs this controller action.
+  const discardMessage = jest.fn(async () => over.discardResult ?? { ok: true })
+  // The page surfaces every answer through the toast: a refusal as an error, a held discard as the request it names.
+  const toasts = toastRecorder()
   const useThreadHandoffJobs = jest.fn(() => ({ jobs, sync: jest.fn(async () => undefined), refreshJob, isHandoffJob: (id: string) => id === 'r1' }))
   const useProjectEvents = jest.fn()
   // The real thread components under both the contract names (explicit imports) and the Nuxt
@@ -290,7 +300,7 @@ function mountPage(over: {
     globals: {
       definePageMeta: () => undefined,
       useI18n: over.i18n ?? (() => i18nStub()),
-      useAppToast: () => toastRecorder(),
+      useAppToast: () => toasts,
       useRoute: () => ({ params: { project: 'web', id: 'th1' } }),
       useAuth: () => ({ user: ref({ id: over.viewerId ?? 'u1', email: 'owner@k.t', role: 'MEMBER' }) }),
       useThread: () => ({
@@ -307,6 +317,7 @@ function mountPage(over: {
         reloadThread,
         changeMode,
         decideApproval,
+        discardMessage,
       }),
       useThreadHandoffJobs,
       useProjectEvents,
@@ -337,7 +348,7 @@ function mountPage(over: {
       await Vue.nextTick()
     }
   }
-  return { app, settle, head: (): CapturedHead => head, useProjectEvents, reloadThread, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, thread, loadFailed, permissionKeys, permissionPending }
+  return { app, settle, head: (): CapturedHead => head, useProjectEvents, reloadThread, refreshJob, jobs, useThreadHandoffJobs, changeMode, decideApproval, discardMessage, toasts, thread, loadFailed, permissionKeys, permissionPending }
 }
 
 /** The resolved title useHead received: `title` may be a value or a function. */
@@ -899,6 +910,137 @@ describe('US-014 AC-10, AC-12: pages/[project]/threads/[id].vue — composer ima
     await m.settle()
 
     expect(m.app.one('[data-testid="thread-composer"]')?.props['data-can-upload-images']).toBe('false')
+    m.app.unmount()
+  })
+})
+
+/**
+ * thread-steer US-007: the project page passes the turn context the composer's hint needs (a running turn, the thread's
+ * backend kind, whether a message already waits) and runs a waiting message's Discard through its own controller.
+ */
+describe('US-007 thread-steer: pages/[project]/threads/[id].vue — composer hint context and message discard', () => {
+  test('US-007 AC-3: a running turn on a native thread reaches the composer as turnRunning with its backend kind', async () => {
+    const m = mountPage({
+      composerMarker: true,
+      thread: threadDetail({ backend: { kind: 'native' } }),
+      messages: [message({ id: 'm1', seq: 1, status: 'streaming', content: 'working' })],
+    })
+    await m.settle()
+
+    const composer = m.app.one('[data-testid="thread-composer"]')
+    expect(composer?.props['data-turn-running']).toBe('true')
+    expect(composer?.props['data-backend-kind']).toBe('native')
+    expect(composer?.props['data-has-waiting-message']).toBe('false')
+    m.app.unmount()
+  })
+
+  test('US-007 AC-4: an ACP thread hands its own backend kind to the composer', async () => {
+    const m = mountPage({
+      composerMarker: true,
+      thread: threadDetail({ backend: { kind: 'acp', agent: 'codex' } }),
+      messages: [message({ id: 'm1', seq: 1, status: 'streaming', content: 'working' })],
+    })
+    await m.settle()
+
+    expect(m.app.one('[data-testid="thread-composer"]')?.props['data-backend-kind']).toBe('acp')
+    m.app.unmount()
+  })
+
+  test('US-007: a waiting message reaches the composer as has-waiting-message without a running turn', async () => {
+    const m = mountPage({
+      composerMarker: true,
+      messages: [
+        message({ id: 'm1', seq: 1, status: 'complete', content: 'done' }),
+        message({ id: 'm2', seq: 2, role: 'user', status: 'waiting', content: 'next please' }),
+      ],
+    })
+    await m.settle()
+
+    const composer = m.app.one('[data-testid="thread-composer"]')
+    expect(composer?.props['data-has-waiting-message']).toBe('true')
+    expect(composer?.props['data-turn-running']).toBe('false')
+    m.app.unmount()
+  })
+
+  test('US-007 AC-8: clicking Discard on a waiting message runs the project controller action', async () => {
+    const m = mountPage({
+      // branch fix B5: the page resolves the viewer's send grant, so a permitted viewer is one that holds the key.
+      permissions: ['thread.archive', 'thread.message.send'],
+      messages: [
+        message({ id: 'm1', seq: 1, status: 'complete', content: 'done' }),
+        message({ id: 'm2', seq: 2, role: 'user', status: 'waiting', authorUserId: 'u1', content: 'next please' }),
+      ],
+    })
+    await m.settle()
+
+    const discard = m.app.one('[data-testid="thread-message-discard"]')
+    expect(discard).toBeDefined()
+    if (typeof discard?.props.onClick !== 'function') throw new Error('the Discard control has no click handler')
+    ;(discard.props.onClick as () => void)()
+    await m.settle()
+
+    expect(m.discardMessage).toHaveBeenCalledWith('m2')
+    m.app.unmount()
+  })
+
+  /**
+   * branch fix B5: the send key the discard route declares decides who is offered the control at all. A reader whose
+   * keys hold no send grant, and an own-row holder looking at somebody else's message, must not see it — the API
+   * refuses those clicks, but the page must not offer them.
+   */
+  test.each([
+    ['no send grant', ['thread.archive'], 'u1'],
+    ['own-row grant on another author', ['thread.message.send.own'], 'u2'],
+    ['keys still loading', [], 'u1'],
+  ] as const)('B5: a viewer with %s sees no Discard on a waiting message', async (_label, permissions, authorUserId) => {
+    const m = mountPage({
+      permissions: [...permissions],
+      messages: [
+        message({ id: 'm1', seq: 1, status: 'complete', content: 'done' }),
+        message({ id: 'm2', seq: 2, role: 'user', status: 'waiting', authorUserId, content: 'next please' }),
+      ],
+    })
+    await m.settle()
+
+    // The state itself still renders: the message waits, this viewer simply cannot take it back.
+    expect(m.app.one('[data-testid="thread-message-state-label"]')).toBeDefined()
+    expect(m.app.one('[data-testid="thread-message-discard"]')).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('B5: an own-row holder sees Discard on their own waiting message', async () => {
+    const m = mountPage({
+      permissions: ['thread.archive', 'thread.message.send.own'],
+      messages: [message({ id: 'm2', seq: 2, role: 'user', status: 'waiting', authorUserId: 'u1', content: 'mine' })],
+    })
+    await m.settle()
+
+    expect(m.app.one('[data-testid="thread-message-discard"]')).toBeDefined()
+    m.app.unmount()
+  })
+
+  /**
+   * branch fix B4: the discard route is approval-gated, so a held discard answers with the request it raised and the
+   * message is still waiting. The page names that request instead of claiming the message went away, and toasts no
+   * error — the same treatment the composer gives a held send.
+   */
+  test('B4: a held discard names the approval request and toasts no error', async () => {
+    const m = mountPage({
+      permissions: ['thread.archive', 'thread.message.send'],
+      messages: [message({ id: 'm2', seq: 2, role: 'user', status: 'waiting', authorUserId: 'u1', content: 'next please' })],
+      discardResult: { ok: false, pendingApproval: 'req-7' },
+      // The real English copy, so the assertion reads the string the person sees (with its request id).
+      i18n: () => enI18n(),
+    })
+    await m.settle()
+
+    const discard = m.app.one('[data-testid="thread-message-discard"]')
+    if (typeof discard?.props.onClick !== 'function') throw new Error('the Discard control has no click handler')
+    ;(discard.props.onClick as () => void)()
+    await m.settle()
+
+    expect(m.toasts.successes).toEqual(['Discard pending approval: req-7'])
+    expect(m.toasts.errors).toEqual([])
     m.app.unmount()
   })
 })

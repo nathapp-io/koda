@@ -2,7 +2,7 @@ import { describe, expect, test } from '@jest/globals'
 import { createRequire } from 'node:module'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode } from '../helpers/mount-sfc'
-import { i18nStub, uiStubs } from '../helpers/fleet-harness'
+import { enI18n, i18nStub, uiStubs } from '../helpers/fleet-harness'
 import type { ChatMessageDto } from '~/lib/thread-types'
 
 const requireFromVue = createRequire(require.resolve('vue'))
@@ -17,9 +17,14 @@ const message = (overrides: Partial<ChatMessageDto>): ChatMessageDto => ({
   usage: null, costUsd: null, costSource: null, createdAt: '2026-10-14T00:00:00.000Z', ...overrides,
 })
 
-function mountMessage(value: ChatMessageDto) {
+function mountMessage(
+  value: ChatMessageDto,
+  i18n: () => { t: (key: string, named?: Record<string, unknown>) => string; te?: (key: string) => boolean } = () => i18nStub(),
+  /** branch fix B5: what the page resolved about this viewer; absent, the standalone mount shows the control. */
+  authority: { canDiscard?: boolean } = {},
+) {
   return mountSfc(componentFile, {
-    props: { message: value }, components: uiStubs,
+    props: { message: value, ...authority }, components: uiStubs,
     alias: {
       '~/lib/thread-markdown': {
         renderThreadMarkdown: (content: string) => {
@@ -28,7 +33,7 @@ function mountMessage(value: ChatMessageDto) {
         },
       },
     },
-    globals: { useI18n: () => i18nStub() },
+    globals: { useI18n: i18n },
   })
 }
 
@@ -99,6 +104,76 @@ describe('R3-25: message author, time and alignment', () => {
   test('a system note keeps its own label and gets no author line', () => {
     const app = mountMessage(message({ role: 'system', content: 'note' }))
     expect(app.find('[data-testid="thread-message-author"]')).toHaveLength(0)
+    app.unmount()
+  })
+})
+
+/**
+ * thread-steer US-007 AC-6/AC-7: the four new user-message states. A `waiting` message is the one the person can still
+ * take back, so it is the only one that offers Discard; `steering` may already have reached the turn, so it does not.
+ * The copy is asserted through the real English bundle.
+ */
+describe('US-007 thread-steer: message states', () => {
+  const stateOf = (app: ReturnType<typeof mountMessage>): string => {
+    const state = app.one('[data-testid="thread-message-state-label"]')
+    return state === undefined ? '<no state>' : app.textOf(state)
+  }
+
+  test('US-007 AC-6: a waiting user message says it waits for the turn to end and offers Discard', () => {
+    const app = mountMessage(message({ role: 'user', content: 'also fix the tests', status: 'waiting' }), () => enI18n())
+
+    expect(stateOf(app)).toBe('Waiting for this turn to end')
+    expect(app.one('[data-testid="thread-message-discard"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('US-007 AC-6: clicking Discard emits the message id', () => {
+    const app = mountMessage(message({ id: 'm2', role: 'user', status: 'waiting' }), () => enI18n())
+
+    const discard = app.one('[data-testid="thread-message-discard"]')
+    if (typeof discard?.props.onClick !== 'function') throw new Error('the Discard control has no click handler')
+    ;(discard.props.onClick as () => void)()
+
+    expect(app.emitted('discard')).toEqual([['m2']])
+    app.unmount()
+  })
+
+  test('US-007 AC-7: a steered user message says it steered the turn and offers no Discard', () => {
+    const app = mountMessage(message({ role: 'user', status: 'steered' }), () => enI18n())
+
+    expect(stateOf(app)).toBe('Steered the turn')
+    expect(app.one('[data-testid="thread-message-discard"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('US-007: a steering message says it is steering and offers no Discard', () => {
+    const app = mountMessage(message({ role: 'user', status: 'steering' }), () => enI18n())
+
+    expect(stateOf(app)).toBe('Steering…')
+    expect(app.one('[data-testid="thread-message-discard"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('US-007: a discarded message says it was discarded and offers no Discard', () => {
+    const app = mountMessage(message({ role: 'user', status: 'discarded' }), () => enI18n())
+
+    expect(stateOf(app)).toBe('Discarded')
+    expect(app.one('[data-testid="thread-message-discard"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('B5: a viewer the page resolved no discard for sees the state but no control', () => {
+    const app = mountMessage(message({ role: 'user', status: 'waiting' }), () => enI18n(), { canDiscard: false })
+
+    expect(stateOf(app)).toBe('Waiting for this turn to end')
+    expect(app.one('[data-testid="thread-message-discard"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('US-007: a settled message renders no state line', () => {
+    const app = mountMessage(message({ role: 'user', status: 'complete' }), () => enI18n())
+
+    expect(app.one('[data-testid="thread-message-state"]')).toBeUndefined()
     app.unmount()
   })
 })

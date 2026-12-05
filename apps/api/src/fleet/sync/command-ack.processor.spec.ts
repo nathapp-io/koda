@@ -106,7 +106,7 @@ describe('THREAD_PUBLISH acks (US-004)', () => {
   it('AC-5: observes thread.input-ack for a THREAD_INPUT acknowledgement', async () => {
     const inputCommand: FleetCommandRecord = { ...threadPublishCommand(), id: 'cmd-input', type: 'THREAD_INPUT' };
     const { repo } = makeProcessor(inputCommand);
-    const threadEffects = { onInputAck: vi.fn(async () => { expect(currentBookkeepingReason()).toBe('thread.input-ack'); }) };
+    const threadEffects = { onInputAck: vi.fn(async () => { expect(currentBookkeepingReason()).toBe('thread.input-ack'); return []; }) };
     const withThreads = new CommandAckProcessor(repo as never, { apply: vi.fn() } as never, { holds: () => true, abandon: vi.fn() } as never,
       { record: vi.fn() } as never, { lockById: vi.fn(), setOutcome: vi.fn() } as never, { run: (fn: () => unknown) => fn() } as never, mockAuditRecorder, threadEffects as never);
 
@@ -117,7 +117,7 @@ describe('THREAD_PUBLISH acks (US-004)', () => {
 
   it('AC-8: routes a rejected THREAD_PUBLISH ack to the thread effects with its detail', async () => {
     const { repo } = makeProcessor(threadPublishCommand());
-    const threadEffects = { onInputAck: vi.fn(async () => { expect(currentBookkeepingReason()).toBe('thread.input-ack'); }) };
+    const threadEffects = { onInputAck: vi.fn(async () => { expect(currentBookkeepingReason()).toBe('thread.input-ack'); return []; }) };
     const withThreads = new CommandAckProcessor(repo as never, { apply: vi.fn() } as never, { holds: () => true, abandon: vi.fn() } as never,
       { record: vi.fn() } as never, { lockById: vi.fn(), setOutcome: vi.fn() } as never, { run: (fn: () => unknown) => fn() } as never, mockAuditRecorder, threadEffects as never);
     await withThreads.process('r1', 'boot-1', [publishAck('cmd-p', 'rejected', 'turn_running')], NOW);
@@ -132,7 +132,7 @@ describe('THREAD_PUBLISH acks (US-004)', () => {
 
   it('AC-9: an ok THREAD_PUBLISH ack is routed to the thread effects and returns no live events', async () => {
     const { repo } = makeProcessor(threadPublishCommand());
-    const threadEffects = { onInputAck: vi.fn(async () => undefined) };
+    const threadEffects = { onInputAck: vi.fn(async () => []) };
     const withThreads = new CommandAckProcessor(repo as never, { apply: vi.fn() } as never, { holds: () => true, abandon: vi.fn() } as never,
       { record: vi.fn() } as never, { lockById: vi.fn(), setOutcome: vi.fn() } as never, { run: (fn: () => unknown) => fn() } as never, mockAuditRecorder, threadEffects as never);
     const result = await withThreads.process('r1', 'boot-1', [publishAck('cmd-p', 'ok')], NOW);
@@ -150,7 +150,7 @@ describe('THREAD_PUBLISH acks (US-004)', () => {
     };
     const { repo } = makeProcessor(answerCommandRecord);
     const threadEvent = { id: 'te1', type: 'thread' as const, threadId: 'th1', at: NOW.toISOString() };
-    const threadEffects = { onInputAck: vi.fn(async () => threadEvent) };
+    const threadEffects = { onInputAck: vi.fn(async () => [threadEvent]) };
     const withThreads = new CommandAckProcessor(repo as never, { apply: vi.fn() } as never, { holds: () => true, abandon: vi.fn() } as never,
       { record: vi.fn() } as never, { lockById: vi.fn(), setOutcome: vi.fn() } as never, { run: (fn: () => unknown) => fn() } as never, mockAuditRecorder, threadEffects as never);
 
@@ -165,12 +165,63 @@ describe('THREAD_PUBLISH acks (US-004)', () => {
       ...threadPublishCommand(), id: 'cmd-a', type: 'THREAD_ANSWER', payload: { requestId: 'r1', decision: 'allow' },
     };
     const { repo, transitions } = makeProcessor(answerCommandRecord);
-    const threadEffects = { onInputAck: vi.fn(async () => null) };
+    const threadEffects = { onInputAck: vi.fn(async () => []) };
     const withThreads = new CommandAckProcessor(repo as never, { apply: vi.fn() } as never, { holds: () => true, abandon: vi.fn() } as never,
       { record: vi.fn() } as never, { lockById: vi.fn(), setOutcome: vi.fn() } as never, { run: (fn: () => unknown) => fn() } as never, mockAuditRecorder, threadEffects as never);
 
     await expect(withThreads.process('r1', 'boot-1', [publishAck('cmd-a', 'rejected', 'expired')], NOW)).resolves.toEqual({ live: [] });
     expect(transitions.apply).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * thread-steer US-003: a THREAD_STEER ack reaches the same thread effects as the other thread commands, so the
+ * rejected one can turn its message waiting (and ask for the waiting check after the ack's transaction commits).
+ */
+describe('THREAD_STEER acks (thread-steer US-003)', () => {
+  const steerAck = (result: 'ok' | 'rejected', detail?: string) => ({ commandId: 'cmd-s', leaseEpoch: 1, result, ...(detail ? { detail } : {}) });
+  const steerCommand = (): FleetCommandRecord => ({
+    id: 'cmd-s', runnerId: 'r1', jobId: 'job-1', type: 'THREAD_STEER', leaseEpoch: 1, payload: { messageId: 'm1', text: 'go left' },
+    createdAt: NOW, deliveredAt: NOW, ackedAt: null, ackResult: null,
+  });
+
+  const withEffects = (threadEffects: object) => {
+    const { repo, transitions } = makeProcessor(steerCommand());
+    const processor = new CommandAckProcessor(repo as never, transitions as never, { holds: () => true, abandon: vi.fn() } as never,
+      { record: vi.fn() } as never, { lockById: vi.fn(), setOutcome: vi.fn() } as never, { run: (fn: () => unknown) => fn() } as never, mockAuditRecorder, threadEffects as never);
+    return { processor, transitions };
+  };
+
+  it('AC-5: a rejected steer ack is routed to the thread effects with its detail, without moving the job', async () => {
+    const threadEffects = { onInputAck: vi.fn(async () => []) };
+    const { processor, transitions } = withEffects(threadEffects);
+
+    const result = await processor.process('r1', 'boot-1', [steerAck('rejected', 'turn_over')], NOW);
+
+    expect(threadEffects.onInputAck).toHaveBeenCalledWith(expect.objectContaining({ type: 'THREAD_STEER' }), 'rejected', 'turn_over');
+    expect(transitions.apply).not.toHaveBeenCalled();
+    expect(result).toEqual({ live: [] });
+  });
+
+  it('AC-12: an ok steer ack is routed too, so its payload is scrubbed', async () => {
+    const threadEffects = { onInputAck: vi.fn(async () => []) };
+    const { processor } = withEffects(threadEffects);
+
+    await processor.process('r1', 'boot-1', [steerAck('ok')], NOW);
+
+    expect(threadEffects.onInputAck).toHaveBeenCalledWith(expect.objectContaining({ type: 'THREAD_STEER' }), 'ok', '');
+  });
+
+  it('carries the thread events a steer ack changed on the fleet live event', async () => {
+    const threadEvent = { id: 'te1', type: 'thread' as const, threadId: 'th1', at: NOW.toISOString() };
+    const messageEvent = { id: 'te2', type: 'message' as const, threadId: 'th1', messageId: 'm1', at: NOW.toISOString() };
+    const { processor } = withEffects({ onInputAck: vi.fn(async () => [messageEvent, threadEvent]) });
+
+    const result = await processor.process('r1', 'boot-1', [steerAck('rejected', 'turn_over')], NOW);
+
+    expect(result.live).toEqual([expect.objectContaining({
+      type: 'fleet_job', jobId: 'job-1', state: 'RUNNING', threadEvents: [messageEvent, threadEvent],
+    })]);
   });
 });
 

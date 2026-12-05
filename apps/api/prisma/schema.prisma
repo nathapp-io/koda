@@ -1598,7 +1598,11 @@ model ChatMessage {
   clientMessageId  String?
   content          String   @db.Text
   toolSummary      Json?
-  status           String // pending | streaming | complete | cancelled | errored | timed_out | interrupted
+  /// pending | streaming | complete | cancelled | errored | timed_out | interrupted, plus thread-steer's two
+  /// in-flight values — `steering` (handed to the running turn, not yet taken) and `waiting` (will start a later
+  /// turn) — and its two final values, `steered` (the turn took it) and `discarded` (the person removed it).
+  status           String
+  batchLeadId      String? // thread-steer: the message whose turn this waiting message was joined into; null when it is not joined
   errorReason      String? // set with status errored, at most 200 chars
   usage            Json?
   costUsd          Decimal? @db.Decimal(12, 4)
@@ -1612,6 +1616,11 @@ model ChatMessage {
 
   @@unique([threadId, seq])
   @@unique([threadId, clientMessageId])
+  /// thread-steer (branch fix B7): the batch join is read without a thread restriction — a rejected `THREAD_INPUT`
+  /// errors the messages whose `batchLeadId` is its message, and a turn's ASSIGN is rebuilt from the lead and the
+  /// messages joined to it — so `batchLeadId` needs its own index. `seq` rides along, in the order the batch's text is
+  /// rebuilt from.
+  @@index([batchLeadId, seq])
 }
 
 /// thread-images US-003: one uploaded image. An upload writes it unattached (`threadId`, `messageId`,

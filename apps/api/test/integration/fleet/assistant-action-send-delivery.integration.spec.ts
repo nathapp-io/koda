@@ -364,7 +364,10 @@ describeIntegration('delivering outcome notes in sendMessage (PG, 2aw US-002)', 
     expect((await actionRow(action.id)).deliveredMessageId).toBe(message.id);
   });
 
-  /** A live thread whose prior turn is still pending: `sendRefusal` answers `turnRunning` for the next send. */
+  /**
+   * A live thread whose prior turn is still pending: the next send starts no turn of its own (thread-steer US-002
+   * stores it `waiting`; this fixture's runner advertises no `threadSteer`).
+   */
   async function seedRefusingSend() {
     const { threadId, jobId } = await seedThread();
     const action = await seedAction({ threadId, status: 'executed', result: 'done', createdAt: new Date('2026-01-01T00:00:00.000Z') });
@@ -374,22 +377,25 @@ describeIntegration('delivering outcome notes in sendMessage (PG, 2aw US-002)', 
     return { threadId, jobId, action };
   }
 
-  it('AC-15: a refused send leaves a terminal action\'s deliveredAt null', async () => {
+  it('AC-15: a send that starts no turn leaves a terminal action\'s deliveredAt null', async () => {
     const { threadId, jobId, action } = await seedRefusingSend();
 
-    await expect(send(threadId, 'hello', uid('cm'))).rejects.toMatchObject({ prefix: 'threads.turnRunning' });
+    const result = await send(threadId, 'hello', uid('cm'));
 
+    // thread-steer US-002: the send no longer refuses; it waits for the next turn.
+    expect(result.message.status).toBe('waiting');
+    expect(result.jobId).toBeNull();
     expect((await actionRow(action.id)).deliveredAt).toBeNull();
-    // The refused send wrote nothing at all: no new message and no THREAD_INPUT command of this job.
+    // The send wrote its own message and queued nothing: no THREAD_INPUT and no job of this thread's live session.
     if (jobId === null) throw new Error('the seeded thread has no live job');
-    expect(await prisma.chatMessage.count({ where: { threadId } })).toBe(1);
+    expect(await prisma.chatMessage.count({ where: { threadId } })).toBe(2);
     expect(await prisma.fleetCommand.count({ where: { jobId } })).toBe(0);
   });
 
-  it('AC-16: a refused send leaves a terminal action\'s deliveredMessageId null', async () => {
+  it('AC-16: a send that starts no turn leaves a terminal action\'s deliveredMessageId null', async () => {
     const { threadId, action } = await seedRefusingSend();
 
-    await expect(send(threadId, 'hello', uid('cm'))).rejects.toMatchObject({ prefix: 'threads.turnRunning' });
+    await send(threadId, 'hello', uid('cm'));
 
     expect((await actionRow(action.id)).deliveredMessageId).toBeNull();
   });

@@ -39,19 +39,24 @@ describe('chat thread kinds (US-001)', () => {
 });
 
 describe('thread command types (US-001)', () => {
-  it('US-001: the API THREAD_COMMAND_TYPES deep-equals the package THREAD_COMMAND_TYPES', () => {
+  it('AC-7: the API THREAD_COMMAND_TYPES equals the package THREAD_COMMAND_TYPES', () => {
     expect(apiThreads.THREAD_COMMAND_TYPES).toEqual(pkg.THREAD_COMMAND_TYPES);
   });
 
-  it('US-001: the package declares the five thread command types in protocol order', () => {
-    expect(pkg.THREAD_COMMAND_TYPES).toEqual(['THREAD_INPUT', 'THREAD_ANSWER', 'THREAD_STOP_TURN', 'THREAD_CLOSE', 'THREAD_PUBLISH']);
+  it('AC-7: both lists end with THREAD_STEER, after the five existing commands in protocol order', () => {
+    const expected = ['THREAD_INPUT', 'THREAD_ANSWER', 'THREAD_STOP_TURN', 'THREAD_CLOSE', 'THREAD_PUBLISH', 'THREAD_STEER'];
+    expect(pkg.THREAD_COMMAND_TYPES).toEqual(expected);
+    expect(apiThreads.THREAD_COMMAND_TYPES).toEqual(expected);
+    expect(pkg.THREAD_COMMAND_TYPES.at(-1)).toBe('THREAD_STEER');
+    expect(apiThreads.THREAD_COMMAND_TYPES.at(-1)).toBe('THREAD_STEER');
   });
 
-  it('US-001: FleetCommandType includes each of the five thread command types', () => {
+  it('US-001: FleetCommandType includes each of the six thread command types', () => {
     const values = Object.values(FleetCommandType);
     for (const type of apiThreads.THREAD_COMMAND_TYPES) {
       expect(values).toContain(type);
     }
+    expect(values).toContain('THREAD_STEER');
   });
 });
 

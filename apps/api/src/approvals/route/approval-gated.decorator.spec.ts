@@ -123,6 +123,9 @@ describe('@ApprovalGated()', () => {
       // supertest binds fastify.server directly, bypassing fastify.listen(); boot
       // explicitly so route contexts receive their hook arrays (see test/helpers/http-app.ts).
       await (app.getHttpAdapter().getInstance() as { ready(): Promise<unknown> }).ready();
+      // One loopback listener: supertest would otherwise bind an unspecified-address listener per request,
+      // which a host HTTP proxy can answer itself (the intermittent 407 gate failure).
+      await app.listen(0, '127.0.0.1');
       await request(app.getHttpServer()).get('/probe').expect(400);
     } finally {
       await app.close();

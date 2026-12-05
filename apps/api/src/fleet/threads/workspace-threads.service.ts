@@ -200,6 +200,17 @@ export class WorkspaceThreadsService {
     return this.threads.sendMessage({ scope: { kind: 'workspace', userId: principal.id }, threadId: id, userId: principal.id, text: input.text, clientMessageId: input.clientMessageId, imageIds, repoContext: undefined, assertServed: need => this.assertThreadServed(need) });
   }
 
+  /**
+   * thread-steer US-005: the owner discards a `waiting` message of their own workspace thread. The workspace scope
+   * answers 404 to anyone but the thread's creator, and the repository still checks that the message is the caller's
+   * own — an agent's send into the thread is not the owner's to remove. No dispatch happens, so the home project's
+   * hosting key is not asked: the route's `thread.workspace.message.send` and the ownership fence are the authority.
+   */
+  async discardMessage(principal: UserPrincipal | AgentPrincipal, id: string, messageId: string): Promise<{ message: ChatMessageRecord }> {
+    await this.requireOwnedThread(principal.id, id);
+    return { message: await this.threads.discardMessage({ scope: { kind: 'workspace', userId: principal.id }, threadId: id, messageId, userId: principal.id }) };
+  }
+
   async archive(principal: UserPrincipal | AgentPrincipal, id: string): Promise<void> {
     const thread = await this.requireOwnedThread(principal.id, id);
     const jobId = await this.threads.archive({ kind: 'workspace', userId: principal.id }, id, principal.id, false);

@@ -1,8 +1,73 @@
 import { Prisma } from '../../generated/prisma/client';
-import { sendRefusal, THREAD_MIN_PROTOCOL_VERSION, type ThreadSendState } from './thread-send-rules';
+import {
+  sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT,
+  THREAD_QUEUED_INPUT_STATUSES, type ThreadSendState, type ThreadSteerState,
+} from './thread-send-rules';
 
 const open: ThreadSendState = { threadsEnabled: true, status: 'ACTIVE', costUsd: '0', maxCostUsd: '5' };
 const withState = (over: Partial<ThreadSendState>): ThreadSendState => ({ ...open, ...over });
+
+describe('thread-steer send statuses (US-002)', () => {
+  it('exports the open list as pending and streaming, in that order', () => {
+    expect(THREAD_OPEN_MESSAGE_STATUSES).toEqual(['pending', 'streaming']);
+  });
+
+  it('exports the queued-input list as steering and waiting, in that order', () => {
+    expect(THREAD_QUEUED_INPUT_STATUSES).toEqual(['steering', 'waiting']);
+  });
+
+  it('keeps the queue cap at five messages', () => {
+    expect(THREAD_QUEUED_INPUT_LIMIT).toBe(5);
+  });
+
+  it('never answers inputQueueFull from sendRefusal: it is the detail DTO’s, not a send refusal', () => {
+    expect(sendRefusal(withState({ turnInFlight: true }))).not.toBe('inputQueueFull');
+    // The same five queued messages the cap counts refuse nothing on their own.
+    expect(sendRefusal(withState({ job: { state: 'RUNNING', closeRequested: false } }))).toBeNull();
+  });
+});
+
+describe('steersRunningTurn', () => {
+  const steerable: ThreadSteerState = {
+    backendKind: 'native', hasImages: false, openTurn: true,
+    job: { state: 'RUNNING', hasRunner: true, closeRequested: false }, runnerSteers: true, hasWaiting: false,
+  };
+  const withSteer = (over: Partial<ThreadSteerState>): ThreadSteerState => ({ ...steerable, ...over });
+
+  it('steers when every rule holds', () => {
+    expect(steersRunningTurn(steerable)).toBe(true);
+  });
+
+  it('waits without a pending or streaming message, however else it looks', () => {
+    expect(steersRunningTurn(withSteer({ openTurn: false }))).toBe(false);
+  });
+
+  it('waits on an ACP backend, which has no steer', () => {
+    expect(steersRunningTurn(withSteer({ backendKind: 'acp' }))).toBe(false);
+  });
+
+  it('waits when the send carries images', () => {
+    expect(steersRunningTurn(withSteer({ hasImages: true }))).toBe(false);
+  });
+
+  it('waits unless the turn\'s job is RUNNING with a runner', () => {
+    expect(steersRunningTurn(withSteer({ job: { state: 'QUEUED', hasRunner: true, closeRequested: false } }))).toBe(false);
+    expect(steersRunningTurn(withSteer({ job: { state: 'RUNNING', hasRunner: false, closeRequested: false } }))).toBe(false);
+    expect(steersRunningTurn(withSteer({ job: null }))).toBe(false);
+  });
+
+  it('waits when a THREAD_CLOSE is already queued at the job\'s epoch', () => {
+    expect(steersRunningTurn(withSteer({ job: { state: 'RUNNING', hasRunner: true, closeRequested: true } }))).toBe(false);
+  });
+
+  it('waits when the runner did not advertise threadSteer', () => {
+    expect(steersRunningTurn(withSteer({ runnerSteers: false }))).toBe(false);
+  });
+
+  it('waits behind a message that is already waiting, so a steer never overtakes it', () => {
+    expect(steersRunningTurn(withSteer({ hasWaiting: true }))).toBe(false);
+  });
+});
 
 describe('sendRefusal', () => {
   it('lets a send through when every check passes', () => {

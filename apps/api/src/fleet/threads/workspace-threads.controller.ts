@@ -5,7 +5,7 @@ import { JsonResponse, ValidationAppException } from '@nathapp/nestjs-common';
 import type { AgentPrincipal, UserPrincipal } from '../../auth/principal/koda-principal.types';
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
-import { AnswerQuestionDto, ChatMessageListDto, DecideThreadApprovalDto, SendMessageDto, SendMessageResultDto, UpdateThreadDto } from './dto/thread.dto';
+import { AnswerQuestionDto, ChatMessageListDto, DecideThreadApprovalDto, DiscardMessageResultDto, SendMessageDto, SendMessageResultDto, UpdateThreadDto } from './dto/thread.dto';
 import { CreateWorkspaceThreadDto, WorkspaceThreadDetailDto, WorkspaceThreadDto, WorkspaceThreadListDto } from './dto/workspace-thread.dto';
 import { WorkspaceThreadsService } from './workspace-threads.service';
 import { ApprovalGated } from '../../approvals/route/approval-gated.decorator';
@@ -121,6 +121,25 @@ export class WorkspaceThreadsController {
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     if (outcome.result.deduplicated) response.status(200);
     return JsonResponse.Ok({ message: outcome.result.message, jobId: outcome.result.jobId });
+  }
+
+  @Post(':id/messages/:messageId/discard')
+  @HttpCode(200)
+  @UseGuards(RequiresGuard)
+  @Requires('thread.workspace.message.send')
+  @ApiOperation({ summary: 'Discard a waiting message of a personal workspace chat thread (thread.workspace.message.send)' })
+  @ApiResponse({ status: 200, type: DiscardMessageResultDto })
+  @ApiResponse({ status: 403, description: 'thread.workspace.message.send is missing' })
+  @ApiResponse({ status: 404, description: 'threads.notFound when the thread is not the caller’s WORKSPACE thread, or the message is not one of it' })
+  @ApiResponse({ status: 409, description: 'threads.notWaiting when the message is no longer waiting' })
+  @ApprovalGated()
+  async discardMessage(@Param('id') id: string, @Param('messageId') messageId: string, @Principal() principal: UserPrincipal | AgentPrincipal) {
+    const outcome = await this.routeGate.run<Awaited<ReturnType<WorkspaceThreadsService['discardMessage']>>>({
+      key: 'thread.workspace.message.send', variant: WORKSPACE_THREAD_ROUTE_VARIANTS.messageDiscard, projectId: null,
+      input: { id, messageId },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
   }
 
   @Post(':id/archive')

@@ -8,7 +8,16 @@ import { usd } from '~/lib/fleet-analytics-format'
 
 const STREAMING = 'streaming'
 const PENDING = 'pending'
+const STEERING = 'steering'
+const WAITING = 'waiting'
+/** A message a turn is in flight on: the turn has not finished with it yet. */
 const IN_FLIGHT: readonly string[] = [PENDING, STREAMING]
+/**
+ * thread-steer US-007: a message the thread holds for a turn that has not taken it — `steering` (handed to the running
+ * turn, not yet consumed) or `waiting` (starts the next turn). A send never overtakes one of these, and the page keeps
+ * itself fresh while one is held.
+ */
+const QUEUED_INPUT: readonly string[] = [STEERING, WAITING]
 /** An optimistic entry: the local echo of a send, keyed by clientMessageId. */
 const OPTIMISTIC_PREFIX = 'local:'
 
@@ -59,11 +68,11 @@ export function mergeMessages(
   })
 }
 
-/** `seq - 1` of the lowest-`seq` real message whose status is pending or streaming, else the highest real `seq`, else 0. */
+/** `seq - 1` of the lowest-`seq` real message whose status is open (in flight or queued input), else the highest real `seq`, else 0. */
 export function refetchAfterSeq(messages: readonly ChatMessageDto[]): number {
   const real = messages.filter(message => !isOptimistic(message))
-  const inFlight = real.filter(message => IN_FLIGHT.includes(message.status))
-  if (inFlight.length > 0) return Math.min(...inFlight.map(message => message.seq)) - 1
+  const open = real.filter(message => IN_FLIGHT.includes(message.status) || QUEUED_INPUT.includes(message.status))
+  if (open.length > 0) return Math.min(...open.map(message => message.seq)) - 1
   if (real.length > 0) return Math.max(...real.map(message => message.seq))
   return 0
 }
@@ -71,6 +80,46 @@ export function refetchAfterSeq(messages: readonly ChatMessageDto[]): number {
 /** True while any message (real or optimistic) is pending or streaming. */
 export function isTurnRunning(messages: readonly ChatMessageDto[]): boolean {
   return messages.some(message => IN_FLIGHT.includes(message.status))
+}
+
+/**
+ * thread-steer US-007: true while a message is `steering` or `waiting` — queued input the thread has not opened a turn
+ * on yet. The page treats it as an open turn: it keeps refreshing, and handoff and publish stay busy.
+ */
+export function hasQueuedInput(messages: readonly ChatMessageDto[]): boolean {
+  return messages.some(message => QUEUED_INPUT.includes(message.status))
+}
+
+/** thread-steer US-007: true while a message waits for the running turn to end (a later send runs after it). */
+export function hasWaitingMessage(messages: readonly ChatMessageDto[]): boolean {
+  return messages.some(message => message.status === WAITING)
+}
+
+/**
+ * branch fix B5: who may take one waiting message back (the API's discard route).
+ *
+ * The route is the send key at its discard variant, and the repository re-checks the message's own author under the
+ * send's locks: the any-row grant (`thread.message.send` / `thread.workspace.message.send`) may discard anybody's
+ * message, while an own-row grant (`… .own`) reaches only the messages the caller wrote. A page therefore resolves the
+ * caller's two grants — from `useProjectPermissions` / `useGlobalPermissions`, which fail closed while the keys are
+ * unknown — and this decides per row, so a reader without the key and a non-author never see the control.
+ */
+export interface DiscardAuthority {
+  /** The signed-in user's id, or null while the session is unknown. */
+  userId: string | null
+  /** The caller holds the scope's send key for every row (the any-row grant). */
+  anyRow: boolean
+  /** The caller holds the scope's send key for its own rows (`key` or `key.own`). */
+  ownRow: boolean
+}
+
+export function canDiscardMessage(
+  message: Pick<ChatMessageDto, 'status' | 'authorUserId'>,
+  authority: DiscardAuthority,
+): boolean {
+  if (message.status !== WAITING) return false
+  if (authority.anyRow) return true
+  return authority.ownRow && authority.userId !== null && message.authorUserId === authority.userId
 }
 
 /** The session chip label: the active job state first, then the folded session, then none. */
@@ -89,12 +138,15 @@ export interface ComposerViewer {
 }
 
 /**
- * Derive the composer state from resolved scope-specific send access, then preserve server refusal
- * and running-turn reasons. The API remains authoritative for every send attempt.
+ * Derive the composer state from resolved scope-specific send access, then preserve the server refusal. The API remains
+ * authoritative for every send attempt.
+ *
+ * thread-steer US-007: a running turn no longer blocks the send locally — the API stores the message as `steering` (the
+ * turn takes it) or `waiting` (the next turn starts with it), so the only local block left is the viewer's permission.
  */
 export function composerState(
   thread: ThreadDetailDto,
-  messages: readonly ChatMessageDto[],
+  _messages: readonly ChatMessageDto[],
   viewer: ComposerViewer,
 ): { canSend: boolean; reason: ComposerReason | null } {
   let reason: ComposerReason | null = null
@@ -102,8 +154,6 @@ export function composerState(
     reason = 'readOnly'
   } else if (thread.sendRefusal !== null) {
     reason = thread.sendRefusal
-  } else if (isTurnRunning(messages)) {
-    reason = 'turnRunning'
   }
   return { canSend: reason === null, reason }
 }

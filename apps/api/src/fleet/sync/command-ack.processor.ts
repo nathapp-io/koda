@@ -69,15 +69,17 @@ export class CommandAckProcessor {
     }
     const acknowledged = await bookkeeping('runner.command-ack', () => this.repo.ackCommand(command.id, ack.result, now));
     if (!acknowledged) return NO_CHANGE;
-    if (command.type === FleetCommandType.THREAD_INPUT || command.type === FleetCommandType.THREAD_ANSWER || command.type === FleetCommandType.THREAD_PUBLISH) {
+    if (command.type === FleetCommandType.THREAD_INPUT || command.type === FleetCommandType.THREAD_ANSWER
+      || command.type === FleetCommandType.THREAD_PUBLISH || command.type === FleetCommandType.THREAD_STEER) {
       const threadEffects = this.threadEffects;
       if (!threadEffects) return NO_CHANGE;
-      const threadEvent = await bookkeeping('thread.input-ack', () => threadEffects.onInputAck(command, ack.result, (ack.detail ?? '').slice(0, 200)));
+      const threadEvents = await bookkeeping('thread.input-ack', () => threadEffects.onInputAck(command, ack.result, (ack.detail ?? '').slice(0, 200)));
       // B3: an answer or publish ack can change thread state the open page must see (a decision's delivery outcome is
-      // one). The job itself does not move, so the event carries the thread event and the page refetches the thread
-      // instead of waiting for a poll that a live stream has stopped.
-      if (!threadEvent) return NO_CHANGE;
-      return { live: { ...this.jobLive(job, now), threadEvents: [threadEvent] } };
+      // one). thread-steer US-003 adds the messages a rejected input or steer moved. The job itself does not move, so
+      // the event carries the thread events and the page refetches the thread instead of waiting for a poll that a
+      // live stream has stopped.
+      if (!threadEvents.length) return NO_CHANGE;
+      return { live: { ...this.jobLive(job, now), threadEvents } };
     }
     const actor = { type: 'RUNNER' as const, id: runnerId };
     const detail = (ack.detail ?? '').slice(0, 200);
