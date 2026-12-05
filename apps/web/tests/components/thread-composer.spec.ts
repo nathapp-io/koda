@@ -5,6 +5,7 @@ import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, i18nStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
 import type { ThreadActionResult } from '~/lib/thread-controller'
+import type { ThreadImageDto } from '~/lib/thread-image-upload'
 import type { ComposerReason } from '~/lib/thread-types'
 
 /**
@@ -379,7 +380,11 @@ describe('US-007 thread-steer: the composer hint during a running turn', () => {
   test('US-007 AC-5: a native thread whose draft carries an image runs the message after this turn', async () => {
     // The real attach control (the composer imports it explicitly, so a stub would never be used): a pasted file
     // uploads and reports its id, which is the image the message would carry.
-    const postRaw = jest.fn(async () => ({ id: 'i1', mime: 'image/png', sizeBytes: 1_000, width: 4, height: 3 }))
+    //
+    // F1 (fix round 1): the chip is in the draft the moment the file is pasted, so the hint has to answer for an image
+    // whose upload is still on the wire — that interval is asserted below by holding the upload open.
+    let resolveUpload: ((image: ThreadImageDto) => void) | undefined
+    const postRaw = jest.fn(() => new Promise<ThreadImageDto>((resolve) => { resolveUpload = resolve }))
     const app = mountSfc(composerFile, {
       props: {
         composerState: { canSend: true, reason: null },
@@ -410,6 +415,14 @@ describe('US-007 thread-steer: the composer hint during a running turn', () => {
     await settle()
 
     expect(postRaw).toHaveBeenCalledTimes(1)
+    // F1: the upload has not answered yet, and the message will still carry this image — no steer.
+    expect(app.find('[data-testid="thread-image-chip"]')).toHaveLength(1)
+    expect(hintText(app)).toBe('Runs after this turn')
+
+    // The upload answers and the id reaches the draft: the hint does not change back.
+    if (resolveUpload === undefined) throw new Error('the attach control never uploaded the pasted file')
+    resolveUpload({ id: 'i1', mime: 'image/png', sizeBytes: 1_000, width: 4, height: 3 })
+    await settle()
     expect(hintText(app)).toBe('Runs after this turn')
     app.unmount()
   })
