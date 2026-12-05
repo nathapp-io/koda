@@ -95,6 +95,33 @@ export function hasWaitingMessage(messages: readonly ChatMessageDto[]): boolean 
   return messages.some(message => message.status === WAITING)
 }
 
+/**
+ * branch fix B5: who may take one waiting message back (the API's discard route).
+ *
+ * The route is the send key at its discard variant, and the repository re-checks the message's own author under the
+ * send's locks: the any-row grant (`thread.message.send` / `thread.workspace.message.send`) may discard anybody's
+ * message, while an own-row grant (`… .own`) reaches only the messages the caller wrote. A page therefore resolves the
+ * caller's two grants — from `useProjectPermissions` / `useGlobalPermissions`, which fail closed while the keys are
+ * unknown — and this decides per row, so a reader without the key and a non-author never see the control.
+ */
+export interface DiscardAuthority {
+  /** The signed-in user's id, or null while the session is unknown. */
+  userId: string | null
+  /** The caller holds the scope's send key for every row (the any-row grant). */
+  anyRow: boolean
+  /** The caller holds the scope's send key for its own rows (`key` or `key.own`). */
+  ownRow: boolean
+}
+
+export function canDiscardMessage(
+  message: Pick<ChatMessageDto, 'status' | 'authorUserId'>,
+  authority: DiscardAuthority,
+): boolean {
+  if (message.status !== WAITING) return false
+  if (authority.anyRow) return true
+  return authority.ownRow && authority.userId !== null && message.authorUserId === authority.userId
+}
+
 /** The session chip label: the active job state first, then the folded session, then none. */
 export function sessionLabel(thread: ThreadDto): SessionLabel {
   const state = thread.activeJob?.state

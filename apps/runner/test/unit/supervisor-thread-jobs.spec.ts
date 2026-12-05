@@ -2,7 +2,7 @@ import { afterEach, describe, expect, mock, test } from 'bun:test';
 import type { AgentSession } from '@nathapp/nax-agent';
 import type { FleetCommandOut, ThreadAssign } from '@nathapp/fleet-protocol';
 import { join } from 'node:path';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { Journal } from '../../src/journal/journal';
 import { createMemoryLogger } from '../../src/logger';
 import { CommandHandler } from '../../src/supervisor/command-handler';
@@ -92,6 +92,20 @@ const assignCommand = (commandId = 'assign-1', jobId = 'j1'): FleetCommandOut =>
 const cmd = (type: FleetCommandOut['type'], commandId: string, jobId = 'j1', payload: FleetCommandOut['payload'] = {}): FleetCommandOut => ({ commandId, type, jobId, leaseEpoch: 1, payload });
 const states = (b: ReturnType<typeof setup>, jobId = 'j1') => b.journal.pendingEvents(jobId, 1, 100).filter((event) => event.type === 'state').map((event) => (event.payload as { to: string; reason?: string }));
 
+/**
+ * branch fix B6: the lines the run wrote to its thread stream — the file the API ingests. A run that has not opened its
+ * stream yet reads as no lines, which is what `waitFor` retries.
+ */
+async function threadLines(b: ReturnType<typeof setup>): Promise<Array<Record<string, unknown>>> {
+  let text: string;
+  try {
+    text = await readFile(join(b.workspaceRoot, '.jobs', 'j1', 'thread-events.jsonl'), 'utf8');
+  } catch {
+    return [];
+  }
+  return text.split('\n').filter((line) => line.trim().length > 0).map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
 afterEach(async () => {
   for (const supervisor of supervisors.splice(0)) { supervisor.shutdown(); await idle(supervisor); }
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -137,6 +151,37 @@ describe('US-006 Supervisor and CommandHandler THREAD routing', () => {
     expect(await b.handler.handle([command])).toMatchObject([{ commandId: 'steer-1', leaseEpoch: 1, result: 'ok' }]);
     expect(b.journal.getCommand('steer-1')).toMatchObject({ jobId: 'j1', leaseEpoch: 1, type: 'THREAD_STEER', result: 'ok' });
     expect(await b.handler.handle([command])).toMatchObject([{ commandId: 'steer-1', result: 'ok' }]);
+    await within(b.supervisor.abandon('j1', 1), 'abandon j1 epoch 1'); await idle(b.supervisor);
+  });
+
+  /**
+   * branch fix B6 (US-006 AC-1/AC-2/AC-9): the routing test above proves the ack and its journal row, not that the
+   * command reached a running turn. This one routes through a live fake session with a turn in flight: the steer call
+   * itself, its eventual verdict on the thread stream, and a replay that must not steer twice.
+   */
+  test('B6/AC-9: an accepted steer reaches the running turn once and its verdict lands on the thread stream', async () => {
+    const steer = mock((text: string) => ({ status: 'accepted' as const, steerId: 's1', applied: Promise.resolve(true) }));
+    // A turn that never ends: `turnRunning` is what makes the run take a steer instead of answering `applied: false`.
+    const holding = session({ steer, async *send() { await new Promise<void>(() => undefined); yield undefined as never; } });
+    const b = setup({ liveSession: holding });
+    await b.handler.handle([assignCommand()]); await ready(b);
+    await b.handler.handle([cmd('THREAD_INPUT', 'input-before-steer', 'j1', { messageId: 'm2', text: 'next' })]);
+
+    const command = cmd('THREAD_STEER', 'steer-1', 'j1', { messageId: 'm1', text: 'use X' });
+    expect(await b.handler.handle([command])).toMatchObject([{ commandId: 'steer-1', leaseEpoch: 1, result: 'ok' }]);
+    expect(b.journal.getCommand('steer-1')).toMatchObject({ jobId: 'j1', leaseEpoch: 1, type: 'THREAD_STEER', result: 'ok' });
+    expect(steer.mock.calls.map(([text]) => text)).toEqual(['use X']);
+
+    let verdict: Record<string, unknown> | undefined;
+    await waitFor(async () => {
+      verdict = (await threadLines(b)).find((line) => line.type === 'steer_result');
+      return verdict !== undefined;
+    }, { timeoutMs: 1_500, intervalMs: 5, message: 'the thread stream never carried the steer verdict' });
+    expect(verdict).toMatchObject({ messageId: 'm1', applied: true });
+
+    // A replay answers from the journal and never steers the turn again.
+    expect(await b.handler.handle([command])).toMatchObject([{ commandId: 'steer-1', result: 'ok' }]);
+    expect(steer).toHaveBeenCalledTimes(1);
     await within(b.supervisor.abandon('j1', 1), 'abandon j1 epoch 1'); await idle(b.supervisor);
   });
 

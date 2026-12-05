@@ -294,6 +294,11 @@ function mountTimeline(
     isCreator?: boolean
     /** The action card's `t`, so a test can read the params the timeline handed it. */
     cardI18n?: (key: string, named?: Record<string, unknown>) => string
+    /**
+     * branch fix B5: the viewer's discard authority, as the page resolves it. The default is an any-row send holder, so
+     * a test that is not about the gate sees the control a permitted viewer sees.
+     */
+    discardAuthority?: { userId: string | null; anyRow: boolean; ownRow: boolean }
   } = {},
 ): Mounted {
   // The timeline's children resolve under either the contract names (explicit imports) or the
@@ -314,6 +319,7 @@ function mountTimeline(
     props: {
       thread, messages, isCreator: extra.isCreator ?? true, canAnswer: true,
       jobs: extra.jobs ?? { plan: null, run: null }, slug: extra.slug ?? 'web',
+      discardAuthority: extra.discardAuthority ?? { userId: 'u1', anyRow: true, ownRow: true },
     },
     components: {
       ...uiStubs,
@@ -736,6 +742,53 @@ describe('US-007 thread-steer: the timeline relays a message discard', () => {
     ;(discard.props.onClick as () => void)()
 
     expect(app.emitted('discard')).toEqual([['m2']])
+    app.unmount()
+  })
+})
+
+/**
+ * branch fix B5: the page resolves who may discard, and the timeline hands each row that answer. A reader without the
+ * send key sees no control at all, and an own-row holder sees it only on the messages they wrote — the API refuses the
+ * other clicks, but the control must not be offered.
+ */
+describe('B5: the transcript only offers Discard to the viewers who may use it', () => {
+  const waiting = (authorUserId: string): ChatMessageDto =>
+    message({ id: 'm2', seq: 2, role: 'user', status: 'waiting', content: 'waiting one', authorUserId })
+
+  test('a viewer without the send key sees no Discard on a waiting message', () => {
+    const app = mountTimeline(threadDetail(), [waiting('u1')], {
+      discardAuthority: { userId: 'u1', anyRow: false, ownRow: false },
+    })
+
+    expect(app.one('[data-testid="thread-message-state-label"]')).toBeDefined()
+    expect(app.one('[data-testid="thread-message-discard"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('an own-row holder sees no Discard on a message another author wrote', () => {
+    const app = mountTimeline(threadDetail(), [waiting('someone-else')], {
+      discardAuthority: { userId: 'u1', anyRow: false, ownRow: true },
+    })
+
+    expect(app.one('[data-testid="thread-message-discard"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('an own-row holder sees Discard on their own waiting message', () => {
+    const app = mountTimeline(threadDetail(), [waiting('u1')], {
+      discardAuthority: { userId: 'u1', anyRow: false, ownRow: true },
+    })
+
+    expect(app.one('[data-testid="thread-message-discard"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('an any-row holder sees Discard on another author\'s waiting message', () => {
+    const app = mountTimeline(threadDetail(), [waiting('someone-else')], {
+      discardAuthority: { userId: 'u1', anyRow: true, ownRow: true },
+    })
+
+    expect(app.one('[data-testid="thread-message-discard"]')).toBeDefined()
     app.unmount()
   })
 })

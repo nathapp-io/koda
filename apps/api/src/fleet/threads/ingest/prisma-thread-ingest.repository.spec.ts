@@ -1165,6 +1165,52 @@ describe('PrismaThreadIngestRepository steer results and the waiting check (thre
     expect(listener).not.toHaveBeenCalled();
   });
 
+  /**
+   * branch fix B1: a runner writes `turn_end` and then its closing line, so the batch that finished the last turn is
+   * often the batch that closed the session. The check belongs to the job's terminal transition then — a start from
+   * here would hand the waiting batch to a session that is already gone.
+   */
+  it.each(['session_closed', 'session_failed'] as const)('B1: a turn_end followed by %s in one batch emits no check', async (type) => {
+    const { client } = fakeClient({ messages: [messageRow({ id: 'a1', threadId: 'T', role: 'assistant', turnId: 't1', status: 'streaming' })] });
+    const emitter = new EventEmitter2();
+    const listener = vi.fn();
+    emitter.on(THREAD_WAITING_CHECK, listener);
+
+    await repoWith(client, undefined, emitter).fold(batch([start('t1'), end(), { type, reason: 'idle' }]));
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it.each(['session_closed', 'session_failed'] as const)('B1: an unapplied steer followed by %s in one batch emits no check', async (type) => {
+    const { client, messages } = fakeClient({ messages: [messageRow({ id: 'm1', threadId: 'T', status: 'steering' })] });
+    const emitter = new EventEmitter2();
+    const listener = vi.fn();
+    emitter.on(THREAD_WAITING_CHECK, listener);
+
+    await repoWith(client, undefined, emitter).fold(batch([steer('m1', false), { type, reason: 'idle' }]));
+
+    // The message still waits — the folded verdict is not lost, only the check is the job end's to ask for.
+    expect(messages[0]?.status).toBe('waiting');
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('B1: a closing line of an older job leaves a current turn_end\'s check alone', async () => {
+    // #265: a replayed close that belongs to another job never touches this one's live session, so the batch is not
+    // closing the session the waiting messages would be dispatched to.
+    const { client } = fakeClient({
+      messages: [messageRow({ id: 'a1', threadId: 'T', role: 'assistant', turnId: 't1', status: 'streaming' })],
+      session: { jobId: 'OLDER', state: 'live', resumed: false, contextReset: false, reason: null, at: '2026-12-05T00:00:00.000Z' },
+      jobState: 'COMPLETED',
+    });
+    const emitter = new EventEmitter2();
+    const listener = vi.fn();
+    emitter.on(THREAD_WAITING_CHECK, listener);
+
+    await repoWith(client, undefined, emitter).fold(batch([start('t1'), end(), { type: 'session_closed', reason: 'idle' }]));
+
+    expect(listener).toHaveBeenCalledWith({ threadId: 'T' });
+  });
+
   it('AC-13: input_consumed completes the lead and every pending message joined to it', async () => {
     const { client, messages } = fakeClient({ messages: [
       messageRow({ id: 'm1', threadId: 'T', status: 'pending', content: 'lead' }),

@@ -1447,6 +1447,59 @@ describe('US-007 thread-steer: queued input and discarding a waiting message', (
     expect(h.ctl.messages.value.find(item => item.id === 'm2')?.status).toBe('steering')
   })
 
+  /**
+   * branch fix B4: the discard route is approval-gated, so a held discard answers HTTP 202 with the approval request
+   * instead of discarding anything (`ApprovalPendingFilter`). The controller must read that answer as "nothing
+   * happened, a request is waiting", the same way `send` does, or the page would claim the message went away.
+   */
+  test('B4: a 202 approval answer resolves pendingApproval and refreshes nothing', async () => {
+    const server = queuedServer()
+    const post = jest.fn(async () => pendingApproval('thread.message.send'))
+    const h = makeHarness({ get: server.get, post })
+    await h.ctl.load()
+    h.ctl.start()
+    const readsBefore = h.messageCalls().length
+
+    const result = await h.ctl.discardMessage('m2')
+
+    expect(result).toEqual({ ok: false, pendingApproval: 'approval-thread.message.send' })
+    expect(h.messageCalls().length).toBe(readsBefore)
+    expect(h.ctl.messages.value.find(item => item.id === 'm2')?.status).toBe('waiting')
+  })
+
+  test('B4: a WORKSPACE discard recognises its own approval key', async () => {
+    const server = queuedServer('waiting', '/threads/th1', '/threads/th1/messages')
+    const post = jest.fn(async () => pendingApproval('thread.workspace.message.send'))
+    const ctl = createThreadController({
+      api: { get: server.get, post, patch: jest.fn() },
+      threadPath: '/threads/th1',
+      threadId: 'th1',
+      openStream: () => ({ close: () => undefined }),
+      setTimer: () => 0,
+      clearTimer: () => undefined,
+      now: () => 0,
+    })
+    await ctl.load()
+
+    expect(await ctl.discardMessage('m2')).toEqual({ ok: false, pendingApproval: 'approval-thread.workspace.message.send' })
+  })
+
+  test('B4: an approval summary for another key is not mistaken for a held discard', async () => {
+    // A summary of some other gated write can never answer this route, so it must not be read as one: the call is a
+    // success, and the transcript is re-read the way any completed discard re-reads it.
+    const server = queuedServer()
+    const post = jest.fn(async () => pendingApproval('ticket.create'))
+    const h = makeHarness({ get: server.get, post })
+    await h.ctl.load()
+    h.ctl.start()
+    const readsBefore = h.messageCalls().length
+
+    const result = await h.ctl.discardMessage('m2')
+
+    expect(result).toEqual({ ok: true })
+    expect(h.messageCalls().length).toBe(readsBefore + 1)
+  })
+
   test('US-007: a message id is encoded into its single path segment', async () => {
     const server = queuedServer()
     const post = jest.fn(async () => ({}))

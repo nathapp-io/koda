@@ -1567,6 +1567,7 @@
         "you": "你",
         "assistant": "助手",
         "discard": "丢弃",
+        "discardPendingApproval": "丢弃操作待审批：{id}",
         "state": {
           "steering": "正在引导…",
           "steered": "已引导这一轮",

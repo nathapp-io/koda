@@ -27,9 +27,11 @@ definePageMeta({ layout: 'default' })
 
 const route = useRoute()
 const threadId = route.params.id as string
+const { t } = useI18n()
 const controller = useWorkspaceThread(threadId)
 const runnerSummaries = useProjectRunnerSummaries()
 const toast = useAppToast()
+const auth = useAuth()
 
 /** The creator is the only possible viewer of a WORKSPACE thread, so a loaded thread is theirs. */
 const isCreator = computed(() => controller.thread.value !== null)
@@ -57,6 +59,16 @@ const canDecideApprovals = computed(() => isCreator.value && homePermissions.per
  */
 const globalPermissions = useGlobalPermissions()
 const canUploadImages = computed(() => globalPermissions.permissions.value.has('thread.workspace.image.upload'))
+/**
+ * branch fix B5: who may take a waiting message back. The workspace discard route declares the GLOBAL
+ * `thread.workspace.message.send` key, and the repository re-checks the message's author, so the same two grants plus the
+ * viewer's id decide it. Both fail closed while the keys are unknown, which hides the control.
+ */
+const discardAuthority = computed(() => ({
+  userId: auth.user.value?.id ?? null,
+  anyRow: globalPermissions.permissions.value.has('thread.workspace.message.send'),
+  ownRow: globalPermissions.permissions.value.hasOwn('thread.workspace.message.send'),
+}))
 const uploadPath = '/thread-images'
 const imageBasePath = `/threads/${encodeURIComponent(threadId)}/images`
 
@@ -108,9 +120,19 @@ const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.
 const onArchive = (): Promise<void> => runAction(() => controller.archive())
 /**
  * thread-steer US-007: take back one waiting message from the transcript. The controller owns the workspace route
- * (`/threads/:id/messages/:messageId/discard`) and refreshes the transcript, so the page only surfaces a refusal.
+ * (`/threads/:id/messages/:messageId/discard`) and refreshes the transcript, so the page only surfaces the answer.
+ *
+ * branch fix B4: the route is approval-gated, so a held discard answers with the approval request and the message is
+ * still waiting — the page names that request and toasts no error, exactly as the composer does for a held send.
  */
-const onDiscardMessage = (messageId: string): Promise<void> => runAction(() => controller.discardMessage(messageId))
+const onDiscardMessage = async (messageId: string): Promise<void> => {
+  const result = await controller.discardMessage(messageId)
+  if (result.pendingApproval !== undefined) {
+    toast.success(t('fleet.threads.message.discardPendingApproval', { id: result.pendingApproval }))
+    return
+  }
+  if (!result.ok) toast.error(extractApiError(result.error))
+}
 </script>
 
 <template>
@@ -142,6 +164,7 @@ const onDiscardMessage = (messageId: string): Promise<void> => runAction(() => c
         :can-answer="canDecideApprovals"
         :slug="controller.thread.value.homeProject?.slug ?? ''"
         :image-base-path="imageBasePath"
+        :discard-authority="discardAuthority"
         @answer="onAnswer"
         @discard="onDiscardMessage"
       />

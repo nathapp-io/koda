@@ -200,4 +200,37 @@ describe('PrismaChatThreadRepository.publish and code-only ask/full changes (B1)
     // same one the page shows, never runnerOffline or nothingToPublish confusion.
     expect(prisma.client.runner.findUnique).toHaveBeenCalled();
   });
+
+  /**
+   * branch fix B3: between a job's terminal commit and the asynchronous waiting start there is no active job while the
+   * thread still holds queued input. A PUBLISH job created in that window runs ahead of the follow-up the waiting
+   * start is about to place, so the queued-input check cannot live inside the active-SESSION branch.
+   */
+  it('B3: a thread with no active job but a waiting message refuses publish with turnRunning', async () => {
+    const { repo, prisma, jobs, commands } = publishRepo({ thread: { mode: 'full', writtenPaths: [] } });
+    prisma.client.chatMessage.findFirst.mockResolvedValue({ id: 'wm1' } as never);
+
+    await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.turnRunning' });
+
+    expect(jobs.createJob).not.toHaveBeenCalled();
+    expect(commands).toHaveLength(0);
+    expect(prisma.client.chatThread.update).not.toHaveBeenCalled();
+  });
+
+  it('B3: a steering message blocks publish the same way with no active job', async () => {
+    const { repo, prisma, jobs } = publishRepo({ thread: { mode: 'ask', writtenPaths: [] } });
+    prisma.client.chatMessage.findFirst.mockImplementation(async (query: { where: { status?: { in?: string[] } } }) => {
+      expect(query.where.status?.in).toEqual(expect.arrayContaining(['pending', 'streaming', 'steering', 'waiting']));
+      return { id: 'sm1' } as never;
+    });
+
+    await expect(repo.publish('P', 'T', 'U')).rejects.toMatchObject({ prefix: 'threads.turnRunning' });
+    expect(jobs.createJob).not.toHaveBeenCalled();
+  });
+
+  it('B3: with no queued input and no active job the PUBLISH job is still created', async () => {
+    const { repo, jobs } = publishRepo({ thread: { mode: 'ask', writtenPaths: [] } });
+    await expect(repo.publish('P', 'T', 'U')).resolves.toEqual({ jobId: 'PJ' });
+    expect(jobs.createJob).toHaveBeenCalledTimes(1);
+  });
 });

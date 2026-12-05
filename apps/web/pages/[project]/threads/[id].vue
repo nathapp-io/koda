@@ -71,6 +71,16 @@ const turnRunning = computed(() => isTurnRunning(controller.messages.value))
 const allowedModes = computed<ThreadMode[]>(() => allowedThreadModes(permissions.value, isCreator.value))
 /** thread-steer US-007: true while a message already waits for the running turn to end (the composer's hint reads it). */
 const hasWaiting = computed(() => hasWaitingMessage(controller.messages.value))
+/**
+ * branch fix B5: who may take a waiting message back. The API's discard route is the send key at its discard variant —
+ * an any-row holder discards anybody's message, an own-row holder only their own — so the two grants and the viewer's
+ * id are resolved here. Both fail closed (EMPTY_PERMISSIONS while the keys are unknown), which hides the control.
+ */
+const discardAuthority = computed(() => ({
+  userId: auth.user.value?.id ?? null,
+  anyRow: permissions.value.has('thread.message.send'),
+  ownRow: permissions.value.hasOwn('thread.message.send'),
+}))
 /** Only a REPO thread has a worktree to publish, so only it can run in a mode other than `read`. */
 const showModeControl = computed(() => controller.thread.value?.kind === 'REPO')
 const pendingApprovals = computed(() => controller.thread.value?.pendingApprovals ?? [])
@@ -136,8 +146,18 @@ const onDiscard = (): Promise<void> => runAction(() => controller.discard())
 /**
  * thread-steer US-007: take back one waiting message from the transcript. The controller owns the scope-aware route and
  * refreshes the transcript, so the page only surfaces a refusal.
+ *
+ * branch fix B4: the route is approval-gated, so a held discard answers with the approval request and the message is
+ * still waiting — the page names that request and toasts no error, exactly as the composer does for a held send.
  */
-const onDiscardMessage = (messageId: string): Promise<void> => runAction(() => controller.discardMessage(messageId))
+const onDiscardMessage = async (messageId: string): Promise<void> => {
+  const result = await controller.discardMessage(messageId)
+  if (result.pendingApproval !== undefined) {
+    toast.success(t('fleet.threads.message.discardPendingApproval', { id: result.pendingApproval }))
+    return
+  }
+  if (!result.ok) toast.error(extractApiError(result.error))
+}
 </script>
 
 <template>
@@ -196,6 +216,7 @@ const onDiscardMessage = (messageId: string): Promise<void> => runAction(() => c
         :jobs="handoffJobs.jobs.value"
         :slug="slug"
         :image-base-path="imageBasePath"
+        :discard-authority="discardAuthority"
         @answer="onAnswer"
         @discard="onDiscardMessage"
       />

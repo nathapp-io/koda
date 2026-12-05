@@ -51,6 +51,13 @@ const TERMINAL_JOB_STATES: string[] = ['COMPLETED', 'FAILED', 'CANCELLED', 'CRAS
 const mapThreadKind = (kind: string | null | undefined): ChatThreadKind =>
   (kind === 'PROJECT' || kind === 'WORKSPACE' ? kind : 'REPO');
 
+/**
+ * thread-steer (branch fix B2): how many batches one waiting check may handle. A refusal errors at least one message
+ * and a thread holds at most `THREAD_QUEUED_INPUT_LIMIT` queued messages, so this bound never cuts a batch that would
+ * have started; the two extra rounds cover a lock retry and one whole batch starting.
+ */
+const WAITING_START_ROUNDS = THREAD_QUEUED_INPUT_LIMIT + 2;
+
 /** thread-steer US-002: the stored backend's kind (`native` or `acp`); a row with no readable backend steers nothing. */
 const backendKindOf = (backend: unknown): string => {
   const kind = (backend as { kind?: unknown } | null)?.kind;
@@ -554,12 +561,14 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const paused = await pausedPolicy;
       if (paused) throw new BudgetPausedException(paused);
       const prBody = openPr ? await this.threadPrBody(thread, userId) : null;
+      // thread-steer US-005 / branch fix B3: a steered or waiting message is in flight too — publish must not overtake
+      // the follow-up a turn already queued. The check runs before either dispatch branch and regardless of an active
+      // SESSION: between a job's terminal commit and the asynchronous waiting start there is no active job at all, and
+      // a PUBLISH job created there would run ahead of the queued follow-up the waiting start is about to place.
+      const inFlight = await this.prisma.client.chatMessage.findFirst({ where: { threadId, status: { in: [...THREAD_OPEN_MESSAGE_STATUSES, ...THREAD_QUEUED_INPUT_STATUSES] } }, select: { id: true } });
       if (active?.command === 'THREAD' && active.action === 'SESSION') {
         const close = await this.prisma.client.fleetCommand.findFirst({ where: effectiveCloseWhere(active.id, active.leaseEpoch), select: { id: true } });
         if (active.state === 'UPLOADING' || (active.state === 'RUNNING' && close)) throw new ConflictAppException({}, 'threads.closing');
-        // thread-steer US-005: a steered or waiting message is in flight too — publish must not overtake the follow-up
-        // the turn already queued, exactly as it must not overtake a turn that is still streaming.
-        const inFlight = await this.prisma.client.chatMessage.findFirst({ where: { threadId, status: { in: [...THREAD_OPEN_MESSAGE_STATUSES, ...THREAD_QUEUED_INPUT_STATUSES] } }, select: { id: true } });
         if (active.state === 'QUEUED' || active.state === 'ASSIGNED' || inFlight) throw new ConflictAppException({}, 'threads.turnRunning');
         if (active.state !== 'RUNNING' || !active.runnerId) throw new ConflictAppException({}, 'threads.busy');
         // Permissions P1 US-002: publishing into a live turn steers it, so only the turn's requester may do it.
@@ -575,6 +584,10 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // worktree through native Write/Edit/Bash or the ACP agent's own tools, so those modes publish the runner's own
       // diff and the API has nothing to count in advance. `read` keeps the guard: there is nothing else to publish.
       if (thread.mode === 'read' && thread.writtenPaths.length === 0) throw new ConflictAppException({}, 'threads.nothingToPublish');
+      // branch fix B3: with no active job, queued input is still in flight — the waiting start owns the next turn, and a
+      // PUBLISH job created now would run ahead of it. `nothingToPublish` keeps its precedence: it is the stronger
+      // answer, and a thread with no changes has nothing for a queued follow-up to overtake.
+      if (inFlight) throw new ConflictAppException({}, 'threads.turnRunning');
       if (openPr) await this.prisma.client.chatThread.update({ where: { id: thread.id }, data: { prRequestedById: userId, prRequestedByType: actorTypeFor(userId) } });
       const job = await this.createThreadJob(thread, 'PUBLISH', undefined, undefined, { id: userId, type: actorTypeFor(userId) }, openPr && prBody !== null ? { openPr: true, prBody } : undefined);
       await this.jobs.appendEvent(job.id, { leaseEpoch: 0, runnerSeq: null, type: 'state', payload: { from: null, to: 'QUEUED', by: 'server', reason: null } });
@@ -870,7 +883,13 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * component the listener runs as, and never the thread's creator), which is who the turn's job names as requester.
    */
   async startWaitingTurn(input: { threadId: string; repoContext?: string; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<void> {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    // branch fix B2: one check may handle more than one batch. A batch refused as a whole errors its own messages and
+    // dispatches nothing, so the `waiting` messages behind it are still waiting and no later event may ever name them
+    // (with no active job, nothing else runs) — the next round reaches them instead of stranding them behind a batch no
+    // turn will start. A dispatched turn ends the loop: its own end asks for the following check. The thread holds at
+    // most THREAD_QUEUED_INPUT_LIMIT queued messages and every refusal errors at least one of them, so the bound can
+    // never cut a batch that would have started.
+    for (let round = 0; round < WAITING_START_ROUNDS; round += 1) {
       const outcome = await this.txManager.run(async () => {
         const currentJob = await this.currentThreadJob(input.threadId);
         if (currentJob) await this.jobs.lockById(currentJob.id);
@@ -880,7 +899,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         const job = await this.currentThreadJob(input.threadId);
         // Another check moved the thread's job between the lock we took and the row lock we hold: read it again.
         if ((currentJob?.id ?? null) !== (job?.id ?? null)) return { kind: 'retry' as const };
-        if (await this.turnInFlight(thread.id, job)) return { kind: 'none' as const };
+        if (await this.turnInFlight(thread, job)) return { kind: 'none' as const };
         const batch = await this.waitingBatchOf(thread.id);
         if (batch.messages.length === 0) return { kind: 'none' as const };
         const verdict = await this.waitingBatchRefusal(thread, job, batch, input.assertServed);
@@ -892,17 +911,20 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
           await bookkeeping('thread.waiting-refused', () => this.prisma.client.chatMessage.updateMany({
             where: { id: { in: ids }, status: 'waiting' }, data: { status: 'errored', errorReason: verdict.errorKey },
           }));
-          return { kind: 'done' as const, changed: ids, notifyRunnerId: null, placeJobId: null };
+          return { kind: 'refused' as const, changed: ids };
         }
         return this.startWaitingBatch(thread, job, batch, input);
       });
       if (outcome.kind === 'retry') continue;
       if (outcome.kind === 'none') return;
-      if (outcome.notifyRunnerId) this.notifier.notify(outcome.notifyRunnerId);
-      if (outcome.placeJobId) await this.placement.placeJob(outcome.placeJobId);
-      // After the commit that made them visible: an open page refetches the messages it is shown.
+      // After the commit that made the batch's messages visible: an open page refetches what it is shown. A refused
+      // batch changed messages too, so its events go out here as well.
       committedEffect(() => this.publishWaitingEvents(input.threadId, outcome.changed));
-      return;
+      if (outcome.kind === 'started') {
+        if (outcome.notifyRunnerId) this.notifier.notify(outcome.notifyRunnerId);
+        if (outcome.placeJobId) await this.placement.placeJob(outcome.placeJobId);
+        return;
+      }
     }
   }
 
@@ -910,15 +932,21 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * thread-steer US-004: whether a turn holds the thread right now. Its own message is still `pending`, `streaming` or
    * `steering`; its job has not started, is queued, or is uploading; or it is running with a close already queued —
    * a closing session takes no new turn.
+   *
+   * branch fix B1: a `RUNNING` job whose stored session snapshot already says `closed` or `failed` takes no turn either.
+   * The job is still RUNNING for a moment after its own closing line folded, and dispatching into that session errors
+   * the batch instead of starting it; leaving the messages `waiting` lets the job's terminal transition ask again.
    */
-  private async turnInFlight(threadId: string, job: { id: string; state: string; leaseEpoch: number } | null): Promise<boolean> {
+  private async turnInFlight(thread: Prisma.ChatThreadGetPayload<object>, job: { id: string; state: string; leaseEpoch: number } | null): Promise<boolean> {
     const open = await this.prisma.client.chatMessage.findFirst({
-      where: { threadId, status: { in: [...THREAD_OPEN_MESSAGE_STATUSES, 'steering'] } }, select: { id: true },
+      where: { threadId: thread.id, status: { in: [...THREAD_OPEN_MESSAGE_STATUSES, 'steering'] } }, select: { id: true },
     });
     if (open) return true;
     if (!job) return false;
     if (job.state === FleetJobState.QUEUED || job.state === FleetJobState.ASSIGNED || job.state === FleetJobState.UPLOADING) return true;
     if (job.state !== FleetJobState.RUNNING) return false;
+    const session = thread.session as { jobId?: unknown; state?: unknown } | null;
+    if (session?.jobId === job.id && session.state !== 'live') return true;
     const close = await this.prisma.client.fleetCommand.findFirst({ where: effectiveCloseWhere(job.id, job.leaseEpoch), select: { id: true } });
     return close !== null;
   }
@@ -991,9 +1019,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     job: { id: string; state: string; runnerId: string | null; leaseEpoch: number } | null,
     batch: { messages: WaitingMessageRow[]; text: string },
     input: { repoContext?: string },
-  ): Promise<{ kind: 'done'; changed: string[]; notifyRunnerId: string | null; placeJobId: string | null }> {
+  ): Promise<{ kind: 'started'; changed: string[]; notifyRunnerId: string | null; placeJobId: string | null }> {
     const [lead, ...joined] = batch.messages;
-    if (!lead) return { kind: 'done', changed: [], notifyRunnerId: null, placeJobId: null };
+    if (!lead) return { kind: 'started', changed: [], notifyRunnerId: null, placeJobId: null };
     await this.prisma.client.chatMessage.updateMany({ where: { id: lead.id, status: 'waiting' }, data: { status: 'pending' } });
     if (joined.length > 0) {
       await this.prisma.client.chatMessage.updateMany({
@@ -1008,7 +1036,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       requester: { id: lead.authorUserId ?? '', type: authorTypeOf(lead) },
       workspace: thread.kind === 'WORKSPACE',
     });
-    return { kind: 'done', changed: batch.messages.map((message) => message.id), ...dispatched };
+    return { kind: 'started', changed: batch.messages.map((message) => message.id), ...dispatched };
   }
 
   /**

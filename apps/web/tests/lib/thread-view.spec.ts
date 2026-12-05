@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   applyDelta,
+  canDiscardMessage,
   composerState,
   costText,
   hasQueuedInput,
@@ -286,6 +287,24 @@ describe('US-007 thread-steer: queued input in the thread view', () => {
     expect(hasQueuedInput([message({ id: 'm1', seq: 2, status: 'discarded' })])).toBe(false)
     expect(hasQueuedInput([message({ id: 'm1', seq: 2, status: 'complete' })])).toBe(false)
     expect(hasQueuedInput([])).toBe(false)
+  })
+
+  /**
+   * branch fix B5: the discard route is the send key at its discard variant, and the API re-checks the message's
+   * author. These are the four answers the pages pass down.
+   */
+  test('B5: canDiscardMessage needs the any-row grant or the message\'s own author', () => {
+    const waiting = message({ id: 'm2', seq: 2, role: 'user', status: 'waiting', authorUserId: 'u1' })
+
+    expect(canDiscardMessage(waiting, { userId: 'u1', anyRow: true, ownRow: true })).toBe(true)
+    expect(canDiscardMessage(waiting, { userId: 'u2', anyRow: true, ownRow: true })).toBe(true)
+    expect(canDiscardMessage(waiting, { userId: 'u1', anyRow: false, ownRow: true })).toBe(true)
+    expect(canDiscardMessage(waiting, { userId: 'u2', anyRow: false, ownRow: true })).toBe(false)
+    expect(canDiscardMessage(waiting, { userId: 'u1', anyRow: false, ownRow: false })).toBe(false)
+    expect(canDiscardMessage(waiting, { userId: null, anyRow: false, ownRow: true })).toBe(false)
+    // Only a waiting message can be taken back, whatever the viewer holds.
+    expect(canDiscardMessage({ ...waiting, status: 'steering' }, { userId: 'u1', anyRow: true, ownRow: true })).toBe(false)
+    expect(canDiscardMessage({ ...waiting, status: 'complete' }, { userId: 'u1', anyRow: true, ownRow: true })).toBe(false)
   })
 
   test('US-007 AC-11: refetchAfterSeq starts before a waiting message', () => {

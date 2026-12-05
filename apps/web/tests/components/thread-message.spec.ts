@@ -17,9 +17,14 @@ const message = (overrides: Partial<ChatMessageDto>): ChatMessageDto => ({
   usage: null, costUsd: null, costSource: null, createdAt: '2026-10-14T00:00:00.000Z', ...overrides,
 })
 
-function mountMessage(value: ChatMessageDto, i18n: () => { t: (key: string, named?: Record<string, unknown>) => string; te?: (key: string) => boolean } = () => i18nStub()) {
+function mountMessage(
+  value: ChatMessageDto,
+  i18n: () => { t: (key: string, named?: Record<string, unknown>) => string; te?: (key: string) => boolean } = () => i18nStub(),
+  /** branch fix B5: what the page resolved about this viewer; absent, the standalone mount shows the control. */
+  authority: { canDiscard?: boolean } = {},
+) {
   return mountSfc(componentFile, {
-    props: { message: value }, components: uiStubs,
+    props: { message: value, ...authority }, components: uiStubs,
     alias: {
       '~/lib/thread-markdown': {
         renderThreadMarkdown: (content: string) => {
@@ -153,6 +158,14 @@ describe('US-007 thread-steer: message states', () => {
     const app = mountMessage(message({ role: 'user', status: 'discarded' }), () => enI18n())
 
     expect(stateOf(app)).toBe('Discarded')
+    expect(app.one('[data-testid="thread-message-discard"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('B5: a viewer the page resolved no discard for sees the state but no control', () => {
+    const app = mountMessage(message({ role: 'user', status: 'waiting' }), () => enI18n(), { canDiscard: false })
+
+    expect(stateOf(app)).toBe('Waiting for this turn to end')
     expect(app.one('[data-testid="thread-message-discard"]')).toBeUndefined()
     app.unmount()
   })

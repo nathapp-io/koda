@@ -118,6 +118,13 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
   // loudly instead of requesting `/projects//threads/<id>`.
   const threadPath = deps.threadPath ?? apiPath`/projects/${deps.slug ?? ''}/threads/${deps.threadId}`
   const messagesPath = `${threadPath}/messages`
+  /**
+   * thread-steer (branch fix B4): the send key each discard route is gated on. A project thread discards under
+   * `thread.message.send`; a WORKSPACE thread names the global `thread.workspace.message.send`. The routes answer the
+   * approval summary instead of the result when the engine holds the write, and the key is how that answer is told
+   * apart from a 202 that really did the work.
+   */
+  const discardPermissionKey = deps.threadPath === undefined ? 'thread.message.send' : 'thread.workspace.message.send'
 
   let stream: { close: () => void } | null = null
   let pollTimer: unknown = null
@@ -470,10 +477,18 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
    * route, so the same call covers a project thread and a WORKSPACE one (`threadPath` is the whole path then). A
    * success refreshes the transcript: the message is `discarded` now and no longer queued, and the thread's own state
    * (its send refusal among it) may have moved, so the detail is reloaded too.
+   *
+   * branch fix B4: the route is approval-gated, so a held write answers HTTP 202 with the approval request and nothing
+   * is discarded — `{ ok: false, pendingApproval }` is that answer, and the page names the request.
    */
   const discardMessage = async (messageId: string): Promise<ThreadActionResult> => {
     try {
-      await deps.api.post(`${messagesPath}/${encodeURIComponent(messageId)}/discard`, {})
+      const answer = await deps.api.post<{ message: ChatMessageDto } | ApprovalRequestSummary>(
+        `${messagesPath}/${encodeURIComponent(messageId)}/discard`, {},
+      )
+      // branch fix B4: an approval-gated route answers the request for a held write, and nothing was discarded. The
+      // page names that request instead of claiming the message went away.
+      if (pendingApproval(answer, discardPermissionKey)) return { ok: false, pendingApproval: answer.id }
       await refreshMessages()
       await reloadThread()
       return { ok: true }

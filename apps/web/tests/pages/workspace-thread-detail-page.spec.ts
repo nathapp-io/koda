@@ -146,8 +146,8 @@ const MARKERS: Record<string, Component> = {
   FleetThreadsThreadControls: marker('page-thread-controls', ['isCreator', 'maxCostUsd']),
   ThreadKodaToolsNotice: marker('page-thread-koda-tools-notice'),
   FleetThreadsThreadKodaToolsNotice: marker('page-thread-koda-tools-notice'),
-  ThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath']),
-  FleetThreadsThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath']),
+  ThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath', 'discardAuthority']),
+  FleetThreadsThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath', 'discardAuthority']),
   ThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages', 'turnRunning', 'backendKind', 'hasWaitingMessage']),
   FleetThreadsThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages', 'turnRunning', 'backendKind', 'hasWaitingMessage']),
   ThreadActionBar: marker('page-thread-action-bar'),
@@ -271,6 +271,11 @@ function mountPage(over: {
    * is a global permission, so the composer's attach gate reads this second, scope-less read.
    */
   globalPermissionKeys?: string[]
+  /**
+   * branch fix B4: what the discard route answers instead of the default empty object — `ApprovalPendingFilter`
+   * answers the approval request for a held write.
+   */
+  discardAnswer?: () => unknown
 } = {}): PageMount {
   const thread = over.thread ?? workspaceThread()
   const paths: string[] = []
@@ -310,6 +315,7 @@ function mountPage(over: {
     if (path === '/threads/t1/messages' && over.sendError !== undefined) throw over.sendError
     if (path === '/threads/t1/messages' && over.sendAnswer !== undefined) return over.sendAnswer()
     if (path === '/threads/t1/messages') return { message: message({ content: String((body as { text?: unknown } | undefined)?.text ?? '') }) }
+    if (path === '/threads/t1/messages/m2/discard' && over.discardAnswer !== undefined) return over.discardAnswer()
     return {}
   })
   const patch = jest.fn(async () => ({}))
@@ -1011,6 +1017,51 @@ describe('US-007 thread-steer: pages/threads/[id].vue — composer hint context 
     expect(m.posts).toContainEqual({ path: '/threads/t1/messages/m2/discard', body: {} })
     // The transcript is re-read, so the message shows its new `discarded` state.
     expect(m.paths.filter(path => path === '/threads/t1/messages').length).toBeGreaterThan(readsBefore)
+    m.app.unmount()
+  })
+
+  /**
+   * branch fix B5: the workspace discard route declares the GLOBAL `thread.workspace.message.send` key, so the page
+   * resolves the viewer's two grants from the scope-less permission read and hands them to the transcript. While those
+   * keys are unknown the authority is closed, which is what hides the control.
+   */
+  test.each([
+    [['thread.workspace.message.send'], true, true],
+    [['thread.workspace.message.send.own'], false, true],
+    [[], false, false],
+  ] as const)('B5: the page hands the transcript the global send grants (%j)', async (keys, anyRow, ownRow) => {
+    const m = mountPage({ globalPermissionKeys: [...keys] })
+    await m.settle()
+
+    expect(markerProp(m.app, 'page-thread-timeline', 'discardAuthority'))
+      .toEqual({ userId: 'u1', anyRow, ownRow })
+    m.app.unmount()
+  })
+
+  /**
+   * branch fix B4: the discard route is approval-gated, so a held discard answers the approval request and nothing was
+   * discarded. The page names that request, and toasts no error.
+   */
+  test('B4: a held workspace discard names the approval request and toasts no error', async () => {
+    const m = mountPage({
+      timelineDiscardMarker: true,
+      messages: [message({ id: 'm2', seq: 2, role: 'user', status: 'waiting', content: 'next please' })],
+      discardAnswer: () => ({
+        id: 'approval-1', permissionKey: 'thread.workspace.message.send', projectId: null, actorType: 'USER',
+        actorId: 'u1', onBehalfOfType: null, onBehalfOfId: null, origin: 'rest', redeem: false, requiredMode: 'human',
+        status: 'pending', satisfiedBy: null, approverType: null, approverId: null, expiresAt: null, decidedAt: null,
+        settledAt: null, createdAt: '2026-12-05T00:00:00.000Z',
+      }),
+    })
+    await m.settle()
+
+    const button = byTestId(m.app, 'page-timeline-discard')
+    if (button === undefined) throw new Error('the discard marker never rendered')
+    click(button)
+    await m.settle()
+
+    expect(m.toasts.successes).toEqual(['fleet.threads.message.discardPendingApproval'])
+    expect(m.toasts.errors).toEqual([])
     m.app.unmount()
   })
 })

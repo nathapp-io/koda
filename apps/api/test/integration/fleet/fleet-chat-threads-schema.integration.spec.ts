@@ -176,5 +176,16 @@ describeIntegration('fleet chat threads schema (PG)', () => {
       );
       expect(joined).toEqual([{ batchLeadId: 'msg-pre-steer' }]);
     });
+
+    // branch fix B7: the batch join is read without a thread restriction (a rejected THREAD_INPUT errors a lead's
+    // joined messages, and a turn's ASSIGN is rebuilt from them), so the migration must ship the column's own index.
+    it('B7: ships an index on batchLeadId for the thread-less batch lookups', async () => {
+      const indexes = await scratch.db.$queryRawUnsafe<Array<{ indexname: string; indexdef: string }>>(
+        `SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'ChatMessage' AND indexdef LIKE '%batchLeadId%'`,
+      );
+      expect(indexes.map(({ indexname }) => indexname)).toContain('ChatMessage_batchLeadId_seq_idx');
+      const definition = indexes.find(({ indexname }) => indexname === 'ChatMessage_batchLeadId_seq_idx')?.indexdef ?? '';
+      expect(definition).toMatch(/\("batchLeadId", seq\)/);
+    });
   });
 });

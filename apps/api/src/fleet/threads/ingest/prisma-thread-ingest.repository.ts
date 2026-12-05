@@ -96,6 +96,11 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     // `session_closed` / `session_failed` line never sets it: the job is still RUNNING then, and its own terminal
     // transition asks for the check once it has ended, so a batch is never sent to a closing session.
     let waitingCheck: string | null = null;
+    // branch fix B1: a batch that closed or failed the session it belongs to asks for no check at all — even when the
+    // same batch folded a `turn_end` or a steer the turn did not take first. The job is still RUNNING at that moment,
+    // so a check would hand the waiting messages to a session that is already gone (the runner refuses the input, the
+    // turn is errored). The job's own terminal transition asks for the check once the job has ended.
+    let sessionEnded = false;
     // Permissions P2 US-007: the transcript, its cost mirror rows and the session fields *are* the domain rows a
     // runner's stream produces, so the whole transaction body is bookkeeping. The `turn_end` entry still counts —
     // bookkeeping drops writes only, never entries recorded through AuditRecorder.
@@ -163,8 +168,9 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
               }
             }
             else if (isSessionLine(line)) {
-              const erroredIds = await this.foldSessionLine(batch, threadId, line, stale, job.runnerId);
-              for (const id of erroredIds) messageIds.add(id);
+              const folded = await this.foldSessionLine(batch, threadId, line, stale, job.runnerId);
+              for (const id of folded.errored) messageIds.add(id);
+              if (folded.ended) sessionEnded = true;
               threadChanged = true;
             }
             else if (isWriteLine(line)) {
@@ -250,6 +256,13 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     if (result.costChanged) this.budgets.signal(spendKeys);
     // Best-effort, after commit and outside transcript bookkeeping. One failing listener must not
     // reject a committed fold or prevent emission of the batch's remaining publications.
+    //
+    // branch fix B1: `sessionEnded` suppresses the check even when this batch also folded a `turn_end` or a steer the
+    // turn did not take — the session is over, so the next one is the terminal transition's to ask for.
+    if (waitingCheck && sessionEnded) {
+      this.logger.debug(`thread ${waitingCheck} closed its session in this batch; the job end asks for the waiting check`);
+      waitingCheck = null;
+    }
     if (waitingCheck) {
       try {
         await this.emitter.emitAsync(THREAD_WAITING_CHECK, { threadId: waitingCheck } satisfies ThreadWaitingCheckEvent);
@@ -551,15 +564,18 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
   /**
    * Folds a runner session line into `ChatThread.session`. `session_failed` also errors the thread's pending and
    * streaming messages with the reason, keeping their content (fleet S5a §8).
+   *
+   * `ended` is true exactly when this line wrote a closed/failed snapshot for the batch's job — the fact the ingest uses
+   * (branch fix B1) to suppress the waiting check of a batch that also folded a `turn_end`.
    */
-  private async foldSessionLine(batch: ThreadIngestBatch, threadId: string, line: SessionThreadLine, stale: boolean, runnerId: string | null): Promise<string[]> {
+  private async foldSessionLine(batch: ThreadIngestBatch, threadId: string, line: SessionThreadLine, stale: boolean, runnerId: string | null): Promise<{ errored: string[]; ended: boolean }> {
     const db = this.prisma.client;
     const at = line.at ?? new Date().toISOString();
     if (line.type === 'session_started') {
       // A start folded after its attempt is over (the job ended, or was requeued under a new leaseEpoch) is a boot
       // catch-up replay: it must not re-open the snapshot ThreadJobEffects.onJobEnded closed (#265). The caller holds
       // the job row lock, so the state and epoch are current.
-      if (stale) return [];
+      if (stale) return { errored: [], ended: false };
       const turn = await db.fleetThreadTurn.findUnique({ where: { jobId: batch.jobId }, select: { resume: true } });
       // 1b-D4 / 1c-b-D8: the runner that hosts the session decides whether it has koda tools and project code at all.
       const notice = await this.sessionNotices(threadId, runnerId);
@@ -569,14 +585,14 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
         ...notice,
       };
       await db.chatThread.update({ where: { id: threadId }, data: { session: session as unknown as Prisma.InputJsonValue } });
-      return [];
+      return { errored: [], ended: false };
     }
     // A close or failure keeps resumed and contextReset only when the stored session belongs to this job; otherwise
     // (no session yet, or a previous job's session) they are false, so a new job never inherits the old flags.
     const previous = (await db.chatThread.findUnique({ where: { id: threadId }, select: { session: true } }))?.session as unknown as StoredSession | null | undefined;
     // A replayed close of an attempt that is over never touches another job's live session or its messages (#265);
     // the one-active-job rule makes that session the newer one. A current job's close still replaces it (US-004 AC15).
-    if (stale && previous && previous.jobId !== batch.jobId && previous.state === 'live') return [];
+    if (stale && previous && previous.jobId !== batch.jobId && previous.state === 'live') return { errored: [], ended: false };
     const current = previous?.jobId === batch.jobId ? previous : null;
     const session: StoredSession = {
       jobId: batch.jobId,
@@ -597,7 +613,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     // goes with the snapshot. Both clears ride the same update, under the thread lock the caller already holds.
     const closedData = { session: session as unknown as Prisma.InputJsonValue, pendingApprovals: Prisma.DbNull };
     await db.chatThread.update({ where: { id: threadId }, data: closedData });
-    if (line.type !== 'session_failed') return [];
+    if (line.type !== 'session_failed') return { errored: [], ended: true };
     const affected = await db.chatMessage.findMany({
       where: { threadId, status: { in: ['pending', 'streaming'] } }, select: { id: true },
     });
@@ -605,7 +621,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       where: { threadId, status: { in: ['pending', 'streaming'] } },
       data: { status: 'errored', errorReason: line.reason.slice(0, ERROR_REASON_MAX) },
     });
-    return affected.map(({ id }) => id);
+    return { errored: affected.map(({ id }) => id), ended: true };
   }
 
   /**

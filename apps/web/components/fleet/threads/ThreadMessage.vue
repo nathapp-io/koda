@@ -19,7 +19,8 @@ import FleetThreadsThreadToolChip from '~/components/fleet/threads/ThreadToolChi
  * thread-steer US-007: a sent message is no longer simply "sent" — during a turn it is `steering` (the running turn
  * will take it), `steered` (it did), `waiting` (it starts the next turn, and the author may still take it back with
  * Discard) or `discarded`. Each is rendered as a label from `fleet.threads.message.state`; only `waiting` offers the
- * Discard control, and it asks the page to run the action rather than calling the API itself.
+ * Discard control, it asks the page to run the action rather than calling the API itself, and the page's resolved
+ * `canDiscard` decides whether this viewer sees it at all (branch fix B5).
  */
 const TERMINAL_STATUSES: readonly string[] = ['errored', 'cancelled', 'timed_out', 'interrupted']
 
@@ -34,7 +35,18 @@ const STATE_KEYS: Record<string, string> = {
 /** A message the author may still take back: the turn that will run it has not started. */
 const WAITING = 'waiting'
 
-const props = defineProps<{ message: ChatMessageDto; slug?: string; imageBasePath?: string }>()
+const props = withDefaults(defineProps<{
+  message: ChatMessageDto
+  slug?: string
+  imageBasePath?: string
+  /**
+   * branch fix B5: whether this viewer may take this waiting message back. The transcript passes the page's resolved
+   * answer (`canDiscardMessage` over the viewer's send grants and the message's author); `undefined` keeps the control
+   * for a mount that names no viewer — a component test — because the gate itself is the page's and it fails closed
+   * while the caller's keys are unknown.
+   */
+  canDiscard?: boolean
+}>(), { canDiscard: true })
 const emit = defineEmits<{
   /** thread-steer US-007: take back this waiting message (the page runs the discard route). */
   (event: 'discard', messageId: string): void
@@ -49,7 +61,7 @@ const bubbleClass = computed(() => (isUser.value ? 'ml-auto w-fit border-primary
 const selectedImage = ref<string | null>(null)
 /** The i18n key of this message's queued/steered/discarded state, or null for a settled message. */
 const stateKey = computed(() => STATE_KEYS[props.message.status] ?? null)
-const canDiscard = computed(() => props.message.status === WAITING)
+const canDiscard = computed(() => props.message.status === WAITING && props.canDiscard)
 
 function discard(): void {
   emit('discard', props.message.id)

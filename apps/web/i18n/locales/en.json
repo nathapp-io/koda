@@ -1567,6 +1567,7 @@
         "you": "You",
         "assistant": "Assistant",
         "discard": "Discard",
+        "discardPendingApproval": "Discard pending approval: {id}",
         "state": {
           "steering": "Steering…",
           "steered": "Steered the turn",

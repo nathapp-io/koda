@@ -350,4 +350,65 @@ describeIntegration('thread waiting turn (PG, thread-steer US-004)', () => {
     expect(assign?.initialMessage).toMatchObject({ messageId: lead, text: 'alpha\n\nbeta' });
     expect(assign?.initialMessage?.images.map(({ id }) => id)).toEqual([leadImage, secondImage]);
   });
+
+  /**
+   * branch fix B1: a session that closed (or failed) can still be the thread's current RUNNING job for a moment, and an
+   * input dispatched into it is refused by the runner — the message is errored instead of starting a turn. The start
+   * leaves the message waiting for the job end's own check.
+   */
+  it.each(['closed', 'failed'] as const)('B1: a RUNNING job whose session already %s leaves the waiting message waiting', async (state) => {
+    const { threadId, jobId } = await liveTurn();
+    await prisma.chatThread.update({ where: { id: threadId }, data: { session: {
+      jobId, state, resumed: false, contextReset: false, reason: 'idle', at: new Date().toISOString(),
+    } } });
+    const waiting = await message(threadId, { content: 'hold on' });
+
+    await start(threadId);
+
+    expect((await stored(waiting)).status).toBe('waiting');
+    expect(await inputs(jobId)).toHaveLength(0);
+
+    // The control: once the session is live again the same check dispatches, so the no-op was the snapshot's answer.
+    await prisma.chatThread.update({ where: { id: threadId }, data: { session: {
+      jobId, state: 'live', resumed: false, contextReset: false, reason: null, at: new Date().toISOString(),
+    } } });
+    await start(threadId);
+    expect((await stored(waiting)).status).toBe('pending');
+    expect(await inputs(jobId)).toHaveLength(1);
+  });
+
+  /**
+   * branch fix B2: a refused batch errors its own messages and dispatches nothing, so the batch behind it must not be
+   * left stranded — no later event may ever name it. The authors differ, so the two messages are two batches.
+   */
+  it('B2: the batch behind a refused one still starts, in the same check', async () => {
+    const { threadId, jobId } = await liveTurn({ requestedById: world.ids.root });
+    // The live session belongs to `root`, so `dev`'s message is the one refused (its batch is the lower seq).
+    const refused = await message(threadId, { content: 'from the wrong principal' });
+    const next = await message(threadId, { content: 'from the session owner', authorUserId: world.ids.root });
+
+    await start(threadId);
+
+    expect(await stored(refused)).toMatchObject({ status: 'errored', errorReason: 'threads.sessionOtherPrincipal' });
+    expect(await stored(next)).toMatchObject({ status: 'pending', batchLeadId: null });
+    const commands = await inputs(jobId);
+    expect(commands).toHaveLength(1);
+    expect(commands[0]?.payload).toMatchObject({ messageId: next, text: 'from the session owner' });
+  });
+
+  it('B2: every refused batch is errored, and nothing is left waiting', async () => {
+    const threadId = await newThread({ runnerId });
+    await prisma.chatThread.update({ where: { id: threadId }, data: { costUsd: new Prisma.Decimal(5) } });
+    const first = await message(threadId, { content: 'one' });
+    const second = await message(threadId, { content: 'two', authorUserId: world.ids.root });
+    const third = await message(threadId, { content: 'three', authorUserId: world.ids.dev });
+
+    await start(threadId);
+
+    expect(await stored(first)).toMatchObject({ status: 'errored', errorReason: 'threads.costCap' });
+    expect(await stored(second)).toMatchObject({ status: 'errored', errorReason: 'threads.costCap' });
+    expect(await stored(third)).toMatchObject({ status: 'errored', errorReason: 'threads.costCap' });
+    expect(await prisma.chatMessage.count({ where: { threadId, status: 'waiting' } })).toBe(0);
+    expect(await prisma.fleetJob.count({ where: { threadId } })).toBe(0);
+  });
 });

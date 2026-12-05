@@ -5,6 +5,7 @@ import ThreadMcpStatus from './ThreadMcpStatus.vue'
 import type { FleetJobDto } from '~/lib/fleet-types'
 import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
 import { buildThreadTimeline } from '~/lib/thread-timeline'
+import { canDiscardMessage, type DiscardAuthority } from '~/lib/thread-view'
 
 /**
  * Fleet S5a §4.62 (US-006, US-004): the transcript — the pending-question card, the context-reset
@@ -26,9 +27,16 @@ const props = withDefaults(defineProps<{
   slug?: string
   /** Scoped authenticated image endpoint for this thread. */
   imageBasePath?: string
+  /**
+   * branch fix B5: the viewer's resolved discard authority — the scope's send key in its any-row and own-row forms plus
+   * the viewer's id. The page resolves it (from the permission sets, which fail closed); a waiting message shows its
+   * Discard control only where `canDiscardMessage` allows it.
+   */
+  discardAuthority?: DiscardAuthority
 }>(), {
   jobs: () => ({ plan: null, run: null }),
   slug: '',
+  discardAuthority: () => ({ userId: null, anyRow: false, ownRow: false }),
 })
 const emit = defineEmits<{
   (event: 'answer', requestId: string, text: string): void
@@ -71,7 +79,14 @@ function onDiscard(messageId: string): void {
     </div>
     <ThreadMcpStatus v-if="props.thread.session?.mcp" :mcp="props.thread.session.mcp" />
     <template v-for="entry in entries" :key="entry.key">
-      <FleetThreadsThreadMessage v-if="entry.kind === 'message'" :message="entry.message" :slug="props.slug" :image-base-path="props.imageBasePath" @discard="onDiscard" />
+      <FleetThreadsThreadMessage
+        v-if="entry.kind === 'message'"
+        :message="entry.message"
+        :slug="props.slug"
+        :image-base-path="props.imageBasePath"
+        :can-discard="canDiscardMessage(entry.message, props.discardAuthority)"
+        @discard="onDiscard"
+      />
       <FleetThreadsThreadWriteMarker v-else-if="entry.kind === 'write'" :write="entry.write" />
       <FleetThreadsThreadJobCard
         v-else

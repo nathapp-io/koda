@@ -1616,6 +1616,11 @@ model ChatMessage {
 
   @@unique([threadId, seq])
   @@unique([threadId, clientMessageId])
+  /// thread-steer (branch fix B7): the batch join is read without a thread restriction — a rejected `THREAD_INPUT`
+  /// errors the messages whose `batchLeadId` is its message, and a turn's ASSIGN is rebuilt from the lead and the
+  /// messages joined to it — so `batchLeadId` needs its own index. `seq` rides along, in the order the batch's text is
+  /// rebuilt from.
+  @@index([batchLeadId, seq])
 }
 
 /// thread-images US-003: one uploaded image. An upload writes it unattached (`threadId`, `messageId`,

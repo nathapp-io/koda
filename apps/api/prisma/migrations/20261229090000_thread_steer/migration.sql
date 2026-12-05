@@ -9,3 +9,9 @@
 -- (`steering`, `waiting`, `steered`, `discarded`) need no migration: `ChatMessage.status` is a plain string.
 ALTER TABLE "ChatMessage"
   ADD COLUMN "batchLeadId" TEXT;
+
+-- branch fix B7: the batch join is read without a thread restriction — a rejected `THREAD_INPUT` errors the messages
+-- whose `batchLeadId` is its message, and a turn's ASSIGN is rebuilt from the lead and the messages joined to it — so
+-- the column needs its own index; the existing `(threadId, …)` indexes cannot serve that lookup. `seq` rides along, in
+-- the order a batch's text is rebuilt from.
+CREATE INDEX "ChatMessage_batchLeadId_seq_idx" ON "ChatMessage"("batchLeadId", "seq");

@@ -50,6 +50,10 @@ interface SetupOptions {
   initialMessage?: { messageId: string; text: string } | null;
   /** An exposure store the test controls; production's own is created when omitted. */
   store?: ThreadExposureStore;
+  /** The session's own steer answer; omitted, the backend answers `unsupported` like an ACP agent. */
+  steer?: AgentSession['steer'];
+  /** A turn that stays running until `releaseTurn()`: what a steer needs to be taken instead of refused. */
+  holdTurn?: boolean;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -71,12 +75,16 @@ function setup(options: SetupOptions = {}) {
   };
   journal.insertJob({ assign: assignFor('THREAD', { jobId, thread }), leaseEpoch, repoKey: 'acme/app', jobDir });
   const sent: SentTurn[] = [];
+  const turnGate = deferred();
   const session: AgentSession = {
     id: threadId, backend: { kind: 'native', capabilities: {} }, lastTurn: undefined,
     async *send(text: string) {
       sent.push({ text, seenUrls: [...exposure.snapshot().seenUrls] });
+      if (options.holdTurn === true) await turnGate.promise;
       yield completed as SessionEvent;
     },
+    // branch fix B6 (US-006 AC-8): the steer a native session answers when the test asks for one.
+    ...(options.steer === undefined ? {} : { steer: options.steer }),
     answer: () => 'accepted', cancel: () => undefined, close: async () => undefined,
   };
   const host = {
@@ -109,6 +117,8 @@ function setup(options: SetupOptions = {}) {
   }, jobId, leaseEpoch);
   return {
     root, homeDir, journal, clock, exposure, sent, jobDir, run,
+    /** Ends the held turn, so the run can finish after a test that kept it running. */
+    releaseTurn: (): void => turnGate.resolve(),
     /** The one file a thread's exposure lives in, as the ACs name it. */
     exposurePath: join(threadTranscriptDir(homeDir, threadId), WEB_EXPOSURE_FILE),
   };
@@ -336,5 +346,27 @@ describe('ThreadJobRun web exposure tracking (US-011)', () => {
       context.journal.close();
     }
     expect(ended).toBe(true);
+  });
+
+  /**
+   * branch fix B6 (US-006 AC-8): a steered message's text is a message like any other, so the URLs it names must be
+   * recorded before the running turn could read them. The steer is the one path this file did not cover.
+   */
+  test('B6/AC-8: an accepted steer records the URLs its text names', async () => {
+    const context = setup({
+      web: { search: { backend: 'tavily' } }, webOpened: { search: 'on' }, holdTurn: true,
+      steer: () => ({ status: 'accepted' as const, steerId: 's1', applied: Promise.resolve(true) }),
+    });
+    const { started } = await running(context);
+    try {
+      expect(context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'start the turn' })).toEqual({ result: 'ok' });
+      await waitFor(() => context.sent.length === 1, { message: 'the input turn was never sent' });
+      // The turn is still running, so the steer is taken rather than answered `applied: false`.
+      expect(context.run.command('THREAD_STEER', { messageId: 'm1', text: 'also read https://example.com/a' })).toEqual({ result: 'ok' });
+      await waitForSeen(context, 'https://example.com/a');
+    } finally {
+      context.releaseTurn();
+      context.run.halt(); await started; context.journal.close();
+    }
   });
 });
