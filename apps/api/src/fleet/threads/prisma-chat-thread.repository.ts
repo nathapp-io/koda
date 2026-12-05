@@ -398,13 +398,15 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // A no-op is harmless even during a turn; it never closes or annotates the session.
       if (thread.mode === mode) return this.mapThread(thread, active);
       if (active && (active.command !== 'THREAD' || active.action !== 'SESSION')) throw new ConflictAppException({}, 'threads.busy');
-      const { refusal } = await this.sendRefusalFor(thread, active);
+      // thread-steer US-005: queued input counts as a turn in flight here — a mode change must not land between a turn
+      // and the follow-up it already queued. Earlier refusals keep their precedence inside `sendRefusal`.
+      const { refusal } = await this.sendRefusalFor(thread, active, { countQueued: true });
       if (refusal === 'turnRunning') throw new ConflictAppException({}, 'threads.turnRunning');
       const close = active ? await this.prisma.client.fleetCommand.findFirst({ where: effectiveCloseWhere(active.id, active.leaseEpoch), select: { id: true } }) : null;
       // Mode changes do not need send budget/runner eligibility, but those earlier send refusals must
       // not hide a queued/running turn. UPLOADING and a close already sent are closing, not new turns.
       const closing = active?.state === 'UPLOADING' || (active?.state === 'RUNNING' && close !== null);
-      if (!closing && (active?.state === 'QUEUED' || active?.state === 'ASSIGNED' || await this.prisma.client.chatMessage.findFirst({ where: { threadId, status: { in: ['pending', 'streaming'] } }, select: { id: true } }))) {
+      if (!closing && (active?.state === 'QUEUED' || active?.state === 'ASSIGNED' || await this.prisma.client.chatMessage.findFirst({ where: { threadId, status: { in: [...THREAD_OPEN_MESSAGE_STATUSES, ...THREAD_QUEUED_INPUT_STATUSES] } }, select: { id: true } }))) {
         throw new ConflictAppException({}, 'threads.turnRunning');
       }
       let runnerId: string | null = null;
@@ -555,7 +557,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (active?.command === 'THREAD' && active.action === 'SESSION') {
         const close = await this.prisma.client.fleetCommand.findFirst({ where: effectiveCloseWhere(active.id, active.leaseEpoch), select: { id: true } });
         if (active.state === 'UPLOADING' || (active.state === 'RUNNING' && close)) throw new ConflictAppException({}, 'threads.closing');
-        const inFlight = await this.prisma.client.chatMessage.findFirst({ where: { threadId, status: { in: ['pending', 'streaming'] } }, select: { id: true } });
+        // thread-steer US-005: a steered or waiting message is in flight too — publish must not overtake the follow-up
+        // the turn already queued, exactly as it must not overtake a turn that is still streaming.
+        const inFlight = await this.prisma.client.chatMessage.findFirst({ where: { threadId, status: { in: [...THREAD_OPEN_MESSAGE_STATUSES, ...THREAD_QUEUED_INPUT_STATUSES] } }, select: { id: true } });
         if (active.state === 'QUEUED' || active.state === 'ASSIGNED' || inFlight) throw new ConflictAppException({}, 'threads.turnRunning');
         if (active.state !== 'RUNNING' || !active.runnerId) throw new ConflictAppException({}, 'threads.busy');
         // Permissions P1 US-002: publishing into a live turn steers it, so only the turn's requester may do it.
@@ -663,6 +667,64 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     });
     if (placeJobId) await this.placement.placeJob(placeJobId);
     return result;
+  }
+
+  /**
+   * thread-steer US-005: the person removes one of their own queued messages instead of waiting for its turn. It is
+   * `discard`'s opposite number for a message: `discard` clears the worktree through a DISCARD job, this only takes a
+   * `waiting` message out of the thread's queue.
+   *
+   * The send path's own locks (job, then thread) are taken so a discard cannot race a turn that started: the status is
+   * read again under them and anything but `waiting` answers 409 `threads.notWaiting`. The author gate is the message's
+   * stored author, never the thread's creator — a member may discard a reply they queued on someone else's thread —
+   * and `canOperate` (an any-row `thread.message.send` holder in a project thread) may discard another author's.
+   */
+  async discardMessage(input: { scope: ThreadScope; threadId: string; messageId: string; userId: string; canOperate?: boolean }): Promise<ChatMessageRecord> {
+    const canOperate = input.canOperate === true;
+    const result = await this.txManager.run(async () => {
+      const threadBefore = await this.prisma.client.chatThread.findFirst({
+        where: { id: input.threadId, ...scopeWhere(input.scope) }, select: { id: true, projectId: true },
+      });
+      if (!threadBefore) throw new NotFoundAppException({}, 'threads.notFound');
+      const before = await this.messageOfThread(input.threadId, input.messageId);
+      this.assertMessageAuthor(before, input.userId, canOperate);
+      const current = await this.currentThreadJob(input.threadId);
+      if (current) await this.jobs.lockById(current.id);
+      await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${input.threadId} FOR UPDATE`;
+      const message = await this.messageOfThread(input.threadId, input.messageId);
+      this.assertMessageAuthor(message, input.userId, canOperate);
+      // A turn that started between the first read and the locks may already hold this message: it is no longer waiting.
+      if (message.status !== 'waiting') throw new ConflictAppException({}, 'threads.notWaiting');
+      const updated = await this.prisma.client.chatMessage.update({
+        where: { id: message.id }, data: { status: 'discarded' }, include: { images: MESSAGE_IMAGES_INCLUDE },
+      });
+      await this.audit.record({
+        key: threadAuditKey('message', input.scope.kind === 'workspace'), resourceType: 'thread', resourceId: input.threadId,
+        projectId: threadBefore.projectId, summary: `discarded message ${message.id}`,
+      });
+      return this.mapMessage(updated);
+    });
+    // After the commit: the open page refetches the message that left the queue, and the thread it waited on.
+    committedEffect(() => {
+      const at = new Date().toISOString();
+      this.threadEvents.publish({ id: randomUUID(), type: 'message', threadId: input.threadId, messageId: input.messageId, at });
+      this.threadEvents.publish({ id: randomUUID(), type: 'thread', threadId: input.threadId, at });
+    });
+    return result;
+  }
+
+  /** thread-steer US-005: one message of one thread (images included), or 404 — another thread's id is never this one's. */
+  private async messageOfThread(threadId: string, messageId: string) {
+    const row = await this.prisma.client.chatMessage.findFirst({
+      where: { id: messageId, threadId }, include: { images: MESSAGE_IMAGES_INCLUDE },
+    });
+    if (!row) throw new NotFoundAppException({}, 'threads.notFound');
+    return row;
+  }
+
+  /** thread-steer US-005: only the message's own author may discard it, unless the caller holds the any-row send key. */
+  private assertMessageAuthor(message: { authorUserId: string | null }, userId: string, canOperate: boolean): void {
+    if (!canOperate && message.authorUserId !== userId) throw new ForbiddenAppException({}, 'permissions');
   }
 
   async sendMessage(input: { scope: ThreadScope; threadId: string; userId: string; text: string; clientMessageId: string; imageIds?: readonly string[]; repoContext?: string; canOperate?: boolean; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }> {

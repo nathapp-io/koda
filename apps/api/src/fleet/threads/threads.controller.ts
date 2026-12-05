@@ -17,7 +17,7 @@ import { CurrentProject } from '../../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
 import type { ProjectContext } from '../../projects/project-context';
 import { ThreadsService } from './threads.service';
-import { AnswerQuestionDto, ChatMessageListDto, ChatMessageDto, CreateThreadDto, DecideThreadApprovalDto, SendMessageDto, SendMessageResultDto, ThreadDetailDto, ThreadDto, ThreadListDto, UpdateThreadDto } from './dto/thread.dto';
+import { AnswerQuestionDto, ChatMessageListDto, ChatMessageDto, CreateThreadDto, DecideThreadApprovalDto, DiscardMessageResultDto, SendMessageDto, SendMessageResultDto, ThreadDetailDto, ThreadDto, ThreadListDto, UpdateThreadDto } from './dto/thread.dto';
 import { PlanThreadDto, RunThreadDto } from './dto/thread-handoff.dto';
 import { PublishThreadDto } from './dto/publish-thread.dto';
 import { DispatchResultDto } from '../jobs/dto/fleet-job.dto';
@@ -321,6 +321,25 @@ export class ThreadsController {
     const result = outcome.result;
     if (result.deduplicated) response.status(200);
     return JsonResponse.Ok({ message: result.message, jobId: result.jobId });
+  }
+
+  @Post(':id/messages/:messageId/discard')
+  @HttpCode(200)
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('thread.message.send')
+  @ApiOperation({ summary: 'Discard a waiting thread message (thread.message.send: the message author, or the any-row key)' })
+  @ApiResponse({ status: 200, type: DiscardMessageResultDto })
+  @ApiResponse({ status: 403, description: 'The caller is not the message author and does not hold the any-row thread.message.send key' })
+  @ApiResponse({ status: 404, description: 'threads.notFound when the thread, or a message of it, does not exist' })
+  @ApiResponse({ status: 409, description: 'threads.notWaiting when the message is no longer waiting' })
+  @ApprovalGated()
+  async discardMessage(@Param('id') id: string, @Param('messageId') messageId: string, @CurrentProject() ctx: ProjectContext, @Principal() principal: KodaPrincipal) {
+    const outcome = await this.routeGate.run<Awaited<ReturnType<ThreadsService['discardMessage']>>>({
+      key: 'thread.message.send', variant: THREAD_ROUTE_VARIANTS.messageDiscard, projectId: ctx.project.id,
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, id, messageId },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
   }
 
   @Get(':id/messages')

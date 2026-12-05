@@ -191,6 +191,11 @@ export class SendMessageResultDto {
   @ApiProperty({ nullable: true }) jobId: string | null;
 }
 
+/** thread-steer US-005: the message a discard took out of the thread's queue, as it now reads (`discarded`). */
+export class DiscardMessageResultDto {
+  @ApiProperty({ type: ChatMessageDto }) message: ChatMessageDto;
+}
+
 export class ChangeThreadModeDto {
   @Allow() @ApiProperty({ enum: ['read', 'ask', 'full'] }) mode: ThreadMode;
 }

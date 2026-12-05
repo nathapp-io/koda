@@ -95,4 +95,24 @@ describe('ThreadsController approval gate', () => {
     const c = new ThreadsController(served(), { run } as unknown as ApprovalRouteGate);
     await expect(invoke(c)).rejects.toBeInstanceOf(ApprovalPending);
   });
+
+  it('thread-steer US-005: gates the message discard under the send key with its own variant', async () => {
+    const run = vi.fn().mockResolvedValue({ status: 'executed', result: { message: { id: 'm1', status: 'discarded' } } });
+    const c = new ThreadsController(served(), { run } as unknown as ApprovalRouteGate);
+
+    const result = await c.discardMessage('t1', 'm1', ctx, principal);
+
+    expect(run).toHaveBeenCalledExactlyOnceWith({
+      key: 'thread.message.send', variant: 'rest:threads.message-discard', projectId: 'p1',
+      input: { slug: 'web', projectId: 'p1', id: 't1', messageId: 'm1' },
+    });
+    expect(result).toEqual(JsonResponse.Ok({ message: { id: 'm1', status: 'discarded' } }));
+  });
+
+  it('thread-steer US-005: a pending message discard throws the approval request', async () => {
+    const run = vi.fn().mockResolvedValue({ status: 'pending', request: { id: 'approval1' } });
+    const c = new ThreadsController(served(), { run } as unknown as ApprovalRouteGate);
+
+    await expect(c.discardMessage('t1', 'm1', ctx, principal)).rejects.toBeInstanceOf(ApprovalPending);
+  });
 });

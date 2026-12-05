@@ -27,6 +27,7 @@ export const THREAD_ROUTE_VARIANTS = {
   publish: 'rest:threads.publish',
   discard: 'rest:threads.discard',
   message: 'rest:threads.message',
+  messageDiscard: 'rest:threads.message-discard',
 } as const;
 
 @Injectable()
@@ -68,6 +69,18 @@ export class ThreadRouteCommands implements OnModuleInit {
         return this.threads.sendMessage(input.projectId, input.id, principal.id, input.message, canOperate);
       },
       toResult: ({ message, jobId }) => ({ message, jobId }),
+    }, this.loader));
+
+    // thread-steer US-005: a discard is the same key's write at its own variant, so an approval replay re-checks the
+    // caller's any-row send key and the repository re-checks the message's author under the send's locks.
+    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string; messageId: string }, Awaited<ReturnType<ThreadsService['discardMessage']>>>({
+      key: 'thread.message.send', variant: THREAD_ROUTE_VARIANTS.messageDiscard,
+      parse: (input) => parseRouteInput(input, ['slug', 'projectId', 'id', 'messageId']),
+      run: async (principal, input) => {
+        const canOperate = (await this.permissions.can(principal, 'thread.message.send', { projectId: input.projectId })).allowed;
+        return this.threads.discardMessage(input.projectId, input.id, input.messageId, principal.id, canOperate);
+      },
+      toResult: (result) => result,
     }, this.loader));
 
     this.commands.register(routeCommand<{ slug: string; projectId: string; thread: CreateThreadDto }, Awaited<ReturnType<ThreadsService['create']>>>({

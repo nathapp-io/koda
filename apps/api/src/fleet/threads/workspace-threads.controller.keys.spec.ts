@@ -38,6 +38,8 @@ describe('WorkspaceThreadsController route keys (US-003)', () => {
     { handler: 'endSession', keys: ['thread.end-session'], enforcedBy: 'service' },
     { handler: 'answer', keys: ['thread.answer'], enforcedBy: 'service' },
     { handler: 'decideApproval', keys: ['thread.answer'], enforcedBy: 'service' },
+    // thread-steer US-005: the workspace discard is a workspace send-key write, fenced by the scope itself.
+    { handler: 'discardMessage', keys: ['thread.workspace.message.send'], enforcedBy: 'guard' },
   ];
 
   it.each(TABLE)('$handler declares its catalog key at $enforcedBy', ({ handler, keys, enforcedBy }) => {

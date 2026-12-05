@@ -279,6 +279,14 @@ export interface ChatThreadRepository {
    */
   recordPrReview(threadId: string, update: ThreadPrReviewUpdate): Promise<void>;
   discard(projectId: string, threadId: string, userId: string, canOperate?: boolean): Promise<{ jobId: string }>;
+  /**
+   * thread-steer US-005: the person removes a message they queued instead of waiting for its turn. Only a message
+   * whose stored author is the caller (or, in a project thread, an any-row `thread.message.send` holder) may be
+   * discarded, and only while it is still `waiting`: under the send's own job-then-thread locks any other status
+   * answers 409 `threads.notWaiting`, so a discard never races a turn that took the message. An id belonging to
+   * another thread is 404, and the message it changed publishes its live event after the commit.
+   */
+  discardMessage(input: { scope: ThreadScope; threadId: string; messageId: string; userId: string; canOperate?: boolean }): Promise<ChatMessageRecord>;
   archivedThreadIds(runnerId: string): Promise<string[]>;
   changeMode(projectId: string, threadId: string, actor: { id: string; type: 'USER' | 'AGENT' }, mode: ThreadMode, canOperate: boolean): Promise<ChatThreadRecord>;
   updateCap(scope: ThreadScope, threadId: string, userId: string, maxCostUsd: string, canOperate?: boolean): Promise<ChatThreadRecord>;

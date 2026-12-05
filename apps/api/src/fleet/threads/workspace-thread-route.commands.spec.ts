@@ -61,4 +61,22 @@ describe('WorkspaceThreadRouteCommands', () => {
       key: 'thread.workspace.archive', variant: 'rest:workspace-threads.archive',
     });
   });
+
+  it('thread-steer US-005: registers the message-discard variant under the workspace send key', async () => {
+    const registry = new ApprovalCommandRegistry();
+    const principal = { id: 'u1', actorType: 'user' };
+    const loader = { forContext: vi.fn().mockResolvedValue(principal) };
+    const service = { discardMessage: vi.fn().mockResolvedValue({ message: { id: 'm1', status: 'discarded' } }) } as unknown as WorkspaceThreadsService;
+    new WorkspaceThreadRouteCommands(registry, service, loader as unknown as ActorPrincipalLoader).onModuleInit();
+
+    const command = registry.get('thread.workspace.message.send', WORKSPACE_THREAD_ROUTE_VARIANTS.messageDiscard);
+    if (!command) throw new Error('Missing workspace message-discard command');
+    expect(command).toMatchObject({ key: 'thread.workspace.message.send', variant: 'rest:workspace-threads.message-discard' });
+
+    const result = await command.execute(command.parse({ id: 't1', messageId: 'm1' }));
+
+    expect(service.discardMessage).toHaveBeenCalledExactlyOnceWith(principal, 't1', 'm1');
+    expect(command.toResult?.(result)).toEqual({ message: { id: 'm1', status: 'discarded' } });
+    expect(() => command.parse({ id: 't1' })).toThrow();
+  });
 });

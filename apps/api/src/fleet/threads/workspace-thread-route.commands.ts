@@ -17,6 +17,7 @@ export const WORKSPACE_THREAD_ROUTE_VARIANTS = {
   answer: 'rest:workspace-threads.answer',
   approve: 'rest:workspace-threads.approve',
   message: 'rest:workspace-threads.message',
+  messageDiscard: 'rest:workspace-threads.message-discard',
 } as const;
 
 @Injectable()
@@ -96,6 +97,15 @@ export class WorkspaceThreadRouteCommands implements OnModuleInit {
       },
       run: (principal, input) => this.workspace.sendMessage(principal, input.id, input.message),
       toResult: ({ message, jobId }) => ({ message, jobId }),
+    }, this.loader));
+
+    // thread-steer US-005: the workspace discard is the workspace send key at its own variant; the service's scope
+    // fence and the repository's author check decide who may take the message out.
+    this.commands.register(routeCommand<{ id: string; messageId: string }, Awaited<ReturnType<WorkspaceThreadsService['discardMessage']>>>({
+      key: 'thread.workspace.message.send', variant: WORKSPACE_THREAD_ROUTE_VARIANTS.messageDiscard,
+      parse: (input) => parseRouteInput(input, ['id', 'messageId']),
+      run: (principal, input) => this.workspace.discardMessage(principal, input.id, input.messageId),
+      toResult: (result) => result,
     }, this.loader));
 
     this.commands.register(routeCommand<{ id: string }, Awaited<ReturnType<WorkspaceThreadsService['get']>>>({

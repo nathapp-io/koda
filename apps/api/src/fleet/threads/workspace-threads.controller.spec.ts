@@ -8,6 +8,7 @@ import { WorkspaceThreadsService } from './workspace-threads.service';
 import { PermissionService } from '../../permissions/permission.service';
 import { validateCreateWorkspaceThread } from './thread-input';
 import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
+import { ApprovalPending } from '../../approvals/route/approval-pending';
 
 // Principal injection reads request.user, as CombinedAuthGuard does in production.
 describe('WorkspaceThreadsController list status (US-004)', () => {
@@ -52,6 +53,27 @@ describe('WorkspaceThreadsController gated message send', () => {
     expect(response.status).toHaveBeenCalledWith(200);
     expect(result).toEqual(expect.objectContaining({ data: { message, jobId: null } }));
     expect(result).not.toEqual(expect.objectContaining({ data: expect.objectContaining({ deduplicated: true }) }));
+  });
+
+  it('thread-steer US-005: gates the message discard under the workspace send key and answers the discarded message', async () => {
+    const message = { id: 'm1', status: 'discarded' };
+    const routeGate = { run: vi.fn().mockResolvedValue({ status: 'executed', result: { message } }) };
+    const controller = new WorkspaceThreadsController({} as WorkspaceThreadsService, routeGate as unknown as ApprovalRouteGate);
+
+    const result = await controller.discardMessage('t1', 'm1', { actorType: 'user', id: 'u1' } as never);
+
+    expect(routeGate.run).toHaveBeenCalledWith({
+      key: 'thread.workspace.message.send', variant: 'rest:workspace-threads.message-discard', projectId: null,
+      input: { id: 't1', messageId: 'm1' },
+    });
+    expect(result).toEqual(expect.objectContaining({ data: { message } }));
+  });
+
+  it('thread-steer US-005: routes a pending discard to the approval request', async () => {
+    const routeGate = { run: vi.fn().mockResolvedValue({ status: 'pending', request: { id: 'approval1' } }) };
+    const controller = new WorkspaceThreadsController({} as WorkspaceThreadsService, routeGate as unknown as ApprovalRouteGate);
+
+    await expect(controller.discardMessage('t1', 'm1', { actorType: 'user', id: 'u1' } as never)).rejects.toBeInstanceOf(ApprovalPending);
   });
 });
 

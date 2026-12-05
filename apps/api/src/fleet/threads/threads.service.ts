@@ -281,6 +281,15 @@ export class ThreadsService {
   }
 
   /**
+   * thread-steer US-005: the author — or, in a project thread, an any-row `thread.message.send` holder — removes one
+   * of the thread's `waiting` messages. `canOperate` is that any-row grant, decided by the route command; the message's
+   * own author is the row check the repository makes under the send's locks.
+   */
+  async discardMessage(projectId: string, threadId: string, messageId: string, userId: string, canOperate = false): Promise<{ message: ChatMessageRecord }> {
+    return { message: await this.threads.discardMessage({ scope: { kind: 'project', projectId }, threadId, messageId, userId, canOperate }) };
+  }
+
+  /**
    * thread-steer US-004: starts the turn a thread's `waiting` messages asked for. `ThreadWaitingListener` calls it after
    * the check that leaves those messages behind commits; there is no caller principal, because the batch runs as the
    * lead message's stored author — which the repository reads from the row, together with the send checks it applies.

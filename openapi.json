@@ -13634,6 +13634,77 @@
         ]
       }
     },
+    "/api/threads/{id}/messages/{messageId}/discard": {
+      "post": {
+        "operationId": "WorkspaceThreadsController_discardMessage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscardMessageResultDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "thread.workspace.message.send is missing"
+          },
+          "404": {
+            "description": "threads.notFound when the thread is not the caller’s WORKSPACE thread, or the message is not one of it"
+          },
+          "409": {
+            "description": "threads.notWaiting when the message is no longer waiting"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Discard a waiting message of a personal workspace chat thread (thread.workspace.message.send)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
     "/api/threads/{id}/archive": {
       "post": {
         "operationId": "WorkspaceThreadsController_archive",
@@ -15002,6 +15073,85 @@
           }
         ],
         "summary": "List chat thread messages (thread.read)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
+    "/api/projects/{slug}/threads/{id}/messages/{messageId}/discard": {
+      "post": {
+        "operationId": "ThreadsController_discardMessage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscardMessageResultDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not the message author and does not hold the any-row thread.message.send key"
+          },
+          "404": {
+            "description": "threads.notFound when the thread, or a message of it, does not exist"
+          },
+          "409": {
+            "description": "threads.notWaiting when the message is no longer waiting"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Discard a waiting thread message (thread.message.send: the message author, or the any-row key)",
         "tags": [
           "fleet threads"
         ]
@@ -28599,6 +28749,17 @@
         "required": [
           "message",
           "jobId"
+        ]
+      },
+      "DiscardMessageResultDto": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/ChatMessageDto"
+          }
+        },
+        "required": [
+          "message"
         ]
       },
       "UpdateThreadDto": {

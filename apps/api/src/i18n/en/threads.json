@@ -15,6 +15,7 @@
   "closing": { "409": "Thread is closing" },
   "turnRunning": { "409": "A thread turn is already running" },
   "inputQueueFull": { "409": "This thread already holds five queued messages; wait for them or discard one" },
+  "notWaiting": { "409": "Only a message waiting for its turn can be discarded" },
   "busy": { "409": "Another job of this thread is still active" },
   "nothingToPublish": { "409": "Thread has nothing to publish" },
   "nothingToDiscard": { "409": "Thread has nothing to discard" },
