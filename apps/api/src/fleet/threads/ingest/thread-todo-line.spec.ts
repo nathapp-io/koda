@@ -59,6 +59,37 @@ describe('parseThreadLine todo_list lines (US-002)', () => {
     });
   });
 
+  it('AC-11: drops a date that parses but is not an ISO instant', () => {
+    // `Date.parse` accepts prose and a bare calendar date; neither is an instant the fold can store as `updatedAt`,
+    // so the fold stamps its own time instead (B2).
+    for (const at of ['December 5, 2026', '2026-12-05', '2026-12-05 08:00', '2026-13-05T08:00:00.000Z']) {
+      expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [{ text: 'Fix it', status: 'pending' }], at }))).toEqual({
+        type: 'todo_list', source: 'tool', items: [{ text: 'Fix it', status: 'pending' }],
+      });
+    }
+  });
+
+  it('replaces a lone surrogate left by the agent\'s cut at the 200-code-unit bound with U+FFFD', () => {
+    // The ACP agent cuts item text at TODO_MAX_TEXT (200 UTF-16 code units), which can split an astral character and
+    // leave a lone high surrogate. PostgreSQL JSONB cannot store one, and the whole fold transaction would fail (B1).
+    const cut = `${'a'.repeat(199)}😀`.slice(0, 200);
+    expect(cut).toHaveLength(200);
+    expect(cut.charCodeAt(199)).toBe(0xd83d);
+
+    expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'acp', items: [{ text: cut, status: 'pending' }] }))).toEqual({
+      type: 'todo_list', source: 'acp', items: [{ text: `${'a'.repeat(199)}\uFFFD`, status: 'pending' }],
+    });
+  });
+
+  it('replaces a lone low surrogate and keeps a surrogate pair intact', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [{ text: 'a\uDC00b', status: 'pending' }] }))).toEqual({
+      type: 'todo_list', source: 'tool', items: [{ text: 'a\uFFFDb', status: 'pending' }],
+    });
+    expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [{ text: 'Fix 😀 it', status: 'pending' }] }))).toEqual({
+      type: 'todo_list', source: 'tool', items: [{ text: 'Fix 😀 it', status: 'pending' }],
+    });
+  });
+
   it('accepts all statuses and exact item/list bounds', () => {
     const items = [
       { text: 'x', status: 'pending' },

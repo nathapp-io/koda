@@ -122,6 +122,43 @@ describeIntegration('fleet thread todos (PG, US-003)', () => {
     expect(events[0]).toMatchObject({ type: 'thread', threadId: s.threadId });
   });
 
+  /**
+   * B1: the ACP agent cuts item text at 200 UTF-16 code units, which splits an astral character and leaves a lone high
+   * surrogate; PostgreSQL JSONB refuses one. The parser replaces it, so one such item cannot fail the fold.
+   */
+  const SPLIT_TEXT = `${'a'.repeat(199)}😀`.slice(0, 200);
+  const SPLIT_STORED = `${'a'.repeat(199)}\uFFFD`;
+
+  it('AC-1: stores item text cut through a surrogate pair as U+FFFD and advances the cursor past it', async () => {
+    const s = await fresh('todo-split-surrogate');
+    const before = await ingest().readCursor(s.jobId, 1);
+    const line = todoLine({ source: 'acp', items: [{ text: SPLIT_TEXT, status: 'pending' }] });
+
+    await stage(s.jobId, [line]);
+
+    const stored = await todosOf(s) as { items: Array<{ text: string }> };
+    expect(stored.items).toEqual([{ text: SPLIT_STORED, status: 'pending' }]);
+    const cursor = await ingest().readCursor(s.jobId, 1);
+    expect(cursor.skippedLines).toBe(before.skippedLines);
+    expect(cursor.offset).toBe(before.offset + Buffer.byteLength(`${JSON.stringify(line)}\n`));
+  });
+
+  it('AC-1: folds the valid line after a split-surrogate line in the same batch', async () => {
+    const s = await fresh('todo-split-surrogate-next');
+    const before = await ingest().readCursor(s.jobId, 1);
+    const lines = [
+      todoLine({ source: 'acp', items: [{ text: SPLIT_TEXT, status: 'pending' }] }),
+      todoLine({ items: OTHER_ITEMS, at: '2026-12-05T09:00:00.000Z' }),
+    ];
+
+    await stage(s.jobId, lines);
+
+    expect(await todosOf(s)).toEqual({ items: OTHER_ITEMS, source: 'tool', updatedAt: '2026-12-05T09:00:00.000Z' });
+    const cursor = await ingest().readCursor(s.jobId, 1);
+    expect(cursor.skippedLines).toBe(before.skippedLines);
+    expect(cursor.offset).toBe(before.offset + Buffer.byteLength(lines.map((line) => `${JSON.stringify(line)}\n`).join('')));
+  });
+
   it('AC-3: a later todo_list line with no items clears the stored list', async () => {
     const s = await fresh('todo-ac3');
     await foldLines(s, [todoLine()]);
