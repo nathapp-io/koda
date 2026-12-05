@@ -3,7 +3,7 @@
   "feature": "thread-steer",
   "branchName": "feat/thread-steer",
   "createdAt": "2026-12-05T03:11:44.900Z",
-  "updatedAt": "2026-12-05T04:08:10.950Z",
+  "updatedAt": "2026-12-05T04:40:39.507Z",
   "userStories": [
     {
       "id": "US-001",
@@ -128,14 +128,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Concurrent queue admission spans persistence, principal ownership, live-session authorization, image/hosting checks and capability dispatch; strict isolation is required by the security override. Retain existing refusal-order unit tests and exercise actual DB locks/commands and HTTP detail values."
+        "reasoning": "Concurrent queue admission spans persistence, principal ownership, live-session authorization, image/hosting checks and capability dispatch; strict isolation is required by the security override. Retain existing refusal-order unit tests and exercise actual DB locks/commands and HTTP detail values.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
@@ -188,7 +191,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "655296ed2f2ab2e7ee7c28f2b7feeeffc682be6f"
     },
     {
       "id": "US-003",
