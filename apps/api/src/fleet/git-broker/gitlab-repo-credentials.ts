@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { decryptToken, encryptToken } from '../../common/utils/encryption.util';
 import { IVcsConfig, VCS_CFG } from '../../config/vcs.config';
 import { RepoCheckException } from './repo-check.exception';
@@ -46,6 +47,12 @@ const apiBaseFor = (host: string | undefined): string =>
 
 /** A token that expires within this window is reported as expiring. */
 const TOKEN_EXPIRING_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * US-006: the entropy of a repo's webhook secret. 32 bytes in base64url is 43 characters, which is
+ * what an admin pastes into GitLab's "Secret token" field.
+ */
+const GITLAB_WEBHOOK_SECRET_BYTES = 32;
 
 /**
  * The health of one stored token: `invalid` when it was refused, `expiring` when it runs out
@@ -160,5 +167,40 @@ export class GitLabRepoCredentials {
    */
   async markInvalid(repoId: string, kind: GitLabTokenKind): Promise<void> {
     await this.repository.markInvalid(repoId, kind, new Date());
+  }
+
+  /**
+   * US-006: a new inbound webhook secret for the repo, replacing any earlier one, in plaintext for the
+   * one answer that hands it to the admin. A delivery signed with the previous secret is refused from
+   * this moment, because the store keeps one secret per repo and not a list of them.
+   *
+   * The secret is 32 random bytes in base64url — 43 characters, all of them safe in a header and in a
+   * pasted form field. Only the ciphertext is stored, and only the tokens' independent columns are
+   * left untouched: regenerating this secret is not a token rotation.
+   */
+  async regenerateWebhookSecret(repoId: string): Promise<string> {
+    const key = this.encryptionKey();
+    const secret = randomBytes(GITLAB_WEBHOOK_SECRET_BYTES).toString('base64url');
+    await this.repository.updateWebhookSecret(repoId, encryptToken(secret, key));
+    return secret;
+  }
+
+  /**
+   * US-006: the repo's stored webhook secret, in plaintext for the comparison the delivery route
+   * makes against `X-Gitlab-Token`. Null for a repo without a record, a repo that never had a secret,
+   * and a secret the configured key cannot decrypt — an unset key included. All of those refuse a
+   * delivery the same way, and a public route answering a 4xx of its own for a deployment problem
+   * would tell an unauthenticated caller how koda is wired.
+   */
+  async readWebhookSecret(repoId: string): Promise<string | null> {
+    const key = this.vcsConfig.encryptionKey;
+    if (!key) return null;
+    const encrypted = (await this.repository.findByRepoId(repoId))?.encryptedWebhookSecret;
+    if (encrypted === null || encrypted === undefined) return null;
+    try {
+      return decryptToken(encrypted, key);
+    } catch {
+      return null;
+    }
   }
 }

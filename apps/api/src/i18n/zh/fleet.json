@@ -21,6 +21,19 @@
     "gitlab_project_mismatch": "该 GitLab 令牌属于另一个项目"
   },
   "autoReview": { "422": "无法配置自动审查：{reason}。" },
+  "autoReviewTiming": { "-2": "只有在触发方式为 \"interval\" 时才能设置间隔分钟数" },
+  "reviewSettings": {
+    "trigger": "触发方式必须是 \"interval\" 或 \"instant\"",
+    "intervalMinutes": "间隔分钟数必须是 1 到 1440 之间的整数"
+  },
+  "webhook": {
+    "-2": "需要 X-GitHub-Event 请求头来区分投递类型",
+    "40000": "X-Hub-Signature-256 请求头缺失或与投递内容不匹配",
+    "404": "未配置 GitHub 审查 Webhook"
+  },
+  "gitlabWebhook": { "40000": "X-Gitlab-Token 请求头缺失或与该仓库存储的密钥不匹配" },
+  "gitlabCredentialsRequired": { "-2": "该 GitLab 仓库尚无已存储的凭证" },
+  "webhookUrlUnset": { "-2": "未配置公开的 Webhook URL（FLEET_WEBHOOK_PUBLIC_URL）" },
   "fixChecks": { "422": "无法信任检测到的检查：{reason}。" },
   "fixUnprotected": { "422": "无法允许在未受保护的默认分支上运行 FIX：{reason}。" },
   "ruleOverride": { "-2": "规则覆盖无效：{reason}", "400": "规则覆盖无效：{reason}" },

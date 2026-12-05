@@ -80,6 +80,8 @@ const PUBLIC_KEY_LIST = [
   'invite.accept',
   'ci.webhook.ingest',
   'vcs.webhook.ingest',
+  // US-005 (auto-review-trigger): the GitHub review webhook intake route.
+  'fleet.webhook.ingest',
 ];
 
 const IMPLICIT_KEY_LIST = [
@@ -181,6 +183,10 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   // account-2fa US-007: the instance-wide security setting's read and write.
   'instance.security.read': 'global',
   'instance.security.update': 'global',
+  // US-005 (auto-review-trigger): the GitHub review webhook intake. The value is unused — a non-role
+  // key's scope derives to `any` — and the key is listed here so it exists in the catalog beside
+  // `vcs.webhook.ingest`, which the inventory carries.
+  'fleet.webhook.ingest': 'any',
 };
 const NEW_KEY_LIST = Object.keys(NEW_KEY_SCOPES);
 
@@ -866,6 +872,26 @@ describe('US-013 retired fleet approval keys', () => {
 
   it('AC-9 setup: the retired read key resolves to no catalog entry at all', () => {
     expect(findCatalogEntry('fleet.approval.read')).toBeUndefined();
+  });
+});
+
+/**
+ * US-005 (auto-review-trigger): the GitHub review webhook route is a public intake route beside the
+ * VCS and CI webhooks — GitHub cannot authenticate, and the delivery authenticates itself with the
+ * App's webhook secret. A public key is not an assignable role permission, so it is never approvable.
+ */
+describe('fleet.webhook.ingest', () => {
+  it('AC-14: the catalog lists it as public', () => {
+    expect(findCatalogEntry('fleet.webhook.ingest')).toMatchObject({
+      key: 'fleet.webhook.ingest',
+      access: 'public',
+      scope: 'any',
+      risk: 'medium',
+      principals: ['user', 'agent'],
+      ownable: false,
+      approval: { approvable: false, floor: 'none', default: 'none' },
+    });
+    expect(PUBLIC_KEYS.has('fleet.webhook.ingest')).toBe(true);
   });
 });
 

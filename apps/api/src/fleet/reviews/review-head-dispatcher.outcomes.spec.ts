@@ -41,7 +41,7 @@ function setup(errors: unknown[] = []) {
   return { dispatcher, reviews, jobs, rows };
 }
 const run = (dispatcher: ReviewHeadDispatcher, prs: readonly OpenPullRequest[], remaining = 10) =>
-  dispatcher.dispatchRepo(repo, prs, { now: NOW, pollMs: 300_000, remaining });
+  dispatcher.dispatchRepo(repo, prs, { now: NOW, claimStaleMs: 300_000, remaining, reserveAttempt: () => true });
 
 const paused = () => new BudgetPausedException({ id: 'b1', scopeType: 'PROJECT', scopeId: 'p1', scopeKey: 'p1' });
 

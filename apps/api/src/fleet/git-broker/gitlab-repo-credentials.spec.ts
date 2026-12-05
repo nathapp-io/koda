@@ -20,6 +20,7 @@ interface StoredRow {
   gitlabProjectId: number;
   encryptedReadToken: string;
   encryptedWriteToken: string;
+  encryptedWebhookSecret: string | null;
   readTokenUserId: number;
   readTokenUsername: string;
   writeTokenUserId: number;
@@ -53,6 +54,7 @@ class InMemoryCredentialDelegate {
       updatedAt: new Date(),
       readTokenInvalidAt: null,
       writeTokenInvalidAt: null,
+      encryptedWebhookSecret: null,
       ...args.data,
     } as StoredRow;
     this.rows.set(row.repoId, row);
@@ -292,6 +294,70 @@ describe('GitLabRepoCredentials', () => {
     const other = build({ encryptionKey: 'b'.repeat(64) });
 
     await expect(other.resolve(REPO, 'read')).rejects.toMatchObject({ reason: 'gitlab_token_invalid' });
+  });
+
+  /**
+   * US-006: the stored GitLab webhook secret. It is one secret per repo — regenerating replaces the
+   * one the store holds rather than adding another — and it is an independent credential: the tokens
+   * and their invalid marks are not part of that write.
+   */
+  describe('US-006: the stored webhook secret', () => {
+    it('regeneration stores only the ciphertext of a 43-character secret and leaves the tokens alone', async () => {
+      await store.save(REPO.id, fullInput());
+      await store.markInvalid(REPO.id, 'read');
+      const before = { ...stored() };
+
+      const secret = await store.regenerateWebhookSecret(REPO.id);
+
+      // 32 random bytes in base64url: 43 characters, all URL-safe.
+      expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      const row = stored();
+      expect(row.encryptedWebhookSecret).not.toBe(secret);
+      expect(decryptToken(row.encryptedWebhookSecret ?? '', KEY)).toBe(secret);
+      // The tokens, their metadata and their health are exactly as they were.
+      expect(row.encryptedReadToken).toBe(before.encryptedReadToken);
+      expect(row.encryptedWriteToken).toBe(before.encryptedWriteToken);
+      expect(row.readTokenInvalidAt).toBe(before.readTokenInvalidAt);
+      expect(row.writeTokenInvalidAt).toBe(before.writeTokenInvalidAt);
+    });
+
+    it('a second regeneration replaces the secret instead of appending one', async () => {
+      await store.save(REPO.id, fullInput());
+      const first = await store.regenerateWebhookSecret(REPO.id);
+
+      const second = await store.regenerateWebhookSecret(REPO.id);
+
+      expect(second).not.toBe(first);
+      // One secret per repo: the first one is no longer the repo's secret.
+      await expect(store.readWebhookSecret(REPO.id)).resolves.toBe(second);
+      expect(decryptToken(stored().encryptedWebhookSecret ?? '', KEY)).toBe(second);
+    });
+
+    it('reading answers null for no record, no secret, a secret the key cannot decrypt, and no key at all', async () => {
+      // No credential record at all.
+      await expect(store.readWebhookSecret(REPO.id)).resolves.toBeNull();
+
+      await store.save(REPO.id, fullInput());
+      // A record that never had a secret.
+      await expect(store.readWebhookSecret(REPO.id)).resolves.toBeNull();
+
+      const secret = await store.regenerateWebhookSecret(REPO.id);
+      await expect(store.readWebhookSecret(REPO.id)).resolves.toBe(secret);
+
+      // A changed key cannot decrypt what the old one wrote: a delivery is refused, not thrown at.
+      await expect(build({ encryptionKey: 'b'.repeat(64) }).readWebhookSecret(REPO.id)).resolves.toBeNull();
+      // A deployment without a key holds no readable secret either.
+      await expect(build({ encryptionKey: undefined }).readWebhookSecret(REPO.id)).resolves.toBeNull();
+    });
+
+    it('regeneration is refused without an encryption key and stores nothing', async () => {
+      await store.save(REPO.id, fullInput());
+
+      await expect(build({ encryptionKey: undefined }).regenerateWebhookSecret(REPO.id))
+        .rejects.toMatchObject({ reason: 'vcs_encryption_key_missing' });
+
+      expect(stored().encryptedWebhookSecret).toBeNull();
+    });
   });
 });
 

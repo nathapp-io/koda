@@ -18,6 +18,10 @@ import { FLEET_REVIEW_EVENT_REPOSITORY } from './domain/fleet-review-event.domai
 import { FixFollowUpSubscriber } from './fix-follow-up.subscriber';
 import { FleetReviewClaimService } from './fleet-review-claim.service';
 import { PrDispatchAccessService } from './pr-dispatch-access.service';
+import { ReviewDispatchLimiter, REVIEW_SLEEP, reviewSleep } from './review-dispatch-limiter';
+import { ReviewRepoScheduler } from './review-repo-scheduler';
+import { FleetGithubReviewWebhookController } from './fleet-github-review-webhook.controller';
+import { FleetGitlabReviewWebhookController } from './fleet-gitlab-review-webhook.controller';
 
 /**
  * Fleet auto-review (spec §"The pass and the poller"): the polling pass, the enabler gate, the
@@ -26,9 +30,20 @@ import { PrDispatchAccessService } from './pr-dispatch-access.service';
  * Also the home of `FixFollowUpSubscriber` (K3-B1), which reuses the claim repository to settle the
  * head a pushed `FIX` left behind; `OutboxModule` gives it the `FanOutPublisher` it registers on.
  * Exports the review-event service for bundle ingestion; repositories stay module-private.
+ *
+ * US-004 adds the two pieces the instant path shares with the poller: the per-repo single flight
+ * (`ReviewRepoScheduler`, which the pass binds its own `runRepo` to at module init) and the rolling
+ * dispatch budget (`ReviewDispatchLimiter`), plus the injected sleep a webhook's one re-list awaits.
+ *
+ * US-005 adds the instant trigger's intake (`FleetGithubReviewWebhookController`), which hands a
+ * delivery to that same per-repo scheduler. It lives here because the scheduler does: the poller and
+ * the webhook must share one single flight per repo, so a second module would own a second one.
+ * US-006 adds the GitLab intake (`FleetGitlabReviewWebhookController`) beside it, for the same reason:
+ * a GitLab delivery and a GitHub delivery for one repo must share that single flight too.
  */
 @Module({
   imports: [MemoryModule, FleetReposModule, FleetJobsModule, GitBrokerModule, OutboxModule],
+  controllers: [FleetGithubReviewWebhookController, FleetGitlabReviewWebhookController],
   providers: [
     PrismaFleetPrReviewRepository,
     { provide: FLEET_PR_REVIEW_REPOSITORY, useExisting: PrismaFleetPrReviewRepository },
@@ -36,6 +51,9 @@ import { PrDispatchAccessService } from './pr-dispatch-access.service';
     ReviewHeadDispatcher,
     FleetPrReviewPass,
     FleetPrReviewPoller,
+    ReviewRepoScheduler,
+    ReviewDispatchLimiter,
+    { provide: REVIEW_SLEEP, useValue: reviewSleep },
     FleetReviewEventRepository,
     { provide: FLEET_REVIEW_EVENT_REPOSITORY, useExisting: FleetReviewEventRepository },
     FleetReviewEventsService,

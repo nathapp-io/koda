@@ -1,5 +1,6 @@
 import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
+import type { FleetReviewSettingValue } from '../../reviews/review-timing';
 import type { RuleOverrideInput } from '../rule-override';
 
 export const FLEET_REPO_REPOSITORY = Symbol('FLEET_REPO_REPOSITORY');
@@ -47,6 +48,12 @@ export interface GitLabCredentialView {
   writeTokenExpiresAt: Date | null;
   readTokenInvalidAt: Date | null;
   writeTokenInvalidAt: Date | null;
+  /**
+   * US-002: whether the connection carries a stored GitLab webhook secret, so the admin page can offer
+   * "Regenerate" instead of "Create". The encrypted secret itself never leaves the store, so this is a
+   * projection of `encryptedWebhookSecret !== null` and not the column.
+   */
+  webhookSecretSet: boolean;
 }
 
 export interface FleetRepoRecord {
@@ -65,6 +72,10 @@ export interface FleetRepoRecord {
   createdById: string;
   createdAt: Date;
   autoReview: boolean;
+  /** Optional for old fixtures; absent database values are null. */
+  autoReviewTrigger?: string | null;
+  autoReviewIntervalMinutes?: number | null;
+  autoReviewLastPolledAt?: Date | null;
   autoReviewProfiles: string[];
   autoReviewMaxCostUsd: string;
   autoReviewEnabledById: string | null;
@@ -117,6 +128,7 @@ export interface GitLabRemoteIdentity {
 
 export type AutoReviewPatch = Partial<Pick<FleetRepoRecord,
   'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt'
+  | 'autoReviewTrigger' | 'autoReviewIntervalMinutes'
 >>;
 
 export interface IFleetRepoRepository {
@@ -129,6 +141,13 @@ export interface IFleetRepoRepository {
    * case-insensitively, because a forge's URLs and a registered row do not agree on case.
    */
   findByIdentity(provider: string, owner: string, name: string): Promise<FleetRepoRecord | null>;
+  /**
+   * US-005: the GitHub repo a review delivery names by its `repository.full_name` — the owner and the
+   * name compare case-insensitively, and only rows of `https://github.com` are matched, because a
+   * delivery signed with the instance's App secret comes from there. One row (the oldest registered),
+   * or null when no GitHub repo carries that identity.
+   */
+  findGithubByFullName(owner: string, name: string): Promise<FleetRepoRecord | null>;
   /**
    * GitLab rows carrying one of the given canonical identities (host, namespace and name), matched
    * case-insensitively, in stable registration order. The read is bounded (the repository's
@@ -152,7 +171,14 @@ export interface IFleetRepoRepository {
    */
   findAnchor(projectId: string): Promise<FleetRepoRecord | null>;
   findPage(filters: { projectId?: string }, page: IPageOption): Promise<IPageResult<FleetRepoRecord>>;
-  findAutoReviewPage(limit: number): Promise<FleetRepoRecord[]>;
+  /**
+   * US-003: the auto-review repos due at `now`, longest-waiting first (nulls first, then id), bounded
+   * by `limit`. The due rule is the repository's SQL, because it compares each row's last poll against
+   * that row's own backup interval (the repo's minutes or the instance ones).
+   */
+  findDueAutoReviewPage(now: Date, setting: FleetReviewSettingValue, limit: number): Promise<FleetRepoRecord[]>;
+  /** US-003: stamps the repo's last poll, which starts its next backup interval. */
+  markAutoReviewPolled(id: string, at: Date): Promise<void>;
   /**
    * The compare-and-set turn-off (auto-review spec, call 4): clears the flag and its three attribution
    * columns only while `autoReviewEnabledById` is still `expectedEnablerId`, keeping profiles and cost.

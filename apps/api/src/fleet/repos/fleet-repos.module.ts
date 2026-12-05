@@ -8,15 +8,26 @@ import { VcsModule } from '../../vcs/vcs.module';
 import { FleetActivityModule } from '../activity/fleet-activity.module';
 import { GitBrokerModule } from '../git-broker/git-broker.module';
 import { FleetReposController } from './fleet-repos.controller';
+import { FleetReviewSettingsController } from './fleet-review-settings.controller';
 import { ProjectFleetReposController } from './project-fleet-repos.controller';
 import { FleetReposService } from './fleet-repos.service';
+import { FleetReviewSettingsService } from './fleet-review-settings.service';
 import { PrismaFleetRepoRepository } from './prisma-fleet-repo.repository';
+import { PrismaFleetReviewSettingRepository } from './prisma-fleet-review-setting.repository';
 import { FLEET_REPO_REPOSITORY } from './domain/fleet-repo.domain';
+import { FLEET_REVIEW_SETTING_REPOSITORY } from './domain/fleet-review-setting.domain';
 
 @Module({
   imports: [ApprovalEngineModule, AuthRepositoryModule, PrismaModule, ProjectAccessModule, VcsModule, FleetActivityModule, GitBrokerModule],
-  controllers: [FleetReposController, ProjectFleetReposController],
-  providers: [FleetRepoRouteCommands, PrismaFleetRepoRepository, { provide: FLEET_REPO_REPOSITORY, useExisting: PrismaFleetRepoRepository }, FleetReposService],
-  exports: [FLEET_REPO_REPOSITORY, FleetReposService],
+  controllers: [FleetReposController, ProjectFleetReposController, FleetReviewSettingsController],
+  providers: [
+    FleetRepoRouteCommands, PrismaFleetRepoRepository, { provide: FLEET_REPO_REPOSITORY, useExisting: PrismaFleetRepoRepository }, FleetReposService,
+    // US-002: the instance review timing. The repository stays module-private; the service is exported,
+    // so FleetReviewsModule reads the value the pass falls back to without a cycle.
+    PrismaFleetReviewSettingRepository,
+    { provide: FLEET_REVIEW_SETTING_REPOSITORY, useExisting: PrismaFleetReviewSettingRepository },
+    FleetReviewSettingsService,
+  ],
+  exports: [FLEET_REPO_REPOSITORY, FleetReposService, FleetReviewSettingsService],
 })
 export class FleetReposModule {}

@@ -68,6 +68,8 @@ describe('FleetRepoDto host and GitLab connection (US-001)', () => {
     writeTokenExpiresAt: null,
     readTokenInvalidAt: null,
     writeTokenInvalidAt: null,
+    // US-002: the secret's presence is part of the view; this fixture stores none.
+    webhookSecretSet: false,
     ...over,
   });
 
@@ -129,5 +131,73 @@ describe('FleetRepoDto project field (R3-36)', () => {
 
   it('serializes null when the record was read without the project', () => {
     expect(FleetRepoDto.from(record()).project).toBeNull();
+  });
+});
+
+/**
+ * US-002: the review-timing and webhook fields a repo read carries. The web card and the auto-review
+ * dialog read them from one answer, and `autoReviewLastPolledAt` is what the backup poller stamps
+ * (US-003), so the projection is worth a test of its own: an absent column is null, the timestamp is
+ * an ISO string, and a GitHub repo never claims a GitLab webhook secret.
+ */
+describe('FleetRepoDto review timing (US-002)', () => {
+  const record = (over: Partial<FleetRepoRecord> = {}): FleetRepoRecord => ({
+    id: 'r', projectId: 'p', provider: 'github', owner: 'o', name: 'n', defaultBranch: 'main',
+    githubInstallationId: null, createdById: 'u', createdAt: new Date(0), autoReview: false,
+    autoReviewProfiles: [], autoReviewMaxCostUsd: '1', autoReviewEnabledById: null,
+    autoReviewEnabledByType: null, autoReviewEnabledAt: null, ...over,
+  });
+
+  it('AC-12: a GitHub repo carries no GitLab webhook secret', () => {
+    expect(FleetRepoDto.from(record()).gitlabWebhookSecretSet).toBe(false);
+  });
+
+  it('carries a GitLab repo with a stored webhook secret as set, and never the secret', () => {
+    const dto = FleetRepoDto.from(record({
+      provider: 'gitlab',
+      gitlabCredential: {
+        gitlabProjectId: 42, readTokenUsername: 'koda-read', writeTokenUsername: 'koda-bot',
+        writeTokenIsBot: true, readTokenExpiresAt: null, writeTokenExpiresAt: null,
+        readTokenInvalidAt: null, writeTokenInvalidAt: null, webhookSecretSet: true,
+      },
+    }));
+
+    expect(dto.gitlabWebhookSecretSet).toBe(true);
+    expect(JSON.stringify(dto)).not.toContain('encryptedWebhookSecret');
+  });
+
+  it('carries a repo without an override as null timing and a null poll time', () => {
+    expect(FleetRepoDto.from(record())).toMatchObject({
+      autoReviewTrigger: null, autoReviewIntervalMinutes: null, autoReviewLastPolledAt: null,
+    });
+  });
+
+  it('carries the stored override and the last poll time as ISO', () => {
+    const dto = FleetRepoDto.from(record({
+      autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30,
+      autoReviewLastPolledAt: new Date('2026-12-01T06:30:00.000Z'),
+    }));
+
+    expect(dto).toMatchObject({
+      autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30, autoReviewLastPolledAt: '2026-12-01T06:30:00.000Z',
+    });
+  });
+
+  /**
+   * The columns are optional on the record so a fixture written before them stays valid, and a row
+   * with an absent timing column reads as "follow the instance default", never as `undefined`.
+   */
+  it('reads an absent timing column as null', () => {
+    const dto = FleetRepoDto.from(record({
+      autoReviewTrigger: undefined, autoReviewIntervalMinutes: undefined, autoReviewLastPolledAt: undefined,
+    }));
+
+    expect(dto).toMatchObject({
+      autoReviewTrigger: null, autoReviewIntervalMinutes: null, autoReviewLastPolledAt: null,
+    });
+  });
+
+  it('reads a trigger the setting does not name as null', () => {
+    expect(FleetRepoDto.from(record({ autoReviewTrigger: 'sometimes' })).autoReviewTrigger).toBeNull();
   });
 });

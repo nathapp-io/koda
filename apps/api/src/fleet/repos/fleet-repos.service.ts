@@ -25,7 +25,9 @@ import { RepoCheckException } from '../git-broker/repo-check.exception';
 import type { RepoCheckReason } from '../git-broker/repo-check.exception';
 import type { GitLabTokenKind } from '../git-broker/prisma-gitlab-credential.repository';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
+import { EMAIL_CFG, type IEmailConfig } from '../../config/email.config';
 import { FLEET_REPO_REPOSITORY, IFleetRepoRepository } from './domain/fleet-repo.domain';
+import type { FleetReviewSettingValue } from '../reviews/review-timing';
 import { gitLabRemoteIdentities } from './gitlab-remote-identity';
 import type { FleetRepoRecord } from './domain/fleet-repo.domain';
 import { CreateFleetRepoDto } from './dto/create-fleet-repo.dto';
@@ -36,7 +38,12 @@ import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import type { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
 import { assertRotationGiven, type UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
 import { RepoCheckResultDto } from './dto/repo-check-result.dto';
+import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { fleetWebhookBaseUrl } from '../reviews/review-webhook-url';
+
+/** US-006: the delivery route of one repo's GitLab review webhook, under the public base URL. */
+const GITLAB_WEBHOOK_PATH = '/fleet/webhooks/gitlab';
 
 /**
  * What the registration check answered: the canonical identity of the repo, the host it lives on,
@@ -67,11 +74,13 @@ export class FleetReposService {
     /** US-005 evicts a repo's cached tokens after a rotation; US-004 only registers a repo. */
     private readonly broker: GitTokenBroker,
     /** The GitLab bot account name: a write token of that account is a bot token. */
-    @Inject(FLEET_CFG) private readonly fleetConfig: Pick<IFleetConfig, 'gitlabBotName'>,
+    @Inject(FLEET_CFG) private readonly fleetConfig: Pick<IFleetConfig, 'gitlabBotName' | 'webhookPublicUrl'>,
     private readonly activity: FleetActivityService,
     @Inject(TRANSACTION_MANAGER) private readonly txManager: ITransactionManager,
     private readonly audit: AuditRecorder,
     private readonly permissions: PermissionService,
+    /** US-006: the public base URL a repo's GitLab webhook URL hangs off, when fleet's own is unset. */
+    @Inject(EMAIL_CFG) private readonly emailConfig: Pick<IEmailConfig, 'webPublicUrl'>,
   ) {}
 
   async create(actorId: string, dto: CreateFleetRepoDto): Promise<FleetRepoDto> {
@@ -239,11 +248,16 @@ export class FleetReposService {
 
   async configureAutoReview(principal: UserPrincipal | AgentPrincipal, id: string, dto: UpdateAutoReviewDto): Promise<FleetRepoDto> {
     return this.txManager.run(async () => {
-      const row = await this.repo.findById(id);
+      // A locking read: the timing patch is derived from the stored trigger, so a concurrent write must not
+      // land between the read and this write. Without the lock a minutes-only update could validate against
+      // an interval row another request had already switched to `instant` (or cleared), leaving minutes
+      // stored beside a non-interval trigger — which the invariant forbids.
+      const row = await this.repo.lockById(id);
       if (!row) throw new NotFoundAppException({}, 'fleet.repos');
       const patch: AutoReviewPatch = dto.enabled
         ? { autoReview: true }
         : { autoReview: false, autoReviewEnabledById: null, autoReviewEnabledByType: null, autoReviewEnabledAt: null };
+      Object.assign(patch, autoReviewTimingPatch(row, dto));
 
       if (dto.enabled) {
         if (row.provider === 'github' && row.githubInstallationId === null) throw new AutoReviewException('github app required');
@@ -509,6 +523,61 @@ export class FleetReposService {
   }
 
   /**
+   * US-006: the repo a GitLab webhook secret belongs to, and the delivery URL it authenticates.
+   *
+   * A repo that is not there is a 404; a GitHub row, a GitLab row without a stored credential and a
+   * deployment without a public webhook base URL are the three 400s the route can answer, each with
+   * its own message. Nothing here calls a forge: a webhook secret is a local credential.
+   */
+  private async gitlabWebhookTarget(id: string): Promise<{ url: string; projectId: string }> {
+    const row = await this.repo.findById(id);
+    if (!row) throw new NotFoundAppException({}, 'fleet.repos');
+    if (row.provider !== 'gitlab') throw new ValidationAppException({}, 'fleet.repoNotGitlab');
+    // The secret is stored on the credential row, which a repo migrated from the shared connection
+    // does not have yet: there is nowhere to keep the secret until the tokens are stored.
+    if (row.gitlabCredential === undefined || row.gitlabCredential === null) {
+      throw new ValidationAppException({}, 'fleet.gitlabCredentialsRequired');
+    }
+    const base = fleetWebhookBaseUrl(this.fleetConfig, this.emailConfig);
+    if (base === null) throw new ValidationAppException({}, 'fleet.webhookUrlUnset');
+    return { url: `${base}${GITLAB_WEBHOOK_PATH}/${id}`, projectId: row.projectId };
+  }
+
+  /**
+   * US-006: the check the secret route makes before it opens an approval request, so a request that
+   * could only fail when it runs is never opened. A deployment without `VCS_ENCRYPTION_KEY` keeps
+   * today's 422 from the credential store.
+   */
+  async assertGitlabWebhookSecretRoute(id: string): Promise<void> {
+    await this.gitlabWebhookTarget(id);
+    this.credentials.assertKeyConfigured();
+  }
+
+  /**
+   * US-006: a new webhook secret for a GitLab repo, replacing any earlier one, and the URL GitLab
+   * posts to.
+   *
+   * The plaintext leaves the server in this call's answer and nowhere else: the row keeps ciphertext,
+   * the audit entry names the write without the secret, and a delivery signed with the previous secret
+   * is refused from now on. The write and its audit share one transaction, so an entry never describes
+   * a secret that rolled back. The tokens are untouched — the store writes that column alone.
+   */
+  async regenerateGitlabWebhookSecret(id: string): Promise<GitlabWebhookSecretDto> {
+    const target = await this.gitlabWebhookTarget(id);
+    this.credentials.assertKeyConfigured();
+    return this.txManager.run(async () => {
+      const current = await this.repo.findById(id);
+      if (!current) throw new NotFoundAppException({}, 'fleet.repos');
+      const secret = await this.credentials.regenerateWebhookSecret(id);
+      await this.audit.record({
+        key: 'fleet.repo.credentials.update', resourceType: 'fleet-repo', resourceId: id,
+        projectId: target.projectId, summary: 'webhook secret regenerated',
+      });
+      return GitlabWebhookSecretDto.from(target.url, secret);
+    });
+  }
+
+  /**
    * The repo lookup a gated rule-override write makes before it opens an approval request. A repo
    * that does not exist is a 404, not a request waiting for an approval whose execution could only
    * fail; so the gate is reached for a repo that is there.
@@ -595,6 +664,19 @@ export class FleetReposService {
   }
 
   /**
+   * US-005: the repo a GitHub review delivery names by its `repository.full_name`. The name is split
+   * here, so the repository's lookup takes the two segments it compares; a name that is not exactly
+   * `owner/name` (empty, or more than one slash) resolves to nothing rather than to a guessed repo.
+   */
+  findGithubRepoByFullName(fullName: string): Promise<FleetRepoRecord | null> {
+    const segments = fullName.split('/');
+    if (segments.length !== 2) return Promise.resolve(null);
+    const [owner, name] = segments;
+    if (owner === '' || name === '') return Promise.resolve(null);
+    return this.repo.findGithubByFullName(owner, name);
+  }
+
+  /**
    * Resolve a canonical GitLab remote against the registered host, namespace and repo name.
    *
    * The row is matched on that whole identity, and the repository filters on it before it reads a
@@ -634,8 +716,27 @@ export class FleetReposService {
     return { id: row.id, projectId, owner, name, githubInstallationId, defaultBranch, provider, host };
   }
 
-  async listAutoReviewRepos(limit: number): Promise<FleetRepoRecord[]> {
-    return this.repo.findAutoReviewPage(limit);
+  /**
+   * US-003: the repos due for an auto-review pass at `now`, longest-waiting first. The due rule lives in
+   * the repository's SQL because each row is compared against its own backup interval.
+   */
+  async listDueAutoReviewRepos(now: Date, setting: FleetReviewSettingValue, limit: number): Promise<FleetRepoRecord[]> {
+    return this.repo.findDueAutoReviewPage(now, setting, limit);
+  }
+
+  /**
+   * US-004: one repo's full record for the instant path. A webhook names a repo by id (or by the full name the
+   * event carries, which resolves to one), and the per-repo step needs the whole row — provider, installation,
+   * the stored enabler and the review profiles — so the read is the same full record a listing answers. Null
+   * when no such repo exists.
+   */
+  async findAutoReviewRepo(id: string): Promise<FleetRepoRecord | null> {
+    return this.repo.findById(id);
+  }
+
+  /** US-003: marks a repo as polled at `at`, so the due rule waits its backup interval before taking it again. */
+  async markAutoReviewPolled(id: string, at: Date): Promise<void> {
+    return this.repo.markAutoReviewPolled(id, at);
   }
 
   /**
@@ -792,4 +893,32 @@ export class FleetReposService {
 /** A repo row without its credential summary: the summary is not part of the row's identity. */
 function withoutCredential(row: FleetRepoRecord | null): FleetRepoRecord | null {
   return row === null ? null : { ...row, gitlabCredential: undefined };
+}
+
+/**
+ * US-002: the timing half of an auto-review patch, decided together because the two columns are one
+ * setting.
+ *
+ * A field the body omits keeps what the repo stores; an explicit `null` means "follow the instance
+ * default", and both are applied whether the switch is being turned on or off. A stored
+ * `autoReviewIntervalMinutes` is non-null only while the stored `autoReviewTrigger` is `interval`, so
+ * a trigger that is not `interval` clears the minutes and the patch never leaves the two disagreeing.
+ * Minutes the resulting trigger cannot carry are refused here — the body's trigger when it names one,
+ * else the stored one — before anything is written or audited.
+ */
+function autoReviewTimingPatch(
+  row: Pick<FleetRepoRecord, 'autoReviewTrigger' | 'autoReviewIntervalMinutes'>,
+  dto: UpdateAutoReviewDto,
+): AutoReviewPatch {
+  const resultingTrigger = dto.trigger === undefined ? (row.autoReviewTrigger ?? null) : dto.trigger;
+  if (dto.intervalMinutes !== undefined && dto.intervalMinutes !== null && resultingTrigger !== 'interval') {
+    throw new ValidationAppException({}, 'fleet.autoReviewTiming');
+  }
+
+  const patch: AutoReviewPatch = {};
+  if (dto.trigger !== undefined) patch.autoReviewTrigger = dto.trigger;
+  if (dto.intervalMinutes !== undefined) patch.autoReviewIntervalMinutes = dto.intervalMinutes;
+  // The invariant: a stored interval is non-null only while the stored trigger is `interval`.
+  if (dto.trigger !== undefined && dto.trigger !== 'interval') patch.autoReviewIntervalMinutes = null;
+  return patch;
 }

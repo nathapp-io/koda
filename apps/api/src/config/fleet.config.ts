@@ -65,7 +65,11 @@ export interface IFleetConfig {
   /** S5b 1c-c-D1: repository knowledge poll interval (ms); non-numeric falls back to 1 800 000, min 60 000. */
   knowledgePollMs: number;
   prReviewEnabled: boolean;
-  prReviewPollMs: number;
+  prReviewTickMs: number;
+  prReviewClaimStaleMs: number;
+  prReviewLegacyPollMsSet: boolean;
+  githubAppWebhookSecret: string | null;
+  webhookPublicUrl: string | null;
   reviewMintPollMs: number;
   prReviewMaxDispatch: number;
   flowTickMs: number;
@@ -110,6 +114,10 @@ export class FleetConfigSchema {
   @IsOptional() @IsString() KNOWLEDGE_POLL_MS: string;
   @IsOptional() @IsString() FLEET_PR_REVIEW_ENABLED: string;
   @IsOptional() @IsString() FLEET_PR_REVIEW_POLL_MS: string;
+  @IsOptional() @IsString() FLEET_PR_REVIEW_TICK_MS: string;
+  @IsOptional() @IsString() FLEET_PR_REVIEW_CLAIM_STALE_MS: string;
+  @IsOptional() @IsString() GITHUB_APP_WEBHOOK_SECRET: string;
+  @IsOptional() @IsString() FLEET_WEBHOOK_PUBLIC_URL: string;
   @IsOptional() @IsString() FLEET_REVIEW_MINT_POLL_MS: string;
   @IsOptional() @IsString() FLEET_PR_REVIEW_MAX_DISPATCH: string;
   @IsOptional() @IsString() FLEET_FLOW_TICK_MS: string;
@@ -125,6 +133,12 @@ const KNOWLEDGE_POLL_MIN_MS = 60_000;
 function knowledgePollMs(): number {
   const parsed = int('KNOWLEDGE_POLL_MS', KNOWLEDGE_POLL_DEFAULT_MS);
   return Math.max(Number.isFinite(parsed) ? parsed : KNOWLEDGE_POLL_DEFAULT_MS, KNOWLEDGE_POLL_MIN_MS);
+}
+
+function webhookPublicUrl(): string | null {
+  const raw = process.env['FLEET_WEBHOOK_PUBLIC_URL']?.trim();
+  if (!raw) return null;
+  return raw.endsWith('/') ? raw.slice(0, -1) : raw;
 }
 
 const isTest = (): boolean => process.env['NODE_ENV'] === 'test';
@@ -175,7 +189,13 @@ export const fleetConfig = registerAs(FLEET_CFG, (): IFleetConfig => {
     knowledgeIndexEnabled: process.env['KNOWLEDGE_INDEX_ENABLED'] === 'true',
     knowledgePollMs: knowledgePollMs(),
     prReviewEnabled: (process.env['FLEET_PR_REVIEW_ENABLED'] ?? 'true').toLowerCase() === 'true',
-    prReviewPollMs: int('FLEET_PR_REVIEW_POLL_MS', 300_000),
+    // Joi accepts numeric notation such as 6e4; Number preserves the value Joi validated, where
+    // parseInt would read only the prefix (6e4 → 6 and bypass the range the rule enforces).
+    prReviewTickMs: Number(process.env['FLEET_PR_REVIEW_TICK_MS'] ?? 60_000),
+    prReviewClaimStaleMs: Number(process.env['FLEET_PR_REVIEW_CLAIM_STALE_MS'] ?? 300_000),
+    prReviewLegacyPollMsSet: process.env['FLEET_PR_REVIEW_POLL_MS'] !== undefined,
+    githubAppWebhookSecret: process.env['GITHUB_APP_WEBHOOK_SECRET'] || null,
+    webhookPublicUrl: webhookPublicUrl(),
     reviewMintPollMs: int('FLEET_REVIEW_MINT_POLL_MS', 300_000),
     prReviewMaxDispatch: int('FLEET_PR_REVIEW_MAX_DISPATCH', 10),
     // Joi accepts numeric notation such as 1e3; preserve that value rather than parseInt's prefix.

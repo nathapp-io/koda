@@ -2369,7 +2369,11 @@
         "branch": "Default branch",
         "reachability": "Reachability"
       },
+      "reviewTiming": {
+        "title": "Review timing", "every": "Every", "instant": "Instant", "minutes": "minutes", "backup": "Repos still check every {minutes} minutes as a backup.", "githubUrl": "GitHub webhook URL", "githubEvents": "Content type: application/json; events: Pull requests", "githubSecret": "Set GITHUB_APP_WEBHOOK_SECRET to receive GitHub events", "publicUrl": "Instant needs a public webhook URL (FLEET_WEBHOOK_PUBLIC_URL, including /api)", "label": "Timing", "followDefault": "Follow default ({trigger})", "everyMinutes": "Every {minutes} minutes", "instantLabel": "Instant", "intervalMinutes": "Interval in minutes", "intervalInvalid": "Enter a whole number from 1 to 1440.", "publicUrlUnavailable": "Set the public webhook URL in the instance review timing settings.", "createSecret": "Create secret", "regenerateSecret": "Regenerate secret", "copySecret": "Copy secret", "secretInstructions": "Paste into GitLab > Settings > Webhooks > Secret token; select Merge request events.", "pendingSecret": "Secret setup is waiting for approval. No secret has been created yet.", "save": "Save", "saving": "Saving…", "saved": "Review timing saved.", "pending": "Approval is pending; the saved default has not changed.", "validation": "Enter a whole number from 1 to 1440."
+      },
       "autoReview": {
+        "timing": { "label": "Timing", "followDefault": "Follow default ({trigger}, {minutes} minutes)", "interval": "Every {minutes} minutes", "instant": "Instant", "effective": "Effective trigger: {trigger}" },
         "heading": "Automation", "label": "Auto-review", "toggle": "Enable automatic reviews", "edit": "Edit", "title": "Auto-review settings", "profiles": "Profiles (comma-separated)", "maxCost": "Maximum cost (USD)", "save": "Save", "pending": "Approval is pending; the saved setting has not changed.", "profilesInvalid": "Use at most 8 profiles, each no longer than 64 characters.", "maxCostInvalid": "Enter a cost from 0.0001 to 10000 with at most 4 decimal places."
       },
       "fixUnprotected": {

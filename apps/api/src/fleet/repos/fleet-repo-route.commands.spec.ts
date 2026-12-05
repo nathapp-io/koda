@@ -3,6 +3,7 @@ import { REDACTED_SECRET } from '../../approvals/route/redact-secret';
 import { ApprovalCommandRegistry } from '../../approvals/approval-command.registry';
 import type { ActorPrincipalLoader } from '../../auth/principal/actor-principal.loader';
 import type { FleetReposService } from './fleet-repos.service';
+import type { FleetReviewSettingsService } from './fleet-review-settings.service';
 import { FleetRepoRouteCommands, FLEET_REPO_ROUTE_VARIANTS } from './fleet-repo-route.commands';
 
 describe('FleetRepoRouteCommands', () => {
@@ -17,6 +18,10 @@ describe('FleetRepoRouteCommands', () => {
   const ruleBody = { rules: [{ path: 'api.md', content: 'answer with the summary' }], rulesMode: 'merge' };
   /** The GitLab credential rotation route's `{ id, patch }` frozen input (US-005). */
   const credentialsPatch = { writeToken: 'glpat-write' };
+  /** The instance review-settings route's `{ settings }` frozen input (US-002). */
+  const settingsPatch = { trigger: 'instant' as const, intervalMinutes: 30 };
+  /** The webhook secret route's answer (US-006): the one place the plaintext secret exists. */
+  const secretResult = { url: 'https://hooks.example/api/fleet/webhooks/gitlab/r1', secret: 's'.repeat(43) };
   function build() {
     const registry = new ApprovalCommandRegistry();
     const result = { id: 'r1', repoId: 'r1', reachable: true };
@@ -31,10 +36,16 @@ describe('FleetRepoRouteCommands', () => {
       clearRuleOverride: vi.fn().mockResolvedValue(result),
       rotateGitlabCredentials: vi.fn().mockResolvedValue(result),
       prepareRotateGitlabCredentials: vi.fn().mockResolvedValue(async () => result),
+      // US-006: the webhook secret the redeemable route answers.
+      regenerateGitlabWebhookSecret: vi.fn().mockResolvedValue(secretResult),
     };
+    const settings = { update: vi.fn().mockResolvedValue(result) };
     const loader = { forContext: vi.fn().mockResolvedValue({ id: 'a1' }) };
-    new FleetRepoRouteCommands(registry, repos as unknown as FleetReposService, loader as unknown as ActorPrincipalLoader).onModuleInit();
-    return { registry, repos, loader, result };
+    new FleetRepoRouteCommands(
+      registry, repos as unknown as FleetReposService, loader as unknown as ActorPrincipalLoader,
+      settings as unknown as FleetReviewSettingsService,
+    ).onModuleInit();
+    return { registry, repos, settings, loader, result };
   }
 
   /**
@@ -69,6 +80,16 @@ describe('FleetRepoRouteCommands', () => {
       action: 'gitlabCredentials', key: 'fleet.repo.credentials.update', variant: 'rest:fleet-repos.gitlab-credentials',
       raw: { id: 'r1', patch: { ...credentialsPatch, extra: 1 } }, parsed: { id: 'r1', patch: credentialsPatch },
     },
+    {
+      action: 'reviewSettings', key: 'fleet.repo.review.configure', variant: 'rest:fleet-repos.review-settings',
+      raw: { settings: { ...settingsPatch, extra: 1 } }, parsed: { settings: settingsPatch },
+    },
+    // US-006: the webhook secret has no body — the frozen input is the repo id, and the answer is the
+    // one the redemption produces rather than one the request stored.
+    {
+      action: 'gitlabWebhookSecret', key: 'fleet.repo.credentials.update', variant: 'rest:fleet-repos.gitlab-webhook-secret',
+      raw: { id: 'r1' }, parsed: { id: 'r1' },
+    },
   ] as const;
   /** Inputs every variant must refuse: no object, no id, an empty id, a non-string id. */
   const invalidFor = (action: string) => [
@@ -78,11 +99,14 @@ describe('FleetRepoRouteCommands', () => {
     ...(action === 'fixUnprotected' ? [{ id: 'r1' }, { id: 'r1', patch: { allowUnprotected: 'yes' } }] : []),
     ...(action === 'ruleOverrideSet' ? [{ id: 'r1' }, { id: 'r1', body: { rules: 'nope' } }] : []),
     ...(action === 'gitlabCredentials' ? [{ id: 'r1', patch: { writeToken: 5 } }, { id: 'r1', patch: { confirmBotAccount: 'yes' } }] : []),
+    ...(action === 'reviewSettings'
+      ? [{ settings: { trigger: 'sometimes' } }, { settings: { intervalMinutes: 0 } }, { settings: { intervalMinutes: '30' } }]
+      : []),
   ];
 
-  it('AC-12: registers the nine matching variants', () => {
+  it('AC-12: registers the eleven matching variants', () => {
     const { registry } = build();
-    expect(Object.values(FLEET_REPO_ROUTE_VARIANTS)).toHaveLength(9);
+    expect(Object.values(FLEET_REPO_ROUTE_VARIANTS)).toHaveLength(11);
     for (const { action, key, variant } of cases) {
       expect(registry.get(key, FLEET_REPO_ROUTE_VARIANTS[action])).toMatchObject({ key, variant });
     }
@@ -151,6 +175,20 @@ describe('FleetRepoRouteCommands', () => {
     await expect(mutate?.()).resolves.toBe(result);
   });
 
+  /**
+   * US-006: the webhook secret route has no secret in its request, so it declares an empty `redeem`
+   * and no `toResult`. An approval therefore only releases the request: approving runs nothing, the
+   * requester's redemption produces the secret, and the stored request keeps a null result.
+   */
+  it('US-006: the webhook secret command redeems with no redaction and projects no result', () => {
+    const { registry } = build();
+    const command = registry.get('fleet.repo.credentials.update', FLEET_REPO_ROUTE_VARIANTS.gitlabWebhookSecret);
+
+    expect(command?.redeem).toEqual({});
+    expect(command?.redeem?.redact).toBeUndefined();
+    expect(command?.toResult).toBeUndefined();
+  });
+
   it('AC-10: the rotation command keeps the fields that are not tokens', () => {
     const { registry } = build();
     const command = registry.get('fleet.repo.credentials.update', FLEET_REPO_ROUTE_VARIANTS.gitlabCredentials);
@@ -161,7 +199,7 @@ describe('FleetRepoRouteCommands', () => {
 
   for (const { action, key, raw, parsed } of cases) {
     it(`${action}: parses, reloads actor, executes and projects the service result`, async () => {
-      const { registry, repos, loader, result } = build();
+      const { registry, repos, settings, loader, result } = build();
       const command = registry.get(key, FLEET_REPO_ROUTE_VARIANTS[action]);
       if (!command) throw new Error('Missing route command');
       expect(command.parse(raw)).toEqual(parsed);
@@ -176,9 +214,15 @@ describe('FleetRepoRouteCommands', () => {
       if (action === 'ruleOverrideSet') expect(repos.setRuleOverride).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', ruleBody);
       if (action === 'ruleOverrideClear') expect(repos.clearRuleOverride).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1');
       if (action === 'gitlabCredentials') expect(repos.rotateGitlabCredentials).toHaveBeenCalledExactlyOnceWith('r1', credentialsPatch);
+      if (action === 'reviewSettings') expect(settings.update).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, settingsPatch);
+      if (action === 'gitlabWebhookSecret') expect(repos.regenerateGitlabWebhookSecret).toHaveBeenCalledExactlyOnceWith('r1');
       if (action === 'delete') {
         expect(repos.remove).toHaveBeenCalledExactlyOnceWith('a1', 'r1');
         expect(out).toBeNull();
+        expect(command.toResult).toBeUndefined();
+      } else if (action === 'gitlabWebhookSecret') {
+        // The redemption's answer is the command's own result: the request stored none of it.
+        expect(out).toBe(secretResult);
         expect(command.toResult).toBeUndefined();
       } else {
         expect(out).toBe(result);

@@ -19,7 +19,12 @@ function build(rows: FleetRepoRecord[], callBehavior?: (row: FleetRepoRecord, fn
   const gitlab = { listOpenMergeRequests: vi.fn(async () => MRS) };
   const github = { mintInstallationToken: vi.fn(), listOpenPullRequests: vi.fn() };
   const dispatcher = { dispatchRepo: vi.fn(async () => 1) };
-  const pass = new FleetPrReviewPass({ listAutoReviewRepos: vi.fn(async () => rows) } as never, { check: vi.fn(async () => ({ type: 'USER', id: 'u1' })) } as never, github as never, dispatcher as never, testFleetConfig({ prReviewMaxDispatch: 10 }), credentials as never, gitlab as never);
+  const repos = { listDueAutoReviewRepos: vi.fn(async () => rows), findAutoReviewRepo: vi.fn(), markAutoReviewPolled: vi.fn(async () => undefined) };
+  const settings = { get: vi.fn(async () => ({ trigger: 'interval' as const, intervalMinutes: 5 })) };
+  const scheduler = { bind: vi.fn(), tryRun: vi.fn(async (_repoId: string, fn: () => Promise<number>) => fn()) };
+  const limiter = { remaining: vi.fn(() => 10), record: vi.fn(() => true) };
+  const sleep = vi.fn(async () => undefined);
+  const pass = new FleetPrReviewPass(repos as never, { check: vi.fn(async () => ({ type: 'USER', id: 'u1' })) } as never, github as never, dispatcher as never, testFleetConfig({ prReviewMaxDispatch: 10 }), credentials as never, gitlab as never, settings as never, scheduler as never, limiter as never, sleep);
   return { pass, credentials, gitlab, github, dispatcher, access };
 }
 

@@ -10305,6 +10305,81 @@
         ]
       }
     },
+    "/api/fleet/repos/{id}/gitlab-webhook-secret": {
+      "post": {
+        "operationId": "FleetReposController_regenerateGitlabWebhookSecret",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Koda-Approval-Request",
+            "in": "header",
+            "description": "Approval request id to redeem an approved request.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The delivery URL and the new secret, which is answered once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitlabWebhookSecretDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The repo is not a GitLab repo, has no stored credential, or no public webhook URL is configured"
+          },
+          "403": {
+            "description": "fleet.repo.credentials.update is missing globally"
+          },
+          "404": {
+            "description": "No such repo"
+          },
+          "422": {
+            "description": "VCS_ENCRYPTION_KEY is not configured, so no secret can be stored"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or replace the GitLab webhook secret of a registered repo (fleet.repo.credentials.update, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/fleet/repos/{id}/rule-override": {
       "get": {
         "operationId": "FleetReposController_getRuleOverride",
@@ -10625,6 +10700,175 @@
           }
         ],
         "summary": "The project's fleet repos (fleet.repo.read)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/review-settings": {
+      "get": {
+        "operationId": "FleetReviewSettingsController_read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetReviewSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "fleet.repo.read is missing globally"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read the instance review timing and the webhook facts (fleet.repo.read, global)",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "patch": {
+        "operationId": "FleetReviewSettingsController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateReviewSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetReviewSettingsDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The trigger or the interval is not one the setting takes"
+          },
+          "403": {
+            "description": "fleet.repo.review.configure is missing globally"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change when auto-review runs for every repo without its own timing (fleet.repo.review.configure, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/webhooks/github": {
+      "post": {
+        "operationId": "FleetGithubReviewWebhookController_handle",
+        "parameters": [
+          {
+            "name": "x-hub-signature-256",
+            "required": true,
+            "in": "header",
+            "description": "`sha256=<hex HMAC-SHA256>` over the raw body, keyed by GITHUB_APP_WEBHOOK_SECRET.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-github-event",
+            "required": true,
+            "in": "header",
+            "description": "The GitHub event name; only `pull_request` deliveries with a reviewed action are acted on.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Delivery accepted — a review scheduled, or nothing to do for it"
+          },
+          "400": {
+            "description": "No X-GitHub-Event header (checked only after a valid signature)"
+          },
+          "401": {
+            "description": "Invalid or missing X-Hub-Signature-256"
+          },
+          "404": {
+            "description": "GITHUB_APP_WEBHOOK_SECRET is not configured, so this deployment takes no deliveries"
+          }
+        },
+        "summary": "Accept a GitHub pull-request delivery and schedule the repo's review pass (fleet.webhook.ingest, public)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/fleet/webhooks/gitlab/{repoId}": {
+      "post": {
+        "operationId": "FleetGitlabReviewWebhookController_handle",
+        "parameters": [
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The fleet repo the hook belongs to"
+          },
+          {
+            "name": "x-gitlab-token",
+            "required": true,
+            "in": "header",
+            "description": "The secret token pasted into the repo's GitLab hook, compared with the stored webhook secret.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Delivery accepted — a review scheduled, or nothing to do for it"
+          },
+          "401": {
+            "description": "The delivery does not authenticate: no such repo, no stored secret, or a wrong X-Gitlab-Token"
+          }
+        },
+        "summary": "Accept a GitLab merge-request delivery and schedule the repo's review pass (fleet.webhook.ingest, public)",
         "tags": [
           "fleet"
         ]
@@ -24447,6 +24691,31 @@
             "type": "string",
             "nullable": true
           },
+          "autoReviewTrigger": {
+            "nullable": true,
+            "enum": [
+              "interval",
+              "instant"
+            ],
+            "type": "string",
+            "description": "This repo's review trigger; null follows the instance default"
+          },
+          "autoReviewIntervalMinutes": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "This repo's backup interval in minutes; null follows the instance default"
+          },
+          "autoReviewLastPolledAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the backup poller last ran this repo (ISO 8601)"
+          },
+          "gitlabWebhookSecretSet": {
+            "type": "boolean",
+            "description": "Whether the repo's GitLab connection has a stored webhook secret; always false for a GitHub repo"
+          },
           "fixTrustDetectedChecks": {
             "type": "boolean",
             "description": "Allow FIX to run the check commands it detects for a base branch without nax check commands"
@@ -24498,6 +24767,7 @@
           "autoReview",
           "autoReviewProfiles",
           "autoReviewMaxCostUsd",
+          "gitlabWebhookSecretSet",
           "fixTrustDetectedChecks",
           "fixAllowUnprotected"
         ]
@@ -24567,6 +24837,22 @@
             "minimum": 0.0001,
             "maximum": 10000,
             "description": "USD, at most 4 decimals"
+          },
+          "trigger": {
+            "enum": [
+              "interval",
+              "instant"
+            ],
+            "type": "string",
+            "nullable": true,
+            "description": "This repo's review trigger; null follows the instance default"
+          },
+          "intervalMinutes": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "Minutes between backup passes; null follows the instance default"
           }
         },
         "required": [
@@ -24617,6 +24903,23 @@
             "description": "Confirm the new write token belongs to a bot account"
           }
         }
+      },
+      "GitlabWebhookSecretDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The URL to paste into GitLab > Settings > Webhooks"
+          },
+          "secret": {
+            "type": "string",
+            "description": "The secret token to paste into the same webhook; it is answered once, at creation or regeneration"
+          }
+        },
+        "required": [
+          "url",
+          "secret"
+        ]
       },
       "RuleOverrideFileDto": {
         "type": "object",
@@ -24696,6 +24999,63 @@
           "sha256",
           "updatedAt"
         ]
+      },
+      "FleetReviewSettingsDto": {
+        "type": "object",
+        "properties": {
+          "trigger": {
+            "enum": [
+              "interval",
+              "instant"
+            ],
+            "type": "string",
+            "description": "The instance-wide default trigger"
+          },
+          "intervalMinutes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "The instance-wide backup interval, in minutes"
+          },
+          "githubWebhookUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "The GitHub review webhook URL, when a public base URL is configured"
+          },
+          "githubWebhookConfigured": {
+            "type": "boolean",
+            "description": "Whether GITHUB_APP_WEBHOOK_SECRET is set, so GitHub events can be verified"
+          },
+          "webhookBaseUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "The public base URL of this API, which the webhook URLs hang off"
+          }
+        },
+        "required": [
+          "trigger",
+          "intervalMinutes",
+          "githubWebhookConfigured"
+        ]
+      },
+      "UpdateReviewSettingsDto": {
+        "type": "object",
+        "properties": {
+          "trigger": {
+            "enum": [
+              "interval",
+              "instant"
+            ],
+            "type": "string",
+            "description": "How auto-review is triggered"
+          },
+          "intervalMinutes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "Minutes between backup passes when the trigger is interval"
+          }
+        }
       },
       "NaxFileEntryDto": {
         "type": "object",

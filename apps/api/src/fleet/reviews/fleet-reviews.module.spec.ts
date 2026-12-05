@@ -18,6 +18,10 @@ import { ReviewHeadDispatcher } from './review-head-dispatcher';
 import { ReviewEventMinter } from './review-event.minter';
 import { FLEET_REVIEW_EVENT_REPOSITORY } from './domain/fleet-review-event.domain';
 import { ReviewDecisionWriter } from '../../memory/review-decision.writer';
+import { REVIEW_SLEEP, ReviewDispatchLimiter, type ReviewSleep } from './review-dispatch-limiter';
+import { ReviewRepoScheduler } from './review-repo-scheduler';
+import { FleetGithubReviewWebhookController } from './fleet-github-review-webhook.controller';
+import { FleetGitlabReviewWebhookController } from './fleet-gitlab-review-webhook.controller';
 
 /**
  * US-009 — the wiring of the auto-review module, without a database.
@@ -83,6 +87,42 @@ describe('FleetReviewsModule', () => {
     module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
 
     expect(module.get(FixFollowUpSubscriber)).toBeInstanceOf(FixFollowUpSubscriber);
+  });
+
+  it('US-004: resolves the per-repo scheduler and the shared dispatch limiter', async () => {
+    module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
+
+    expect(module.get(ReviewRepoScheduler)).toBeInstanceOf(ReviewRepoScheduler);
+    expect(module.get(ReviewDispatchLimiter)).toBeInstanceOf(ReviewDispatchLimiter);
+    // The injected sleep is the production one: a promise that settles after the given delay.
+    expect(typeof module.get<ReviewSleep>(REVIEW_SLEEP)).toBe('function');
+  });
+
+  it('US-005: registers the GitHub review webhook controller with its collaborators', async () => {
+    module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
+
+    // The route has no service of its own: an unregistered controller would be a webhook GitHub posts
+    // to and gets a 404 from, so the registration is what this pins.
+    expect(module.get(FleetGithubReviewWebhookController)).toBeInstanceOf(FleetGithubReviewWebhookController);
+  });
+
+  it('US-006: registers the GitLab review webhook controller in the same module as the scheduler', async () => {
+    module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
+
+    // The GitLab intake shares the poller's per-repo single flight, so it must live in this module: a
+    // controller registered anywhere else would hand its deliveries to a scheduler nobody else uses.
+    expect(module.get(FleetGitlabReviewWebhookController)).toBeInstanceOf(FleetGitlabReviewWebhookController);
+    expect(module.get(ReviewRepoScheduler)).toBeInstanceOf(ReviewRepoScheduler);
+  });
+
+  it('US-004: the initialized pass binds its own per-repo run to the scheduler', async () => {
+    module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
+    const scheduler = module.get(ReviewRepoScheduler);
+    const bind = vi.spyOn(scheduler, 'bind');
+
+    module.get(FleetPrReviewPass).onModuleInit();
+
+    expect(bind).toHaveBeenCalledTimes(1);
   });
 
   it('AC-14: FleetModule imports FleetReviewsModule', () => {

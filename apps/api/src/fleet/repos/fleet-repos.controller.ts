@@ -18,6 +18,7 @@ import { UpdateAutoReviewDto } from './dto/update-auto-review.dto';
 import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
 import { assertRotationGiven, UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
+import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
 import { validateRuleOverride } from './rule-override';
 
 /**
@@ -214,6 +215,38 @@ export class FleetReposController {
       variant: FLEET_REPO_ROUTE_VARIANTS.gitlabCredentials,
       projectId: null,
       input: { id, patch: dto },
+      ...(redeem === undefined ? {} : { redeem }),
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
+  }
+
+  /**
+   * US-006 (auto-review-trigger): the GitLab webhook URL and a fresh secret for it.
+   *
+   * The secret is a redeemable write: an approval request stores no result, so approving releases the
+   * request and the requester redeems it by repeating the call — the redemption's answer is the only
+   * place the plaintext secret exists. Nothing here calls the forge: a webhook secret is generated
+   * locally, so the route's 400s are answered before any request could be opened.
+   */
+  @Post(':id/gitlab-webhook-secret')
+  @HttpCode(200)
+  @UseGuards(RequiresGuard)
+  @Requires('fleet.repo.credentials.update')
+  @ApprovalGated({ redeem: true })
+  @ApiOperation({ summary: 'Create or replace the GitLab webhook secret of a registered repo (fleet.repo.credentials.update, global)' })
+  @ApiResponse({ status: 200, type: GitlabWebhookSecretDto, description: 'The delivery URL and the new secret, which is answered once' })
+  @ApiResponse({ status: 400, description: 'The repo is not a GitLab repo, has no stored credential, or no public webhook URL is configured' })
+  @ApiResponse({ status: 403, description: 'fleet.repo.credentials.update is missing globally' })
+  @ApiResponse({ status: 404, description: 'No such repo' })
+  @ApiResponse({ status: 422, description: 'VCS_ENCRYPTION_KEY is not configured, so no secret can be stored' })
+  async regenerateGitlabWebhookSecret(@Param('id') id: string, @ApprovalRedeemHeader() redeem?: string) {
+    await this.repos.assertGitlabWebhookSecretRoute(id);
+    const outcome = await this.routeGate.run<GitlabWebhookSecretDto>({
+      key: 'fleet.repo.credentials.update',
+      variant: FLEET_REPO_ROUTE_VARIANTS.gitlabWebhookSecret,
+      projectId: null,
+      input: { id },
       ...(redeem === undefined ? {} : { redeem }),
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);

@@ -17,6 +17,8 @@ export interface GitLabCredentialRow {
   gitlabProjectId: number;
   encryptedReadToken: string;
   encryptedWriteToken: string;
+  /** US-006: the inbound webhook secret in ciphertext, or null while no secret was ever generated. */
+  encryptedWebhookSecret: string | null;
   readTokenUserId: number;
   readTokenUsername: string;
   writeTokenUserId: number;
@@ -51,6 +53,11 @@ export interface IGitLabCredentialRepository {
   findByRepoId(repoId: string): Promise<GitLabCredentialRow | null>;
   /** Stores the credential of a repo, replacing the token kinds the write carries. */
   upsert(repoId: string, write: GitLabCredentialWrite): Promise<void>;
+  /**
+   * US-006: stores the repo's inbound webhook secret, replacing any earlier one. Only that column is
+   * written, so the tokens, their metadata and their invalid marks are left exactly as they are.
+   */
+  updateWebhookSecret(repoId: string, encryptedSecret: string): Promise<void>;
   /** Marks one of the repo's tokens invalid; a repo without a record is left alone. */
   markInvalid(repoId: string, kind: GitLabTokenKind, at: Date): Promise<void>;
 }
@@ -126,6 +133,18 @@ export class PrismaGitlabCredentialRepository implements IGitLabCredentialReposi
       data.writeTokenInvalidAt = null;
     }
     await this.db.fleetRepoGitlabCredential.update({ where: { repoId }, data });
+  }
+
+  /**
+   * US-006: replaces the repo's webhook secret. Only that column is written, so a regeneration never
+   * touches the tokens, their metadata or their invalid marks — the webhook secret is an independent
+   * credential, and rotating one must not rotate the others.
+   */
+  async updateWebhookSecret(repoId: string, encryptedSecret: string): Promise<void> {
+    await this.db.fleetRepoGitlabCredential.update({
+      where: { repoId },
+      data: { encryptedWebhookSecret: encryptedSecret },
+    });
   }
 
   /** A repo without a credential record has no token to mark, so the write touches no row. */

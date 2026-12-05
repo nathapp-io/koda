@@ -66,6 +66,7 @@ function mountRepos(
   const api: Api = {
     get: jest.fn(async (path: string) => {
       if (path === '/projects') return [{ id: 'p1', slug: 'koda', name: 'Koda', key: 'KODA' }]
+      if (path === '/fleet/review-settings') return { trigger: 'interval', intervalMinutes: 5, githubWebhookUrl: null, githubWebhookConfigured: true, webhookBaseUrl: null }
       if (over.failRepos) throw over.failRepos
       return pageOf(repoRows)
     }),
@@ -111,8 +112,10 @@ function mountRepos(
         },
       }),
     },
-    // The reachability badge is mounted for real: its label is the page's main output.
-    fleetComponents: ['FleetRepoReachabilityBadge', 'FleetRepoAutoReview', 'FleetRepoFixChecks', 'FleetRepoFixUnprotected'],
+    // Registered under the names Nuxt auto-imports them with: a components/ subdirectory prefixes the
+    // file name, so `components/fleet/ReviewTimingCard.vue` is FleetReviewTimingCard and a page writing
+    // `<ReviewTimingCard>` resolves nothing (which is how this page shipped a card that never mounted).
+    fleetComponents: ['FleetReviewTimingCard', 'FleetRepoReachabilityBadge', 'FleetRepoAutoReview', 'FleetRepoFixChecks', 'FleetRepoFixUnprotected'],
     alias: {
       '~/composables/useApi': apiModule,
       // The row components ask the same composable the page uses, so a save replaces the page's
@@ -288,12 +291,25 @@ describe('Fleet admin Repos page (behaviour)', () => {
     unmount()
   })
 
-  test('mounting does NOT spend a forge check per row', async () => {
+  test('AC-10: with registered repos, mounting fetches review settings but never checks forge reachability', async () => {
     const { api, settle, unmount } = mountRepos()
     await settle()
 
-    // A check is a real outbound call to GitHub/GitLab; the page must not fan out on load.
+    expect(api.get).toHaveBeenCalledWith('/fleet/review-settings')
     expect(api.post).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  test('AC-1: loads instance settings once and selects the five-minute interval', async () => {
+    const { api, app, settle, unmount } = mountRepos()
+    await settle()
+
+    expect(api.get.mock.calls.filter(([path]) => path === '/fleet/review-settings')).toHaveLength(1)
+    const timingCard = app.find('[aria-labelledby="review-timing-title"]')[0]
+    expect(timingCard).toBeDefined()
+    const timingInputs = app.find('input', timingCard)
+    expect(timingInputs.some((input) => input.props.type === 'radio' && input.props.value === 'interval' && input.props.checked === true)).toBe(true)
+    expect(timingInputs.find((input) => input.props.type === 'number')?.props.value).toBe('5')
     unmount()
   })
 

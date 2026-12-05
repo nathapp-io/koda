@@ -2,14 +2,15 @@
 import { Plus } from 'lucide-vue-next'
 import { ApiError, extractApiError } from '~/composables/useApi'
 import { FLEET_LIST_SIZE } from '~/lib/fleet-types'
-import type { FleetRepo } from '~/lib/fleet-types'
+import type { FleetRepo, FleetReviewSettings } from '~/lib/fleet-types'
 
 definePageMeta({ layout: 'default' })
 
 const { t } = useI18n()
 const toast = useAppToast()
 const { confirm } = useConfirm()
-const { repos, hasMore, pending, checks, projects, load, loadProjects, check, checkAll, remove } = useFleetRepos()
+const { repos, hasMore, pending, checks, projects, load, loadProjects, getReviewSettings, check, checkAll, remove } = useFleetRepos()
+const reviewSettings = ref<FleetReviewSettings | null>(null)
 
 const adminOnly = ref(false)
 const addOpen = ref(false)
@@ -74,8 +75,12 @@ async function onCheckAll(): Promise<void> {
  */
 async function reload(): Promise<void> {
   if (!(await loadRows())) return
-  // The project list only labels rows; a failure there leaves the ids showing.
-  await loadProjects().catch((err: unknown) => toast.error(extractApiError(err)))
+  // These instance settings are fetched once per page mount, never once per repo.
+  const [settingsResult, projectsResult] = await Promise.allSettled([getReviewSettings(), loadProjects()])
+  if (settingsResult.status === 'fulfilled') reviewSettings.value = settingsResult.value
+  else toast.error(extractApiError(settingsResult.reason))
+  // A project-list failure leaves the ids showing.
+  if (projectsResult.status === 'rejected') toast.error(extractApiError(projectsResult.reason))
 }
 
 /** A new repo: reload the rows (the dialog has its own composable instance) and check only the new one. */
@@ -112,6 +117,7 @@ onMounted(() => reload())
     <p v-if="adminOnly" class="text-sm text-muted-foreground">{{ t('fleet.common.adminOnly') }}</p>
 
     <template v-else>
+      <FleetReviewTimingCard v-if="reviewSettings" :review-settings="reviewSettings" @saved="reviewSettings = $event" />
       <LoadingState v-if="pending && repos.length === 0" />
       <EmptyState v-else-if="repos.length === 0" :message="t('fleet.repos.empty')" />
       <Table v-else>
@@ -159,7 +165,7 @@ onMounted(() => reload())
             <TableCell>{{ repo.defaultBranch }}</TableCell>
             <TableCell><FleetRepoReachabilityBadge :state="checks[repo.id]" /></TableCell>
             <TableCell class="space-y-1">
-              <FleetRepoAutoReview v-if="(repo.provider === 'github' && repo.githubInstallationId) || (repo.provider === 'gitlab' && repo.gitlab !== null)" :repo="repo" @saved="(updated: FleetRepo) => { const index = repos.findIndex(r => r.id === updated.id); if (index >= 0) repos[index] = updated }" />
+              <FleetRepoAutoReview v-if="(repo.provider === 'github' && repo.githubInstallationId) || (repo.provider === 'gitlab' && repo.gitlab !== null)" :repo="repo" :review-settings="reviewSettings" @saved="(updated: FleetRepo) => { const index = repos.findIndex(r => r.id === updated.id); if (index >= 0) repos[index] = updated }" />
               <FleetRepoFixChecks v-if="(repo.provider === 'github' && repo.githubInstallationId) || (repo.provider === 'gitlab' && repo.gitlab !== null)" :repo="repo" @saved="(updated: FleetRepo) => { const index = repos.findIndex(r => r.id === updated.id); if (index >= 0) repos[index] = updated }" />
               <FleetRepoFixUnprotected v-if="(repo.provider === 'github' && repo.githubInstallationId) || (repo.provider === 'gitlab' && repo.gitlab !== null)" :repo="repo" @saved="(updated: FleetRepo) => { const index = repos.findIndex(r => r.id === updated.id); if (index >= 0) repos[index] = updated }" />
             </TableCell>

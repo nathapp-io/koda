@@ -132,9 +132,31 @@ describe('fleet OpenAPI contract', () => {
         'autoReviewEnabledById', 'autoReviewEnabledByType', 'autoReviewEnabledAt',
       ]));
     expect(Object.keys(spec.components.schemas['UpdateAutoReviewDto']?.properties ?? {}).sort())
-      .toEqual(['enabled', 'maxCostUsd', 'profiles']);
+      .toEqual(['enabled', 'intervalMinutes', 'maxCostUsd', 'profiles', 'trigger']);
     expect(JSON.stringify(operation)).toContain('#/components/schemas/UpdateAutoReviewDto');
     expect(JSON.stringify(operation)).toContain('#/components/schemas/FleetRepoDto');
+  });
+
+  it('exposes the review-settings routes, their body and the review fields a repo carries (US-002)', () => {
+    // The instance default and the per-repo override: a read, an approval-gated write with its own
+    // body DTO, and the four read fields the repos page and the auto-review dialog render.
+    const read = spec.paths['/api/fleet/review-settings']?.['get'];
+    const write = spec.paths['/api/fleet/review-settings']?.['patch'];
+    expect(read).toBeDefined();
+    expect(write).toBeDefined();
+    expect(JSON.stringify(read)).toContain('#/components/schemas/FleetReviewSettingsDto');
+    expect(JSON.stringify(write)).toContain('#/components/schemas/UpdateReviewSettingsDto');
+    expect(JSON.stringify(write)).toContain('#/components/schemas/FleetReviewSettingsDto');
+    // The write may answer 202 with the pending approval, like every other gated fleet write.
+    expect(JSON.stringify(write)).toContain('202');
+    expect(Object.keys(spec.components.schemas['UpdateReviewSettingsDto']?.properties ?? {}).sort())
+      .toEqual(['intervalMinutes', 'trigger']);
+    expect(Object.keys(spec.components.schemas['FleetReviewSettingsDto']?.properties ?? {}).sort())
+      .toEqual(['githubWebhookConfigured', 'githubWebhookUrl', 'intervalMinutes', 'trigger', 'webhookBaseUrl']);
+    expect(Object.keys(spec.components.schemas['FleetRepoDto']?.properties ?? {}))
+      .toEqual(expect.arrayContaining([
+        'autoReviewTrigger', 'autoReviewIntervalMinutes', 'autoReviewLastPolledAt', 'gitlabWebhookSecretSet',
+      ]));
   });
 
   it('exposes the fix-checks route, its body and the repo field (fleet FIX US-001)', () => {
@@ -380,6 +402,7 @@ describe('fleet OpenAPI contract', () => {
       ['/api/fleet/repos/{id}/fix-checks', 'patch', 'fleet.repo.review.configure'],
       ['/api/fleet/repos/{id}/fix-unprotected', 'patch', 'fleet.repo.fix.unprotected'],
       ['/api/fleet/repos/{id}/gitlab-credentials', 'patch', 'fleet.repo.credentials.update'],
+      ['/api/fleet/repos/{id}/gitlab-webhook-secret', 'post', 'fleet.repo.credentials.update'],
       ['/api/fleet/repos/{id}/rule-override', 'get', 'fleet.repo.rules.configure'],
       ['/api/fleet/repos/{id}/rule-override', 'put', 'fleet.repo.rules.configure'],
       ['/api/fleet/repos/{id}/rule-override', 'delete', 'fleet.repo.rules.configure'],

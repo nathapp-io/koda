@@ -264,7 +264,8 @@
     "system.approval.retention": ["non-role-key","non-role-key"],
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["granted","granted"],
-    "instance.security.update": ["granted","granted"]
+    "instance.security.update": ["granted","granted"],
+    "fleet.webhook.ingest": ["public","public"]
   },
   "admin": {
     "agent.create": ["granted","granted"],
@@ -531,7 +532,8 @@
     "system.approval.retention": ["non-role-key","non-role-key"],
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["granted","granted"],
-    "instance.security.update": ["granted","granted"]
+    "instance.security.update": ["granted","granted"],
+    "fleet.webhook.ingest": ["public","public"]
   },
   "member": {
     "agent.create": ["not-granted","not-granted"],
@@ -798,7 +800,8 @@
     "system.approval.retention": ["non-role-key","non-role-key"],
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
-    "instance.security.update": ["not-granted","not-granted"]
+    "instance.security.update": ["not-granted","not-granted"],
+    "fleet.webhook.ingest": ["public","public"]
   },
   "agent": {
     "agent.create": ["not-granted","not-granted"],
@@ -1065,7 +1068,8 @@
     "system.approval.retention": ["non-role-key","non-role-key"],
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
-    "instance.security.update": ["not-granted","not-granted"]
+    "instance.security.update": ["not-granted","not-granted"],
+    "fleet.webhook.ingest": ["public","public"]
   },
   "project-admin": {
     "agent.create": ["not-granted","not-granted"],
@@ -1332,7 +1336,8 @@
     "system.approval.retention": ["non-role-key","non-role-key"],
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
-    "instance.security.update": ["not-granted","not-granted"]
+    "instance.security.update": ["not-granted","not-granted"],
+    "fleet.webhook.ingest": ["public","public"]
   },
   "developer": {
     "agent.create": ["not-granted","not-granted"],
@@ -1599,7 +1604,8 @@
     "system.approval.retention": ["non-role-key","non-role-key"],
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
-    "instance.security.update": ["not-granted","not-granted"]
+    "instance.security.update": ["not-granted","not-granted"],
+    "fleet.webhook.ingest": ["public","public"]
   },
   "reviewer": {
     "agent.create": ["not-granted","not-granted"],
@@ -1866,7 +1872,8 @@
     "system.approval.retention": ["non-role-key","non-role-key"],
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
-    "instance.security.update": ["not-granted","not-granted"]
+    "instance.security.update": ["not-granted","not-granted"],
+    "fleet.webhook.ingest": ["public","public"]
   },
   "verifier": {
     "agent.create": ["not-granted","not-granted"],
@@ -2133,7 +2140,8 @@
     "system.approval.retention": ["non-role-key","non-role-key"],
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
-    "instance.security.update": ["not-granted","not-granted"]
+    "instance.security.update": ["not-granted","not-granted"],
+    "fleet.webhook.ingest": ["public","public"]
   },
   "triager": {
     "agent.create": ["not-granted","not-granted"],
@@ -2400,7 +2408,8 @@
     "system.approval.retention": ["non-role-key","non-role-key"],
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
-    "instance.security.update": ["not-granted","not-granted"]
+    "instance.security.update": ["not-granted","not-granted"],
+    "fleet.webhook.ingest": ["public","public"]
   },
   "approver": {
     "agent.create": ["not-granted","not-granted"],
@@ -2667,7 +2676,8 @@
     "system.approval.retention": ["non-role-key","non-role-key"],
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
-    "instance.security.update": ["not-granted","not-granted"]
+    "instance.security.update": ["not-granted","not-granted"],
+    "fleet.webhook.ingest": ["public","public"]
   },
   "viewer": {
     "agent.create": ["not-granted","not-granted"],
@@ -2934,6 +2944,7 @@
     "system.approval.retention": ["non-role-key","non-role-key"],
     "system.thread-image.retention": ["non-role-key","non-role-key"],
     "instance.security.read": ["not-granted","not-granted"],
-    "instance.security.update": ["not-granted","not-granted"]
+    "instance.security.update": ["not-granted","not-granted"],
+    "fleet.webhook.ingest": ["public","public"]
   }
 }

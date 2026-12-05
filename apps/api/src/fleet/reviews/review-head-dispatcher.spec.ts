@@ -7,7 +7,7 @@ import { ReviewHeadDispatcher } from './review-head-dispatcher';
 const ENABLED_AT = new Date('2026-11-01T00:00:00.000Z');
 const UPDATED_AT = new Date('2026-11-02T00:00:00.000Z');
 const NOW = new Date('2026-11-03T00:00:00.000Z');
-const POLL_MS = 300_000;
+const CLAIM_STALE_MS = 300_000;
 const MINUTE = 60_000;
 
 const repoRecord = (over: Partial<FleetRepoRecord> = {}): FleetRepoRecord => ({
@@ -112,11 +112,11 @@ function createDispatcher(reviews: Reviews = createReviews()) {
 function run(
   dispatcher: ReviewHeadDispatcher,
   prs: readonly OpenPullRequest[],
-  opts: { repo?: FleetRepoRecord; remaining?: number; onAttempt?: () => void } = {},
+  opts: { repo?: FleetRepoRecord; remaining?: number; reserveAttempt?: () => boolean } = {},
 ): Promise<number> {
   return dispatcher.dispatchRepo(opts.repo ?? repoRecord(), prs, {
-    now: NOW, pollMs: POLL_MS, remaining: opts.remaining ?? 10,
-    ...(opts.onAttempt === undefined ? {} : { onAttempt: opts.onAttempt }),
+    now: NOW, claimStaleMs: CLAIM_STALE_MS, remaining: opts.remaining ?? 10,
+    reserveAttempt: opts.reserveAttempt ?? (() => true),
   });
 }
 
@@ -206,7 +206,7 @@ describe('ReviewHeadDispatcher.dispatchRepo', () => {
     const { dispatcher, reviews, jobs } = createDispatcher(createReviews([stale]));
 
     expect(await run(dispatcher, [pullRequest()])).toBe(1);
-    expect(reviews.removeStalePending).toHaveBeenCalledWith('row-1', new Date(NOW.getTime() - POLL_MS));
+    expect(reviews.removeStalePending).toHaveBeenCalledWith('row-1', new Date(NOW.getTime() - CLAIM_STALE_MS));
     expect(jobs.dispatch).toHaveBeenCalledTimes(1);
   });
 
@@ -255,48 +255,77 @@ describe('ReviewHeadDispatcher.dispatchRepo', () => {
   });
 
   /**
-   * US-009 fix (F1): the pass's cap counts dispatch attempts, and a repo whose run *fails* after dispatching
-   * still spent them. `onAttempt` is how the count reaches the pass when `dispatchRepo` cannot return it.
+   * US-009 fix (F1): the pass's budget counts dispatch attempts, and a repo whose run *fails* after dispatching
+   * still spent them. `reserveAttempt` is how an attempt is taken from the shared budget when `dispatchRepo`
+   * cannot return a count, and US-004 fix round 1 made it the reservation: one that answers false stops the repo.
    */
-  it('reports every dispatch attempt through onAttempt, before the dispatch call it counts', async () => {
+  it('reserves every dispatch attempt through reserveAttempt, before the dispatch call it admits', async () => {
     const { dispatcher, jobs } = createDispatcher();
-    const onAttempt = vi.fn(() => {
-      // The attempt is counted before the dispatch it belongs to, so a throw from that dispatch stays counted.
-      expect(onAttempt.mock.calls).toHaveLength(jobs.dispatch.mock.calls.length + 1);
+    const reserveAttempt = vi.fn((): boolean => {
+      // The attempt is reserved before the dispatch it belongs to, so a throw from that dispatch stays counted.
+      expect(reserveAttempt.mock.calls).toHaveLength(jobs.dispatch.mock.calls.length + 1);
+      return true;
     });
 
     expect(await run(dispatcher, [
       pullRequest({ number: 3, headSha: 's3' }),
       pullRequest({ number: 5, headSha: 's5' }),
-    ], { onAttempt })).toBe(2);
+    ], { reserveAttempt })).toBe(2);
 
-    expect(onAttempt).toHaveBeenCalledTimes(2);
+    expect(reserveAttempt).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps an attempt counted when the dispatch after it throws', async () => {
+  it('F1: stops the repo when the shared budget refuses an attempt, and dispatches nothing for it', async () => {
+    const { dispatcher, jobs, reviews } = createDispatcher();
+    const reserveAttempt = vi.fn(() => false);
+
+    expect(await run(dispatcher, [pullRequest({ number: 3, headSha: 's3' })], { reserveAttempt })).toBe(0);
+
+    expect(reserveAttempt).toHaveBeenCalledTimes(1);
+    expect(jobs.dispatch).not.toHaveBeenCalled();
+    // The refused attempt writes no claim: the head is left for the tick that has budget for it.
+    expect(reviews.insertPending).not.toHaveBeenCalled();
+  });
+
+  it('F1: reserves each attempt it admits and stops at the first refusal', async () => {
+    const { dispatcher, jobs } = createDispatcher();
+    const reserveAttempt = vi.fn()
+      .mockReturnValueOnce(true)
+      .mockReturnValue(false);
+
+    expect(await run(dispatcher, [
+      pullRequest({ number: 3, headSha: 's3' }),
+      pullRequest({ number: 5, headSha: 's5' }),
+    ], { reserveAttempt })).toBe(1);
+
+    expect(jobs.dispatch).toHaveBeenCalledTimes(1);
+    expect(reserveAttempt).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps an attempt reserved when the dispatch after it throws', async () => {
     const { dispatcher, jobs } = createDispatcher();
     jobs.dispatch.mockRejectedValue(new TypeError('dispatch boom'));
-    const onAttempt = vi.fn();
+    const reserveAttempt = vi.fn(() => true);
 
-    expect(await run(dispatcher, [pullRequest()], { onAttempt })).toBe(1);
-    expect(onAttempt).toHaveBeenCalledTimes(1);
+    expect(await run(dispatcher, [pullRequest()], { reserveAttempt })).toBe(1);
+    expect(reserveAttempt).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps an attempt counted when the bookkeeping after it throws, so the run rejects with the count already told', async () => {
+  it('keeps an attempt reserved when the bookkeeping after it throws, so the run rejects with the count already told', async () => {
     const { dispatcher, reviews } = createDispatcher();
     reviews.markDispatchedIfPending.mockRejectedValue(new Error('bookkeeping boom'));
-    const onAttempt = vi.fn();
+    const reserveAttempt = vi.fn(() => true);
 
-    await expect(run(dispatcher, [pullRequest()], { onAttempt })).rejects.toThrow('bookkeeping boom');
-    expect(onAttempt).toHaveBeenCalledTimes(1);
+    await expect(run(dispatcher, [pullRequest()], { reserveAttempt })).rejects.toThrow('bookkeeping boom');
+    expect(reserveAttempt).toHaveBeenCalledTimes(1);
   });
 
-  it('reports no attempt for a head that never reaches a dispatch', async () => {
+  it('reserves no attempt for a head that never reaches a dispatch', async () => {
     const { dispatcher } = createDispatcher(createReviews([reviewRow({ outcome: 'dispatched', jobId: 'j0' })]));
-    const onAttempt = vi.fn();
+    const reserveAttempt = vi.fn(() => true);
 
-    expect(await run(dispatcher, [pullRequest()], { onAttempt })).toBe(0);
-    expect(onAttempt).not.toHaveBeenCalled();
+    expect(await run(dispatcher, [pullRequest()], { reserveAttempt })).toBe(0);
+    expect(reserveAttempt).not.toHaveBeenCalled();
   });
 
   /**
@@ -354,7 +383,7 @@ describe('ReviewHeadDispatcher stale claim recovery', () => {
     await run(dispatcher, [pullRequest()]);
 
     expect(jobs.findReviewJobIdBetween).toHaveBeenCalledWith(
-      'r1', 7, stale.createdAt, new Date(stale.createdAt.getTime() + POLL_MS),
+      'r1', 7, stale.createdAt, new Date(stale.createdAt.getTime() + CLAIM_STALE_MS),
     );
   });
 
@@ -429,7 +458,7 @@ describe('ReviewHeadDispatcher stale claim recovery', () => {
     reviews.removeStalePending.mockResolvedValue(false);
 
     expect(await run(dispatcher, [pullRequest()])).toBe(0);
-    expect(reviews.removeStalePending).toHaveBeenCalledWith('row-1', new Date(NOW.getTime() - POLL_MS));
+    expect(reviews.removeStalePending).toHaveBeenCalledWith('row-1', new Date(NOW.getTime() - CLAIM_STALE_MS));
     expect(reviews.remove).not.toHaveBeenCalled();
     expect(jobs.dispatch).not.toHaveBeenCalled();
   });

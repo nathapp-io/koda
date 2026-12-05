@@ -1,0 +1,826 @@
+{
+  "project": "koda",
+  "feature": "auto-review-trigger",
+  "branchName": "feat/auto-review-trigger",
+  "createdAt": "2026-12-04T12:54:17.394Z",
+  "updatedAt": "2026-12-04T16:08:05.968Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Settings schema, config and effective timing",
+      "description": "**Goal** — Add backward-compatible timing persistence, independent polling/claim configuration, and the pure timing and webhook-base resolvers.\n\n**Motivation** — Today one env-wide 5-minute poll (`FLEET_PR_REVIEW_POLL_MS`) serves every repo, the same value doubles as the stale-claim window, and the pass reads the first 50 repos by id, so repos past that page wait.\n\n**Approach** — Verbatim design requirements:\n- New singleton table `FleetReviewSetting` (`id` `\"default\"`, `trigger` default `\"interval\"`, `intervalMinutes` default 5, `updatedAt`), as `InstanceSecuritySetting`. A missing row reads as `interval` / 5. It is read and written only through `PrismaFleetReviewSettingRepository` behind `FLEET_REVIEW_SETTING_REPOSITORY`.\n- `FleetRepo` gains `autoReviewTrigger String?`, `autoReviewIntervalMinutes Int?`, `autoReviewLastPolledAt DateTime?` and an index on `(autoReview, autoReviewLastPolledAt)`. On `FleetRepoRecord` the three fields are optional and read as null when absent. `FleetRepoGitlabCredential` gains `encryptedWebhookSecret String?`, written and read only by `GitLabRepoCredentials` with `encryptToken` / `decryptToken` and the VCS encryption key, as the tokens are.\n- `effectiveReviewTiming(repo, setting)` in `apps/api/src/fleet/reviews/review-timing.ts` returns `{ trigger, backupIntervalMinutes }`: `trigger` = the repo's own, else the instance's; `backupIntervalMinutes` = the repo's `autoReviewIntervalMinutes` when the effective trigger is `interval` and the repo sets one, else the instance `intervalMinutes`.\n\nIn `fleet.config.ts` / `env.validation.ts`:\n- `FLEET_PR_REVIEW_TICK_MS` → `prReviewTickMs`, default 60000, allowed 10000..3600000.\n- `FLEET_PR_REVIEW_CLAIM_STALE_MS` → `prReviewClaimStaleMs`, default 300000, allowed 60000..86400000.\n- `GITHUB_APP_WEBHOOK_SECRET` → `githubAppWebhookSecret: string | null`, at least 16 characters when set.\n- `FLEET_WEBHOOK_PUBLIC_URL` → `webhookPublicUrl: string | null`: the API's public base INCLUDING its `/api` prefix (e.g. `https://koda.example/api`), an http(s) URL, one trailing slash stripped.\n- `FLEET_PR_REVIEW_POLL_MS` keeps its existing Joi rule and is ignored; `prReviewLegacyPollMsSet` is true when it is set, and the poller logs one warning at module init naming `FLEET_PR_REVIEW_TICK_MS` when it is.\n- `prReviewPollMs` is removed from `IFleetConfig`.\n- `fleetWebhookBaseUrl(fleet, email)` in `apps/api/src/fleet/reviews/review-webhook-url.ts` returns `webhookPublicUrl` when set, else `${webPublicUrl}/api` when `IEmailConfig.webPublicUrl` is set, else null.\n\n**Scope** — In: Prisma schema and additive migration `20261228090000_auto_review_trigger/migration.sql`; `ReviewTrigger`, `FleetReviewSettingValue`, effective timing and URL helper; both env-validation layers; fleet.config.spec.ts/env.validation.spec.ts and test config defaults. Use local string types, not Prisma enums; preserve default-off auto-review and all existing data. Out: singleton repository/routes and DTO projection (US-002); poller warning, due SQL and stale-claim consumers (US-003); secret encryption/runtime endpoints (US-006). The warning behavior quoted above is implemented by US-003, not a timer added here.\n\n**Interface** — `effectiveReviewTiming(repo, setting)` → `{ trigger, backupIntervalMinutes }`; `fleetWebhookBaseUrl(fleet, email)` → `string | null`; `githubAppWebhookSecret: string | null`; `webhookPublicUrl: string | null`. No additional public API routes in this story.\n\nImplement tests alongside the helpers/config and extend the existing repository integration test for the migrated null default. Coordinate the removed typed config property with downstream mechanical changes in the same PR; do not retain a compatibility prReviewPollMs alias.",
+      "acceptanceCriteria": [
+        "[unit] effectiveReviewTiming for a repo with autoReviewTrigger null and autoReviewIntervalMinutes null, and a setting { trigger: 'interval', intervalMinutes: 5 }, returns { trigger: 'interval', backupIntervalMinutes: 5 }.",
+        "[unit] effectiveReviewTiming for a repo with autoReviewTrigger 'interval' and autoReviewIntervalMinutes 30 returns backupIntervalMinutes 30.",
+        "[unit] effectiveReviewTiming for a repo with autoReviewTrigger 'instant' and a setting with intervalMinutes 7 returns { trigger: 'instant', backupIntervalMinutes: 7 }.",
+        "[unit] effectiveReviewTiming for a repo with autoReviewTrigger null and a setting { trigger: 'instant', intervalMinutes: 5 } returns trigger 'instant'.",
+        "[unit] Loading the fleet config with no review env set yields prReviewTickMs 60000.",
+        "[unit] Loading the fleet config with no review env set yields prReviewClaimStaleMs 300000.",
+        "[unit] Loading the fleet config with FLEET_PR_REVIEW_POLL_MS=300000 yields prReviewLegacyPollMsSet true.",
+        "[unit] Env validation rejects GITHUB_APP_WEBHOOK_SECRET shorter than 16 characters.",
+        "[unit] Env validation rejects FLEET_PR_REVIEW_TICK_MS=5000.",
+        "[unit] Loading the fleet config with FLEET_WEBHOOK_PUBLIC_URL=https://koda.example/api/ yields webhookPublicUrl 'https://koda.example/api'.",
+        "[unit] fleetWebhookBaseUrl with webhookPublicUrl 'https://hooks.example/api' and webPublicUrl 'https://koda.example' returns 'https://hooks.example/api'.",
+        "[unit] fleetWebhookBaseUrl with webhookPublicUrl null and webPublicUrl 'https://koda.example' returns 'https://koda.example/api'.",
+        "[unit] fleetWebhookBaseUrl with both null returns null.",
+        "[integration] After the migration, a FleetRepo created without timing fields reads autoReviewTrigger null.",
+        "[integration] After the migration, a FleetRepo created without an autoReview value reads autoReview false, preserving the existing opt-in default."
+      ],
+      "tags": [
+        "auto-review-trigger",
+        "api",
+        "prisma",
+        "config",
+        "security"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Additive Prisma columns/table, existing config validation and two pure resolvers use established patterns without new infrastructure; validating webhook secrets still requires the security override, with unit and PG migration-default assertions.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/config/fleet.config.ts",
+        "apps/api/src/config/env.validation.ts",
+        "apps/api/src/config/email.config.ts",
+        "apps/api/src/common/test-helpers/fleet-config.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/reviews/review-timing.ts",
+        "apps/api/src/fleet/reviews/review-webhook-url.ts",
+        "apps/api/prisma/migrations/20261228090000_auto_review_trigger/migration.sql",
+        "apps/api/src/fleet/reviews/review-timing.spec.ts",
+        "apps/api/src/fleet/reviews/review-webhook-url.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "adds FleetReviewSetting, the three FleetRepo auto-review timing columns with the (autoReview, autoReviewLastPolledAt) index, and FleetRepoGitlabCredential.encryptedWebhookSecret."
+        },
+        {
+          "path": "apps/api/src/config/fleet.config.ts",
+          "reason": "replaces prReviewPollMs with prReviewTickMs, prReviewClaimStaleMs and prReviewLegacyPollMsSet, and adds githubAppWebhookSecret and webhookPublicUrl."
+        },
+        {
+          "path": "apps/api/src/config/env.validation.ts",
+          "reason": "adds the Joi rules for FLEET_PR_REVIEW_TICK_MS, FLEET_PR_REVIEW_CLAIM_STALE_MS, GITHUB_APP_WEBHOOK_SECRET and FLEET_WEBHOOK_PUBLIC_URL; the FLEET_PR_REVIEW_POLL_MS rule stays as it is."
+        },
+        {
+          "path": "apps/api/src/config/fleet.config.spec.ts",
+          "reason": "assertions on prReviewPollMs move to prReviewTickMs (default 60000) and prReviewClaimStaleMs (default 300000)."
+        },
+        {
+          "path": "apps/api/src/common/test-helpers/fleet-config.ts",
+          "reason": "the test config default replaces prReviewPollMs with prReviewTickMs, prReviewClaimStaleMs, prReviewLegacyPollMsSet false, githubAppWebhookSecret null and webhookPublicUrl null."
+        },
+        {
+          "path": "apps/api/src/config/env.validation.spec.ts",
+          "reason": "gains cases for the new FLEET_PR_REVIEW_TICK_MS, FLEET_PR_REVIEW_CLAIM_STALE_MS, GITHUB_APP_WEBHOOK_SECRET and FLEET_WEBHOOK_PUBLIC_URL rules; the FLEET_PR_REVIEW_POLL_MS cases stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "858d6f627590f09ad7462b31a253a7f969056984"
+    },
+    {
+      "id": "US-002",
+      "title": "Instance default routes and per-repo timing",
+      "description": "**Goal** — Expose approval-gated instance defaults and nullable per-repo timing overrides without changing enablement authorization.\n\n**Motivation** — Owner rulings (2026-12-04): auto-review default off and opted into per repo; keep the poller; make the timing configurable as every X minutes or instant; set per repo with an instance-wide default; instant by webhook, built now and live-checked later (koda-test is not reachable from GitHub or GitLab); GitLab hooks are pasted by hand.\n\n**Approach** — Verbatim wire and settings requirements:\nAll non-webhook routes answer through `JsonResponse.Ok` like the other fleet controllers; the shapes below are the `data` payload.\n- `GET /fleet/review-settings` → `{ \"trigger\": \"interval\" | \"instant\", \"intervalMinutes\": <1..1440>, \"githubWebhookUrl\": \"<url>\" | null, \"githubWebhookConfigured\": <boolean>, \"webhookBaseUrl\": \"<url>\" | null }`. `githubWebhookUrl` is `<webhookBaseUrl>/fleet/webhooks/github` when the base is set, else null. `githubWebhookConfigured` is true when `GITHUB_APP_WEBHOOK_SECRET` is set.\n- `PATCH /fleet/review-settings` body `{ \"trigger\"?: \"interval\" | \"instant\", \"intervalMinutes\"?: <integer 1..1440> }`; omitted = keep; any other type or range is a 400 (`ValidationAppException`). Answers the same shape as GET.\n- `PATCH /fleet/repos/:id/auto-review` body gains optional `\"trigger\": \"interval\" | \"instant\" | null` and `\"intervalMinutes\": <integer 1..1440> | null`. Omitted = keep; explicit null = follow the instance default. Both are applied whether `enabled` is true or false. Invariant: a stored `autoReviewIntervalMinutes` is non-null only while the stored `autoReviewTrigger` is `\"interval\"`. So a body `trigger` of `\"instant\"` or null clears the stored minutes, and a non-null body `intervalMinutes` is a 400 (`ValidationAppException`) unless the resulting trigger (the body's, else the stored one) is `\"interval\"`.\n- `FleetRepoDto` gains `autoReviewTrigger: \"interval\" | \"instant\" | null`, `autoReviewIntervalMinutes: number | null`, `autoReviewLastPolledAt: string | null` (ISO), and `gitlabWebhookSecretSet: boolean` (false for GitHub rows).\n\n- New singleton table `FleetReviewSetting` (`id` `\"default\"`, `trigger` default `\"interval\"`, `intervalMinutes` default 5, `updatedAt`), as `InstanceSecuritySetting`. A missing row reads as `interval` / 5. It is read and written only through `PrismaFleetReviewSettingRepository` behind `FLEET_REVIEW_SETTING_REPOSITORY`.\n- `FleetReviewSettingsService` (`get()`, `update(principal, dto)`), `PrismaFleetReviewSettingRepository` and `FleetReviewSettingsController` live in `FleetReposModule` (`apps/api/src/fleet/repos/`), which already imports `ApprovalEngineModule` and owns `FleetRepoRouteCommands`; `FleetReposModule` exports the service, so `FleetReviewsModule` (which imports `FleetReposModule`) reads it without a cycle.\n- `GET /fleet/review-settings`: `fleet.repo.read`, global. `PATCH /fleet/review-settings`: `fleet.repo.review.configure`, `@ApprovalGated()`, with a route command variant `reviewSettings` in `FLEET_REPO_ROUTE_VARIANTS`; the write and an audit entry (key `fleet.repo.review.configure`, resource type `fleet-review-setting`, resource id `default`) share one `txManager` transaction.\n- New API error strings go in `apps/api/src/i18n/{en,zh}/fleet.json`.\n\n**Scope** — In: repository domain token/contract and Prisma adapter; setting service/controller/request-response DTOs; timing validation/write in existing auto-review service and DTO; record/patch optional timing fields and GitLabCredentialView.webhookSecretSet; safe boolean projection from encryptedWebhookSecret !== null without exporting ciphertext; four read fields and hydrated write answers; module registration/export; reviewSettings command and its count/cases update (9 to 10); fleet-openapi.contract.spec.ts UpdateAutoReviewDto list; regenerated openapi.json. Out: due query/poller (US-003), scheduler (US-004), public webhook routes (US-005/006), GitLab secret generation (US-006), web forms (US-007/008). Auto-review stays off by default and existing dispatch authorization rules stay unchanged.\n\n**Interface** — `FleetReviewSettingsService.get()`; `FleetReviewSettingsService.update(principal, dto)`; `IFleetReviewSettingRepository`; `FLEET_REVIEW_SETTING_REPOSITORY`; `FleetRepoDto` read fields as above. Expose the specified HTTP data envelope while allowing the pass to consume the get() result's timing values.\n\nUse the existing approval route adapter to re-load the requesting principal and validate frozen patch bodies. Missing-row reads must not require seeding or insert on GET. Add service/repository unit tests and HTTP/PG tests for defaults, permissions, approved updates, audit atomicity, and the minutes invariant. Extend existing auto-review integration coverage rather than replacing its profiles, cost, attribution and default-off regressions. Module wiring tests remain no-DB unit tests. Only export the API spec; do not regenerate a CLI client.",
+      "acceptanceCriteria": [
+        "[integration] GET /fleet/review-settings with no FleetReviewSetting row answers trigger 'interval'.",
+        "[integration] GET /fleet/review-settings with webhookPublicUrl 'https://hooks.example/api' answers githubWebhookUrl 'https://hooks.example/api/fleet/webhooks/github'.",
+        "[integration] An approved PATCH /fleet/review-settings with { trigger: 'instant' } stores trigger 'instant'.",
+        "[integration] PATCH /fleet/review-settings with { intervalMinutes: 0 } answers 400.",
+        "[integration] PATCH /fleet/review-settings by a caller without fleet.repo.review.configure answers 403.",
+        "[integration] An applied PATCH /fleet/review-settings records an audit entry with resource type 'fleet-review-setting'.",
+        "[integration] PATCH /fleet/repos/:id/auto-review with { enabled: true, trigger: 'interval', intervalMinutes: 30 } stores autoReviewIntervalMinutes 30.",
+        "[integration] PATCH /fleet/repos/:id/auto-review with { enabled: true, trigger: 'instant', intervalMinutes: 30 } answers 400.",
+        "[integration] PATCH /fleet/repos/:id/auto-review with { enabled: true, trigger: 'instant' } on a repo storing interval / 30 stores autoReviewIntervalMinutes null.",
+        "[integration] PATCH /fleet/repos/:id/auto-review with { enabled: true } on a repo storing autoReviewTrigger 'instant' keeps 'instant'.",
+        "[integration] PATCH /fleet/repos/:id/auto-review with { enabled: false } keeps the stored autoReviewTrigger.",
+        "[integration] GET /fleet/repos answers gitlabWebhookSecretSet false for a GitHub repo."
+      ],
+      "tags": [
+        "auto-review-trigger",
+        "api",
+        "settings",
+        "approvals",
+        "security"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Global permission enforcement, approval replay, secret-safe DTO projection and atomic audited persistence span modules and require strict security TDD, with PG/HTTP behavior and existing auto-review regressions.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/repos/fleet-repos.controller.ts",
+        "apps/api/src/fleet/repos/fleet-repos.service.ts",
+        "apps/api/src/fleet/repos/fleet-repo-route.commands.ts",
+        "apps/api/src/auth/two-factor/instance-security.service.ts",
+        "apps/api/src/auth/two-factor/prisma-two-factor.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/repos/domain/fleet-review-setting.domain.ts",
+        "apps/api/src/fleet/repos/prisma-fleet-review-setting.repository.ts",
+        "apps/api/src/fleet/repos/fleet-review-settings.service.ts",
+        "apps/api/src/fleet/repos/fleet-review-settings.controller.ts",
+        "apps/api/src/fleet/repos/dto/review-settings.dto.ts",
+        "apps/api/src/fleet/repos/fleet-review-settings.service.spec.ts",
+        "apps/api/src/fleet/repos/prisma-fleet-review-setting.repository.spec.ts",
+        "apps/api/test/integration/fleet/fleet-review-settings.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/repos/dto/update-auto-review.dto.ts",
+          "reason": "adds optional trigger and intervalMinutes, where explicit null is allowed and means follow the instance default."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repos.service.ts",
+          "reason": "configureAutoReview validates and writes trigger and intervalMinutes under the minutes invariant."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/dto/fleet-repo.dto.ts",
+          "reason": "adds autoReviewTrigger, autoReviewIntervalMinutes, autoReviewLastPolledAt and gitlabWebhookSecretSet."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/domain/fleet-repo.domain.ts",
+          "reason": "the record and patch types carry the optional timing fields, and GitLabCredentialView gains webhookSecretSet: boolean."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts",
+          "reason": "maps the new columns, and derives webhookSecretSet from encryptedWebhookSecret !== null without carrying the ciphertext into the view."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repos.module.ts",
+          "reason": "registers and exports FleetReviewSettingsService, registers the setting repository and FleetReviewSettingsController."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repo-route.commands.ts",
+          "reason": "adds the reviewSettings variant and its approval-gated route command."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repo-route.commands.spec.ts",
+          "reason": "its variant count assertion goes from 9 to 10 and its cases table gains reviewSettings."
+        },
+        {
+          "path": "apps/api/src/fleet/fleet-openapi.contract.spec.ts",
+          "reason": "the UpdateAutoReviewDto property list gains intervalMinutes and trigger."
+        },
+        {
+          "path": "apps/api/src/i18n/en/fleet.json",
+          "reason": "adds the review-settings and timing validation messages."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/fleet.json",
+          "reason": "adds the review-settings and timing validation messages."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the settings routes and the DTO fields."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "605cfa94986a0befab4c821a7e1bb4251c8544cd"
+    },
+    {
+      "id": "US-003",
+      "title": "Due-repo poller and stale-claim window",
+      "description": "**Goal** — Replace id-first polling with due-first fair scheduling and decouple stale review claims from review frequency.\n\n**Motivation** — Today one env-wide 5-minute poll (`FLEET_PR_REVIEW_POLL_MS`) serves every repo, the same value doubles as the stale-claim window, and the pass reads the first 50 repos by id, so repos past that page wait.\n\n**Approach** — Verbatim poller/pass design for this story:\n- `FleetPrReviewPoller` sets its interval to `prReviewTickMs`; it still starts only when `sweepEnabled` and `prReviewEnabled` are both true.\n- `FleetPrReviewPass.run(now)` reads the setting with `FleetReviewSettingsService.get()`, then `FleetReposService.listDueAutoReviewRepos(now, setting, 50)`. The repository implements the due rule in SQL (`$queryRaw` is allowed in the repository): auto-review repos whose project is not deleted, with today's provider and credential filter, whose `autoReviewLastPolledAt` is null or not after `now - backupIntervalMinutes`, where `backupIntervalMinutes` mirrors `effectiveReviewTiming` (`COALESCE` of the repo's minutes when its effective trigger is `interval`, else the instance minutes); ordered by `autoReviewLastPolledAt` ascending with nulls first, then id, `LIMIT` 50. The full-page warning stays.\n- After a repo's step (gate, list, dispatch), `FleetReposService.markAutoReviewPolled(repoId, now)` stamps `autoReviewLastPolledAt`, on success and on a per-repo failure, EXCEPT when the step was cut short by the dispatch limit (it started with `remaining` 0, or it made `remaining` attempts): that repo stays due for the next tick. A failed stamp is logged at warn level with the repo id and the pass continues with the next repo.\n- `ReviewHeadDispatcher.dispatchRepo` options: `pollMs` is renamed `claimStaleMs` and receives `prReviewClaimStaleMs`; `FleetReviewClaimService` reads `prReviewClaimStaleMs` for its busy check, stale cut-off and `findReviewJobIdBetween` window.\n- Removal of `prReviewPollMs`, the `pollMs` option, `listAutoReviewRepos` and `findAutoReviewPage` is verified by `bunx turbo type-check` and lint, not by an AC. US-003 mixes this rename with additions; accepted, the rename is mechanical.\n\nLegacy config requirement: `FLEET_PR_REVIEW_POLL_MS` keeps its existing Joi rule and is ignored; `prReviewLegacyPollMsSet` is true when it is set, and the poller logs one warning at module init naming `FLEET_PR_REVIEW_TICK_MS` when it is.\n\nFailure handling: Repo step fails (gate, list, dispatch) → warn as today; `autoReviewLastPolledAt` still stamped. Step cut short by the dispatch limit → not stamped; the repo stays due. Stamp write fails → warn log with repo id; the pass continues. Legacy `FLEET_PR_REVIEW_POLL_MS` set → one warning at poller init; value ignored.\n\n**Scope** — In: poller tick/init warning/lifecycle preservation; due-query repository/interface/service rename and stamp method; add FleetReviewSettingsService to the pass; all dispatcher/claim stale-window consumers and tests; SQL integration coverage before LIMIT; both provider pass harnesses. Update fleet-pr-review.poller.spec.ts, fleet-pr-review.pass.spec.ts, fleet-pr-review.pass.gitlab.spec.ts, fleet-repos.service.spec.ts, dispatcher/outcomes specs, claim service specs, and fleet-repo-auto-review.integration.spec.ts. Out: shared limiter and per-repo scheduler, injected retry sleep, and runRepo entry point (US-004); webhook controllers (US-005/006); configuration/schema creation (US-001), setting routes (US-002). The per-pass accounting is replaced by the shared limiter in US-004; this story establishes stamping semantics independently.\n\n**Interface** — `FleetPrReviewPass.run(now)`; `FleetReposService.listDueAutoReviewRepos(now, setting, limit)`; `IFleetRepoRepository.findDueAutoReviewPage(now, setting, limit)`; `markAutoReviewPolled(id, at)`; `ReviewHeadDispatcher.dispatchRepo(repo, prs, opts)` with `opts.claimStaleMs`; `FleetReviewClaimService` config: `Pick<IFleetConfig, 'prReviewClaimStaleMs'>`.\n\nPreserve stored-enabler system writer context, claim fencing, GitHub App and GitLab credential filters, no transaction across forge HTTP, timer unref/cleanup and poller single-flight. SQL parameters must remain bound, and hydrated rows must retain SQL due ordering. Test null timestamps, exactly due boundaries and the 60 not-due repos hiding one due repo scenario with real PG; unit-test errors/attempt accounting and init warnings using injected collaborators/fake timers. Quality gates belong to final verification, not acceptance criteria.",
+      "acceptanceCriteria": [
+        "[unit] FleetPrReviewPoller.onModuleInit with prReviewTickMs 60000 schedules the poll every 60000 ms.",
+        "[integration] listDueAutoReviewRepos(now, { trigger: 'interval', intervalMinutes: 5 }, 50) over one repo polled 6 minutes before now and one polled 2 minutes before now returns exactly the first.",
+        "[integration] listDueAutoReviewRepos returns a repo with autoReviewIntervalMinutes 1 polled 2 minutes ago when 60 repos with autoReviewIntervalMinutes 1440 were polled earlier than it, with limit 50.",
+        "[integration] listDueAutoReviewRepos returns a repo with autoReviewLastPolledAt null before a due repo polled 10 minutes ago.",
+        "[integration] listDueAutoReviewRepos omits a repo whose project is deleted.",
+        "[unit] FleetPrReviewPass.run(now) passes the value returned by FleetReviewSettingsService.get() to listDueAutoReviewRepos.",
+        "[unit] FleetPrReviewPass.run(now) calls markAutoReviewPolled(repoId, now) for a repo whose gate, PR listing or dispatch throws, and emits a warn log identifying that repo.",
+        "[unit] FleetPrReviewPass.run(now) does not call markAutoReviewPolled for a repo whose dispatch made as many attempts as its remaining, nor for a repo whose step started with remaining 0.",
+        "[unit] FleetPrReviewPass.run(now) whose markAutoReviewPolled rejects for the first repo emits a warn log containing that repo id and still runs the second repo's step.",
+        "[unit] FleetPrReviewPoller.onModuleInit with prReviewLegacyPollMsSet true logs one warning that names FLEET_PR_REVIEW_TICK_MS, and with FLEET_PR_REVIEW_POLL_MS 300000 and prReviewTickMs 60000 still schedules the timer at 60000 ms.",
+        "[unit] FleetPrReviewPass.run passes claimStaleMs equal to prReviewClaimStaleMs to ReviewHeadDispatcher.dispatchRepo.",
+        "[unit] FleetReviewClaimService.claimHead with prReviewClaimStaleMs 300000 returns { kind: 'busy' } for an existing pending claim created 200000 ms before now whose jobId is null.",
+        "[unit] FleetReviewClaimService.claimHead with prReviewClaimStaleMs 300000 treats an existing pending claim created 400000 ms before now whose jobId is null as stale by calling jobs.findReviewJobIdBetween(repoId, prNumber, claim.createdAt, new Date(claim.createdAt.getTime() + 300000)) after insertPending returns null."
+      ],
+      "tags": [
+        "auto-review-trigger",
+        "api",
+        "polling",
+        "prisma",
+        "security"
+      ],
+      "dependencies": [
+        "US-001",
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "SQL fairness, failure stamping and cross-consumer claim expiry span several modules; the enabler system-writer and forge credential paths invoke strict security isolation. Extend real-PG repository tests and unit lifecycle/dispatch tests.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/reviews/fleet-pr-review.poller.ts",
+        "apps/api/src/fleet/reviews/fleet-pr-review.pass.ts",
+        "apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts",
+        "apps/api/src/fleet/reviews/review-head-dispatcher.ts",
+        "apps/api/src/fleet/reviews/fleet-review-claim.service.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-pr-review.poller.ts",
+          "reason": "interval from prReviewTickMs and the one legacy-key warning."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-pr-review.poller.spec.ts",
+          "reason": "its PollerConfig Pick and stub replace prReviewPollMs with prReviewTickMs and prReviewLegacyPollMsSet, and its interval assertion moves to prReviewTickMs."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-pr-review.pass.ts",
+          "reason": "reads the setting and the due list, and stamps autoReviewLastPolledAt per repo."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-pr-review.pass.spec.ts",
+          "reason": "its listAutoReviewRepos stubs become listDueAutoReviewRepos, the constructor gains the FleetReviewSettingsService stub, and the config stub drops prReviewPollMs."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-pr-review.pass.gitlab.spec.ts",
+          "reason": "its listAutoReviewRepos stub becomes listDueAutoReviewRepos and the constructor gains the FleetReviewSettingsService stub."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repos.service.ts",
+          "reason": "listAutoReviewRepos becomes listDueAutoReviewRepos and markAutoReviewPolled is added."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repos.service.spec.ts",
+          "reason": "its listAutoReviewRepos case becomes listDueAutoReviewRepos."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts",
+          "reason": "findAutoReviewPage becomes findDueAutoReviewPage (SQL due rule) and markAutoReviewPolled is added."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/domain/fleet-repo.domain.ts",
+          "reason": "the repository interface renames findAutoReviewPage and adds markAutoReviewPolled."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/review-head-dispatcher.ts",
+          "reason": "opts.pollMs renamed claimStaleMs."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/review-head-dispatcher.spec.ts",
+          "reason": "its pollMs option becomes claimStaleMs with the same values."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/review-head-dispatcher.outcomes.spec.ts",
+          "reason": "its pollMs option becomes claimStaleMs with the same values."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-review-claim.service.ts",
+          "reason": "reads prReviewClaimStaleMs."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-review-claim.service.spec.ts",
+          "reason": "its config stub uses prReviewClaimStaleMs with the same values."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/fleet-repo-auto-review.integration.spec.ts",
+          "reason": "its repo-page assertions move to the due-ordered listing."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "45b6633b39f86a59e42119c67d1f367b43e38600"
+    },
+    {
+      "id": "US-004",
+      "title": "Per-repo scheduler, shared limiter and runRepo",
+      "description": "**Goal** — Share the same single-flight repo pass and rolling dispatch-attempt budget between poller and instant webhook callers.\n\n**Motivation** — Owner rulings (2026-12-04): auto-review default off and opted into per repo; keep the poller; make the timing configurable as every X minutes or instant; set per repo with an instance-wide default; instant by webhook, built now and live-checked later (koda-test is not reachable from GitHub or GitLab); GitLab hooks are pasted by hand.\n\n**Approach** — Verbatim design requirements:\n- `FleetPrReviewPass` constructor dependencies after this feature: today's seven, plus `FleetReviewSettingsService` (US-003), `ReviewRepoScheduler`, `ReviewDispatchLimiter` and the `REVIEW_SLEEP` token (US-004).\n- `FleetPrReviewPass.runRepo(repoId, hint)` (hint `{ prNumber, headSha } | null`) loads the repo with `FleetReposService.findAutoReviewRepo(id)` (a full `FleetRepoRecord` or null), returns without work when it is null or `autoReview` is false, and otherwise runs the same step inside the same `system.pr-review.dispatch` writer scope on behalf of the enabler, then stamps as above. When `hint` is set and the first PR list has no PR with that number and head SHA, it awaits the injected `REVIEW_SLEEP(10000)` (default a `setTimeout` promise) and lists once more, then dispatches from the second list.\n- `ReviewDispatchLimiter` (`review-dispatch-limiter.ts`): `remaining(now)` = `prReviewMaxDispatch` minus attempts recorded at a time later than `now - 60000`; `record(now)` adds one attempt. Entries at or before `now - 60000` are pruned on every call, so it holds at most `prReviewMaxDispatch` entries. The poller and `runRepo` both take `remaining` from it and record every dispatch attempt (the existing `onAttempt` hook). It replaces the per-pass cap.\n- `ReviewRepoScheduler` (`review-repo-scheduler.ts`), in-process: `tryRun(repoId, fn)` runs `fn` unless that repo is running (returns false then); `request(repoId, hint)` runs `runRepo(repoId, hint)` in the background now, or, when the repo is running, marks it dirty and runs `runRepo(repoId, latestHint)` once after the current run ends. A repo's entry is deleted when its last run ends, so the map holds only running repos. The scheduler holds no reference to the pass (that would be a constructor cycle): `FleetPrReviewPass.onModuleInit` calls `scheduler.bind((repoId, hint) => this.runRepo(repoId, hint))`, and `request` runs the bound runner. A failed background run is logged at warn level with the repo id and error name and never rejects to the caller.\n\nShared stamping contract, verbatim:\n- After a repo's step (gate, list, dispatch), `FleetReposService.markAutoReviewPolled(repoId, now)` stamps `autoReviewLastPolledAt`, on success and on a per-repo failure, EXCEPT when the step was cut short by the dispatch limit (it started with `remaining` 0, or it made `remaining` attempts): that repo stays due for the next tick. A failed stamp is logged at warn level with the repo id and the pass continues with the next repo.\n\nFailure handling: Event head not in the PR list → one re-list after 10 s, then the poller backup. Background `runRepo` throws → warn log with repo id and error name; caller unaffected.\n\n**Scope** — In: ReviewRepoScheduler, ReviewDispatchLimiter and REVIEW_SLEEP provider; pass.onModuleInit bind; runRepo; full-record by-id repository/service/interface read; route-independent shared step; poller per-repo tryRun integration and attempt hook accounting; module registrations; unit scheduler/limiter tests plus both existing pass harnesses and module-compilation test. Out: public controllers and event authentication/filtering (US-005/006); singleton settings routes (US-002); a distributed/multi-process scheduler; debouncing a burst of events beyond the per-repo single-flight with one follow-up run and the head-SHA claim.\n\n**Interface** — `ReviewRepoScheduler.tryRun(repoId, fn)`; `ReviewRepoScheduler.request(repoId, hint)`; `scheduler.bind((repoId, hint) => this.runRepo(repoId, hint))`; `ReviewDispatchLimiter.remaining(now)`; `ReviewDispatchLimiter.record(now)`; `FleetPrReviewPass.runRepo(repoId, hint)` with hint `{ prNumber, headSha } | null`; `FleetReposService.findAutoReviewRepo(id)` → full `FleetRepoRecord` or null; injected `REVIEW_SLEEP(10000)`.\n\nIn the quoted constructor requirement, the US-003 label denotes when the pass starts consuming FleetReviewSettingsService; the service itself is created by US-002. Do not recreate it in this story. Use the stored enabler for both gate and onBehalfOf attribution, preserving the writer scope and provider-specific credential paths. The webhook hint is only a list-consistency check, not a substitute for listing/skips/claims or a filter to dispatch only that head. Do not acquire the scheduler twice recursively when the bound runRepo executes. A poller skip of a running repo does not stamp it. Keep only active map entries and release state in error paths. Use actual attempt timestamps for rolling accounting and count failures even when no dispatcher return value arrives. No database transaction spans listing or sleep. Write deterministic unit tests with deferred promises/fake clocks and injected sleep, and keep DI wiring tests database-free.",
+      "acceptanceCriteria": [
+        "[unit] ReviewRepoScheduler.tryRun('r1', fn) while a run for 'r1' is in progress returns false.",
+        "[unit] ReviewRepoScheduler.request('r1', hint) with no run in progress calls the runner given to bind with ('r1', hint) once.",
+        "[unit] Three ReviewRepoScheduler.request('r1', …) calls during one in-progress 'r1' run lead to one follow-up call of the bound runner, whose hint is the last request's.",
+        "[unit] ReviewRepoScheduler.request whose bound runner rejects resolves without rejecting to the caller and emits a warn log with the repo id and error name.",
+        "[unit] ReviewDispatchLimiter.remaining(now) with prReviewMaxDispatch 10 and 4 attempts recorded 30000 ms before now returns 6.",
+        "[unit] ReviewDispatchLimiter.remaining(now) with 10 attempts recorded 60000 ms before now returns 10.",
+        "[unit] FleetPrReviewPass.run passes remaining from ReviewDispatchLimiter.remaining to dispatchRepo.",
+        "[unit] FleetPrReviewPass.run calls ReviewDispatchLimiter.record once for each dispatch attempt reported through onAttempt.",
+        "[unit] FleetPrReviewPass.run does not call dispatchRepo for a repo for which ReviewRepoScheduler.tryRun returns false.",
+        "[unit] FleetPrReviewPass.runRepo('r1', { prNumber: 7, headSha: 'abc' }) whose first listing contains PR 7 at head abc calls markAutoReviewPolled for 'r1'.",
+        "[unit] FleetPrReviewPass.runRepo('r1', { prNumber: 7, headSha: 'abc' }) whose first listing lacks head abc calls REVIEW_SLEEP with 10000 and lists once more; when the second listing also lacks it, it makes exactly two PR-list calls in total and leaves later discovery to the poller.",
+        "[unit] FleetPrReviewPass.runRepo('r1', { prNumber: 7, headSha: 'abc' }) whose first listing lacks head abc and whose second listing contains it calls dispatchRepo with the second listing.",
+        "[unit] FleetPrReviewPass.runRepo for a repo whose findAutoReviewRepo returns autoReview false does not list PRs.",
+        "[unit] FleetPrReviewPass.runRepo calls EnablerGate.check with the repo before listing."
+      ],
+      "tags": [
+        "auto-review-trigger",
+        "api",
+        "concurrency",
+        "rate-limit",
+        "security"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The specified in-process map/rolling-window algorithms add shared concurrency abstractions and change pass/module wiring, but require no novel distributed architecture; enabler writer scope and credential-path reuse retain the strict security strategy.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/reviews/fleet-pr-review.pass.ts",
+        "apps/api/src/fleet/reviews/fleet-pr-review.poller.ts",
+        "apps/api/src/fleet/reviews/fleet-reviews.module.ts",
+        "apps/api/src/fleet/reviews/review-head-dispatcher.ts",
+        "apps/api/src/fleet/repos/domain/fleet-repo.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/reviews/review-repo-scheduler.ts",
+        "apps/api/src/fleet/reviews/review-dispatch-limiter.ts",
+        "apps/api/src/fleet/reviews/review-repo-scheduler.spec.ts",
+        "apps/api/src/fleet/reviews/review-dispatch-limiter.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a scheduler run and its dirty follow-up finish, a subsequent tryRun for the same repo executes its callback."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-pr-review.pass.ts",
+          "reason": "adds runRepo and binds it to the scheduler at onModuleInit, runs each repo through ReviewRepoScheduler.tryRun and takes remaining from ReviewDispatchLimiter."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-pr-review.pass.spec.ts",
+          "reason": "the constructor gains the scheduler, limiter and sleep stubs, and the per-pass prReviewMaxDispatch cap assertions move to the shared limiter."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-pr-review.pass.gitlab.spec.ts",
+          "reason": "the constructor gains the scheduler, limiter and sleep stubs."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-reviews.module.ts",
+          "reason": "registers ReviewRepoScheduler, ReviewDispatchLimiter and REVIEW_SLEEP."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-reviews.module.spec.ts",
+          "reason": "the compiled module now resolves ReviewRepoScheduler and ReviewDispatchLimiter."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repos.service.ts",
+          "reason": "adds findAutoReviewRepo."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts",
+          "reason": "adds the by-id full record read for findAutoReviewRepo."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/domain/fleet-repo.domain.ts",
+          "reason": "the repository interface gains the by-id full record read."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "f482bac9202c1bc10057d85a04e8e887dc08eadb"
+    },
+    {
+      "id": "US-005",
+      "title": "GitHub webhook route",
+      "description": "**Goal** — Accept signed koda-fleet GitHub PR events and schedule instant repos through the shared per-repo review pass.\n\n**Motivation** — Owner rulings (2026-12-04): auto-review default off and opted into per repo; keep the poller; make the timing configurable as every X minutes or instant; set per repo with an instance-wide default; instant by webhook, built now and live-checked later (koda-test is not reachable from GitHub or GitLab); GitLab hooks are pasted by hand.\n\n**Approach** — Verbatim common webhook design:\nBoth controllers live in `FleetReviewsModule`, are `@Public()` with `RequiresGuard` and `@Requires('fleet.webhook.ingest')` (new catalog key, access `public`, added beside `vcs.webhook.ingest` in `PUBLIC_KEYS` and the scope map), run their work inside `runAsSystem('pr-review', …)`, and use `signedBytesOf(request)`. Neither uses `WebhookReplayGuard`. Secrets are compared with `safeEqualSecret(expected, received)` in `apps/api/src/fleet/reviews/review-webhook-signature.ts`: false for different lengths, else `crypto.timingSafeEqual`; `verifyHubSignature(bytes, header, secret)` there checks `sha256=<hex HMAC>`. Secrets are never logged.\n\n`POST /fleet/webhooks/github` (`FleetGithubReviewWebhookController`):\n1. No `githubAppWebhookSecret` → 404.\n2. `X-Hub-Signature-256` failing `verifyHubSignature` over the signed bytes → 401.\n3. Missing `X-GitHub-Event` header → 400.\n4. `prReviewEnabled` or `sweepEnabled` false → 202, nothing done.\n5. Event not `pull_request`, or `action` not one of `opened`, `reopened`, `synchronize`, `ready_for_review` → 202.\n6. Repo lookup `FleetReposService.findGithubRepoByFullName(full_name)`: provider `github`, host `https://github.com`, owner/name from `repository.full_name` compared case-insensitively; no row, `autoReview` false, `githubInstallationId` not equal to `installation.id`, or an effective trigger of `interval` → 202, nothing done.\n7. Otherwise `ReviewRepoScheduler.request(repo.id, { prNumber: pull_request.number, headSha: pull_request.head.sha })` (not awaited) → 202.\n\nWire requirement, verbatim: `POST /fleet/webhooks/github` and `POST /fleet/webhooks/gitlab/:repoId`: every accepted request answers HTTP 202 (`@HttpCode(202)`) with `JsonResponse.Ok({ received: true })`, whatever was done. A body that is malformed after a valid signature (not an object, or missing a field the steps below read) is accepted: 202, nothing done.\n\n**Scope** — In: fleet.webhook.ingest PUBLIC_KEYS/scope-map/catalog contract and regenerated role-matrix snapshot; timing-safe helper/HMAC verification; case-insensitive GitHub identity service/repository/interface lookup; GitHub controller registration and module tests; signed HTTP integration tests; regenerated openapi.json. Out: GitLab webhook/secret endpoints (US-006), scheduler internals (US-004), UI (US-007/008), public ingress/live verification, replay rejection, and a CLI/client regeneration. GitHub events from a second App sharing the secret are rejected only by the `installation.id` check. Asserting that secrets never appear in log output is excluded; the code never passes a secret to a logger.\n\n**Interface** — `safeEqualSecret(expected, received)`; `verifyHubSignature(bytes, header, secret)`; `FleetReposService.findGithubRepoByFullName(fullName)`; `ReviewRepoScheduler.request(repo.id, { prNumber: pull_request.number, headSha: pull_request.head.sha })`; `signedBytesOf(request)` and `InboundWebhookRequest` from `apps/api/src/webhook-security/inbound-webhook-request.ts`. Use `effectiveReviewTiming(repo, setting)` from US-001 and `FleetReviewSettingsService.get()` from US-002 before accepting instant work.\n\nDo not copy VcsWebhookController's replay guard or its status codes. Authentication precedes kill-switch/event checks; do not let a DTO pipe convert authenticated malformed body shapes into 400 responses. Use the captured application/json body for HMAC rather than reserializing it when raw bytes exist. Public catalog metadata is not an assignable role permission. Never await background review completion or dispatch directly from webhook data. Signed route tests should use real HTTP/raw bodies and injected scheduler/forge collaborators, not real GitHub reachability; unit-test signature comparisons and catalog access. Ensure all ignored/accepted paths explicitly return the 202 envelope.",
+      "acceptanceCriteria": [
+        "[integration] POST /fleet/webhooks/github with githubAppWebhookSecret null answers 404.",
+        "[integration] POST /fleet/webhooks/github whose body differs from the bytes its X-Hub-Signature-256 was computed over, or that carries an invalid X-Hub-Signature-256, answers 401.",
+        "[integration] POST /fleet/webhooks/github correctly signed with no X-GitHub-Event header answers 400.",
+        "[integration] A correctly signed X-GitHub-Event: push delivery does not call ReviewRepoScheduler.request.",
+        "[integration] A correctly signed pull_request delivery with action closed does not call ReviewRepoScheduler.request.",
+        "[integration] A correctly signed pull_request opened delivery whose installation.id differs from the repo row's githubInstallationId does not call ReviewRepoScheduler.request.",
+        "[integration] A correctly signed pull_request opened delivery for an auto-review repo whose effective trigger is interval does not call ReviewRepoScheduler.request and answers 202 with { received: true } in the JsonResponse data payload.",
+        "[integration] A correctly signed pull_request synchronize delivery with number 7 and head.sha abc for an auto-review repo whose effective trigger is instant calls ReviewRepoScheduler.request(<repo id>, { prNumber: 7, headSha: 'abc' }) once.",
+        "[integration] A correctly signed pull_request opened delivery whose repository.full_name differs only in letter case from the stored owner/name of an instant repo calls ReviewRepoScheduler.request once.",
+        "[integration] A correctly signed pull_request opened delivery for a repo with autoReview false, or for an unknown repo, does not call ReviewRepoScheduler.request and answers 202 with { received: true } in the JsonResponse data payload.",
+        "[integration] With prReviewEnabled false, or with sweepEnabled false, a correctly signed pull_request opened delivery for an instant repo does not call ReviewRepoScheduler.request and answers 202 with { received: true } in the JsonResponse data payload.",
+        "[integration] A correctly signed pull_request opened delivery with no pull_request object, or a correctly signed non-object JSON body with an X-GitHub-Event header, answers 202 with { received: true } in the JsonResponse data payload.",
+        "[unit] safeEqualSecret('abcdef', 'abc') returns false.",
+        "[unit] The permission catalog lists fleet.webhook.ingest with access public."
+      ],
+      "tags": [
+        "auto-review-trigger",
+        "api",
+        "github",
+        "webhook",
+        "security"
+      ],
+      "dependencies": [
+        "US-002",
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Public ingress combines raw-body HMAC authentication, timing-safe comparison, installation/provider authorization and catalog contracts; security override mandates isolated tests and signed HTTP integration.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/vcs/vcs-webhook.controller.ts",
+        "apps/api/src/vcs/vcs-webhook.service.ts",
+        "apps/api/src/webhook-security/inbound-webhook-request.ts",
+        "apps/api/src/permissions/catalog.ts",
+        "apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/reviews/review-webhook-signature.ts",
+        "apps/api/src/fleet/reviews/fleet-github-review-webhook.controller.ts",
+        "apps/api/src/fleet/reviews/review-webhook-signature.spec.ts",
+        "apps/api/test/integration/fleet/fleet-github-review-webhook.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.ts",
+          "reason": "adds fleet.webhook.ingest to PUBLIC_KEYS and the scope map with access public."
+        },
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "its closed-world key map gains 'fleet.webhook.ingest': ['public'] and the public-key loop includes it."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "regenerated: each role lists fleet.webhook.ingest as vcs.webhook.ingest is listed."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-reviews.module.ts",
+          "reason": "registers FleetGithubReviewWebhookController."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-reviews.module.spec.ts",
+          "reason": "the compiled module now includes FleetGithubReviewWebhookController."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repos.service.ts",
+          "reason": "adds findGithubRepoByFullName."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts",
+          "reason": "adds the case-insensitive GitHub owner/name read."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/domain/fleet-repo.domain.ts",
+          "reason": "the repository interface gains the GitHub owner/name read."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the webhook route."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "09b92e6f072dde557844896ec5361b8b05d07941"
+    },
+    {
+      "id": "US-006",
+      "title": "GitLab webhook route and secret",
+      "description": "**Goal** — Add repo-scoped GitLab instant events and approval-redeemable encrypted webhook-secret regeneration.\n\n**Motivation** — Owner rulings (2026-12-04): auto-review default off and opted into per repo; keep the poller; make the timing configurable as every X minutes or instant; set per repo with an instance-wide default; instant by webhook, built now and live-checked later (koda-test is not reachable from GitHub or GitLab); GitLab hooks are pasted by hand.\n\n**Approach** — Verbatim webhook requirements:\nBoth controllers live in `FleetReviewsModule`, are `@Public()` with `RequiresGuard` and `@Requires('fleet.webhook.ingest')` (new catalog key, access `public`, added beside `vcs.webhook.ingest` in `PUBLIC_KEYS` and the scope map), run their work inside `runAsSystem('pr-review', …)`, and use `signedBytesOf(request)`. Neither uses `WebhookReplayGuard`. Secrets are compared with `safeEqualSecret(expected, received)` in `apps/api/src/fleet/reviews/review-webhook-signature.ts`: false for different lengths, else `crypto.timingSafeEqual`; `verifyHubSignature(bytes, header, secret)` there checks `sha256=<hex HMAC>`. Secrets are never logged.\n\n`POST /fleet/webhooks/gitlab/:repoId` (`FleetGitlabReviewWebhookController`):\n1. Unknown repo id, a non-GitLab row, no stored webhook secret, a secret that fails to decrypt, or `X-Gitlab-Token` failing `safeEqualSecret` against the stored secret → 401, the same answer for each.\n2. `prReviewEnabled` or `sweepEnabled` false → 202.\n3. Body `object_kind` other than `merge_request` → 202 (the body decides; the `X-Gitlab-Event` header is not read).\n4. `object_attributes.action` `open` or `reopen`; or `update` with `object_attributes.oldrev` present; or `update` with `changes.draft` `{ previous: true, current: false }` → step 5. Any other action → 202.\n5. `autoReview` false or an effective trigger of `interval` → 202; otherwise `ReviewRepoScheduler.request(repoId, { prNumber: object_attributes.iid, headSha: object_attributes.last_commit.id })` → 202.\n\n`POST /fleet/webhooks/github` and `POST /fleet/webhooks/gitlab/:repoId`: every accepted request answers HTTP 202 (`@HttpCode(202)`) with `JsonResponse.Ok({ received: true })`, whatever was done. A body that is malformed after a valid signature (not an object, or missing a field the steps below read) is accepted: 202, nothing done.\n\nVerbatim secret wire/store/approval requirements:\n- `POST /fleet/repos/:id/gitlab-webhook-secret` → `{ \"url\": \"<base>/fleet/webhooks/gitlab/<id>\", \"secret\": \"<43-char base64url>\" }`, a new random 32-byte secret each call, replacing any earlier one. A GitHub row, a GitLab row with no credential row, or no webhook base URL is a 400 (`ValidationAppException`, reasons `repo_not_gitlab`, `gitlab_credentials_required`, `webhook_url_unset`). An unset VCS encryption key keeps today's `RepoCheckException` (422) from `GitLabRepoCredentials`.\n- `FleetRepoGitlabCredential` gains `encryptedWebhookSecret String?`, written and read only by `GitLabRepoCredentials` with `encryptToken` / `decryptToken` and the VCS encryption key, as the tokens are.\n- `POST /fleet/repos/:id/gitlab-webhook-secret`: `fleet.repo.credentials.update`, `@ApprovalGated({ redeem: true })` with variant `gitlabWebhookSecret`, audited with key `fleet.repo.credentials.update` and summary `webhook secret regenerated`; the secret is never written to the audit entry or a log. The route command declares `redeem: {}` with no `redact` and no `toResult`, so the approval request stores no result and the secret exists only in the redeeming response. A pending approval is redeemed the way the GitLab credential rotation is.\n- New API error strings go in `apps/api/src/i18n/{en,zh}/fleet.json`.\n\n**Scope** — In: FleetGitlabReviewWebhookController and module wiring/tests; GitLabRepoCredentials.regenerateWebhookSecret/readWebhookSecret and credential repository storage/read; FleetReposService.regenerateGitlabWebhookSecret, validation/base URL/audit transaction; secret route using existing redeem header/gate pattern; gitlabWebhookSecret command (variant count 10 to 11); encrypted credential/approval/HTTP tests and regenerated openapi.json. Out: schema creation (US-001), shared signature helper/public catalog key/GitHub controller (US-005), GitLab UI (US-008); automatic GitLab webhook registration, replay rejection, and external live checks. Asserting that secrets never appear in log output is excluded; the code never passes a secret to a logger.\n\n**Interface** — `GitLabRepoCredentials.regenerateWebhookSecret`; `GitLabRepoCredentials.readWebhookSecret`; `FleetReposService.regenerateGitlabWebhookSecret`; `POST /fleet/repos/:id/gitlab-webhook-secret` returns the specified `{ url, secret }` through `JsonResponse.Ok`; `ReviewRepoScheduler.request(repoId, { prNumber: object_attributes.iid, headSha: object_attributes.last_commit.id })`. Resolve effective timing with US-001/002 and use the full-record read from US-004.\n\nKeep plaintext secret lifetime at creation/redeem response and token comparison only; retain the ciphertext exclusively in the credential persistence path and project only a boolean to repo DTOs. Regeneration must replace rather than append secrets and leave read/write tokens and their health untouched; token rotations must preserve the webhook secret. Validate secret-route prerequisites without doing forge HTTP. The update and audit share the transaction manager; approval creation/approval itself must not generate/store the returned secret. Authenticate inbound events before kill-switch/body filtering; malformed authenticated object shapes return 202 without scheduling. Do not validate X-Gitlab-Event, expose repo existence on the webhook, or pass secrets to log/audit/activity. Tests use real HTTP/PG for rotation, scoped token rejection, decrypt failure and redeemed null-result behavior, plus store units; keep module wiring no-DB.",
+      "acceptanceCriteria": [
+        "[integration] A redeemed POST /fleet/repos/:id/gitlab-webhook-secret on a GitLab repo answers a 43-character secret.",
+        "[integration] After a redeemed POST /fleet/repos/:id/gitlab-webhook-secret, the repo's stored encryptedWebhookSecret is not equal to the returned secret.",
+        "[integration] After a second redeemed POST /fleet/repos/:id/gitlab-webhook-secret, a delivery carrying the first secret answers 401.",
+        "[integration] POST /fleet/repos/:id/gitlab-webhook-secret answers 400 on a GitHub repo (repo_not_gitlab), on a GitLab repo without a credential row (gitlab_credentials_required), and without a webhook base URL (webhook_url_unset).",
+        "[integration] POST /fleet/webhooks/gitlab/:repoId with the stored secret in X-Gitlab-Token, object_kind merge_request, action open, iid 7 and last_commit.id abc, for an auto-review repo whose effective trigger is instant, calls ReviewRepoScheduler.request(<repo id>, { prNumber: 7, headSha: 'abc' }) once.",
+        "[integration] POST /fleet/webhooks/gitlab/:repoId with a wrong X-Gitlab-Token, including repo A's secret sent to repo B's route, answers 401.",
+        "[integration] POST /fleet/webhooks/gitlab/:repoId for an unknown repo id, a non-GitLab repo, a repo with no stored secret, or a repo whose stored secret fails to decrypt answers the same 401 as a wrong X-Gitlab-Token.",
+        "[integration] A valid-token merge_request open delivery for an auto-review repo whose effective trigger is interval, or for a repo with autoReview false, does not call ReviewRepoScheduler.request and answers 202 with { received: true } in the JsonResponse data payload.",
+        "[integration] A valid-token merge_request delivery with action update and no oldrev and no changes.draft does not call ReviewRepoScheduler.request.",
+        "[integration] A valid-token merge_request delivery with action update and oldrev present, or with changes.draft { previous: true, current: false }, for an instant repo calls ReviewRepoScheduler.request once for each such delivery.",
+        "[integration] A valid-token delivery with object_kind note, a non-object JSON body, or a merge_request open body missing last_commit answers 202 with { received: true } in the JsonResponse data payload.",
+        "[integration] A redeemed POST /fleet/repos/:id/gitlab-webhook-secret records an audit entry with summary 'webhook secret regenerated'.",
+        "[integration] The approval request behind a redeemed POST /fleet/repos/:id/gitlab-webhook-secret stores a null result.",
+        "[integration] When either prReviewEnabled or sweepEnabled is false, a valid-token GitLab delivery does not call ReviewRepoScheduler.request and answers 202 with { received: true } in the JsonResponse data payload.",
+        "[integration] When a GitLab read or write token is rotated through the existing credential rotation route, a delivery carrying the unchanged webhook secret still answers 202, preserving the independently stored webhook credential."
+      ],
+      "tags": [
+        "auto-review-trigger",
+        "api",
+        "gitlab",
+        "webhook",
+        "credentials",
+        "approvals",
+        "security"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Encrypted secret generation/rotation, timing-safe public authentication, uniform denials, privileged redeemable approval flows and secret-free audit/result persistence are security-critical across repos/reviews/git-broker.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/git-broker/gitlab-repo-credentials.ts",
+        "apps/api/src/fleet/git-broker/prisma-gitlab-credential.repository.ts",
+        "apps/api/src/fleet/repos/fleet-repos.controller.ts",
+        "apps/api/src/common/utils/encryption.util.ts",
+        "apps/api/src/fleet/reviews/fleet-github-review-webhook.controller.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/reviews/fleet-gitlab-review-webhook.controller.ts",
+        "apps/api/test/integration/fleet/fleet-gitlab-review-webhook.integration.spec.ts",
+        "apps/api/test/integration/fleet/fleet-gitlab-webhook-secret.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a caller without fleet.repo.credentials.update posts to /fleet/repos/:id/gitlab-webhook-secret, the route answers 403.",
+        "When VCS_ENCRYPTION_KEY is unset, regenerating a GitLab webhook secret throws RepoCheckException with reason vcs_encryption_key_missing and HTTP status 422."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-reviews.module.ts",
+          "reason": "registers FleetGitlabReviewWebhookController."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-reviews.module.spec.ts",
+          "reason": "the compiled module now includes FleetGitlabReviewWebhookController."
+        },
+        {
+          "path": "apps/api/src/fleet/git-broker/gitlab-repo-credentials.ts",
+          "reason": "adds regenerateWebhookSecret and readWebhookSecret."
+        },
+        {
+          "path": "apps/api/src/fleet/git-broker/prisma-gitlab-credential.repository.ts",
+          "reason": "reads and writes encryptedWebhookSecret."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repos.controller.ts",
+          "reason": "adds POST /fleet/repos/:id/gitlab-webhook-secret."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repos.service.ts",
+          "reason": "adds regenerateGitlabWebhookSecret with its audit entry."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repo-route.commands.ts",
+          "reason": "adds the gitlabWebhookSecret variant and its redeemable route command."
+        },
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repo-route.commands.spec.ts",
+          "reason": "its variant count assertion goes from 10 to 11 and its cases table gains gitlabWebhookSecret."
+        },
+        {
+          "path": "apps/api/src/i18n/en/fleet.json",
+          "reason": "adds the webhook secret route messages."
+        },
+        {
+          "path": "apps/api/src/i18n/zh/fleet.json",
+          "reason": "adds the webhook secret route messages."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the two routes."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "b34d0ae89a23eb5a810647a4fcd13c2ab6f5bdba"
+    },
+    {
+      "id": "US-007",
+      "title": "Web instance review timing card",
+      "description": "**Goal** — Let Fleet > Repos users inspect the instance timing default and permitted users submit an immediate or approval-pending update.\n\n**Motivation** — Owner rulings (2026-12-04): auto-review default off and opted into per repo; keep the poller; make the timing configurable as every X minutes or instant; set per repo with an instance-wide default; instant by webhook, built now and live-checked later (koda-test is not reachable from GitHub or GitLab); GitLab hooks are pasted by hand.\n\n**Approach** — Verbatim web design requirements:\n- Fleet > Repos (`pages/admin/fleet/repos.vue`) loads `GET /fleet/review-settings` once and passes it to `ReviewTimingCard` and to each `RepoAutoReview` as the `reviewSettings` prop.\n- `ReviewTimingCard`: radio \"Every [X] minutes\" / \"Instant\", the minutes input (1..1440), Save. Under \"Instant\": \"Repos still check every X minutes as a backup.\" The card shows the GitHub webhook URL when `githubWebhookUrl` is set with the note \"Content type: application/json; events: Pull requests\", \"Set GITHUB_APP_WEBHOOK_SECRET to receive GitHub events\" when `githubWebhookConfigured` is false, and \"Instant needs a public webhook URL (FLEET_WEBHOOK_PUBLIC_URL, including /api)\" when `webhookBaseUrl` is null. Save is hidden without `fleet.repo.review.configure`; an approval request answer shows the existing pending notice.\n- Strings in `apps/web/i18n/locales/{en,zh}.json` under `fleet.repos.reviewTiming.*` and `fleet.repos.autoReview.timing.*`.\n\nWire contract, verbatim:\n- `GET /fleet/review-settings` → `{ \"trigger\": \"interval\" | \"instant\", \"intervalMinutes\": <1..1440>, \"githubWebhookUrl\": \"<url>\" | null, \"githubWebhookConfigured\": <boolean>, \"webhookBaseUrl\": \"<url>\" | null }`. `githubWebhookUrl` is `<webhookBaseUrl>/fleet/webhooks/github` when the base is set, else null. `githubWebhookConfigured` is true when `GITHUB_APP_WEBHOOK_SECRET` is set.\n- `PATCH /fleet/review-settings` body `{ \"trigger\"?: \"interval\" | \"instant\", \"intervalMinutes\"?: <integer 1..1440> }`; omitted = keep; any other type or range is a 400 (`ValidationAppException`). Answers the same shape as GET.\n- `FleetRepoDto` gains `autoReviewTrigger: \"interval\" | \"instant\" | null`, `autoReviewIntervalMinutes: number | null`, `autoReviewLastPolledAt: string | null` (ISO), and `gitlabWebhookSecretSet: boolean` (false for GitHub rows).\n\n**Scope** — In: new ReviewTimingCard.vue above the existing repos table; useFleetRepos.getReviewSettings/setReviewSettings with saved/pending response discrimination; FleetReviewSettings and four repo read fields in handwritten fleet-types.ts; page's once-only settings load and prop wiring; reviewTiming en/zh strings; Jest card/page coverage and explicit settings API mocks in admin-fleet-repos.spec.ts. Out: API persistence/routes/authorization (US-002); RepoAutoReview timing controls and secret UI (US-008); GitLab webhook setup affordances (US-008). The GitHub App webhook URL is shown on the instance card only, never added to repo dialogs.\n\n**Interface** — `getReviewSettings`; `setReviewSettings`; `FleetReviewSettings`; `ReviewTimingCard`; `RepoAutoReview` receives `reviewSettings` (its required prop and controls land in US-008). Calls use the existing Nuxt useApi wrapper and the specified data shapes, not a generated client. Saving Instant sends `{ trigger: 'instant', intervalMinutes: 5 }` for a draft retaining the default backup interval of 5.\n\nUse the existing permissionKey approval response marker and pending notice rather than optimistically changing saved defaults for a pending request. Validate integer 1..1440 inline and keep minutes available as the backup even for instant. Preserve page forbidden/loading/empty/project labels and explicit forge-check behavior; do not re-fetch settings for every repo or check reachability on mount. Expose applied defaults back to the page so child dialogs resolve the same saved settings. Keep controls accessible and token-styled, translate both locales, and follow the existing page/component mount harness. If changing page layout, honor the UX master plan and record its required status/decision update in the same implementation, not a separate story.",
+      "acceptanceCriteria": [
+        "[unit] Mounting the Fleet > Repos page calls GET /fleet/review-settings and the review timing card shows 'Every 5 minutes' selected for { trigger: 'interval', intervalMinutes: 5 }.",
+        "[unit] The review timing card with trigger 'instant' shows the backup note with the instance intervalMinutes.",
+        "[unit] The review timing card with githubWebhookUrl 'https://hooks.example/api/fleet/webhooks/github' shows that URL.",
+        "[unit] Saving the card with 'Instant' selected sends PATCH /fleet/review-settings with body { trigger: 'instant', intervalMinutes: 5 }.",
+        "[unit] The card rejects a minutes value of 0 with an inline error and sends no request.",
+        "[unit] A save answered with an approval request shows the pending notice.",
+        "[unit] The card hides Save for a user without fleet.repo.review.configure.",
+        "[unit] The card with webhookBaseUrl null shows the public-URL note.",
+        "[unit] The card with githubWebhookConfigured false shows the GITHUB_APP_WEBHOOK_SECRET note.",
+        "[unit] When Fleet > Repos mounts with registered repos, it makes no POST /fleet/repos/:id/check requests, preserving the existing explicit-only forge reachability checks."
+      ],
+      "tags": [
+        "auto-review-trigger",
+        "web",
+        "nuxt",
+        "settings",
+        "i18n",
+        "security"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A conventional card/composable/page extension with clear wire shapes; permission-gated writes and approval handling invoke the security override. Jest tests cover forms, API requests, pending state and bilingual copy.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/admin/fleet/repos.vue",
+        "apps/web/composables/useFleetRepos.ts",
+        "apps/web/lib/fleet-types.ts",
+        "apps/web/tests/pages/admin-fleet-repos.spec.ts",
+        "apps/web/components/fleet/RepoAutoReview.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/components/fleet/ReviewTimingCard.vue",
+        "apps/web/tests/components/review-timing-card.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/admin/fleet/repos.vue",
+          "reason": "loads the review settings, renders ReviewTimingCard above the table and passes reviewSettings to RepoAutoReview."
+        },
+        {
+          "path": "apps/web/composables/useFleetRepos.ts",
+          "reason": "adds getReviewSettings and setReviewSettings."
+        },
+        {
+          "path": "apps/web/lib/fleet-types.ts",
+          "reason": "adds FleetReviewSettings and the four FleetRepo fields."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-fleet-repos.spec.ts",
+          "reason": "its $api get stubs also serve GET /fleet/review-settings."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds fleet.repos.reviewTiming strings."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds fleet.repos.reviewTiming strings."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "40517a6d133a98f83432c5390af6c563b0e734ab"
+    },
+    {
+      "id": "US-008",
+      "title": "Web repo timing and GitLab secret",
+      "description": "**Goal** — Add per-repo timing overrides and a one-time GitLab webhook-secret setup flow to the auto-review dialog.\n\n**Motivation** — Owner rulings (2026-12-04): auto-review default off and opted into per repo; keep the poller; make the timing configurable as every X minutes or instant; set per repo with an instance-wide default; instant by webhook, built now and live-checked later (koda-test is not reachable from GitHub or GitLab); GitLab hooks are pasted by hand.\n\n**Approach** — Verbatim web design requirements:\n- Repo auto-review dialog (`RepoAutoReview.vue`): a \"Timing\" select \"Follow default (<instance default>)\" / \"Every [X] minutes\" / \"Instant\". An untouched select sends neither `trigger` nor `intervalMinutes` (today's body); a changed select sends both. \"Effective trigger\" in the dialog means the repo's SAVED `autoReviewTrigger` resolved against `reviewSettings`, not the unsaved select. For a GitLab repo with effective trigger `instant`: the URL `<webhookBaseUrl>/fleet/webhooks/gitlab/<id>` and a \"Create secret\" (or \"Regenerate secret\" when `gitlabWebhookSecretSet`) button, shown only with `fleet.repo.credentials.update`, which shows the returned secret once with a copy button and the note \"Paste into GitLab > Settings > Webhooks > Secret token; select Merge request events.\" An approval request answer shows the pending notice, as `RepoGitlabCredentialsDialog` does.\n- Strings in `apps/web/i18n/locales/{en,zh}.json` under `fleet.repos.reviewTiming.*` and `fleet.repos.autoReview.timing.*`.\n\nVerbatim timing and secret wire contracts:\n- `PATCH /fleet/repos/:id/auto-review` body gains optional `\"trigger\": \"interval\" | \"instant\" | null` and `\"intervalMinutes\": <integer 1..1440> | null`. Omitted = keep; explicit null = follow the instance default. Both are applied whether `enabled` is true or false. Invariant: a stored `autoReviewIntervalMinutes` is non-null only while the stored `autoReviewTrigger` is `\"interval\"`. So a body `trigger` of `\"instant\"` or null clears the stored minutes, and a non-null body `intervalMinutes` is a 400 (`ValidationAppException`) unless the resulting trigger (the body's, else the stored one) is `\"interval\"`.\n- `POST /fleet/repos/:id/gitlab-webhook-secret` → `{ \"url\": \"<base>/fleet/webhooks/gitlab/<id>\", \"secret\": \"<43-char base64url>\" }`, a new random 32-byte secret each call, replacing any earlier one. A GitHub row, a GitLab row with no credential row, or no webhook base URL is a 400 (`ValidationAppException`, reasons `repo_not_gitlab`, `gitlab_credentials_required`, `webhook_url_unset`). An unset VCS encryption key keeps today's `RepoCheckException` (422) from `GitLabRepoCredentials`.\n\n**Scope** — In: RepoAutoReview required reviewSettings prop, select/minutes draft and conditional request fields; saved effective timing resolution; GitLab-only webhook URL/create-regenerate controls; local one-time secret/copy/reset and pending notice; useFleetRepos.createGitlabWebhookSecret and optional trigger/intervalMinutes on AutoReviewBody; autoReview.timing en/zh strings; existing repo-auto-review.spec.ts prop/body regressions and new timing/secret cases. Out: instance card/settings load (US-007), server-side secret encryption/regeneration/redeem implementation (US-006), scheduler (US-004), GitHub URL on repo dialogs, automatic hook registration, webhook delivery history, and redeeming an approved secret request from this dialog. Approved secret requests are redeemed where the GitLab credential rotation is.\n\n**Interface** — `RepoAutoReview.vue` props: `{ repo, reviewSettings }`; `createGitlabWebhookSecret`; `AutoReviewBody` gains optional `trigger` and `intervalMinutes`. A changed Every 30 minutes draft sends `trigger: 'interval', intervalMinutes: 30`; Instant sends `trigger: 'instant', intervalMinutes: null`; Follow default sends both null. An untouched draft retains today's exact body, including the existing enable profiles/cost fields and `{ enabled: false }` switch-off body. The secret call returns either `{ url, secret }` or the established approval request marker, never a stored repo field containing plaintext.\n\nKeep the select initialized from stored overrides, label inherited defaults using saved instance values, validate minutes 1..1440, and do not reveal setup controls based on unsaved changes. For null webhookBaseUrl, do not fabricate a URL containing null; preserve the instance-card guidance. The GitHub repo never receives a secret button. No shared state/localStorage persistence of secret values; clear them on dialog close and reopening, including dismiss/save paths, so only the current response is displayed. Pending approvals show no secret and must not replace saved repo state. Preserve profile/cost validation and permission-disabled toggles. Use the existing Nuxt API wrapper, local dialog state, interpolation, clipboard copy behavior and both locales. Extend Jest mount tests with reviewSettings props, post mocks, permission keys, saved-vs-unsaved timing and lifecycle assertions; exact untouched-body regressions remain valid.",
+      "acceptanceCriteria": [
+        "[unit] The auto-review dialog for a repo with autoReviewTrigger null, given reviewSettings { trigger: 'interval', intervalMinutes: 5 }, shows 'Follow default' selected and labelled with every 5 minutes.",
+        "[unit] Saving the dialog with 'Every 30 minutes' selected sends PATCH /fleet/repos/<id>/auto-review with trigger 'interval' and intervalMinutes 30.",
+        "[unit] Saving the dialog with 'Instant' selected sends trigger 'instant' and intervalMinutes null.",
+        "[unit] Saving the dialog after changing the select from 'Instant' to 'Follow default' sends trigger null and intervalMinutes null.",
+        "[unit] The dialog for a GitLab repo whose effective trigger is instant shows the URL <webhookBaseUrl>/fleet/webhooks/gitlab/<id>.",
+        "[unit] Clicking 'Create secret' sends POST /fleet/repos/<id>/gitlab-webhook-secret and shows the returned secret with a copy button.",
+        "[unit] The button reads 'Regenerate secret' when gitlabWebhookSecretSet is true.",
+        "[unit] Clicking 'Create secret' answered with an approval request shows the pending notice and no secret.",
+        "[unit] The dialog for a GitHub repo whose effective trigger is instant shows no secret button.",
+        "[unit] The secret is no longer shown after the dialog is closed and reopened.",
+        "[unit] When the timing select is untouched, profiles are entered as 'native-ds, review' and max cost as '2.5', saving the auto-review dialog sends exactly { enabled: true, profiles: ['native-ds', 'review'], maxCostUsd: 2.5 }, preserving the existing body with neither trigger nor intervalMinutes."
+      ],
+      "tags": [
+        "auto-review-trigger",
+        "web",
+        "nuxt",
+        "gitlab",
+        "credentials",
+        "i18n",
+        "security"
+      ],
+      "dependencies": [
+        "US-006",
+        "US-007"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "This extends an existing vee-validate dialog and composable using the adjacent credential dialog's pending/reset patterns rather than new infrastructure; permission checks and one-time credential display still require strict security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/RepoAutoReview.vue",
+        "apps/web/components/fleet/RepoGitlabCredentialsDialog.vue",
+        "apps/web/composables/useFleetRepos.ts",
+        "apps/web/lib/fleet-types.ts",
+        "apps/web/tests/components/repo-auto-review.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a GitLab repo's saved effective trigger is interval and an unsaved select changes to Instant, the dialog does not show the secret button.",
+        "When the caller lacks fleet.repo.credentials.update, the GitLab instant dialog shows no create/regenerate secret button."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/fleet/RepoAutoReview.vue",
+          "reason": "adds the reviewSettings prop, the timing select and the GitLab webhook block."
+        },
+        {
+          "path": "apps/web/composables/useFleetRepos.ts",
+          "reason": "adds createGitlabWebhookSecret, and AutoReviewBody gains optional trigger and intervalMinutes."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds fleet.repos.autoReview.timing strings."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds fleet.repos.autoReview.timing strings."
+        },
+        {
+          "path": "apps/web/tests/components/repo-auto-review.spec.ts",
+          "reason": "mounts with the reviewSettings prop; its exact saved-body assertions stay valid because an untouched timing select sends no timing fields."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "2f3588cbd368f7200383469efeabd7f34ea1c52e"
+    }
+  ],
+  "analysis": "GOAL AND DELIVERY\nImplement one capability, shipped as one PR across exactly US-001 through US-008: auto-review remains opt-in per repo and defaults off; timing follows an instance default of interval/5 minutes unless overridden. Instant means authenticated forge webhooks schedule the same enabler-gated repo pass used by polling, never direct dispatch from an event payload. The poller remains the backup. Success includes persisted settings, fair SQL due selection, decoupled claim expiry, shared scheduling/rate accounting, both webhook providers, approval-safe GitLab secret regeneration, and bilingual admin UI. The supplied feature spec is authoritative over the older approved design document, notably the new public fleet.webhook.ingest key, credentials.update/redeem for GitLab secrets, instance-card-only GitHub URL, shared rolling cap, and ignored legacy poll variable.\n\nDISCOVERY AND ARCHITECTURE\nCode-graph MCP tools are unavailable in this session; discovery used direct reads and text search at the supplied repository root, not another indexed repository. No runtime commands or tests were executed while drafting. This is an enhancement, not greenfield. The API is NestJS 12/Fastify with Prisma 7, Vitest, Nathapp response/transaction patterns, and oxlint (apps/api/package.json:7-27,45-70). The web is Nuxt/Vue SSR, NOT Next.js despite the supplied detected stack: apps/web/nuxt.config.ts:2,24-42 and .nax/mono/apps/web/context.md:20-28 establish this. Retain handwritten useApi/useFleetRepos integration and existing components; no generated web client. Platform guidance is .nax/rules/nathapp-packages.md:10-23; implementation agents should consult Nathapp package docs tools if available before adding Nest providers/decorators, and mirror existing package patterns if tools remain unavailable.\n\nPERSISTENCE, CONFIGURATION, AND MIGRATION\nFleetRepo currently has autoReview default false, profiles/cost, enabler attribution, provider host, and only an autoReview index (apps/api/prisma/schema.prisma:969-1011). FleetRepoGitlabCredential has encrypted read/write tokens and cascades with the repo, but no webhook secret (schema.prisma:1018-1037). US-001 adds the singleton and nullable columns via apps/api/prisma/migrations/20261228090000_auto_review_trigger/migration.sql plus the matching Prisma schema. Preserve existing autoReview and attribution values; existing repos read null overrides/null last-polled and therefore retain the five-minute default while initially due. No opt-in backfill or mandatory singleton seed is needed. Regenerate the gitignored Prisma client; imports must stay from src/generated/prisma/client, not @prisma/client. Database tests usually use db push, so schema-backed tests alone do not establish that the shipped migration was exercised; verify the additive migration on a test database too.\nIFleetConfig currently exposes prReviewPollMs and reads FLEET_PR_REVIEW_POLL_MS with a 300000 default (apps/api/src/config/fleet.config.ts:67-70,177-180); env validation currently accepts legacy values 60000..86400000 (apps/api/src/config/env.validation.ts:137-139). Replace the typed property, but keep its Joi rule and detect presence for the one-time warning. Add the separate tick, claim window, secret, and URL settings to both configuration layers and apps/api/src/common/test-helpers/fleet-config.ts:40. IEmailConfig.webPublicUrl is nullable and already strips one trailing slash (apps/api/src/config/email.config.ts:6-10,38-43); the new helper must prefer the explicit API base and otherwise append /api, without losing an explicit path prefix. Config and timing helpers belong to US-001; singleton repository/service access belongs to US-002. The removal of prReviewPollMs necessarily updates its consumers and tests across US-001/US-003/US-004; implement the dependency chain as one PR, not independently deployable intermediate states.\n\nSETTINGS, API CONTRACTS, AND APPROVALS\nExisting configureAutoReview runs its row update and audit in txManager.run, rechecks fleet.job.dispatch for enabled repos, and clears attribution on disable (apps/api/src/fleet/repos/fleet-repos.service.ts:239-274). Keep those authorization/enablement rules and profiles/cost semantics. Apply timing fields outside the enabled-only branch, distinguishing omitted from explicit null; a stored minutes value is legal only with stored trigger interval, even when an inherited effective trigger is interval. DTO validation currently deliberately treats null differently from undefined for profiles/maxCost (apps/api/src/fleet/repos/dto/update-auto-review.dto.ts:4-17); do not weaken those rules when adding nullable timing fields.\nFleetReposController's existing auto-review route uses a global Requires key, ApprovalGated, routeGate.run, and ApprovalPending (apps/api/src/fleet/repos/fleet-repos.controller.ts:124-145). FleetRepoRouteCommands currently has nine variants and rehydrates the requesting principal via ActorPrincipalLoader (apps/api/src/fleet/repos/fleet-repo-route.commands.ts:18-28,64-69,108-117). US-002 adds reviewSettings (count ten); US-006 adds gitlabWebhookSecret (count eleven). Singleton reads/upserts have a working precedent at apps/api/src/auth/two-factor/prisma-two-factor.repository.ts:363-382; missing-row defaults are implemented by the service, as in instance-security.service.ts:42-45. The new review setting repository must be token-bound, not direct Prisma access from consumers. FleetReposModule already imports ApprovalEngineModule, owns commands, and exports service/repository (apps/api/src/fleet/repos/fleet-repos.module.ts:16-21). Put the setting service/controller/repository there and export only the service needed by FleetReviewsModule, avoiding a reviews-to-repos-to-reviews Nest constructor/module cycle. Pure helper imports from reviews are not Nest module imports.\nFleetRepoDto.from currently maps dates to ISO and bigint ids to strings (apps/api/src/fleet/repos/dto/fleet-repo.dto.ts:124-175); add the four new read fields consistently for list and mutating responses, with null defaults for legacy records. GitLab credential views must expose only the secret-present boolean, not ciphertext. Existing repository writes deliberately hydrate relations because the UI replaces whole rows (apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts:44-56,166-178). Preserve that behavior when extending projection. Settings HTTP payloads include URL/configuration metadata; internal get() must still supply trigger/intervalMinutes to the pass. Regenerate committed openapi.json after route/DTO changes with the root api:export-spec or generate:spec scripts (package.json:20-24). This feature explicitly excludes generated CLI changes; do not run the combined generate script that also regenerates the CLI.\n\nPOLLING, DISPATCH, AND CALLER IMPACT\nFleetPrReviewPoller currently runs single-flight, unrefs its timer, and starts only with both switches enabled (apps/api/src/fleet/reviews/fleet-pr-review.poller.ts:15-39). Preserve lifecycle/single-flight behavior while changing the tick and adding one init warning. FleetPrReviewPass has seven constructor dependencies, runs in the system.pr-review.dispatch writer scope, and sets onBehalfOf from the stored enabler; it currently reads listAutoReviewRepos(50) and decrements a per-pass cap (apps/api/src/fleet/reviews/fleet-pr-review.pass.ts:39-110). US-003 first introduces settings/due selection/stamping and claim-window rename; US-004 adds scheduler, shared limiter, injected sleep, lifecycle bind, and runRepo. Final constructor is today's seven plus the four specified dependencies. Existing GitHub and GitLab listing paths must both be reused; no transaction may span forge HTTP or sleep.\nThe current repository filters enabled repos by non-deleted project and either installed GitHub App or GitLab credential presence, but orders by id and limits before any timing (apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts:249-263). Replace this with a parameterized SQL due predicate BEFORE LIMIT, mirroring effectiveReviewTiming including instant's instance backup interval. Preserve order through any hydration query, including nulls first and id tie-breaks. A two-stage limited-id query plus bounded hydration is already used by findGitLabByRemote (same file:204-233). Never fetch the first 50 then filter in memory. Mark completed or failed repo steps, but do not stamp a skipped running repo or a step cut short at the dispatch cap; warn and continue if a stamp fails.\nReviewHeadDispatcher reports attempts before dispatch, keeps per-head dedupe/fencing, sorts PRs, and currently uses pollMs for staleBefore and lookup windows (apps/api/src/fleet/reviews/review-head-dispatcher.ts:20-35,56-76,101-117). Rename the option and related private parameters to claimStaleMs without changing claim fencing or error outcomes. Draft/fork/enablement skips remain (same file:174-179). FleetReviewClaimService independently reads prReviewPollMs for busy/cutoff/findReviewJobIdBetween (apps/api/src/fleet/reviews/fleet-review-claim.service.ts:18-41); every one of these becomes prReviewClaimStaleMs so a 1440-minute repo interval cannot retain dead claims for a day. Preserve its exported claim API for other review callers and existing fence tests. Text search found old names in pass unit/GitLab tests, poller tests, dispatcher tests, claim tests, config tests/helper, repo interface/service tests, and integration repo-page tests; update these mechanical callers as part of their owning stories, not as a new story. Final removal is checked by typecheck/lint, never an acceptance criterion.\nReviewRepoScheduler must coordinate both poller tryRun and webhook request, keep only active entries, coalesce concurrent requests into one latest-hint follow-up, and release entries even on rejection. Do not inject FleetPrReviewPass back into the scheduler: bind the runner in pass.onModuleInit. runRepo itself executes the shared step under the writer and enabler contexts; scheduler ownership must not recursively acquire the same repo lock. A missing hinted head gets one injected 10-second sleep and one re-list, not repeated retries or a narrowed payload-only dispatch. The global rolling limiter counts attempts, including failed dispatches, at actual attempt time rather than only the pass start. Async passes for different repos can interleave after taking remaining snapshots; this is a concurrency risk to verify against the required shared cap, without adding a distributed lock, alternate queue, or new feature. The in-process design intentionally assumes one API process.\n\nWEBHOOK SECURITY AND SECRET LIFETIME\nVcsWebhookController provides the Public/RequiresGuard/Requires/runAsSystem precedent (apps/api/src/vcs/vcs-webhook.controller.ts:23-44,67-70), but its replay guard and payload validation are NOT copied. signedBytesOf prefers captured raw UTF-8 bytes and falls back to JSON serialization (apps/api/src/webhook-security/inbound-webhook-request.ts:17-21); raw capture is for application/json, so webhook UI explicitly instructs that content type. Global public routes must still declare a catalog key; PUBLIC_KEYS and the scope map currently contain vcs.webhook.ingest (apps/api/src/permissions/catalog.ts:41-53,406). Add fleet.webhook.ingest beside it and regenerate the role-matrix snapshot through the existing permission tooling. It is public access metadata, not a new assignable role permission. Both new controllers live in FleetReviewsModule, which currently has providers/imports and no controllers (apps/api/src/fleet/reviews/fleet-reviews.module.ts:30-50).\nAuthenticate before kill-switch/event filtering. GitHub unset secret is 404; bad HMAC is 401; absent event header after valid authentication is 400. Then accepted/no-op outcomes are all explicit HTTP 202 with the JsonResponse envelope. Lookup is provider github plus exact github.com host plus case-insensitive owner/name; compare installation ids safely against the stored bigint. Malformed authenticated JSON shapes must not throw or schedule work; do not pass them through parseInboundPayload, which would throw a 400. GitLab must return indistinguishable 401 answers for unknown repo/provider/secret/decryption/token failures, and select events from body.object_kind, not the event header. Never log secrets or pass plaintext/ciphertext into audit/activity payloads. Neither controller uses WebhookReplayGuard; per-head idempotence and shared limits are deliberate.\nGitLabRepoCredentials currently owns key checking, encryption/decryption, credential calls, and invalid-token marking (apps/api/src/fleet/git-broker/gitlab-repo-credentials.ts:72-94,120-161). Extend it with the webhook-secret store methods; the persistence adapter remains the only actual table reader/writer and uses PrismaService.client's transaction proxy (apps/api/src/fleet/git-broker/prisma-gitlab-credential.repository.ts:49-78). The repo summary derives encryptedWebhookSecret !== null locally and discards ciphertext, rather than exporting secret data in GitLabCredentialView. Preserve webhook secrets across ordinary read/write token rotations. Regeneration must use 32 random bytes/base64url (43 characters), encrypt with the existing VCS key, replace previous ciphertext, and write the credential change/audit atomically. The existing credentials route shows redeem header, global permission, pending path (apps/api/src/fleet/repos/fleet-repos.controller.ts:194-231). Unlike token-input rotation, this generated-secret command uses redeem: {} and omits BOTH redact and toResult: route-command.ts:30-31 documents that omitting toResult stores null. A pending approval must not generate a secret prematurely or persist one in ApprovalRequest.result. Keep the existing 422 missing-key exception; do not introduce a new crypto format.\n\nWEB UI AND REGRESSION ANCHORS\nThe admin repos page currently loads rows then project labels on mount, never automatically checks every forge, and replaces a row on saved events (apps/web/pages/admin/fleet/repos.vue:44-83,98,163-170). Load review settings once separately, render the new instance card above the table, and pass saved settings to every auto-review dialog without triggering extra per-repo requests. Preserve admin-only failures and explicit check-all behavior. useFleetRepos returns pending/saved unions using permissionKey to identify an approval response (apps/web/composables/useFleetRepos.ts:9-10,84-99); new calls follow that API envelope/pending convention, with separate result types for settings and secret payloads. Add FleetReviewSettings and four repo fields in apps/web/lib/fleet-types.ts:164-190, adjusting typed fixtures as needed.\nRepoAutoReview currently has only repo props, uses vee-validate/zod, permission-gates its switch, sends today's exact enable/disable bodies, and emits saved only after applied changes (apps/web/components/fleet/RepoAutoReview.vue:29-53). Preserve untouched timing omission and existing profiles/cost validation. Timing draft and persisted effective timing are intentionally distinct: GitLab webhook affordances resolve the saved trigger against the loaded instance settings, not an unsaved select. Use permission fleet.repo.credentials.update for the secret button, never the review configure key. RepoGitlabCredentialsDialog illustrates pending responses and resetting local sensitive state (apps/web/components/fleet/RepoGitlabCredentialsDialog.vue:80-137). Keep a returned webhook secret ephemeral; erase on close/reopen and do not put it in shared composable state/localStorage. GitHub URL appears only on the instance card. Add matching en/zh keys in the specified namespaces. UI work must preserve existing token-based styling and native-confirm prohibition; consult docs/ux/redesign/MASTER-PLAN.md:35-44 if changing layout and update its status/decision log when applicable, without creating a documentation-only story.\n\nTESTS AND VERIFICATION PLAN\nUS-001: extend config/env tests, add pure timing/URL tests, and add a nullable migration/default assertion to the existing repository integration spec. US-002: add settings service/controller/repository tests and real HTTP approval/audit tests; extend fleet-repo-auto-review-route.integration.spec.ts, which already supplies PG fixtures, global grants and approval helpers (apps/api/test/integration/fleet/fleet-repo-auto-review-route.integration.spec.ts:20-93). Keep route-command variant counts and fleet-openapi.contract.spec.ts property expectations current. US-003: adapt the existing repo integration suite's provider/soft-delete/page regressions (fleet-repo-auto-review.integration.spec.ts:31-95), poller lifecycle tests, dispatcher/claim tests, and both pass harnesses. The existing pass harness constructs the class directly and simulates onAttempt (apps/api/src/fleet/reviews/fleet-pr-review.pass.spec.ts:46-89); update it so attempts are actually reported rather than inferred from returned counts. US-004: deferred promises/fake clocks cover scheduler overlap/dirty/latest hint/cleanup and rolling-window boundaries; injected sleep removes real waits. Retain enabler action-context assertions and GitLab listing tests. US-005/006: signed HTTP payload integration tests, provider lookups, public catalog/snapshot contracts, uniform denials, killed/malformed/ignored deliveries, credential encryption/rotation, redeem-null-result and audit behavior. Do not require reachable GitHub/GitLab or real forge calls. US-007/008: Jest mountSfc harness with API stubs, both locales, permission sets, pending results, invalid minutes, exact request bodies, and dialog reset. Existing web tests assert exact untouched bodies (apps/web/tests/components/repo-auto-review.spec.ts:72-82,94-105); page API mocks currently return a repo page for every non-project GET (apps/web/tests/pages/admin-fleet-repos.spec.ts:66-86), so explicitly handle /fleet/review-settings.\nModule wiring stays unit-only/no database: extend apps/api/src/fleet/reviews/fleet-reviews.module.spec.ts:34-100 to resolve new providers/controllers and the exported settings service with external collaborators stubbed. DB-backed tests belong under test/integration and use canRunDbTests/KODA_DB_TESTS=1; skipped sandbox suites do not verify persistence. Run scoped DB tests outside the sandbox against a private/test database and serialize reset-based suites. Use existing bootHttpApp listener, never a second listen. Generated nax acceptance files are run through each app's documented config/runner and never edited or copied. Root typecheck/lint are final quality gates, not ACs. Security override selects three-session-tdd for config secret handling, authorization, system-writer/credential integration and permission-gated UI. Each story's tests are part of implementation rather than separate test stories.\n\nRISKS AND ROLLOUT\nThe principal risks are SQL/helper timing drift and LIMIT-before-filter starvation; inherited-vs-stored trigger validation mistakes; lost relation summaries/ciphertext leakage; constructor/DI cycles; concurrent limiter snapshots; stamp failures preventing progress; malformed payloads failing before 202; and generated secrets being persisted in approval results or lingering after dialog close. Deploy the additive migration and regenerate Prisma before the new code, keep both global switches and per-repo opt-in behavior, configure the public base including /api, and provision GitHub's environment secret/manual GitLab hooks. Legacy poll env values no longer control timing and must produce a clear one-time warning. A missing singleton requires no migration seed. External ingress and byte-exact Nuxt proxy delivery are deferred live checks when the host becomes reachable; if proxy bytes change, configure an API-direct webhook public URL. CLI and runner are untouched. All analysis and migration guidance is context, not an extra story.\n\nREFINEMENT AUDIT\nEnumerated all 101 numbered spec acceptance criteria against the draft: US-001 AC1-14, US-002 AC1-12, US-003 AC1-13, US-004 AC1-14, US-005 AC1-14, US-006 AC1-15, US-007 AC1-9 and US-008 AC1-10 remain the first corresponding entries in their original stories, with preconditions and trailing qualifiers intact. The stale-claim criterion now names its observable lookup call rather than only saying stale. Every story already has a negative-path criterion; no extra story or dependency change is necessary. Additional mandatory criteria come from the failure table and narrowly scoped regression checks required by this refinement: persisted default-off, token-rotation compatibility, no automatic page-mount forge checks, and unchanged dialog request bodies. All 14 out-of-scope items remain verbatim, including their story-specific prefixes. All spec-recommended context files fit their existing lists and were retained; no story reads its own new output as context. Lowered routing complexity for additive schema/config helpers, specified in-process scheduling, and the existing dialog extension while retaining the required security test isolation. New test files in expectedFiles are deliberate outputs for new behavior, not presumed existing helpers. No runtime verification was performed during the PRD audit.",
+  "outOfScope": [
+    "A PR or issue comment command to call the bot (G6, D5 option b).",
+    "Registering the GitLab webhook automatically; the admin pastes the URL and secret.",
+    "Rejecting replayed webhook deliveries; a replay only runs an idempotent per-repo pass under the shared dispatch limit.",
+    "A public ingress or tunnel for koda-test; the webhook live check waits until koda is reachable.",
+    "Reviewing on events other than PR opened, reopened, new commits and ready for review.",
+    "Running the review pass in more than one API process; the scheduler and limiter are in-process.",
+    "Turning auto-review on by default or changing who may enable it.",
+    "A CLI command or a regenerated CLI client (`apps/cli/src/generated/`); only `openapi.json` is regenerated, as in earlier fleet features. The CLI does not call these routes.",
+    "Showing webhook delivery history in the UI.",
+    "Redeeming an approved secret request from the auto-review dialog; it is redeemed where the GitLab credential rotation is.",
+    "US-004 only: debouncing a burst of events beyond the per-repo single-flight with one follow-up run and the head-SHA claim.",
+    "US-005 only: GitHub events from a second App sharing the secret are rejected only by the `installation.id` check.",
+    "US-005 only: asserting that secrets never appear in log output; the code never passes a secret to a logger.",
+    "US-006 only: asserting that secrets never appear in log output; the code never passes a secret to a logger."
+  ],
+  "routingProfile": "native-codex-ds"
+}

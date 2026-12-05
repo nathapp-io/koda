@@ -4,7 +4,7 @@ import { FleetPrReviewPass } from './fleet-pr-review.pass';
 import { FleetPrReviewPoller } from './fleet-pr-review.poller';
 
 type ReviewPass = Pick<FleetPrReviewPass, 'run'>;
-type PollerConfig = Pick<IFleetConfig, 'sweepEnabled' | 'prReviewEnabled' | 'prReviewPollMs'>;
+type PollerConfig = Pick<IFleetConfig, 'sweepEnabled' | 'prReviewEnabled' | 'prReviewTickMs' | 'prReviewLegacyPollMsSet'>;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -24,7 +24,7 @@ describe('FleetPrReviewPoller', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     pass = { run: vi.fn().mockResolvedValue(undefined) };
-    config = { sweepEnabled: true, prReviewEnabled: true, prReviewPollMs: 1234 };
+    config = { sweepEnabled: true, prReviewEnabled: true, prReviewTickMs: 1234, prReviewLegacyPollMsSet: false };
     poller = new FleetPrReviewPoller(pass, config);
   });
 
@@ -101,6 +101,56 @@ describe('FleetPrReviewPoller', () => {
     config.sweepEnabled = false;
     poller.onModuleInit();
 
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('US-003 AC-1: a 60000 ms tick schedules the pass every 60000 ms', async () => {
+    config.prReviewTickMs = 60_000;
+    poller.onModuleInit();
+
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(pass.run).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(pass.run).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(pass.run).toHaveBeenCalledTimes(2);
+  });
+
+  it('US-003 AC-10: warns once at init when FLEET_PR_REVIEW_POLL_MS is set, naming FLEET_PR_REVIEW_TICK_MS', () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockClear();
+    config.prReviewLegacyPollMsSet = true;
+
+    poller.onModuleInit();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const message = String(warn.mock.calls[0][0]);
+    expect(message).toContain('FLEET_PR_REVIEW_TICK_MS');
+  });
+
+  it('US-003 AC-10: a set FLEET_PR_REVIEW_POLL_MS does not change the scheduled interval', () => {
+    const intervalSpy = vi.spyOn(globalThis, 'setInterval');
+    config.prReviewLegacyPollMsSet = true;
+    config.prReviewTickMs = 60_000;
+
+    poller.onModuleInit();
+
+    expect(intervalSpy).toHaveBeenCalledWith(expect.any(Function), 60_000);
+  });
+
+  it.each<[string, (config: PollerConfig) => void]>([
+    ['prReviewEnabled is false', (c) => { c.prReviewEnabled = false; }],
+    ['sweepEnabled is false', (c) => { c.sweepEnabled = false; }],
+  ])('US-003 AC-10: still warns about the legacy variable at init when %s', (_name, disable) => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockClear();
+    config.prReviewLegacyPollMsSet = true;
+    disable(config);
+
+    poller.onModuleInit();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('FLEET_PR_REVIEW_TICK_MS');
+    // The warning says the variable is ignored; it does not start a poller that the gates keep off.
     expect(vi.getTimerCount()).toBe(0);
   });
 });

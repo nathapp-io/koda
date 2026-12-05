@@ -8,7 +8,7 @@ describe('FleetReposService.disableAutoReview', () => {
   const service = () => new FleetReposService(
     repo as never, {} as never, {} as never, {} as never, {} as never,
     { gitlabBotName: 'koda-fleet' } as never, { record: vi.fn() } as never, tx as never,
-    audit as never, {} as never,
+    audit as never, {} as never, { webPublicUrl: null } as never,
   );
   const disable = (reason = 'enabler_lost_access') => service().disableAutoReview('r1', reason, 'u1');
 

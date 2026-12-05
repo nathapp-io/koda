@@ -26,6 +26,24 @@ describe('useFleetRepos', () => {
     expect(fleet.hasMore.value).toBe(true)
   })
 
+  test('review settings GET and PATCH use the specified routes and preserve pending approvals', async () => {
+    const settings = { trigger: 'interval', intervalMinutes: 5, githubWebhookUrl: null, githubWebhookConfigured: true, webhookBaseUrl: null }
+    const get = jest.fn(async () => settings)
+    const patch = jest.fn()
+      .mockImplementationOnce(async () => settings)
+      .mockImplementationOnce(async () => ({ id: 'approval-1', permissionKey: 'fleet.repo.review.configure' }))
+    withApi({ get, patch })
+    const { useFleetRepos } = await import(composablePath)
+    const fleet = useFleetRepos()
+
+    expect(await fleet.getReviewSettings()).toEqual(settings)
+    expect(await fleet.setReviewSettings({ trigger: 'instant', intervalMinutes: 5 })).toEqual({ kind: 'saved', settings })
+    expect(await fleet.setReviewSettings({ trigger: 'interval', intervalMinutes: 10 })).toEqual({ kind: 'pending', request: { id: 'approval-1', permissionKey: 'fleet.repo.review.configure' } })
+    expect(get).toHaveBeenCalledWith('/fleet/review-settings')
+    expect(patch).toHaveBeenNthCalledWith(1, '/fleet/review-settings', { trigger: 'instant', intervalMinutes: 5 })
+    expect(patch).toHaveBeenNthCalledWith(2, '/fleet/review-settings', { trigger: 'interval', intervalMinutes: 10 })
+  })
+
   test('loadProjects keeps id, slug and name', async () => {
     const get = jest.fn(async () => [{ id: 'p1', slug: 'koda', name: 'Koda', key: 'KODA' }])
     withApi({ get })

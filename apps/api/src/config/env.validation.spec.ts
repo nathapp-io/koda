@@ -33,6 +33,14 @@ describe('env validation', () => {
     expect(() => validate({ ...REQUIRED, LIVE_HEARTBEAT_MS: '100.0' })).toThrow();
   });
 
+  it('AC-8: rejects a GitHub App webhook secret shorter than 16 characters', () => {
+    expect(() => validate({ ...REQUIRED, GITHUB_APP_WEBHOOK_SECRET: 'x'.repeat(15) })).toThrow('GITHUB_APP_WEBHOOK_SECRET');
+  });
+
+  it('AC-9: rejects a PR review tick below 10000 ms', () => {
+    expect(() => validate({ ...REQUIRED, FLEET_PR_REVIEW_TICK_MS: '5000' })).toThrow('FLEET_PR_REVIEW_TICK_MS');
+  });
+
   it('rejects out-of-range PR review polling and dispatch settings', () => {
     expect(() => validate({ ...REQUIRED, FLEET_PR_REVIEW_POLL_MS: '59999' })).toThrow();
     expect(() => validate({ ...REQUIRED, FLEET_PR_REVIEW_MAX_DISPATCH: '0' })).toThrow();

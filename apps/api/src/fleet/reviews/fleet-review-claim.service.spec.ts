@@ -22,7 +22,7 @@ describe('FleetReviewClaimService', () => {
       removeStalePending: vi.fn().mockResolvedValue(true), findPrincipalAccess: vi.fn(),
     };
     jobs = { findReviewJobIdBetween: vi.fn().mockResolvedValue(null) };
-    service = new FleetReviewClaimService(repository, { prReviewPollMs: 60_000 }, jobs as never);
+    service = new FleetReviewClaimService(repository, { prReviewClaimStaleMs: 60_000 }, jobs as never);
   });
 
   it('AC-1: returns the inserted claim id', async () => {
@@ -89,6 +89,42 @@ describe('FleetReviewClaimService', () => {
   });
   it('AC-11: existing event service export remains', () => {
     expect(Reflect.getMetadata('exports', FleetReviewsModule)).toContain(FleetReviewEventsService);
+  });
+
+  /**
+   * US-003: the stale-claim window is its own setting (`prReviewClaimStaleMs`), decoupled from how
+   * often the pass runs, so a claim younger than one window is busy and an older one is stale.
+   */
+  describe('US-003 stale-claim window', () => {
+    const staleWindow = 300_000;
+    const now = new Date('2026-01-01T12:00:00.000Z');
+
+    beforeEach(() => {
+      service = new FleetReviewClaimService(repository, { prReviewClaimStaleMs: staleWindow }, jobs as never);
+      vi.mocked(repository.insertPending).mockResolvedValue(null);
+    });
+
+    it('US-003 AC-12: a pending claim created 200000 ms ago is busy', async () => {
+      vi.mocked(repository.findHead).mockResolvedValue(row({ createdAt: new Date(now.getTime() - 200_000) }));
+
+      await expect(service.claimHead('repo-1', 12, 'h1', now)).resolves.toEqual({ kind: 'busy' });
+      expect(jobs.findReviewJobIdBetween).not.toHaveBeenCalled();
+      expect(repository.removeStalePending).not.toHaveBeenCalled();
+    });
+
+    it('US-003 AC-13: a pending claim created 400000 ms ago is stale and looks for its job in a 300000 ms window', async () => {
+      const createdAt = new Date(now.getTime() - 400_000);
+      vi.mocked(repository.findHead).mockResolvedValue(row({ createdAt }));
+      vi.mocked(repository.insertPending).mockResolvedValueOnce(null).mockResolvedValueOnce(row({ id: 'claim-2' }));
+
+      await expect(service.claimHead('repo-1', 12, 'h1', now)).resolves.toEqual({ kind: 'claimed', claimId: 'claim-2' });
+      expect(repository.insertPending).toHaveBeenCalledTimes(2);
+      expect(jobs.findReviewJobIdBetween).toHaveBeenCalledWith(
+        'repo-1', 12, createdAt, new Date(createdAt.getTime() + staleWindow),
+      );
+      // The window's end follows the claim, not the pass time: 300000 ms after the claim was created.
+      expect(jobs.findReviewJobIdBetween.mock.calls[0][3].getTime()).toBe(createdAt.getTime() + 300_000);
+    });
   });
 
   /**

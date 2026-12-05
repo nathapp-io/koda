@@ -5,6 +5,7 @@ import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { ACTIVE_STATES, TERMINAL_STATES } from '../jobs/job-state';
+import type { FleetReviewSettingValue } from '../reviews/review-timing';
 import type { RuleOverrideInput } from './rule-override';
 import type {
   AutoReviewPatch,
@@ -28,7 +29,9 @@ const RULE_OVERRIDE_SUMMARY_SELECT = {
 
 /**
  * The GitLab credential columns a repo row carries: the connection's health, never its secrets.
- * The encrypted tokens stay in the table, where only the credential store reads them.
+ * The encrypted tokens stay in the table, where only the credential store reads them; the webhook
+ * secret is read as the one boolean that says whether it exists (US-002), so a listing can offer
+ * "Regenerate" without a route that hands the ciphertext out.
  */
 const GITLAB_CREDENTIAL_SELECT = {
   gitlabProjectId: true,
@@ -39,6 +42,7 @@ const GITLAB_CREDENTIAL_SELECT = {
   writeTokenExpiresAt: true,
   readTokenInvalidAt: true,
   writeTokenInvalidAt: true,
+  encryptedWebhookSecret: true,
 } as const;
 
 /**
@@ -81,9 +85,22 @@ interface RuleOverrideSummaryRow {
 /** A repo row with the rule-override summary relation, when the query asked for it. */
 type FleetRepoRow = Prisma.FleetRepoGetPayload<object> & {
   ruleOverride?: RuleOverrideSummaryRow | null;
-  gitlabCredential?: GitLabCredentialView | null;
+  gitlabCredential?: GitLabCredentialRow | null;
   project?: FleetRepoProjectView | null;
 };
+
+/**
+ * The GitLab credential columns a repo read asks for: the health of the connection plus the source of
+ * the "has a webhook secret" boolean. The encrypted secret is read here and dropped by
+ * {@link toCredentialView}, so the domain record carries the answer and never the ciphertext.
+ */
+type GitLabCredentialRow = Omit<GitLabCredentialView, 'webhookSecretSet'> & { encryptedWebhookSecret: string | null };
+
+/** The GitLab connection of a repo without its secrets: the webhook secret becomes its presence. */
+function toCredentialView(row: GitLabCredentialRow): GitLabCredentialView {
+  const { encryptedWebhookSecret, ...health } = row;
+  return { ...health, webhookSecretSet: encryptedWebhookSecret !== null };
+}
 
 /** The summary a stored override row answers, or null when the repo has none. */
 function toSummary(row: RuleOverrideSummaryRow | null | undefined): RuleOverrideSummary | null {
@@ -147,10 +164,11 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
   }
 
   private toDomain(row: FleetRepoRow): FleetRepoRecord {
-    return { ...row, autoReviewMaxCostUsd: row.autoReviewMaxCostUsd.toFixed(4),
+    return { ...row, autoReviewTrigger: row.autoReviewTrigger ?? null, autoReviewIntervalMinutes: row.autoReviewIntervalMinutes ?? null,
+      autoReviewLastPolledAt: row.autoReviewLastPolledAt ?? null, autoReviewMaxCostUsd: row.autoReviewMaxCostUsd.toFixed(4),
       autoReviewEnabledByType: row.autoReviewEnabledByType === 'USER' || row.autoReviewEnabledByType === 'AGENT' ? row.autoReviewEnabledByType : null,
       ruleOverride: toSummary(row.ruleOverride),
-      gitlabCredential: row.gitlabCredential ?? null,
+      gitlabCredential: row.gitlabCredential === undefined || row.gitlabCredential === null ? null : toCredentialView(row.gitlabCredential),
       project: row.project ?? null };
   }
 
@@ -190,6 +208,34 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
       where: { provider, owner: { equals: owner, mode: 'insensitive' }, name: { equals: name, mode: 'insensitive' } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
+    return row ? this.toDomain(row) : null;
+  }
+
+  /**
+   * US-005: the GitHub repo a review delivery names by its `repository.full_name` (`owner/name`). The
+   * two segments compare case-insensitively — a forge's event and a registered row do not agree on
+   * case — and only rows of GitHub's own host are matched: a delivery signed with the instance's App
+   * secret comes from github.com, so a GitLab row (or a GitHub Enterprise one) that happens to carry
+   * the same owner and name is not the repo it names.
+   *
+   * The comparison is literal case-insensitive equality (`LOWER(a) = LOWER(b)`) and never Prisma's
+   * `mode: 'insensitive'`, which compiles to `ILIKE`: there a `_` in a repo name such as `foo_bar` is
+   * a wildcard that also matches `fooXbar`, so a delivery could resolve to a repo it did not name.
+   * One row is read (the oldest, `id` as the tiebreak), so a name that repeats cannot scan the table.
+   */
+  async findGithubByFullName(owner: string, name: string): Promise<FleetRepoRecord | null> {
+    const ids = await this.db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id" FROM "FleetRepo"
+      WHERE "provider" = 'github'
+        AND (LOWER("host") = LOWER('https://github.com'::text) OR LOWER("host") = LOWER('https://github.com/'::text))
+        AND LOWER("owner") = LOWER(${owner}::text)
+        AND LOWER("name") = LOWER(${name}::text)
+      ORDER BY "createdAt" ASC, "id" ASC
+      LIMIT 1
+    `);
+    const id = ids[0]?.id;
+    if (id === undefined) return null;
+    const row = await this.db.fleetRepo.findUnique({ where: { id } });
     return row ? this.toDomain(row) : null;
   }
 
@@ -246,19 +292,53 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
     return row ? this.toDomain(row) : null;
   }
 
-  async findAutoReviewPage(limit: number): Promise<FleetRepoRecord[]> {
-    const rows = await this.db.fleetRepo.findMany({
-      where: {
-        autoReview: true,
-        project: { deletedAt: null },
-        OR: [
-          { provider: 'github', githubInstallationId: { not: null } },
-          { provider: 'gitlab', gitlabCredential: { isNot: null } },
-        ],
-      },
-      orderBy: { id: 'asc' }, take: limit,
+  /**
+   * US-003: the repos due for an auto-review pass at `now`, in the order the pass should take them.
+   *
+   * The due rule is one statement, because it is the answer and not a page the caller filters: the
+   * eligible rows of today's provider/credential filter whose last poll is null or at least their
+   * backup interval old. `backupIntervalMinutes` mirrors `effectiveReviewTiming` in SQL — the repo's
+   * own minutes while its effective trigger is `interval`, else the instance minutes — so a repo on
+   * `instant` (or with no per-repo timing) falls back to the instance interval.
+   *
+   * The order is last-polled ascending with nulls first, then id: the longest-waiting repo goes first,
+   * so repos past the page limit cannot starve behind rows that keep coming due. Rows are replayed in
+   * that order after hydration, so the SQL order survives the second read.
+   */
+  async findDueAutoReviewPage(now: Date, setting: FleetReviewSettingValue, limit: number): Promise<FleetRepoRecord[]> {
+    const effectiveTrigger = Prisma.sql`CASE WHEN r."autoReviewTrigger" IN ('instant', 'interval') THEN r."autoReviewTrigger" ELSE ${setting.trigger}::text END`;
+    const backupMinutes = Prisma.sql`CASE WHEN (${effectiveTrigger}) = 'interval' AND r."autoReviewIntervalMinutes" IS NOT NULL
+      THEN r."autoReviewIntervalMinutes" ELSE ${setting.intervalMinutes}::int END`;
+    const ids = await this.db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT r."id" AS "id"
+      FROM "FleetRepo" AS r
+      JOIN "Project" AS p ON p."id" = r."projectId"
+      LEFT JOIN "FleetRepoGitlabCredential" AS c ON c."repoId" = r."id"
+      WHERE r."autoReview" = TRUE
+        AND p."deletedAt" IS NULL
+        AND (
+          (r."provider" = 'github' AND r."githubInstallationId" IS NOT NULL)
+          OR (r."provider" = 'gitlab' AND c."repoId" IS NOT NULL)
+        )
+        AND (
+          r."autoReviewLastPolledAt" IS NULL
+          OR r."autoReviewLastPolledAt" <= ${now}::timestamptz - ((${backupMinutes}) * INTERVAL '1 minute')
+        )
+      ORDER BY r."autoReviewLastPolledAt" ASC NULLS FIRST, r."id" ASC
+      LIMIT ${limit}
+    `);
+    if (ids.length === 0) return [];
+    const rows = await this.db.fleetRepo.findMany({ where: { id: { in: ids.map((row) => row.id) } }, take: limit });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.flatMap(({ id }) => {
+      const row = byId.get(id);
+      return row === undefined ? [] : [this.toDomain(row)];
     });
-    return rows.map((row) => this.toDomain(row));
+  }
+
+  /** US-003: stamps the repo as polled at `at`, so the due rule waits one backup interval before taking it again. */
+  async markAutoReviewPolled(id: string, at: Date): Promise<void> {
+    await this.db.fleetRepo.update({ where: { id }, data: { autoReviewLastPolledAt: at } });
   }
 
   async findPage(filters: { projectId?: string }, page: IPageOption): Promise<IPageResult<FleetRepoRecord>> {
