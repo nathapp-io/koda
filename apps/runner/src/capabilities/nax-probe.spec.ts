@@ -252,6 +252,7 @@ describe('NaxCapabilityProbe (design §3.2, D98-D101)', () => {
       threadImages: true,
       threadMcp: true,
       threadPublishPr: true,
+      threadSteer: true,
       approvals: { relay: true },
     });
     expect(warnings).toEqual([]);
@@ -546,6 +547,7 @@ describe('NaxCapabilityProbe provider vault (C10 US-010)', () => {
       threadImages: true,
       threadMcp: true,
       threadPublishPr: true,
+      threadSteer: true,
       approvals: { relay: true },
     });
   });
