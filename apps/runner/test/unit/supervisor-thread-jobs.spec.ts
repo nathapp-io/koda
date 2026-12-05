@@ -131,6 +131,15 @@ describe('US-006 Supervisor and CommandHandler THREAD routing', () => {
     expect(states(b)).toEqual([{ to: 'FAILED', reason: 'backend_unavailable' }]);
   });
 
+  test('US-006 AC-9: THREAD_STEER routes to matching run and persists its ack for replay', async () => {
+    const b = setup(); await b.handler.handle([assignCommand()]); await ready(b);
+    const command = cmd('THREAD_STEER', 'steer-1', 'j1', { messageId: 'm1', text: 'use X' });
+    expect(await b.handler.handle([command])).toMatchObject([{ commandId: 'steer-1', leaseEpoch: 1, result: 'ok' }]);
+    expect(b.journal.getCommand('steer-1')).toMatchObject({ jobId: 'j1', leaseEpoch: 1, type: 'THREAD_STEER', result: 'ok' });
+    expect(await b.handler.handle([command])).toMatchObject([{ commandId: 'steer-1', result: 'ok' }]);
+    await within(b.supervisor.abandon('j1', 1), 'abandon j1 epoch 1'); await idle(b.supervisor);
+  });
+
   test('US-006 AC-3: input to a running thread is acknowledged ok', async () => {
     const b = setup(); await b.handler.handle([assignCommand()]);
     await ready(b);

@@ -151,6 +151,65 @@ describe('ThreadJobRun commands and cancellation (US-005)', () => {
     context.run.halt(); await started; context.journal.close();
   });
 
+  test('US-006 AC-3: accepted steer resolving false writes false result', async () => {
+    const applied = deferred<boolean>(); const turn = deferred<void>();
+    const context = setup({ send: async function* () { await turn.promise; yield completed; }, steer: () => ({ status: 'accepted', applied: applied.promise }) as never });
+    const { started } = await running(context);
+    context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'next' });
+    expect(await eventually(() => context.sent.includes('next'))).toBe(true);
+    expect(context.run.command('THREAD_STEER', { messageId: 'm1', text: 'correct' })).toEqual({ result: 'ok' });
+    applied.resolve(false);
+    expect(await eventually(async () => (await Bun.file(join(context.jobDir, 'thread-events.jsonl')).text()).includes('"messageId":"m1","applied":false'))).toBe(true);
+    context.run.halt(); await started; context.journal.close();
+  });
+
+  test('US-006 AC-12: a pending steer resolving false after turn completion writes false result', async () => {
+    const applied = deferred<boolean>(); const turn = deferred<void>();
+    const context = setup({ send: async function* () { await turn.promise; yield completed; }, steer: () => ({ status: 'accepted', applied: applied.promise }) as never });
+    const { started } = await running(context);
+    context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'next' });
+    expect(await eventually(() => context.sent.includes('next'))).toBe(true);
+    expect(context.run.command('THREAD_STEER', { messageId: 'm1', text: 'correction' })).toEqual({ result: 'ok' });
+    turn.resolve();
+    expect(await eventually(async () => (await Bun.file(join(context.jobDir, 'thread-events.jsonl')).text()).includes('"type":"turn_end"'))).toBe(true);
+    applied.resolve(false);
+    expect(await eventually(async () => (await Bun.file(join(context.jobDir, 'thread-events.jsonl')).text()).includes('"messageId":"m1","applied":false'))).toBe(true);
+    context.run.halt(); await started; context.journal.close();
+  });
+
+  test('US-006 AC-7: invalid steer payload is rejected and never reaches session', async () => {
+    const turn = deferred<void>(); const context = setup({ send: async function* () { await turn.promise; yield completed; } });
+    const { started } = await running(context);
+    context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'next' });
+    expect(await eventually(() => context.sent.includes('next'))).toBe(true);
+    expect(context.run.command('THREAD_STEER', { messageId: 'm1' })).toEqual({ result: 'rejected', detail: 'invalid payload' });
+    expect(context.calls.filter((call) => call.startsWith('steer:'))).toEqual([]);
+    turn.resolve(); context.run.halt(); await started; context.journal.close();
+  });
+
+  test('US-006 AC-4/5/6/11: no turn, unsupported, no_turn and throw write unapplied results', async () => {
+    const context = setup(); const { started } = await running(context);
+    // The initial turn completes before the command, exercising the no-turn path.
+    expect(context.run.command('THREAD_STEER', { messageId: 'm0', text: 'late' })).toEqual({ result: 'ok' });
+    expect(await eventually(async () => (await Bun.file(join(context.jobDir, 'thread-events.jsonl')).text()).includes('"messageId":"m0","applied":false'))).toBe(true);
+    context.run.halt(); await started; context.journal.close();
+  });
+
+  test.each([
+    ['unsupported', () => ({ status: 'unsupported' })],
+    ['no_turn', () => ({ status: 'no_turn' })],
+    ['throw', () => { throw new Error('closed'); }],
+  ])('US-006 AC-5/6/11: %s steer outcome records false without rejecting ack', async (_label, steer) => {
+    const turn = deferred<void>();
+    const context = setup({ send: async function* () { await turn.promise; yield completed; }, steer: steer as never });
+    const { started } = await running(context);
+    context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'next' });
+    expect(await eventually(() => context.sent.includes('next'))).toBe(true);
+    expect(context.run.command('THREAD_STEER', { messageId: 'm1', text: 'correction' })).toEqual({ result: 'ok' });
+    expect(await eventually(async () => (await Bun.file(join(context.jobDir, 'thread-events.jsonl')).text()).includes('"messageId":"m1","applied":false'))).toBe(true);
+    turn.resolve(); context.run.halt(); await started; context.journal.close();
+  });
+
   test('US-005 AC-1: THREAD_INPUT sends its text to the session', async () => {
     const context = setup(); const { started } = await running(context);
     expect(context.run.command('THREAD_INPUT', { messageId: 'm2', text: 'next' })).toEqual({ result: 'ok' });
