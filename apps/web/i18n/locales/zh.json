@@ -1477,6 +1477,14 @@
         "pinInRepoLock": "请在仓库锁定文件中固定此工具。",
         "withheldOmitted": "另有 {count} 个被拦截的工具未显示。"
       },
+      "todo": {
+        "title": "待办 {done}/{total} 已完成",
+        "status": {
+          "completed": "已完成",
+          "in_progress": "进行中",
+          "pending": "未开始"
+        }
+      },
       "detail": {
         "title": "线程",
         "unavailable": "此线程不可用，或你无权访问。",

@@ -1477,6 +1477,14 @@
         "pinInRepoLock": "Pin this tool in the repository lock file.",
         "withheldOmitted": "{count} additional withheld tools omitted."
       },
+      "todo": {
+        "title": "Todo {done}/{total} done",
+        "status": {
+          "completed": "Done",
+          "in_progress": "In progress",
+          "pending": "Not started"
+        }
+      },
       "detail": {
         "title": "Thread",
         "unavailable": "This thread is unavailable or you do not have access to it.",

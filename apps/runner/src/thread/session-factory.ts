@@ -253,6 +253,7 @@ export class ThreadSessionFactory {
         ...(thread.mode === 'full' ? { bashApproval: 'raw' as const } : {}),
         model: effort === undefined ? model : `${model}[${effort}]`,
         carryHistoryAcrossModels: true,
+        todo: true,
         hostPorts: {
           protectedPaths: {
             gitExcludePathspecs: [],

@@ -288,7 +288,7 @@ describe('ThreadJobRun preparation (US-003)', () => {
     run.halt(); await starting;
     const lines = (await readFile(join(jobDir, 'thread-events.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as { type: string; messageId?: string });
     const consumed = lines.findIndex((line) => line.type === 'input_consumed' && line.messageId === 'm1');
-    const firstSessionEvent = lines.findIndex((line) => !['session_started', 'input_consumed'].includes(line.type));
+    const firstSessionEvent = lines.findIndex((line) => !['session_started', 'input_consumed', 'todo_list'].includes(line.type));
     expect(consumed).toBeGreaterThanOrEqual(0);
     expect(firstSessionEvent).toBeGreaterThan(consumed);
     context.journal.close();
@@ -323,8 +323,8 @@ describe('ThreadJobRun stream startup and cancellation (US-004)', () => {
     await run.start('prepare');
     expect(streamPending).toBe(true);
     const lines = await streamLines();
-    expect(lines.map((line) => line.type)).toEqual(['session_started', 'session_closed']);
-    expect(lines[1]?.reason).toBe('cancelled');
+    expect(lines.map((line) => line.type)).toEqual(['session_started', 'todo_list', 'session_closed']);
+    expect(lines[2]?.reason).toBe('cancelled');
     // The initial message was never consumed: the close landed before the first turn.
     expect(sent).toBeUndefined();
     expect(lines.some((line) => line.type === 'input_consumed')).toBe(false);

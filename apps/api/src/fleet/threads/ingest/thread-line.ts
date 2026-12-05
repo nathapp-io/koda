@@ -164,6 +164,13 @@ export interface McpStatusThreadWithheldEntry {
   description: string;
 }
 
+export interface TodoListThreadLine {
+  type: 'todo_list';
+  source: 'tool' | 'acp';
+  items: { text: string; status: 'pending' | 'in_progress' | 'completed' }[];
+  at?: string;
+}
+
 /**
  * thread-mcp US-008: the runner's MCP status for the session it just opened (protocol `ThreadMcpStatusLine`), parsed
  * as untrusted input. Every field is re-derived here, so the fold only ever sees bounded, well-typed entries.
@@ -222,7 +229,7 @@ export interface DiscardFailedThreadLine {
 
 export type WriteThreadLine = WriteDocThreadLine | PublishedThreadLine | PublishFailedThreadLine | DiscardedThreadLine | DiscardFailedThreadLine;
 
-export type ThreadLine = InputConsumedThreadLine | SteerResultThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | McpStatusThreadLine | WriteThreadLine;
+export type ThreadLine = InputConsumedThreadLine | SteerResultThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | TodoListThreadLine | McpStatusThreadLine | WriteThreadLine;
 export type ParsedThreadLine = ThreadLine | { bad: true } | { ignored: true };
 
 /**
@@ -392,9 +399,68 @@ const MCP_SOURCES: ReadonlySet<unknown> = new Set(['repo', 'project']);
 const MCP_TRANSPORTS: ReadonlySet<unknown> = new Set(['stdio', 'http']);
 const MCP_STATES: ReadonlySet<unknown> = new Set(['attached', 'dropped']);
 const MCP_LOCK_REASONS: ReadonlySet<unknown> = new Set(['absent-from-lock', 'schema-changed']);
+const TODO_MAX_ITEMS = 30;
+const TODO_MAX_TEXT = 200;
+const TODO_STATUSES: ReadonlySet<unknown> = new Set(['pending', 'in_progress', 'completed']);
+/**
+ * An ISO 8601 instant as the runner writes it (`2026-12-05T08:00:00.000Z`), optionally with an offset. The calendar
+ * fields are captured so the day can be checked against the month (see `isIsoTimestamp`).
+ */
+const ISO_TIMESTAMP_RE = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+/** The days each month has, February excepted (it depends on the year). */
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+/** The Gregorian leap rule: every 4 years, except centuries, which leap only every 400. */
+const isLeapYear = (year: number): boolean => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+const daysInMonth = (year: number, month: number): number =>
+  month === 2 && isLeapYear(year) ? 29 : MONTH_DAYS[month - 1];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * thread-todo: an ISO instant only. A todo list's time becomes the stored `updatedAt`, so a value `Date.parse`
+ * accepts but that is not an instant (`December 5, 2026`, a bare date) is dropped and the fold stamps its own time.
+ *
+ * The day has to exist in the month and year the timestamp names: `Date.parse` normalises `2026-02-29` to 1 March and
+ * `2026-02-30` to 2 March, so it alone would publish an impossible date as the stored `updatedAt` (B2). Month and day
+ * `00` are rejected the same way, before `Date.parse` can complain (`2026-00-05T...` is `NaN` there anyway).
+ */
+const isIsoTimestamp = (value: unknown): value is string => {
+  if (!isString(value)) return false;
+  const match = ISO_TIMESTAMP_RE.exec(value);
+  if (match === null) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return false;
+  return !Number.isNaN(Date.parse(value));
+};
+
+/**
+ * thread-todo: the item text is stored in the `ChatThread.todos` JSONB column, which cannot hold an unpaired
+ * surrogate — `JSON.stringify` writes it as a lone `\udXXX` escape and the JSONB parser rejects the whole statement,
+ * failing the entire fold transaction and every line in it. The runner's text arrives already cut to
+ * `TODO_MAX_TEXT` UTF-16 code units by the agent, so a cut through an astral character leaves the high half behind;
+ * replacing a lone surrogate with U+FFFD keeps the line storable (and its length, so the bounds still hold).
+ */
+function storableTodoText(value: string): string {
+  let result = '';
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = index + 1 < value.length ? value.charCodeAt(index + 1) : Number.NaN;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        result += value[index] + value[index + 1];
+        index += 1;
+        continue;
+      }
+      result += '\uFFFD';
+      continue;
+    }
+    result += code >= 0xdc00 && code <= 0xdfff ? '\uFFFD' : value[index];
+  }
+  return result;
+}
 
 /** Cuts a string to `max` characters by code point, so a surrogate pair is never split. */
 const cutTo = (value: string, max: number): string =>
@@ -453,6 +519,22 @@ function parseMcpStatus(value: Record<string, unknown>): McpStatusThreadLine {
   };
   if (isIntegerAtLeastZero(value.withheldOmitted)) line.withheldOmitted = value.withheldOmitted;
   if (isIsoDate(value.at)) line.at = value.at;
+  return line;
+}
+
+/** Strictly validates the bounded whole-list todo event; unlike MCP entries, malformed elements reject the line. */
+function parseTodoList(value: Record<string, unknown>): TodoListThreadLine | null {
+  if (value.source !== 'tool' && value.source !== 'acp') return null;
+  if (!Array.isArray(value.items) || value.items.length > TODO_MAX_ITEMS) return null;
+  const items: TodoListThreadLine['items'] = [];
+  for (const item of value.items) {
+    if (!isRecord(item) || !isString(item.text) || !TODO_STATUSES.has(item.status)) return null;
+    const text = storableTodoText(item.text.trim());
+    if (text.length < 1 || text.length > TODO_MAX_TEXT) return null;
+    items.push({ text, status: item.status as TodoListThreadLine['items'][number]['status'] });
+  }
+  const line: TodoListThreadLine = { type: 'todo_list', source: value.source, items };
+  if (isIsoTimestamp(value.at)) line.at = value.at;
   return line;
 }
 
@@ -554,6 +636,8 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
       return isCommitSha(value.tipSha) ? withRunnerAt({ type: 'discarded', tipSha: value.tipSha }, value.at) : { bad: true };
     case 'discard_failed':
       return isNonEmptyString(value.reason, REASON_MAX) ? withRunnerAt({ type: 'discard_failed', reason: value.reason }, value.at) : { bad: true };
+    case 'todo_list':
+      return parseTodoList(value) ?? { bad: true };
     case 'mcp_status':
       return parseMcpStatus(value);
     default:

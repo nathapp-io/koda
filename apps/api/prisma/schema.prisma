@@ -1556,6 +1556,7 @@ model ChatThread {
   preApproval     Json? // { userId, at (ISO), costCapUsd }
   pendingQuestion Json? // { requestId, text, expiresAt }; written by B2
   session         Json? // S5a: the thread's session state, folded from the thread stream
+  todos           Json? // thread-todo: { items, source, updatedAt } | null
   writtenPaths    String[]  @default([]) // S5a write path: distinct paths write_doc touched (capped at 200)
   publishedSha    String? // S5a write path: the sha of the last publish
   specPublished   Boolean   @default(false) // S5a write path: a publish has carried the feature spec

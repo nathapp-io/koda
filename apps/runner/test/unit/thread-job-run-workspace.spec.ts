@@ -134,8 +134,8 @@ describe('ThreadJobRun WORKSPACE stream startup and cancellation (US-004)', () =
     await context.run.start('prepare');
     const lines = (await readFile(join(jobDir, 'thread-events.jsonl'), 'utf8')).trim().split('\n')
       .map((line) => JSON.parse(line) as { type: string; reason?: string });
-    expect(lines.map((line) => line.type)).toEqual(['session_started', 'session_closed']);
-    expect(lines[1]?.reason).toBe('cancelled');
+    expect(lines.map((line) => line.type)).toEqual(['session_started', 'todo_list', 'session_closed']);
+    expect(lines[2]?.reason).toBe('cancelled');
     expect(stateEvents(context.journal)).toEqual(['RUNNING', 'UPLOADING', 'CANCELLED']);
     expect(context.journal.getJob(jobId, leaseEpoch)?.doneAt).not.toBeNull();
     const stamped = context.journal.pendingEvents(jobId, leaseEpoch, 100).length;

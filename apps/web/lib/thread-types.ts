@@ -86,6 +86,17 @@ export interface ThreadMcpStatus {
   withheldOmitted?: number
 }
 
+export interface ThreadTodoItem {
+  text: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
+export interface ThreadTodos {
+  items: ThreadTodoItem[]
+  source: 'tool' | 'acp'
+  updatedAt: string
+}
+
 /** The thread's session as the thread stream last folded it (chat-thread.domain.ts `ThreadSession`). */
 export interface ThreadSession {
   jobId: string
@@ -202,6 +213,8 @@ export interface ThreadDto {
   tokens: ThreadTokens | null
   specPath: string | null
   pendingQuestion: ThreadPendingQuestion | null
+  /** Current agent-authored plan; optional for payloads from an older API. */
+  todos?: ThreadTodos | null
   /**
    * The answerable session approvals the thread waits on, oldest first (thread-agents-modes US-007). Optional here for
    * the same reason as `pendingActions`: a payload written before the feature renders no approval card.

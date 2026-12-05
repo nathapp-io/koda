@@ -535,6 +535,7 @@ export class ThreadJobRun {
     this.events.transition('RUNNING', undefined, { pid: null, pgid: null, branch: null });
     await this.createStream(thread, opened.resumed, prepared.stale === true);
     this.writeMcpStatus(opened);
+    this.writeTodoList(thread, opened);
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
     this.livePublish = new ThreadLivePublish({
       publish: this.deps.host.publish ?? publishThreadDocs,
@@ -630,6 +631,7 @@ export class ThreadJobRun {
     this.events.transition('RUNNING', undefined, { pid: null, pgid: null, branch: null });
     await this.createStream(thread, opened.resumed, false);
     this.writeMcpStatus(opened);
+    this.writeTodoList(thread, opened);
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
     this.startHeartbeat();
     this.startInitialTurn(thread);
@@ -788,6 +790,28 @@ export class ThreadJobRun {
   private writeMcpStatus(opened: Extract<ThreadOpenResult, { ok: true }>): void {
     if (opened.mcp === undefined) return;
     this.writer?.mcpStatus(opened.mcp.status);
+  }
+
+  /** Writes the current restored plan, or clears an earlier session's plan on a fresh open. */
+  private writeTodoList(
+    thread: ThreadAssign,
+    opened: Extract<ThreadOpenResult, { ok: true }>,
+  ): void {
+    const source = thread.backend.kind === 'acp' ? 'acp' : 'tool';
+    let items: readonly { text: string; status: 'pending' | 'in_progress' | 'completed' }[];
+    if (!opened.resumed) {
+      items = [];
+    } else {
+      try {
+        const restored = opened.session.todos?.();
+        if (restored === undefined || restored.length === 0) return;
+        items = restored;
+      } catch {
+        // A transcript todo reader is optional; a bad restore must not prevent the session from reaching RUNNING.
+        return;
+      }
+    }
+    this.writer?.event({ type: 'todo_list', source, items, at: Date.prototype.toISOString.call(this.deps.now()) });
   }
 
   /** US-010: the thread's exposure, beside its transcript in the runner's home, on this run's injected clock. */
