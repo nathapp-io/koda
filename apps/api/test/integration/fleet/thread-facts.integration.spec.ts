@@ -126,14 +126,15 @@ describeIntegration('fleet thread facts (PG, US-001)', () => {
     expect(data<{ sendRefusal: string | null }>(res).sendRefusal).toBe('closing');
   });
 
-  it('US-001 AC7: answers sendRefusal turnRunning while a user message is pending and the job runs', async () => {
+  it('US-001 AC7 (thread-steer US-002): answers sendRefusal null while a user message is pending and the job runs', async () => {
     const id = await newThread();
     await threadJob(id, { state: 'RUNNING', leaseEpoch: 1 });
     await prisma.chatMessage.create({ data: {
       threadId: id, seq: 1, role: 'user', authorUserId: world.ids.dev, content: 'hi', status: 'pending',
     } });
     const res = await getThread(id)(world.tokens.dev).expect(200);
-    expect(data<{ sendRefusal: string | null }>(res).sendRefusal).toBe('turnRunning');
+    // thread-steer US-002: a send during a turn steers or waits, so the detail refuses nothing there.
+    expect(data<{ sendRefusal: string | null }>(res).sendRefusal).toBeNull();
   });
 
   it('US-001 AC8: answers the same costCap refusal to a VIEWER member (viewer-independent)', async () => {

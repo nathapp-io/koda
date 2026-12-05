@@ -28329,7 +28329,8 @@
               "runnerOffline",
               "runnerOutdated",
               "closing",
-              "turnRunning"
+              "turnRunning",
+              "inputQueueFull"
             ],
             "type": "string"
           },
@@ -29334,7 +29335,8 @@
               "runnerOffline",
               "runnerOutdated",
               "closing",
-              "turnRunning"
+              "turnRunning",
+              "inputQueueFull"
             ],
             "type": "string"
           },

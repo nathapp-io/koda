@@ -20,7 +20,6 @@ import { threadCapabilityMisfit, threadModeMisfit, THREAD_MISFIT_ORDER, type Thr
 import { isRunnerOnline } from '../common/runner-online';
 import { DuplicateActiveJobError, FLEET_JOB_REPOSITORY, type IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import { ACTIVE_STATES } from '../jobs/job-state';
-import { THREAD_MIN_PROTOCOL_VERSION } from './thread-send-rules';
 import { FleetActivityService } from '../activity/fleet-activity.service';
 import { PlacementService } from '../jobs/placement.service';
 import { RunnerNotifier } from '../jobs/runner-notifier';
@@ -29,7 +28,7 @@ import { jobGateKeys } from '../budgets/budget-rules';
 import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
-import { sendRefusal, type ThreadSendRefusal } from './thread-send-rules';
+import { sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
 import { allocateThreadSeq, repoThreadFields, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
@@ -37,7 +36,7 @@ import type { ThreadSkillSource } from '../../skills/skill-catalog.domain';
 import { MAX_PENDING_ACTIONS } from '../assistant/requests/assistant-action-request.domain';
 import { DELIVERABLE_STATUSES, MAX_DELIVERED_NOTES, deliveryText } from '../assistant/actions/outcome-delivery';
 import { requestOutcomeNote } from '../assistant/requests/request-outcome-note';
-import type { ChatThreadKind, ThreadAction, ThreadMode, ThreadBackend } from '../common/thread-jobs';
+import type { ChatThreadKind, ThreadAction, ThreadMode, ThreadBackend, ThreadSteerPayload } from '../common/thread-jobs';
 import { THREAD_LIMITS } from '../common/thread-jobs';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { threadAuditKey } from './thread-audit';
@@ -50,8 +49,26 @@ const TERMINAL_JOB_STATES: string[] = ['COMPLETED', 'FAILED', 'CANCELLED', 'CRAS
 const mapThreadKind = (kind: string | null | undefined): ChatThreadKind =>
   (kind === 'PROJECT' || kind === 'WORKSPACE' ? kind : 'REPO');
 
-/** A budget refusal carries the paused policy so the 409 names its scope. */
-type SendRefusalResult = { refusal: 'budgetPaused'; pausedPolicy: BudgetPolicyRecord } | { refusal: Exclude<ThreadSendRefusal, 'budgetPaused'> | null; pausedPolicy: null };
+/** thread-steer US-002: the stored backend's kind (`native` or `acp`); a row with no readable backend steers nothing. */
+const backendKindOf = (backend: unknown): string => {
+  const kind = (backend as { kind?: unknown } | null)?.kind;
+  return typeof kind === 'string' ? kind : '';
+};
+
+/**
+ * thread-steer US-002: the send refusal plus the facts the steer rule reads, so the rule reuses what the refusal
+ * already queried instead of asking again. `openTurn` is a `pending` or `streaming` message (a turn really running);
+ * `closeRequested` is a `THREAD_CLOSE` queued at the job's lease epoch. A budget refusal carries the paused policy so
+ * the 409 names its scope.
+ */
+type SendRefusalResult =
+  | { refusal: 'budgetPaused'; pausedPolicy: BudgetPolicyRecord; openTurn: boolean; closeRequested: boolean }
+  | {
+    refusal: Exclude<ThreadSendRefusal, 'budgetPaused'> | null;
+    pausedPolicy: null;
+    openTurn: boolean;
+    closeRequested: boolean;
+  };
 
 /**
  * thread-publish-pr US-005: the cap a thread with no repository reports. No dispatch is allowed on it (US-006
@@ -250,7 +267,13 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       id: thread.id, kind: thread.kind, status: thread.status, runnerId: thread.runnerId, repoId: thread.repoId, projectId,
       costUsd: new Prisma.Decimal(thread.costUsd), maxCostUsd: new Prisma.Decimal(thread.maxCostUsd),
     }, job);
-    return result.refusal;
+    // thread-steer US-002: a send is no longer refused while a turn runs (it steers or waits), so `turnRunning` is
+    // reported as null here. A thread at the queued-input cap answers `inputQueueFull`, which no send path returns.
+    if (result.refusal !== null && result.refusal !== 'turnRunning') return result.refusal;
+    const queued = await this.prisma.client.chatMessage.count({
+      where: { threadId: thread.id, status: { in: [...THREAD_QUEUED_INPUT_STATUSES] } },
+    });
+    return queued >= THREAD_QUEUED_INPUT_LIMIT ? 'inputQueueFull' : null;
   }
 
   async messages(threadId: string, afterSeq: number, limit: number): Promise<ChatMessageRecord[]> {
@@ -639,7 +662,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
 
         const refused = await this.sendRefusalFor(thread, currentAfterLock);
         if (refused.refusal === 'budgetPaused') throw new BudgetPausedException(refused.pausedPolicy);
-        if (refused.refusal) throw this.refusalException(refused.refusal);
+        // thread-steer US-002: `turnRunning` is no longer a refusal for a send — the steer rule below decides whether
+        // the message steers the running turn or waits for the next one. Every other refusal still answers first.
+        if (refused.refusal !== null && refused.refusal !== 'turnRunning') throw this.refusalException(refused.refusal);
         const active = await this.activeThreadJob(thread.id);
         if (active && (active.command !== 'THREAD' || active.action === 'PUBLISH' || active.action === 'DISCARD')) {
           throw new ConflictAppException({}, 'threads.busy');
@@ -667,10 +692,23 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
           }
         }
 
+        // thread-steer US-002: the steer rule. It runs when a turn is in flight, the thread's job holds it, or the
+        // thread already carries queued input — so a new send never overtakes queued messages, including in the moment
+        // between a `turn_end` and the waiting check. Every check above ran first, and both the queue cap and the
+        // status choice happen here, under the same thread and job locks as the write below.
+        const queued = await this.queuedInput(thread.id);
+        const queuedStatus = refused.refusal === 'turnRunning' || queued.count > 0
+          ? await this.queuedInputStatus(thread, currentAfterLock, queued, {
+            hasImages: imageIds.length > 0, openTurn: refused.openTurn, closeRequested: refused.closeRequested,
+          })
+          : null;
+        // A steered or waiting message starts no turn: it stays `pending` only when this send does.
+        const status = queuedStatus ?? 'pending';
+
         // A completed out-of-band message can sit at or above the counter, so the shared allocator takes the higher.
         const seq = await allocateThreadSeq(this.prisma.client, thread.id);
         const messageRow = await this.prisma.client.chatMessage.create({ data: {
-          threadId: thread.id, seq, role: 'user', status: 'pending', authorUserId: input.userId,
+          threadId: thread.id, seq, role: 'user', status, authorUserId: input.userId,
           // Permissions P1 US-001: the sender's type from the action context; an agent's send is the agent's message.
           authorType: actorTypeFor(input.userId),
           clientMessageId: input.clientMessageId, content: input.text,
@@ -682,6 +720,20 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
           threadId: thread.id, messageId: messageRow.id, projectId: imageProjectId, senderId: input.userId, imageIds,
         });
         const message: ChatMessageRecord = { ...this.mapMessage(messageRow), images: attached.map(toMessageImage) };
+        // thread-steer US-002: a steered or waiting message takes no outcome notes — the message that starts a turn
+        // delivers them (US-004). A steer goes to the running turn at its lease epoch; a waiting message queues
+        // nothing and is started later by the waiting check.
+        if (queuedStatus !== null) {
+          const steerRunner = queuedStatus === 'steering' && currentAfterLock?.state === 'RUNNING' ? currentAfterLock.runnerId : null;
+          if (steerRunner && currentAfterLock) {
+            const payload: ThreadSteerPayload = { messageId: message.id, text: input.text };
+            await this.jobs.createCommand({ runnerId: steerRunner, jobId: currentAfterLock.id, type: FleetCommandType.THREAD_STEER, leaseEpoch: currentAfterLock.leaseEpoch, payload });
+          }
+          await this.audit.record({ key: threadAuditKey('message', input.scope.kind === 'workspace'), resourceType: 'thread', resourceId: thread.id, projectId: thread.projectId, summary: `message ${message.id}` });
+          return steerRunner
+            ? { kind: 'done' as const, result: { message, jobId: null, deduplicated: false }, notifyRunnerId: steerRunner }
+            : { kind: 'done' as const, result: { message, jobId: null, deduplicated: false } };
+        }
         // 2aw-D3: the outcome hand-off, inside the same transaction, after the message exists and before either
         // branch. The stored message keeps the plain `input.text`.
         const handoffText = await this.deliverOutcomeNotes(thread.id, message.id, input.text);
@@ -742,8 +794,55 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return text;
   }
 
-  /** The facts `sendRefusal` judges, read under the thread and job locks. Writes nothing. */
-  private async sendRefusalFor(thread: { id: string; kind?: string; status: string; costUsd: Prisma.Decimal; maxCostUsd: Prisma.Decimal; runnerId: string | null; projectId: string; repoId: string | null }, job: { id: string; state: string; leaseEpoch: number } | null): Promise<SendRefusalResult> {
+  /** thread-steer US-002: the queued input of a thread — how many messages hold it, and whether one is `waiting`. */
+  private async queuedInput(threadId: string): Promise<{ count: number; hasWaiting: boolean }> {
+    const [count, waiting] = await Promise.all([
+      this.prisma.client.chatMessage.count({ where: { threadId, status: { in: [...THREAD_QUEUED_INPUT_STATUSES] } } }),
+      this.prisma.client.chatMessage.findFirst({ where: { threadId, status: 'waiting' }, select: { id: true } }),
+    ]);
+    return { count, hasWaiting: waiting !== null };
+  }
+
+  /**
+   * thread-steer US-002: how a send that must not start a turn right now is stored — `steering` when the turn that is
+   * running can take it, `waiting` when it cannot — or 409 `threads.inputQueueFull` past the queue cap. Reads only: the
+   * caller writes the status and, for a steer, the command. Runs under the thread and job locks.
+   */
+  private async queuedInputStatus(
+    thread: { backend: unknown },
+    job: { id: string; state: string; runnerId: string | null } | null,
+    queued: { count: number; hasWaiting: boolean },
+    send: { hasImages: boolean; openTurn: boolean; closeRequested: boolean },
+  ): Promise<'steering' | 'waiting'> {
+    if (queued.count >= THREAD_QUEUED_INPUT_LIMIT) throw new ConflictAppException({}, 'threads.inputQueueFull');
+    const steers = steersRunningTurn({
+      backendKind: backendKindOf(thread.backend),
+      hasImages: send.hasImages,
+      openTurn: send.openTurn,
+      job: job ? { state: job.state, hasRunner: Boolean(job.runnerId), closeRequested: send.closeRequested } : null,
+      runnerSteers: job?.runnerId ? await this.runnerSteers(job.runnerId) : false,
+      hasWaiting: queued.hasWaiting,
+    });
+    return steers ? 'steering' : 'waiting';
+  }
+
+  /** thread-steer US-002: whether the job's runner advertised `threadSteer` (untrusted input, so exactly `true`). */
+  private async runnerSteers(runnerId: string): Promise<boolean> {
+    const runner = await this.prisma.client.runner.findUnique({ where: { id: runnerId }, select: { capabilities: true } });
+    return (runner?.capabilities as { threadSteer?: unknown } | null)?.threadSteer === true;
+  }
+
+  /** The facts `sendRefusal` judges, read under the thread and job locks. Writes nothing.
+   *
+   * thread-steer US-002: `countQueued` also counts a `steering` or `waiting` message as a turn in flight, so an action
+   * that must not run between a turn and its queued follow-up (mode change, publish) sees it. Sends leave it off: for
+   * them queued input is not a refusal, and `sendMessage` applies the steer rule on the facts returned here.
+   */
+  private async sendRefusalFor(
+    thread: { id: string; kind?: string; status: string; costUsd: Prisma.Decimal; maxCostUsd: Prisma.Decimal; runnerId: string | null; projectId: string; repoId: string | null },
+    job: { id: string; state: string; leaseEpoch: number } | null,
+    options: { countQueued?: boolean } = {},
+  ): Promise<SendRefusalResult> {
     // PROJECT and WORKSPACE threads own no repo, so their budget gate uses the home project's anchor (S5b-R13);
     // a project without a fleet repo gates no repo scope at all. The missing anchor is not a send refusal (US-004).
     const gateRepoId = mapThreadKind(thread.kind) !== 'REPO' ? (await this.anchorRepoFor(thread.projectId))?.id ?? null : thread.repoId;
@@ -751,17 +850,23 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     const pausedPolicy = pauses.match(jobGateKeys({ projectId: thread.projectId, repoId: gateRepoId, pinnedRunnerId: thread.runnerId }));
     const runnerRow = thread.runnerId ? await this.prisma.client.runner.findUnique({ where: { id: thread.runnerId }, select: { lastSeenAt: true, protocolVersion: true } }) : null;
     const closeCommand = job ? await this.prisma.client.fleetCommand.findFirst({ where: effectiveCloseWhere(job.id, job.leaseEpoch), select: { id: true } }) : null;
-    const turnInFlight = await this.prisma.client.chatMessage.findFirst({ where: { threadId: thread.id, status: { in: ['pending', 'streaming'] } }, select: { id: true } });
+    const [openTurn, queuedInput] = await Promise.all([
+      this.prisma.client.chatMessage.findFirst({ where: { threadId: thread.id, status: { in: [...THREAD_OPEN_MESSAGE_STATUSES] } }, select: { id: true } }),
+      options.countQueued
+        ? this.prisma.client.chatMessage.findFirst({ where: { threadId: thread.id, status: { in: [...THREAD_QUEUED_INPUT_STATUSES] } }, select: { id: true } })
+        : null,
+    ]);
     const refusal = sendRefusal({
       threadsEnabled: this.config.threadsEnabled,
       status: thread.status, costUsd: thread.costUsd, maxCostUsd: thread.maxCostUsd,
       pausedPolicy,
       runner: runnerRow ? { online: isRunnerOnline(runnerRow.lastSeenAt, new Date(), this.config.runnerOfflineSec), protocolVersion: runnerRow.protocolVersion } : null,
       job: job ? { state: job.state, closeRequested: closeCommand !== null } : null,
-      turnInFlight: turnInFlight !== null,
+      turnInFlight: openTurn !== null || queuedInput !== null,
     });
-    if (refusal === 'budgetPaused' && pausedPolicy) return { refusal: 'budgetPaused', pausedPolicy };
-    return { refusal, pausedPolicy: null };
+    const facts = { openTurn: openTurn !== null, closeRequested: closeCommand !== null };
+    if (refusal === 'budgetPaused' && pausedPolicy) return { refusal: 'budgetPaused', pausedPolicy, ...facts };
+    return { refusal, pausedPolicy: null, ...facts };
   }
 
   private refusalException(refusal: Exclude<ThreadSendRefusal, 'budgetPaused'>): Error {
@@ -773,6 +878,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       case 'runnerOutdated': return new ConflictAppException({}, 'threads.runnerOutdated');
       case 'closing': return new ConflictAppException({}, 'threads.closing');
       case 'turnRunning': return new ConflictAppException({}, 'threads.turnRunning');
+      case 'inputQueueFull': return new ConflictAppException({}, 'threads.inputQueueFull');
     }
   }
 
