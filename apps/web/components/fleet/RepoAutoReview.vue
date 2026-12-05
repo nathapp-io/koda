@@ -64,7 +64,7 @@ let secretSession = 0
 const effectiveTrigger = computed(() => props.repo.autoReviewTrigger ?? props.reviewSettings?.trigger ?? 'interval')
 const effectiveInterval = computed(() => props.repo.autoReviewTrigger === 'interval' && props.repo.autoReviewIntervalMinutes != null
   ? props.repo.autoReviewIntervalMinutes : props.reviewSettings?.intervalMinutes ?? 5)
-const defaultTimingLabel = computed(() => effectiveTrigger.value === 'instant'
+const defaultTimingLabel = computed(() => props.reviewSettings?.trigger === 'instant'
   ? t('fleet.repos.reviewTiming.instant')
   : t('fleet.repos.reviewTiming.everyMinutes', { minutes: props.reviewSettings?.intervalMinutes ?? 5 }))
 const showGitlabWebhook = computed(() => props.repo.provider === 'gitlab' && effectiveTrigger.value === 'instant')

@@ -113,6 +113,14 @@ describe('FleetRepoAutoReview', () => {
     expect(app.one('[data-testid="review-trigger"]')?.props.value).toBe('default')
     app.unmount()
   })
+  test('Follow default labels the instance interval despite a saved instant repo override', async () => {
+    const { app } = mounted({ current: repo({ autoReview: true, autoReviewTrigger: 'instant' }), settings: { trigger: 'interval', intervalMinutes: 5, webhookBaseUrl: null, githubWebhookUrl: null, githubWebhookConfigured: false } })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    const defaultOption = app.find('option').find((option) => option.props.value === 'default')
+    expect(defaultOption && app.textOf(defaultOption)).toBe('Follow default (Every 5 minutes)')
+    expect(app.one('[data-testid="review-trigger"]')?.props.value).toBe('instant')
+    app.unmount()
+  })
   test.each([
     ['AC-2', 'interval', 30, 'interval', 30],
     ['AC-3', 'instant', null, 'instant', null],
