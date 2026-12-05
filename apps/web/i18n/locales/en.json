@@ -2779,6 +2779,7 @@
     "tickets": {
       "title": "Fleet runs",
       "dispatch": "Dispatch",
+      "startThread": "Start thread",
       "viaFleet": "via fleet",
       "pr": "PR",
       "unlink": "Unlink",

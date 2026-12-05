@@ -2779,6 +2779,7 @@
     "tickets": {
       "title": "集群运行",
       "dispatch": "派发",
+      "startThread": "开始线程",
       "viaFleet": "来自集群",
       "pr": "PR",
       "unlink": "取消关联",

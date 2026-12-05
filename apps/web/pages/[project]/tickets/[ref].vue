@@ -7,6 +7,7 @@ import TicketProperties from '~/components/TicketProperties.vue'
 import TicketFleetRuns from '~/components/TicketFleetRuns.vue'
 import TicketWatchButton from '~/components/TicketWatchButton.vue'
 import { isLinkableTicket, ticketDispatchQuery } from '~/lib/fleet-ticket-links'
+import { ticketThreadStartLink } from '~/lib/ticket-thread-start'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
 import { isNotFoundError } from '~/lib/not-found'
@@ -243,6 +244,7 @@ const canDelete = computed(() => permissions.value.has('ticket.delete'))
 // C9 §3: unlinking a fleet run and dispatching a job are two separate keys.
 const canUnlinkFleetRun = computed(() => permissions.value.has('fleet.ticket-job.unlink'))
 const canDispatch = computed(() => permissions.value.has('fleet.job.dispatch'))
+const canCreateThread = computed(() => permissions.value.has('thread.create'))
 
 // C9 §4 (D461, P2): Dispatch needs `fleet.job.dispatch`, a fleet repo in the project, and an open
 // ticket.
@@ -268,6 +270,12 @@ const dispatchHref = computed(() => {
   const current = ticket.value
   if (!current || !canDispatch.value || !hasFleetRepo.value || !isLinkableTicket(current.status)) return null
   return { path: `/${slug}/fleet/dispatch`, query: ticketDispatchQuery(current) }
+})
+
+const threadHref = computed(() => {
+  const current = ticket.value
+  if (!current || !canCreateThread.value || !isLinkableTicket(current.status)) return null
+  return ticketThreadStartLink(slug, current.ref)
 })
 
 async function refetchAll() {
@@ -327,6 +335,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           :edit-priority="editState.priority"
           :edit-type="editState.type"
           :dispatch-href="dispatchHref"
+          :thread-href="threadHref"
           @start-edit="startEdit"
           @cancel-edit="cancelEdit"
           @save="saveEdit"

@@ -27,6 +27,8 @@ const props = defineProps<{
   editType: TicketType
   /** C9 D461: where Dispatch leads; null hides it (no permission, no fleet repo, or a closed ticket). */
   dispatchHref?: { path: string; query: Record<string, string> } | null
+  /** Where Start thread leads; null hides it when permission is missing or the ticket is closed. */
+  threadHref?: { path: string; query: Record<string, string> } | null
 }>()
 
 const emit = defineEmits<{
@@ -118,6 +120,14 @@ function onTitleInput(value: string | number): void {
           data-testid="ticket-fleet-dispatch"
         >
           {{ t('fleet.tickets.dispatch') }}
+        </NuxtLink>
+        <NuxtLink
+          v-if="!editing && threadHref"
+          :to="threadHref"
+          class="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm hover:bg-muted"
+          data-testid="ticket-start-thread"
+        >
+          {{ t('fleet.tickets.startThread') }}
         </NuxtLink>
         <Button v-if="!editing" variant="outline" size="sm" @click="emit('start-edit')">
           {{ t('common.edit') }}
