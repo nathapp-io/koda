@@ -69,6 +69,33 @@ describe('parseThreadLine todo_list lines (US-002)', () => {
     }
   });
 
+  it('AC-11: drops a timestamp whose day does not exist in the month it names', () => {
+    // `Date.parse` normalises `2026-02-29` to 1 March and `2026-02-30` to 2 March, so it cannot tell an impossible
+    // date from a real one; the fold publishes the string it receives as `updatedAt`, so the day has to be checked
+    // against the month and year the timestamp names (B2).
+    for (const at of ['2026-02-29T08:00:00Z', '2026-02-30T08:00:00.000Z', '2026-04-31T08:00:00.000Z', '2100-02-29T00:00:00Z']) {
+      expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [{ text: 'Fix it', status: 'pending' }], at }))).toEqual({
+        type: 'todo_list', source: 'tool', items: [{ text: 'Fix it', status: 'pending' }],
+      });
+    }
+  });
+
+  it('AC-11: keeps a leap day that exists, the century rule included', () => {
+    for (const at of ['2028-02-29T08:00:00Z', '2024-02-29T08:00:00.000Z', '2000-02-29T00:00:00Z', '2026-12-31T23:59:59Z', '2026-12-05T08:00:00+08:00']) {
+      expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [{ text: 'Fix it', status: 'pending' }], at }))).toEqual({
+        type: 'todo_list', source: 'tool', items: [{ text: 'Fix it', status: 'pending' }], at,
+      });
+    }
+  });
+
+  it('AC-11: drops a timestamp whose month or day field is zero', () => {
+    for (const at of ['2026-00-05T08:00:00Z', '2026-12-00T08:00:00Z']) {
+      expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [{ text: 'Fix it', status: 'pending' }], at }))).toEqual({
+        type: 'todo_list', source: 'tool', items: [{ text: 'Fix it', status: 'pending' }],
+      });
+    }
+  });
+
   it('replaces a lone surrogate left by the agent\'s cut at the 200-code-unit bound with U+FFFD', () => {
     // The ACP agent cuts item text at TODO_MAX_TEXT (200 UTF-16 code units), which can split an astral character and
     // leave a lone high surrogate. PostgreSQL JSONB cannot store one, and the whole fold transaction would fail (B1).
