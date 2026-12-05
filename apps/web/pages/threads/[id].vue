@@ -177,6 +177,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
           :decide="onDecideApproval"
         />
       </div>
+      <FleetThreadsThreadTodoPanel :todos="controller.thread.value.todos" />
       <FleetThreadsThreadComposer
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend: isCreator })"
         :show-stop="homePermissions.permissions.value.hasOwn('thread.stop') && turnRunning"
