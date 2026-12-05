@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { THREAD_SPEC_PUBLISHED, type ThreadSpecPublishedEvent } from './thread-spec-published.event';
+import { THREAD_WAITING_CHECK, type ThreadWaitingCheckEvent } from '../thread-waiting-check.event';
 import { randomUUID } from 'node:crypto';
 import { AuditRecorder } from '../../../audit/audit-recorder.service';
 import { runAsSystem } from '../../../action-context/action-context';
@@ -18,7 +19,7 @@ import {
   appendPendingApproval, readPendingApprovals, removePendingApproval, type ThreadPendingApproval,
 } from '../domain/pending-approvals';
 import { ACTIVE_STATES, isTerminal } from '../../jobs/job-state';
-import type { ApprovalRequestedThreadLine, AssistantThreadLine, McpStatusThreadLine, QuestionThreadLine, SessionThreadLine, ThreadLine, ToolThreadLine, UsageThreadLine } from './thread-line';
+import type { ApprovalRequestedThreadLine, AssistantThreadLine, McpStatusThreadLine, QuestionThreadLine, SessionThreadLine, SteerResultThreadLine, ThreadLine, ToolThreadLine, UsageThreadLine } from './thread-line';
 import { writeLinePatch, type WriteFoldPatch, type WriteLine } from './thread-write-fold';
 import { foldMcpStatusLine, mcpStatusOf } from './mcp-status-fold';
 import { ProjectMcpService } from '../../../projects/mcp/project-mcp.service';
@@ -91,6 +92,10 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
   async fold(batch: ThreadIngestBatch): Promise<FoldResult> {
     let spendKeys: string[] = [];
     const publications: ThreadSpecPublishedEvent[] = [];
+    // thread-steer US-003: the thread a batch left something waiting for, coalesced to one check per batch. A
+    // `session_closed` / `session_failed` line never sets it: the job is still RUNNING then, and its own terminal
+    // transition asks for the check once it has ended, so a batch is never sent to a closing session.
+    let waitingCheck: string | null = null;
     // Permissions P2 US-007: the transcript, its cost mirror rows and the session fields *are* the domain rows a
     // runner's stream produces, so the whole transaction body is bookkeeping. The `turn_end` entry still counts —
     // bookkeeping drops writes only, never entries recorded through AuditRecorder.
@@ -127,7 +132,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
               continue;
             }
             if (line.type === 'input_consumed') {
-              await this.foldInputConsumed(threadId, line.messageId);
+              for (const consumed of await this.foldInputConsumed(threadId, line.messageId)) messageIds.add(consumed);
               messageIds.add(line.messageId);
             }
             else if (isToolLine(line)) {
@@ -178,9 +183,17 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
               threadChanged = folded.changed || threadChanged;
               if (folded.changed) changedTurns.add(line.turnId);
             }
-            // thread-steer US-001: `steer_result` parses, but folding it (a `steering` message becomes `steered` or
-            // `waiting`) is US-003's change. Until then the line is skipped without touching a message, like an
-            // unknown line, and the cursor still advances past it.
+            // thread-steer US-003: the turn's verdict on a steer. `applied: true` completes it as `steered`; `false`
+            // leaves it `waiting` for the next turn, which is what asks for the waiting check below. A message that is
+            // no longer `steering` (a replay, or another thread's) takes no verdict.
+            else if (line.type === 'steer_result') {
+              const folded = await this.foldSteerResult(threadId, line);
+              if (folded.changed) {
+                messageIds.add(line.messageId);
+                threadChanged = true;
+              }
+              if (folded.waiting) waitingCheck = threadId;
+            }
             else if (isAssistantLine(line)) {
               if (line.type === 'turn_end') costChanged = await this.foldTurnEnd(batch, job, threadId, line) || costChanged;
               const skipped = await this.foldAssistantLine(batch, threadId, line);
@@ -192,7 +205,11 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
                 }));
               }
               if (!skipped && 'turnId' in line) {
-                if (line.type === 'turn_end') threadChanged = true;
+                if (line.type === 'turn_end') {
+                  threadChanged = true;
+                  // A finished turn is what a waiting message was waiting for.
+                  waitingCheck = threadId;
+                }
                 changedTurns.add(line.turnId);
                 if (line.type === 'text_delta') deltaText.set(line.turnId, (deltaText.get(line.turnId) ?? '') + line.text);
                 else messageEventTurns.add(line.turnId);
@@ -233,6 +250,13 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     if (result.costChanged) this.budgets.signal(spendKeys);
     // Best-effort, after commit and outside transcript bookkeeping. One failing listener must not
     // reject a committed fold or prevent emission of the batch's remaining publications.
+    if (waitingCheck) {
+      try {
+        await this.emitter.emitAsync(THREAD_WAITING_CHECK, { threadId: waitingCheck } satisfies ThreadWaitingCheckEvent);
+      } catch (error) {
+        this.logger.error(`thread ${waitingCheck} waiting check listener failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
     for (const event of publications) {
       try {
         await this.emitter.emitAsync(THREAD_SPEC_PUBLISHED, event);
@@ -366,12 +390,35 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     return rows[0]?.total ?? new Prisma.Decimal(0);
   }
 
-  private async foldInputConsumed(threadId: string, messageId: string): Promise<void> {
-    const message = await this.prisma.client.chatMessage.findUnique({ where: { id: messageId } });
+  /**
+   * thread-steer US-003: completes the message the runner consumed and every pending message joined to it. A joined
+   * message is `pending` with its lead — the turn reads the batch as one input — so the lead's consumption consumes the
+   * whole batch. Answers the messages it completed, for their live events. Caller holds the thread row lock.
+   */
+  private async foldInputConsumed(threadId: string, messageId: string): Promise<string[]> {
+    const db = this.prisma.client;
+    const message = await db.chatMessage.findUnique({ where: { id: messageId } });
     if (!message || message.threadId !== threadId || message.role !== 'user') throw new Error('input_consumed message does not belong to this thread');
-    if (message.status === 'pending') {
-      await this.prisma.client.chatMessage.update({ where: { id: message.id }, data: { status: 'complete' } });
-    }
+    const pending = await db.chatMessage.findMany({
+      where: { threadId, status: 'pending', OR: [{ id: message.id }, { batchLeadId: message.id }] },
+      select: { id: true },
+    });
+    if (!pending.length) return [];
+    await db.chatMessage.updateMany({ where: { id: { in: pending.map(({ id }) => id) } }, data: { status: 'complete' } });
+    return pending.map(({ id }) => id);
+  }
+
+  /**
+   * thread-steer US-003: folds the running turn's verdict on one steer. Only a `steering` message of this thread takes
+   * it — another thread's message, or a replay of a verdict already applied, changes nothing at all. `applied: false`
+   * leaves the message `waiting`, which is what the batch then asks the waiting check to start.
+   */
+  private async foldSteerResult(threadId: string, line: SteerResultThreadLine): Promise<{ changed: boolean; waiting: boolean }> {
+    const db = this.prisma.client;
+    const message = await db.chatMessage.findUnique({ where: { id: line.messageId }, select: { id: true, threadId: true, status: true } });
+    if (!message || message.threadId !== threadId || message.status !== 'steering') return { changed: false, waiting: false };
+    await db.chatMessage.update({ where: { id: message.id }, data: { status: line.applied ? 'steered' : 'waiting' } });
+    return { changed: true, waiting: !line.applied };
   }
 
   /** Folds one assistant-side line. Returns 1 when the line is bad (unknown or duplicate turn), else 0. */

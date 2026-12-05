@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma } from '../../../generated/prisma/client';
+import { THREAD_WAITING_CHECK } from '../thread-waiting-check.event';
 import { currentBookkeepingReason, openAuditScope, noteAuditEntry } from '../../../action-context/audit-coverage';
 import { PrismaThreadIngestRepository } from './prisma-thread-ingest.repository';
 import type { ThreadIngestBatch } from './domain/thread-ingest.domain';
@@ -9,18 +10,44 @@ import type { ThreadLine } from './thread-line';
 type Msg = {
   id: string; threadId: string; seq: number; jobId: string | null; turnId: string | null; role: string;
   content: string; status: string; errorReason: string | null; streamRound: number | null; streamRoundStart: number | null;
+  /** thread-steer: the message whose turn this waiting message was joined into. */
+  batchLeadId?: string | null;
   toolSummary?: unknown;
   pendingQuestion?: unknown;
 };
+
+/** The filters the fold issues on `ChatMessage`, as the fake reads them. */
+interface MsgWhere {
+  threadId?: string;
+  turnId?: string;
+  role?: string;
+  id?: string | { in: string[] };
+  batchLeadId?: string;
+  status?: string | { in: string[] };
+  OR?: Array<{ id?: string; batchLeadId?: string }>;
+  toolSummary?: { array_contains: unknown[] };
+}
+
+const statusMatches = (status: MsgWhere['status'], value: string): boolean =>
+  status === undefined || (typeof status === 'string' ? status === value : status.in.includes(value));
+
+const matchesWhere = (m: Msg, where: MsgWhere): boolean =>
+  (where.threadId === undefined || m.threadId === where.threadId)
+  && (where.turnId === undefined || m.turnId === where.turnId)
+  && (where.role === undefined || m.role === where.role)
+  && (where.batchLeadId === undefined || m.batchLeadId === where.batchLeadId)
+  && statusMatches(where.status, m.status)
+  && (where.id === undefined || (typeof where.id === 'string' ? m.id === where.id : where.id.in.includes(m.id)))
+  && (where.OR === undefined || where.OR.some((probe) =>
+    (probe.id === undefined || probe.id === m.id) && (probe.batchLeadId === undefined || probe.batchLeadId === m.batchLeadId)));
 
 /**
  * The rows a `findFirst` filter selects, newest seq first (the production approval query orders by seq desc). Honours
  * `toolSummary: { array_contains: [{ ... }] }` as Postgres JSON containment: an entry that has every key/value given.
  */
-function matching(messages: Msg[], where: { threadId: string; turnId?: string; role: string; toolSummary?: { array_contains: unknown[] } }): Msg[] {
+function matching(messages: Msg[], where: MsgWhere): Msg[] {
   return messages
-    .filter((m) => m.threadId === where.threadId && m.role === where.role)
-    .filter((m) => where.turnId === undefined || m.turnId === where.turnId)
+    .filter((m) => matchesWhere(m, where))
     .filter((m) => {
       if (where.toolSummary === undefined) return true;
       const entries = (m.toolSummary as Array<Record<string, unknown>> | undefined) ?? [];
@@ -67,11 +94,8 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
         if (where.id) return messages.find((m) => m.id === where.id) ?? null;
         return null;
       }),
-      findFirst: vi.fn(async ({ where }: { where: { threadId: string; turnId?: string; role: string; toolSummary?: { array_contains: unknown[] } } }) =>
-        matching(messages, where)[0] ?? null),
-      findMany: vi.fn(async ({ where }: { where: { threadId: string; role?: string; status?: { in: string[] } } }) =>
-        messages.filter((m) => m.threadId === where.threadId && (!where.role || m.role === where.role)
-          && (!where.status || where.status.in.includes(m.status)))),
+      findFirst: vi.fn(async ({ where }: { where: MsgWhere }) => matching(messages, where)[0] ?? null),
+      findMany: vi.fn(async ({ where }: { where: MsgWhere }) => messages.filter((m) => matchesWhere(m, where))),
       create: vi.fn(async ({ data }: { data: Partial<Msg> & { threadId: string } }) => {
         const row: Msg = {
           id: `m${messages.length + 1}`, jobId: null, turnId: null, role: 'user', content: '', status: 'pending',
@@ -85,8 +109,8 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
         Object.assign(row, data);
         return row;
       }),
-      updateMany: vi.fn(async ({ where, data }: { where: { threadId: string; status: { in: string[] } }; data: Partial<Msg> }) => {
-        const hit = messages.filter((m) => m.threadId === where.threadId && where.status.in.includes(m.status));
+      updateMany: vi.fn(async ({ where, data }: { where: MsgWhere; data: Partial<Msg> }) => {
+        const hit = messages.filter((m) => matchesWhere(m, where));
         for (const row of hit) Object.assign(row, data);
         return { count: hit.length };
       }),
@@ -1029,5 +1053,131 @@ describe('PrismaThreadIngestRepository.fold pending approvals of a stale attempt
     expect(client.threadIngestCursor.upsert).toHaveBeenCalledWith(expect.objectContaining({
       update: expect.objectContaining({ offset: 250n }),
     }));
+  });
+});
+
+/**
+ * thread-steer US-003: the runner's verdict on a steer, the batch a consumed input carries, and the waiting check the
+ * ingest emits once its transaction committed. Folding is a replay-safe read-modify-write: a message no longer
+ * `steering` (already steered, waiting, errored) takes no verdict, so a boot catch-up never rewinds one.
+ */
+describe('PrismaThreadIngestRepository steer results and the waiting check (thread-steer US-003)', () => {
+  const steer = (messageId: string, applied: boolean): ThreadLine => ({ type: 'steer_result', messageId, applied });
+  const consumed = (messageId: string): ThreadLine => ({ type: 'input_consumed', messageId });
+
+  const messageRow = (over: Partial<Msg> & { id: string; threadId: string }): Msg => ({
+    seq: 1, jobId: null, turnId: null, role: 'user', content: 'hi', status: 'pending', errorReason: null,
+    streamRound: null, streamRoundStart: null, ...over,
+  });
+
+  it('AC-1: applied true sets its steering message steered and emits its message event', async () => {
+    const { client, messages } = fakeClient({ messages: [messageRow({ id: 'm1', threadId: 'T', status: 'steering' })] });
+
+    const result = await repoWith(client).fold(batch([steer('m1', true)]));
+
+    expect(messages[0]?.status).toBe('steered');
+    expect(result.events).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'message', messageId: 'm1' })]));
+  });
+
+  it('AC-2: applied false sets its steering message waiting', async () => {
+    const { client, messages } = fakeClient({ messages: [messageRow({ id: 'm1', threadId: 'T', status: 'steering' })] });
+
+    await repoWith(client).fold(batch([steer('m1', false)]));
+
+    expect(messages[0]?.status).toBe('waiting');
+  });
+
+  it('AC-3: applied true leaves a message already waiting waiting (a replay is a no-op)', async () => {
+    const { client, messages } = fakeClient({ messages: [messageRow({ id: 'm1', threadId: 'T', status: 'waiting' })] });
+
+    const result = await repoWith(client).fold(batch([steer('m1', true)]));
+
+    expect(messages[0]?.status).toBe('waiting');
+    expect(result.events).toEqual([]);
+  });
+
+  it("AC-4: a steer_result naming another thread's message changes no message", async () => {
+    const { client, messages } = fakeClient({ messages: [messageRow({ id: 'm1', threadId: 'OTHER', status: 'steering' })] });
+
+    const result = await repoWith(client).fold(batch([steer('m1', true)]));
+
+    expect(messages[0]?.status).toBe('steering');
+    expect(result.events).toEqual([]);
+  });
+
+  it('AC-7: a batch that folded a turn_end emits one THREAD_WAITING_CHECK, after the commit', async () => {
+    const { client } = fakeClient({ messages: [messageRow({ id: 'a1', threadId: 'T', role: 'assistant', turnId: 't1', status: 'streaming' })] });
+    const emitter = new EventEmitter2();
+    let committed = false;
+    const received: unknown[] = [];
+    emitter.on(THREAD_WAITING_CHECK, (event) => { expect(committed).toBe(true); received.push(event); });
+
+    await repoWith(client, undefined, emitter, () => { committed = true; }).fold(batch([start('t1'), end()]));
+
+    expect(received).toEqual([{ threadId: 'T' }]);
+  });
+
+  it('AC-7: two turn_end lines of one batch still answer one check', async () => {
+    const { client } = fakeClient({ messages: [
+      messageRow({ id: 'a1', threadId: 'T', role: 'assistant', turnId: 't1', status: 'streaming' }),
+      messageRow({ id: 'a2', threadId: 'T', role: 'assistant', turnId: 't2', status: 'streaming' }),
+    ] });
+    const emitter = new EventEmitter2();
+    const listener = vi.fn();
+    emitter.on(THREAD_WAITING_CHECK, listener);
+
+    await repoWith(client, undefined, emitter).fold(batch([start('t1'), end(), start('t2'), end({ turnId: 't2' })]));
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith({ threadId: 'T' });
+  });
+
+  it('AC-8: a batch whose steer_result left a message waiting emits the check', async () => {
+    const { client } = fakeClient({ messages: [messageRow({ id: 'm1', threadId: 'T', status: 'steering' })] });
+    const emitter = new EventEmitter2();
+    const listener = vi.fn();
+    emitter.on(THREAD_WAITING_CHECK, listener);
+
+    await repoWith(client, undefined, emitter).fold(batch([steer('m1', false)]));
+
+    expect(listener).toHaveBeenCalledWith({ threadId: 'T' });
+  });
+
+  it('AC-9: text deltas alone emit no check', async () => {
+    const { client } = fakeClient();
+    const emitter = new EventEmitter2();
+    const listener = vi.fn();
+    emitter.on(THREAD_WAITING_CHECK, listener);
+
+    await repoWith(client, undefined, emitter).fold(batch([start('t1'), delta('hello')]));
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('a closing line alone emits no check: the job still runs, and its own terminal transition asks for one', async () => {
+    const { client } = fakeClient({ nextSeq: 2 });
+    const emitter = new EventEmitter2();
+    const listener = vi.fn();
+    emitter.on(THREAD_WAITING_CHECK, listener);
+
+    await repoWith(client, undefined, emitter).fold(batch([{ type: 'session_closed', reason: 'idle' }]));
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('AC-13: input_consumed completes the lead and every pending message joined to it', async () => {
+    const { client, messages } = fakeClient({ messages: [
+      messageRow({ id: 'm1', threadId: 'T', status: 'pending', content: 'lead' }),
+      messageRow({ id: 'm2', threadId: 'T', status: 'pending', content: 'joined', batchLeadId: 'm1' }),
+      messageRow({ id: 'm3', threadId: 'T', status: 'pending', content: 'other' }),
+    ] });
+
+    const result = await repoWith(client).fold(batch([consumed('m1')]));
+
+    expect(messages.map((m) => m.status)).toEqual(['complete', 'complete', 'pending']);
+    expect(result.events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'message', messageId: 'm1' }),
+      expect.objectContaining({ type: 'message', messageId: 'm2' }),
+    ]));
   });
 });
