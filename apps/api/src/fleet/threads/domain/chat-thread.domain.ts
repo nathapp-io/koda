@@ -251,6 +251,22 @@ export interface ChatThreadRepository {
    * A deduplicated resend answers the original message with its own images and attaches nothing.
    */
   sendMessage(input: { scope: ThreadScope; threadId: string; userId: string; text: string; clientMessageId: string; imageIds?: readonly string[]; repoContext?: string; canOperate?: boolean; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<{ message: ChatMessageRecord; jobId: string | null; deduplicated: boolean }>;
+  /**
+   * thread-steer US-004: the kind and repository of a thread, read before a waiting start takes its locks so the
+   * turn's repository context resolves outside them (1c-D1). Null when the thread row is gone.
+   */
+  waitingTurnRef(threadId: string): Promise<{ kind: ChatThreadKind; projectId: string; repoId: string | null } | null>;
+  /**
+   * thread-steer US-004: starts the turn a thread's `waiting` messages asked for, under the send's own locks and
+   * checks. Nothing happens while a turn is in flight; a refusal that is not a turn in flight errors the batch with
+   * the refusal's key and dispatches nothing; otherwise the batch's lead is dispatched exactly as its send would have
+   * been (a `THREAD_INPUT` to the live session, or a new SESSION job) with the joined text and images, and the
+   * messages the start changed publish a live event each after the commit.
+   *
+   * `repoContext` is resolved by the caller before this runs (a forge read must not run inside the transaction), and
+   * `assertServed` judges the turn's runner need exactly as a send would.
+   */
+  startWaitingTurn(input: { threadId: string; repoContext?: string; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<void>;
   publish(projectId: string, threadId: string, userId: string, canOperate?: boolean, openPr?: boolean): Promise<{ jobId: string | null }>;
   /**
    * thread-publish-pr US-005: the project, repo settings and PR requester a thread's first-PR review dispatch

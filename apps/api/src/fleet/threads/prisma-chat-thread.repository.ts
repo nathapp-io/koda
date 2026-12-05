@@ -11,9 +11,10 @@ import { emailConfig, type IEmailConfig } from '../../config/email.config';
 import { buildThreadPrBody } from './thread-pr-body';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
-import { ForbiddenAppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
+import { ForbiddenAppException, AppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
-import { FleetCommandType } from '../../common/enums';
+import { FleetCommandType, FleetJobState } from '../../common/enums';
+import { bookkeeping } from '../../action-context/audit-coverage';
 import { actorTypeFor, type ActorType } from '../../action-context/action-context';
 import { DEFAULT_APPROVAL_TIMEOUT_SEC, type RunnerCapabilities } from '../common/protocol';
 import { threadCapabilityMisfit, threadModeMisfit, THREAD_MISFIT_ORDER, type ThreadCapabilityMisfit } from '../jobs/placement-rules';
@@ -36,8 +37,9 @@ import type { ThreadSkillSource } from '../../skills/skill-catalog.domain';
 import { MAX_PENDING_ACTIONS } from '../assistant/requests/assistant-action-request.domain';
 import { DELIVERABLE_STATUSES, MAX_DELIVERED_NOTES, deliveryText } from '../assistant/actions/outcome-delivery';
 import { requestOutcomeNote } from '../assistant/requests/request-outcome-note';
-import type { ChatThreadKind, ThreadAction, ThreadMode, ThreadBackend, ThreadSteerPayload } from '../common/thread-jobs';
+import type { ChatThreadKind, ThreadAction, ThreadMode, ThreadBackend, ThreadImageRef, ThreadSteerPayload } from '../common/thread-jobs';
 import { THREAD_LIMITS } from '../common/thread-jobs';
+import { waitingBatch } from './thread-waiting-batch';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
 import { threadAuditKey } from './thread-audit';
 import { readApprovalDecision } from './thread-decision';
@@ -78,6 +80,37 @@ const NO_REPO_CAP = '0.0000';
 
 /** A runner row that stored no capabilities hosts nothing: every thread rule misfits on it. */
 const NO_CAPABILITIES = { threadBackends: undefined } as unknown as RunnerCapabilities;
+
+/**
+ * thread-steer US-004: the image columns a waiting batch reads. The batch rule needs each message's count in
+ * `position` order, and the `THREAD_INPUT` (or the new job's ASSIGN) needs the runner's ref — identity, type, digest
+ * and size — so both come from the same read, and no bytes or storage key are touched.
+ */
+const WAITING_IMAGES_INCLUDE = {
+  orderBy: { position: 'asc' },
+  select: { id: true, mime: true, width: true, height: true, expiredAt: true, sha256: true, sizeBytes: true },
+} as const;
+
+/**
+ * A waiting message as the batch reads it: the stored row, which already carries every field the batch rule reads,
+ * plus its images as the runner's ref needs them.
+ */
+type WaitingMessageRow = Prisma.ChatMessageGetPayload<object> & {
+  images: Array<{ id: string; mime: string; width: number | null; height: number | null; expiredAt: Date | null; sha256: string; sizeBytes: number }>;
+};
+
+/**
+ * thread-steer US-004: the principal type a stored message's author names. `AGENT` only when the row says so: a row
+ * written before agents could send names a user, and no action context may relabel it.
+ */
+const authorTypeOf = (message: { authorType?: string | null }): ActorType => (message.authorType === 'AGENT' ? 'AGENT' : 'USER');
+
+/**
+ * thread-steer US-004: the i18n key an `AppException` refusal names — the message a refused batch stores as its
+ * `errorReason`. Anything else is not a refusal and must not be turned into one.
+ */
+const refusalKeyOf = (error: unknown): string | null =>
+  error instanceof AppException && typeof error.prefix === 'string' && error.prefix.length > 0 ? error.prefix : null;
 
 /** #436: what hosting this stored thread needs: its backend, kind and mode, on its pinned runner when it has one. */
 const serveNeedOf = (thread: { kind: string | null; mode: string | null; backend: unknown; runnerId: string | null }): ThreadServeNeed => ({
@@ -736,24 +769,16 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         }
         // 2aw-D3: the outcome hand-off, inside the same transaction, after the message exists and before either
         // branch. The stored message keeps the plain `input.text`.
-        const handoffText = await this.deliverOutcomeNotes(thread.id, message.id, input.text);
-        // The refusal gate passed, so a RUNNING job here is a live session with no turn in flight.
-        if (currentAfterLock?.state === 'RUNNING' && currentAfterLock.runnerId) {
-          const images = attached.map(toThreadImageRef);
-          await this.jobs.createCommand({ runnerId: currentAfterLock.runnerId, jobId: currentAfterLock.id, type: FleetCommandType.THREAD_INPUT, leaseEpoch: currentAfterLock.leaseEpoch, payload: { messageId: message.id, text: handoffText, ...(images.length > 0 ? { images } : {}) } });
-          await this.audit.record({ key: threadAuditKey('message', input.scope.kind === 'workspace'), resourceType: 'thread', resourceId: thread.id, projectId: thread.projectId, summary: `message ${message.id}` });
-          return { kind: 'done' as const, result: { message, jobId: null, deduplicated: false }, notifyRunnerId: currentAfterLock.runnerId };
-        }
-
-        const job = await this.createThreadJob(thread, 'SESSION', message, input.repoContext, { id: input.userId, type: actorTypeFor(input.userId) });
-        await this.prisma.client.chatMessage.update({ where: { id: message.id }, data: { jobId: job.id, turnId: job.id } });
-        const linkedMessage = { ...message, jobId: job.id, turnId: job.id };
-        await this.jobs.appendEvent(job.id, { leaseEpoch: 0, runnerSeq: null, type: 'state', payload: { from: null, to: 'QUEUED', by: 'server', reason: null } });
-        // The job names where it runs: a PROJECT thread's job carries the anchor repo, not the thread's null repo fields.
-        await this.activity.record({ actorType: 'USER', actorId: input.userId, action: 'job.dispatched', entityType: 'job', entityId: job.id, jobId: job.id,
-          projectId: thread.projectId, responsibleUserId: input.userId, payload: { repoId: job.repoId, feature: `thread-${thread.id}`, command: 'THREAD', ref: job.ref } });
-        await this.audit.record({ key: threadAuditKey('message', input.scope.kind === 'workspace'), resourceType: 'thread', resourceId: thread.id, projectId: thread.projectId, summary: `message ${message.id}, job ${job.id}` });
-        return { kind: 'done' as const, result: { message: linkedMessage, jobId: job.id, deduplicated: false }, placeJobId: job.id };
+        const dispatched = await this.dispatchTurn({
+          thread, job: currentAfterLock, message, userText: input.text, images: attached.map(toThreadImageRef),
+          repoContext: input.repoContext, requester: { id: input.userId, type: actorTypeFor(input.userId) },
+          workspace: input.scope.kind === 'workspace',
+        });
+        return {
+          kind: 'done' as const,
+          result: { message: dispatched.message, jobId: dispatched.jobId, deduplicated: false },
+          notifyRunnerId: dispatched.notifyRunnerId, placeJobId: dispatched.placeJobId,
+        };
       });
       if (outcome.kind === 'retry') continue;
       if (outcome.notifyRunnerId) this.notifier.notify(outcome.notifyRunnerId);
@@ -761,6 +786,215 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       return outcome.result;
     }
     throw new ConflictAppException({}, 'threads.turnRunning');
+  }
+
+  async waitingTurnRef(threadId: string): Promise<{ kind: ChatThreadKind; projectId: string; repoId: string | null } | null> {
+    const row = await this.prisma.client.chatThread.findUnique({ where: { id: threadId }, select: { kind: true, projectId: true, repoId: true } });
+    return row ? { kind: mapThreadKind(row.kind), projectId: row.projectId, repoId: row.repoId } : null;
+  }
+
+  /**
+   * thread-steer US-004: starts the turn a thread's `waiting` messages asked for.
+   *
+   * It runs `sendMessage`'s own locks (job, then thread) and answers three ways. A turn in flight
+   * (`pending`/`streaming`/`steering` message, a `QUEUED`/`ASSIGNED`/`UPLOADING` job, or a close requested on a
+   * `RUNNING` one) leaves everything as it is: the check runs again after the next turn ends. A refusal any later
+   * than that — a turn that got in flight meanwhile, the cost cap, a paused budget, an offline runner, a live session
+   * another principal started, no runner serving the backend — errors every selected message with the refusal's key
+   * and dispatches nothing, because the person's next correction is to send again (an errored message is theirs to
+   * replace). Otherwise the batch's lead is dispatched exactly as its send would have been.
+   *
+   * The send checks and the dispatch run as the lead's stored author: its id *and* principal type (never the system
+   * component the listener runs as, and never the thread's creator), which is who the turn's job names as requester.
+   */
+  async startWaitingTurn(input: { threadId: string; repoContext?: string; assertServed?: (need: ThreadServeNeed) => Promise<void> }): Promise<void> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const outcome = await this.txManager.run(async () => {
+        const currentJob = await this.currentThreadJob(input.threadId);
+        if (currentJob) await this.jobs.lockById(currentJob.id);
+        await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${input.threadId} FOR UPDATE`;
+        const thread = await this.prisma.client.chatThread.findUnique({ where: { id: input.threadId } });
+        if (!thread) return { kind: 'none' as const };
+        const job = await this.currentThreadJob(input.threadId);
+        // Another check moved the thread's job between the lock we took and the row lock we hold: read it again.
+        if ((currentJob?.id ?? null) !== (job?.id ?? null)) return { kind: 'retry' as const };
+        if (await this.turnInFlight(thread.id, job)) return { kind: 'none' as const };
+        const batch = await this.waitingBatchOf(thread.id);
+        if (batch.messages.length === 0) return { kind: 'none' as const };
+        const verdict = await this.waitingBatchRefusal(thread, job, batch, input.assertServed);
+        if (verdict.kind === 'inFlight') return { kind: 'none' as const };
+        if (verdict.kind === 'refused') {
+          const ids = batch.messages.map((message) => message.id);
+          // Bookkeeping, not a domain write of its own: the batch never reached a turn, and the reason is what the
+          // person sees on their own message.
+          await bookkeeping('thread.waiting-refused', () => this.prisma.client.chatMessage.updateMany({
+            where: { id: { in: ids }, status: 'waiting' }, data: { status: 'errored', errorReason: verdict.errorKey },
+          }));
+          return { kind: 'done' as const, changed: ids, notifyRunnerId: null, placeJobId: null };
+        }
+        return this.startWaitingBatch(thread, job, batch, input);
+      });
+      if (outcome.kind === 'retry') continue;
+      if (outcome.kind === 'none') return;
+      if (outcome.notifyRunnerId) this.notifier.notify(outcome.notifyRunnerId);
+      if (outcome.placeJobId) await this.placement.placeJob(outcome.placeJobId);
+      // After the commit that made them visible: an open page refetches the messages it is shown.
+      committedEffect(() => this.publishWaitingEvents(input.threadId, outcome.changed));
+      return;
+    }
+  }
+
+  /**
+   * thread-steer US-004: whether a turn holds the thread right now. Its own message is still `pending`, `streaming` or
+   * `steering`; its job has not started, is queued, or is uploading; or it is running with a close already queued —
+   * a closing session takes no new turn.
+   */
+  private async turnInFlight(threadId: string, job: { id: string; state: string; leaseEpoch: number } | null): Promise<boolean> {
+    const open = await this.prisma.client.chatMessage.findFirst({
+      where: { threadId, status: { in: [...THREAD_OPEN_MESSAGE_STATUSES, 'steering'] } }, select: { id: true },
+    });
+    if (open) return true;
+    if (!job) return false;
+    if (job.state === FleetJobState.QUEUED || job.state === FleetJobState.ASSIGNED || job.state === FleetJobState.UPLOADING) return true;
+    if (job.state !== FleetJobState.RUNNING) return false;
+    const close = await this.prisma.client.fleetCommand.findFirst({ where: effectiveCloseWhere(job.id, job.leaseEpoch), select: { id: true } });
+    return close !== null;
+  }
+
+  /**
+   * thread-steer US-004: the `waiting` messages one turn starts with, in `seq` order and bounded by the queue cap (a
+   * thread never holds more than that, and a remainder waits for the turn this batch starts to end).
+   */
+  private async waitingBatchOf(threadId: string): Promise<{ messages: WaitingMessageRow[]; text: string }> {
+    const rows = await this.prisma.client.chatMessage.findMany({
+      where: { threadId, status: 'waiting' }, orderBy: { seq: 'asc' }, take: THREAD_QUEUED_INPUT_LIMIT,
+      include: { images: WAITING_IMAGES_INCLUDE },
+    });
+    return waitingBatch(rows);
+  }
+
+  /**
+   * thread-steer US-004: the lead author's own send checks on the batch. `turnRunning` is not a refusal here — it means
+   * a turn got in flight meanwhile, and the next check starts the batch — while every other answer (or a refusal thrown
+   * by the live-session ownership check or the served check) becomes the key the batch's messages store.
+   */
+  private async waitingBatchRefusal(
+    thread: Prisma.ChatThreadGetPayload<object>,
+    job: { id: string; state: string; runnerId: string | null; leaseEpoch: number; requestedById: string; requestedByType: string; threadTurn?: { action: string } | null } | null,
+    batch: { messages: WaitingMessageRow[] },
+    assertServed?: (need: ThreadServeNeed) => Promise<void>,
+  ): Promise<{ kind: 'ready' } | { kind: 'inFlight' } | { kind: 'refused'; errorKey: string }> {
+    const { refusal } = await this.sendRefusalFor(thread, job);
+    if (refusal === 'turnRunning') return { kind: 'inFlight' };
+    if (refusal !== null) return { kind: 'refused', errorKey: this.refusalKey(refusal) };
+    const lead = batch.messages[0];
+    if (!lead) return { kind: 'ready' };
+    try {
+      this.assertOwnLiveSession(job, lead.authorUserId ?? '', authorTypeOf(lead));
+      const need = this.waitingServeNeed(thread, job, lead.images.length > 0);
+      if (assertServed && need !== null) await assertServed(need);
+    } catch (error) {
+      const errorKey = refusalKeyOf(error);
+      if (errorKey === null) throw error;
+      return { kind: 'refused', errorKey };
+    }
+    return { kind: 'ready' };
+  }
+
+  /**
+   * thread-steer US-004: what the batch's turn needs from the fleet, judged as a send judges it. A batch carrying
+   * images needs a runner that can receive them — judged on the live session's own runner alone when the turn feeds
+   * one, because that session keeps running on a runner an admin has since disabled — and a batch that would queue a
+   * new turn needs an enabled runner that hosts the thread at all.
+   */
+  private waitingServeNeed(thread: Prisma.ChatThreadGetPayload<object>, job: { state: string; runnerId: string | null } | null, hasImages: boolean): ThreadServeNeed | null {
+    const feedsLiveSession = job?.state === FleetJobState.RUNNING && Boolean(job.runnerId);
+    if (!hasImages && feedsLiveSession) return null;
+    const { enabledOnly, ...need } = serveNeedOf(thread);
+    if (!hasImages) return { ...need, enabledOnly };
+    return feedsLiveSession ? { ...need, images: true, runnerId: job?.runnerId ?? null } : { ...need, enabledOnly, images: true };
+  }
+
+  /**
+   * thread-steer US-004: the batch's write and dispatch, under the locks `startWaitingTurn` holds. The lead becomes
+   * `pending` (it starts the turn), and every joined message becomes `pending` with `batchLeadId` = the lead, so
+   * whatever ends the lead ends them too. The dispatch is `sendMessage`'s own branch, so the notes, the command, the
+   * job, the audit entry, placement and the runner wake all behave exactly as the lead's send would have.
+   */
+  private async startWaitingBatch(
+    thread: Prisma.ChatThreadGetPayload<object>,
+    job: { id: string; state: string; runnerId: string | null; leaseEpoch: number } | null,
+    batch: { messages: WaitingMessageRow[]; text: string },
+    input: { repoContext?: string },
+  ): Promise<{ kind: 'done'; changed: string[]; notifyRunnerId: string | null; placeJobId: string | null }> {
+    const [lead, ...joined] = batch.messages;
+    if (!lead) return { kind: 'done', changed: [], notifyRunnerId: null, placeJobId: null };
+    await this.prisma.client.chatMessage.updateMany({ where: { id: lead.id, status: 'waiting' }, data: { status: 'pending' } });
+    if (joined.length > 0) {
+      await this.prisma.client.chatMessage.updateMany({
+        where: { id: { in: joined.map((message) => message.id) }, status: 'waiting' },
+        data: { status: 'pending', batchLeadId: lead.id },
+      });
+    }
+    const dispatched = await this.dispatchTurn({
+      thread, job, message: this.mapMessage(lead), userText: batch.text,
+      images: batch.messages.flatMap((message) => message.images).map(toThreadImageRef),
+      repoContext: input.repoContext,
+      requester: { id: lead.authorUserId ?? '', type: authorTypeOf(lead) },
+      workspace: thread.kind === 'WORKSPACE',
+    });
+    return { kind: 'done', changed: batch.messages.map((message) => message.id), ...dispatched };
+  }
+
+  /**
+   * thread-steer US-004: the live events a batch change owes an open page — one `message` per changed message and one
+   * `thread` — published after the transaction that changed them committed, the shape `ThreadJobEffects.onJobEnded`
+   * returns.
+   */
+  private publishWaitingEvents(threadId: string, messageIds: readonly string[]): void {
+    if (messageIds.length === 0) return;
+    const at = new Date().toISOString();
+    for (const messageId of messageIds) this.threadEvents.publish({ id: randomUUID(), type: 'message', threadId, messageId, at });
+    this.threadEvents.publish({ id: randomUUID(), type: 'thread', threadId, at });
+  }
+
+  /**
+   * thread-steer US-004: the dispatch branch `sendMessage` and `startWaitingTurn` share. The turn's message row exists;
+   * this hands it to the thread's live session as one `THREAD_INPUT`, or creates the SESSION job that starts one.
+   * Caller holds the thread and job locks and is inside the transaction the command or the job commits with.
+   *
+   * `userText` is the message's own text (a batch's joined text): the outcome notes are delivered here, once, and the
+   * stored messages keep their plain content — a new job rebuilds the hand-off from `deliveredMessageId` (2aw-D3/D4).
+   */
+  private async dispatchTurn(input: {
+    thread: Prisma.ChatThreadGetPayload<object>;
+    job: { id: string; state: string; runnerId: string | null; leaseEpoch: number } | null;
+    message: ChatMessageRecord;
+    userText: string;
+    images: readonly ThreadImageRef[];
+    repoContext: string | undefined;
+    requester: { id: string; type: ActorType };
+    workspace: boolean;
+  }): Promise<{ message: ChatMessageRecord; jobId: string | null; notifyRunnerId: string | null; placeJobId: string | null }> {
+    const auditKey = threadAuditKey('message', input.workspace);
+    const handoffText = await this.deliverOutcomeNotes(input.thread.id, input.message.id, input.userText);
+    // The refusal gate passed, so a RUNNING job here is a live session with no turn in flight.
+    if (input.job?.state === FleetJobState.RUNNING && input.job.runnerId) {
+      await this.jobs.createCommand({
+        runnerId: input.job.runnerId, jobId: input.job.id, type: FleetCommandType.THREAD_INPUT, leaseEpoch: input.job.leaseEpoch,
+        payload: { messageId: input.message.id, text: handoffText, ...(input.images.length > 0 ? { images: [...input.images] } : {}) },
+      });
+      await this.audit.record({ key: auditKey, resourceType: 'thread', resourceId: input.thread.id, projectId: input.thread.projectId, summary: `message ${input.message.id}` });
+      return { message: input.message, jobId: null, notifyRunnerId: input.job.runnerId, placeJobId: null };
+    }
+    const job = await this.createThreadJob(input.thread, 'SESSION', input.message, input.repoContext, input.requester);
+    await this.prisma.client.chatMessage.update({ where: { id: input.message.id }, data: { jobId: job.id, turnId: job.id } });
+    await this.jobs.appendEvent(job.id, { leaseEpoch: 0, runnerSeq: null, type: 'state', payload: { from: null, to: 'QUEUED', by: 'server', reason: null } });
+    // The job names where it runs: a PROJECT thread's job carries the anchor repo, not the thread's null repo fields.
+    await this.activity.record({ actorType: 'USER', actorId: input.requester.id, action: 'job.dispatched', entityType: 'job', entityId: job.id, jobId: job.id,
+      projectId: input.thread.projectId, responsibleUserId: input.requester.id, payload: { repoId: job.repoId, feature: `thread-${input.thread.id}`, command: 'THREAD', ref: job.ref } });
+    await this.audit.record({ key: auditKey, resourceType: 'thread', resourceId: input.thread.id, projectId: input.thread.projectId, summary: `message ${input.message.id}, job ${job.id}` });
+    return { message: { ...input.message, jobId: job.id, turnId: job.id }, jobId: job.id, notifyRunnerId: null, placeJobId: job.id };
   }
 
   /**
@@ -870,15 +1104,25 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   private refusalException(refusal: Exclude<ThreadSendRefusal, 'budgetPaused'>): Error {
+    return new ConflictAppException({}, this.refusalKey(refusal));
+  }
+
+  /**
+   * thread-steer US-004: the i18n key a refusal answers with — what `refusalException` throws, and what a waiting batch
+   * that is refused for good stores on its messages. `budgetPaused` carries its policy in the thrown exception, so the
+   * stored key is the exception's own.
+   */
+  private refusalKey(refusal: ThreadSendRefusal): string {
     switch (refusal) {
-      case 'disabled': return new ConflictAppException({}, 'threads.disabled');
-      case 'archived': return new ConflictAppException({}, 'threads.archived');
-      case 'costCap': return new ConflictAppException({}, 'threads.costCap');
-      case 'runnerOffline': return new ConflictAppException({}, 'threads.runnerOffline');
-      case 'runnerOutdated': return new ConflictAppException({}, 'threads.runnerOutdated');
-      case 'closing': return new ConflictAppException({}, 'threads.closing');
-      case 'turnRunning': return new ConflictAppException({}, 'threads.turnRunning');
-      case 'inputQueueFull': return new ConflictAppException({}, 'threads.inputQueueFull');
+      case 'disabled': return 'threads.disabled';
+      case 'archived': return 'threads.archived';
+      case 'costCap': return 'threads.costCap';
+      case 'budgetPaused': return 'fleet.budgetPaused';
+      case 'runnerOffline': return 'threads.runnerOffline';
+      case 'runnerOutdated': return 'threads.runnerOutdated';
+      case 'closing': return 'threads.closing';
+      case 'turnRunning': return 'threads.turnRunning';
+      case 'inputQueueFull': return 'threads.inputQueueFull';
     }
   }
 
@@ -1022,10 +1266,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   private assertOwnLiveSession(
     job: { state: string; requestedById: string; requestedByType: string; threadTurn?: { action: string } | null } | null,
     actorId: string,
+    actorType: ActorType = actorTypeFor(actorId),
   ): void {
     if (!job || job.state !== 'RUNNING' || job.threadTurn?.action !== 'SESSION') return;
-    // The type is compared too: the action context says which principal the id names in this request.
-    if (job.requestedById === actorId && job.requestedByType === actorTypeFor(actorId)) return;
+    // The type is compared too: the action context says which principal the id names in this request — or, when a
+    // listener asks, the stored author type of the message being started (thread-steer US-004).
+    if (job.requestedById === actorId && job.requestedByType === actorType) return;
     throw new ConflictAppException({}, 'threads.sessionOtherPrincipal');
   }
 

@@ -16,6 +16,7 @@ const EXPECTED_REASON_IDS = [
   'runner.command-delivery',
   'runner.command-ack',
   'thread.input-ack',
+  'thread.waiting-refused',
   'runner.event-log',
   'runner.fence-abandon',
   'runner.provider-key-issue',

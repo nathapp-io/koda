@@ -15,6 +15,7 @@ import { PROJECT_CODE_LIMITS, THREAD_LIMITS } from '../common/thread-jobs';
 import { reviewFeature } from '../common/review-jobs';
 import { DELIVERABLE_STATUSES, deliveryText, MAX_DELIVERED_NOTES } from '../assistant/actions/outcome-delivery';
 import { requestOutcomeNote } from '../assistant/requests/request-outcome-note';
+import { THREAD_QUEUED_INPUT_LIMIT } from '../threads/thread-send-rules';
 import { handoffRecordOf } from '../common/handoff-record';
 import type { ConfigJobResult } from '../common/config-jobs';
 import type { FlowStep } from '../flows/flow-steps';
@@ -511,11 +512,22 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
     if (!thread) return null;
     // thread-images US-005: the turn's initial message carries its images, in `position` order, so the runner reads
     // the same refs a live `THREAD_INPUT` would. A message row read without the relation (an older stub) carries none.
-    const message = turn.initialMessageId ? await this.db.chatMessage.findUnique({
-      where: { id: turn.initialMessageId },
+    //
+    // thread-steer US-004: a turn a waiting batch started names its lead, and the messages it joined are `pending` with
+    // `batchLeadId` = the lead. The assign carries that batch exactly as the live `THREAD_INPUT` did — the lead's text,
+    // then each joined message's, joined with a blank line, and their images in the same order — so a requeued turn
+    // starts with what the person actually wrote. The stored messages keep their own content; nothing is rewritten.
+    const batch = turn.initialMessageId ? await this.db.chatMessage.findMany({
+      where: { OR: [{ id: turn.initialMessageId }, { batchLeadId: turn.initialMessageId }] },
+      orderBy: { seq: 'asc' },
+      take: THREAD_QUEUED_INPUT_LIMIT,
       select: { id: true, content: true, images: { select: { id: true, mime: true, sha256: true, sizeBytes: true }, orderBy: { position: 'asc' } } },
-    }) : null;
-    const images = (message?.images ?? []).map((image) => ({ id: image.id, mime: image.mime, sha256: image.sha256, sizeBytes: image.sizeBytes }));
+    }) : [];
+    const lead = batch.find((row) => row.id === turn.initialMessageId) ?? null;
+    const joined = batch.filter((row) => row.id !== turn.initialMessageId);
+    const images = (lead ? [lead, ...joined].flatMap((row) => row.images) : [])
+      .map((image) => ({ id: image.id, mime: image.mime, sha256: image.sha256, sizeBytes: image.sizeBytes }));
+    const text = lead === null ? null : [lead, ...joined].map((row) => row.content).join('\n\n');
     return {
       // 1a-R1: the API always names the thread's kind; a row that says something else (or nothing) is a REPO thread.
       mode: (turn.mode ?? 'read') as ThreadAssign['mode'],
@@ -524,7 +536,9 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       feature: thread.feature ?? `thread-${turn.threadId}`, resume: turn.resume,
       instructions: turn.instructions, backend: turn.backend as unknown as ThreadAssign['backend'],
       skills: turn.skills as unknown as ThreadAssign['skills'],
-      initialMessage: message ? { messageId: message.id, text: await this.initialMessageText(message), ...(images.length > 0 ? { images } : {}) } : null,
+      initialMessage: lead !== null && text !== null
+        ? { messageId: lead.id, text: await this.initialMessageText({ id: lead.id, content: text }), ...(images.length > 0 ? { images } : {}) }
+        : null,
       title: thread.title,
       ...(turn.action === 'PUBLISH' && turn.openPr && typeof turn.prBody === 'string' ? { openPr: true as const, prBody: turn.prBody } : {}),
     };

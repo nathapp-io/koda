@@ -140,6 +140,9 @@ describeIntegration('thread steer effects (PG, thread-steer US-003)', () => {
     ));
   };
 
+  /** The THREAD_INPUT commands queued for the fixture job: what a started waiting batch dispatched. */
+  const inputsOf = (jobId: string) => prisma.fleetCommand.findMany({ where: { jobId, type: 'THREAD_INPUT' } });
+
   /** The fixture job as the domain record the transitions and the effects read. */
   const jobRecord = async (jobId: string): Promise<FleetJobRecord> => {
     const record = await jobs.findById(jobId);
@@ -161,13 +164,18 @@ describeIntegration('thread steer effects (PG, thread-steer US-003)', () => {
     await expect(message(id)).resolves.toMatchObject({ status: 'steered' });
   });
 
-  it('AC-2: a steer_result with applied false sets its steering message waiting', async () => {
+  it('AC-2: a steer_result with applied false leaves its steering message waiting for the next turn', async () => {
     const seed = await fresh('ac2');
     const id = await userMessage(seed.threadId, { status: 'steering' });
 
     await put(seed, [steerResult(id, false)]);
 
-    await expect(message(id)).resolves.toMatchObject({ status: 'waiting' });
+    // The verdict is `waiting`, never `steered`; thread-steer US-004's listener is what starts it, from the check the
+    // same commit emits, so the message a rejected steer recovered is the next turn's lead rather than left queued.
+    await expect(message(id)).resolves.toMatchObject({ status: 'pending', batchLeadId: null });
+    const inputs = await inputsOf(seed.jobId);
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0].payload).toMatchObject({ messageId: id });
   });
 
   it('AC-3: a steer_result with applied true leaves an already waiting message waiting', async () => {
@@ -190,17 +198,21 @@ describeIntegration('thread steer effects (PG, thread-steer US-003)', () => {
     expect(await prisma.chatMessage.count({ where: { threadId: mine.threadId } })).toBe(0);
   });
 
-  it('AC-5: a rejected THREAD_STEER ack sets its steering message waiting', async () => {
+  it('AC-5: a rejected THREAD_STEER ack leaves its steering message waiting for the next turn', async () => {
     const seed = await fresh('ac5');
     const id = await userMessage(seed.threadId, { status: 'steering' });
     const commandId = await queueCommand(seed, FleetCommandType.THREAD_STEER, { messageId: id, text: 'go left' });
 
     await ack(seed, commandId, 'rejected', 'turn_over');
 
-    await expect(message(id)).resolves.toMatchObject({ status: 'waiting' });
+    // As AC-2: the ack recovers the message as `waiting`, and the check that follows its commit (US-004) starts it.
+    await expect(message(id)).resolves.toMatchObject({ status: 'pending', batchLeadId: null });
+    const inputs = await inputsOf(seed.jobId);
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0].payload).toMatchObject({ messageId: id, text: 'hello' });
   });
 
-  it('AC-6: ending a THREAD job turns its steering messages waiting and errors its pending ones', async () => {
+  it('AC-6: ending a THREAD job recovers its steering message, errors its pending one and starts the batch', async () => {
     const seed = await fresh('ac6');
     const steering = await userMessage(seed.threadId, { status: 'steering', content: 'steer me' });
     const waiting = await userMessage(seed.threadId, { status: 'waiting', content: 'queued' });
@@ -209,9 +221,14 @@ describeIntegration('thread steer effects (PG, thread-steer US-003)', () => {
     await withTestActor(RUNNER_ORIGIN(seed.runnerId), async () =>
       effects.onJobEnded({ ...(await jobRecord(seed.jobId)), state: 'COMPLETED', finishedAt: new Date() }));
 
-    await expect(message(steering)).resolves.toMatchObject({ status: 'waiting' });
-    await expect(message(waiting)).resolves.toMatchObject({ status: 'waiting' });
+    // The ended turn's open message fails; the steer it never took is recovered as `waiting` rather than lost, and
+    // (thread-steer US-004) the check that follows the end starts it as the next turn together with the queued one.
     await expect(message(pending)).resolves.toMatchObject({ status: 'errored', errorReason: 'completed' });
+    await expect(message(steering)).resolves.toMatchObject({ status: 'pending', batchLeadId: null });
+    await expect(message(waiting)).resolves.toMatchObject({ status: 'pending', batchLeadId: steering });
+    const inputs = await inputsOf(seed.jobId);
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0].payload).toMatchObject({ messageId: steering, text: 'steer me\n\nqueued' });
   });
 
   it('AC-7: a batch that folds turn_end lines emits one THREAD_WAITING_CHECK for the thread', async () => {

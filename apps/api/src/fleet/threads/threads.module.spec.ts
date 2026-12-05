@@ -14,6 +14,7 @@ import { WorkspaceThreadsService } from './workspace-threads.service';
 import { WorkspaceThreadsController } from './workspace-threads.controller';
 import { WorkspaceThreadEventsController, WorkspaceThreadEventsGuard } from './workspace-thread-events.controller';
 import { ThreadPrReviewListener } from './thread-pr-review.listener';
+import { ThreadWaitingListener } from './thread-waiting.listener';
 import { PrDispatchAccessService } from '../reviews/pr-dispatch-access.service';
 
 /**
@@ -44,6 +45,9 @@ describe('ThreadsModule', () => {
       // thread-publish-pr US-005: the PR review listener and the access check it asks — resolvable only because
       // the module imports FleetReviewsModule and provides the listener itself.
       expect(moduleRef.get(ThreadPrReviewListener)).toBeInstanceOf(ThreadPrReviewListener);
+      // thread-steer US-004: the waiting-turn listener is provided here, so the `THREAD_WAITING_CHECK` the ingest and
+      // the terminal transition emit has a receiving end in the app's own container.
+      expect(moduleRef.get(ThreadWaitingListener)).toBeInstanceOf(ThreadWaitingListener);
       expect(moduleRef.get(PrDispatchAccessService)).toBeInstanceOf(PrDispatchAccessService);
     } finally {
       await moduleRef.close();
