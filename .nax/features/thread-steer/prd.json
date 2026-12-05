@@ -3,7 +3,7 @@
   "feature": "thread-steer",
   "branchName": "feat/thread-steer",
   "createdAt": "2026-12-05T03:11:44.900Z",
-  "updatedAt": "2026-12-05T05:04:59.447Z",
+  "updatedAt": "2026-12-05T05:36:46.316Z",
   "userStories": [
     {
       "id": "US-001",
@@ -314,14 +314,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Automatic dispatch introduces concurrent event-driven batching and reuses authorization-sensitive session/requester and serving checks as the stored author, requiring the security override. Verify pure boundaries first, then DB-backed live/new-job dispatch, commit events and application-emitter wiring."
+        "reasoning": "Automatic dispatch introduces concurrent event-driven batching and reuses authorization-sensitive session/requester and serving checks as the stored author, requiring the security override. Verify pure boundaries first, then DB-backed live/new-job dispatch, commit events and application-emitter wiring.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
@@ -369,7 +372,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "273cc858c7e484c679eca34ceff4f4dba6190b30"
     },
     {
       "id": "US-005",
