@@ -3,7 +3,7 @@
   "feature": "thread-steer",
   "branchName": "feat/thread-steer",
   "createdAt": "2026-12-05T03:11:44.900Z",
-  "updatedAt": "2026-12-05T05:36:46.316Z",
+  "updatedAt": "2026-12-05T05:56:19.926Z",
   "userStories": [
     {
       "id": "US-001",
@@ -403,14 +403,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Two approval-gated route surfaces add message-author versus any-row access control and ownership-sensitive mutations alongside action guards and generated contracts. Security override requires strict test isolation; exercise HTTP gates, foreign ids, status races and after-commit events with real PostgreSQL."
+        "reasoning": "Two approval-gated route surfaces add message-author versus any-row access control and ownership-sensitive mutations alongside action guards and generated contracts. Security override requires strict test isolation; exercise HTTP gates, foreign ids, status races and after-commit events with real PostgreSQL.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/threads.controller.ts",
@@ -476,7 +479,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "bcc5de8ee34c92d6e9307c8a06942c077b00f7a6"
     },
     {
       "id": "US-006",
