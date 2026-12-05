@@ -36,6 +36,9 @@ describeDb('thread modes migration over the preceding schema', () => {
     // Same reason once more: the client also selects the seven ChatThread PR columns and the two
     // FleetThreadTurn publish columns, which only the thread_publish_pr migration adds.
     await applyMigration(db, '20261225090000_thread_publish_pr');
+    // And again: the client selects every ChatThread scalar, so this chain also needs the `todos`
+    // column, which only the thread_todos migration adds.
+    await applyMigration(db, '20261230090000_thread_todos');
     expect(await db.chatThread.findUniqueOrThrow({ where: { id: 'old-thread' } })).toMatchObject({ mode: 'read', pendingApprovals: null });
     expect(await db.fleetThreadTurn.findUniqueOrThrow({ where: { jobId } })).toMatchObject({ mode: 'read' });
     const backfill = migrationStatements(MIGRATION).find((s) => s.startsWith('UPDATE "Role"'));

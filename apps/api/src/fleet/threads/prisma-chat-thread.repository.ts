@@ -30,7 +30,7 @@ import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
-import { allocateThreadSeq, repoThreadFields, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
+import { allocateThreadSeq, readThreadTodos, repoThreadFields, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
 import type { ThreadSkillSource } from '../../skills/skill-catalog.domain';
@@ -1390,6 +1390,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       skills: row.skills as unknown as ThreadSkillSource[], maxCostUsd: row.maxCostUsd.toString(),
       costUsd: row.costUsd.toString(), tokens: row.tokens, specPath: row.specPath,
       pendingQuestion: row.pendingQuestion, session: (row.session as unknown as ThreadSession | null) ?? null,
+      // thread-todo US-003: the agent's current list, read on every thread read (the detail and the list both).
+      todos: readThreadTodos(row.todos),
       pendingApprovals: readPendingApprovals(row.pendingApprovals),
       lastActivityAt: row.lastActivityAt, createdAt: row.createdAt,
       activeJob: activeJob && { id: activeJob.id, state: activeJob.state, requesterUserId: activeJob.requestedByType === 'USER' ? activeJob.requestedById : null },

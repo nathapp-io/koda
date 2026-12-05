@@ -93,6 +93,34 @@ export type ThreadWriteResult =
   | { kind: 'discarded'; jobId: string; at: string; sha: string }
   | { kind: 'discard_failed'; jobId: string; at: string; reason: string };
 
+/** One row of the agent's current todo list (thread-todo US-003). */
+export interface ThreadTodoItem {
+  text: string;
+  status: 'pending' | 'in_progress' | 'completed';
+}
+
+/**
+ * thread-todo US-003: the agent's current todo list, as `ChatThread.todos` stores it — `source` is the native todo
+ * tool or an ACP plan, and `updatedAt` is the runner's own time for the list (or the fold's, when the line carried
+ * none). Only the current list is kept; a thread with no list stores SQL NULL.
+ */
+export interface ThreadTodos {
+  items: ThreadTodoItem[];
+  source: 'tool' | 'acp';
+  updatedAt: string;
+}
+
+/**
+ * Reads a stored `todos` JSON column as the thread's list. A value that is not an object carrying an `items` array
+ * — a row written before the column, a hand-edited row, a torn write — reads as no list at all, so a page never
+ * renders something it cannot trust.
+ */
+export function readThreadTodos(json: unknown): ThreadTodos | null {
+  const stored = json as Partial<ThreadTodos> | null | undefined;
+  if (typeof stored !== 'object' || stored === null || !Array.isArray(stored.items)) return null;
+  return stored as ThreadTodos;
+}
+
 export interface ChatThreadRecord {
   id: string; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null;
   mode: ThreadMode;
@@ -112,6 +140,11 @@ export interface ChatThreadRecord {
    */
   pendingApprovals: ThreadPendingApproval[];
   session: ThreadSession | null; lastActivityAt: Date; createdAt: Date;
+  /**
+   * thread-todo US-003: the agent's current todo list, or null when the thread has none. Optional like
+   * `homeProject?`, so a typed fixture written before this story keeps compiling.
+   */
+  todos?: ThreadTodos | null;
   activeJob: { id: string; state: string; requesterUserId: string | null } | null;
   /** Distinct paths write_doc touched since the last publish (capped at 200 by the ingest, US-002). */
   writtenPaths: string[];

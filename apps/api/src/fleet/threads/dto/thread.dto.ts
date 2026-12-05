@@ -3,7 +3,7 @@ import { Allow } from 'class-validator';
 import type { ThreadSkillSource } from '../../../skills/skill-catalog.domain';
 import type { ChatThreadKind, ThreadMode, ThreadBackend } from '../../common/thread-jobs';
 import { THREAD_IMAGE_LIMITS } from '../../common/thread-jobs';
-import type { ThreadSession, ThreadWriteResult } from '../domain/chat-thread.domain';
+import type { ThreadSession, ThreadTodos, ThreadWriteResult } from '../domain/chat-thread.domain';
 import type { ThreadSendRefusal } from '../thread-send-rules';
 import type { ChatThreadHandoff } from '../domain/chat-thread.domain';
 import { UNPLACEABLE_VERDICTS } from '../../jobs/unplaceable-verdict';
@@ -87,6 +87,13 @@ export class ThreadDto {
       },
     },
   } }) session: ThreadSession | null;
+  @ApiProperty({ nullable: true, type: 'object', description: "The agent's current todo list (thread-todo)", properties: {
+    items: { type: 'array', items: { type: 'object', properties: {
+      text: { type: 'string' }, status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+    } } },
+    source: { type: 'string', enum: ['tool', 'acp'] },
+    updatedAt: { type: 'string' },
+  } }) todos: ThreadTodos | null;
   @ApiProperty() lastActivityAt: Date;
   @ApiProperty() createdAt: Date;
   @ApiProperty({ nullable: true, type: 'object', properties: { id: { type: 'string' }, state: { type: 'string' }, requesterUserId: { type: 'string', nullable: true } } }) activeJob: { id: string; state: string; requesterUserId: string | null } | null;

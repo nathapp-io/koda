@@ -27906,6 +27906,42 @@
               }
             }
           },
+          "todos": {
+            "type": "object",
+            "nullable": true,
+            "description": "The agent's current todo list (thread-todo)",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "in_progress",
+                        "completed"
+                      ]
+                    }
+                  }
+                }
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "tool",
+                  "acp"
+                ]
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            }
+          },
           "lastActivityAt": {
             "format": "date-time",
             "type": "string"
@@ -28022,6 +28058,7 @@
           "pendingQuestion",
           "pendingApprovals",
           "session",
+          "todos",
           "lastActivityAt",
           "createdAt",
           "activeJob",
@@ -28391,6 +28428,42 @@
               }
             }
           },
+          "todos": {
+            "type": "object",
+            "nullable": true,
+            "description": "The agent's current todo list (thread-todo)",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "in_progress",
+                        "completed"
+                      ]
+                    }
+                  }
+                }
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "tool",
+                  "acp"
+                ]
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            }
+          },
           "lastActivityAt": {
             "format": "date-time",
             "type": "string"
@@ -28553,6 +28626,7 @@
           "pendingQuestion",
           "pendingApprovals",
           "session",
+          "todos",
           "lastActivityAt",
           "createdAt",
           "activeJob",
@@ -29063,6 +29137,42 @@
               }
             }
           },
+          "todos": {
+            "type": "object",
+            "nullable": true,
+            "description": "The agent's current todo list (thread-todo)",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "in_progress",
+                        "completed"
+                      ]
+                    }
+                  }
+                }
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "tool",
+                  "acp"
+                ]
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            }
+          },
           "lastActivityAt": {
             "format": "date-time",
             "type": "string"
@@ -29164,6 +29274,7 @@
           "pendingQuestion",
           "pendingApprovals",
           "session",
+          "todos",
           "lastActivityAt",
           "createdAt",
           "activeJob",
@@ -29408,6 +29519,42 @@
               }
             }
           },
+          "todos": {
+            "type": "object",
+            "nullable": true,
+            "description": "The agent's current todo list (thread-todo)",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "in_progress",
+                        "completed"
+                      ]
+                    }
+                  }
+                }
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "tool",
+                  "acp"
+                ]
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            }
+          },
           "lastActivityAt": {
             "format": "date-time",
             "type": "string"
@@ -29555,6 +29702,7 @@
           "pendingQuestion",
           "pendingApprovals",
           "session",
+          "todos",
           "lastActivityAt",
           "createdAt",
           "activeJob",

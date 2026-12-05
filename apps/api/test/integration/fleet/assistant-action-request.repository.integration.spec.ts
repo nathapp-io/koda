@@ -34,6 +34,9 @@ describeDb('AssistantActionRequest committed migration (PG)', () => {
     // Same reason for ChatThread again: its PR publication columns only arrive with the later
     // thread_publish_pr migration, and the client selects them too.
     await applyMigration(scratch.db, '20261225090000_thread_publish_pr');
+    // Same reason once more: the client selects every ChatThread scalar, so the chain also needs the
+    // `todos` column, which only the later thread_todos migration adds.
+    await applyMigration(scratch.db, '20261230090000_thread_todos');
   }, 120_000);
   afterAll(async () => { await scratch?.drop(); });
 

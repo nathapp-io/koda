@@ -19,11 +19,11 @@ import {
   appendPendingApproval, readPendingApprovals, removePendingApproval, type ThreadPendingApproval,
 } from '../domain/pending-approvals';
 import { ACTIVE_STATES, isTerminal } from '../../jobs/job-state';
-import type { ApprovalRequestedThreadLine, AssistantThreadLine, McpStatusThreadLine, QuestionThreadLine, SessionThreadLine, SteerResultThreadLine, ThreadLine, ToolThreadLine, UsageThreadLine } from './thread-line';
+import type { ApprovalRequestedThreadLine, AssistantThreadLine, McpStatusThreadLine, QuestionThreadLine, SessionThreadLine, SteerResultThreadLine, ThreadLine, TodoListThreadLine, ToolThreadLine, UsageThreadLine } from './thread-line';
 import { writeLinePatch, type WriteFoldPatch, type WriteLine } from './thread-write-fold';
 import { foldMcpStatusLine, mcpStatusOf } from './mcp-status-fold';
 import { ProjectMcpService } from '../../../projects/mcp/project-mcp.service';
-import type { ThreadMcpStatus } from '../domain/chat-thread.domain';
+import type { ThreadMcpStatus, ThreadTodos } from '../domain/chat-thread.domain';
 import {
   upsertInformationalQuestion, upsertToolSummary, type ToolSummaryEntry,
 } from './tool-summary';
@@ -181,6 +181,11 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
             else if (isMcpStatusLine(line)) {
               await this.foldMcpStatus(batch, job.projectId, threadId, line, stale, job.assignedAt);
               threadChanged = true;
+            }
+            // thread-todo US-003: the agent's current list. Unlike `mcp_status`, a stale attempt changes nothing at
+            // all — no column and no live event — so a replay never resurrects a finished session's list.
+            else if (line.type === 'todo_list') {
+              if (await this.foldTodoList(threadId, line, stale)) threadChanged = true;
             }
             else if (line.type === 'usage') {
               const folded = await this.foldUsage(batch, job, threadId, line);
@@ -720,8 +725,35 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     return data;
   }
 
+  /**
+   * thread-todo US-003: folds a `todo_list` line into `ChatThread.todos`. The list the agent last reported replaces
+   * the stored one wholesale (only the current list is kept), and an empty list writes SQL NULL — the page reads that
+   * as no panel. A line from a stale attempt (its job is over, or a requeue moved the job to another lease epoch)
+   * writes nothing: a replay must not resurrect the list of a session that is gone.
+   *
+   * Returns whether the thread row changed, so the caller publishes the batch's `type: 'thread'` event only then.
+   * Caller holds the thread row lock.
+   */
+  private async foldTodoList(threadId: string, line: TodoListThreadLine, stale: boolean): Promise<boolean> {
+    if (stale) return false;
+    const todos = todoListOf(line, new Date().toISOString());
+    await this.prisma.client.chatThread.update({ where: { id: threadId }, data: {
+      // A literal `null` is not a value Prisma accepts for a Json column: clearing the list is `Prisma.DbNull`.
+      todos: todos === null ? Prisma.DbNull : todos as unknown as Prisma.InputJsonValue,
+    } });
+    return true;
+  }
+
   /** Caller holds the thread row lock. */
   private allocateSeq(threadId: string): Promise<number> {
     return allocateThreadSeq(this.prisma.client, threadId);
   }
+}
+
+/**
+ * thread-todo US-003: the `ChatThread.todos` value one `todo_list` line stores, or null when the line lists no item
+ * (the panel goes). `updatedAt` is the runner's own time for the list, or the fold's when the line carried none.
+ */
+export function todoListOf(line: TodoListThreadLine, at: string): ThreadTodos | null {
+  return line.items.length === 0 ? null : { items: line.items, source: line.source, updatedAt: line.at ?? at };
 }
