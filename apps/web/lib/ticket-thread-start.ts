@@ -23,3 +23,33 @@ export function ticketThreadTitle(ref: string, title: string): string {
   if (last >= 0xd800 && last <= 0xdbff) result = result.slice(0, -1)
   return result.trimEnd()
 }
+
+/** The UTF-8 bounded first message for a ticket-started thread. */
+export function ticketFirstMessage(ticket: TicketForThread, ticketUrl: string, copy: TicketMessageCopy): string {
+  const header = ticketThreadTitle(ticket.ref, ticket.title)
+  const link = copy.link(ticketUrl)
+  const description = ticket.description?.trim() ?? ''
+  const linked = `${header}\n\n${link}`
+  if (!description) return linked
+
+  const full = `${header}\n\n${description}\n\n${link}`
+  const encoder = new TextEncoder()
+  if (encoder.encode(full).byteLength <= THREAD_MESSAGE_MAX_BYTES) return full
+
+  const fixed = `${header}\n\n${copy.shortened}\n\n${link}`
+  const fixedBytes = encoder.encode(fixed).byteLength
+  if (fixedBytes > THREAD_MESSAGE_MAX_BYTES) return linked
+
+  let budget = THREAD_MESSAGE_MAX_BYTES - fixedBytes - 2
+  let prefix = ''
+  if (budget > 0) {
+    for (const character of description) {
+      const characterBytes = encoder.encode(character).byteLength
+      if (characterBytes > budget) break
+      prefix += character
+      budget -= characterBytes
+    }
+  }
+  prefix = prefix.trimEnd()
+  return prefix ? `${header}\n\n${prefix}\n\n${copy.shortened}\n\n${link}` : fixed
+}
