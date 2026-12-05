@@ -131,6 +131,7 @@ function recheckAgent(agent: AgentChoiceKey): void {
 }
 
 const ticketPrefillStarted = ref(false)
+const ticketPrefillNote = ref('')
 onMounted(() => {
   watch(canCreate, async (allowed) => {
     if (!allowed || ticketPrefillStarted.value) return
@@ -138,7 +139,10 @@ onMounted(() => {
     const queryTicket = route.query?.ticket
     if (typeof queryTicket !== 'string') return
     const ticketRef = normalizeTicketRef(queryTicket)
-    if (!ticketRef) return
+    if (!ticketRef) {
+      ticketPrefillNote.value = t('fleet.threads.new.ticketInvalid')
+      return
+    }
     try {
       const ticket = await $api.get<TicketForThread>(apiPath`/projects/${slug}/tickets/${ticketRef}`)
       if (values.title === '') setFieldValue('title', ticketThreadTitle(ticket.ref, ticket.title))
@@ -152,7 +156,7 @@ onMounted(() => {
       if (values.feature === '') setFieldValue('feature', ticketFeatureSlug(ticket.ref, ticket.title))
     }
     catch {
-      // The fallback note is owned by US-004; a failed lookup must not affect the form values.
+      ticketPrefillNote.value = t('fleet.threads.new.ticketUnavailable')
     }
   }, { immediate: true })
 })
@@ -212,6 +216,7 @@ const submit = handleSubmit(async (formValues: ThreadCreateFormValues) => {
 <template>
   <div class="max-w-3xl space-y-6">
     <PageHeader :title="t('fleet.threads.new.title')" />
+    <p v-if="canCreate && ticketPrefillNote" data-testid="thread-new-ticket-note" class="text-sm text-muted-foreground">{{ ticketPrefillNote }}</p>
     <p v-if="!canCreate" class="text-sm text-muted-foreground">{{ t('fleet.threads.new.noPermission') }}</p>
     <div v-else-if="loadFailed" class="space-y-3">
       <ErrorState />

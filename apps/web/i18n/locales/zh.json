@@ -1416,6 +1416,8 @@
         "firstMessageHint": "线程创建后发送。留空则稍后再写首条消息。",
         "ticketLink": "工单：{url}",
         "ticketShortened": "（描述过长，已截短以放入一条消息。完整工单见下方链接。）",
+        "ticketInvalid": "工单链接无效，未自动填写。",
+        "ticketUnavailable": "无法加载工单，未自动填写。",
         "firstMessageFailed": "线程已创建，但首条消息未发送：{error}",
         "firstMessageApproval": "线程已创建，第一条消息正在等待审批（{id}）。",
         "createApproval": "线程正在等待审批（{id}），审批通过后即可打开。",
