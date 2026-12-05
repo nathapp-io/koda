@@ -39,6 +39,8 @@ describeIntegration('thread waiting turn (PG, thread-steer US-004)', () => {
   let world: FleetHttpWorld;
   let runnerId: string;
   let offlineRunnerId: string;
+  /** A thread-capable runner that advertises no `threadImages`: it cannot receive an image turn. */
+  let noImagesRunnerId: string;
   /** Every `EventEmitter2` the app wires: a feature module that registers its own gets its own instance. */
   let emitters: EventEmitter2[];
   let bus: ThreadEventBus;
@@ -67,6 +69,10 @@ describeIntegration('thread waiting turn (PG, thread-steer US-004)', () => {
     // A pinned runner nobody has heard from for ten minutes: every send of the thread is refused offline.
     ({ id: offlineRunnerId } = await insertRunner(prisma, {
       capabilities: THREAD_CAPS, protocolVersion: 4, lastSeenAt: new Date(Date.now() - 600_000),
+    }));
+    // The same runner without the image capability: a turn carrying an image is refused on it.
+    ({ id: noImagesRunnerId } = await insertRunner(prisma, {
+      capabilities: { ...THREAD_CAPS, threadImages: undefined }, protocolVersion: 4,
     }));
   }, TIMEOUT);
 
@@ -236,6 +242,21 @@ describeIntegration('thread waiting turn (PG, thread-steer US-004)', () => {
     const payload = commands[0].payload as { messageId: string; images: Array<{ id: string }> };
     expect(payload.messageId).toBe(lead);
     expect(payload.images.map(({ id }) => id)).toEqual([leadImage, secondImage]);
+  });
+
+  it('AC-12: a joined message\'s image is served-checked on the live runner, not skipped for a text-only lead', async () => {
+    // The runner hosts the session but receives no images, and only the second message carries one: the batch's
+    // images are the lead's refs *and* the joined ones, so the check is on the whole selected batch.
+    const { threadId, jobId } = await liveTurn({ runnerId: noImagesRunnerId });
+    const lead = await message(threadId, { content: 'text only' });
+    const joined = await message(threadId, { content: 'this one has an image' });
+    await image(threadId, joined, 0);
+
+    await start(threadId);
+
+    expect(await stored(lead)).toMatchObject({ status: 'errored', errorReason: 'threads.imagesUnsupported' });
+    expect(await stored(joined)).toMatchObject({ status: 'errored', errorReason: 'threads.imagesUnsupported' });
+    expect(await inputs(jobId)).toHaveLength(0);
   });
 
   it('AC-13: a dispatched batch publishes a message event per changed message and one thread event, after commit', async () => {

@@ -889,9 +889,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     if (refusal !== null) return { kind: 'refused', errorKey: this.refusalKey(refusal) };
     const lead = batch.messages[0];
     if (!lead) return { kind: 'ready' };
+    // The dispatched `THREAD_INPUT` carries the lead's images *and* every joined message's, so the image rule is
+    // judged on the whole selected batch: a text-only lead must not hide a joined message's image.
+    const hasImages = batch.messages.some((message) => message.images.length > 0);
     try {
       this.assertOwnLiveSession(job, lead.authorUserId ?? '', authorTypeOf(lead));
-      const need = this.waitingServeNeed(thread, job, lead.images.length > 0);
+      const need = this.waitingServeNeed(thread, job, hasImages);
       if (assertServed && need !== null) await assertServed(need);
     } catch (error) {
       const errorKey = refusalKeyOf(error);
