@@ -3,7 +3,7 @@
   "feature": "thread-todo",
   "branchName": "feat/thread-todo",
   "createdAt": "2026-12-05T13:48:13.783Z",
-  "updatedAt": "2026-12-05T14:25:42.752Z",
+  "updatedAt": "2026-12-05T14:31:45.049Z",
   "userStories": [
     {
       "id": "US-001",
@@ -92,14 +92,17 @@
         "validation"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "simple",
         "testStrategy": "tdd-simple",
-        "reasoning": "Only one production file gains an additive interface, union member and bounded pure parser case, with a co-located spec; there are no new runtime dependencies or security-policy changes."
+        "reasoning": "Only one production file gains an additive interface, union member and bounded pure parser case, with a co-located spec; there are no new runtime dependencies or security-policy changes.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/ingest/thread-line.ts",
@@ -117,7 +120,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "f4d4a7f1657ecaf1221b4bce149ce5dd224ecfd3"
     },
     {
       "id": "US-003",
