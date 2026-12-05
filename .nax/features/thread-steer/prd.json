@@ -3,7 +3,7 @@
   "feature": "thread-steer",
   "branchName": "feat/thread-steer",
   "createdAt": "2026-12-05T03:11:44.900Z",
-  "updatedAt": "2026-12-05T04:40:39.507Z",
+  "updatedAt": "2026-12-05T05:04:59.447Z",
   "userStories": [
     {
       "id": "US-001",
@@ -226,14 +226,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Ingest, fenced command acknowledgments and job/session termination share transactions and live-event plumbing; security override applies to fenced session effects. Test actual commit timing, replay/no-op behavior, scrubbed payloads and batch-wide state propagation."
+        "reasoning": "Ingest, fenced command acknowledgments and job/session termination share transactions and live-event plumbing; security override applies to fenced session effects. Test actual commit timing, replay/no-op behavior, scrubbed payloads and batch-wide state propagation.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
@@ -276,7 +279,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "12014b737638b92ab8fb4051481123678fcf7732"
     },
     {
       "id": "US-004",
