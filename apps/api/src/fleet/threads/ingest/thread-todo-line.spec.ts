@@ -59,6 +59,10 @@ describe('parseThreadLine todo_list lines (US-002)', () => {
     });
   });
 
+  it.each(['2026-12-05T08:00Z', '2026-12-05T08:00+08:00'])('AC-11: keeps minute-precision instant %s', (at) => {
+    expect(parseTodo({ at })).toMatchObject({ type: 'todo_list', at });
+  });
+
   it('AC-11: drops a date that parses but is not an ISO instant', () => {
     // `Date.parse` accepts prose and a bare calendar date; neither is an instant the fold can store as `updatedAt`,
     // so the fold stamps its own time instead (B2).

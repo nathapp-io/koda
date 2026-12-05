@@ -110,7 +110,9 @@ async function runHarness(options: RunOptions = {}) {
     try { return (await readFile(stream, 'utf8')).includes('mcp_status') || (await readFile(stream, 'utf8')).includes('session_started'); }
     catch { return false; }
   });
-  await waitFor(async () => options.event ? (await lines()).some((line) => line.type === 'todo_list') : true);
+  if (options.event) {
+    await waitFor(async () => (await lines()).some((line) => line.type === 'todo_list' && line.turnId === 'turn-1'));
+  }
   return {
     journal, run,
     async finish() { run.halt(); await starting; journal.close(); },

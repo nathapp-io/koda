@@ -406,7 +406,7 @@ const TODO_STATUSES: ReadonlySet<unknown> = new Set(['pending', 'in_progress', '
  * An ISO 8601 instant as the runner writes it (`2026-12-05T08:00:00.000Z`), optionally with an offset. The calendar
  * fields are captured so the day can be checked against the month (see `isIsoTimestamp`).
  */
-const ISO_TIMESTAMP_RE = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+const ISO_TIMESTAMP_RE = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 /** The days each month has, February excepted (it depends on the year). */
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 /** The Gregorian leap rule: every 4 years, except centuries, which leap only every 400. */
