@@ -3,7 +3,7 @@
   "feature": "thread-todo",
   "branchName": "feat/thread-todo",
   "createdAt": "2026-12-05T13:48:13.783Z",
-  "updatedAt": "2026-12-05T14:50:58.149Z",
+  "updatedAt": "2026-12-05T14:57:21.434Z",
   "userStories": [
     {
       "id": "US-001",
@@ -227,14 +227,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "An additive presentational component, small pure helpers and local type/i18n changes use established patterns; the explicit collapse transition model is bounded and has no authorization behavior."
+        "reasoning": "An additive presentational component, small pure helpers and local type/i18n changes use established patterns; the explicit collapse transition model is bounded and has no authorization behavior.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadMcpStatus.vue",
@@ -259,7 +262,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "bff2accc1ea2f700deede10463bba6bb0cd1d2af"
     },
     {
       "id": "US-005",
