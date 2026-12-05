@@ -1499,6 +1499,8 @@
         "placeholder": "Message the thread…",
         "send": "Send",
         "stop": "Stop",
+        "steerHint": "Steers the running turn",
+        "waitHint": "Runs after this turn",
         "readOnly": "You can read this thread, but only the creator can send messages.",
         "pendingApproval": "Message pending approval: {id}"
       },
@@ -1563,7 +1565,14 @@
         "tooLong": "Message must be 32768 bytes or fewer.",
         "system": "System note",
         "you": "You",
-        "assistant": "Assistant"
+        "assistant": "Assistant",
+        "discard": "Discard",
+        "state": {
+          "steering": "Steering…",
+          "steered": "Steered the turn",
+          "waiting": "Waiting for this turn to end",
+          "discarded": "Discarded"
+        }
       },
       "action": {
         "title": "The assistant asks to run {tool}",
@@ -1581,7 +1590,8 @@
         "runnerOffline": "The runner is offline.",
         "runnerOutdated": "The runner is outdated.",
         "closing": "Sending is closing the session - retrying.",
-        "turnRunning": "A turn is running. Stop it to send a new message."
+        "turnRunning": "A turn is running. Stop it to send a new message.",
+        "inputQueueFull": "Too many messages are queued for this thread. Wait for one to run."
       },
       "pr": {
         "link": "Draft PR #{number}",

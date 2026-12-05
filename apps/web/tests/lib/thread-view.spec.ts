@@ -5,6 +5,7 @@ import {
   applyDelta,
   composerState,
   costText,
+  hasQueuedInput,
   isTurnRunning,
   isUnmeteredThread,
   mergeMessages,
@@ -130,9 +131,10 @@ describe('US-002 thread-view', () => {
     expect(composerState(thread({ sendRefusal: 'costCap' }), [], { canSend: true })).toEqual({ canSend: false, reason: 'costCap' })
   })
 
-  test('US-005 AC-7: resolved send permission is disabled while a turn is running', () => {
+  // thread-steer US-007: the local running-turn send block is gone — a send during a turn steers it or waits.
+  test('US-007 AC-1: resolved send permission lets a turn stream and keeps the composer open', () => {
     const messages: ChatMessageDto[] = [message({ id: 'm1', seq: 1, status: 'streaming' })]
-    expect(composerState(thread({ sendRefusal: null }), messages, { canSend: true })).toEqual({ canSend: false, reason: 'turnRunning' })
+    expect(composerState(thread({ sendRefusal: null }), messages, { canSend: true })).toEqual({ canSend: true, reason: null })
   })
 
   test('US-002 AC9: toolChipState reports unfinished for a tool entry that never resolved', () => {
@@ -260,5 +262,48 @@ describe('US-002 thread-view', () => {
   test('US-002: costText shows the thread money exactly as received through usd()', () => {
     expect(costText({ costUsd: '1.25', maxCostUsd: '5' })).toBe('$1.25 / $5')
     expect(costText({ costUsd: '0', maxCostUsd: '5' })).toBe('$0 / $5')
+  })
+})
+
+describe('US-007 thread-steer: queued input in the thread view', () => {
+  test('US-007 AC-2: composerState reports a full queued input as the refusal reason', () => {
+    // `inputQueueFull` is a DTO-only refusal: the API never returns it from the send rules, but the detail DTO
+    // carries it and the composer must render its copy in place of a send.
+    expect(composerState(thread({ sendRefusal: 'inputQueueFull' }), [], { canSend: true }))
+      .toEqual({ canSend: false, reason: 'inputQueueFull' })
+  })
+
+  test('US-007 AC-9: hasQueuedInput is true and isTurnRunning false when the only open message waits', () => {
+    const messages: ChatMessageDto[] = [message({ id: 'm1', seq: 7, status: 'waiting' })]
+
+    expect(hasQueuedInput(messages)).toBe(true)
+    expect(isTurnRunning(messages)).toBe(false)
+  })
+
+  test('US-007: hasQueuedInput covers a steering message and no turn running', () => {
+    expect(hasQueuedInput([message({ id: 'm1', seq: 2, status: 'steering' })])).toBe(true)
+    expect(hasQueuedInput([message({ id: 'm1', seq: 2, status: 'steered' })])).toBe(false)
+    expect(hasQueuedInput([message({ id: 'm1', seq: 2, status: 'discarded' })])).toBe(false)
+    expect(hasQueuedInput([message({ id: 'm1', seq: 2, status: 'complete' })])).toBe(false)
+    expect(hasQueuedInput([])).toBe(false)
+  })
+
+  test('US-007 AC-11: refetchAfterSeq starts before a waiting message', () => {
+    const messages: ChatMessageDto[] = [
+      message({ id: 'm1', seq: 3, status: 'complete' }),
+      message({ id: 'm2', seq: 7, status: 'waiting' }),
+    ]
+
+    expect(refetchAfterSeq(messages)).toBe(6)
+  })
+
+  test('US-007: refetchAfterSeq starts before a steering message too', () => {
+    const messages: ChatMessageDto[] = [
+      message({ id: 'm1', seq: 2, status: 'complete' }),
+      message({ id: 'm2', seq: 4, status: 'steering' }),
+      message({ id: 'm3', seq: 5, status: 'waiting' }),
+    ]
+
+    expect(refetchAfterSeq(messages)).toBe(3)
   })
 })

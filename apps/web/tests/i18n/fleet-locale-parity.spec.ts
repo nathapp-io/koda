@@ -207,7 +207,9 @@ describe('Fleet locale parity (en and zh)', () => {
   // see it; the pin below locks the key set to the API's ThreadSendRefusal values, plus the
   // composer/controls subtrees the page renders.
   test('the thread refusal keys cover exactly the ThreadSendRefusal values in both locales (US-007)', () => {
-    const refusalKeys = ['disabled', 'archived', 'costCap', 'budgetPaused', 'runnerOffline', 'runnerOutdated', 'closing', 'turnRunning']
+    // thread-steer US-007 adds `inputQueueFull`; the other eight stay unchanged and `turnRunning` stays in the set
+    // even though the composer no longer derives it (the API still answers it from the send rules).
+    const refusalKeys = ['disabled', 'archived', 'costCap', 'budgetPaused', 'runnerOffline', 'runnerOutdated', 'closing', 'turnRunning', 'inputQueueFull']
     for (const locale of [en, zh]) {
       const refusal = at(locale, 'fleet.threads.refusal') as Tree | undefined
       expect(Object.keys(refusal ?? {}).sort()).toEqual([...refusalKeys].sort())

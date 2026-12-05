@@ -214,3 +214,37 @@ describe('US-007 showActionBar scope rule', () => {
     expect(showActionBar(t, true)).toBe(true)
   })
 })
+
+/**
+ * thread-steer US-007: queued input (`steering` / `waiting`) is a turn the thread has not finished with, so Publish
+ * stays busy exactly as it does while a message streams. The thread below is otherwise publish-eligible.
+ */
+describe('US-007 thread-steer: queued input keeps publish busy', () => {
+  const publishable = () => thread({
+    mode: 'read',
+    writtenPaths: ['.nax/features/f/spec.md'],
+    activeJob: { id: 'j1', state: 'RUNNING' },
+  })
+
+  test('US-007 AC-10: publish stays blocked while the only open message is steering', () => {
+    const messages = [message({ id: 'm1', seq: 1, status: 'steering' })]
+
+    expect(handoffActionState(publishable(), messages, 'publish')).toEqual({ enabled: false, reason: 'turnRunning' })
+  })
+
+  test('US-007: publish stays blocked while the only open message is waiting', () => {
+    const messages = [message({ id: 'm1', seq: 1, status: 'waiting' })]
+
+    expect(handoffActionState(publishable(), messages, 'publish')).toEqual({ enabled: false, reason: 'turnRunning' })
+  })
+
+  test('US-007: publish is enabled once every message of the transcript is settled', () => {
+    const messages = [
+      message({ id: 'm1', seq: 1, status: 'complete' }),
+      message({ id: 'm2', seq: 2, status: 'steered' }),
+      message({ id: 'm3', seq: 3, status: 'discarded' }),
+    ]
+
+    expect(handoffActionState(publishable(), messages, 'publish')).toEqual({ enabled: true, reason: null })
+  })
+})

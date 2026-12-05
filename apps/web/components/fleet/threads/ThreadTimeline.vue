@@ -32,6 +32,8 @@ const props = withDefaults(defineProps<{
 })
 const emit = defineEmits<{
   (event: 'answer', requestId: string, text: string): void
+  /** thread-steer US-007: the page takes this waiting message back (the scope-aware discard route). */
+  (event: 'discard', messageId: string): void
 }>()
 const { t } = useI18n()
 
@@ -42,6 +44,10 @@ const pendingActions = computed(() => props.thread.pendingActions ?? [])
 
 function onAnswer(requestId: string, text: string): void {
   emit('answer', requestId, text)
+}
+
+function onDiscard(messageId: string): void {
+  emit('discard', messageId)
 }
 </script>
 
@@ -65,7 +71,7 @@ function onAnswer(requestId: string, text: string): void {
     </div>
     <ThreadMcpStatus v-if="props.thread.session?.mcp" :mcp="props.thread.session.mcp" />
     <template v-for="entry in entries" :key="entry.key">
-      <FleetThreadsThreadMessage v-if="entry.kind === 'message'" :message="entry.message" :slug="props.slug" :image-base-path="props.imageBasePath" />
+      <FleetThreadsThreadMessage v-if="entry.kind === 'message'" :message="entry.message" :slug="props.slug" :image-base-path="props.imageBasePath" @discard="onDiscard" />
       <FleetThreadsThreadWriteMarker v-else-if="entry.kind === 'write'" :write="entry.write" />
       <FleetThreadsThreadJobCard
         v-else

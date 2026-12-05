@@ -2,7 +2,8 @@ import { describe, expect, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
-import { enI18n, i18nStub, uiStubs } from '../helpers/fleet-harness'
+import { enI18n, i18nStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
+import * as apiModule from '../../composables/useApi'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import type { ComposerReason } from '~/lib/thread-types'
 
@@ -39,11 +40,13 @@ const mountComposer = (
   showStop = false,
   toastError = jest.fn(),
   i18n: () => { t: (key: string, named?: Record<string, unknown>) => string; te: () => boolean } = () => i18nStub(),
+  /** thread-steer US-007: the turn/backend/waiting context the page hands the hint. */
+  extraProps: Record<string, unknown> = {},
 ): Mounted =>
   mountSfc(composerFile, {
     // thread-images US-014: the images half of the composer is covered by thread-composer-images.spec.ts, so these
     // tests mount it without the upload control they never drive.
-    props: { composerState, send, showStop, uploadPath: '/projects/web/thread-images', canUploadImages: false },
+    props: { composerState, send, showStop, uploadPath: '/projects/web/thread-images', canUploadImages: false, ...extraProps },
     components: uiStubs,
     globals: { useI18n: i18n, useAppToast: () => ({ error: toastError }) },
   })
@@ -332,6 +335,113 @@ describe('US-001 AC-3, AC-8: a send that waits for approval', () => {
 
     expect(send).toHaveBeenCalledTimes(2)
     expect(app.one('[data-testid="thread-composer-pending"]')).toBeUndefined()
+    app.unmount()
+  })
+})
+
+/**
+ * thread-steer US-007 AC-3 to AC-5: a running turn keeps the composer open and the hint says what a send does then —
+ * "Steers the running turn" for a native, text-only draft with nothing waiting, otherwise "Runs after this turn".
+ *
+ * The copy is asserted through the real English bundle (`enI18n`), so the key's value is what a person reads.
+ */
+describe('US-007 thread-steer: the composer hint during a running turn', () => {
+  const HINT = '[data-testid="thread-composer-hint"]'
+  const hintText = (app: Mounted): string => {
+    const hint = app.one(HINT)
+    return hint === undefined ? '<no hint>' : app.textOf(hint)
+  }
+
+  test('US-007 AC-3: a native thread with a text-only draft steers the running turn', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, true, jest.fn(), () => enI18n(),
+      { turnRunning: true, backendKind: 'native', hasWaitingMessage: false })
+
+    typeText(app, 'also fix the tests')
+    await settle()
+
+    expect(hintText(app)).toBe('Steers the running turn')
+    // The send is still offered: steering is what it does.
+    expect(app.one('[data-testid="thread-send"]')?.props.disabled).toBe(false)
+    app.unmount()
+  })
+
+  test('US-007 AC-4: an ACP thread runs the message after this turn', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, true, jest.fn(), () => enI18n(),
+      { turnRunning: true, backendKind: 'acp', hasWaitingMessage: false })
+
+    typeText(app, 'also fix the tests')
+    await settle()
+
+    expect(hintText(app)).toBe('Runs after this turn')
+    app.unmount()
+  })
+
+  test('US-007 AC-5: a native thread whose draft carries an image runs the message after this turn', async () => {
+    // The real attach control (the composer imports it explicitly, so a stub would never be used): a pasted file
+    // uploads and reports its id, which is the image the message would carry.
+    const postRaw = jest.fn(async () => ({ id: 'i1', mime: 'image/png', sizeBytes: 1_000, width: 4, height: 3 }))
+    const app = mountSfc(composerFile, {
+      props: {
+        composerState: { canSend: true, reason: null },
+        showStop: true,
+        send: async (): Promise<ThreadActionResult> => ({ ok: true }),
+        uploadPath: '/projects/web/thread-images',
+        canUploadImages: true,
+        turnRunning: true,
+        backendKind: 'native',
+        hasWaitingMessage: false,
+      },
+      components: uiStubs,
+      alias: { '~/composables/useApi': apiModule },
+      globals: { useI18n: () => enI18n(), useApi: () => ({ $api: { postRaw } }), useAppToast: () => toastRecorder() },
+    })
+
+    // Before the image, the hint promises a steer.
+    typeText(app, 'and this screenshot')
+    await settle()
+    expect(hintText(app)).toBe('Steers the running turn')
+
+    const onPaste = textarea(app)?.props.onPaste
+    if (typeof onPaste !== 'function') throw new Error('the composer textarea has no paste handler')
+    ;(onPaste as (event: unknown) => void)({
+      clipboardData: { files: [new File([new Uint8Array(1_000)], 'shot.png', { type: 'image/png' })] },
+      preventDefault: () => undefined,
+    })
+    await settle()
+
+    expect(postRaw).toHaveBeenCalledTimes(1)
+    expect(hintText(app)).toBe('Runs after this turn')
+    app.unmount()
+  })
+
+  test('US-007 AC-2: a full queued input renders its refusal copy and no send', async () => {
+    const app = mountComposer({ canSend: false, reason: 'inputQueueFull' }, undefined, true, jest.fn(), () => enI18n())
+
+    expect(app.text()).toContain('Too many messages are queued for this thread. Wait for one to run.')
+    expect(textarea(app)?.props.disabled).toBe(true)
+    expect(app.one('[data-testid="thread-send"]')?.props.disabled).toBe(true)
+    app.unmount()
+  })
+
+  test('US-007: nothing waiting and no turn running shows no hint', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(),
+      { turnRunning: false, backendKind: 'native', hasWaitingMessage: false })
+
+    typeText(app, 'hello')
+    await settle()
+
+    expect(app.one(HINT)).toBeUndefined()
+    app.unmount()
+  })
+
+  test('US-007: a message already waiting turns the hint into "Runs after this turn"', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, true, jest.fn(), () => enI18n(),
+      { turnRunning: true, backendKind: 'native', hasWaitingMessage: true })
+
+    typeText(app, 'one more')
+    await settle()
+
+    expect(hintText(app)).toBe('Runs after this turn')
     app.unmount()
   })
 })

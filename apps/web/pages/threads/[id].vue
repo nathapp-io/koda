@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import type { ThreadApprovalDecision } from '~/lib/thread-types'
-import { composerState, isTurnRunning, sessionLabel } from '~/lib/thread-view'
+import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~/lib/thread-view'
 
 /**
  * Fleet S5b 1d (US-006, 1d2-D12): the personal WORKSPACE thread page — the live header, the session
@@ -33,6 +33,10 @@ const toast = useAppToast()
 
 /** The creator is the only possible viewer of a WORKSPACE thread, so a loaded thread is theirs. */
 const isCreator = computed(() => controller.thread.value !== null)
+/** thread-steer US-007: true while a message already waits for the running turn to end (the composer's hint reads it). */
+const hasWaiting = computed(() => hasWaitingMessage(controller.messages.value))
+/** thread-steer US-007: a running turn drives Stop, the tab title and the composer's hint from the same predicate. */
+const turnRunning = computed(() => isTurnRunning(controller.messages.value))
 /**
  * thread-agents-modes US-012: the session approvals the thread waits on. A WORKSPACE thread has no mode control — it
  * has no worktree to publish, so it is always `read`, and the API has no workspace mode route — but the same approval
@@ -67,7 +71,7 @@ onBeforeUnmount(() => {
 })
 
 useHead(() => ({
-  title: isTurnRunning(controller.messages.value) ? `• ${controller.thread.value?.title ?? ''}` : controller.thread.value?.title ?? '',
+  title: turnRunning.value ? `• ${controller.thread.value?.title ?? ''}` : controller.thread.value?.title ?? '',
 }))
 
 watch(() => controller.thread.value?.homeProject?.slug ?? null, (slug) => {
@@ -102,6 +106,11 @@ const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision): 
   controller.decideApproval(requestId, decision)
 const onRaiseCap = (value: number): Promise<void> => runAction(() => controller.raiseCap(value))
 const onArchive = (): Promise<void> => runAction(() => controller.archive())
+/**
+ * thread-steer US-007: take back one waiting message from the transcript. The controller owns the workspace route
+ * (`/threads/:id/messages/:messageId/discard`) and refreshes the transcript, so the page only surfaces a refusal.
+ */
+const onDiscardMessage = (messageId: string): Promise<void> => runAction(() => controller.discardMessage(messageId))
 </script>
 
 <template>
@@ -134,6 +143,7 @@ const onArchive = (): Promise<void> => runAction(() => controller.archive())
         :slug="controller.thread.value.homeProject?.slug ?? ''"
         :image-base-path="imageBasePath"
         @answer="onAnswer"
+        @discard="onDiscardMessage"
       />
       <div v-if="pendingApprovals.length > 0" class="space-y-3" data-testid="thread-approvals">
         <FleetThreadsThreadApprovalCard
@@ -146,10 +156,13 @@ const onArchive = (): Promise<void> => runAction(() => controller.archive())
       </div>
       <FleetThreadsThreadComposer
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend: isCreator })"
-        :show-stop="homePermissions.permissions.value.hasOwn('thread.stop') && isTurnRunning(controller.messages.value)"
+        :show-stop="homePermissions.permissions.value.hasOwn('thread.stop') && turnRunning"
         :send="onSend"
         :upload-path="uploadPath"
         :can-upload-images="canUploadImages"
+        :turn-running="turnRunning"
+        :backend-kind="controller.thread.value.backend.kind"
+        :has-waiting-message="hasWaiting"
         @stop="onStop"
       />
     </template>

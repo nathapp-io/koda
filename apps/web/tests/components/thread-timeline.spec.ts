@@ -717,3 +717,25 @@ describe('US-005 AC-1-AC-5, AC-15: ThreadTimeline renders one action card per pe
     expect(app.find('[data-testid="thread-action-approve"]')).toHaveLength(2)
   })
 })
+
+/**
+ * thread-steer US-007: the timeline is the only path from a waiting message's Discard control to the page. The real
+ * ThreadMessage renders the control; the timeline has to relay the message id up, and the page runs the scope-aware
+ * controller action from it.
+ */
+describe('US-007 thread-steer: the timeline relays a message discard', () => {
+  test('US-007 AC-8: clicking Discard on a waiting message emits discard with the message id', () => {
+    const app = mountTimeline(threadDetail(), [
+      message({ id: 'm1', seq: 1, status: 'complete', content: 'first' }),
+      message({ id: 'm2', seq: 2, role: 'user', status: 'waiting', content: 'also fix the tests' }),
+    ])
+
+    const discard = app.one('[data-testid="thread-message-discard"]')
+    expect(discard).toBeDefined()
+    if (typeof discard?.props.onClick !== 'function') throw new Error('the Discard control has no click handler')
+    ;(discard.props.onClick as () => void)()
+
+    expect(app.emitted('discard')).toEqual([['m2']])
+    app.unmount()
+  })
+})

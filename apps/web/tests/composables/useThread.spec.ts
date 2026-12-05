@@ -403,16 +403,20 @@ describe('useThread (US-002): the ready frame catches up the initial GET-to-subs
     }
   })
 
-  test('US-002 AC-2: the mounted composer becomes available once ready reconciles the finished turn', async () => {
+  // thread-steer US-007: a running turn no longer blocks a send — the message steers that turn or waits for the next
+  // one — so the composer stays open and what heals on the ready frame is the turn state itself.
+  test('US-002 AC-2, US-007: the composer stays open while the turn state heals after ready reconciles the finished turn', async () => {
     const { app, server } = await mountDelayedSubscription()
     try {
-      expect(app.one('[data-testid="composer"]')?.props.disabled).toBe(true)
+      expect(app.one('[data-testid="composer"]')?.props.disabled).toBe(false)
+      expect(app.one('[data-testid="composer"]')?.props['data-turn-running']).toBe(true)
 
       server.finishTurn()
       StubEventSource.instances[0].emit('thread:web:th1/ready')
       await settle()
 
       expect(app.one('[data-testid="composer"]')?.props.disabled).toBe(false)
+      expect(app.one('[data-testid="composer"]')?.props['data-turn-running']).toBe(false)
     } finally {
       app.unmount()
     }

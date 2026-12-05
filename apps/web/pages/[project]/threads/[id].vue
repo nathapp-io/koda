@@ -5,7 +5,7 @@ import { apiPath } from '~/lib/api-path'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import { allowedThreadModes } from '~/lib/thread-mode-access'
 import type { ThreadApprovalDecision, ThreadMode } from '~/lib/thread-types'
-import { composerState, isTurnRunning, sessionLabel } from '~/lib/thread-view'
+import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~/lib/thread-view'
 
 /**
  * Fleet S5a §4.62 (US-007): the thread detail page — the live header and transcript, the
@@ -61,12 +61,16 @@ const canManage = computed(() => permissions.value.has('thread.archive'))
 const mayActOnThread = (key: string) => isCreator.value ? permissions.value.hasOwn(key) : permissions.value.has(key)
 const canSend = computed(() => mayActOnThread('thread.message.send'))
 const canStop = computed(() => mayActOnThread('thread.stop'))
+/** thread-steer US-007: a running turn drives Stop, the tab title and the composer's hint from the same predicate. */
+const turnRunning = computed(() => isTurnRunning(controller.messages.value))
 
 /**
  * US-012 (F1): the modes this viewer may switch to. Mirrors the API — the target key counts in its own-or-any-row form
  * for the thread's creator, and another creator's thread also needs the any-row `thread.cap.update` authority.
  */
 const allowedModes = computed<ThreadMode[]>(() => allowedThreadModes(permissions.value, isCreator.value))
+/** thread-steer US-007: true while a message already waits for the running turn to end (the composer's hint reads it). */
+const hasWaiting = computed(() => hasWaitingMessage(controller.messages.value))
 /** Only a REPO thread has a worktree to publish, so only it can run in a mode other than `read`. */
 const showModeControl = computed(() => controller.thread.value?.kind === 'REPO')
 const pendingApprovals = computed(() => controller.thread.value?.pendingApprovals ?? [])
@@ -88,7 +92,7 @@ onBeforeUnmount(() => {
 })
 
 useHead(() => ({
-  title: isTurnRunning(controller.messages.value) ? `• ${controller.thread.value?.title ?? ''}` : controller.thread.value?.title ?? '',
+  title: turnRunning.value ? `• ${controller.thread.value?.title ?? ''}` : controller.thread.value?.title ?? '',
 }))
 
 onMounted(() => {
@@ -129,6 +133,11 @@ const onPublish = (payload: { openPr: boolean }): Promise<void> => runAction(() 
 const onPlan = (body: import('~/lib/thread-handoff-form').ThreadHandoffBody): Promise<void> => runAction(() => controller.plan(body))
 const onRun = (body: import('~/lib/thread-handoff-form').ThreadHandoffBody): Promise<void> => runAction(() => controller.run(body))
 const onDiscard = (): Promise<void> => runAction(() => controller.discard())
+/**
+ * thread-steer US-007: take back one waiting message from the transcript. The controller owns the scope-aware route and
+ * refreshes the transcript, so the page only surfaces a refusal.
+ */
+const onDiscardMessage = (messageId: string): Promise<void> => runAction(() => controller.discardMessage(messageId))
 </script>
 
 <template>
@@ -188,6 +197,7 @@ const onDiscard = (): Promise<void> => runAction(() => controller.discard())
         :slug="slug"
         :image-base-path="imageBasePath"
         @answer="onAnswer"
+        @discard="onDiscardMessage"
       />
       <div v-if="pendingApprovals.length > 0" class="space-y-3" data-testid="thread-approvals">
         <FleetThreadsThreadApprovalCard
@@ -200,10 +210,13 @@ const onDiscard = (): Promise<void> => runAction(() => controller.discard())
       </div>
       <FleetThreadsThreadComposer
         :composer-state="composerState(controller.thread.value, controller.messages.value, { canSend })"
-        :show-stop="canStop && isTurnRunning(controller.messages.value)"
+        :show-stop="canStop && turnRunning"
         :send="onSend"
         :upload-path="uploadPath"
         :can-upload-images="canUploadImages"
+        :turn-running="turnRunning"
+        :backend-kind="controller.thread.value.backend.kind"
+        :has-waiting-message="hasWaiting"
         @stop="onStop"
       />
       <FleetThreadsThreadFlowsPanel :slug="slug" :thread-id="threadId" />

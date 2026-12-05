@@ -15,10 +15,30 @@ import FleetThreadsThreadToolChip from '~/components/fleet/threads/ThreadToolChi
  *
  * fleet S5b (US-006): the project `slug` is what turns `/<slug>/tickets/<ref>` and
  * `/<slug>/fleet/jobs/<id>` inside that content into links.
+ *
+ * thread-steer US-007: a sent message is no longer simply "sent" — during a turn it is `steering` (the running turn
+ * will take it), `steered` (it did), `waiting` (it starts the next turn, and the author may still take it back with
+ * Discard) or `discarded`. Each is rendered as a label from `fleet.threads.message.state`; only `waiting` offers the
+ * Discard control, and it asks the page to run the action rather than calling the API itself.
  */
 const TERMINAL_STATUSES: readonly string[] = ['errored', 'cancelled', 'timed_out', 'interrupted']
 
+/** thread-steer US-007: the statuses that carry a label of their own, and the key each one renders. */
+const STATE_KEYS: Record<string, string> = {
+  steering: 'fleet.threads.message.state.steering',
+  steered: 'fleet.threads.message.state.steered',
+  waiting: 'fleet.threads.message.state.waiting',
+  discarded: 'fleet.threads.message.state.discarded',
+}
+
+/** A message the author may still take back: the turn that will run it has not started. */
+const WAITING = 'waiting'
+
 const props = defineProps<{ message: ChatMessageDto; slug?: string; imageBasePath?: string }>()
+const emit = defineEmits<{
+  /** thread-steer US-007: take back this waiting message (the page runs the discard route). */
+  (event: 'discard', messageId: string): void
+}>()
 const i18n = useI18n()
 const { t } = i18n
 const dates = useLocalDates(i18n)
@@ -27,6 +47,13 @@ const dates = useLocalDates(i18n)
 const isUser = computed(() => props.message.role === 'user')
 const bubbleClass = computed(() => (isUser.value ? 'ml-auto w-fit border-primary/30 bg-primary/10' : 'border-border bg-card'))
 const selectedImage = ref<string | null>(null)
+/** The i18n key of this message's queued/steered/discarded state, or null for a settled message. */
+const stateKey = computed(() => STATE_KEYS[props.message.status] ?? null)
+const canDiscard = computed(() => props.message.status === WAITING)
+
+function discard(): void {
+  emit('discard', props.message.id)
+}
 
 /** Only construct a same-origin API URL from a clean scoped path and the server-owned id. */
 function imageSrc(image: ChatMessageImage): string | null {
@@ -85,6 +112,22 @@ function imageSrc(image: ChatMessageImage): string | null {
     <div v-if="props.message.status === 'streaming'" class="mt-1 inline-flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="thread-streaming">
       <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" aria-hidden="true" />
       <span>{{ t('fleet.threads.detail.streaming') }}</span>
+    </div>
+
+    <div
+      v-if="stateKey !== null"
+      class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+      data-testid="thread-message-state"
+    >
+      <span data-testid="thread-message-state-label">{{ t(stateKey) }}</span>
+      <Button
+        v-if="canDiscard"
+        type="button"
+        variant="outline"
+        size="sm"
+        data-testid="thread-message-discard"
+        @click="discard"
+      >{{ t('fleet.threads.message.discard') }}</Button>
     </div>
 
     <div

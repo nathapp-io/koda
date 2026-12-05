@@ -39,10 +39,15 @@ export interface ThreadSkillSource {
   skills: Array<{ name: string; dir: string; description: string }>
 }
 
-/** One reason the API refuses a send (`thread-send-rules.ts`); only GET /:id and archive carry it. */
+/**
+ * One reason the API refuses a send (`thread-send-rules.ts`); only GET /:id and archive carry it. thread-steer US-007
+ * adds `inputQueueFull`: the DTO-only refusal a thread holding too many queued messages answers, which the composer
+ * renders in place of a send. `turnRunning` stays in the enum for the server's own refusal list, even though the
+ * composer no longer derives it — a message sent during a turn now steers that turn or waits for the next one.
+ */
 export type ThreadSendRefusal =
   | 'disabled' | 'archived' | 'costCap' | 'budgetPaused' | 'runnerOffline' | 'runnerOutdated'
-  | 'closing' | 'turnRunning'
+  | 'closing' | 'turnRunning' | 'inputQueueFull'
 
 export interface ThreadTokens {
   input: number

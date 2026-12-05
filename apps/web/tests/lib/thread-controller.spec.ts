@@ -1360,3 +1360,174 @@ describe('US-014: the controller sends image ids', () => {
     expect(second).toMatchObject({ text: 'hi', imageIds: ['i1'] })
   })
 })
+
+/**
+ * thread-steer US-007: queued input keeps the page fresh and can be taken back.
+ *
+ * A message that is `steering` or `waiting` is input the thread still owes a turn to. `isTurnRunning` is false for it
+ * (no message is pending or streaming), so the polling fallback and the `thread`-event refetch have to read the wider
+ * `hasQueuedInput` predicate — otherwise the page freezes at exactly the moment a person is waiting for their queued
+ * message to run. `discardMessage` is the one write this story adds: the author takes a waiting message back.
+ */
+describe('US-007 thread-steer: queued input and discarding a waiting message', () => {
+  /** A transcript server whose single waiting message the discard route turns into `discarded`. */
+  function queuedServer(initialStatus = 'waiting', threadPath = THREAD_PATH, messagesPath = MESSAGES_PATH) {
+    let status = initialStatus
+    const get = jest.fn(async (path: string, options?: { query?: { afterSeq?: string } }) => {
+      if (path === threadPath) return thread()
+      if (path === messagesPath) {
+        const after = Number(options?.query?.afterSeq ?? 0)
+        const all = [
+          message({ id: 'm1', seq: 1, status: 'complete' }),
+          message({ id: 'm2', seq: 2, role: 'user', status, content: 'also fix the tests' }),
+        ]
+        return { items: all.filter(item => item.seq > after) }
+      }
+      throw new Error(`unexpected path ${path}`)
+    })
+    const post = jest.fn(async () => {
+      if (status !== 'waiting') throw new ApiError(409, 'threads.notWaiting')
+      status = 'discarded'
+      return { message: message({ id: 'm2', seq: 2, role: 'user', status: 'discarded' }) }
+    })
+    return { get, post }
+  }
+
+  test('US-007 AC-8: discardMessage posts the discard route and refreshes the messages', async () => {
+    const server = queuedServer()
+    const h = makeHarness({ get: server.get, post: server.post })
+    await h.ctl.load()
+    h.ctl.start()
+    const readsBefore = h.messageCalls().length
+
+    const result = await h.ctl.discardMessage('m2')
+    await settle()
+
+    expect(result).toEqual({ ok: true })
+    expect(server.post).toHaveBeenCalledWith(`${MESSAGES_PATH}/m2/discard`, {})
+    expect(h.messageCalls().length).toBe(readsBefore + 1)
+    expect(h.ctl.messages.value.find(item => item.id === 'm2')?.status).toBe('discarded')
+  })
+
+  test('US-007 AC-8: a WORKSPACE thread discards through its own threadPath', async () => {
+    // A WORKSPACE thread is not project-scoped: `threadPath` is the whole path, and the discard route hangs off its
+    // messages route like a project thread's does.
+    const server = queuedServer('waiting', '/threads/th1', '/threads/th1/messages')
+    const post = jest.fn(async () => ({ message: message({ id: 'm2', seq: 2, role: 'user', status: 'discarded' }) }))
+    const ctl = createThreadController({
+      api: { get: server.get, post, patch: jest.fn() },
+      threadPath: '/threads/th1',
+      threadId: 'th1',
+      openStream: () => ({ close: () => undefined }),
+      setTimer: () => 0,
+      clearTimer: () => undefined,
+      now: () => 0,
+    })
+    await ctl.load()
+
+    const result = await ctl.discardMessage('m2')
+
+    expect(result).toEqual({ ok: true })
+    expect(post).toHaveBeenCalledWith('/threads/th1/messages/m2/discard', {})
+  })
+
+  test('US-007: a refused discard resolves ok false and leaves the transcript as it was', async () => {
+    // The turn started first, so the message is no longer waiting: the API answers 409 threads.notWaiting.
+    const server = queuedServer('steering')
+    const h = makeHarness({ get: server.get, post: server.post })
+    await h.ctl.load()
+    h.ctl.start()
+    const readsBefore = h.messageCalls().length
+
+    const result = await h.ctl.discardMessage('m2')
+
+    expect(result.ok).toBe(false)
+    expect(result.error).toBeInstanceOf(ApiError)
+    expect(h.messageCalls().length).toBe(readsBefore)
+    expect(h.ctl.messages.value.find(item => item.id === 'm2')?.status).toBe('steering')
+  })
+
+  test('US-007: a message id is encoded into its single path segment', async () => {
+    const server = queuedServer()
+    const post = jest.fn(async () => ({}))
+    const h = makeHarness({ get: server.get, post })
+    await h.ctl.load()
+
+    await h.ctl.discardMessage('a/b c')
+
+    expect(post).toHaveBeenCalledWith(`${MESSAGES_PATH}/a%2Fb%20c/discard`, {})
+  })
+
+  test('US-007 AC-12: with no live stream the fallback keeps polling while the only open message is steering', async () => {
+    const server = queuedServer('steering')
+    const h = makeHarness({ get: server.get, post: server.post })
+    await h.ctl.load()
+    h.ctl.start()
+    h.handlers.onLiveChange(false)
+    const readsBefore = h.messageCalls().length
+
+    h.advance(2000)
+    await settle()
+
+    expect(h.messageCalls().length).toBe(readsBefore + 1)
+    // A second interval follows: the fallback re-arms itself while the input is still queued.
+    h.advance(2000)
+    await settle()
+    expect(h.messageCalls().length).toBe(readsBefore + 2)
+  })
+
+  test('US-007: with no live stream the fallback also keeps polling while the only open message is waiting', async () => {
+    const server = queuedServer('waiting')
+    const h = makeHarness({ get: server.get, post: server.post })
+    await h.ctl.load()
+    h.ctl.start()
+    h.handlers.onLiveChange(false)
+    const readsBefore = h.messageCalls().length
+
+    h.advance(2000)
+    await settle()
+
+    expect(h.messageCalls().length).toBe(readsBefore + 1)
+  })
+
+  test('US-007: polling stops again once the queued input is gone', async () => {
+    let status = 'steering'
+    const get = jest.fn(async (path: string, options?: { query?: { afterSeq?: string } }) => {
+      if (path === THREAD_PATH) return thread()
+      if (path === MESSAGES_PATH) {
+        const after = Number(options?.query?.afterSeq ?? 0)
+        return { items: [message({ id: 'm2', seq: 2, role: 'user', status })].filter(item => item.seq > after) }
+      }
+      throw new Error(`unexpected path ${path}`)
+    })
+    const h = makeHarness({ get })
+    await h.ctl.load()
+    h.ctl.start()
+    h.advance(2000)
+    await settle()
+    // The turn took the message: nothing is open any more, so the next interval arms no read.
+    status = 'steered'
+    h.advance(2000)
+    await settle()
+    const readsAfterFinish = h.messageCalls().length
+    h.advance(2000)
+    await settle()
+
+    expect(h.messageCalls().length).toBe(readsAfterFinish)
+  })
+
+  test('US-007: a thread event refetches the messages while a message is steering', async () => {
+    const server = queuedServer('steering')
+    const h = makeHarness({ get: server.get, post: server.post })
+    await h.ctl.load()
+    h.ctl.start()
+    const readsBefore = h.messageCalls().length
+
+    h.handlers.onThread?.({ id: 'e3', threadId: 'th1', at: '2026-10-14T00:00:00.000Z', type: 'thread' })
+    await settle()
+
+    expect(h.messageCalls().length).toBe(readsBefore + 1)
+    // The cursor starts before the queued message, so the refetch can see its new status.
+    expect(h.get).toHaveBeenCalledWith(MESSAGES_PATH, { query: { afterSeq: '1', limit: '200' } })
+  })
+})
