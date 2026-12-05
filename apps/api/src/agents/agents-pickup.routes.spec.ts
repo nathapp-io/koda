@@ -190,6 +190,9 @@ describe('GET /api/agents/:slug/pickup (US-003)', () => {
 
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
+    // One loopback listener for the file: supertest would otherwise bind an unspecified-address listener
+    // per request, which a host HTTP proxy can answer itself (the intermittent 407 gate failure).
+    await app.listen(0, '127.0.0.1');
   }
 
   /** The preconditions every pickup test starts from: a project with two candidates. */

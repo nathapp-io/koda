@@ -303,11 +303,30 @@ describe('POST /api/agents (US-003)', () => {
 
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
+    // Own one loopback listener per test: supertest would otherwise bind an unspecified-address listener
+    // per request, which a host HTTP proxy can answer itself (the intermittent 407 gate failure).
+    await app.listen(0, '127.0.0.1');
   });
 
   afterEach(async () => {
     if (app) await app.close();
     vi.clearAllMocks();
+  });
+
+  /**
+   * Gate guard: an app that is not listening makes supertest bind an unspecified-address listener per
+   * request, and a host HTTP proxy can answer that request itself — the intermittent `407 Proxy
+   * Authentication Required` this suite once failed with on an assertion that has nothing to do with the
+   * API. The suite owns one loopback listener instead (api-test-isolation: port 0, address from
+   * `server.address()`).
+   */
+  it('owns one loopback listener, so no request is exposed to a host proxy', () => {
+    const server = app.getHttpServer() as { listening: boolean; address: () => { address?: string; port?: number } | null };
+    const address = server.address();
+
+    expect(server.listening).toBe(true);
+    expect(address).toMatchObject({ address: '127.0.0.1' });
+    expect(typeof address?.port).toBe('number');
   });
 
   it("AC2: persists the schema default status, not the client-supplied 'OFFLINE'", async () => {

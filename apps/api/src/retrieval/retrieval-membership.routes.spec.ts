@@ -112,6 +112,9 @@ describe('RetrievalController membership gate (US-005 AC2)', () => {
 
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
+    // One loopback listener for the file: supertest would otherwise bind an unspecified-address listener
+    // per request, which a host HTTP proxy can answer itself (the intermittent 407 gate failure).
+    await app.listen(0, '127.0.0.1');
   });
 
   afterAll(async () => {
