@@ -350,6 +350,7 @@ Discard on a waiting message, and keeps handoff and publish busy while messages 
 - `apps/api/src/fleet/threads/prisma-chat-thread.repository.ts` — adds startWaitingTurn and shares the dispatch branch of sendMessage with it.
 - `apps/api/src/fleet/threads/threads.service.ts` — adds startWaitingTurn, passing assertServed.
 - `apps/api/src/fleet/threads/threads.module.ts` — provides ThreadWaitingListener.
+- `apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts` — findThreadAssign / initialMessageText carry a waiting batch's joined text (lead first, then the messages whose batchLeadId is the lead, in seq order, joined with a blank line) and their images in the same order; a turn with no joined messages is unchanged.
 
 **US-005**
 - `apps/api/src/fleet/threads/threads.controller.ts` — adds the discard-message route.
@@ -454,6 +455,7 @@ Discard on a waiting message, and keeps handoff and publish busy while messages 
 12. [integration] `startWaitingTurn` on a thread at its cost cap sets every batch message `errored` with `errorReason` `threads.costCap` and queues nothing.
 13. [integration] `startWaitingTurn` on two waiting messages from one author, the lead with image I1 and the second with image I2, queues a `THREAD_INPUT` whose `images` are the refs of I1 then I2.
 14. [integration] `startWaitingTurn` that dispatches a waiting message publishes a `message` live event for that message after commit.
+15. [integration] `startWaitingTurn` on a thread with no active job and two waiting messages from one author, the lead with image I1 and the second with image I2, creates one new THREAD job whose ASSIGN from `findThreadAssign` carries `initialMessage.messageId` = the lead, `initialMessage.text` = both texts joined with a blank line, and images I1 then I2.
 
 ### US-005
 
