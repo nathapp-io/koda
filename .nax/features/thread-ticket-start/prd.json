@@ -3,7 +3,7 @@
   "feature": "thread-ticket-start",
   "branchName": "feat/thread-ticket-start",
   "createdAt": "2026-12-05T11:53:50.746Z",
-  "updatedAt": "2026-12-05T12:15:50.121Z",
+  "updatedAt": "2026-12-05T12:22:15.611Z",
   "userStories": [
     {
       "id": "US-001",
@@ -134,14 +134,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "A standard existing-page integration plus two locales and tests, with asynchronous typing/permission races; the explicit thread.create request gate invokes the access-control security override."
+        "reasoning": "A standard existing-page integration plus two locales and tests, with asynchronous typing/permission races; the explicit thread.create request gate invokes the access-control security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/[project]/threads/new.vue",
@@ -157,7 +160,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "526a1970ec59fa8406372bce9380aaa1af2fa59f"
     },
     {
       "id": "US-004",
