@@ -164,6 +164,13 @@ export interface McpStatusThreadWithheldEntry {
   description: string;
 }
 
+export interface TodoListThreadLine {
+  type: 'todo_list';
+  source: 'tool' | 'acp';
+  items: { text: string; status: 'pending' | 'in_progress' | 'completed' }[];
+  at?: string;
+}
+
 /**
  * thread-mcp US-008: the runner's MCP status for the session it just opened (protocol `ThreadMcpStatusLine`), parsed
  * as untrusted input. Every field is re-derived here, so the fold only ever sees bounded, well-typed entries.
@@ -222,7 +229,7 @@ export interface DiscardFailedThreadLine {
 
 export type WriteThreadLine = WriteDocThreadLine | PublishedThreadLine | PublishFailedThreadLine | DiscardedThreadLine | DiscardFailedThreadLine;
 
-export type ThreadLine = InputConsumedThreadLine | SteerResultThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | McpStatusThreadLine | WriteThreadLine;
+export type ThreadLine = InputConsumedThreadLine | SteerResultThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | TodoListThreadLine | McpStatusThreadLine | WriteThreadLine;
 export type ParsedThreadLine = ThreadLine | { bad: true } | { ignored: true };
 
 /**
@@ -392,6 +399,9 @@ const MCP_SOURCES: ReadonlySet<unknown> = new Set(['repo', 'project']);
 const MCP_TRANSPORTS: ReadonlySet<unknown> = new Set(['stdio', 'http']);
 const MCP_STATES: ReadonlySet<unknown> = new Set(['attached', 'dropped']);
 const MCP_LOCK_REASONS: ReadonlySet<unknown> = new Set(['absent-from-lock', 'schema-changed']);
+const TODO_MAX_ITEMS = 30;
+const TODO_MAX_TEXT = 200;
+const TODO_STATUSES: ReadonlySet<unknown> = new Set(['pending', 'in_progress', 'completed']);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -452,6 +462,22 @@ function parseMcpStatus(value: Record<string, unknown>): McpStatusThreadLine {
     withheld: parseMcpEntries(value.withheld, parseMcpWithheldEntry, MCP_WITHHELD_MAX),
   };
   if (isIntegerAtLeastZero(value.withheldOmitted)) line.withheldOmitted = value.withheldOmitted;
+  if (isIsoDate(value.at)) line.at = value.at;
+  return line;
+}
+
+/** Strictly validates the bounded whole-list todo event; unlike MCP entries, malformed elements reject the line. */
+function parseTodoList(value: Record<string, unknown>): TodoListThreadLine | null {
+  if (value.source !== 'tool' && value.source !== 'acp') return null;
+  if (!Array.isArray(value.items) || value.items.length > TODO_MAX_ITEMS) return null;
+  const items: TodoListThreadLine['items'] = [];
+  for (const item of value.items) {
+    if (!isRecord(item) || !isString(item.text) || !TODO_STATUSES.has(item.status)) return null;
+    const text = item.text.trim();
+    if (text.length < 1 || text.length > TODO_MAX_TEXT) return null;
+    items.push({ text, status: item.status as TodoListThreadLine['items'][number]['status'] });
+  }
+  const line: TodoListThreadLine = { type: 'todo_list', source: value.source, items };
   if (isIsoDate(value.at)) line.at = value.at;
   return line;
 }
@@ -554,6 +580,8 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
       return isCommitSha(value.tipSha) ? withRunnerAt({ type: 'discarded', tipSha: value.tipSha }, value.at) : { bad: true };
     case 'discard_failed':
       return isNonEmptyString(value.reason, REASON_MAX) ? withRunnerAt({ type: 'discard_failed', reason: value.reason }, value.at) : { bad: true };
+    case 'todo_list':
+      return parseTodoList(value) ?? { bad: true };
     case 'mcp_status':
       return parseMcpStatus(value);
     default:

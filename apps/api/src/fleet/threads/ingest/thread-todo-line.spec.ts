@@ -1,0 +1,80 @@
+import { parseThreadLine } from './thread-line';
+
+const validItem = { text: ' Fix it ', status: 'pending' };
+const parseTodo = (line: unknown) => parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [validItem], ...line as object }));
+
+describe('parseThreadLine todo_list lines (US-002)', () => {
+  it('AC-1: trims item text and returns a typed todo_list line', () => {
+    expect(parseTodo({})).toEqual({
+      type: 'todo_list', source: 'tool', items: [{ text: 'Fix it', status: 'pending' }],
+    });
+  });
+
+  it('AC-2: rejects an unknown source', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'other', items: [] }))).toEqual({ bad: true });
+  });
+
+  it('AC-3: rejects more than 30 items', () => {
+    const items = Array.from({ length: 31 }, (_, index) => ({ text: `item ${index}`, status: 'pending' }));
+    expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items }))).toEqual({ bad: true });
+  });
+
+  it('AC-4: rejects an unknown status', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [{ text: 'Fix it', status: 'done' }] }))).toEqual({ bad: true });
+  });
+
+  it('AC-5: rejects text longer than 200 characters after trimming', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [{ text: ` ${'x'.repeat(201)} `, status: 'pending' }] }))).toEqual({ bad: true });
+  });
+
+  it('AC-6: rejects text that is empty after trimming', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [{ text: '   ', status: 'pending' }] }))).toEqual({ bad: true });
+  });
+
+  it('AC-7: accepts an empty list to clear current todos', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'acp', items: [] }))).toEqual({ type: 'todo_list', source: 'acp', items: [] });
+  });
+
+  it('AC-8: rejects a non-array items container', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: 'x' }))).toEqual({ bad: true });
+  });
+
+  it('AC-9: rejects an item whose text is not a string', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [{ text: 7, status: 'pending' }] }))).toEqual({ bad: true });
+  });
+
+  it('AC-10: rejects null and primitive items', () => {
+    for (const item of [null, 5]) {
+      expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [item] }))).toEqual({ bad: true });
+    }
+  });
+
+  it('AC-11: keeps a valid ISO timestamp and drops an invalid timestamp', () => {
+    const line = { type: 'todo_list', source: 'tool', items: [{ text: ' Fix it ', status: 'pending' }] };
+    expect(parseThreadLine(Buffer.from(JSON.stringify({ ...line, at: '2026-12-05T08:00:00.000Z' })))).toEqual({
+      type: 'todo_list', source: 'tool', items: [{ text: 'Fix it', status: 'pending' }], at: '2026-12-05T08:00:00.000Z',
+    });
+    expect(parseThreadLine(JSON.stringify({ ...line, at: 'yesterday' }))).toEqual({
+      type: 'todo_list', source: 'tool', items: [{ text: 'Fix it', status: 'pending' }],
+    });
+  });
+
+  it('accepts all statuses and exact item/list bounds', () => {
+    const items = [
+      { text: 'x', status: 'pending' },
+      { text: 'y'.repeat(200), status: 'in_progress' },
+      { text: 'z', status: 'completed' },
+      ...Array.from({ length: 27 }, (_, index) => ({ text: `item ${index}`, status: 'pending' })),
+    ];
+    const parsed = parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'acp', items }));
+    expect(parsed).toMatchObject({ type: 'todo_list', source: 'acp' });
+    if ('type' in parsed && parsed.type === 'todo_list') {
+      expect(parsed.items.slice(0, 3)).toEqual([{ text: 'x', status: 'pending' }, { text: 'y'.repeat(200), status: 'in_progress' }, { text: 'z', status: 'completed' }]);
+      expect(parsed.items).toHaveLength(30);
+    }
+  });
+
+  it('rejects an array item with a non-object shape', () => {
+    expect(parseThreadLine(JSON.stringify({ type: 'todo_list', source: 'tool', items: [[]] }))).toEqual({ bad: true });
+  });
+});
