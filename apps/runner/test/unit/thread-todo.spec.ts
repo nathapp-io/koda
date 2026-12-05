@@ -130,8 +130,10 @@ test('AC-3, AC-4: resumed native todos are written after session and MCP status 
   const started = events.findIndex((line) => line.type === 'session_started');
   const mcp = events.findIndex((line) => line.type === 'mcp_status');
   const todoIndex = events.findIndex((line) => line.type === 'todo_list');
-  expect(events[todoIndex]).toMatchObject({ type: 'todo_list', source: 'tool', items: restored, at: expect.any(String) });
-  expect(events[todoIndex]?.at).toBeDefined();
+  expect(events[todoIndex]).toMatchObject({ type: 'todo_list', source: 'tool', items: restored });
+  const timestamp = events[todoIndex]?.at;
+  expect(typeof timestamp).toBe('string');
+  expect(new Date(timestamp as string).toISOString()).toBe('2026-01-01T00:00:00.000Z');
   expect(todoIndex).toBeGreaterThan(started);
   expect(todoIndex).toBeGreaterThan(mcp);
   await h.finish();
