@@ -5,8 +5,9 @@ export function isThreadKind(command: string): command is typeof THREAD_JOB_KIND
   return command === THREAD_JOB_KIND;
 }
 
-/** `THREAD_PUBLISH` is declared for protocol stability; nothing queues it before phase C. */
-export const THREAD_COMMAND_TYPES = ['THREAD_INPUT', 'THREAD_ANSWER', 'THREAD_STOP_TURN', 'THREAD_CLOSE', 'THREAD_PUBLISH'] as const;
+/** `THREAD_PUBLISH` is declared for protocol stability; nothing queues it before phase C. `THREAD_STEER` hands a text
+ *  to a running turn (thread-steer); it is appended so the order of the five older commands never moves. */
+export const THREAD_COMMAND_TYPES = ['THREAD_INPUT', 'THREAD_ANSWER', 'THREAD_STOP_TURN', 'THREAD_CLOSE', 'THREAD_PUBLISH', 'THREAD_STEER'] as const;
 export type ThreadCommandType = (typeof THREAD_COMMAND_TYPES)[number];
 
 /** The execution profile snapshotted by a thread turn. */
@@ -191,6 +192,12 @@ export interface ThreadAssign {
 
 export interface ThreadInputPayload { messageId: string; text: string; images?: ThreadImageRef[] }
 
+/**
+ * thread-steer: the `THREAD_STEER` payload. The text is handed to the turn that is running, which answers with a
+ * `steer_result` line naming the same message; a steer the turn never took leaves the message waiting.
+ */
+export interface ThreadSteerPayload { messageId: string; text: string }
+
 export const THREAD_IMAGE_LIMITS = {
   maxImages: 10,
   maxImageBytes: 3_932_160,
@@ -240,6 +247,7 @@ export type ThreadRunnerLine =
   | { type: 'session_started'; mode?: ThreadMode; at: string; resumed: boolean; backend: ThreadBackend; skillShas: string[]; stale?: true }
   | { type: 'session_closed'; at: string; reason: ThreadCloseReason }
   | { type: 'input_consumed'; at: string; messageId: string }
+  | { type: 'steer_result'; at: string; messageId: string; applied: boolean }
   | { type: 'session_failed'; at: string; reason: ThreadFailReason }
   | { type: 'write_doc'; at: string; path: string; bytes: number }
   | { type: 'published'; at: string; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; pr?: ThreadPublishedPr }

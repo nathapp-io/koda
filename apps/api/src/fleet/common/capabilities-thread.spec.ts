@@ -378,6 +378,26 @@ describe('KODA_TOOL_LIMITS (US-001 AC4)', () => {
   });
 });
 
+describe('parseCapabilitiesCore threadSteer (thread-steer US-001)', () => {
+  it('AC-1: keeps threadSteer: true when the raw report has threadSteer: true', () => {
+    expect(parseCapabilitiesCore({ ...valid, threadSteer: true })).toHaveProperty('threadSteer', true);
+  });
+
+  it('AC-2: returns no threadSteer key when the raw report has none', () => {
+    const parsed = parseCapabilitiesCore({ ...valid, threadPublishPr: true });
+    expect(parsed).not.toHaveProperty('threadSteer');
+    // Positive control: the same report with the flag set does carry the key, so the absence above is a real
+    // absence and not a parser that never emits it.
+    expect(parseCapabilitiesCore({ ...valid, threadSteer: true })).toHaveProperty('threadSteer', true);
+  });
+
+  it('AC-3: throws CapabilityValidationError when the raw report has threadSteer: false', () => {
+    const err = rejection({ ...valid, threadSteer: false });
+    expect(err).toBeInstanceOf(CapabilityValidationError);
+    expect(err).toMatchObject({ reason: 'threadSteer' });
+  });
+});
+
 describe('parseCapabilitiesCore threadPublishPr (thread-publish-pr US-001)', () => {
   it('AC-1: keeps threadPublishPr: true', () => {
     expect(parseCapabilitiesCore({ ...valid, threadPublishPr: true })).toHaveProperty('threadPublishPr', true);

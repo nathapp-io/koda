@@ -47,6 +47,8 @@ const isSessionLine = (line: ThreadLine): line is SessionThreadLine =>
 const isWriteLine = (line: ThreadLine): line is WriteLine =>
   line.type === 'write_doc' || line.type === 'published' || line.type === 'publish_failed' || line.type === 'discarded' || line.type === 'discard_failed';
 const isMcpStatusLine = (line: ThreadLine): line is McpStatusThreadLine => line.type === 'mcp_status';
+const isAssistantLine = (line: ThreadLine): line is AssistantThreadLine =>
+  line.type === 'turn_start' || line.type === 'text_delta' || line.type === 'stream_reset' || line.type === 'usage' || line.type === 'turn_end';
 
 @Injectable()
 export class PrismaThreadIngestRepository implements ThreadIngestRepository {
@@ -176,7 +178,10 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
               threadChanged = folded.changed || threadChanged;
               if (folded.changed) changedTurns.add(line.turnId);
             }
-            else {
+            // thread-steer US-001: `steer_result` parses, but folding it (a `steering` message becomes `steered` or
+            // `waiting`) is US-003's change. Until then the line is skipped without touching a message, like an
+            // unknown line, and the cursor still advances past it.
+            else if (isAssistantLine(line)) {
               if (line.type === 'turn_end') costChanged = await this.foldTurnEnd(batch, job, threadId, line) || costChanged;
               const skipped = await this.foldAssistantLine(batch, threadId, line);
               skippedLines += skipped;

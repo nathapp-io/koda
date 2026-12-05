@@ -4,7 +4,7 @@ import type { ChatThreadKind, ThreadAgent, ThreadCommandType, ThreadWebSearchBac
 export type {
   AcpProbeError, AcpProbeErrorCode, ChatThreadKind, ProjectRepoAssign, ProjectRepoUnavailable,
   ThreadAction, ThreadAcpOffer, ThreadAgent, ThreadAnswerPayload, ThreadAssign, ThreadBackend, ThreadBackends, ThreadCommandType,
-  ThreadMode, ThreadImageRef, ThreadInputPayload, ThreadPublishedPr, ThreadPrError, ThreadPublishPayload, ThreadSkill, ThreadSkillSource, ThreadWebAssign, ThreadWebSearchBackend,
+  ThreadMode, ThreadImageRef, ThreadInputPayload, ThreadPublishedPr, ThreadPrError, ThreadPublishPayload, ThreadSkill, ThreadSkillSource, ThreadSteerPayload, ThreadWebAssign, ThreadWebSearchBackend,
 } from '@nathapp/fleet-protocol';
 
 export const THREAD_JOB_KIND = 'THREAD' as const;
@@ -22,7 +22,9 @@ export function isThreadKind(command: string): command is typeof THREAD_JOB_KIND
   return command === THREAD_JOB_KIND;
 }
 
-export const THREAD_COMMAND_TYPES: readonly ThreadCommandType[] = ['THREAD_INPUT', 'THREAD_ANSWER', 'THREAD_STOP_TURN', 'THREAD_CLOSE', 'THREAD_PUBLISH'];
+/** Mirror of the package's THREAD_COMMAND_TYPES (fleet S5a); thread-jobs.spec.ts pins them equal. thread-steer appends
+ *  `THREAD_STEER` after the five older commands, so their order never moves. */
+export const THREAD_COMMAND_TYPES: readonly ThreadCommandType[] = ['THREAD_INPUT', 'THREAD_ANSWER', 'THREAD_STOP_TURN', 'THREAD_CLOSE', 'THREAD_PUBLISH', 'THREAD_STEER'];
 
 export const THREAD_LIMITS = { messageMaxBytes: 32_768, maxNativeModels: 32, maxAcpAgents: 8, maxArchivedThreadIds: 100 } as const;
 

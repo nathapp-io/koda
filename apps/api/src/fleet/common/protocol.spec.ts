@@ -104,6 +104,7 @@ describe('API enums match the protocol unions', () => {
   const commands: Record<FleetCommandTypeName, true> = {
     ASSIGN: true, CANCEL: true, READOPT: true, ABANDON: true, APPROVAL_ANSWER: true,
     THREAD_INPUT: true, THREAD_ANSWER: true, THREAD_STOP_TURN: true, THREAD_CLOSE: true, THREAD_PUBLISH: true,
+    THREAD_STEER: true,
   };
 
   it.each([
