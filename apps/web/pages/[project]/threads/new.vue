@@ -14,6 +14,9 @@ import AgentReadinessNotice from '~/components/fleet/threads/AgentReadinessNotic
 import ThreadImageAttach from '~/components/fleet/threads/ThreadImageAttach.vue'
 import ThreadModeHints from '~/components/fleet/threads/ThreadModeHints.vue'
 import { useAgentRecheck } from '~/composables/useAgentRecheck'
+import { normalizeTicketRef, ticketFeatureSlug } from '~/lib/fleet-ticket-links'
+import { ticketFirstMessage, ticketThreadTitle } from '~/lib/ticket-thread-start'
+import type { TicketForThread } from '~/lib/ticket-thread-start'
 
 definePageMeta({ layout: 'default' })
 
@@ -126,6 +129,33 @@ function recheckAgent(agent: AgentChoiceKey): void {
   if (!isAgentChoiceKey(agent) || agent === 'native') return
   void recheck(agent)
 }
+
+const ticketPrefillStarted = ref(false)
+onMounted(() => {
+  watch(canCreate, async (allowed) => {
+    if (!allowed || ticketPrefillStarted.value) return
+    ticketPrefillStarted.value = true
+    const queryTicket = route.query?.ticket
+    if (typeof queryTicket !== 'string') return
+    const ticketRef = normalizeTicketRef(queryTicket)
+    if (!ticketRef) return
+    try {
+      const ticket = await $api.get<TicketForThread>(apiPath`/projects/${slug}/tickets/${ticketRef}`)
+      if (values.title === '') setFieldValue('title', ticketThreadTitle(ticket.ref, ticket.title))
+      if (values.firstMessage === '') {
+        const ticketUrl = `${window.location.origin}/${slug}/tickets/${ticket.ref}`
+        setFieldValue('firstMessage', ticketFirstMessage(ticket, ticketUrl, {
+          link: url => t('fleet.threads.new.ticketLink', { url }),
+          shortened: t('fleet.threads.new.ticketShortened'),
+        }))
+      }
+      if (values.feature === '') setFieldValue('feature', ticketFeatureSlug(ticket.ref, ticket.title))
+    }
+    catch {
+      // The fallback note is owned by US-004; a failed lookup must not affect the form values.
+    }
+  }, { immediate: true })
+})
 
 onMounted(async () => {
   void skillsApi.list(slug).then((result) => {

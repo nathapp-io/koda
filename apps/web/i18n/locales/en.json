@@ -1414,6 +1414,8 @@
         "threadTitle": "Title",
         "firstMessage": "First message (optional)",
         "firstMessageHint": "Sent to the thread once it is created. Leave it empty to write the first message later.",
+        "ticketLink": "Ticket: {url}",
+        "ticketShortened": "(The description was shortened to fit one message. The full ticket is at the link below.)",
         "firstMessageFailed": "The thread was created, but its first message was not sent: {error}",
         "firstMessageApproval": "The thread was created. Its first message is waiting for approval ({id}).",
         "createApproval": "The thread is waiting for approval ({id}). It opens once the request is approved.",
