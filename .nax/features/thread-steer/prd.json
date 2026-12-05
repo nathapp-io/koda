@@ -3,7 +3,7 @@
   "feature": "thread-steer",
   "branchName": "feat/thread-steer",
   "createdAt": "2026-12-05T03:11:44.900Z",
-  "updatedAt": "2026-12-05T05:56:19.926Z",
+  "updatedAt": "2026-12-05T06:11:33.788Z",
   "userStories": [
     {
       "id": "US-001",
@@ -510,14 +510,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The five existing runner files already provide command routing, synchronous input handling, runner-line writing and optional capability flags, so steering is a bounded extension rather than a new abstraction. Session-sensitive command handling still requires the security override; verify deferred settlement with injected AgentSession, real stream files and SQLite journal replay."
+        "reasoning": "The five existing runner files already provide command routing, synchronous input handling, runner-line writing and optional capability flags, so steering is a bounded extension rather than a new abstraction. Session-sensitive command handling still requires the security override; verify deferred settlement with injected AgentSession, real stream files and SQLite journal replay.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-job-run.ts",
@@ -561,7 +564,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "f2e9e7d6e30e255a7b5e34c81de7460010b1b0b5"
     },
     {
       "id": "US-007",
