@@ -1,0 +1,287 @@
+{
+  "project": "koda",
+  "feature": "thread-ticket-start",
+  "branchName": "feat/thread-ticket-start",
+  "createdAt": "2026-12-05T11:53:50.746Z",
+  "updatedAt": "2026-12-05T12:32:36.298Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Add ticket thread-start link and title helpers",
+      "description": "**Goal** — Create the pure ticket-to-thread link/title module, shared interfaces and mirrored form limits.\n\n**Motivation** — To work on a ticket in a thread today a person opens the new-thread form, then copies the ticket's ref, title and description into it by hand.\n\n**Approach** — Create `apps/web/lib/ticket-thread-start.ts` with `THREAD_TITLE_MAX_CHARS`, `THREAD_MESSAGE_MAX_BYTES`, `TicketThreadStartLink`, `TicketMessageCopy`, `TicketForThread`, `ticketThreadStartLink` and `ticketThreadTitle` as in Design \"Integration\" and \"First message layout\". Pure functions, no Vue or API imports.\n\n`ticketThreadTitle` first replaces every control character (code point `<= 0x1f` or `0x7f`, which the form's title rule rejects) in the ticket title with a space, builds `<ref>: <title>`, cuts it to at most 200 UTF-16 code units without leaving an unpaired surrogate, then trims trailing whitespace.\n\n**Scope** — In: the new pure module, both constants, all three interfaces, link/title helpers, and unit tests in `apps/web/tests/lib/ticket-thread-start.spec.ts`, following the sibling pure-helper test style. Out: `ticketFirstMessage` implementation belongs to US-002; form prefilling belongs to US-003, notes to US-004, and ticket/header button wiring to US-005. Existing `fleet-ticket-links.ts` and `thread-create.ts` are read-only references.\n\n**Interface** —\n```ts\n/** The new-thread form's title limit in UTF-16 code units (buildThreadCreateSchema: z.string().max(200)). */\nexport const THREAD_TITLE_MAX_CHARS = 200\n/** The API's message limit, THREAD_LIMITS.messageMaxBytes, in UTF-8 bytes. */\nexport const THREAD_MESSAGE_MAX_BYTES = 32768\n\nexport interface TicketThreadStartLink { path: string; query: { ticket: string } }\nexport interface TicketMessageCopy { link: (url: string) => string; shortened: string }\nexport interface TicketForThread { ref: string; title: string; description?: string | null }\n\n/** `('web', 'WEB-3')` -> `{ path: '/web/threads/new', query: { ticket: 'WEB-3' } }`. */\nexport function ticketThreadStartLink(slug: string, ref: string): TicketThreadStartLink\n/** `<ref>: <title>` with control characters as spaces, cut to at most 200 UTF-16 code units (no unpaired surrogate), trailing whitespace trimmed. */\nexport function ticketThreadTitle(ref: string, title: string): string\n```",
+      "acceptanceCriteria": [
+        "[unit] ticketThreadStartLink('web', 'WEB-3') returns { path: '/web/threads/new', query: { ticket: 'WEB-3' } }.",
+        "[unit] ticketThreadTitle('WEB-3', 'Add CSV export') returns 'WEB-3: Add CSV export'.",
+        "[unit] ticketThreadTitle('WEB-3', title) with a 300-character title of a characters returns a string of length 200 that starts with 'WEB-3: '.",
+        "[unit] ticketThreadTitle('WEB-3', title) where title is 150 copies of the emoji 😀 returns a string of length at most 200 that has no unpaired surrogate code unit.",
+        "[unit] ticketThreadTitle('WEB-3', 'Fix\tlogin\nnow') returns 'WEB-3: Fix login now'.",
+        "[unit] ticketThreadTitle('WEB-3', title) where title is 192 a characters followed by ' bcd' returns 'WEB-3: ' followed by 192 a characters (the cut lands after the space, which is trimmed).",
+        "[unit] THREAD_TITLE_MAX_CHARS equals 200 and THREAD_MESSAGE_MAX_BYTES equals 32768."
+      ],
+      "tags": [
+        "feature",
+        "web",
+        "pure-functions",
+        "unicode"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A purely additive helper module and unit tests with no dependencies or framework integration; UTF-16 truncation follows an explicit bounded contract.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/fleet-ticket-links.ts",
+        "apps/web/lib/thread-create.ts",
+        "apps/web/tests/lib/fleet-ticket-links.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/ticket-thread-start.ts",
+        "apps/web/tests/lib/ticket-thread-start.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "02d0bb64410f94ed501b9f6f5c36b4619068612d"
+    },
+    {
+      "id": "US-002",
+      "title": "Build a byte-bounded ticket first message",
+      "description": "**Goal** — Extend the US-001 module with ticketFirstMessage, preserving the ticket link while fitting the description to the existing UTF-8 message limit.\n\n**Motivation** — To work on a ticket in a thread today a person opens the new-thread form, then copies the ticket's ref, title and description into it by hand.\n\n**Approach** — Add `ticketFirstMessage` to `apps/web/lib/ticket-thread-start.ts`, laid out and cut exactly as in Design \"First message layout\" (rule steps 1-4). Its first line is `ticketThreadTitle(ref, title)`.\n\nFirst message layout (verbatim):\n\nWith English copy, for ticket `WEB-3` \"Add CSV export\", description \"Export rows\", on `https://koda.test`:\n\n```\nWEB-3: Add CSV export\n\nExport rows\n\nTicket: https://koda.test/web/tickets/WEB-3\n```\n\n- Line 1 is `ticketThreadTitle(ref, title)` (so it is at most 200 characters).\n- `ticketThreadTitle` first replaces every control character (code point `<= 0x1f` or `0x7f`, which the form's title rule rejects) in the ticket title with a space, builds `<ref>: <title>`, cuts it to at most 200 UTF-16 code units without leaving an unpaired surrogate, then trims trailing whitespace.\n- The description block is the description with leading and trailing whitespace trimmed; a null, absent or whitespace-only description drops the block and its blank line.\n- The last line is `copy.link(ticketUrl)`. Blocks are joined by one blank line (`\\n\\n`).\n- Limit: the whole message is at most `THREAD_MESSAGE_MAX_BYTES` = 32768 UTF-8 bytes (the API's `THREAD_LIMITS.messageMaxBytes`, mirrored by the form schema in `apps/web/lib/thread-create.ts`). Byte counts are the UTF-8 length of the actual strings, so a Chinese `copy.shortened` costs its real bytes. Rule, in order:\n  1. If `header + \"\\n\\n\" + description + \"\\n\\n\" + link` fits (description present), or `header + \"\\n\\n\" + link` fits (no description), return it unchanged; no shortened line.\n  2. Otherwise the description is cut. `fixed` = `header + \"\\n\\n\" + copy.shortened + \"\\n\\n\" + link`. If `fixed` itself is longer than 32768 bytes (only possible with an enormous `ticketUrl` or copy), return `header + \"\\n\\n\" + link` and make no further guarantee about its length (the form's own too-long error then shows).\n  3. Else the description budget is `32768 - bytes(fixed) - 2` (the `\\n\\n` before the description). Take the longest prefix of the trimmed description, whole code points only, whose UTF-8 length is within the budget (a zero or negative budget gives an empty prefix), then trim its trailing whitespace.\n  4. If that prefix is empty, return `fixed` (no empty description block). Otherwise return `header + \"\\n\\n\" + prefix + \"\\n\\n\" + copy.shortened + \"\\n\\n\" + link`.\n\n**Scope** — In: this pure helper, calling the actual US-001 title helper, and unit tests in `apps/web/tests/lib/ticket-first-message.spec.ts`. Out: link/title helper ownership remains US-001; locale entries and form fetching/prefill are US-003; error notes are US-004; the ticket button is US-005. The first message carries only the ticket ref, title, description and link: no labels, comments, assignee, priority, type or ticket links, and no images from the description.\n\n**Interface** —\n```ts\nexport interface TicketMessageCopy { link: (url: string) => string; shortened: string }\nexport interface TicketForThread { ref: string; title: string; description?: string | null }\n/** The first message laid out as in \"First message layout\". */\nexport function ticketFirstMessage(ticket: TicketForThread, ticketUrl: string, copy: TicketMessageCopy): string\n```\n\nTest fixtures for every AC below: `url` is `'https://koda.test/web/tickets/WEB-3'`, the ticket is `{ ref: 'WEB-3', title: 'Add CSV export' }` plus the stated description, and `copy` is `{ link: u => 'Ticket: ' + u, shortened: 'SHORT' }`. Test the actual UTF-8 bytes with TextEncoder and check surrogate integrity independently of string length.",
+      "acceptanceCriteria": [
+        "[unit] ticketFirstMessage with description: 'Export rows' returns 'WEB-3: Add CSV export\n\nExport rows\n\nTicket: https://koda.test/web/tickets/WEB-3'.",
+        "[unit] ticketFirstMessage with description: null returns 'WEB-3: Add CSV export\n\nTicket: https://koda.test/web/tickets/WEB-3'.",
+        "[unit] ticketFirstMessage with description: '  \n ' returns 'WEB-3: Add CSV export\n\nTicket: https://koda.test/web/tickets/WEB-3'.",
+        "[unit] ticketFirstMessage with description: '\n  Export rows  \n' returns 'WEB-3: Add CSV export\n\nExport rows\n\nTicket: https://koda.test/web/tickets/WEB-3'.",
+        "[unit] ticketFirstMessage with a description of 40000 a characters returns a message whose UTF-8 byte length is exactly 32768.",
+        "[unit] ticketFirstMessage with a description of 40000 a characters returns a message that ends with '\n\nSHORT\n\nTicket: https://koda.test/web/tickets/WEB-3'.",
+        "[unit] ticketFirstMessage with a description sized so the full message is exactly 32768 UTF-8 bytes returns 'WEB-3: Add CSV export\n\n' + description + '\n\nTicket: https://koda.test/web/tickets/WEB-3'.",
+        "[unit] ticketFirstMessage for a ticket whose title is 300 a characters returns a message whose first line equals ticketThreadTitle('WEB-3', title).",
+        "[unit] ticketFirstMessage with a description of 10000 😀 emoji returns a message whose UTF-8 byte length is between 32765 and 32768 inclusive.",
+        "[unit] ticketFirstMessage with a description of 10000 😀 emoji returns a message that has no unpaired surrogate code unit.",
+        "[unit] ticketFirstMessage with a description of 32680 a characters followed by 40 spaces and 20 b characters (the 32693-byte description budget ends inside the spaces) returns 'WEB-3: Add CSV export\n\n' + 'a'.repeat(32680) + '\n\nSHORT\n\nTicket: https://koda.test/web/tickets/WEB-3'.",
+        "[unit] ticketFirstMessage with a description of 10 😀 emoji and a ticketUrl sized so 'WEB-3: Add CSV export\n\nSHORT\n\nTicket: ' + ticketUrl is 32767 UTF-8 bytes returns exactly 'WEB-3: Add CSV export\n\nSHORT\n\nTicket: ' + ticketUrl.",
+        "[unit] ticketFirstMessage with description: 'Export rows' + 'a'.repeat(40000) and a ticketUrl of 40000 x characters returns 'WEB-3: Add CSV export\n\nTicket: ' + ticketUrl."
+      ],
+      "tags": [
+        "feature",
+        "web",
+        "pure-functions",
+        "unicode"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Localized UTF-8 budgeting and surrogate-safe truncation have boundary risks, but the explicit algorithm remains confined to one existing helper module and a new unit spec.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/ticket-thread-start.ts",
+        "apps/web/lib/thread-create.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/lib/ticket-first-message.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "85c5c91ab602274a269b78f85fad395f68c894a5"
+    },
+    {
+      "id": "US-003",
+      "title": "Prefill the project new-thread form from a ticket",
+      "description": "**Goal** — Read a normalized ticket query once after project create permission resolves and fill only still-empty title, firstMessage and feature fields.\n\n**Motivation** — To work on a ticket in a thread today a person opens the new-thread form, then copies the ticket's ref, title and description into it by hand.\n\n**Approach** — Shared target from Design Flow step 3 (verbatim; US-004 owns the invalid/unavailable note UI and its two locale entries):\n\nThe new-thread page (`apps/web/pages/[project]/threads/new.vue`) runs the ticket prefill once, the first time `canCreate` is true after mount: inside `onMounted` it calls `watch(canCreate, ..., { immediate: true })` and a local `ticketPrefillStarted` flag stops a second run. (On a client-side navigation, which is how the Start thread link arrives, the project keys are still pending at mount and `canCreate` turns true later; the ticket page's Dispatch gate uses the same `watch(..., { immediate: true })` pattern at `[ref].vue` `onMounted`.) The prefill does not wait for `options.load()`. It reads `route.query?.ticket`:\n- not a string (absent, or an array from a repeated parameter): nothing happens, no note;\n- a string that `normalizeTicketRef` rejects: no request; the note `fleet.threads.new.ticketInvalid`;\n- a valid ref: one `$api.get(apiPath\\`/projects/${slug}/tickets/${ref}\\`)` with the normalized ref. On success the page fills three fields, each only if it is still the empty string (so a value the person typed before the answer arrived is kept):\n  - `title` = `ticketThreadTitle(ticket.ref, ticket.title)`;\n  - `firstMessage` = `ticketFirstMessage(ticket, ticketUrl, copy)` where `ticketUrl` is `` `${window.location.origin}/${slug}/tickets/${ticket.ref}` `` and `copy` is `{ link: url => t('fleet.threads.new.ticketLink', { url }), shortened: t('fleet.threads.new.ticketShortened') }`;\n  - `feature` = `ticketFeatureSlug(ticket.ref, ticket.title)` (the slug Dispatch proposes; a PROJECT thread hides the field and `toCreateThreadBody` already drops it).\nOn any failure (404 or any other error) the fields stay as they are and the note `fleet.threads.new.ticketUnavailable` shows.\nThe note is a `<p data-testid=\"thread-new-ticket-note\" class=\"text-sm text-muted-foreground\">` rendered directly under the `PageHeader`, outside the `loadFailed` and form branches, while `canCreate` is true. It never disables the submit button and never blocks creating a thread.\n\nCreate and first-message send are unchanged: the prefilled values go through the existing schema, `toCreateThreadBody` and `sendFirstMessage`.\n\nThe ticket description lands in a `Textarea` value (never rendered as HTML), so no sanitising is needed.\n\nChanged-code target (verbatim): `pages/[project]/threads/new.vue`. Baseline: reads only `route.params.project`. Target: also reads `route.query.ticket` as in Flow step 3; `route.query` may be absent (treat as no ticket).\n\nAdd these exact entries to both `apps/web/i18n/locales/en.json` and `zh.json`:\n- `fleet.threads.new.ticketLink`: en `Ticket: {url}`; zh `工单：{url}`.\n- `fleet.threads.new.ticketShortened`: en `(The description was shortened to fit one message. The full ticket is at the link below.)`; zh `（描述过长，已截短以放入一条消息。完整工单见下方链接。）`.\nBoth `ticketLink` values must keep the `{url}` placeholder, or the link silently drops out of the message.\n\nTest harness (verbatim): the existing `tests/pages/threads-new-page.spec.ts` harness is file-private and cannot read field values (its `Input` stub never renders `modelValue`), so the new spec file builds its own mount on the same pattern: an `Input` stub that renders its `modelValue` as the `value` attribute, `useRoute` returning `{ params: { project: 'web' }, query }`, an overridable `$api.get` (with a deferred answer for the typing ACs), `globalThis.window = { location: { origin: 'https://koda.test' } }`, `projectPermissionsStub` whose `pending` ref the pending-keys AC flips to `false`, and a submit helper that chooses only the repo (it must not type the title or feature, which would overwrite the prefill).\n\n**Scope** — In: the successful prefill, permission-timed one-shot request, empty-field preservation for all three fields, two message-copy locale entries and the new page test harness/spec. Out: helper implementation is US-001/002; note rendering and invalid/unavailable locale entries are US-004; the ticket/header link is US-005. The shared target excerpt above is not an instruction to implement US-004 early: this story catches ticket GET rejections without changing fields, and leaves the note UI and its two keys to US-004. No workspace form changes; no ticket-driven scope, repository, base ref, agent, model or mode selection; no ticket-status check in this form. US-003 only: a value typed into `firstMessage` before the ticket answers is kept by the same empty-field rule as `title` and `feature`; no separate acceptance criterion pins it.\n\n**Interface** — Read-only helper contracts and existing form integration:\n```ts\nexport function normalizeTicketRef(value: string): string | null\nexport function ticketFeatureSlug(ref: string, title: string): string\nexport function ticketThreadTitle(ref: string, title: string): string\nexport function ticketFirstMessage(ticket: TicketForThread, ticketUrl: string, copy: TicketMessageCopy): string\n```\nUse the upstream TicketForThread/TicketMessageCopy interfaces and existing useForm values/setFieldValue, apiPath, useApi, schema, toCreateThreadBody and sendFirstMessage; do not alter their contracts.\n\nAC setup: mount `pages/[project]/threads/new.vue` for project `web` with project key `thread.create`, English copy and origin `https://koda.test` unless the AC overrides permission state. The ticket GET answer is `{ ref: 'WEB-3', title: 'Add CSV export', description: 'Export rows', status: 'CREATED' }`. Tests must exercise the actual upstream helpers through the mounted page, including submitting their resulting values.",
+      "acceptanceCriteria": [
+        "[integration] Mounting with route.query.ticket = 'web-3' makes exactly one $api.get call whose path starts with /projects/web/tickets/, and its path is /projects/web/tickets/WEB-3.",
+        "[integration] With route.query.ticket = 'WEB-3' and the ticket answered, the title field value becomes 'WEB-3: Add CSV export'.",
+        "[integration] With route.query.ticket = 'WEB-3' and the ticket answered, the firstMessage field value becomes 'WEB-3: Add CSV export\n\nExport rows\n\nTicket: https://koda.test/web/tickets/WEB-3'.",
+        "[integration] With route.query.ticket = 'WEB-3' and the ticket answered, the feature field value becomes 'web-3-add-csv-export'.",
+        "[integration] After that prefill, choosing repo r1 and submitting posts /projects/web/threads with title 'WEB-3: Add CSV export' and feature 'web-3-add-csv-export'.",
+        "[integration] After that prefill, choosing repo r1 and submitting posts /projects/web/threads/<created id>/messages with text equal to the prefilled first message.",
+        "[integration] When the title field is set to 'Mine' before the ticket GET resolves, the title field value is still 'Mine' after it resolves.",
+        "[integration] When the feature field is set to 'mine' before the ticket GET resolves, the feature field value is still 'mine' after it resolves.",
+        "[integration] Mounting with route.query.ticket = 'WEB-3' while the project keys are pending makes no $api.get call whose path starts with /projects/web/tickets/.",
+        "[integration] After a mount with route.query.ticket = 'WEB-3' and pending project keys, turning the stub's pending to false makes exactly one $api.get call whose path starts with /projects/web/tickets/, and its path is /projects/web/tickets/WEB-3.",
+        "[integration] Mounting without the thread.create key and with route.query.ticket = 'WEB-3' makes no $api.get call whose path starts with /projects/web/tickets/."
+      ],
+      "tags": [
+        "feature",
+        "web",
+        "forms",
+        "permissions",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A standard existing-page integration plus two locales and tests, with asynchronous typing/permission races; the explicit thread.create request gate invokes the access-control security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/threads/new.vue",
+        "apps/web/lib/ticket-thread-start.ts",
+        "apps/web/lib/fleet-ticket-links.ts",
+        "apps/web/tests/pages/threads-new-page.spec.ts",
+        "apps/web/tests/helpers/permission-nav.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/threads-new-ticket-prefill.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "526a1970ec59fa8406372bce9380aaa1af2fa59f"
+    },
+    {
+      "id": "US-004",
+      "title": "Show nonblocking ticket prefill fallback notes",
+      "description": "**Goal** — Explain invalid or unavailable ticket prefill without changing fields or preventing ordinary thread creation.\n\n**Motivation** — To work on a ticket in a thread today a person opens the new-thread form, then copies the ticket's ref, title and description into it by hand.\n\n**Approach** — Complete the notes/fallback portion of the shared Design Flow step 3 (verbatim):\n\nThe new-thread page (`apps/web/pages/[project]/threads/new.vue`) runs the ticket prefill once, the first time `canCreate` is true after mount: inside `onMounted` it calls `watch(canCreate, ..., { immediate: true })` and a local `ticketPrefillStarted` flag stops a second run. (On a client-side navigation, which is how the Start thread link arrives, the project keys are still pending at mount and `canCreate` turns true later; the ticket page's Dispatch gate uses the same `watch(..., { immediate: true })` pattern at `[ref].vue` `onMounted`.) The prefill does not wait for `options.load()`. It reads `route.query?.ticket`:\n- not a string (absent, or an array from a repeated parameter): nothing happens, no note;\n- a string that `normalizeTicketRef` rejects: no request; the note `fleet.threads.new.ticketInvalid`;\n- a valid ref: one `$api.get(apiPath\\`/projects/${slug}/tickets/${ref}\\`)` with the normalized ref. On success the page fills three fields, each only if it is still the empty string (so a value the person typed before the answer arrived is kept):\n  - `title` = `ticketThreadTitle(ticket.ref, ticket.title)`;\n  - `firstMessage` = `ticketFirstMessage(ticket, ticketUrl, copy)` where `ticketUrl` is `` `${window.location.origin}/${slug}/tickets/${ticket.ref}` `` and `copy` is `{ link: url => t('fleet.threads.new.ticketLink', { url }), shortened: t('fleet.threads.new.ticketShortened') }`;\n  - `feature` = `ticketFeatureSlug(ticket.ref, ticket.title)` (the slug Dispatch proposes; a PROJECT thread hides the field and `toCreateThreadBody` already drops it).\nOn any failure (404 or any other error) the fields stay as they are and the note `fleet.threads.new.ticketUnavailable` shows.\nThe note is a `<p data-testid=\"thread-new-ticket-note\" class=\"text-sm text-muted-foreground\">` rendered directly under the `PageHeader`, outside the `loadFailed` and form branches, while `canCreate` is true. It never disables the submit button and never blocks creating a thread.\n\nCreate and first-message send are unchanged: the prefilled values go through the existing schema, `toCreateThreadBody` and `sendFirstMessage`.\n\nAdd these exact entries to both `apps/web/i18n/locales/en.json` and `zh.json`:\n- `fleet.threads.new.ticketInvalid`: en `That ticket link is not valid, so nothing was filled in.`; zh `工单链接无效，未自动填写。`.\n- `fleet.threads.new.ticketUnavailable`: en `The ticket could not be loaded, so nothing was filled in.`; zh `无法加载工单，未自动填写。`.\n\nFailure handling (verbatim):\n- `ticket` query absent or not a string: No request, no note, form as today.\n- `ticket` query not a ticket ref: No request; note `ticketInvalid`; fields untouched; create still works.\n- Ticket GET fails (404, 403, 5xx, network): Note `ticketUnavailable`; fields untouched; create still works.\n\nTests reuse the mount harness US-003 builds (copy it into the new spec file if it is not exported). Use real vee-validate and English copy, drive the ordinary create controls after a failure, and distinguish ticket GETs from unrelated options/skills calls. For an HTTP-status-specific ApiError fixture, the existing constructor is `new ApiError(code, message, errors?, status?)`; its first argument is an envelope code, so set status explicitly if asserting actual HTTP status. Existing source assertions and harnesses need no modification.\n\n**Scope** — In: notes and no-query fallback, invalid query handling, catch-all GET failure note, both note locale keys and `tests/pages/threads-new-ticket-notes.spec.ts`. Out: successful prefill and its request lifecycle are upstream US-003, message formatting is US-002, and ticket/header entrypoint is US-005. The shared target excerpt describes the already-integrated upstream lifecycle: extend its invalid-ref and catch paths with note state rather than registering a second watcher or issuing a second ticket GET. Preserve the upstream empty-field rule and create/message behavior rather than redesigning them. US-004 only: a `ticket` query parameter repeated in the URL (an array) is treated as absent, with no note, and no acceptance criterion pins that case (it fails safe: the form opens empty).\n\n**Interface** —\n```ts\nexport function normalizeTicketRef(value: string): string | null\n```\nReuse the existing page canCreate, route.query?.ticket, useApi transport and upstream helpers; the observable note contract is `<p data-testid=\"thread-new-ticket-note\" class=\"text-sm text-muted-foreground\">` under PageHeader. No new API or permission interface.\n\nAC setup: mount `pages/[project]/threads/new.vue` for project `web` with project key `thread.create`, English copy and origin `https://koda.test`; the ticket is `{ ref: 'WEB-3', title: 'Add CSV export', description: 'Export rows', status: 'CREATED' }` when a GET succeeds.",
+      "acceptanceCriteria": [
+        "[integration] Mounting with no ticket query makes no $api.get call whose path starts with /projects/web/tickets/.",
+        "[integration] Mounting with no ticket query renders no thread-new-ticket-note.",
+        "[integration] Mounting with route.query.ticket = 'not a ref' makes no $api.get call whose path starts with /projects/web/tickets/.",
+        "[integration] Mounting with route.query.ticket = 'not a ref' renders thread-new-ticket-note with the English text of fleet.threads.new.ticketInvalid: 'That ticket link is not valid, so nothing was filled in.'.",
+        "[integration] When the ticket GET rejects with an ApiError of status 404, the page renders thread-new-ticket-note with the English text of fleet.threads.new.ticketUnavailable: 'The ticket could not be loaded, so nothing was filled in.'.",
+        "[integration] When the ticket GET rejects with an ApiError of status 404, the title field value stays ''.",
+        "[integration] When the ticket GET rejects with an ApiError of status 500, the page renders thread-new-ticket-note with the English text of fleet.threads.new.ticketUnavailable: 'The ticket could not be loaded, so nothing was filled in.'.",
+        "[integration] With route.query.ticket = 'not a ref', typing feature f1 and title T, choosing repo r1 and submitting posts /projects/web/threads once.",
+        "[integration] After the ticket GET rejected with a 404 ApiError, typing feature f1 and title T, choosing repo r1 and submitting posts /projects/web/threads once."
+      ],
+      "tags": [
+        "feature",
+        "web",
+        "forms",
+        "permissions",
+        "i18n",
+        "error-handling"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Localized nonblocking error handling spans an existing form, both locales and a new spec; permission-gated note visibility and unreadable-ticket fallbacks retain strict security test isolation.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/threads/new.vue",
+        "apps/web/tests/pages/threads-new-ticket-prefill.spec.ts",
+        "apps/web/lib/fleet-ticket-links.ts",
+        "apps/web/i18n/locales/en.json",
+        "apps/web/i18n/locales/zh.json"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/threads-new-ticket-notes.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "2d85e82b6ab5e51955aaa4cec61dac85935a8c06"
+    },
+    {
+      "id": "US-005",
+      "title": "Add the permission-gated Start thread ticket action",
+      "description": "**Goal** — Offer Start thread next to Dispatch for loaded, linkable tickets when the caller holds project thread.create, without requiring a fleet repository.\n\n**Motivation** — To work on a ticket in a thread today a person opens the new-thread form, then copies the ticket's ref, title and description into it by hand.\n\n**Approach** — Design Flow steps 1 and 2 (verbatim):\n\n1. The ticket page (`apps/web/pages/[project]/tickets/[ref].vue`) computes `threadHref`: `null` unless the ticket has loaded, the caller has the project key `thread.create`, and `isLinkableTicket(ticket.status)` is true (not `CLOSED` or `REJECTED`); otherwise `ticketThreadStartLink(slug, ticket.ref)`. It passes it to `TicketHeader` as the `threadHref` prop. A fleet repo is not needed (a PROJECT thread is valid), so unlike Dispatch the button never waits for the `/fleet/repos` probe.\n2. `TicketHeader` renders a `NuxtLink` with `data-testid=\"ticket-start-thread\"`, `:to=\"threadHref\"` and the label `t('fleet.tickets.startThread')` (\"Start thread\"), in the same button row and with the same classes as the Dispatch link, hidden while the header is editing or when `threadHref` is null or absent.\n\nThe design's \"threads are enabled\" condition for the button is dropped: no such project or instance flag exists in the web app (checked 2026-12-05); `thread.create` is the gate.\n\nChanged-code integration (verbatim):\n- `TicketHeader.vue` props. Baseline: `dispatchHref?: { path: string; query: Record<string, string> } | null`. Target: the same plus `threadHref?: { path: string; query: Record<string, string> } | null`.\n- `pages/[project]/tickets/[ref].vue`. Baseline: passes `:dispatch-href=\"dispatchHref\"`. Target: also computes `threadHref` and passes `:thread-href=\"threadHref\"`. The existing `import { isLinkableTicket, ticketDispatchQuery } from '~/lib/fleet-ticket-links'` line stays as it is; the new helper comes in on its own import line.\n\nAdd `fleet.tickets.startThread` to `apps/web/i18n/locales/en.json` with `Start thread` and to `zh.json` with `开始线程`. Reuse the existing Dispatch link's exact class string: `inline-flex h-9 items-center rounded-md border border-input px-3 text-sm hover:bg-muted`. Preserve the `<TicketHeader ... />` then `<TicketFleetRuns` order and all Dispatch wiring; neither action suppresses the other when both qualify.\n\nThe page tests mount the ticket page the way `tests/pages/project-permission-gates.spec.ts` does (real `TicketHeader`, `projectPermissionsStub` keys) and read the link node's `to` prop. Header tests follow `tests/components/ticket-header-dispatch.spec.ts`. Put the new header and ticket-page assertions in `apps/web/tests/pages/ticket-start-thread.spec.ts`, mounting the actual US-001 helper through the ticket page rather than substituting its return value.\n\n**Scope** — In: the optional Header prop/link, the ticket page computed permission/status gate, two startThread locale entries and tests. Out: helper implementation belongs to US-001; new-thread fetching/prefill belongs to US-003 and notes to US-004. No stored ticket-thread link, status mutation, repo gating, permission-key change or global threads-enabled flag. The new-thread page does not check the ticket's status: a hand-typed link to a CLOSED or REJECTED ticket still prefills the form.\n\n**Interface** —\n```ts\n// TicketHeader props: preserve the existing property and add the second optional property.\ndispatchHref?: { path: string; query: Record<string, string> } | null\nthreadHref?: { path: string; query: Record<string, string> } | null\n\nexport interface TicketThreadStartLink { path: string; query: { ticket: string } }\n/** `('web', 'WEB-3')` -> `{ path: '/web/threads/new', query: { ticket: 'WEB-3' } }`. */\nexport function ticketThreadStartLink(slug: string, ref: string): TicketThreadStartLink\n```",
+      "acceptanceCriteria": [
+        "[unit] TicketHeader mounted with threadHref = { path: '/web/threads/new', query: { ticket: 'WEB-3' } } and editing: false renders ticket-start-thread whose to prop equals that object and whose text is 'Start thread'.",
+        "[unit] TicketHeader mounted without threadHref, and again with threadHref: null, renders no ticket-start-thread.",
+        "[unit] TicketHeader mounted with threadHref = { path: '/web/threads/new', query: { ticket: 'WEB-3' } } and editing: true renders no ticket-start-thread.",
+        "[integration] The ticket page pages/[project]/tickets/[ref].vue mounted for project web with only the project key thread.create, ticket WEB-1 with status CREATED and no fleet repo renders ticket-start-thread whose to prop equals { path: '/web/threads/new', query: { ticket: 'WEB-1' } }.",
+        "[integration] The ticket page mounted with no project keys for an open ticket renders no ticket-start-thread.",
+        "[integration] The ticket page mounted with thread.create for a ticket with status CLOSED renders no ticket-start-thread.",
+        "[integration] The ticket page mounted with thread.create for a ticket with status REJECTED renders no ticket-start-thread.",
+        "[integration] The ticket page mounted with thread.create and fleet.job.dispatch, a fleet repo and an open ticket renders both ticket-fleet-dispatch and ticket-start-thread."
+      ],
+      "tags": [
+        "feature",
+        "web",
+        "tickets",
+        "permissions",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Additive ticket/header wiring, two locales and a new spec follow the Dispatch pattern; the thread.create permission gate requires the access-control security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/tickets/[ref].vue",
+        "apps/web/components/TicketHeader.vue",
+        "apps/web/lib/ticket-thread-start.ts",
+        "apps/web/tests/components/ticket-header-dispatch.spec.ts",
+        "apps/web/tests/pages/project-permission-gates.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/ticket-start-thread.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "bcdc99133ec0e66a7edeff6e7ae965e968dad3b2"
+    }
+  ],
+  "analysis": "Goal and completion: bridge the ticket tracker and coding-agent thread workflow with an editable, best-effort prefill, not a persisted relationship. A permitted person on a loaded, linkable ticket gets Start thread beside Dispatch; the project form receives ?ticket=<REF>, fetches once after thread.create becomes available, and proposes title, first message and feature without overwriting typing. Invalid/unavailable tickets produce nonblocking localized notes; no query preserves today's form. Completion includes the five binding stories and their 48 numbered behavioral ACs, new Jest tests, both locales, and unchanged create/message/approval behavior. No implementation or test execution is performed by this PRD-writing task.\n\nDiscovery and architecture: codebase-memory MCP tools are unavailable in this session, so findings were verified by direct Read/Grep/Glob rather than graph navigation. The supplied stack detection says Next.js, but the actual app is Nuxt 4.6.4 + Vue 3.5, vee-validate, zod and Jest (apps/web/package.json:6, apps/web/package.json:27, apps/web/package.json:34, apps/web/package.json:39). App context explicitly requires Nuxt-native composables and existing root-level pages/components, not a generated web client (.nax/mono/apps/web/context.md:17). All stories have workdir apps/web and the exact dependency graph US-001 -> US-002 -> US-003 -> US-004, plus US-001 -> US-005. US-005 can land after US-001, independently of prefill; locale edits shared with US-003/004 require additive merge care. The feature introduces no dependency and needs no API/schema/OpenAPI/client generation or migration. Rollout/rollback is ordinary web deployment; existing links and forms remain backward compatible.\n\nExisting ticket integration: apps/web/pages/[project]/tickets/[ref].vue:39 defines the local Ticket shape, including optional nullable description. Its existing useAsyncData loads the ticket through apiPath at :69-81, and ticket is computed at :99. Existing permission-derived booleans start at :240; Dispatch additionally probes /fleet/repos at :256-266 and registers watch(canDispatch, loadFleetRepoFlag, { immediate: true }) inside onMounted at :270-272. Its computed dispatchHref at :274-278 requires the dispatch key, a fleet repo, a loaded ticket and isLinkableTicket. Add a separate threadHref computed using only the loaded ticket, project thread.create and isLinkableTicket; it must not depend on hasFleetRepo, the probe, or fleet.job.dispatch. Pass :thread-href to the real TicketHeader beside the existing :dispatch-href at :323-338. Keep the existing fleet-ticket-links import at :9 verbatim and introduce the new helper on its own import line. Do not move TicketFleetRuns, which immediately follows the header at :338-346. Live reloads already update ticketData, so the computed link naturally follows status changes without new streams.\n\nHeader compatibility: apps/web/components/TicketHeader.vue:23-32 defines an optional nullable dispatchHref prop; add threadHref with the same structural type. Its action row and Dispatch link are at :116-126. Mirror those classes and !editing visibility for ticket-start-thread rather than adding permission logic to the header. The only production TicketHeader importer found is the ticket page (apps/web/pages/[project]/tickets/[ref].vue:4); existing component/page tests mount it directly or read its source. An optional prop preserves all old callers. Existing coverage includes apps/web/tests/components/ticket-header-dispatch.spec.ts:19-35, apps/web/tests/pages/project-permission-gates.spec.ts:144-195 and :333-363, plus ticket detail/edit/type/local-date/grid tests. apps/web/tests/pages/ticket-fleet-wiring.spec.ts:18-30 pins the current import, Dispatch watch/gate/link and header-then-FleetRuns source order; preserve those assertions and code substrings rather than rewriting tests.\n\nPure helper seams: apps/web/lib/fleet-ticket-links.ts:6 defines the ticket-ref regex, :16 isLinkableTicket excludes CLOSED and REJECTED, :19-22 normalizeTicketRef trims/uppercases then validates, :55-58 ticketFeatureSlug returns the bounded D461 slug, and :62-64 ticketDispatchQuery uses it. Reuse these read-only helpers; do not fork ref validation or slug rules. New apps/web/lib/ticket-thread-start.ts is absent today and must be created by US-001; it has no Vue/API imports. US-002 extends that upstream output. Pure Jest style is demonstrated in apps/web/tests/lib/fleet-ticket-links.spec.ts:1-26 and :86-98. Export the two mirrored limits, all three interfaces, link/title helpers in US-001 and ticketFirstMessage in US-002. The new project form and ticket page will be the production consumers; tests exercise these seams through real mounted pages, not only mocks.\n\nValidation and encoding: apps/web/lib/thread-create.ts:221-265 builds the form schema. The title is required, max 200 UTF-16 code units, and rejects codes <=0x1f and 0x7f (:229-233). firstMessage is optional and limited to 32768 UTF-8 bytes after trim (:243-244). Title prefill must replace each prohibited character with a space, truncate without splitting a surrogate pair, and trim only trailing whitespace. Message generation must first attempt the unchanged full layout, then truncate only the trimmed description using actual UTF-8 lengths of header, translated shortened copy, separators and link. Exact fit must not add the shortened line. Preserve whole code points, trim trailing whitespace from the retained prefix, omit an empty prefix block, and follow the specified header-plus-link fallback if even fixed content exceeds the cap. That last fallback intentionally may exceed the limit; existing schema then reports too-long. Do not silently cut the URL or header. Helpers' mirrored constants must remain aligned with the existing form/API limits without editing those existing contracts. Chinese shortened copy costs its actual bytes, not its JavaScript length.\n\nExisting form lifecycle: apps/web/pages/[project]/threads/new.vue:20-30 currently reads only route.params.project and derives canCreate from project permissions; query may be entirely absent in existing tests. useForm exposes values/setFieldValue at :87-94 with empty title, feature and firstMessage and keepValuesOnUnmount true. Scope defaults to REPO (:78-86), and existing watchers select a usable backend/model (:96-112). onMounted at :130-143 loads skills and awaits options.load. Register the new immediate canCreate watcher inside onMounted before any awaited options load; an already-true key must start immediately, a pending key must start later, and a local ticketPrefillStarted flag prevents refetch on key refresh. Do not couple the prefill to discovery completion or change repo selection. Use route.query?.ticket and typeof === 'string'; only normalizeTicketRef-approved refs go to one $api.get(apiPath`/projects/${slug}/tickets/${ref}`). Build ticketUrl using window.location.origin in this mounted-only path and the returned ticket.ref. Recheck each field separately against the empty string at response time; a pre-request snapshot would clobber typing. A hidden PROJECT feature can be filled but is not sent. Ticket status is intentionally not revalidated by this form. Ticket description is a Textarea value at :267-273, not HTML; no sanitizer, renderer or image extraction belongs in this feature.\n\nExisting submission must stay intact: apps/web/pages/[project]/threads/new.vue:149-176 calls firstMessageBody, sends to /projects/:slug/threads/:id/messages after a successful create, handles held approvals, and navigates. apps/web/lib/thread-create.ts:302-310 trims message text and supplies clientMessageId, and :312-331 toCreateThreadBody omits repo/baseRef/feature/mode for PROJECT. These are read-only integration seams. Other consumers of thread-create include the workspace form, workspace-thread-create, BackendPicker, AgentReadinessNotice, ThreadComposer, ThreadQuestionCard and useAgentRecheck (e.g. apps/web/pages/threads/new.vue:7, apps/web/lib/workspace-thread-create.ts:11, apps/web/components/fleet/threads/ThreadComposer.vue:6); avoiding edits there limits regression risk. Existing schema/message/body regression tests are in apps/web/tests/lib/thread-create.spec.ts:47, :71 and :148-181 and scope tests in tests/lib/thread-create-project.spec.ts.\n\nNotes and permissions: put the new muted text paragraph immediately below PageHeader (apps/web/pages/[project]/threads/new.vue:184), as a sibling outside the !canCreate/loadFailed/form conditional chain. Render it only while canCreate is true and there is a note. Invalid refs never request; every GET rejection uses the same unavailable copy, never a blocking loadFailed/submitError or a submit-disable flag. Catch all failures, not only 404. Permission reads fail closed while pending or failed (apps/web/composables/usePermissions.ts:72-102); the UI gate is not a new authorization boundary and the existing API remains authoritative. The new canCreate timing and ticket-button key checks involve access-control gates, so US-003 and US-005 use three-session-tdd despite medium complexity. US-004 also uses strict isolation because note visibility is permission-gated and includes denied-read fallbacks. There are no permission-key changes or threads-enabled flag checks to add. The earlier design doc docs/superpowers/specs/2026-12-05-thread-steer-and-ticket-start-design.md:108-126 is historical context only: its enabled condition and character-based message statement are superseded by this spec's thread.create-only gate and byte-based algorithm. Steer/wait work in that document is not part of this feature.\n\nLocalization: existing fleet.threads.new entries begin at apps/web/i18n/locales/en.json:1402 and apps/web/i18n/locales/zh.json:1402; fleet.tickets is at both files :2775. US-003 owns ticketLink and ticketShortened, US-004 owns ticketInvalid and ticketUnavailable, US-005 owns startThread. Use exactly the supplied English/Chinese strings, preserve {url} in both ticketLink values, and avoid root tickets/new namespaces. User-visible notes and button labels must be translated.\n\nTest implementation: Jest configuration lives in apps/web/package.json:65-111 (not a standalone jest.config.cjs). It uses node environment, ts-jest via jest-transform, ~/ aliases, and excludes e2e and .nax. apps/web/tests/pages/threads-new-page.spec.ts:55-81 provides real vee-validate FormField bindings and an Input stub that omits rendered modelValue; its mountPage at :125-201 and fillAndSubmit at :236-261 are file-private, useRoute has no query at :162, and fillAndSubmit overwrites title/feature. US-003 must build its own test harness with an Input value prop, actual vee-validate bindings, query-aware route, overridable/deferred GET, window origin, ready runner/model fixture and a repo-only submit helper. Save one writable projectPermissionsStub instance and flip pending.value to test client navigation; its fail-closed computed permissions are at apps/web/tests/helpers/permission-nav.ts:104-115. Restore globalThis.window and other installed globals and unmount after tests. US-004 reuses that new harness, copying it if it is not exported, without changing existing assertions. US-005 uses real TicketHeader through loadSfc/mountSfc as in project-permission-gates and reads the link node's to object; header-only tests follow ticket-header-dispatch. All expectedFiles are new files; pages, Header and locales are existing source modifications. The spec's 'Modifies None' describes existing assertion changes, not an absence of necessary production edits.\n\nFailure-table coverage and exclusions: non-string/absent query maps to US-004 AC1/2 for the absent case; invalid refs to US-004 AC3/4/8; GET failures to US-004 AC5/6/7/9; typing to US-003 AC7/8; pending keys to US-003 AC9/10; controls to US-001 AC5; title overflow to US-001 AC3/4/6; oversized description to US-002 AC5/6/9/10/11; empty prefix to US-002 AC12; fixed overhead overflow to US-002 AC13. Explicit spec exclusions forbid adding separate ACs for array query parameters and pre-answer firstMessage typing, but their required safe behavior remains in implementation descriptions. No additional acceptance requirements are invented.\n\nRisks and PR hygiene: main risks are prefill running before or never after async permissions, running twice on a permission refresh, waiting unnecessarily for fleet discovery, overwriting typed input, splitting Unicode, counting localized copy as characters rather than bytes, hiding notes in loadFailed, or accidentally gating Start thread on fleet repos. Keep existing create approvals, optional first-message behavior, images and scopes unchanged. Reuse the Dispatch button classes and tokens with no shell/navigation/token redesign. docs/ux/redesign/MASTER-PLAN.md:35-43 and :163-169 require reading the UX guidance and recording Status/Decisions updates in the same PR for layout/navigation changes; coordinate that repository-level PR bookkeeping without adding a sixth story or changing the binding apps/web workdirs. Never edit generated AGENTS or generated clients. Verification belongs to each implementation's built-in pipeline, using scoped Jest first and existing regression suites; normal workspace commands are bun run test, bun run lint, bun run type-check, bun run build. Generated feature acceptance under apps/web/.nax is separate and must not be copied into tests or run by weakening Jest ignores (.nax/mono/apps/web/context.md:97). No database-dependent test or migration is necessary for this web-only additive change.\n\nRefine-pass self-audit (spec.md re-read against the actual form, helper, header and Jest harness sources): all 48 numbered spec ACs remain in their original stories and original order. The ordinal inventory below maps each spec AC to the same acceptanceCriteria array position, not to a new requirement. US-001: 1 link object; 2 normal title; 3 ASCII title cap and ref prefix; 4 emoji title cap without unpaired surrogates; 5 tab/newline replacement; 6 cut-space trimming, retaining the parenthetical that the cut lands after the space; 7 both exported limits. US-002: 1 full description layout; 2 null-description layout; 3 whitespace-only omission; 4 description trimming; 5 exact overflow byte cap; 6 shortened/link suffix; 7 exact-fit unchanged message; 8 first-line equality with ticketThreadTitle; 9 emoji byte range; 10 no unpaired surrogate; 11 prefix whitespace trimming, retaining the parenthetical 32693-byte budget ending inside spaces; 12 empty-prefix fixed layout with 32767-byte overhead; 13 enormous-URL header/link fallback. US-003: 1 one normalized ticket GET; 2 title prefill; 3 firstMessage prefill; 4 feature slug prefill; 5 create body consumes prefilled title/feature; 6 first-message POST consumes prefilled text; 7 typed title survives; 8 typed feature survives; 9 no ticket GET while keys pending; 10 exactly one GET after keys resolve; 11 no GET without thread.create. US-004: 1 absent query no GET; 2 absent query no note; 3 invalid ref no GET; 4 invalid English note; 5 404 unavailable English note; 6 title remains empty after 404; 7 500 unavailable English note; 8 create still posts after invalid ref; 9 create still posts after 404. US-005: 1 header target and English label; 2 absent/null target hidden; 3 editing hidden; 4 project key alone and no repo yields WEB-1 target; 5 absent key hidden; 6 CLOSED hidden; 7 REJECTED hidden; 8 Dispatch and Start thread coexist. All predicates are observable via pure returns/constants, field values, rendered text/link props, request records or submit POSTs. No deprecated file-check tags occur.\n\nEach story already has negative-path coverage, so no extra mandatory AC is added: US-001 AC3-6 cover oversized/control-bearing titles; US-002 AC2-3 and AC5-13 cover missing/oversized content and exhaustion; US-003 AC7-11 cover typing races and unavailable permissions; US-004 AC3-9 cover invalid/unreadable tickets; US-005 AC2-3 and AC5-7 cover missing targets, editing, permissions and terminal statuses. Regression anchors remain US-002 AC7/8 (unchanged exact-fit text and shared title helper), US-003 AC5/6/7/8 (existing create/message routes and typed values), US-004 AC1/2/8/9 (empty-query baseline and manual create after failure), and US-005 AC2/8 (old callers omit the optional prop and Dispatch still appears). The descriptions retain the byte-limit exception, no repo prerequisite, normalized-ref GET and returned-ref URL/title/slug data flow. Shared Flow text now explicitly distinguishes US-003's fetch/catch implementation from US-004's note extension, so it cannot be read as requiring two watchers or early note ownership.\n\nAll spec-recommended contextFiles are retained within the five-file limit; US-004's two spare slots hold the actual locale files. No story reads one of its own outputs as context: US-002/003/005 read the US-001 module, and US-004 reads the US-003 harness through binding upstream dependencies. All five IDs, workdirs and dependencies remain exactly binding, with no dangling IDs. All eight feature-level exclusions, including the two explicitly story-labelled items located before Stories, remain verbatim in outOfScope; no story-local deferral is hoisted from an AC block. Routing stays simple/medium because these are bounded pure helpers or additive existing Vue/i18n integrations. Strict three-session isolation on US-003/004/005 is retained only for their explicit permission-aware request/visibility behavior under the required security override, not because this introduces a new authentication mechanism. No generated outputs, API contract changes or runtime dependencies are proposed. Corrected stale thread-create source line references and clarified inter-story ownership without altering any spec AC.",
+  "outOfScope": [
+    "No stored link between a ticket and a thread, no list of threads on the ticket page, and no ticket status change when a thread starts (ruling R3-15: ticket links stay hints).",
+    "No API, database schema, OpenAPI, fleet protocol or permission-key change; the ticket is read through the existing `GET /projects/:slug/tickets/:ref` route.",
+    "The workspace new-thread page `apps/web/pages/threads/new.vue` does not read a `ticket` query parameter.",
+    "The ticket does not choose the thread's scope, repository, base ref, agent, model or mode; repository selection keeps its current behaviour.",
+    "The new-thread page does not check the ticket's status: a hand-typed link to a CLOSED or REJECTED ticket still prefills the form.",
+    "The first message carries only the ticket ref, title, description and link: no labels, comments, assignee, priority, type or ticket links, and no images from the description.",
+    "US-004 only: a `ticket` query parameter repeated in the URL (an array) is treated as absent, with no note, and no acceptance criterion pins that case (it fails safe: the form opens empty).",
+    "US-003 only: a value typed into `firstMessage` before the ticket answers is kept by the same empty-field rule as `title` and `feature`; no separate acceptance criterion pins it."
+  ],
+  "routingProfile": "native-codex-ds"
+}

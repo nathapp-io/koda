@@ -14,6 +14,9 @@ import AgentReadinessNotice from '~/components/fleet/threads/AgentReadinessNotic
 import ThreadImageAttach from '~/components/fleet/threads/ThreadImageAttach.vue'
 import ThreadModeHints from '~/components/fleet/threads/ThreadModeHints.vue'
 import { useAgentRecheck } from '~/composables/useAgentRecheck'
+import { normalizeTicketRef, ticketFeatureSlug } from '~/lib/fleet-ticket-links'
+import { ticketFirstMessage, ticketThreadTitle } from '~/lib/ticket-thread-start'
+import type { TicketForThread } from '~/lib/ticket-thread-start'
 
 definePageMeta({ layout: 'default' })
 
@@ -127,6 +130,37 @@ function recheckAgent(agent: AgentChoiceKey): void {
   void recheck(agent)
 }
 
+const ticketPrefillStarted = ref(false)
+const ticketPrefillNote = ref('')
+onMounted(() => {
+  watch(canCreate, async (allowed) => {
+    if (!allowed || ticketPrefillStarted.value) return
+    ticketPrefillStarted.value = true
+    const queryTicket = route.query?.ticket
+    if (typeof queryTicket !== 'string') return
+    const ticketRef = normalizeTicketRef(queryTicket)
+    if (!ticketRef) {
+      ticketPrefillNote.value = t('fleet.threads.new.ticketInvalid')
+      return
+    }
+    try {
+      const ticket = await $api.get<TicketForThread>(apiPath`/projects/${slug}/tickets/${ticketRef}`)
+      if (values.title === '') setFieldValue('title', ticketThreadTitle(ticket.ref, ticket.title))
+      if (values.firstMessage === '') {
+        const ticketUrl = `${window.location.origin}/${slug}/tickets/${ticket.ref}`
+        setFieldValue('firstMessage', ticketFirstMessage(ticket, ticketUrl, {
+          link: url => t('fleet.threads.new.ticketLink', { url }),
+          shortened: t('fleet.threads.new.ticketShortened'),
+        }))
+      }
+      if (values.feature === '') setFieldValue('feature', ticketFeatureSlug(ticket.ref, ticket.title))
+    }
+    catch {
+      ticketPrefillNote.value = t('fleet.threads.new.ticketUnavailable')
+    }
+  }, { immediate: true })
+})
+
 onMounted(async () => {
   void skillsApi.list(slug).then((result) => {
     skills.value = result.filter(skill => skill.enabled)
@@ -182,6 +216,7 @@ const submit = handleSubmit(async (formValues: ThreadCreateFormValues) => {
 <template>
   <div class="max-w-3xl space-y-6">
     <PageHeader :title="t('fleet.threads.new.title')" />
+    <p v-if="canCreate && ticketPrefillNote" data-testid="thread-new-ticket-note" class="text-sm text-muted-foreground">{{ ticketPrefillNote }}</p>
     <p v-if="!canCreate" class="text-sm text-muted-foreground">{{ t('fleet.threads.new.noPermission') }}</p>
     <div v-else-if="loadFailed" class="space-y-3">
       <ErrorState />
