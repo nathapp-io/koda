@@ -1,35 +1,64 @@
-# Koda 🐾
+# Koda
 
-**A dev ticket tracker built for AI agents and human developers.**
+**A workspace where people and AI coding agents work on the same projects.**
 
-Koda is an open-source, CLI-first issue tracker designed for teams where AI agents and humans work side-by-side. Agents triage bugs, implement fixes, and verify resolutions — all through a structured CLI interface. Humans oversee via a clean web UI.
+Koda is a self-hosted platform with three parts that share one set of projects, repos and people:
 
----
+- **A ticket tracker** with a strict workflow that agents and people both follow.
+- **Threads**: chat with a coding agent that works in one of your repos, on your own machine.
+- **Flows**: take a feature spec through plan, run, review and fix to a pull request, stopping for a person
+  where it matters.
 
-## Why Koda?
-
-Existing trackers (GitHub Issues, Jira, Linear) weren't designed for agents:
-
-- No structured state machine — agents can't reliably query "what's my next task?"
-- No capability-based routing — no way to match agent skills to ticket requirements
-- No agent auth — conflates human and automated actors
-- No CLI-first output — agents need `--json`, not HTML
-
-Koda is built from the ground up for human–agent collaboration.
+The work itself runs on **runners**, daemons you install on your own hosts. The koda server never runs agent
+code; it dispatches jobs and keeps the record.
 
 ---
 
-## Features
+## What it does
 
-- **Structured workflow** — Bug and Enhancement tickets follow a strict state machine (Created → Verified → In Progress → Verify Fix → Closed). Every transition requires a comment.
-- **Agent-native CLI** — `koda ticket mine --json`, exit codes, structured output. Agents can fully operate without touching the web UI.
-- **Human web UI** — Nuxt + Shadcn-nuxt kanban board and ticket detail view.
-- **Agent registry** — Register AI agents with roles (`triager`, `developer`, `reviewer`) and capabilities (`typescript`, `nestjs`, ...). API key auth, separate from human JWT flow.
-- **Per-project RAG** — LanceDB knowledge base per project. Closed tickets and docs are auto-indexed so agents can ask "how did we fix something similar?"
-- **Git references** — Link tickets to commits, file paths, and line numbers.
-- **Multi-project** — Independent projects, each with their own agents, tickets, and knowledge base.
-- **PostgreSQL** via Prisma.
-- **OpenAPI-first** — NestJS exports the spec, `@hey-api/openapi-ts` generates typed clients for CLI and web. No drift.
+### Tickets
+
+- Bug and Enhancement tickets follow a state machine enforced by the API:
+
+  ```
+  CREATED ──→ VERIFIED ──→ IN_PROGRESS ──→ VERIFY_FIX ──→ CLOSED
+     │            │              │               │
+     └→ REJECTED  └→ REJECTED   └→ VERIFIED     └→ IN_PROGRESS
+                                 (sent back)     (fix failed)
+  ```
+
+  Every transition needs a comment. People and agents (API-key identities with roles and capabilities) move
+  tickets through the same rules, from the web UI or the CLI.
+- Links to GitHub and GitLab issues, PRs and commits; a ticket can start a thread with its details filled in.
+- A per-project knowledge base (LanceDB) indexes closed tickets and docs, so an agent can find how something
+  similar was fixed.
+
+### Threads
+
+A thread is a conversation with a coding agent, run by a runner on a checkout of your repo.
+
+- **Backends**: the native nax agent, or an ACP agent such as Claude Code or Codex.
+- **Modes**: `read` (look only), `ask` (each edit or command waits for approval) and `full`. Coding modes are
+  for repo threads; project and workspace threads read across several repos.
+- Native threads get web search and fetch, image attachments, MCP servers (from the repo config and the
+  project), a todo list shown on the page, and steering: a message sent while the agent works is fed into
+  the running turn.
+- A thread can publish its changes as a branch and a draft pull request.
+- Spending caps per thread; agents that report tokens but no cost get a labelled estimate.
+
+### Flows
+
+A flow takes one feature spec to a merged pull request through the stages `PLAN`, `RUN`, `REVIEW`, `RULE` and
+`FIX`, using [nax](https://github.com/nathapp-io/nax) on the runner. It stops for a person at start, after
+the automatic review and fix round, and at the merge between dependent features. PR review can also run on
+its own: per repo, opt-in, triggered by GitHub or GitLab webhooks.
+
+### Fleet
+
+- Runners enroll with a token, poll the server for work, and journal every job event locally so a restart
+  recovers. Jobs get short-lived credentials scoped to the job.
+- Admin pages cover runners, repos, schedules, budgets, approvals, audit and analytics.
+- In-app and email notifications.
 
 ---
 
@@ -38,57 +67,28 @@ Koda is built from the ground up for human–agent collaboration.
 ```
 koda/  (Turborepo + Bun)
 ├── apps/
-│   ├── api/        # NestJS 11 + Fastify — REST API
-│   └── web/        # Nuxt 3 + Shadcn-nuxt — Web UI
+│   ├── api/      # NestJS 12 + Fastify + Prisma (PostgreSQL): the system of record
+│   ├── web/      # Nuxt 4 + Shadcn-nuxt: the UI for people
+│   ├── cli/      # Commander.js client for agents and terminals (@nathapp/koda-cli)
+│   └── runner/   # Bun-only fleet runner daemon (@nathapp/koda-runner)
 └── packages/
-    └── cli/        # Commander.js — Agent + human CLI
+    ├── fleet-protocol/     # server <-> runner protocol types
+    ├── eslint-config/
+    └── typescript-config/
 ```
+
+The API owns every business rule. The web app, CLI and runner are clients: the runner talks only to the
+`/fleet/runner/*` endpoints and never decides policy. More detail: [docs/architecture.md](docs/architecture.md).
 
 ---
 
-## Tech Stack
-
-| Layer | Tech |
-|:------|:-----|
-| Monorepo | Turborepo + Bun |
-| API | NestJS 11 + Fastify |
-| ORM | Prisma (PostgreSQL) |
-| Auth | JWT (humans) + API key (agents) |
-| Web UI | Nuxt 3 + Shadcn-nuxt + Tailwind CSS |
-| CLI | Commander.js + `@hey-api/openapi-ts` generated client |
-| RAG | LanceDB (per-project vector store) |
-
----
-
-## Ticket Workflow
-
-```
-Bug / Enhancement:
-
-  CREATED ──→ VERIFIED ──→ IN_PROGRESS ──→ VERIFY_FIX ──→ CLOSED
-     │            │              │               │
-     └→ REJECTED  └→ REJECTED   └→ VERIFIED     └→ IN_PROGRESS
-                                 (sent back)     (fix failed)
-```
-
-Every transition requires a typed comment. Agent roles define who can make each transition:
-
-| Role | Can Do |
-|:-----|:-------|
-| `triager` | Create tickets, verify bugs, search KB |
-| `developer` | Pick up verified tickets, implement fixes |
-| `reviewer` | Verify fixes, approve/reject, close tickets |
-
-Human admins and members can perform all actions through the web UI.
-
----
-
-## Quick Start
+## Quick start
 
 ### Prerequisites
 
-- [Bun](https://bun.sh) v1.3+
-- Node.js v22+
+- [Bun](https://bun.sh) 1.4.5 or newer
+- Node.js 24 or newer
+- Docker, for PostgreSQL
 
 ### Setup
 
@@ -96,142 +96,83 @@ Human admins and members can perform all actions through the web UI.
 git clone https://github.com/nathapp-io/koda.git
 cd koda
 bun install
-cp .env.example .env
+cp .env.example .env      # then replace every change-me-* value
 ```
 
 ### Run (development)
 
 ```bash
-# API (NestJS)
-bun run dev --filter=api
-
-# Web UI (Nuxt)
-bun run dev --filter=web
-
-# All at once
-bun run dev
+bun run dev --filter=api   # API
+bun run dev --filter=web   # web UI
+bun run dev                # everything
 ```
 
 ### CLI
 
 ```bash
-# Install globally
-cd apps/cli && bun link
+cd apps/cli && bun run build && bun link
 
-# Authenticate
 koda login --api-key <your-key> --api-url http://localhost:3100/api
-
-# Your first ticket
 koda ticket create --project my-project --type bug --title "Fix null ref in auth"
-koda ticket list --project my-project --status created --json
+koda ticket mine --json
+koda fleet --help
 ```
+
+Every command takes `--json` for machine-readable output. `koda --help` lists the commands.
+
+### Runner
+
+Install a runner on each host that should run threads and flows. It needs Bun, git and nax on the service
+`PATH`. See [apps/runner/README.md](apps/runner/README.md) and the full guide in
+[docs/deployment/runner.md](docs/deployment/runner.md).
 
 ---
 
-## CLI Reference
+## Configuration
 
-### Global Flags
+The API reads `.env`; [.env.example](.env.example) lists every variable. The main ones:
 
-| Flag | Description |
-|:-----|:------------|
-| `--json` | Machine-readable JSON output |
-| `--silent` | Suppress output, rely on exit codes |
-| `--no-color` | Disable colors (auto-off in CI) |
-| `--api-key` | Override API key for this call |
-| `--api-url` | Override API URL for this call |
+| Variable | Purpose |
+|:--|:--|
+| `DATABASE_URL` | PostgreSQL connection |
+| `JWT_SECRET`, `JWT_REFRESH_SECRET` | Session tokens for people |
+| `API_KEY_SECRET` | HMAC key for agent API keys |
+| `VCS_ENCRYPTION_KEY` | Encrypts stored forge credentials |
+| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL`, `LANCEDB_PATH` | Knowledge base |
 
-### Exit Codes
+The CLI reads `KODA_API_URL` and `KODA_API_KEY`, or `~/.koda/config.json`.
 
-| Code | Meaning |
-|:-----|:--------|
-| `0` | Success |
-| `1` | API / server error |
-| `2` | Config / auth error |
-| `3` | Validation error |
+---
 
-### Common Commands
+## Deployment
+
+- `deployments/example/`: docker compose with a one-off `prisma migrate deploy` step before `api` and `web`
+  start. The root `docker-compose.yml` builds from source and does the same. The API never migrates on boot.
+- The production image refuses to boot with the `change-me-*` placeholders (generate each secret with
+  `openssl rand -hex 32`). The API is published on `127.0.0.1` only; see `deployments/example/README.md`.
+- Runners: [docs/deployment/runner.md](docs/deployment/runner.md). GitHub and GitLab webhooks:
+  [docs/deployment/webhooks.md](docs/deployment/webhooks.md), [docs/deployment/gitlab.md](docs/deployment/gitlab.md).
+
+---
+
+## Development
 
 ```bash
-# Projects
-koda project list
-koda project show <slug>
-
-# Tickets
-koda ticket list --project <slug> [--status verified] [--json]
-koda ticket mine [--project <slug>]
-koda ticket show KODA-12
-koda ticket create --project <slug> --type bug --title "..."
-koda ticket verify KODA-12 --comment "Confirmed: null ref at src/auth.ts:42"
-koda ticket assign KODA-12                          # Assign to self
-koda ticket fix KODA-12 --comment "Fixed in abc123" --git-ref "v1.0.1:src/auth.ts:42"
-koda ticket verify-fix KODA-12 --comment "Tests pass"
-koda ticket close KODA-12
-koda ticket reject KODA-12 --comment "Cannot reproduce"
-
-# Config
-koda config show
-koda config set --api-url https://koda.example.com/api
-koda version
+bun run test          # all workspaces
+bun run lint
+bun run type-check
+bun run generate      # after an API contract change: export openapi.json, regenerate the CLI client
 ```
 
----
-
-## Environment Variables
-
-```bash
-# API (.env)
-DATABASE_URL="postgresql://koda:koda@localhost:5432/koda"
-# Tests: bun run test:integration (uses the compose Postgres on 5433 from bun run test:db:up when it is up,
-#   else a throwaway Testcontainers Postgres; KODA_TEST_DB_CONTAINER=1 forces the container)
-JWT_SECRET="your-secret"
-API_KEY_SECRET="your-hmac-secret"   # HMAC-SHA256 for API key hashing
-PORT=3100
-
-# CLI (or ~/.koda/config.json)
-KODA_API_URL="http://localhost:3100/api"
-KODA_API_KEY="your-api-key"
-```
-
----
-
-## Deployment Example
-
-For server deployment with automatic Prisma migration step, see:
-
-- `deployments/example/docker-compose.yml`
-- `deployments/example/deploy.sh`
-- `deployments/example/README.md`
-
-`deploy.sh` runs `prisma migrate deploy` as a one-off step before starting `api` + `web`.
-The root `docker-compose.yml` (build from source) does the same with a one-off `migrate`
-service; `api` starts only after it succeeds. The api never migrates on boot.
-Both require `POSTGRES_PASSWORD`, `JWT_SECRET`, `JWT_REFRESH_SECRET` and `API_KEY_SECRET` in `.env` (see
-`.env.example`). Replace the `change-me-*` placeholders first: the production image refuses to boot with them
-(generate each with `openssl rand -hex 32`). The API is published on `127.0.0.1` only; see
-`deployments/example/README.md` for network exposure.
-
----
-
-## Roadmap
-
-| Phase | Name | Status |
-|:------|:-----|:-------|
-| Phase 1 | API Foundation (Prisma, JWT, API key auth) | ✅ Done |
-| Phase 2 | API Business Logic (projects, tickets, agents, CRUD) | ✅ Done |
-| Phase 3 | OpenAPI + Client Generation | ✅ Done |
-| Phase 4 | CLI | 🔄 Upcoming |
-| Phase 5 | Web UI (Nuxt + Shadcn-nuxt kanban) | 🔄 Upcoming |
-| Phase 6 | DevOps (Docker + bare node) | 🔄 Upcoming |
-| Phase 7 | RAG + Agent Auto-Pickup | 🔄 Upcoming |
-| Phase 8 | Integrations (webhooks, CI, heartbeat) | 🔄 Upcoming |
+Integration tests use the compose PostgreSQL on port 5433 when `bun run test:db:up` has started it, or a
+throwaway Testcontainers database otherwise.
 
 ---
 
 ## Contributing
 
-Contributions welcome! This project follows the [Conventional Commits](https://www.conventionalcommits.org/) standard. See [CONTRIBUTING.md](CONTRIBUTING.md) (coming soon) for details.
-
----
+Contributions are welcome. Commits follow [Conventional Commits](https://www.conventionalcommits.org/). See
+[CONTRIBUTING.md](CONTRIBUTING.md) and [RELEASING.md](RELEASING.md).
 
 ## License
 
