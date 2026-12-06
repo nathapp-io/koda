@@ -3,7 +3,7 @@
   "feature": "thread-cost-estimate",
   "branchName": "feat/thread-cost-estimate",
   "createdAt": "2026-12-06T03:08:50.937Z",
-  "updatedAt": "2026-12-06T03:43:45.383Z",
+  "updatedAt": "2026-12-06T03:48:38.418Z",
   "userStories": [
     {
       "id": "US-001",
@@ -166,14 +166,17 @@
         "usage-stream"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "simple",
         "testStrategy": "tdd-simple",
-        "reasoning": "Single production-file additive parser/type change with explicit bounds and established optional-field sanitization patterns; token counts are usage data, not authentication credentials. Focused pure parser tests need no database."
+        "reasoning": "Single production-file additive parser/type change with explicit bounds and established optional-field sanitization patterns; token counts are usage data, not authentication credentials. Focused pure parser tests need no database.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/ingest/thread-line.ts",
@@ -190,7 +193,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "92ab7b1fe9779223a3e0d210ad643a34aa392637"
     },
     {
       "id": "US-004",
