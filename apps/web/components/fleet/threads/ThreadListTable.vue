@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { costText, isUnmeteredThread, sessionLabel } from '~/lib/thread-view'
+import { costText, estimatedCostText, isUnmeteredThread, sessionLabel } from '~/lib/thread-view'
 import { useLocalDates } from '~/lib/local-dates'
 import type { ThreadListStatus } from '~/lib/thread-list'
 import type { ThreadDto } from '~/lib/thread-types'
@@ -94,7 +94,12 @@ function featureLabel(thread: ThreadDto): string {
           <td class="px-3 py-2"><span class="rounded bg-muted px-1.5 py-0.5 text-xs">{{ t(`fleet.threads.session.${sessionLabel(thread)}`) }}</span></td>
           <td class="whitespace-nowrap px-3 py-2 text-muted-foreground">{{ activityText(thread.lastActivityAt) }}</td>
           <td class="whitespace-nowrap px-3 py-2 text-right font-mono text-xs">
-            <span v-if="isUnmeteredThread(thread)" :title="t('fleet.threads.detail.unmeteredHint')">{{ t('fleet.threads.detail.unmetered') }}</span>
+            <span
+              v-if="isUnmeteredThread(thread) && estimatedCostText(thread) !== null"
+              data-testid="thread-cost-estimate"
+              :title="t('fleet.threads.detail.estimatedHint')"
+            >{{ t('fleet.threads.detail.estimated', { amount: estimatedCostText(thread) }) }}</span>
+            <span v-else-if="isUnmeteredThread(thread)" :title="t('fleet.threads.detail.unmeteredHint')">{{ t('fleet.threads.detail.unmetered') }}</span>
             <template v-else>{{ costText(thread) }}</template>
           </td>
         </tr>
