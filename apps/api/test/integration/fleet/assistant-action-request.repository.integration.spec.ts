@@ -37,6 +37,8 @@ describeDb('AssistantActionRequest committed migration (PG)', () => {
     // Same reason once more: the client selects every ChatThread scalar, so the chain also needs the
     // `todos` column, which only the later thread_todos migration adds.
     await applyMigration(scratch.db, '20261230090000_thread_todos');
+    // And the `estimatedCostUsd` column, which only the even later thread_cost_estimate migration adds.
+    await applyMigration(scratch.db, '20261231090000_thread_cost_estimate');
   }, 120_000);
   afterAll(async () => { await scratch?.drop(); });
 
