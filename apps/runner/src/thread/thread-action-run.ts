@@ -28,27 +28,14 @@ export async function runThreadAction(input: {
   readonly transition: (to: 'UPLOADING' | 'COMPLETED' | 'CANCELLED', reason?: string) => void;
   readonly halted: () => boolean;
   /**
-   * US-010: a cancel was requested or the run was halted. A cancel that lands while the PR step is pending makes that
-   * step's answer an artefact of the interruption (a cancelled credential acquire reads as `no_credentials`), so the
-   * publication reports no line at all and the row ends CANCELLED instead.
+   * US-005: a cancel was requested or the run was halted. The local commit is the publication this job reports, so a
+   * cancel no longer suppresses its line — it only keeps the optional PR step out of it: the step is skipped when the
+   * cancel is already set, and its answer is dropped when the cancel arrived before the step returned (a cancelled
+   * credential acquire reads as `no_credentials`, which describes the interruption and not the forge).
    */
   readonly cancelled: () => boolean;
 }): Promise<void> {
   const { deps, row, thread, writer } = input;
-  /**
-   * US-010: the end of a publication a cancel interrupted while its PR step was pending. No result line is written —
-   * the step's answer came from the interruption, not from the forge — and the row still ends CANCELLED, as a
-   * cancelled live session's does, so it is not left RUNNING with no verdict behind it.
-   */
-  const cancelledEnd = async (): Promise<void> => {
-    const current = deps.journal.getJob(row.jobId, row.leaseEpoch);
-    if (current === null || current.doneAt !== null) return;
-    await deps.logs.drain(row.jobId, row.leaseEpoch, deps.tuning.logDrainTimeoutMs);
-    if (input.halted()) return;
-    input.transition('UPLOADING');
-    input.transition('CANCELLED', 'cancelled');
-    deps.journal.markDone(row.jobId, row.leaseEpoch);
-  };
   let reason: string;
   if (thread.action === 'PUBLISH') {
     // US-010: a publish asks for the PR step by carrying its PR body; that is also the only case that reserves the
@@ -74,13 +61,15 @@ export async function runThreadAction(input: {
     } else {
       const prBody = openPr ? thread.prBody : undefined;
       let pr: ThreadPublishedPr | undefined;
-      if (prBody !== undefined) {
+      // US-005: the PR step is optional work on top of a commit that already happened. A cancel that is already set
+      // skips it — there is nobody left to open a PR for — and the publication still reports its commit.
+      if (prBody !== undefined && !input.cancelled()) {
         const outcome = await runThreadPrStep(() => deps.publishPullRequest(prBody));
         // A halted run leaves the row to the server, as it does everywhere else.
         if (input.halted()) return;
-        // A cancelled one reports nothing: the PR step's answer describes a step the cancel interrupted.
-        if (input.cancelled() || outcome.kind === 'stopped') return cancelledEnd();
-        pr = outcome.pr;
+        // US-005: a cancel seen by the time the step returned taints its answer (an interrupted credential acquire
+        // reads as `no_credentials`), so the line reports the commit without a `pr`.
+        if (outcome.kind === 'pr' && !input.cancelled()) pr = outcome.pr;
       }
       // A PR that failed is still a successful local publication: its error rides on the `published` line.
       reason = writer.published(pr === undefined ? result : { ...result, pr });
