@@ -29,6 +29,8 @@ import { ensureSkills as defaultEnsureSkills, type EnsureSkillsOptions } from '.
 import type { OpenThreadSessionOptions, SessionMcp, ThreadProviderKeys, ThreadWebInput } from './session-factory';
 import type { ThreadWorktreeLease, ThreadWorktreeOwners } from './thread-worktree-owners';
 import { ThreadEventWriter } from './thread-event-writer';
+import { ESTIMATE_PROVIDERS, estimateUsageCost, loadBundledCatalog, resolveEstimateRates } from './cost-estimate';
+import type { Catalog, Pricing } from '@nathapp/nax-ai';
 import { prepareThreadWorktree as defaultPrepareThreadWorktree, type PrepareThreadWorktreeInput } from './thread-worktree';
 import { threadScratchDir, threadWorktreeDir } from './thread-paths';
 import { cleanThreadImageRefs } from './image-refs';
@@ -140,6 +142,8 @@ export interface ThreadHostDeps {
    * `ServerClient.getThreadImage`. Absent, a turn that carries images is refused rather than sent without them.
    */
   readonly threadImages?: ThreadImageFetcher;
+  /** Optional catalog seam for thread usage estimates; production defaults to the bundled catalog. */
+  readonly costCatalog?: () => Promise<Catalog>;
 }
 
 export interface ThreadRunTuning {
@@ -333,6 +337,7 @@ export class ThreadJobRun {
   /** Cost is the sum of `usage.costUsd` over the whole job (a `turn_end.costUsd` repeats its turn's usage). */
   private spent = 0;
   private maxCostUsd = Number.POSITIVE_INFINITY;
+  private estimateRates: Pricing | null = null;
 
   private readonly deps: ThreadRunDeps;
   readonly jobId: string;
@@ -526,6 +531,13 @@ export class ThreadJobRun {
     // Steps 7-8: the row goes RUNNING, the stream is created and announced, the heartbeat starts and the first
     // turn (or, with no initial message, the idle timer) begins.
     this.session = opened.session;
+    await this.prepareEstimate(thread);
+    if (this.halted) { this.startSessionClose(opened.session); return; }
+    if (this.cancelRequested()) {
+      await this.closeSession(opened.session);
+      this.endBeforeRunning('CANCELLED', 'cancelled before start');
+      return;
+    }
     // US-011: the exposure is tracked before the first turn, so the initial message's URLs are recorded with it.
     this.trackWeb(thread, opened.web);
     this.maxCostUsd = Number(row.assign.maxCostUsd);
@@ -622,6 +634,13 @@ export class ThreadJobRun {
       return;
     }
     this.session = opened.session;
+    await this.prepareEstimate(thread);
+    if (this.halted) { this.startSessionClose(opened.session); return; }
+    if (this.cancelRequested()) {
+      await this.closeSession(opened.session);
+      this.endBeforeRunning('CANCELLED', 'cancelled before start');
+      return;
+    }
     // US-011: a PROJECT thread's exposure is tracked exactly as a REPO thread's: the session is the one that read the web.
     this.trackWeb(thread, opened.web);
     this.maxCostUsd = Number(row.assign.maxCostUsd);
@@ -1278,9 +1297,33 @@ export class ThreadJobRun {
    * The writer drops a malformed chunk (a null or non-object event) with a warning, and the cost read must not
    * take the job down in its place. A halted or sealed run counts nothing: the row it would close is already closed.
    */
+  private async prepareEstimate(thread: ThreadAssign): Promise<void> {
+    this.estimateRates = null;
+    const backend = thread.backend;
+    if (backend.kind !== 'acp' || typeof backend.model !== 'string' || backend.model.length === 0 || ESTIMATE_PROVIDERS[backend.agent].length === 0) return;
+    try {
+      const catalog = await (this.deps.host.costCatalog ?? loadBundledCatalog)();
+      const rates = resolveEstimateRates(catalog, backend);
+      if (rates === undefined) {
+        this.deps.log.warn('thread cost estimate: model not in catalog', {
+          jobId: this.jobId, threadId: thread.threadId, agent: backend.agent, model: backend.model,
+        });
+        return;
+      }
+      this.estimateRates = rates;
+    } catch (error) {
+      this.deps.log.warn('thread cost estimate catalog unavailable', { jobId: this.jobId, error });
+    }
+  }
+
   private consume(event: SessionEvent, writer: ThreadEventWriter): void {
     if (!this.accepting()) return;
-    writer.event(event);
+    if (typeof event === 'object' && event !== null && event.type === 'usage' && event.costSource === 'unpriced' && this.estimateRates !== null) {
+      const estimatedCostUsd = estimateUsageCost(this.estimateRates, event);
+      writer.event(typeof estimatedCostUsd === 'number' ? { ...event, estimatedCostUsd } : event);
+    } else {
+      writer.event(event);
+    }
     if (typeof event !== 'object' || event === null || event.type !== 'usage') return;
     // External nax-agent data: a cost that is not a finite, non-negative number is not a cost. A NaN would disable
     // the cap for the rest of the job and a negative value would un-count spend.
