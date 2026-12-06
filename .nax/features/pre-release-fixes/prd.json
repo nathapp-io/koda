@@ -3,7 +3,7 @@
   "feature": "pre-release-fixes",
   "branchName": "feat/pre-release-fixes",
   "createdAt": "2026-12-06T11:05:24.475Z",
-  "updatedAt": "2026-12-06T12:26:25.223Z",
+  "updatedAt": "2026-12-06T12:43:33.350Z",
   "userStories": [
     {
       "id": "US-001",
@@ -370,14 +370,17 @@
         "publish"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The bounded guard extends one existing push routine and its input with standard Git reads, without a new subsystem; scoped-config parsing and retry tests protect write credentials, so strict three-session TDD remains mandatory."
+        "reasoning": "The bounded guard extends one existing push routine and its input with standard Git reads, without a new subsystem; scoped-config parsing and retry tests protect write credentials, so strict three-session TDD remains mandatory.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-push.ts",
@@ -403,7 +406,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "82a13cac393b23691d6537bc620372ced92fed0a"
     },
     {
       "id": "US-007",
