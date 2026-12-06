@@ -93,6 +93,24 @@ describeIntegration('thread cost estimate persistence (PG)', () => {
     await prisma.chatThread.update({ where: { id: s.threadId }, data: { estimatedCostUsd: 999000 } });
     await ingest(s, [usage(3, 10_000)]);
     expect((await prisma.chatThread.findUniqueOrThrow({ where: { id: s.threadId } })).estimatedCostUsd?.toString()).toBe('999999.999999');
+    expect(await app.get(PrismaThreadIngestRepository, { strict: false }).readCursor(s.jobId, 1)).toMatchObject({ offset: 10 });
+  });
+
+  it('AC-13: parser-dropped and non-unpriced estimates leave usage lines ingestible and fold token counts', async () => {
+    const s = await fresh('estimate-invalid-lines');
+    await assistant(s.threadId);
+    const invalidLines = [
+      { ...usage(1, -1), inputTokens: 1 },
+      { ...usage(2, '0.5' as unknown as number), inputTokens: 2 },
+      { ...usage(3, 10_000.01), inputTokens: 3 },
+      { ...usage(4, 0.25), inputTokens: 4, costSource: 'reported' },
+    ];
+
+    await ingest(s, invalidLines);
+
+    const thread = await prisma.chatThread.findUniqueOrThrow({ where: { id: s.threadId } });
+    expect(thread.tokens).toEqual({ input: 10, output: 12, cacheRead: 0, cacheWrite: 0 });
+    expect(thread.estimatedCostUsd).toBeNull();
   });
 
   it('AC-8/9: thread detail and list expose the estimate as a decimal string', async () => {
