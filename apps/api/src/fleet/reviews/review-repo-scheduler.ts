@@ -76,9 +76,17 @@ export class ReviewRepoScheduler {
     try {
       return await fn();
     } finally {
-      await this.followUps(repoId, entry);
-      this.active.delete(repoId);
-      settle();
+      // The caller (the poller) gets its own result as soon as `fn` settles. Follow-ups a request asked for
+      // drain in the background; the entry stays active, and `pending` stays open, until the last one ends.
+      if (entry.dirty) {
+        void this.followUps(repoId, entry).finally(() => {
+          this.active.delete(repoId);
+          settle();
+        });
+      } else {
+        this.active.delete(repoId);
+        settle();
+      }
     }
   }
 

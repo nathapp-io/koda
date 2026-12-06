@@ -132,9 +132,9 @@ export class FleetPrReviewPass implements OnModuleInit {
 
   /**
    * One repo's step and, unless the budget cut it short, its stamp. Both run inside the repo's own scheduled
-   * run: the scheduler drains the follow-up runs a delivery asked for before `tryRun` answers, and a follow-up
-   * `runRepo` stamps its own, newer pass time — stamping the poller's older `now` after it would move the
-   * repo's polling state backwards.
+   * run: `tryRun` answers as soon as this fn settles, and the follow-up runs a delivery asked for drain in the
+   * background afterwards. The stamp therefore happens before any follow-up, and a follow-up `runRepo` stamps
+   * its own, newer pass time after it, so the repo's polling state never moves backwards.
    */
   private async stepAndStamp(repo: FleetRepoRecord, now: Date, remaining: number, hint: ReviewHint): Promise<StepOutcome> {
     const outcome = await this.step(repo, now, remaining, hint);

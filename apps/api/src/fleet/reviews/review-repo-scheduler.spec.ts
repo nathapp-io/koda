@@ -177,17 +177,20 @@ describe('ReviewRepoScheduler', () => {
     });
     scheduler.bind(runner);
 
+    let first!: Promise<void>;
     const step = scheduler.tryRun('r1', async () => {
-      void scheduler.request('r1', H2);
+      first = scheduler.request('r1', H2);
       return 'stepped';
     });
     await secondCall.promise;
     expect(runner.mock.calls).toEqual([['r1', H2]]);
 
-    void scheduler.request('r1', H3);
+    const last = scheduler.request('r1', H3);
     release.resolve();
 
+    // tryRun answers with its own result; the follow-ups finish afterwards, and the requests settle then.
     await expect(step).resolves.toBe('stepped');
+    await Promise.all([first, last]);
     expect(runner.mock.calls).toEqual([['r1', H2], ['r1', H3]]);
   });
 });
