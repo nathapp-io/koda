@@ -3,7 +3,7 @@
   "feature": "thread-cost-estimate",
   "branchName": "feat/thread-cost-estimate",
   "createdAt": "2026-12-06T03:08:50.937Z",
-  "updatedAt": "2026-12-06T03:31:27.159Z",
+  "updatedAt": "2026-12-06T03:43:45.383Z",
   "userStories": [
     {
       "id": "US-001",
@@ -110,14 +110,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Two startup hooks and one event-enrichment branch reuse the existing ThreadJobRun and injected log/journal harness rather than introducing a new abstraction; retain the required session-lifecycle override because the new await changes when an opened session becomes available to THREAD_INPUT."
+        "reasoning": "Two startup hooks and one event-enrichment branch reuse the existing ThreadJobRun and injected log/journal harness rather than introducing a new abstraction; retain the required session-lifecycle override because the new await changes when an opened session becomes available to THREAD_INPUT.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-job-run.ts",
@@ -138,7 +141,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "55f3d50aba3c4430f9c0beb58635ca911e574b9a"
     },
     {
       "id": "US-003",
