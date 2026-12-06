@@ -174,7 +174,7 @@ describeIntegration('thread waiting recovery (PG, pre-release-fixes US-001)', ()
       for (const emitter of emitters) await emitter.emitAsync(THREAD_WAITING_CHECK, { threadId });
     };
 
-    beforeAll(async () => {
+    beforeEach(async () => {
       const slug = `norepo${++seq}`;
       const project = await prisma.project.create({ data: { name: slug, slug, key: `NR${seq}` } });
       await grantRole(prisma, { type: 'USER', id: world.ids.dev }, 'developer', project.id);
