@@ -3,7 +3,9 @@ import { committedEffect } from '../../common/committed-effects';
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { threadModeKey } from './thread-mode';
 import threadMessages from '../../i18n/en/threads.json';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { THREAD_WAITING_CHECK, type ThreadWaitingCheckEvent } from './thread-waiting-check.event';
 import { ConfigType } from '@nestjs/config';
 import { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { FLEET_CFG, fleetConfig } from '../../config/fleet.config';
@@ -156,7 +158,30 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     @Inject(FLEET_CFG) private readonly config: ConfigType<typeof fleetConfig>,
     private readonly audit: AuditRecorder,
     private readonly threadEvents: ThreadEventBus,
+    private readonly emitter?: EventEmitter2,
   ) {}
+
+  private readonly logger = new Logger(PrismaChatThreadRepository.name);
+
+  /**
+   * A send stored `waiting` asks for the check that starts its turn. Never inside a transaction: deferred to the
+   * outer commit when one is still open, else emitted directly. A listener failure is logged, never thrown.
+   */
+  private async requestWaitingCheck(threadId: string): Promise<void> {
+    if (!this.emitter) return;
+    const emit = async (): Promise<void> => {
+      try {
+        await this.emitter?.emitAsync(THREAD_WAITING_CHECK, { threadId } satisfies ThreadWaitingCheckEvent);
+      } catch (error) {
+        this.logger.error(`thread ${threadId} waiting check listener failed: ${error instanceof Error ? error.constructor.name : 'unknown'}`);
+      }
+    };
+    if (this.txManager.afterCommit && this.txManager.isInTransaction()) {
+      this.txManager.afterCommit(emit);
+      return;
+    }
+    await emit();
+  }
 
   @Inject(emailConfig.KEY)
   private readonly emailConfig!: IEmailConfig;
@@ -840,7 +865,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
           await this.audit.record({ key: threadAuditKey('message', input.scope.kind === 'workspace'), resourceType: 'thread', resourceId: thread.id, projectId: thread.projectId, summary: `message ${message.id}` });
           return steerRunner
             ? { kind: 'done' as const, result: { message, jobId: null, deduplicated: false }, notifyRunnerId: steerRunner }
-            : { kind: 'done' as const, result: { message, jobId: null, deduplicated: false } };
+            : { kind: 'done' as const, result: { message, jobId: null, deduplicated: false }, waiting: queuedStatus === 'waiting' };
         }
         // 2aw-D3: the outcome hand-off, inside the same transaction, after the message exists and before either
         // branch. The stored message keeps the plain `input.text`.
@@ -858,6 +883,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (outcome.kind === 'retry') continue;
       if (outcome.notifyRunnerId) this.notifier.notify(outcome.notifyRunnerId);
       if (outcome.placeJobId) await this.placement.placeJob(outcome.placeJobId);
+      if ('waiting' in outcome && outcome.waiting) await this.requestWaitingCheck(input.threadId);
       return outcome.result;
     }
     throw new ConflictAppException({}, 'threads.turnRunning');
@@ -890,6 +916,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     // most THREAD_QUEUED_INPUT_LIMIT queued messages and every refusal errors at least one of them, so the bound can
     // never cut a batch that would have started.
     for (let round = 0; round < WAITING_START_ROUNDS; round += 1) {
+      let selected: string[] = [];
       const outcome = await this.txManager.run(async () => {
         const currentJob = await this.currentThreadJob(input.threadId);
         if (currentJob) await this.jobs.lockById(currentJob.id);
@@ -913,7 +940,13 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
           }));
           return { kind: 'refused' as const, changed: ids };
         }
+        selected = batch.messages.map((message) => message.id);
         return this.startWaitingBatch(thread, job, batch, input);
+      }).catch(async (error: unknown) => {
+        const errorKey = refusalKeyOf(error);
+        if (errorKey === null || errorKey === 'threads.turnRunning' || selected.length === 0) throw error;
+        // The dispatch transaction rolled back; a second one errors the batch so it cannot stay waiting forever.
+        return this.errorRefusedBatch(input.threadId, selected, errorKey);
       });
       if (outcome.kind === 'retry') continue;
       if (outcome.kind === 'none') return;
@@ -926,6 +959,19 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         return;
       }
     }
+  }
+
+  /** A dispatch the batch's transaction could not make: same locks as the dispatch, then the still-waiting messages error. */
+  private async errorRefusedBatch(threadId: string, ids: string[], errorKey: string): Promise<{ kind: 'refused'; changed: string[] }> {
+    return this.txManager.run(async () => {
+      const currentJob = await this.currentThreadJob(threadId);
+      if (currentJob) await this.jobs.lockById(currentJob.id);
+      await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
+      await bookkeeping('thread.waiting-refused', () => this.prisma.client.chatMessage.updateMany({
+        where: { id: { in: ids }, status: 'waiting' }, data: { status: 'errored', errorReason: errorKey },
+      }));
+      return { kind: 'refused' as const, changed: ids };
+    });
   }
 
   /**

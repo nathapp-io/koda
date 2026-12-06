@@ -24,7 +24,7 @@ import { FLEET_JOB_REPOSITORY, type FleetCommandRecord, type FleetJobRecord, typ
 import { FleetCommandType, FleetJobState } from '../../../src/common/enums';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
 import { bootHttpApp } from '../../helpers/http-app';
-import { enrollRunner, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
+import { enrollRunner, FLEET_CAPS, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { putThreadLines, seedThreadJobFor, type ThreadJobSeed } from '../../helpers/thread-fixtures';
 import { resetDb } from '../../helpers/reset-db';
 
@@ -35,6 +35,11 @@ const ENV = ['FLEET_ARTIFACT_DIR', 'FLEET_THREADS_ENABLED'] as const;
 
 /** The runner principal a direct effects call runs under, as the sync route runs it. */
 const RUNNER_ORIGIN = (runnerId: string) => ({ type: 'RUNNER' as const, id: runnerId });
+
+/** The suite runner's capabilities: a native thread backend (no threadSteer), so a recovered turn can be placed. */
+const THREAD_CAPS = {
+  ...FLEET_CAPS, threadWrite: true, projectThreads: true, threadModes: true, threadBackends: { native: ['m1'], acp: [] },
+};
 
 interface MessageRow { id: string; status: string; batchLeadId: string | null; errorReason: string | null }
 
@@ -69,7 +74,7 @@ describeIntegration('thread steer effects (PG, thread-steer US-003)', () => {
     prisma = fixtureDb(app);
     world = await seedFleetHttpWorld(server, prisma);
     runner = await enrollRunner(server, world.tokens.root, 'thread-steer-effects-runner');
-    await prisma.runner.update({ where: { id: runner.runnerId }, data: { protocolVersion: 4, lastSeenAt: new Date(), enabled: true } });
+    await prisma.runner.update({ where: { id: runner.runnerId }, data: { protocolVersion: 4, lastSeenAt: new Date(), enabled: true, capabilities: THREAD_CAPS as object } });
     emitters = [...new Set(app.get(EventEmitter2, { each: true }))];
     acks = app.get(CommandAckProcessor, { strict: false });
     effects = app.get(ThreadJobEffects, { strict: false });
@@ -218,17 +223,24 @@ describeIntegration('thread steer effects (PG, thread-steer US-003)', () => {
     const waiting = await userMessage(seed.threadId, { status: 'waiting', content: 'queued' });
     const pending = await userMessage(seed.threadId, { status: 'pending', content: 'open' });
 
-    await withTestActor(RUNNER_ORIGIN(seed.runnerId), async () =>
-      effects.onJobEnded({ ...(await jobRecord(seed.jobId)), state: 'COMPLETED', finishedAt: new Date() }));
+    // The runner ends the job: RUNNING -> UPLOADING -> COMPLETED, each transition in its own transaction.
+    for (const to of [FleetJobState.UPLOADING, FleetJobState.COMPLETED]) {
+      await withTestActor(RUNNER_ORIGIN(seed.runnerId), async () => txManager.run(async () => transitions.apply({
+        job: await jobRecord(seed.jobId), to, by: 'runner', now: new Date(), actor: RUNNER_ORIGIN(seed.runnerId),
+      })));
+    }
 
-    // The ended turn's open message fails; the steer it never took is recovered as `waiting` rather than lost, and
-    // (thread-steer US-004) the check that follows the end starts it as the next turn together with the queued one.
+    // The ended turn's open message fails; the steer it never took is recovered as `waiting` and the check that follows
+    // the end starts it as a new THREAD job, led by it and carrying the queued message.
     await expect(message(pending)).resolves.toMatchObject({ status: 'errored', errorReason: 'completed' });
-    await expect(message(steering)).resolves.toMatchObject({ status: 'pending', batchLeadId: null });
+    await vi.waitFor(async () => {
+      await expect(message(steering)).resolves.toMatchObject({ status: 'pending', batchLeadId: null });
+    }, { timeout: 5000 });
     await expect(message(waiting)).resolves.toMatchObject({ status: 'pending', batchLeadId: steering });
-    const inputs = await inputsOf(seed.jobId);
-    expect(inputs).toHaveLength(1);
-    expect(inputs[0].payload).toMatchObject({ messageId: steering, text: 'steer me\n\nqueued' });
+    const next = await prisma.fleetJob.findFirstOrThrow({ where: { threadId: seed.threadId, id: { not: seed.jobId }, command: 'THREAD' } });
+    await expect(prisma.fleetThreadTurn.findUniqueOrThrow({ where: { jobId: next.id }, select: { initialMessageId: true } }))
+      .resolves.toEqual({ initialMessageId: steering });
+    expect(await inputsOf(seed.jobId)).toHaveLength(0);
   });
 
   it('AC-7: a batch that folds turn_end lines emits one THREAD_WAITING_CHECK for the thread', async () => {
