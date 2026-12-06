@@ -154,7 +154,8 @@ describeIntegration('thread waiting recovery (PG, pre-release-fixes US-001)', ()
 
       const res = await sendProject(threadId, 'later');
       expect(res.status).toBe(201);
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      // AC-5: still waiting five seconds after the request answers.
+      await new Promise((resolve) => setTimeout(resolve, 5000));
 
       const rows = await prisma.chatMessage.findMany({ where: { threadId, role: 'user' } });
       expect(rows).toHaveLength(1);
