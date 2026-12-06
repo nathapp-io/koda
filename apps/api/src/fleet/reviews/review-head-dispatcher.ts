@@ -42,7 +42,26 @@ export interface DispatchRepoOptions {
    * claim is written.
    */
   reserveAttempt: () => boolean;
+  /**
+   * US-003: gives back the attempt an outcome spent without dispatching — today only a `ConflictAppException`
+   * with prefix `fleet.jobs`, the active-job index refusing a second `REVIEW` for a head already under review.
+   * That attempt bought nothing, so it must not hold a slot of the shared budget; the next PR of this repo,
+   * and the next repo of the run, then see the window they actually have. No other outcome calls it.
+   */
+  releaseAttempt: () => void;
 }
+
+/** What one dispatch attempt did: whether the repo's pass stops, and whether the attempt bought nothing. */
+interface AttemptOutcome {
+  /** A shared project budget pause ends this repo's pass: the heads left were not looked at. */
+  stopRepo: boolean;
+  /** The attempt lost to a running review, so the caller gives its slot back and stops counting it. */
+  release: boolean;
+}
+
+const DISPATCHED: AttemptOutcome = { stopRepo: false, release: false };
+const STOP_REPO: AttemptOutcome = { stopRepo: true, release: false };
+const RELEASE_ATTEMPT: AttemptOutcome = { stopRepo: false, release: true };
 
 const PENDING = 'pending';
 
@@ -86,8 +105,14 @@ export class ReviewHeadDispatcher {
       const pending = await bookkeeping('fleet.pr-review-bookkeeping', () => this.reviews.insertPending(repo.id, pr.number, pr.headSha));
       if (pending === null) continue;
       calls += 1;
-      const stopRepo = await this.dispatch(actorId, repo, pr, pending);
-      if (stopRepo) break;
+      const outcome = await this.dispatch(actorId, repo, pr, pending);
+      // US-003: the attempt lost to a running review, so it bought nothing — hand the slot back and stop
+      // counting it, leaving this repo's own allowance free for its next PR.
+      if (outcome.release) {
+        calls -= 1;
+        opts.releaseAttempt();
+      }
+      if (outcome.stopRepo) break;
     }
 
     return calls;
@@ -134,9 +159,10 @@ export class ReviewHeadDispatcher {
   /**
    * Call 5 and, on success, the job link: the review is dispatched on the enabler's behalf, and the claim records
    * its job inside that same insert transaction (the fence). Retryable failures remove the claim; permanent
-   * failures settle it as failed. Returns true only when a shared project budget pause should stop this repo's pass.
+   * failures settle it as failed. A shared project budget pause stops this repo's pass; a conflict with a running
+   * review gives the attempt back (US-003) because the head it named was not the head this attempt could review.
    */
-  private async dispatch(actorId: string, repo: FleetRepoRecord, pr: OpenPullRequest, pending: FleetPrReviewRecord): Promise<boolean> {
+  private async dispatch(actorId: string, repo: FleetRepoRecord, pr: OpenPullRequest, pending: FleetPrReviewRecord): Promise<AttemptOutcome> {
     try {
       await this.jobs.dispatch(
         actorId,
@@ -159,15 +185,15 @@ export class ReviewHeadDispatcher {
         },
       );
     } catch (error) {
-      if (error instanceof ReviewClaimLostError) return false;
+      if (error instanceof ReviewClaimLostError) return DISPATCHED;
       if (error instanceof ReviewClaimFenceError) throw error.cause;
       if (error instanceof BudgetPausedException) {
         await bookkeeping('fleet.pr-review-bookkeeping', () => this.reviews.remove(pending.id));
-        return true;
+        return STOP_REPO;
       }
       if (error instanceof ConflictAppException && exceptionResponse(error).prefix === 'fleet.jobs') {
         await bookkeeping('fleet.pr-review-bookkeeping', () => this.reviews.remove(pending.id));
-        return false;
+        return RELEASE_ATTEMPT;
       }
       if (error instanceof ValidationAppException || error instanceof NotFoundAppException || error instanceof FleetDispatchException) {
         const response = exceptionResponse(error);
@@ -175,13 +201,13 @@ export class ReviewHeadDispatcher {
           ? response.args.reason
           : error.constructor.name;
         await bookkeeping('fleet.pr-review-bookkeeping', () => this.reviews.markFailed(pending.id, `failed:${reason}`.slice(0, 200)));
-        return false;
+        return DISPATCHED;
       }
       this.logger.warn(`Review dispatch failed for repo ${repo.id} PR ${pr.number}: ${error instanceof Error ? error.constructor.name : 'UnknownError'}`);
       await bookkeeping('fleet.pr-review-bookkeeping', () => this.reviews.remove(pending.id));
-      return false;
+      return DISPATCHED;
     }
-    return false;
+    return DISPATCHED;
   }
 }
 

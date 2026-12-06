@@ -132,9 +132,9 @@ export class FleetPrReviewPass implements OnModuleInit {
 
   /**
    * One repo's step and, unless the budget cut it short, its stamp. Both run inside the repo's own scheduled
-   * run: the scheduler drains the follow-up runs a delivery asked for before `tryRun` answers, and a follow-up
-   * `runRepo` stamps its own, newer pass time — stamping the poller's older `now` after it would move the
-   * repo's polling state backwards.
+   * run: `tryRun` answers as soon as this fn settles, and the follow-up runs a delivery asked for drain in the
+   * background afterwards. The stamp therefore happens before any follow-up, and a follow-up `runRepo` stamps
+   * its own, newer pass time after it, so the repo's polling state never moves backwards.
    */
   private async stepAndStamp(repo: FleetRepoRecord, now: Date, remaining: number, hint: ReviewHint): Promise<StepOutcome> {
     const outcome = await this.step(repo, now, remaining, hint);
@@ -180,6 +180,13 @@ export class FleetPrReviewPass implements OnModuleInit {
       attempts += 1;
       return true;
     };
+    // US-003: an attempt that lost to a running review bought nothing, so it is given back to the shared budget
+    // and stops counting here — otherwise this repo's step would look as if it had spent its allowance and the
+    // repos after it in the same run would be left for the next tick.
+    const releaseAttempt = (): void => {
+      this.limiter.release();
+      attempts = Math.max(0, attempts - 1);
+    };
     try {
       // The gate's turn-off audit runs inside this context too, so it carries the enabler as well.
       return await runAsSystem(
@@ -192,6 +199,7 @@ export class FleetPrReviewPass implements OnModuleInit {
             claimStaleMs: this.config.prReviewClaimStaleMs,
             remaining,
             reserveAttempt,
+            releaseAttempt,
           });
           return { attempts, cutShort };
         },

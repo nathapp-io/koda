@@ -322,7 +322,7 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
         )
         AND (
           r."autoReviewLastPolledAt" IS NULL
-          OR r."autoReviewLastPolledAt" <= ${now}::timestamptz - ((${backupMinutes}) * INTERVAL '1 minute')
+          OR r."autoReviewLastPolledAt" <= (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC') - ((${backupMinutes}) * INTERVAL '1 minute')
         )
       ORDER BY r."autoReviewLastPolledAt" ASC NULLS FIRST, r."id" ASC
       LIMIT ${limit}

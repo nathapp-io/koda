@@ -290,6 +290,15 @@ export class ThreadsService {
   }
 
   /**
+   * pre-release-fixes US-002: the threads whose oldest `waiting` message is at or before `olderThan`, oldest first and
+   * at most `limit` — the work list `ThreadWaitingSweeper` walks. It reads what is stranded now, so a message a turn
+   * took (or a batch that started) since the last tick is not in it.
+   */
+  staleWaitingThreadIds(olderThan: Date, limit: number): Promise<string[]> {
+    return this.threads.staleWaitingThreadIds(olderThan, limit);
+  }
+
+  /**
    * thread-steer US-004: starts the turn a thread's `waiting` messages asked for. `ThreadWaitingListener` calls it after
    * the check that leaves those messages behind commits; there is no caller principal, because the batch runs as the
    * lead message's stored author — which the repository reads from the row, together with the send checks it applies.

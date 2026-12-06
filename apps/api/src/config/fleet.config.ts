@@ -72,6 +72,11 @@ export interface IFleetConfig {
   webhookPublicUrl: string | null;
   reviewMintPollMs: number;
   prReviewMaxDispatch: number;
+  /**
+   * US-003: how far back a dispatch attempt counts against the shared budget (ms). #584 hardcoded a minute;
+   * the setting restores the pre-#584 ceiling of `prReviewMaxDispatch` attempts per five minutes.
+   */
+  prReviewDispatchWindowMs: number;
   flowTickMs: number;
   flowMergePollMs: number;
   flowPrWaitMs: number;
@@ -120,6 +125,7 @@ export class FleetConfigSchema {
   @IsOptional() @IsString() FLEET_WEBHOOK_PUBLIC_URL: string;
   @IsOptional() @IsString() FLEET_REVIEW_MINT_POLL_MS: string;
   @IsOptional() @IsString() FLEET_PR_REVIEW_MAX_DISPATCH: string;
+  @IsOptional() @IsString() FLEET_PR_REVIEW_DISPATCH_WINDOW_MS: string;
   @IsOptional() @IsString() FLEET_FLOW_TICK_MS: string;
   @IsOptional() @IsString() FLEET_FLOW_MERGE_POLL_MS: string;
   @IsOptional() @IsString() FLEET_FLOW_PR_WAIT_MS: string;
@@ -198,6 +204,9 @@ export const fleetConfig = registerAs(FLEET_CFG, (): IFleetConfig => {
     webhookPublicUrl: webhookPublicUrl(),
     reviewMintPollMs: int('FLEET_REVIEW_MINT_POLL_MS', 300_000),
     prReviewMaxDispatch: int('FLEET_PR_REVIEW_MAX_DISPATCH', 10),
+    // The window the dispatch budget is counted over. Joi accepts numeric notation such as 3e5, so Number
+    // preserves the validated value (parseInt would read the bare prefix).
+    prReviewDispatchWindowMs: Number(process.env['FLEET_PR_REVIEW_DISPATCH_WINDOW_MS'] ?? 300_000),
     // Joi accepts numeric notation such as 1e3; preserve that value rather than parseInt's prefix.
     flowTickMs: Number(process.env['FLEET_FLOW_TICK_MS'] ?? 30_000),
     flowMergePollMs: Number(process.env['FLEET_FLOW_MERGE_POLL_MS'] ?? 120_000),

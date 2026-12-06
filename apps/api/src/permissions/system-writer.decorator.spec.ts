@@ -51,6 +51,7 @@ import { FleetFlowStopTicketSubscriber } from '../fleet/flows/fleet-flow-stop-ti
 import { TicketPrLinkRetrySubscriber } from '../tickets/ticket-pr-link-retry.subscriber';
 import { ThreadPrReviewListener } from '../fleet/threads/thread-pr-review.listener';
 import { ThreadWaitingListener } from '../fleet/threads/thread-waiting.listener';
+import { ThreadWaitingSweeper } from '../fleet/threads/thread-waiting.sweeper';
 
 const writers = new Map<Function, string>([
   [EmailDispatcher, 'system.email.dispatch'],
@@ -113,6 +114,8 @@ const writers = new Map<Function, string>([
   [ThreadPrReviewListener, 'system.thread-pr-review.dispatch'],
   // thread-steer US-004: the listener that starts a thread's waiting turn after the check commits.
   [ThreadWaitingListener, 'system.thread-waiting.start'],
+  // pre-release-fixes US-002: the bounded sweep that starts the turns a lost check left stranded.
+  [ThreadWaitingSweeper, 'system.thread-waiting.start'],
 ]);
 
 const reflector = new Reflector();
@@ -137,7 +140,7 @@ describe('@SystemWriter', () => {
   it('AC-4: reads the complete class-to-key declaration map', () => {
     const actual = new Map([...writers].map(([writer]) => [writer.name, reflector.get<string>(SYSTEM_WRITER_METADATA, writer)]));
     const expected = new Map([...writers].map(([writer, key]) => [writer.name, key]));
-    expect(writers).toHaveLength(50);
+    expect(writers).toHaveLength(51);
     expect(actual).toEqual(expected);
   });
 

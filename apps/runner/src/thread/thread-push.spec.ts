@@ -3,25 +3,44 @@ import type { Git, GitResult } from '../executor/git';
 import { pushThreadBranch } from './thread-push';
 
 const result = (code: number, stderr = ''): GitResult => ({ code, stdout: '', stderr });
+/** The clone URL the stub's `remote.origin.url` read answers, so the guard's origin check is clean by default. */
+const CLONE_URL = 'https://github.com/o/r.git';
+const cleanKeyRead: GitResult = { code: 1, stdout: '', stderr: '' };
+const originRead = (url = CLONE_URL): GitResult => ({ code: 0, stdout: `${url}\n`, stderr: '' });
+const isGuardRead = (args: readonly string[]): boolean => args[0] === 'config';
+
+/**
+ * `results` answers the pushes in order. The guard's two config reads are answered clean per attempt, so a test
+ * about the push itself never has to queue them.
+ */
 function setup(results: GitResult[]) {
   const calls: Array<{ args: readonly string[]; options: Parameters<Git['run']>[1] }> = [];
   const delays: number[] = [];
   const git: Git = {
-    async run(args, options) { calls.push({ args, options }); return results.shift() ?? result(1, 'unexpected call'); },
+    async run(args, options) {
+      calls.push({ args, options });
+      if (isGuardRead(args)) return args.includes('--get-all') ? originRead() : cleanKeyRead;
+      return results.shift() ?? result(1, 'unexpected call');
+    },
     async ok() { throw new Error('unexpected git.ok'); },
   };
   const push = (feature = 'my-feature') => pushThreadBranch({
-    git, worktree: '/work/tree', feature, credentialHelper: '/tmp/helper', timeoutMs: () => 1234,
+    git, worktree: '/work/tree', feature, cloneUrl: CLONE_URL, credentialHelper: '/tmp/helper', timeoutMs: () => 1234,
     sleep: async (ms) => { delays.push(ms); },
   });
-  return { calls, delays, push };
+  const pushes = () => calls.filter((call) => !isGuardRead(call.args));
+  const guardReads = () => calls.filter((call) => isGuardRead(call.args));
+  return { calls, delays, push, pushes, guardReads };
 }
 
 describe('pushThreadBranch', () => {
   test('pushes the feature ref in the worktree with its credential helper', async () => {
     const t = setup([result(0)]);
     expect(await t.push()).toEqual({ kind: 'pushed' });
-    expect(t.calls).toEqual([{ args: ['push', 'origin', 'refs/heads/feat/my-feature:refs/heads/feat/my-feature'], options: { cwd: '/work/tree', credentialHelper: '/tmp/helper', timeoutMs: 1234 } }]);
+    expect(t.calls.map((call) => call.args[0])).toEqual(['config', 'config', '-c']);
+    expect(t.pushes()).toEqual([{ args: ['-c', 'http.sslVerify=true', '-c', 'push.followTags=false', 'push', 'origin', 'refs/heads/feat/my-feature:refs/heads/feat/my-feature'], options: { cwd: '/work/tree', credentialHelper: '/tmp/helper', timeoutMs: 1234 } }]);
+    // Neither guard read authenticates; only the push carries the job's helper.
+    expect(t.guardReads().map((call) => call.options.credentialHelper)).toEqual([null, null]);
   });
   test('never passes a force option', async () => {
     const t = setup([result(0)]);
@@ -34,25 +53,32 @@ describe('pushThreadBranch', () => {
   test.each(['non-fast-forward', '[rejected]'])('returns rejected after one attempt for %s', async (stderr) => {
     const t = setup([result(1, `! [rejected] ${stderr}`)]);
     expect(await t.push()).toEqual({ kind: 'rejected' });
-    expect(t.calls).toHaveLength(1);
+    expect(t.pushes()).toHaveLength(1);
+    // Two guard reads plus the one push.
+    expect(t.calls).toHaveLength(3);
     expect(t.delays).toEqual([]);
   });
   test('maps authentication failures to no_credentials without retry', async () => {
     const t = setup([result(1, 'fatal: Authentication failed')]);
     expect(await t.push()).toEqual({ kind: 'no_credentials' });
-    expect(t.calls).toHaveLength(1);
+    expect(t.pushes()).toHaveLength(1);
+    expect(t.calls).toHaveLength(3);
   });
   test('retries other errors three times with the prescribed backoff', async () => {
     const t = setup([result(1, 'temporary failure'), result(1, 'temporary failure'), result(1, 'temporary failure')]);
     expect(await t.push()).toMatchObject({ kind: 'failed' });
-    expect(t.calls).toHaveLength(3);
+    expect(t.pushes()).toHaveLength(3);
+    // Each attempt reads the guard's two keys, so nine calls in all.
+    expect(t.calls).toHaveLength(9);
+    expect(t.guardReads()).toHaveLength(6);
     expect(t.delays).toEqual([2000, 8000]);
   });
   test('reports a failure with no detail when the push never said why', async () => {
     const t = setup([result(1, ''), result(1, ''), result(1, '')]);
     const outcome = await t.push();
     expect(outcome).toEqual({ kind: 'failed' });
-    expect(t.calls).toHaveLength(3);
+    expect(t.pushes()).toHaveLength(3);
+    expect(t.calls).toHaveLength(9);
   });
   test('bounds and sanitizes the final diagnostic', async () => {
     const original = process.env.TEST_TOKEN;

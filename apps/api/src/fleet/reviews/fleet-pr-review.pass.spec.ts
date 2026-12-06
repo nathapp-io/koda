@@ -172,6 +172,7 @@ describe('FleetPrReviewPass.run', () => {
       claimStaleMs: CLAIM_STALE_MS,
       remaining: 10,
       reserveAttempt: expect.any(Function),
+      releaseAttempt: expect.any(Function),
     });
   });
 

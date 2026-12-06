@@ -44,6 +44,7 @@ export function testFleetConfig(overrides: Partial<IFleetConfig> = {}): IFleetCo
     webhookPublicUrl: null,
     reviewMintPollMs: 300_000,
     prReviewMaxDispatch: 10,
+    prReviewDispatchWindowMs: 60_000,
     flowTickMs: 30_000,
     flowMergePollMs: 0,
     flowPrWaitMs: 1_800_000,

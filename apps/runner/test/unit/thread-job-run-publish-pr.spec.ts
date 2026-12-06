@@ -124,6 +124,48 @@ function actionHarness(options: ActionOptions = {}): ActionHarness {
   };
 }
 
+/**
+ * US-005: the sha the interruption runs commit. A publication whose local commit succeeded must report it even when
+ * the optional PR step was interrupted.
+ */
+const COMMIT_SHA = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+const committed = (): ThreadPublishResult => ({ ok: true, sha: COMMIT_SHA, paths: ['docs/a.md'], ignored: [], specPresent: false });
+
+/**
+ * US-005: the cancel-during-commit run. The cancel lands while the publish is committing, and the publish then answers
+ * ok — the local commit is real, so it is the publication this job reports.
+ */
+async function cancelDuringCommit(): Promise<ActionHarness> {
+  const publish = deferred<ThreadPublishResult>();
+  const ctx = actionHarness({ openPr: true, prBody: 'Ship the divide docs', publish: () => publish.promise });
+  const starting = ctx.start();
+  await waitFor(() => ctx.publishInputs.length === 1);
+  expect(ctx.run.requestCancel()).toBe(true);
+  publish.resolve(committed());
+  await starting;
+  return ctx;
+}
+
+/** US-005: the cancel-during-PR-step run. The step is pending when the cancel arrives; it then answers `step`. */
+async function cancelDuringPrStep(step: () => Promise<ThreadPublishedPr>): Promise<ActionHarness> {
+  const gate = deferred<void>();
+  const ctx = actionHarness({
+    openPr: true,
+    publish: async () => committed(),
+    prStep: async () => { await gate.promise; return step(); },
+  });
+  const starting = ctx.start();
+  await waitFor(() => ctx.prInputs.length === 1);
+  expect(ctx.run.requestCancel()).toBe(true);
+  gate.resolve();
+  await starting;
+  return ctx;
+}
+
+/** The publication lines a stream carries, either kind. */
+const publicationLines = (lines: Array<Record<string, unknown>>): Array<Record<string, unknown>> =>
+  lines.filter((line) => line.type === 'published' || line.type === 'publish_failed');
+
 interface LiveOptions {
   readonly publish?: () => Promise<ThreadPublishResult>;
   readonly prStep?: () => Promise<ThreadPublishedPr>;
@@ -337,35 +379,97 @@ test('AC-11: a live publish cancelled while the PR step is pending writes no pub
   harness.journal.close();
 });
 
-test('F1: a PUBLISH job cancelled while the PR step is pending writes no publication line', async () => {
-  const pr = deferred<ThreadPublishedPr>();
-  // The finding's case: a cancelled credential acquire answers `no_credentials`, an outcome and not a stop.
-  const ctx = actionHarness({ openPr: true, prStep: () => pr.promise });
-  const starting = ctx.start();
-  await waitFor(() => ctx.prInputs.length === 1);
-  expect(ctx.run.requestCancel()).toBe(true);
-  pr.resolve({ error: 'no_credentials' });
-  await starting;
-  const lines = await ctx.stream();
-  expect(lines.filter((line) => line.type === 'published' || line.type === 'publish_failed')).toEqual([]);
-  expect(ctx.states().at(-1)).toEqual({ to: 'CANCELLED', reason: 'cancelled' });
+test('US-005 AC-1: a PUBLISH job cancelled while its publish ran writes exactly one published line with the commit sha', async () => {
+  const ctx = await cancelDuringCommit();
+  const published = (await ctx.stream()).filter((line) => line.type === 'published');
+  expect(published).toHaveLength(1);
+  expect(published[0]).toMatchObject({ sha: COMMIT_SHA });
+  ctx.journal.close();
+});
+
+test('US-005 AC-2: the published line of the cancel-during-commit run has no pr field', async () => {
+  const ctx = await cancelDuringCommit();
+  const published = (await ctx.stream()).filter((line) => line.type === 'published');
+  expect(published).toHaveLength(1);
+  expect(published[0]).not.toHaveProperty('pr');
+  ctx.journal.close();
+});
+
+test('US-005 AC-3: the cancel-during-commit run never calls publishPullRequest', async () => {
+  const ctx = await cancelDuringCommit();
+  // The publish did reach the host, so the empty PR-step list is the cancel's doing and not a run that never started.
+  expect(ctx.publishInputs).toHaveLength(1);
+  expect(ctx.prInputs).toEqual([]);
+  expect(ctx.events).toEqual(['publish']);
+  ctx.journal.close();
+});
+
+test('US-005 AC-4: the cancel-during-commit run ends COMPLETED with reason published', async () => {
+  const ctx = await cancelDuringCommit();
+  expect(ctx.states().at(-1)).toEqual({ to: 'COMPLETED', reason: 'published' });
+  expect(ctx.states().map((state) => state.to)).toEqual(['RUNNING', 'UPLOADING', 'COMPLETED']);
   expect(ctx.journal.getJob(ctx.jobId, 1)?.doneAt).not.toBeNull();
   ctx.journal.close();
 });
 
-test('F1: a PUBLISH job whose PR step stops on a cancel writes no publication line', async () => {
-  const gate = deferred<void>();
-  const ctx = actionHarness({
-    openPr: true,
-    prStep: async () => { await gate.promise; throw new StoppedError(); },
-  });
-  const starting = ctx.start();
-  await waitFor(() => ctx.prInputs.length === 1);
-  expect(ctx.run.requestCancel()).toBe(true);
-  gate.resolve();
-  await starting;
-  const lines = await ctx.stream();
-  expect(lines.filter((line) => line.type === 'published' || line.type === 'publish_failed')).toEqual([]);
-  expect(ctx.states().at(-1)).toEqual({ to: 'CANCELLED', reason: 'cancelled' });
+test('US-005 AC-5: a cancel-during-PR-step publication whose step answers no_credentials writes its commit without a pr', async () => {
+  // The cancelled credential acquire answers `no_credentials`: an outcome, and an artefact of the interruption.
+  const ctx = await cancelDuringPrStep(async () => ({ error: 'no_credentials' }));
+  const published = (await ctx.stream()).filter((line) => line.type === 'published');
+  expect(published).toHaveLength(1);
+  expect(published[0]).toMatchObject({ sha: COMMIT_SHA });
+  expect(published[0]).not.toHaveProperty('pr');
   ctx.journal.close();
+});
+
+test('US-005 AC-6: the cancel-during-PR-step run ends COMPLETED with reason published', async () => {
+  const ctx = await cancelDuringPrStep(async () => ({ error: 'no_credentials' }));
+  expect(ctx.states().at(-1)).toEqual({ to: 'COMPLETED', reason: 'published' });
+  expect(ctx.journal.getJob(ctx.jobId, 1)?.doneAt).not.toBeNull();
+  ctx.journal.close();
+});
+
+test('US-005 AC-7: a PUBLISH job whose PR step stops on a cancel writes one published line with no pr', async () => {
+  const ctx = await cancelDuringPrStep(async () => { throw new StoppedError(); });
+  const lines = await ctx.stream();
+  const published = lines.filter((line) => line.type === 'published');
+  expect(published).toHaveLength(1);
+  expect(published[0]).toMatchObject({ sha: COMMIT_SHA });
+  expect(published[0]).not.toHaveProperty('pr');
+  expect(lines.some((line) => line.type === 'publish_failed')).toBe(false);
+  ctx.journal.close();
+});
+
+test('US-005 AC-8: the stopped-step run ends COMPLETED with reason published', async () => {
+  const ctx = await cancelDuringPrStep(async () => { throw new StoppedError(); });
+  expect(ctx.states().at(-1)).toEqual({ to: 'COMPLETED', reason: 'published' });
+  expect(ctx.journal.getJob(ctx.jobId, 1)?.doneAt).not.toBeNull();
+  ctx.journal.close();
+});
+
+test('US-005 AC-9: a PUBLISH job halted while its PR step is pending writes no publication line', async () => {
+  /**
+   * One halted run: the PR step is pending, the daemon stops, and the step then answers. The publication's line is
+   * withheld either way, because a halted row belongs to the server; `cancelFirst` adds the cancel that first marked
+   * the row.
+   */
+  const halted = async (cancelFirst: boolean): Promise<Array<Record<string, unknown>>> => {
+    const pr = deferred<ThreadPublishedPr>();
+    const ctx = actionHarness({ openPr: true, publish: async () => committed(), prStep: () => pr.promise });
+    const starting = ctx.start();
+    await waitFor(() => ctx.prInputs.length === 1);
+    if (cancelFirst) expect(ctx.run.requestCancel()).toBe(true);
+    ctx.run.halt();
+    pr.resolve(CREATED);
+    await starting;
+    // The step did run and answer: what the halt withholds is the line, not the PR the forge made.
+    expect(ctx.prInputs).toHaveLength(1);
+    expect(ctx.journal.getJob(ctx.jobId, 1)?.state).toBe('RUNNING');
+    const lines = publicationLines(await ctx.stream());
+    ctx.journal.close();
+    return lines;
+  };
+  expect(await halted(false)).toEqual([]);
+  // A cancel that arrived first changes nothing here: the halt still leaves the row to the server.
+  expect(await halted(true)).toEqual([]);
 });

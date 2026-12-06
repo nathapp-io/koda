@@ -46,6 +46,29 @@ describe('env validation', () => {
     expect(() => validate({ ...REQUIRED, FLEET_PR_REVIEW_MAX_DISPATCH: '0' })).toThrow();
   });
 
+  /**
+   * US-003: `FLEET_PR_REVIEW_DISPATCH_WINDOW_MS` restores the pre-#584 review ceiling as a setting, so the
+   * span the dispatch budget is counted over refuses boot outside a minute and an hour.
+   */
+  it('US-003 AC-12: rejects a PR review dispatch window below 60000 ms', () => {
+    expect(() => validate({ ...REQUIRED, FLEET_PR_REVIEW_DISPATCH_WINDOW_MS: '59999' })).toThrow(
+      'FLEET_PR_REVIEW_DISPATCH_WINDOW_MS',
+    );
+  });
+
+  it('US-003 AC-13: rejects a PR review dispatch window beyond 3600000 ms', () => {
+    expect(() => validate({ ...REQUIRED, FLEET_PR_REVIEW_DISPATCH_WINDOW_MS: '3600001' })).toThrow(
+      'FLEET_PR_REVIEW_DISPATCH_WINDOW_MS',
+    );
+  });
+
+  it('US-003 AC-14: accepts a PR review dispatch window of 60000 ms and keeps the number', () => {
+    expect(() => validate({ ...REQUIRED, FLEET_PR_REVIEW_DISPATCH_WINDOW_MS: '60000' })).not.toThrow();
+    expect(validate({ ...REQUIRED, FLEET_PR_REVIEW_DISPATCH_WINDOW_MS: '60000' }).FLEET_PR_REVIEW_DISPATCH_WINDOW_MS).toBe(
+      60_000,
+    );
+  });
+
   describe('placeholder secrets (review E/SEC-3)', () => {
     const PLACEHOLDER_KEYS = ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'API_KEY_SECRET'] as const;
 

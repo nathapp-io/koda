@@ -51,9 +51,12 @@ function prFailure(error: ThreadPrError, detail: string): ThreadPublishedPr {
 
 /**
  * What one publish path's PR step answered: the outcome that goes on the `published` line, or `stopped` — the run was
- * halted or cancelled while the step was pending, and then no line is written at all (there is no publication verdict
- * left to report). A `StoppedError` is the one error that is not an outcome; any other throw from a host's own step is
- * still a successful local publication, reported as `pr_failed` rather than failing the commit.
+ * halted or cancelled while the step was pending, so the step has no forge answer to report. A `StoppedError` is the
+ * one error that is not an outcome; any other throw from a host's own step is still a successful local publication,
+ * reported as `pr_failed` rather than failing the commit.
+ *
+ * Each publish path decides what a stop leaves behind: a live session writes no line at all, while a no-session
+ * PUBLISH job still reports its local commit (US-005) and only drops the `pr` from that line.
  */
 export type ThreadPrStepOutcome = { kind: 'pr'; pr: ThreadPublishedPr } | { kind: 'stopped' };
 
@@ -94,6 +97,7 @@ export async function publishThreadPullRequest(input: ThreadPullRequestInput): P
 async function pushAndOpenPr(input: ThreadPullRequestInput, credentials: JobCredentials): Promise<ThreadPublishedPr> {
   const pushed = await pushThreadBranch({
     git: input.git, worktree: input.worktree, feature: input.feature,
+    cloneUrl: input.row.assign.repo.cloneUrl,
     credentialHelper: credentials.helper, timeoutMs: input.timeoutMs, sleep: input.sleep,
   });
   if (pushed.kind === 'rejected') return { error: 'push_rejected' };

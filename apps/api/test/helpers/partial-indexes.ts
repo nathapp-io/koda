@@ -4,6 +4,7 @@
  * by test/global-setup.ts after the push.
  */
 export const PARTIAL_UNIQUE_INDEXES: readonly string[] = [
+  `CREATE INDEX IF NOT EXISTS "ChatMessage_waiting_createdAt_idx" ON "ChatMessage" ("createdAt") WHERE "status" = 'waiting'`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "FleetJob_active_repo_feature_key" ON "FleetJob" ("repoId", "feature") WHERE "state" IN ('QUEUED', 'ASSIGNED', 'RUNNING', 'UPLOADING')`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "BudgetIncident_threshold_key" ON "BudgetIncident" ("policyId", "kind", "windowStart", "amountUsd") WHERE "kind" IN ('warn', 'hard_stop')`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "FleetJob_schedule_queued_key" ON "FleetJob" ("scheduleId") WHERE "state" = 'QUEUED'`,
