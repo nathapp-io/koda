@@ -97,6 +97,7 @@ export async function publishThreadPullRequest(input: ThreadPullRequestInput): P
 async function pushAndOpenPr(input: ThreadPullRequestInput, credentials: JobCredentials): Promise<ThreadPublishedPr> {
   const pushed = await pushThreadBranch({
     git: input.git, worktree: input.worktree, feature: input.feature,
+    cloneUrl: input.row.assign.repo.cloneUrl,
     credentialHelper: credentials.helper, timeoutMs: input.timeoutMs, sleep: input.sleep,
   });
   if (pushed.kind === 'rejected') return { error: 'push_rejected' };

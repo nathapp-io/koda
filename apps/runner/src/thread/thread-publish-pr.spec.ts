@@ -15,6 +15,9 @@ const row = {
   jobId: 'job-1', leaseEpoch: 1, jobDir: '/job',
   assign: { ref: 'main', repo: { provider: 'github', owner: 'o', name: 'r', defaultBranch: 'main', cloneUrl: 'https://github.com/o/r' } },
 } as unknown as JobRow;
+/** US-006: the push argv, with the guard's two tightening settings in front of it. */
+const PUSH_ARGV = '-c http.sslVerify=true -c push.followTags=false push origin refs/heads/feat/feature-1:refs/heads/feat/feature-1';
+const isGuardRead = (args: readonly string[]): boolean => args[0] === 'config';
 function setup(options: {
   acquire?: { ok: true; credentials: { helper: string | null; binDir: string | null } } | { ok: false; reason: string };
   acquireError?: Error;
@@ -33,7 +36,7 @@ function setup(options: {
     async acquire(job, opts) { calls.push('acquire'); events.push('acquire'); expect(job).toBe(row); expect(opts).toMatchObject({ wait: true }); if (options.acquireError) throw options.acquireError; return options.acquire ?? { ok: true, credentials: { helper: '/helper', binDir: '/shim-bin' } }; },
     async release(job) { calls.push('release'); events.push('release'); expect(job).toBe(row); if (options.releaseError) throw options.releaseError; },
   };
-  const git: Git = { async run(args, opts) { events.push('git'); gitCalls.push(args.join(' ')); gitOptions.push(opts); return options.pushResult ?? { code: 0, stdout: '', stderr: '' }; }, async ok() { return ''; } };
+  const git: Git = { async run(args, opts) { events.push('git'); gitCalls.push(args.join(' ')); gitOptions.push(opts); if (isGuardRead(args)) return args.includes('--get-all') ? { code: 0, stdout: `${row.assign.repo.cloneUrl}\n`, stderr: '' } : { code: 1, stdout: '', stderr: '' }; return options.pushResult ?? { code: 0, stdout: '', stderr: '' }; }, async ok() { return ''; } };
   const log: Logger = { info() {}, error() {}, warn(message) { warnings.push(message); } };
   const input: ThreadPullRequestInput = {
     git, credentials, row, worktree: '/work/tree', feature: 'feature-1', title: 'A title', prBody: 'A body',
@@ -66,8 +69,12 @@ describe('publishThreadPullRequest', () => {
   test('passes acquired helper to push and opens a draft PR with all requested fields', async () => {
     const t = setup();
     await publishThreadPullRequest(t.input);
-    expect(t.gitCalls).toContain('push origin refs/heads/feat/feature-1:refs/heads/feat/feature-1');
-    expect(t.gitOptions[0]).toMatchObject({ credentialHelper: '/helper', cwd: '/work/tree' });
+    const pushIndex = t.gitCalls.indexOf(PUSH_ARGV);
+    expect(pushIndex).toBeGreaterThan(-1);
+    expect(t.gitOptions[pushIndex]).toMatchObject({ credentialHelper: '/helper', cwd: '/work/tree' });
+    // The guard's own reads run in the worktree without the helper, before the push.
+    expect(t.gitCalls.slice(0, pushIndex).every((call) => call.startsWith('config '))).toBe(true);
+    expect(t.gitCalls.slice(0, pushIndex).map((call) => call.split(' ')[0])).toEqual(['config', 'config']);
     expect(t.toolCalls[0]?.argv).toEqual(expect.arrayContaining(['--repo', 'o/r', '--base', 'main', '--head', 'feat/feature-1', '--title', 'A title', '--body', 'A body', '--draft']));
     expect(t.toolCalls[0]?.env.PATH?.split(':')[0]).toBe('/shim-bin');
   });
