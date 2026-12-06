@@ -85,6 +85,21 @@ describe('fleet config', () => {
     delete process.env.FLEET_REVIEW_MINT_POLL_MS;
   });
 
+  /**
+   * US-003: #584 shrank the dispatch window to a hardcoded minute; the window is a setting again, defaulting
+   * to the five minutes that hold `FLEET_PR_REVIEW_MAX_DISPATCH`.
+   */
+  it('US-003 AC-10: defaults the PR review dispatch window to five minutes', () => {
+    delete process.env.FLEET_PR_REVIEW_DISPATCH_WINDOW_MS;
+    expect(fleetConfig().prReviewDispatchWindowMs).toBe(300_000);
+  });
+
+  it('US-003 AC-11: reads the PR review dispatch window override', () => {
+    process.env.FLEET_PR_REVIEW_DISPATCH_WINDOW_MS = '120000';
+    expect(fleetConfig().prReviewDispatchWindowMs).toBe(120_000);
+    delete process.env.FLEET_PR_REVIEW_DISPATCH_WINDOW_MS;
+  });
+
   it('AC-5: defaults the PR review tick to 60 seconds', () => {
     delete process.env.FLEET_PR_REVIEW_TICK_MS;
     expect(fleetConfig().prReviewTickMs).toBe(60_000);

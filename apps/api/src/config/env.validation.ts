@@ -141,6 +141,8 @@ const envSchema = Joi.object({
   FLEET_PR_REVIEW_TICK_MS: Joi.number().integer().min(10_000).max(3_600_000).optional(),
   FLEET_PR_REVIEW_CLAIM_STALE_MS: Joi.number().integer().min(60_000).max(86_400_000).optional(),
   FLEET_PR_REVIEW_MAX_DISPATCH: Joi.number().integer().min(1).max(100).optional(),
+  // US-003: the span the dispatch budget is counted over; the default (300000) is the pre-#584 ceiling.
+  FLEET_PR_REVIEW_DISPATCH_WINDOW_MS: Joi.number().integer().min(60_000).max(3_600_000).optional(),
   FLEET_FLOW_TICK_MS: Joi.number().integer().min(1_000).max(3_600_000).optional(),
   FLEET_FLOW_MERGE_POLL_MS: Joi.number().integer().min(1_000).max(3_600_000).optional(),
   FLEET_FLOW_PR_WAIT_MS: Joi.number().integer().min(60_000).max(86_400_000).optional(),

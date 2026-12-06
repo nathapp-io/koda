@@ -1,10 +1,14 @@
 import { testFleetConfig } from '../../common/test-helpers/fleet-config';
-import { DISPATCH_WINDOW_MS, ReviewDispatchLimiter, reviewSleep } from './review-dispatch-limiter';
+import { ReviewDispatchLimiter, reviewSleep } from './review-dispatch-limiter';
+
+/** US-003: the window is a setting now, so the spec states the one it counts over instead of importing it. */
+const DISPATCH_WINDOW_MS = 60_000;
 
 const NOW = new Date('2026-12-04T10:00:00.000Z');
 const ago = (ms: number): Date => new Date(NOW.getTime() - ms);
 
-const build = (maxDispatch = 10) => new ReviewDispatchLimiter(testFleetConfig({ prReviewMaxDispatch: maxDispatch }));
+const build = (maxDispatch = 10) =>
+  new ReviewDispatchLimiter(testFleetConfig({ prReviewMaxDispatch: maxDispatch, prReviewDispatchWindowMs: DISPATCH_WINDOW_MS }));
 
 describe('ReviewDispatchLimiter', () => {
   it('AC-5: counts the attempts of the last minute against the shared budget', () => {

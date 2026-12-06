@@ -112,11 +112,13 @@ function createDispatcher(reviews: Reviews = createReviews()) {
 function run(
   dispatcher: ReviewHeadDispatcher,
   prs: readonly OpenPullRequest[],
-  opts: { repo?: FleetRepoRecord; remaining?: number; reserveAttempt?: () => boolean } = {},
+  opts: { repo?: FleetRepoRecord; remaining?: number; reserveAttempt?: () => boolean; releaseAttempt?: () => void } = {},
 ): Promise<number> {
   return dispatcher.dispatchRepo(opts.repo ?? repoRecord(), prs, {
     now: NOW, claimStaleMs: CLAIM_STALE_MS, remaining: opts.remaining ?? 10,
     reserveAttempt: opts.reserveAttempt ?? (() => true),
+    // US-003: a conflict gives the attempt back; the outcomes below are what decides whether it is called.
+    releaseAttempt: opts.releaseAttempt ?? (() => undefined),
   });
 }
 

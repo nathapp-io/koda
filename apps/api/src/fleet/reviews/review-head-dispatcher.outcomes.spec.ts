@@ -40,18 +40,26 @@ function setup(errors: unknown[] = []) {
   const dispatcher = new ReviewHeadDispatcher(reviews as never, jobs as never);
   return { dispatcher, reviews, jobs, rows };
 }
-const run = (dispatcher: ReviewHeadDispatcher, prs: readonly OpenPullRequest[], remaining = 10) =>
-  dispatcher.dispatchRepo(repo, prs, { now: NOW, claimStaleMs: 300_000, remaining, reserveAttempt: () => true });
+const run = (dispatcher: ReviewHeadDispatcher, prs: readonly OpenPullRequest[], remaining = 10, releaseAttempt = vi.fn()) =>
+  dispatcher.dispatchRepo(repo, prs, { now: NOW, claimStaleMs: 300_000, remaining, reserveAttempt: () => true, releaseAttempt });
 
 const paused = () => new BudgetPausedException({ id: 'b1', scopeType: 'PROJECT', scopeId: 'p1', scopeKey: 'p1' });
 
 describe('ReviewHeadDispatcher dispatch outcomes', () => {
-  it('AC-1, AC-2: removes a fleet.jobs conflict row and retries that head on the next pass', async () => {
+  /**
+   * US-003: the head is retried on the next pass, and the attempt the conflict spent is given back — the review
+   * the active-job index refused never ran, so it must not hold a slot of the shared budget.
+   */
+  it('AC-1, AC-2: removes a fleet.jobs conflict row, releases its attempt and retries that head on the next pass', async () => {
     const { dispatcher, reviews, jobs } = setup([new ConflictAppException({ activeJobId: 'j0' }, 'fleet.jobs')]);
-    expect(await run(dispatcher, [pr(3)])).toBe(1);
+    const releaseAttempt = vi.fn();
+    expect(await run(dispatcher, [pr(3)], 10, releaseAttempt)).toBe(0);
     expect(reviews.remove).toHaveBeenCalledWith('row-3');
-    expect(await run(dispatcher, [pr(3)])).toBe(1);
+    expect(releaseAttempt).toHaveBeenCalledTimes(1);
+    expect(await run(dispatcher, [pr(3)], 10, releaseAttempt)).toBe(1);
     expect(jobs.dispatch).toHaveBeenCalledTimes(2);
+    // Only the conflicted attempt is given back; the retry that dispatched keeps its slot.
+    expect(releaseAttempt).toHaveBeenCalledTimes(1);
   });
 
   it('AC-3, AC-4: removes a budget-paused row, stops the repo pass, and counts only its attempt', async () => {
@@ -110,9 +118,13 @@ describe('ReviewHeadDispatcher dispatch outcomes', () => {
     }
   });
 
+  /**
+   * US-003: the conflicted attempt stopped counting against this repo's allowance, so the next PR of the same
+   * repo is still considered inside `remaining`.
+   */
   it('AC-13: continues to the next PR after a fleet.jobs conflict', async () => {
     const { dispatcher, jobs } = setup([new ConflictAppException({ activeJobId: 'j0' }, 'fleet.jobs')]);
-    expect(await run(dispatcher, [pr(3), pr(5)], 2)).toBe(2);
+    expect(await run(dispatcher, [pr(3), pr(5)], 2)).toBe(1);
     expect(jobs.dispatch).toHaveBeenCalledTimes(2);
   });
 });

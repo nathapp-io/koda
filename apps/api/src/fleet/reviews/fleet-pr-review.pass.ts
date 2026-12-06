@@ -180,6 +180,13 @@ export class FleetPrReviewPass implements OnModuleInit {
       attempts += 1;
       return true;
     };
+    // US-003: an attempt that lost to a running review bought nothing, so it is given back to the shared budget
+    // and stops counting here — otherwise this repo's step would look as if it had spent its allowance and the
+    // repos after it in the same run would be left for the next tick.
+    const releaseAttempt = (): void => {
+      this.limiter.release();
+      attempts = Math.max(0, attempts - 1);
+    };
     try {
       // The gate's turn-off audit runs inside this context too, so it carries the enabler as well.
       return await runAsSystem(
@@ -192,6 +199,7 @@ export class FleetPrReviewPass implements OnModuleInit {
             claimStaleMs: this.config.prReviewClaimStaleMs,
             remaining,
             reserveAttempt,
+            releaseAttempt,
           });
           return { attempts, cutShort };
         },
