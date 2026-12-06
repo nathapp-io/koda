@@ -1388,7 +1388,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       title: row.title, createdById: row.createdById, createdByType: row.createdByType as 'USER' | 'AGENT', runnerId: row.runnerId,
       backend: row.backend as unknown as ThreadBackend, status: row.status, archivedAt: row.archivedAt,
       skills: row.skills as unknown as ThreadSkillSource[], maxCostUsd: row.maxCostUsd.toString(),
-      costUsd: row.costUsd.toString(), tokens: row.tokens, specPath: row.specPath,
+      costUsd: row.costUsd.toString(), estimatedCostUsd: row.estimatedCostUsd?.toString() ?? null, tokens: row.tokens, specPath: row.specPath,
       pendingQuestion: row.pendingQuestion, session: (row.session as unknown as ThreadSession | null) ?? null,
       // thread-todo US-003: the agent's current list, read on every thread read (the detail and the list both).
       todos: readThreadTodos(row.todos),

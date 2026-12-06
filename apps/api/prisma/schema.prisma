@@ -1549,6 +1549,7 @@ model ChatThread {
   skills          Json // ThreadSkillSource[] snapshot taken at creation
   maxCostUsd      Decimal   @default(5) @db.Decimal(12, 4)
   costUsd         Decimal   @default(0) @db.Decimal(12, 4)
+  estimatedCostUsd Decimal? @db.Decimal(12, 6) // thread-cost-estimate: API-price estimate of unpriced usage; never a cost
   tokens          Json? // { input, output, cacheRead, cacheWrite }; written by B2
   specPath        String? // .nax/features/<feature>/spec.md
   mode            String    @default("read") // read | ask | full

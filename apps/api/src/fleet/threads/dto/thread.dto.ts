@@ -54,6 +54,7 @@ export class ThreadDto {
   @ApiProperty({ type: 'array', items: { type: 'object' } }) skills: ThreadSkillSource[];
   @ApiProperty() maxCostUsd: string;
   @ApiProperty() costUsd: string;
+  @ApiProperty({ nullable: true, description: 'API-price estimate of usage the agent did not price (thread-cost-estimate); never counted as cost' }) estimatedCostUsd: string | null;
   @ApiProperty({ nullable: true }) tokens: unknown;
   @ApiProperty({ nullable: true }) specPath: string | null;
   @ApiProperty({ nullable: true }) pendingQuestion: unknown;

@@ -132,7 +132,7 @@ export interface ChatThreadRecord {
    */
   createdByType?: 'USER' | 'AGENT';
   runnerId: string | null; backend: ThreadBackend; status: string; archivedAt: Date | null;
-  skills: ThreadSkillSource[]; maxCostUsd: string; costUsd: string; tokens: unknown; specPath: string | null;
+  skills: ThreadSkillSource[]; maxCostUsd: string; costUsd: string; estimatedCostUsd?: string | null; tokens: unknown; specPath: string | null;
   pendingQuestion: unknown;
   /**
    * thread-agents-modes US-007: the answerable session approvals the thread waits on, oldest first (at most 20).

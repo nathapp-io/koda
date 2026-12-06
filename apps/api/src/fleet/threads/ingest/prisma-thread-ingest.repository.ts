@@ -308,12 +308,18 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
         cacheRead: (previous.cacheRead ?? 0) + increments.cacheRead, cacheWrite: (previous.cacheWrite ?? 0) + increments.cacheWrite },
       ...(source !== 'unpriced' ? { costSource: source } : {}),
     } });
-    const thread = await db.chatThread.findUniqueOrThrow({ where: { id: threadId }, select: { tokens: true } });
+    const thread = await db.chatThread.findUniqueOrThrow({ where: { id: threadId }, select: { tokens: true, estimatedCostUsd: true } });
     const prior = (thread.tokens as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number } | null) ?? {};
+    const estimatedCostUsd = source === 'unpriced' && line.estimatedCostUsd !== undefined && line.estimatedCostUsd > 0
+      ? Prisma.Decimal.min(
+        (thread.estimatedCostUsd ?? new Prisma.Decimal(0)).add(new Prisma.Decimal(line.estimatedCostUsd)),
+        new Prisma.Decimal('999999.999999'),
+      )
+      : undefined;
     await db.chatThread.update({ where: { id: threadId }, data: { tokens: {
       input: (prior.input ?? 0) + increments.input, output: (prior.output ?? 0) + increments.output,
       cacheRead: (prior.cacheRead ?? 0) + increments.cacheRead, cacheWrite: (prior.cacheWrite ?? 0) + increments.cacheWrite,
-    } } });
+    }, ...(estimatedCostUsd ? { estimatedCostUsd } : {}) } });
     return { costChanged: source !== 'unpriced' && line.costUsd > 0, skipped: false, changed: true };
   }
 
