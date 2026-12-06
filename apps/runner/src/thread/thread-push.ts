@@ -85,8 +85,9 @@ async function unsafeConfigKey(input: ThreadPushInput): Promise<string | null> {
   }
   // Without a pushurl, git pushes to every configured URL, so a second value (or another repo) is as unsafe as a key.
   const origin = await input.git.run(['config', '--get-all', 'remote.origin.url'], read);
-  const urls = origin.code === 0 ? origin.stdout.split('\n').filter((line) => line !== '') : [];
-  return urls.length === 1 && urls[0] === input.cloneUrl ? null : 'remote.origin.url';
+  // Only the final newline terminates the output; an empty line before it is a configured value.
+  const urls = origin.code === 0 ? origin.stdout.replace(/\n$/, '').split('\n') : [];
+  return urls.length === 1 && urls[0] !== '' && urls[0] === input.cloneUrl ? null : 'remote.origin.url';
 }
 
 /** Push a thread branch without ever overwriting a newer remote tip. */

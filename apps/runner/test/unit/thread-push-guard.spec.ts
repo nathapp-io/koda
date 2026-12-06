@@ -143,6 +143,14 @@ function stubGit(answer: (args: readonly string[]) => GitResult | undefined = ()
   return { calls, push, pushes, guardReads };
 }
 
+test('refuses an empty second origin URL before attempting a push', async () => {
+  const t = stubGit((args) => args.includes('--get-all')
+    ? { code: 0, stdout: `${stubCloneUrl}\n\n`, stderr: '' }
+    : undefined);
+  expect(await t.push()).toEqual({ kind: 'failed', detail: 'unsafe git config: remote.origin.url' });
+  expect(t.pushes()).toEqual([]);
+});
+
 test('AC-8: answers failed with the unreadable key when the config read exits 128', async () => {
   const t = stubGit((args) => (args[0] === 'config' && !args.includes('--get-all')
     ? { code: 128, stdout: '', stderr: 'fatal: unable to read config file' }
