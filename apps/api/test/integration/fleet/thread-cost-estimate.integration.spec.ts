@@ -50,9 +50,13 @@ describeIntegration('thread cost estimate persistence (PG)', () => {
   });
 
   const fresh = (feature: string) => seedThreadJobFor(prisma, world, runner, { feature });
-  const ingest = async (s: { jobId: string; threadId: string }, lines: object[]) => {
+  /**
+   * Folds parsed lines as the ingestor would. A line is either an object or raw JSON text: a raw string is the only
+   * way to write a value `JSON.stringify` cannot (`Infinity` becomes `null`), which the nonfinite-estimate case needs.
+   */
+  const ingest = async (s: { jobId: string; threadId: string }, lines: (object | string)[]) => {
     const parsed = lines.map((raw) => {
-      const line = parseThreadLine(JSON.stringify(raw));
+      const line = parseThreadLine(typeof raw === 'string' ? raw : JSON.stringify(raw));
       if ('bad' in line || isIgnoredLine(line)) throw new Error('invalid test line');
       return line;
     });
@@ -69,6 +73,14 @@ describeIntegration('thread cost estimate persistence (PG)', () => {
     costUsd: 0, costSource: 'unpriced', ...(estimate === undefined ? {} : { estimatedCostUsd: estimate }),
     at: new Date().toISOString(),
   });
+  /**
+   * The same usage line as raw JSON, for a value `JSON.stringify` cannot write: it turns a nonfinite number into
+   * `null`, so the nonfinite-estimate case has to spell the number itself (`1e999` parses back to `Infinity`).
+   */
+  const rawUsage = (round: number, inputTokens: number, estimateJson: string) =>
+    `{"type":"usage","turnId":"t1","round":${round},"inputTokens":${inputTokens},"outputTokens":3,` +
+    `"cacheRead":0,"cacheWrite":0,"costUsd":0,"costSource":"unpriced","estimatedCostUsd":${estimateJson},` +
+    `"at":"${new Date().toISOString()}"}`;
 
   it('AC-1/2/3/4/5: accumulates estimates without changing cost events or real cost and still folds tokens', async () => {
     const s = await fresh('estimate-accumulate');
@@ -99,17 +111,21 @@ describeIntegration('thread cost estimate persistence (PG)', () => {
   it('AC-13: parser-dropped and non-unpriced estimates leave usage lines ingestible and fold token counts', async () => {
     const s = await fresh('estimate-invalid-lines');
     await assistant(s.threadId);
+    // A nonfinite estimate cannot be written with `JSON.stringify` (it turns `Infinity` into `null`), so this line is
+    // raw JSON: `1e999` parses to `Infinity` and must be dropped while the line's token counts still fold.
+    const nonFiniteLine = rawUsage(5, 5, '1e999');
     const invalidLines = [
       { ...usage(1, -1), inputTokens: 1 },
       { ...usage(2, '0.5' as unknown as number), inputTokens: 2 },
       { ...usage(3, 10_000.01), inputTokens: 3 },
       { ...usage(4, 0.25), inputTokens: 4, costSource: 'reported' },
+      nonFiniteLine,
     ];
 
     await ingest(s, invalidLines);
 
     const thread = await prisma.chatThread.findUniqueOrThrow({ where: { id: s.threadId } });
-    expect(thread.tokens).toEqual({ input: 10, output: 12, cacheRead: 0, cacheWrite: 0 });
+    expect(thread.tokens).toEqual({ input: 15, output: 15, cacheRead: 0, cacheWrite: 0 });
     expect(thread.estimatedCostUsd).toBeNull();
   });
 
