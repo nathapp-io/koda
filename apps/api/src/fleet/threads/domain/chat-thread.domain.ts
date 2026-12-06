@@ -290,6 +290,12 @@ export interface ChatThreadRepository {
    */
   waitingTurnRef(threadId: string): Promise<{ kind: ChatThreadKind; projectId: string; repoId: string | null } | null>;
   /**
+   * pre-release-fixes US-002: the threads (project and workspace) that hold at least one `waiting` message created at
+   * or before `olderThan` — the work list `ThreadWaitingSweeper` drains. Ordered by that oldest waiting message's
+   * `createdAt` ascending, at most `limit` ids, so the threads that have been stranded longest start first.
+   */
+  staleWaitingThreadIds(olderThan: Date, limit: number): Promise<string[]>;
+  /**
    * thread-steer US-004: starts the turn a thread's `waiting` messages asked for, under the send's own locks and
    * checks. Nothing happens while a turn is in flight; a refusal that is not a turn in flight errors the batch with
    * the refusal's key and dispatches nothing; otherwise the batch's lead is dispatched exactly as its send would have

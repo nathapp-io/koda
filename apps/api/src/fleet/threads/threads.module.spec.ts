@@ -15,6 +15,7 @@ import { WorkspaceThreadsController } from './workspace-threads.controller';
 import { WorkspaceThreadEventsController, WorkspaceThreadEventsGuard } from './workspace-thread-events.controller';
 import { ThreadPrReviewListener } from './thread-pr-review.listener';
 import { ThreadWaitingListener } from './thread-waiting.listener';
+import { ThreadWaitingSweeper } from './thread-waiting.sweeper';
 import { PrDispatchAccessService } from '../reviews/pr-dispatch-access.service';
 
 /**
@@ -48,6 +49,8 @@ describe('ThreadsModule', () => {
       // thread-steer US-004: the waiting-turn listener is provided here, so the `THREAD_WAITING_CHECK` the ingest and
       // the terminal transition emit has a receiving end in the app's own container.
       expect(moduleRef.get(ThreadWaitingListener)).toBeInstanceOf(ThreadWaitingListener);
+      // pre-release-fixes US-002: the bounded sweep of stranded waiting turns lives where its start does.
+      expect(moduleRef.get(ThreadWaitingSweeper)).toBeInstanceOf(ThreadWaitingSweeper);
       expect(moduleRef.get(PrDispatchAccessService)).toBeInstanceOf(PrDispatchAccessService);
     } finally {
       await moduleRef.close();

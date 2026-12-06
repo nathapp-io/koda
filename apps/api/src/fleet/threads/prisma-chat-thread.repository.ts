@@ -895,6 +895,23 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   /**
+   * pre-release-fixes US-002: the work list the waiting sweep walks. One grouped read of the `waiting` messages
+   * stranded at or before `olderThan` answers the threads that hold them, oldest first and bounded by `limit` in SQL,
+   * so neither the row count nor the order depends on a caller's paging. A thread holding several stranded messages
+   * appears once, at its oldest one.
+   */
+  async staleWaitingThreadIds(olderThan: Date, limit: number): Promise<string[]> {
+    const rows = await this.prisma.client.$queryRaw<Array<{ threadId: string }>>`
+      SELECT "threadId"
+      FROM "ChatMessage"
+      WHERE "status" = 'waiting' AND "createdAt" <= ${olderThan}
+      GROUP BY "threadId"
+      ORDER BY MIN("createdAt") ASC
+      LIMIT ${limit}`;
+    return rows.map((row) => row.threadId);
+  }
+
+  /**
    * thread-steer US-004: starts the turn a thread's `waiting` messages asked for.
    *
    * It runs `sendMessage`'s own locks (job, then thread) and answers three ways. A turn in flight
