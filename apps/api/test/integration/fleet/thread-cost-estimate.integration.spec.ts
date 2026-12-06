@@ -40,7 +40,11 @@ describeIntegration('thread cost estimate persistence (PG)', () => {
   });
   afterAll(async () => {
     try { await app?.close(); } finally {
-      for (const key of ENV) saved[key] === undefined ? delete process.env[key] : process.env[key] = saved[key]!;
+      for (const key of ENV) {
+        const value = saved[key];
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
       if (artifactDir) rmSync(artifactDir, { recursive: true, force: true });
     }
   });
