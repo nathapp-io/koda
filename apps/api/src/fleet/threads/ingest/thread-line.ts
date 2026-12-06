@@ -50,6 +50,7 @@ export interface UsageThreadLine {
   cacheWrite: number;
   costUsd: number;
   costSource?: 'computed' | 'reported' | 'unpriced';
+  estimatedCostUsd?: number;
   at?: string;
 }
 
@@ -251,6 +252,7 @@ const MAX_TOKEN_COUNT = 2_147_483_647;
 // Rounds are persisted in PostgreSQL Int columns (streamRound and usage round).
 const isRound = (value: unknown): value is number => isIntegerAtLeastZero(value) && value <= 2_147_483_647;
 const MAX_COST_USD = 999_999.99999999;
+export const MAX_ESTIMATE_USD = 10_000;
 
 function replaceNuls(value: unknown): unknown {
   if (typeof value === 'string') return value.replaceAll(String.fromCharCode(0), '\uFFFD');
@@ -347,6 +349,9 @@ function parseUsage(value: Record<string, unknown>): UsageThreadLine | null {
     costUsd: value.costUsd,
   };
   if (typeof value.costSource === 'string') line.costSource = value.costSource as UsageThreadLine['costSource'];
+  if (value.costSource === 'unpriced' && isFiniteNonNegative(value.estimatedCostUsd) && value.estimatedCostUsd <= MAX_ESTIMATE_USD) {
+    line.estimatedCostUsd = value.estimatedCostUsd;
+  }
   if (isIsoDate(value.at)) line.at = value.at;
   return line;
 }
