@@ -1,0 +1,351 @@
+{
+  "project": "koda",
+  "feature": "thread-cost-estimate",
+  "branchName": "feat/thread-cost-estimate",
+  "createdAt": "2026-12-06T03:08:50.937Z",
+  "updatedAt": "2026-12-06T04:09:26.569Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Add bundled-catalog thread cost estimation",
+      "description": "**Goal** — Add the reusable bundled-catalog pricing module and its direct runner dependency.\n\n**Motivation** — A Codex thread shows \"Not metered\" although every turn reports its tokens (live on koda-test: about 24k input and 10 output tokens per turn), so a person cannot tell a cheap thread from an expensive one.\n\n**Approach** — New file `apps/runner/src/thread/cost-estimate.ts`. `@nathapp/nax-ai` becomes a direct runner dependency pinned to exactly `0.96.0` (the version `@nathapp/nax-agent` 0.96.0 depends on, so the lockfile adds no second copy).\n\nNo nax `internal` export is used. If the build finds that any of these needs a non-public nax export, the story stops and reports it instead of reaching into `@nathapp/nax-agent/internal`.\n\nAdd `@nathapp/nax-ai` `0.96.0` as a direct runner dependency (edit `apps/runner/package.json`, then run `bun install` so the package is linked under `apps/runner/node_modules` and `bun.lock` records it) and the new `apps/runner/src/thread/cost-estimate.ts` with `ESTIMATE_PROVIDERS`, `UsageTokens`, `resolveEstimateRates`, `estimateUsageCost` and `loadBundledCatalog`, as in Design \"Runner: the estimate module\".\n\n`apps/runner/package.json` — `dependencies` gains the nax-ai package pinned to exactly 0.96.0, next to the two nax-agent pins.\n\n`bun.lock` — the workspace lockfile records the nax-ai package at version 0.96.0 as a direct dependency of the runner app; it resolves to the copy already installed for the runner's nax-agent 0.96.0, and no other package changes version.\n\n**Scope** — In: dependency declaration/lockfile, catalog loading and provider/model resolution, token-to-price calculation, and module unit tests. Out: ThreadJobRun injection and event enrichment (US-002), usage-line parsing (US-003), persistence/DTOs (US-004), and web display (US-005). No nax config overrides, default-model inference or alias table; no native, Claude or Cursor estimates. The post-run .nax context update is not performed by this story.\n\n**Interface** —\n```ts\nimport { defaultProviders, normaliseCatalog, type Catalog, type Pricing } from '@nathapp/nax-ai';\nimport { priceCall } from '@nathapp/nax-agent';\nimport type { ThreadAgent, ThreadBackend } from '@nathapp/fleet-protocol';\n\n/** Catalog providers tried, in order, for an ACP agent's pinned model. An agent with none gets no estimate. */\nexport const ESTIMATE_PROVIDERS: Readonly<Record<ThreadAgent, readonly string[]>> = {\n  codex: ['openai-codex', 'openai'],\n  claude: [], // Claude Code reports its own cost, so its usage is never unpriced\n  cursor: [],\n};\n\n/** The token counts of one `usage` session event. */\nexport interface UsageTokens {\n  readonly inputTokens: number;\n  readonly outputTokens: number;\n  readonly cacheRead?: number;\n  readonly cacheWrite?: number;\n}\n\n/**\n * The rates for the thread's pinned model, or undefined when the backend is native, has no model, is an agent with\n * no providers, or no listed provider carries the model. A trailing `[...]` option\n * suffix on the model id (for example `gpt-6-luna[context=272k,reasoning=medium]`, see `ACP_MODEL_ID_RE`) is\n * stripped first.\n */\nexport function resolveEstimateRates(catalog: Catalog, backend: ThreadBackend): Pricing | undefined;\n\n/**\n * `priceCall(usage, rates).costUsd`, with `cacheRead`/`cacheWrite` passed as `cacheReadTokens`/`cacheWriteTokens`.\n * Undefined when every token count is 0, or when the result is not a finite number >= 0.\n */\nexport function estimateUsageCost(rates: Pricing, usage: UsageTokens): number | undefined;\n\n/** `normaliseCatalog(await defaultProviders())`, loaded once per process; later calls return the same promise. */\nexport function loadBundledCatalog(): Promise<Catalog>;\n```\n\nPublic integrations (no internal imports): `normaliseCatalog(raw, overrides?): Catalog`, `defaultProviders(ids?): Promise<RawProvider[]>`, `Catalog.model(provider, model): ResolvedModel | undefined`, `ResolvedModel.pricing: Pricing`; `priceCall(usage: TokenUsage, rates: Pricing): { costUsd; resolvedRates }`, `TokenUsage = { inputTokens; outputTokens; cacheReadTokens?; cacheWriteTokens? }`. Use the bundled providers only; do not pass overrides.",
+      "acceptanceCriteria": [
+        "[unit] resolveEstimateRates with a catalog whose model('openai-codex', 'gpt-6-luna') returns a model with pricing P, for backend { kind: 'acp', agent: 'codex', model: 'gpt-6-luna' }, returns P.",
+        "[unit] resolveEstimateRates with a catalog that has gpt-6-luna under openai only, with pricing Q, for that codex backend returns Q.",
+        "[unit] resolveEstimateRates for backend { kind: 'acp', agent: 'codex', model: 'gpt-6-luna[context=272k,reasoning=medium]' } asks the catalog for model gpt-6-luna and returns its pricing.",
+        "[unit] resolveEstimateRates for backend { kind: 'acp', agent: 'claude', model: 'claude-sonnet-5-5' } returns undefined without calling the catalog's model.",
+        "[unit] resolveEstimateRates for backend { kind: 'native', model: 'gpt-6-luna' } returns undefined.",
+        "[unit] resolveEstimateRates for backend { kind: 'acp', agent: 'codex' } (no model) returns undefined.",
+        "[unit] resolveEstimateRates for backend { kind: 'acp', agent: 'cursor', model: 'gpt-6-luna' } returns undefined without calling the catalog's model.",
+        "[unit] resolveEstimateRates returns undefined when neither openai-codex nor openai carries the codex backend's model.",
+        "[unit] estimateUsageCost({ input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 }, { inputTokens: 1_000_000, outputTokens: 1_000_000 }) returns the same number as priceCall({ inputTokens: 1_000_000, outputTokens: 1_000_000 }, { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 }).costUsd (about 0.6).",
+        "[unit] estimateUsageCost(rates, { inputTokens: 1000, outputTokens: 10, cacheRead: 2000, cacheWrite: 300 }) returns the same number as priceCall({ inputTokens: 1000, outputTokens: 10, cacheReadTokens: 2000, cacheWriteTokens: 300 }, rates).costUsd, for rates { input: 1, output: 2, cacheRead: 0.5, cacheWrite: 1.5 }.",
+        "[unit] estimateUsageCost of a usage whose inputTokens, outputTokens, cacheRead and cacheWrite are all 0 returns undefined.",
+        "[unit] loadBundledCatalog called twice returns the same Catalog instance both times.",
+        "[unit] The catalog loadBundledCatalog returns has a model gpt-6-luna under provider openai-codex whose pricing has a numeric input rate."
+      ],
+      "tags": [
+        "thread-cost-estimate",
+        "runner",
+        "pricing",
+        "catalog"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A small public-package adapter with explicit provider precedence, promise caching and arithmetic delegation; dependency integration is additive and does not alter authentication or session control. Write module tests first, including real bundled-catalog loading.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/package.json",
+        "bun.lock",
+        "apps/runner/src/thread/session-factory.ts",
+        "apps/runner/src/thread/native-models.ts",
+        "packages/fleet-protocol/src/threads.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/cost-estimate.ts",
+        "apps/runner/test/unit/cost-estimate.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "estimateUsageCost returns undefined when priceCall produces a nonfinite or negative costUsd.",
+        "loadBundledCatalog returns the identical Promise object for two calls made before the first call resolves.",
+        "resolveEstimateRates returns the openai-codex pricing when both openai-codex and openai carry the pinned Codex model with different rates."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/package.json",
+          "reason": "`dependencies` gains the nax-ai package pinned to exactly 0.96.0, next to the two nax-agent pins."
+        },
+        {
+          "path": "bun.lock",
+          "reason": "the workspace lockfile records the nax-ai package at version 0.96.0 as a direct dependency of the runner app; it resolves to the copy already installed for the runner's nax-agent 0.96.0, and no other package changes version."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "99162e231a4ec8f249875639c57deebb58cf9579"
+    },
+    {
+      "id": "US-002",
+      "title": "Enrich unpriced thread usage without changing spend",
+      "description": "**Goal** — Prepare pricing before a thread session becomes RUNNING and add a separate estimate to eligible usage log lines.\n\n**Motivation** — Codex in koda runs on a ChatGPT subscription, so the estimate is a notional API price, not money spent: it is shown only and never counts toward the spending cap.\n\n**Approach** —\n- `ThreadHostDeps` gains `readonly costCatalog?: () => Promise<Catalog>`. Absent, the run uses `loadBundledCatalog`; a spec supplies its own.\n- On both start paths of `ThreadJobRun` (`thread-job-run.ts`, the REPO and the PROJECT path), right after `this.session = opened.session` and BEFORE `this.events.transition('RUNNING', ...)`, the run awaits a new private `prepareEstimate(thread)`. It must finish before RUNNING because `command()` accepts a `THREAD_INPUT` as soon as the row is RUNNING and the stream exists, so a turn started during a later await would be written with no estimate:\n  - When `thread.backend.kind === 'acp'` and `thread.backend.model` is a non-empty string and `ESTIMATE_PROVIDERS[thread.backend.agent]` is non-empty, it calls the catalog loader and keeps `resolveEstimateRates(catalog, thread.backend)` in a private `estimateRates: Pricing | null` field.\n  - Any other backend: the loader is not called and `estimateRates` stays `null`.\n  - The loader rejects: `this.deps.log.warn('thread cost estimate catalog unavailable', { jobId, error })`, `estimateRates` stays `null`, the run continues to RUNNING as before.\n  - The lookup misses: `this.deps.log.warn('thread cost estimate: model not in catalog', { jobId, threadId, agent, model })` once (preparation runs once per run, so once per thread run and model), `estimateRates` stays `null`.\n- `consume(event, writer)`: when `event.type === 'usage'`, `event.costSource === 'unpriced'` and `estimateRates` is not null, it computes `estimateUsageCost(estimateRates, event)`; when that is a number, it writes `{ ...event, estimatedCostUsd }` instead of `event`. Every other event is written unchanged. The spend meter below still reads `event.costUsd` only, so the estimate never moves `this.spent` and never trips `cost_cap`.\n\n`@nathapp/nax-agent` 0.96.0 (public `.` entry): `priceCall(usage: TokenUsage, rates: Pricing): { costUsd; resolvedRates }`, `TokenUsage = { inputTokens; outputTokens; cacheReadTokens?; cacheWriteTokens? }`.\nThe session `usage` event: `{ type: 'usage'; round; inputTokens; outputTokens; cacheRead?; cacheWrite?; costUsd; costSource?: 'computed' | 'reported' | 'unpriced' }`.\n`packages/fleet-protocol/src/threads.ts`: `ThreadBackend = { kind: 'native'; model?; effort? } | { kind: 'acp'; agent: ThreadAgent; model?; effort? }`, `ThreadAgent = 'claude' | 'codex' | 'cursor'`.\n`apps/runner/src/thread/thread-job-run.ts`: both start paths call `writeMcpStatus(opened)` then `writeTodoList(thread, opened)`; turn events reach `consume(event, writer)`.\n\nFailure behavior: catalog failure logs one warning and does not prevent RUNNING or subsequent turns; a model miss logs once per run and adds no estimate to either usage line. ACP with no pinned model, Cursor, Claude and native backends perform no catalog load, produce no estimate and emit no estimate warning. A usage event with every token count 0 carries no estimatedCostUsd.\n\n**Scope** — In: the optional ThreadHostDeps seam, one preparation per session run on both REPO and PROJECT/WORKSPACE starts, unpriced usage enrichment, and log/journal-backed run tests. Out: module/dependency authoring (US-001), API parser (US-003), persistence and DTOs (US-004), and display (US-005). No daemon wiring change is needed because costCatalog defaults to the bundled catalog. No spend/cap change, no overrides, no native/Claude/Cursor or default-model estimate, and no turn_end estimate.\n\n**Interface** — The host injection member is `readonly costCatalog?: () => Promise<Catalog>`. The private run state is `estimateRates: Pricing | null`; initialize it to null and prepare it with private `prepareEstimate(thread)` before RUNNING. US-001 supplies `resolveEstimateRates(catalog: Catalog, backend: ThreadBackend): Pricing | undefined`, `estimateUsageCost(rates: Pricing, usage: UsageTokens): number | undefined`, and `loadBundledCatalog(): Promise<Catalog>`. `consume(event, writer)` writes the enriched copy to the existing ThreadEventWriter; the original event remains the input to the existing spend meter.\n\nTesting: adapt apps/runner/test/unit/thread-todo.spec.ts with injected session events and costCatalog, real temporary thread-events.jsonl, real in-memory SQLite Journal and observed RUNNING transitions. Exercise both session-start paths, a deferred loader and failure/skip paths. Preserve malformed-event guarding and existing halt/cancel/startup cleanup around the new await. Assertions must be outside callbacks whose exceptions production catches.",
+      "acceptanceCriteria": [
+        "[unit] A run of an ACP codex thread pinned to gpt-6-luna, whose costCatalog returns a catalog pricing that model, and whose session emits { type: 'usage', round: 1, inputTokens: 24000, outputTokens: 10, costUsd: 0, costSource: 'unpriced' }, writes that usage line to the thread log with estimatedCostUsd equal to estimateUsageCost of those rates and tokens.",
+        "[unit] In that run the written usage line keeps the original cost payload { costUsd: 0, costSource: 'unpriced' }.",
+        "[unit] In that run a usage event with costSource: 'reported' and costUsd: 0.02 is written without an estimatedCostUsd field.",
+        "[unit] A run of that thread with maxCostUsd 0.01, whose usage event's estimate is above 0.01, is not closed with reason cost_cap after the turn ends.",
+        "[unit] A run of a native thread never calls its costCatalog.",
+        "[unit] A run of an ACP codex thread with no pinned model never calls its costCatalog.",
+        "[unit] A run of an ACP codex thread with no pinned model writes its unpriced usage lines without estimatedCostUsd.",
+        "[unit] A run of an ACP codex thread whose costCatalog rejects reaches RUNNING as before.",
+        "[unit] A run of an ACP codex thread whose costCatalog rejects logs the warning thread cost estimate catalog unavailable exactly once.",
+        "[unit] A run of an ACP codex thread whose costCatalog rejects writes its unpriced usage lines without estimatedCostUsd.",
+        "[unit] A run of an ACP codex thread pinned to a model the catalog does not carry writes two unpriced usage lines without estimatedCostUsd.",
+        "[unit] A run of an ACP codex thread pinned to a model the catalog does not carry logs the warning thread cost estimate: model not in catalog exactly once.",
+        "[unit] A run whose host supplies no costCatalog, for an ACP codex thread pinned to gpt-6-luna, writes its unpriced usage line with an estimatedCostUsd above 0 (the bundled catalog is used).",
+        "[unit] A run of an ACP codex thread pinned to gpt-6-luna whose costCatalog resolves only after a delay emits its RUNNING transition only after the costCatalog promise has settled.",
+        "[unit] A run of an ACP claude or cursor thread never calls its costCatalog.",
+        "[unit] A run of an ACP claude, ACP cursor or native thread whose session emits an unpriced usage event writes that event to the thread log without estimatedCostUsd.",
+        "[unit] A run of an ACP thread with no pinned model, an ACP claude thread, an ACP cursor thread or a native thread emits no thread cost estimate warning.",
+        "[unit] A run with resolved estimate rates writes an unpriced usage event whose inputTokens, outputTokens, cacheRead and cacheWrite are all 0 without estimatedCostUsd.",
+        "[unit] After costCatalog rejects and the ACP codex run reaches RUNNING, an accepted THREAD_INPUT still writes a turn_end line with status: 'completed', preserving turn execution as before."
+      ],
+      "tags": [
+        "thread-cost-estimate",
+        "runner",
+        "session-lifecycle",
+        "usage-stream"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Two startup hooks and one event-enrichment branch reuse the existing ThreadJobRun and injected log/journal harness rather than introducing a new abstraction; retain the required session-lifecycle override because the new await changes when an opened session becomes available to THREAD_INPUT.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/src/thread/cost-estimate.ts",
+        "apps/runner/test/unit/thread-todo.spec.ts",
+        "apps/runner/src/daemon/daemon.ts",
+        "apps/runner/src/thread/thread-event-writer.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/test/unit/thread-cost-estimate.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "A REPO session and a PROJECT session each write an estimate on the first unpriced usage event after a deferred catalog loader resolves.",
+        "A usage event with costSource: 'computed' is written unchanged even when the run has estimate rates.",
+        "When a run is halted while costCatalog is pending, settling the loader does not cause that run to emit a new RUNNING transition or start a turn."
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "55f3d50aba3c4430f9c0beb58635ca911e574b9a"
+    },
+    {
+      "id": "US-003",
+      "title": "Parse optional unpriced usage estimates tolerantly",
+      "description": "**Goal** — Retain bounded numeric estimates on unpriced usage lines without rejecting valid token usage when an estimate is unusable.\n\n**Motivation** — A Codex thread shows \"Not metered\" although every turn reports its tokens (live on koda-test: about 24k input and 10 output tokens per turn), so a person cannot tell a cheap thread from an expensive one.\n\n**Approach** —\n- `UsageThreadLine` (`apps/api/src/fleet/threads/ingest/thread-line.ts`) gains `estimatedCostUsd?: number`.\n- New constant `MAX_ESTIMATE_USD = 10_000` in `thread-line.ts`. `parseUsage` keeps `estimatedCostUsd` only when `costSource` is `'unpriced'` and the value is a finite number, `>= 0` and `<= MAX_ESTIMATE_USD` (not `MAX_COST_USD`, which is above what the `DECIMAL(12,6)` column holds). Anything else drops the field, never the line: the line stays good and its tokens still fold.\n\nFailure behavior: a usage line with estimatedCostUsd that is negative, not a number, over MAX_ESTIMATE_USD, or on a non-unpriced line drops only that field; tokens and the otherwise good usage line are preserved. Keep the existing required-field, token-count, costSource and timestamp rules.\n\n**Scope** — In: UsageThreadLine's additive optional field, MAX_ESTIMATE_USD, the keep-or-drop rule in parseUsage, and focused parser unit tests. Out: runner pricing/emission (US-001/US-002), estimate accumulation/schema/DTOs (US-004), and display (US-005). Do not extend TurnEndThreadLine or parseTurnEnd, change real-cost parsing or reject a whole valid line because of its optional estimate.\n\n**Interface** — `UsageThreadLine` gains `estimatedCostUsd?: number`. `MAX_ESTIMATE_USD = 10_000`. `parseUsage` continues to return a UsageThreadLine or null under existing required-field validation; callers still consume the exported parseThreadLine entry point.\n\nTesting: follow apps/api/src/fleet/threads/ingest/thread-todo-line.spec.ts, use Vitest vi/globals and parseThreadLine(JSON.stringify(...)) for ordinary cases. Use raw JSON with a numeric exponent such as 1e999 to test a nonfinite number without JSON.stringify converting it to null. This story is independently implementable; US-004 consumes the typed optional field later.",
+      "acceptanceCriteria": [
+        "[unit] parseThreadLine of a usage line with costSource: 'unpriced' and estimatedCostUsd: 0.0024 returns a usage line carrying estimatedCostUsd: 0.0024.",
+        "[unit] parseThreadLine of a usage line with costSource: 'reported' and estimatedCostUsd: 0.0024 returns a good usage line without estimatedCostUsd.",
+        "[unit] parseThreadLine of a usage line with no costSource and estimatedCostUsd: 0.0024 returns a good usage line without estimatedCostUsd.",
+        "[unit] parseThreadLine of an unpriced usage line with estimatedCostUsd: -1 returns a good usage line without estimatedCostUsd and with its token counts.",
+        "[unit] parseThreadLine of an unpriced usage line with estimatedCostUsd: '0.5' returns a good usage line without estimatedCostUsd.",
+        "[unit] parseThreadLine of an unpriced usage line with estimatedCostUsd: 10_000.01 returns a good usage line without estimatedCostUsd.",
+        "[unit] parseThreadLine of an unpriced usage line with estimatedCostUsd: 10_000 returns a usage line carrying estimatedCostUsd: 10_000.",
+        "[unit] parseThreadLine of an otherwise valid unpriced usage line whose estimatedCostUsd parses as a nonfinite number returns a good usage line without estimatedCostUsd.",
+        "[unit] parseThreadLine of a usage line with costSource: 'computed' and estimatedCostUsd: 0.0024 returns a good usage line without estimatedCostUsd."
+      ],
+      "tags": [
+        "thread-cost-estimate",
+        "api",
+        "parser",
+        "usage-stream"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Single production-file additive parser/type change with explicit bounds and established optional-field sanitization patterns; token counts are usage data, not authentication credentials. Focused pure parser tests need no database.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/ingest/thread-line.ts",
+        "apps/api/src/fleet/threads/ingest/thread-todo-line.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/ingest/thread-estimate-line.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "parseThreadLine of an unpriced usage line with estimatedCostUsd: 0 retains estimatedCostUsd: 0.",
+        "parseThreadLine preserves the existing token counts and timestamp when estimatedCostUsd is null, an object or a boolean and is dropped."
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "92ab7b1fe9779223a3e0d210ad643a34aa392637"
+    },
+    {
+      "id": "US-004",
+      "title": "Persist and expose the thread estimate total",
+      "description": "**Goal** — Accumulate unpriced usage estimates in a nullable six-decimal thread total and return it on both thread read DTOs.\n\n**Motivation** — Codex in koda runs on a ChatGPT subscription, so the estimate is a notional API price, not money spent: it is shown only and never counts toward the spending cap.\n\n**Approach** —\n- Migration `20261231090000_thread_cost_estimate`:\n  `ALTER TABLE \"ChatThread\" ADD COLUMN \"estimatedCostUsd\" DECIMAL(12,6);` and in `schema.prisma`\n  `estimatedCostUsd Decimal? @db.Decimal(12, 6) // thread-cost-estimate: API-price estimate of unpriced usage; never a cost`.\n  Six decimals, not four: a single small turn (1,000 input tokens at $0.10 per million = $0.0001) would round to nothing at four places on every line.\n- `PrismaThreadIngestRepository.foldUsage`: when `source === 'unpriced'`, the assistant message for the turn exists (the existing `skipped` path is unchanged) and `line.estimatedCostUsd` is greater than 0, it reads `ChatThread.estimatedCostUsd`, adds the line's estimate as a `Prisma.Decimal`, and writes the sum (a null column counts as 0; SQL `NULL + x` would stay `NULL`, so a Prisma `increment` is not used), clamped to `999999.999999`, the column's maximum, so a long thread can never overflow it and stall its ingest. The read may share the existing `tokens` read and the write may share the existing `tokens` update (one select, one update). The thread row is already locked `FOR UPDATE` by the batch, and the ingest cursor commits in the same transaction, so each line is folded exactly once. No `FleetCostEvent` row, no change to `ChatThread.costUsd`, `ChatMessage.costUsd` or `costSource`. `foldTurnEnd` is unchanged and never touches the estimate.\n- `ChatThreadRecord` (`domain/chat-thread.domain.ts`) gains the optional `estimatedCostUsd?: string | null` (optional so existing typed fixtures compile), set by `mapThread` as `row.estimatedCostUsd?.toString() ?? null`.\n- `ThreadDto` gains\n  `@ApiProperty({ nullable: true, description: 'API-price estimate of usage the agent did not price (thread-cost-estimate); never counted as cost' }) estimatedCostUsd: string | null;`.\n  The thread list and the thread detail both carry it (both return `mapThread` records).\n- `openapi.json` is regenerated with `bun run api:export-spec`.\n\nFailure behavior: unpriced usage whose turn has no assistant message is skipped as today and leaves the estimate unchanged. An unpriced usage line without estimatedCostUsd leaves a null estimate null. A running total that would pass 999999.999999 saturates at that value and the batch commits its cursor. An invalid optional estimate dropped by the parser must not prevent tokens from folding.\n\n**Scope** — In: Prisma schema and migration, Decimal accumulation within the existing fold transaction, record/mapping/DTO additions, regenerated root OpenAPI, map unit tests and real-DB ingest/detail/list tests. Out: pricing and log enrichment (US-001/US-002), parser changes (US-003), and web rendering (US-005). No per-message estimate column or DTO field, no FleetCostEvent or real-cost/costSource changes, no cap/budget/analytics/job-cost coupling, no turn_end reconciliation, and no backfill.\n\n**Interface** —\n```sql\nALTER TABLE \"ChatThread\" ADD COLUMN \"estimatedCostUsd\" DECIMAL(12,6);\n```\n```prisma\nestimatedCostUsd Decimal? @db.Decimal(12, 6) // thread-cost-estimate: API-price estimate of unpriced usage; never a cost\n```\nRecord member: `estimatedCostUsd?: string | null`. Mapping value: `row.estimatedCostUsd?.toString() ?? null`.\n```ts\n@ApiProperty({ nullable: true, description: 'API-price estimate of usage the agent did not price (thread-cost-estimate); never counted as cost' }) estimatedCostUsd: string | null;\n```\n\nImplementation/test seams: US-003 supplies the parsed UsageThreadLine. Extend the existing tokens select/update inside foldUsage rather than introducing a cost-event path. Tests ingest parsed lines as a batch under the existing job/thread locks and committed cursor. Mirror test/integration/fleet/thread-todos.integration.spec.ts for canRunDbTests, bootHttpApp, seedThreadJobFor, withTestActor, LogStore/catchUp, and authenticated GET envelope assertions; mirror ingest/thread-todo-fold.spec.ts and prisma-chat-thread.repository.spec.ts for repository get()/mapThread unit stubs. Regenerate Prisma via the existing db:generate workflow; use Prisma.Decimal from src/generated/prisma/client. From the repo root, regenerate openapi.json with bun run api:export-spec; never hand-edit generated clients. The required integration spec must actually run outside the sandbox with KODA_DB_TESTS=1 (scoped host testing), not merely compile or skip. Migration precedes API deployment; no new auth or route behavior is introduced.",
+      "acceptanceCriteria": [
+        "[integration] Ingesting a batch for a RUNNING thread job whose assistant message for turn t1 exists, with an unpriced usage line for t1 carrying estimatedCostUsd: 0.0024, sets ChatThread.estimatedCostUsd to 0.0024.",
+        "[integration] Given ChatThread.estimatedCostUsd is 0.0024 after the first usage batch for t1, ingesting a later unpriced usage line for t1 (round 2) with estimatedCostUsd: 0.0001 sets ChatThread.estimatedCostUsd to 0.0025.",
+        "[integration] Given a fresh RUNNING thread job with no FleetCostEvent rows and an assistant message for t1, ingesting an unpriced usage batch for t1 carrying estimatedCostUsd: 0.0024 leaves the job's FleetCostEvent row count at 0.",
+        "[integration] Given a fresh RUNNING thread job with ChatThread.costUsd at 0 and an assistant message for t1, ingesting an unpriced usage batch for t1 carrying estimatedCostUsd: 0.0024 leaves ChatThread.costUsd at 0.",
+        "[integration] Given a RUNNING thread job with an assistant message for t1, ingesting an unpriced usage batch for t1 carrying estimatedCostUsd: 0.0024 still adds that line's token counts to ChatThread.tokens as before.",
+        "[integration] Ingesting an unpriced usage line without estimatedCostUsd for a thread whose column is null leaves ChatThread.estimatedCostUsd null.",
+        "[integration] Ingesting an unpriced usage line with estimatedCostUsd: 0.0024 for a turn that has no assistant message leaves ChatThread.estimatedCostUsd unchanged, preserving the existing skipped path.",
+        "[integration] GET /projects/:slug/threads/:id for a thread whose estimatedCostUsd column holds 0.0424 returns estimatedCostUsd: '0.0424'.",
+        "[integration] GET /projects/:slug/threads returns that thread's item with estimatedCostUsd: '0.0424'.",
+        "[unit] The chat thread repository's thread read (the pattern of prisma-chat-thread.repository.spec.ts) returns estimatedCostUsd: null for a row whose estimatedCostUsd column is null.",
+        "[integration] Ingesting an unpriced usage line with estimatedCostUsd: 10_000 for a thread whose estimatedCostUsd column holds 999000 sets the column to 999999.999999.",
+        "[integration] Given a RUNNING thread job with an assistant message for t1 and ChatThread.estimatedCostUsd at 999000, ingesting an unpriced usage batch for t1 carrying estimatedCostUsd: 10_000 advances the batch's ingest cursor past the line despite saturation at 999999.999999.",
+        "[integration] When an otherwise good usage line has an estimatedCostUsd that is negative, not a number, nonfinite, over MAX_ESTIMATE_USD or on a non-unpriced line, ingesting the parsed line still folds its token counts as before."
+      ],
+      "tags": [
+        "thread-cost-estimate",
+        "api",
+        "prisma",
+        "ingest",
+        "openapi"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "The nullable column, bounded Decimal addition and DTO mapping reuse the existing locked fold, cursor transaction and thread-todo integration fixtures; test-first unit and real-Postgres integration tests suffice without a new transaction, authorization or persistence abstraction.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+        "apps/api/src/fleet/threads/dto/thread.dto.ts",
+        "apps/api/test/integration/fleet/thread-todos.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20261231090000_thread_cost_estimate/migration.sql",
+        "apps/api/test/integration/fleet/thread-cost-estimate.integration.spec.ts",
+        "apps/api/src/fleet/threads/thread-estimate-map.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "Calling ThreadIngestor.catchUp twice without appending new bytes leaves ChatThread.estimatedCostUsd at the total produced by the first call.",
+        "Ingesting an unpriced usage line with estimatedCostUsd: 0 leaves a null ChatThread.estimatedCostUsd column null.",
+        "GET /projects/:slug/threads/:id returns estimatedCostUsd: null for a thread that has never received a positive estimate."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "openapi.json",
+          "reason": "regenerated: `ThreadDto` gains the nullable string `estimatedCostUsd`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "0e60fd94a1e4eb04dc953d6617d1d6517f74dd24"
+    },
+    {
+      "id": "US-005",
+      "title": "Display localized estimates in thread headers and lists",
+      "description": "**Goal** — Show exact-decimal, localized estimates in the two existing unmetered cost displays while keeping all fallbacks.\n\n**Motivation** — A Codex thread shows \"Not metered\" although every turn reports its tokens (live on koda-test: about 24k input and 10 output tokens per turn), so a person cannot tell a cheap thread from an expensive one.\n\n**Approach** —\n- `apps/web/lib/thread-types.ts`: `ThreadDto.estimatedCostUsd?: string | null` (optional, so a payload from an older API keeps \"Not metered\").\n- `apps/web/lib/thread-view.ts` gains\n\n  ```ts\n  /**\n   * The estimate shown for an unmetered thread: `'~$0.04'` (two decimals, half-up) for an estimate of at least\n   * $0.005, `'<$0.01'` for a smaller one above 0, and null when the thread is not unmetered, has no estimate above\n   * 0, or its `estimatedCostUsd` is not a plain decimal string. Rounding works on the decimal string in integer cents\n   * (never `Number(x).toFixed(2)`, which rounds `'0.005'` down); no thousands grouping (`'~$1234.57'`).\n   */\n  export function estimatedCostText(thread: Pick<ThreadDto, 'backend' | 'costUsd' | 'tokens' | 'estimatedCostUsd'>): string | null\n  ```\n\n  `isUnmeteredThread` is unchanged.\n- `ThreadHeader.vue` and `ThreadListTable.vue`: where each renders \"Not metered\" for `isUnmeteredThread`, a non-null `estimatedCostText(thread)` renders instead as `t('fleet.threads.detail.estimated', { amount })` in a span with `data-testid=\"thread-cost-estimate\"` and `:title=\"t('fleet.threads.detail.estimatedHint')\"`. A null result keeps today's \"Not metered\" span and hint. A thread that is not unmetered keeps `costText`.\n- i18n, both `apps/web/i18n/locales/en.json` and `zh.json`, under `fleet.threads.detail`:\n\n  | key | en | zh |\n  |:--|:--|:--|\n  | `estimated` | {amount} estimated | {amount}（估算） |\n  | `estimatedHint` | Estimated at API prices from the tokens this agent reported. This agent does not report its own cost, so the cost cap does not apply. | 按此智能体报告的令牌数以 API 价格估算。此智能体不报告自身成本，因此成本上限不适用。 |\n\n```\nHeader, Codex thread on gpt-6-luna:   ~$0.04 estimated     (title: Estimated at API prices ...)\nHeader, Codex thread, model unknown:  Not metered          (as today)\nHeader, native thread:                $0.12 / $5           (as today)\n```\n\nFailure behavior: a thread payload without estimatedCostUsd from an older API keeps \"Not metered\", as today. A nonpositive, absent or non-plain-decimal estimate produces no estimate text; metered threads continue to display their received real cost/cap.\n\n**Scope** — In: the optional hand-written web DTO field, pure estimatedCostText helper, existing header/list cost spans, exact English/Chinese keys, helper tests and real-locale component mounts. Out: catalog and runner behavior (US-001/US-002), parsing (US-003), storage/API DTO/export (US-004), and any new page transport or polling. No real-cost rounding changes, no per-message estimate display, and no changes to ThreadPreApprovalCard.vue. Do not modify layout, navigation, token styling or the ticket board.\n\n**Interface** — Web DTO member: `estimatedCostUsd?: string | null`.\n```ts\nexport function estimatedCostText(thread: Pick<ThreadDto, 'backend' | 'costUsd' | 'tokens' | 'estimatedCostUsd'>): string | null\n```\nThe helper returns the formatted amount only; the real locale's fleet.threads.detail.estimated key supplies the label and fleet.threads.detail.estimatedHint supplies its title. Both shared components must use the same helper.\n\nTesting: write tests/lib/thread-cost-estimate.spec.ts for exact-string half-up rounding and null eligibility, and tests/components/thread-cost-estimate.spec.ts using tests/helpers/mount-sfc.ts and the localeI18n real-tree/interpolation pattern in tests/components/thread-approval-card.spec.ts. Assert actual en.json/zh.json output, title and data-testid, not untranslated keys. Keep existing native costText, no-estimate fallback, project/personal shared component and list-column tests intact. The existing app is Nuxt/Vue, not Next.js; no generated web client is introduced.",
+      "acceptanceCriteria": [
+        "[unit] estimatedCostText of an ACP thread with costUsd: '0', tokens { input: 24000, output: 10, cacheRead: 0, cacheWrite: 0 } and estimatedCostUsd: '0.0424' returns '~$0.04'.",
+        "[unit] estimatedCostText of that thread with estimatedCostUsd: '0.0024' returns '<$0.01'.",
+        "[unit] estimatedCostText of that thread with estimatedCostUsd: '0.005' returns '~$0.01'.",
+        "[unit] estimatedCostText of that thread with estimatedCostUsd: null returns null.",
+        "[unit] estimatedCostText of that thread with estimatedCostUsd: '0' returns null.",
+        "[unit] estimatedCostText of that thread with estimatedCostUsd: 'abc' returns null.",
+        "[unit] estimatedCostText of a native thread with costUsd: '0.12' and estimatedCostUsd: '0.04' returns null.",
+        "[unit] ThreadHeader mounted with the ACP thread whose costUsd is '0', tokens are { input: 24000, output: 10, cacheRead: 0, cacheWrite: 0 } and estimatedCostUsd is '0.0424', and an i18n stub resolving the real en.json (the localeI18n pattern of thread-approval-card.spec.ts), renders thread-cost-estimate with the English text '~$0.04 estimated'.",
+        "[unit] ThreadHeader mounted with an ACP thread whose costUsd is '0', tokens are { input: 24000, output: 10, cacheRead: 0, cacheWrite: 0 } and estimatedCostUsd is '0.0424', and an i18n stub resolving the real en.json (the localeI18n pattern of thread-approval-card.spec.ts), renders a thread-cost-estimate span with title 'Estimated at API prices from the tokens this agent reported. This agent does not report its own cost, so the cost cap does not apply.'.",
+        "[unit] ThreadHeader mounted with that ACP thread but no estimatedCostUsd property renders Not metered, as today for an older API payload.",
+        "[unit] ThreadHeader mounted with that ACP thread but no estimatedCostUsd property renders no thread-cost-estimate span.",
+        "[unit] ThreadListTable mounted with that ACP thread with estimatedCostUsd: '0.0424' and an i18n stub resolving the real en.json renders thread-cost-estimate with the text '~$0.04 estimated' in that thread's row.",
+        "[unit] ThreadHeader mounted with that ACP thread with estimatedCostUsd: '0.0424' and an i18n stub resolving the real zh.json renders thread-cost-estimate with the text '~$0.04（估算）'."
+      ],
+      "tags": [
+        "thread-cost-estimate",
+        "web",
+        "nuxt",
+        "i18n",
+        "formatting"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Bounded additive DTO/helper/component/locale work using established shared Vue displays. Exact decimal rounding and real-locale component assertions warrant test-first implementation, but no new transport, authorization or session-control abstraction is introduced.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/thread-view.ts",
+        "apps/web/lib/thread-types.ts",
+        "apps/web/components/fleet/threads/ThreadHeader.vue",
+        "apps/web/components/fleet/threads/ThreadListTable.vue",
+        "apps/web/tests/components/thread-approval-card.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/lib/thread-cost-estimate.spec.ts",
+        "apps/web/tests/components/thread-cost-estimate.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "estimatedCostText returns '~$1234.57' for an eligible unmetered thread with estimatedCostUsd: '1234.565', without thousands grouping.",
+        "estimatedCostText returns null for non-plain-decimal strings such as '1e-2', ' 0.04 ', 'Infinity' and '-0.04'.",
+        "estimatedCostText returns null for an ACP thread with positive real cost or no input/output tokens, even when estimatedCostUsd is positive.",
+        "ThreadListTable renders the existing Not metered text and unmeteredHint title when an eligible ACP row lacks estimatedCostUsd.",
+        "ThreadListTable renders the estimatedHint title on its estimate span using the real English locale.",
+        "ThreadHeader and ThreadListTable continue to display '$0.12 / $5' for a native thread with costUsd: '0.12' and maxCostUsd: '5'."
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "47663266924b2665b000c0db0887383d36ebf5ae"
+    }
+  ],
+  "analysis": "Goal and authority: show a clearly labelled, notional API-price estimate for ACP Codex threads that report tokens but no cost, without changing real spend or enforcement. The supplied feature spec and its 2026-12-06 rulings are authoritative. The older design document is useful background only: docs/superpowers/specs/2026-12-05-thread-cost-estimate-and-todo-design.md:92 still proposes Claude pricing, lazy first-usage loading, config overrides and per-message Decimal(12,4) estimates. Those are superseded: this feature uses Codex providers only, prepares rates before RUNNING, reads only the bundled catalog, and stores only a thread total at six decimals. Preserve the binding decomposition exactly: US-001 -> US-002 in apps/runner; US-003 -> US-004 in apps/api; US-004 -> US-005 in apps/web. US-003 is independent of the runner chain; cross-chain compatibility is through the optional usage-line field, not an added story dependency. Done means runner enrichment, tolerant API parsing, transactional accumulation and detail/list reads, plus localized header/list display and unchanged real-cost behavior.\n\nNavigation and architecture: codebase-memory MCP is unavailable in this session, so discovery used direct reads and targeted Grep/Glob; no graph results or runtime verification are claimed. The web framework detection in the supplied context is wrong: apps/web/nuxt.config.ts:2 imports defineNuxtConfig from nuxt/config and apps/web/components/fleet/threads/ThreadHeader.vue:1 is a Vue SFC. Follow Nuxt/Vue/Jest patterns, not Next.js. The runner is Bun ESM with bun:test (apps/runner/package.json:5,30); the API is NestJS/Fastify with Prisma and Vitest (app-specific context .nax/mono/apps/api/context.md:29). Read the matching app context when implementing. This is an additive enhancement of the existing thread stream, not a new endpoint, wire protocol version, event type, pricing service or client-generation architecture.\n\nUS-001 dependency and module findings: apps/runner/package.json:39 already pins @nathapp/nax-agent and @nathapp/nax-agent-acp to exactly 0.96.0, so do not bump either or follow the stale 0.95.5 note in .nax/mono/apps/runner/context.md:77. bun.lock:845 records nax-agent depending on nax-ai 0.96.0; bun.lock:849 already resolves that nax-ai version. Add only @nathapp/nax-ai: 0.96.0 to runner dependencies, then bun install at the workspace so it is directly linked and recorded without unrelated package version changes. Published runner builds externalize npm dependencies, making the direct dependency necessary (.nax/mono/apps/runner/context.md:17). apps/runner/src/thread/session-factory.ts:1 uses public nax-agent exports and :157 forwards the pinned ACP agent/model/effort; no session-factory behavior needs changing. apps/runner/src/thread/native-models.ts:43 demonstrates stripping a terminal bracket suffix but currently reads nax native model configuration, so reuse only the suffix convention, not its configuration loading or provider-selection rules. ThreadAgent/ThreadBackend and ACP_MODEL_ID_RE are defined at packages/fleet-protocol/src/threads.ts:17,26,64. The new cost-estimate module should expose exactly the spec interfaces; provider priority is openai-codex before openai, native/no-model/Claude/Cursor do not query the catalog, and no alias/default-model substitution is allowed. Map cacheRead/cacheWrite to priceCall's cacheReadTokens/cacheWriteTokens without reimplementing pricing math. Memoize the catalog-loading promise, not just its resolved object. Public export availability is reported by the spec, not executed here; an inaccessible/non-public export is an implementation blocker to report, never a reason to import nax-agent/internal.\n\nUS-002 lifecycle and integration findings: ThreadHostDeps is the existing optional-injection seam at apps/runner/src/thread/thread-job-run.ts:93. Both successful session paths adopt opened.session and then transition RUNNING at :528-538 (REPO) and :624-634 (runProject, also WORKSPACE). Insert the awaited prepareEstimate(thread) immediately after adoption on both paths, before RUNNING and stream availability: preparing after writeMcpStatus/writeTodoList would race accepted THREAD_INPUT. There is also a RUNNING transition for non-session actions at :418; do not accidentally add catalog preparation to publish/discard actions. consume at :1281 currently passes events directly to writer.event, validates finite nonnegative event.costUsd, adds only that value to spent, and requests cost_cap at :1290. Enrich only the serialized unpriced usage copy; never mutate the source event, change costSource, substitute estimatedCostUsd for costUsd, or remove the existing malformed-event guard. ThreadEventWriter's extensible ThreadSessionRecord and ThreadSessionEvent accept unknown fields (apps/runner/src/thread/thread-event-writer.ts:62-80), so writer/protocol changes are unnecessary. The stream registration and initial turn are at thread-job-run.ts:1120-1149. New async preparation introduces a cancellation/halt window; preserve existing startup/cleanup semantics and avoid resurrecting a stopped run. Loader rejection must remain nonfatal and warn once; a lookup miss warns once per run/model; ineligible backends neither load nor warn. Production ThreadRunSetup host wiring at apps/runner/src/daemon/daemon.ts:400 has no catalog override and needs no edit: the run supplies its own default. Supervisor constructs ThreadJobRun at apps/runner/src/supervisor/supervisor.ts:150. The run-test pattern apps/runner/test/unit/thread-todo.spec.ts:81-135 uses injected sessions/credentials/git, real temp stream files, a real in-memory Journal, a manual clock and waitFor; adapt it to read the serialized usage lines and journal transitions rather than testing private consume alone. Test both REPO and PROJECT/WORKSPACE startup paths. Assertions inside callbacks swallowed by production try/catch are not proof; record observations and assert outside.\n\nUS-003 parser findings: UsageThreadLine is at apps/api/src/fleet/threads/ingest/thread-line.ts:42; parseUsage at :335 validates required turn/round/token/cost fields, permits optional cache fields and known costSource, constructs a new bounded line and stamps a valid timestamp. Add optional estimatedCostUsd to that constructed line only for unpriced finite numeric values in [0,10000]. Existing MAX_COST_USD at :255 is 999999.99999999 and is inappropriate for this new six-decimal column. Keep validation of all pre-existing fields unchanged. Rejecting the entire usage line for a malformed optional estimate would lose valid tokens and is forbidden. parseTurnEnd at :354 is unchanged. Follow the Vitest parser pattern apps/api/src/fleet/threads/ingest/thread-todo-line.spec.ts:1-20. Nonfinite numeric input can be exercised with a raw JSON exponent such as 1e999, because JSON.stringify(NaN/Infinity) produces null. No auth, route or fleet-protocol runtime import is needed.\n\nUS-004 persistence and read findings: ChatThread currently has maxCostUsd/costUsd Decimal(12,4), tokens JSON and optional todos JSON (apps/api/prisma/schema.prisma:1535-1559); ChatMessage real cost remains separate at :1609. Add nullable estimatedCostUsd Decimal(12,6) without a default or backfill in migration 20261231090000_thread_cost_estimate. Generate Prisma client with the repository's existing db:generate workflow before compiling consumers; imports must remain from src/generated/prisma/client, never @prisma/client. PrismaThreadIngestRepository.fold locks FleetJob then ChatThread FOR UPDATE inside txManager.run (apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts:107-120), dispatches usage lines through foldUsage (:190), and commits ThreadIngestCursor with the folds (:230). foldUsage at :288 first requires an assistant message, skips absent turns, inserts FleetCostEvent only for non-unpriced sources, updates message usage and then reads/updates thread tokens (:311-317). Extend that existing thread select/update with Decimal accumulation when source is unpriced and estimate >0. Treat null as Decimal zero and clamp the sum to Decimal('999999.999999') before storage; do not use nullable increment, floats, four-place rounding or another cost-ledger row. Preserve skipped/costChanged/changed behavior, existing message usage/costSource semantics and token accounting. foldTurnEnd at :320 and rederiveCosts at :372 must not gain estimate logic. An unpriced estimate must not trigger cost rederivation, budget evaluation, analytics or spend events. ThreadIngestor.catchUp serializes reads under the log-store lock and resumes from the committed cursor (apps/api/src/fleet/threads/ingest/thread-ingestor.ts:31-40); exactly-once behavior is this existing append/cursor transaction contract, not a new deduplication key in foldUsage. Do not test replay safety by blindly calling fold twice with the same already-consumed batch; test catchUp reading the same stored bytes. Overflow must never leave the cursor stuck, including the line-by-line retry path at thread-ingestor.ts:74-97.\n\nAPI read seam: ChatThreadRecord at apps/api/src/fleet/threads/domain/chat-thread.domain.ts:126 is shared by typed fixtures, so its estimate is optional string|null. PrismaChatThreadRepository.list/get at apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:238-255 both return private mapThread (:1382); add row.estimatedCostUsd?.toString() ?? null there, not a second controller serializer. ThreadsService.list/get pass through repository records (apps/api/src/fleet/threads/threads.service.ts:103-116). ThreadDto at apps/api/src/fleet/threads/dto/thread.dto.ts:39 exposes real cost at :55-57 and ThreadDetailDto extends it at :147; add the required nullable estimate property and exact spec description. Regenerate root openapi.json with bun run api:export-spec (root package.json:20); review ThreadDto and inherited detail schemas (openapi.json:28929,29311). Do not manually edit generated clients. No CLI feature behavior is requested. Mapping unit tests can mirror the stub-Prisma get() approach in apps/api/src/fleet/threads/ingest/thread-todo-fold.spec.ts:23-42 or prisma-chat-thread.repository.spec.ts. The new DB suite should adapt apps/api/test/integration/fleet/thread-todos.integration.spec.ts:1-103 (shared DB gate, bootHttpApp, seedThreadJobFor, parseThreadLine, withTestActor, LogStore and catchUp) and its two authenticated GET assertions at :209-230. Keep existing authorization/context infrastructure intact; this story does not change access rules. Run DB specs outside NAX_SANDBOXED with KODA_DB_TESTS=1 via scoped host testing; a skip is not verification. Use the test Postgres or configured private container, never an inherited production DATABASE_URL; DB-mode suites reset their DB and must not run concurrently against one database.\n\nUS-005 web findings: apps/web/lib/thread-types.ts:192 defines the hand-written ThreadDto with costUsd and tokens at :213-215; add optional estimatedCostUsd string|null for old API compatibility. apps/web/lib/thread-view.ts:173 implements isUnmeteredThread as ACP && Number(costUsd)===0 && nonnull tokens && input+output>0; it must remain unchanged, including its input/output-only token eligibility. costText at :184 delegates existing cost/cap formatting to usd and is unchanged. The new helper validates a plain decimal string, returns null unless an eligible unmetered thread has positive estimate, uses exact decimal-string/integer-cent half-up rounding at 0.005, displays <$0.01 for positive smaller amounts, and never adds thousands grouping. Do not use Number(x).toFixed(2) or change shared real-money formatting: this special display rounding is only for the notional estimate. Current unmetered branches are apps/web/components/fleet/threads/ThreadHeader.vue:45 and ThreadListTable.vue:96; introduce the estimate span inside that display decision, retain both original fallback/hint and metered costText behavior, and use interpolation/title attributes rather than markup injection. The components are shared by project and personal pages (apps/web/pages/[project]/threads/[id].vue:166, apps/web/pages/threads/[id].vue:141, apps/web/pages/[project]/threads/index.vue:97 and apps/web/pages/threads/index.vue:104), so all scopes benefit without page changes or extra polling. Current locale keys are apps/web/i18n/locales/en.json:1494-1495 and zh.json:1494-1495; add estimated and estimatedHint alongside them with the exact supplied English/Chinese text. Mount tests should use actual locale trees via localeI18n from apps/web/tests/components/thread-approval-card.spec.ts:18-34, not a stub that merely echoes keys. Existing regressions include tests/lib/thread-view.spec.ts, tests/components/thread-list-table.spec.ts:211-232 (cost/cap header and column behavior), tests/components/thread-timeline.spec.ts:441 (unchanged native cost display), and project/workspace page mounts. This feature changes only cost text inside existing spans, not layout/navigation/tokens or the ticket board.\n\nMigration, rollout and risk summary: apply the nullable schema migration and regenerate Prisma before deploying the API that selects the new column; old rows remain null. Export the OpenAPI contract after DTO changes. Runner and web may roll independently of each other: old APIs discard the extra optional log field and old payloads keep Not metered in the new UI; usage already ingested will not be backfilled. Deploying the API before new runner usage avoids losing prospective estimates. Runner installation must include the new direct dependency. Rates are a bundled catalog snapshot, not actual subscription charges or configured overrides, so both labels and cap-ignored hint are essential. Main regression risks are starting a turn before rate preparation, failing or warning on ineligible backends, losing tokens by rejecting optional data, nullable Decimal increment, saturation/precision errors stalling ingest, double accumulation outside cursor semantics, accidental spend-ledger coupling, and binary rounding at half a cent. Feature-local context dependency notes are an explicit post-run human follow-up under .nax, followed by nax generate; do not modify generated AGENTS files. This PRD only was authored; no implementation changes, builds, package installs, generated exports or tests were executed during planning. Refine audit against .nax/features/thread-cost-estimate/spec.md: all 49 numbered spec ACs remain required in their original stories, with compound assertions split but regression qualifiers retained. Spec-to-required-AC ledger: US-001 1-13 -> 1-13; US-002 1-5 -> 1-5, 6 -> 6/7, 7 -> 8/9/10, 8 -> 11/12, 9 -> 13, 10 -> 14; US-003 1-7 -> 1-7; US-004 1 -> 1, 2 -> 2, 3 -> 3/4, 4 -> 5, 5 -> 6, 6 -> 7, 7 -> 8, 8 -> 9, 9 -> 10, 10 -> 11/12; US-005 1 -> 1, 2 -> 2, 3 -> 3, 4 -> 4/5/6, 5 -> 7, 6 -> 8/9, 7 -> 10/11, 8 -> 12, 9 -> 13. Remaining required criteria cover the failure table, including explicit completed-turn output after catalog rejection; optional hardening stays suggested. All nine feature exclusions, five binding IDs/workdirs/dependency arrays, spec-recommended context files and declared new outputs are preserved. Each story has observable negative and compatibility assertions. The audit tightened ambiguous split-AC preconditions and removed vacuous event wording; it reduced US-002 and US-004 complexity to medium because both reuse existing seams, retaining the session-lifecycle strategy override only for US-002. US-004 uses tdd-simple with actual DB integration testing, not a new transaction or security design. This was a static audit, not an executed verification suite.",
+  "outOfScope": [
+    "The estimate is never a cost: no `FleetCostEvent` row, no change to `ChatThread.costUsd` or `ChatMessage.costUsd`, no spending-cap, budget, analytics, cost-report or job-cost change.",
+    "No per-message estimate: no `ChatMessage` column, no message DTO field and no estimate on message rows (ruled 2026-12-06; no message row shows a cost today).",
+    "The runner reads no nax `agent.native.catalogOverrides` and no other nax config for pricing; only the bundled `@nathapp/nax-ai` catalog is used (ruled 2026-12-06).",
+    "No estimate from an agent's default model when the thread pinned none, and no model alias table.",
+    "No estimate for native threads (always priced), `claude` threads (Claude Code reports its own cost) or `cursor` threads.",
+    "`turn_end` lines never carry or reconcile an estimate; `usage` lines are its only source.",
+    "No backfill of estimates for usage folded before this feature.",
+    "The thread pre-approval card (`ThreadPreApprovalCard.vue`) keeps showing `costUsd` only.",
+    "The `.nax/mono/apps/runner/context.md` dependency notes are updated by hand after the run if they list the runner's direct nax packages (the run cannot write under `.nax/`), followed by `nax generate`."
+  ],
+  "routingProfile": "native-codex-ds"
+}

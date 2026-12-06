@@ -27766,6 +27766,11 @@
           "costUsd": {
             "type": "string"
           },
+          "estimatedCostUsd": {
+            "type": "string",
+            "nullable": true,
+            "description": "API-price estimate of usage the agent did not price (thread-cost-estimate); never counted as cost"
+          },
           "tokens": {
             "type": "object",
             "nullable": true
@@ -28053,6 +28058,7 @@
           "skills",
           "maxCostUsd",
           "costUsd",
+          "estimatedCostUsd",
           "tokens",
           "specPath",
           "pendingQuestion",
@@ -28287,6 +28293,11 @@
           },
           "costUsd": {
             "type": "string"
+          },
+          "estimatedCostUsd": {
+            "type": "string",
+            "nullable": true,
+            "description": "API-price estimate of usage the agent did not price (thread-cost-estimate); never counted as cost"
           },
           "tokens": {
             "type": "object",
@@ -28621,6 +28632,7 @@
           "skills",
           "maxCostUsd",
           "costUsd",
+          "estimatedCostUsd",
           "tokens",
           "specPath",
           "pendingQuestion",
@@ -28997,6 +29009,11 @@
           "costUsd": {
             "type": "string"
           },
+          "estimatedCostUsd": {
+            "type": "string",
+            "nullable": true,
+            "description": "API-price estimate of usage the agent did not price (thread-cost-estimate); never counted as cost"
+          },
           "tokens": {
             "type": "object",
             "nullable": true
@@ -29269,6 +29286,7 @@
           "skills",
           "maxCostUsd",
           "costUsd",
+          "estimatedCostUsd",
           "tokens",
           "specPath",
           "pendingQuestion",
@@ -29378,6 +29396,11 @@
           },
           "costUsd": {
             "type": "string"
+          },
+          "estimatedCostUsd": {
+            "type": "string",
+            "nullable": true,
+            "description": "API-price estimate of usage the agent did not price (thread-cost-estimate); never counted as cost"
           },
           "tokens": {
             "type": "object",
@@ -29697,6 +29720,7 @@
           "skills",
           "maxCostUsd",
           "costUsd",
+          "estimatedCostUsd",
           "tokens",
           "specPath",
           "pendingQuestion",

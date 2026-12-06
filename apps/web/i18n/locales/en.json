@@ -1493,6 +1493,8 @@
         "tokens": "tokens",
         "unmetered": "Not metered",
         "unmeteredHint": "This agent does not report cost, so the cost cap does not apply.",
+        "estimated": "{amount} estimated",
+        "estimatedHint": "Estimated at API prices from the tokens this agent reported. This agent does not report its own cost, so the cost cap does not apply.",
         "status": {
           "errored": "Errored",
           "cancelled": "Cancelled",

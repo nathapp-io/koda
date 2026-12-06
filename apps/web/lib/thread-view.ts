@@ -180,6 +180,28 @@ export function isUnmeteredThread(thread: Pick<ThreadDto, 'backend' | 'costUsd' 
     && thread.tokens.input + thread.tokens.output > 0
 }
 
+/**
+ * Format a positive plain-decimal estimate for an unmetered thread. Decimal rounding is performed in integer cents
+ * with half-up semantics; no floating-point conversion or thousands grouping is used.
+ */
+export function estimatedCostText(
+  thread: Pick<ThreadDto, 'backend' | 'costUsd' | 'tokens' | 'estimatedCostUsd'>,
+): string | null {
+  if (!isUnmeteredThread(thread) || typeof thread.estimatedCostUsd !== 'string') return null
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(thread.estimatedCostUsd)
+  if (!match) return null
+
+  const fraction = match[2] ?? ''
+  const cents = BigInt(match[1]) * 100n + BigInt((fraction.slice(0, 2) + '00').slice(0, 2))
+  const hasPositiveValue = BigInt(match[1]) > 0n || /[1-9]/.test(fraction)
+  if (!hasPositiveValue) return null
+  const rounded = cents + ((fraction[2] ?? '0') >= '5' ? 1n : 0n)
+  if (rounded === 0n) return '<$0.01'
+  const dollars = rounded / 100n
+  const remainder = String(rounded % 100n).padStart(2, '0')
+  return `~$${dollars}.${remainder}`
+}
+
 /** Thread money exactly as received through usd(): `'1.25'`/`'5'` stay `'$1.25'`/`'$5'` (A7). */
 export function costText(thread: Pick<ThreadDto, 'costUsd' | 'maxCostUsd'>): string {
   return `${usd(thread.costUsd)} / ${usd(thread.maxCostUsd)}`

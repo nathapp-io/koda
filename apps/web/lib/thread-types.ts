@@ -210,6 +210,8 @@ export interface ThreadDto {
   skills: ThreadSkillSource[]
   maxCostUsd: string
   costUsd: string
+  /** API-price estimate of unpriced usage; optional for older API payloads. */
+  estimatedCostUsd?: string | null
   tokens: ThreadTokens | null
   specPath: string | null
   pendingQuestion: ThreadPendingQuestion | null
