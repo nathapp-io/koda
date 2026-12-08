@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T12:43:40.480Z",
+  "updatedAt": "2026-12-08T12:48:28.666Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1194,14 +1194,17 @@
       "dependencies": [
         "US-018"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "State-dependent UI availability and ARIA wiring reuse existing send-hint behavior; no new authorization or transport logic."
+        "reasoning": "State-dependent UI availability and ARIA wiring reuse existing send-hint behavior; no new authorization or transport logic.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadComposer.vue",
@@ -1226,7 +1229,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c549833ccb3f7b158b9f5a79db40ad16e5c497b1"
     },
     {
       "id": "US-020",
