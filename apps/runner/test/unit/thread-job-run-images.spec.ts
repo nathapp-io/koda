@@ -59,6 +59,8 @@ function setup(options: {
   /** Holds every fetch open until `fetchGate.resolve()`, so a test can stop the turn during the read (B3). */
   holdFetch?: boolean;
   initialImages?: ThreadImageRef[];
+  initialText?: string;
+  composer?: import('../../src/thread/session-factory').SessionMcpComposer;
 } = {}) {
   const root = join(import.meta.dir, `.thread-job-run-images-${crypto.randomUUID()}`);
   roots.push(root);
@@ -70,9 +72,9 @@ function setup(options: {
   const thread: ThreadAssign = {
     threadId: 'thread-1', action: 'SESSION', feature: 'brainstorm-x', resume: false,
     instructions: 'be helpful', backend: { kind: 'native', model: 'minimax/MiniMax-M3' }, skills: [],
-    initialMessage: options.initialImages === undefined
+    initialMessage: options.initialImages === undefined && options.initialText === undefined
       ? null
-      : { messageId: 'm1', text: 'hi', images: options.initialImages },
+      : { messageId: 'm1', text: options.initialText ?? 'hi', images: options.initialImages },
   };
   const assign = assignFor('THREAD', { jobId, ref: 'refs/heads/base-for-thread', approvalTimeoutSec: 321, thread });
   journal.insertJob({ assign, leaseEpoch, repoKey: 'acme/app', jobDir });
@@ -105,7 +107,7 @@ function setup(options: {
     answer: () => 'accepted', cancel: () => undefined, close: async () => undefined,
   };
   const host = {
-    sessions: { async open() { return { ok: true as const, session, resumed: false }; } },
+    sessions: { async open() { return { ok: true as const, session, resumed: false, ...(options.composer === undefined ? {} : { mcp: { status: { servers: [], withheld: [] }, close: async () => undefined, composer: options.composer } }) }; } },
     credentials: {
       async acquire() { return { ok: true as const, credentials: { helper: '/job/git-cred', binDir: null } }; },
       async release() {},
@@ -179,6 +181,31 @@ async function linesWith(context: Context, type: string, timeoutMs = 2_000): Pro
 }
 
 afterAll(async () => { await Promise.all(roots.map((path) => rm(path, { recursive: true, force: true }))); });
+
+describe('ThreadJobRun prompt images and initial prompt (US-015)', () => {
+  function promptComposer(get: (started?: () => void) => Promise<unknown>): import('../../src/thread/session-factory').SessionMcpComposer {
+    return {
+      model: 'openai/gpt-x', workdir: '/work',
+      prompts: { ids: ['docs'], async entries() { return [{ name: 'review', arguments: [] }]; }, async get(_id: string, _cwd: string, _name: string, _args: Record<string, string>) { return get(); } },
+      resources: { ids: [], async entries() { return []; }, async read() { throw new Error('unused'); } },
+    } as unknown as import('../../src/thread/session-factory').SessionMcpComposer;
+  }
+
+  test('US-015 AC-7-9: stop while prompt get is pending discards expansion and refusal', async () => {
+    const gate = deferred(); const startedGet = deferred();
+    const composer = promptComposer(async () => { startedGet.resolve(); await gate.promise; return { ok: false, reason: 'boom' }; });
+    const ctx = setup({ composer }); const { started } = await running(ctx);
+    try {
+      ctx.run.command('THREAD_INPUT', { messageId: 'prompt-stop', text: '/docs:review' });
+      await startedGet.promise;
+      ctx.run.command('THREAD_STOP_TURN', {}); gate.resolve(); await Bun.sleep(30);
+      const lines = (await streamLines(ctx)) ?? [];
+      expect(ctx.sent).toEqual([]);
+      expect(lines.some((line) => line.type === 'input_expanded' && line.messageId === 'prompt-stop')).toBe(false);
+      expect(lines.some((line) => line.type === 'turn_end' && line.status === 'errored')).toBe(false);
+    } finally { ctx.run.halt(); await started; ctx.journal.close(); }
+  });
+});
 
 describe('ThreadJobRun images on the turn (US-012)', () => {
   test('US-012 AC-4: a THREAD_INPUT with two images fetches each one and sends them with the text', async () => {

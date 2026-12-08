@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AgentSession, EmbedderTool, SendInput, SessionEvent } from '@nathapp/nax-agent';
+import { validateImageAttachments, type AgentSession, type EmbedderTool, type SendInput, type SessionEvent } from '@nathapp/nax-agent';
 import { THREAD_LIMITS, type ChatThreadKind, type StateEventPayload, type ThreadAssign, type ThreadCommandType, type ThreadImageRef, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
 import type { CredentialProvider, RepoCredentialProvider } from '../credentials/broker';
 import { buildProjectCodeTools, type ProjectCodePin } from './project-code/code-tools';
@@ -1224,6 +1224,7 @@ export class ThreadJobRun {
       this.trackedWeb?.recordMessage(text);
       let sendText = text;
       let promptRefusal: string | undefined;
+      let promptImages: SendInput['images'] = undefined;
       let refusalCode: 'images_refused' | 'mcp_prompt_refused' = 'images_refused';
       let expansionLine: {
         messageId: string;
@@ -1253,6 +1254,7 @@ export class ThreadJobRun {
             refusalCode = 'mcp_prompt_refused';
           } else {
             sendText = prepared.message;
+            promptImages = prepared.images;
             expansionLine = { messageId, prompt: { serverId, name: prompt }, mentions: [] };
           }
         } else {
@@ -1271,9 +1273,21 @@ export class ThreadJobRun {
       }
       // US-012: the images are read before the session is asked to send, so a model that cannot read them, a read
       // the API refuses and bytes that do not match their checksum all refuse the turn instead of dropping them.
-      const plan = promptRefusal === undefined
+      let plan: TurnSendPlan = promptRefusal === undefined
         ? await this.turnSendPlan(session, images, turn.signal)
-        : { ok: false as const, reason: promptRefusal };
+        : { ok: false, reason: promptRefusal };
+      if ('ok' in plan && plan.ok && promptImages !== undefined && promptImages.length > 0) {
+        const combined = [...(plan.input?.images ?? []), ...promptImages];
+        const invalid = validateImageAttachments(combined);
+        if (invalid !== undefined) {
+          // The prompt's own images are already prepared by nax; a combined-list refusal uses the same public prefix.
+          promptRefusal = `images not sent: ${invalid}`;
+          refusalCode = 'images_refused';
+          plan = { ok: false, reason: promptRefusal };
+        } else {
+          plan = { ok: true, input: { images: combined } };
+        }
+      }
       // Fix round 1 (F1): a run that stopped while the plan was being made reads nothing for it and has nothing left
       // to re-arm.
       if (!this.accepting()) return;
