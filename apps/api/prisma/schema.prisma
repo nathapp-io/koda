@@ -274,7 +274,9 @@ model Project {
 /// repository are not here: they come only from a commit's `.nax/config.json`.
 ///
 /// `headers` are not secrets — a token belongs in the vault under `mcp-<serverId>`, named by
-/// `tokenHeader` and sent as `tokenScheme` says. `allowedTools` null means every tool the server lists;
+/// `tokenHeader` and sent as `tokenScheme` says. `transport` is how the endpoint is spoken to: `http`
+/// (streamable HTTP) or `sse`; it is part of the endpoint, so changing it invalidates the approvals
+/// gathered against the old one. `allowedTools` null means every tool the server lists;
 /// `approvedTools` maps a tool name to the schema hash a human approved; `readOnlyTools` are the
 /// approved names the project allows in a read-only thread; `pendingTools` are the withheld
 /// discoveries ingest records (`{ name, reason, schemaHash, description, at }[]`).
@@ -287,6 +289,8 @@ model ProjectMcpServer {
   headers       Json     @default("{}")
   tokenHeader   String?
   tokenScheme   String   @default("bearer")
+  /// thread-mcp US-002: `http` (streamable HTTP) or `sse`. A String column, like `tokenScheme`.
+  transport     String   @default("http")
   allowedTools  Json?
   timeoutMs     Int      @default(60000)
   enabled       Boolean  @default(true)

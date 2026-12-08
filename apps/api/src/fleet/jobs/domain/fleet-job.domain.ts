@@ -409,6 +409,10 @@ export interface ProjectWebSettings {
 
 /** Non-secret MCP settings carried in a native SESSION ASSIGN. */
 export interface ProjectMcpForAssign {
+  /**
+   * thread-mcp US-002: an `sse` server's entry carries `transport: 'sse'`; an `http` one carries no `transport`,
+   * because absent means streamable HTTP to every reader.
+   */
   servers: ThreadMcpServerAssign[];
   privateHosts: string[];
 }

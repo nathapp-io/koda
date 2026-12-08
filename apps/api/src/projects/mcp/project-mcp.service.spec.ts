@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ValidationAppException } from '@nathapp/nestjs-common';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { PROJECT_MCP_SERVERS_MAX, type ProjectMcpServer } from './project-mcp.domain';
 import { ProjectMcpService } from './project-mcp.service';
@@ -26,6 +27,8 @@ const server = (over: Partial<ProjectMcpServer> = {}): ProjectMcpServer => ({
   headers: Object.assign(Object.create(null) as Record<string, string>, { 'X-Org': 'koda' }),
   tokenHeader: null,
   tokenScheme: 'bearer',
+  // thread-mcp US-002: the generated row type requires the column, so the fixture carries its default.
+  transport: 'http',
   allowedTools: null,
   timeoutMs: 60_000,
   enabled: true,
@@ -124,6 +127,23 @@ describe('ProjectMcpService.update — the endpoint decision is taken on the loc
     const { service, repository } = fixture(null);
 
     await expect(service.update('p1', 'docs', { timeoutMs: 30_000 })).rejects.toThrow(/projects\.mcpServerNotFound/);
+    expect(repository.patch).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectMcpService.update — the transport (thread-mcp US-002)', () => {
+  /**
+   * A patch reaches `update` from two places: the HTTP pipe, which runs the DTO, and a replay path that re-parses a
+   * frozen body without it. The service is therefore the last gate on `transport`, and it must refuse a value the
+   * DTO would have refused identically — the same 400 naming the field, and no write.
+   */
+  it('refuses a transport the DTO does not know, naming the field, and writes nothing', async () => {
+    const { service, repository } = fixture(server());
+
+    const attempt = service.update('p1', 'docs', { transport: 'ftp' as never });
+
+    await expect(attempt).rejects.toBeInstanceOf(ValidationAppException);
+    await expect(attempt).rejects.toMatchObject({ httpStatus: 400, args: { field: 'transport' } });
     expect(repository.patch).not.toHaveBeenCalled();
   });
 });

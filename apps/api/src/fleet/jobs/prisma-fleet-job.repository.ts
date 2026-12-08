@@ -127,8 +127,8 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
         orderBy: { serverId: 'asc' },
         take: PROJECT_MCP_SERVERS_MAX,
         select: {
-          serverId: true, url: true, headers: true, tokenHeader: true, tokenScheme: true, allowedTools: true,
-          timeoutMs: true, instructions: true, approvedTools: true, readOnlyTools: true,
+          serverId: true, url: true, headers: true, tokenHeader: true, tokenScheme: true, transport: true,
+          allowedTools: true, timeoutMs: true, instructions: true, approvedTools: true, readOnlyTools: true,
         },
       }),
       this.db.instanceSecuritySetting.findUnique({ where: { id: 'default' }, select: { mcpPrivateHosts: true } }),
@@ -140,6 +140,9 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
         headers: stringRecord(server.headers),
         tokenHeader: server.tokenHeader,
         tokenScheme: server.tokenScheme as ThreadMcpServerAssign['tokenScheme'],
+        // thread-mcp US-002: only `sse` is projected. The field means "not streamable HTTP", so an `http`
+        // server's entry carries no `transport` at all and reads the same on a runner that predates it.
+        ...(server.transport === 'sse' ? { transport: 'sse' as const } : {}),
         allowedTools: stringList(server.allowedTools),
         timeoutMs: server.timeoutMs,
         instructions: server.instructions,

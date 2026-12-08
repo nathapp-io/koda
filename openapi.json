@@ -30070,6 +30070,14 @@
             ],
             "type": "string"
           },
+          "transport": {
+            "enum": [
+              "http",
+              "sse"
+            ],
+            "type": "string",
+            "description": "How the endpoint is spoken to"
+          },
           "allowedTools": {
             "nullable": true,
             "description": "null offers every tool the server lists",
@@ -30109,6 +30117,11 @@
               "type": "object"
             }
           },
+          "endpointChangedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601: when the endpoint last changed; null when never"
+          },
           "updatedAt": {
             "type": "string",
             "description": "ISO 8601"
@@ -30119,6 +30132,7 @@
           "url",
           "headers",
           "tokenScheme",
+          "transport",
           "timeoutMs",
           "enabled",
           "approvedTools",
@@ -30158,6 +30172,14 @@
             ],
             "type": "string",
             "description": "How the token is written into that header"
+          },
+          "transport": {
+            "enum": [
+              "http",
+              "sse"
+            ],
+            "type": "string",
+            "description": "How the endpoint is spoken to; absent means http"
           },
           "allowedTools": {
             "nullable": true,
@@ -30217,6 +30239,14 @@
               "raw"
             ],
             "type": "string"
+          },
+          "transport": {
+            "enum": [
+              "http",
+              "sse"
+            ],
+            "type": "string",
+            "description": "How the endpoint is spoken to; a change is an endpoint change"
           },
           "allowedTools": {
             "nullable": true,
