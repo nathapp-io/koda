@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T10:44:35.560Z",
+  "updatedAt": "2026-12-08T11:04:53.164Z",
   "userStories": [
     {
       "id": "US-001",
@@ -609,14 +609,17 @@
       "dependencies": [
         "US-008"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "New shared-library access abstraction, independent concurrent deadline and abort cleanup cross a session eligibility and diagnostic-redaction boundary."
+        "reasoning": "New shared-library access abstraction, independent concurrent deadline and abort cleanup cross a session eligibility and diagnostic-redaction boundary.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/thread/mcp/session-mcp.ts",
@@ -642,7 +645,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "616aa9e54755ac661a21d197e764f5f8df715822"
     },
     {
       "id": "US-010",
