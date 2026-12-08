@@ -1,4 +1,4 @@
-import { THREAD_PR_LIMITS, THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
+import { THREAD_MCP_CATALOG_LIMITS, THREAD_PR_LIMITS, THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
 import type { ThreadMode, ThreadPrError, ThreadPublishedPr } from '../../common/thread-jobs';
 import { PENDING_APPROVAL_LIMITS } from '../domain/pending-approvals';
 
@@ -147,7 +147,7 @@ export interface SessionFailedThreadLine {
 export interface McpStatusThreadServerEntry {
   id: string;
   source: 'repo' | 'project';
-  transport: 'stdio' | 'http';
+  transport: 'stdio' | 'http' | 'sse';
   state: 'attached' | 'dropped';
   reason?: string;
 }
@@ -184,6 +184,15 @@ export interface McpStatusThreadLine {
   withheldOmitted?: number;
   servers: McpStatusThreadServerEntry[];
   withheld: McpStatusThreadWithheldEntry[];
+}
+
+export interface McpCatalogThreadLine {
+  type: 'mcp_catalog';
+  at: string;
+  serverId: string;
+  resources: { uri: string; name: string; description?: string; mimeType?: string }[];
+  prompts: { name: string; description?: string; arguments: { name: string; description?: string; required: boolean }[] }[];
+  truncated?: true;
 }
 
 export type AssistantThreadLine = TurnStartThreadLine | TextDeltaThreadLine | StreamResetThreadLine | UsageThreadLine | TurnEndThreadLine;
@@ -230,7 +239,7 @@ export interface DiscardFailedThreadLine {
 
 export type WriteThreadLine = WriteDocThreadLine | PublishedThreadLine | PublishFailedThreadLine | DiscardedThreadLine | DiscardFailedThreadLine;
 
-export type ThreadLine = InputConsumedThreadLine | SteerResultThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | TodoListThreadLine | McpStatusThreadLine | WriteThreadLine;
+export type ThreadLine = InputConsumedThreadLine | SteerResultThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | TodoListThreadLine | McpStatusThreadLine | McpCatalogThreadLine | WriteThreadLine;
 export type ParsedThreadLine = ThreadLine | { bad: true } | { ignored: true };
 
 /**
@@ -401,7 +410,7 @@ const MCP_DESCRIPTION_MAX = 500;
 const MCP_REASON_MAX = 300;
 const MCP_SCHEMA_HASH_RE = /^[0-9a-f]{16}$/;
 const MCP_SOURCES: ReadonlySet<unknown> = new Set(['repo', 'project']);
-const MCP_TRANSPORTS: ReadonlySet<unknown> = new Set(['stdio', 'http']);
+const MCP_TRANSPORTS: ReadonlySet<unknown> = new Set(['stdio', 'http', 'sse']);
 const MCP_STATES: ReadonlySet<unknown> = new Set(['attached', 'dropped']);
 const MCP_LOCK_REASONS: ReadonlySet<unknown> = new Set(['absent-from-lock', 'schema-changed']);
 const TODO_MAX_ITEMS = 30;
@@ -513,6 +522,57 @@ function parseMcpEntries<T>(value: unknown, parse: (entry: unknown) => T | null,
     if (kept.length === max) break;
   }
   return kept;
+}
+
+function parseMcpCatalog(value: Record<string, unknown>): McpCatalogThreadLine | { bad: true } {
+  if (!isNonEmptyString(value.serverId, Number.MAX_SAFE_INTEGER)) return { bad: true };
+  const limits = THREAD_MCP_CATALOG_LIMITS;
+  let truncated = value.truncated === true;
+  const bounded = (text: string, max: number): string => {
+    if ([...text].length > max) truncated = true;
+    return cutTo(text, max);
+  };
+  const resources: McpCatalogThreadLine['resources'] = [];
+  if (Array.isArray(value.resources)) {
+    for (const row of value.resources) {
+      if (!isRecord(row) || !isNonEmptyString(row.uri, Number.MAX_SAFE_INTEGER) || !isNonEmptyString(row.name, Number.MAX_SAFE_INTEGER)) continue;
+      if (row.description !== undefined && !isString(row.description)) continue;
+      if (row.mimeType !== undefined && !isString(row.mimeType)) continue;
+      resources.push({ uri: bounded(row.uri, limits.uriMaxChars), name: bounded(row.name, limits.nameMaxChars),
+        ...(isString(row.description) ? { description: bounded(row.description, limits.descriptionMaxChars) } : {}),
+        ...(isString(row.mimeType) ? { mimeType: bounded(row.mimeType, limits.descriptionMaxChars) } : {}) });
+    }
+  }
+  const prompts: McpCatalogThreadLine['prompts'] = [];
+  if (Array.isArray(value.prompts)) {
+    for (const row of value.prompts) {
+      if (!isRecord(row) || !isNonEmptyString(row.name, Number.MAX_SAFE_INTEGER)) continue;
+      if (row.description !== undefined && !isString(row.description)) continue;
+      const args: McpCatalogThreadLine['prompts'][number]['arguments'] = [];
+      if (Array.isArray(row.arguments)) {
+        for (const arg of row.arguments) {
+          if (!isRecord(arg) || !isNonEmptyString(arg.name, Number.MAX_SAFE_INTEGER) || typeof arg.required !== 'boolean') continue;
+          if (arg.description !== undefined && !isString(arg.description)) continue;
+          args.push({ name: bounded(arg.name, limits.nameMaxChars), ...(isString(arg.description) ? { description: bounded(arg.description, limits.descriptionMaxChars) } : {}), required: arg.required });
+        }
+      }
+      if (args.length > limits.maxArguments) { args.length = limits.maxArguments; truncated = true; }
+      prompts.push({ name: bounded(row.name, limits.nameMaxChars), ...(isString(row.description) ? { description: bounded(row.description, limits.descriptionMaxChars) } : {}), arguments: args });
+    }
+  }
+  if (resources.length > limits.maxResources) { resources.length = limits.maxResources; truncated = true; }
+  if (prompts.length > limits.maxPrompts) { prompts.length = limits.maxPrompts; truncated = true; }
+  if (resources.length !== (Array.isArray(value.resources) ? value.resources.filter((row) => isRecord(row) && isNonEmptyString(row.uri, Number.MAX_SAFE_INTEGER) && isNonEmptyString(row.name, Number.MAX_SAFE_INTEGER)).length : 0)) truncated = true;
+  if (prompts.length !== (Array.isArray(value.prompts) ? value.prompts.filter((row) => isRecord(row) && isNonEmptyString(row.name, Number.MAX_SAFE_INTEGER)).length : 0)) truncated = true;
+  const line: McpCatalogThreadLine = { type: 'mcp_catalog', at: isIsoDate(value.at) ? value.at : new Date().toISOString(), serverId: bounded(value.serverId, limits.nameMaxChars), resources, prompts };
+  if (truncated) line.truncated = true;
+  while (Buffer.byteLength(JSON.stringify(line), 'utf8') > limits.lineMaxBytes) {
+    if (line.resources.length > 0) line.resources.pop();
+    else if (line.prompts.length > 0) line.prompts.pop();
+    else return { bad: true };
+    line.truncated = true;
+  }
+  return line;
 }
 
 /** thread-mcp US-008: an `mcp_status` line, bounded and typed as the fold expects it. Never fatal. */
@@ -645,6 +705,8 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
       return parseTodoList(value) ?? { bad: true };
     case 'mcp_status':
       return parseMcpStatus(value);
+    case 'mcp_catalog':
+      return parseMcpCatalog(value);
     default:
       return { bad: true };
   }
