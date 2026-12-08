@@ -353,10 +353,25 @@ describeIntegration('fleet thread mcp_status ingest (PG, US-008)', () => {
     expect(await catalogOf(s.threadId)).toEqual(before);
   });
 
-  it('US-005 AC-7: caps a session at 50 distinct catalog servers', async () => {
+  it('US-005 AC-7: caps a session at 50 distinct catalog servers, including inherited property names', async () => {
     const s = await fresh('mcp-catalog-ac7');
-    await put(s, [started(), ...Array.from({ length: 51 }, (_, index) => catalogLine(`server-${index}`))]);
-    expect(Object.keys((await catalogOf(s.threadId)) ?? {})).toHaveLength(50);
+    await put(s, [started(), ...Array.from({ length: 50 }, (_, index) => catalogLine(`server-${index}`)), catalogLine('constructor')]);
+    const catalog = (await catalogOf(s.threadId)) ?? {};
+    expect(Object.keys(catalog)).toHaveLength(50);
+    expect(Object.hasOwn(catalog, 'constructor')).toBe(false);
+  });
+
+  it('US-005 handles unpaired surrogates in catalog fields without stalling ingestion', async () => {
+    const s = await fresh('mcp-catalog-unicode');
+    const malformed = `bad-\uD800-value`;
+    await expect(put(s, [started(), catalogLine(malformed,
+      [{ uri: `docs://${malformed}`, name: malformed, description: malformed, mimeType: malformed }],
+      [{ name: malformed, description: malformed, arguments: [{ name: malformed, description: malformed, required: true }] }],
+    )])).resolves.toBeDefined();
+    const entry = (await catalogOf(s.threadId))?.['bad-�-value'] as { resources: Array<Record<string, string>>; prompts: Array<Record<string, unknown>> };
+    expect(entry.resources[0]).toEqual({ uri: 'docs://bad-�-value', name: 'bad-�-value', description: 'bad-�-value', mimeType: 'bad-�-value' });
+    expect(entry.prompts[0]).toEqual({ name: 'bad-�-value', description: 'bad-�-value', arguments: [{ name: 'bad-�-value', description: 'bad-�-value', required: true }] });
+    expect(await prisma.threadIngestCursor.findUniqueOrThrow({ where: { jobId_leaseEpoch: { jobId: s.jobId, leaseEpoch: 1 } } })).toMatchObject({ skippedLines: 0 });
   });
 
   it('US-005 AC-8: catalog fold emits one thread live event', async () => {

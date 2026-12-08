@@ -39,6 +39,23 @@ const QUESTION_TEXT_MAX = 2048;
 /** A ThreadSession as stored in `ChatThread.session` (the API `session` JSON). */
 interface StoredSession { jobId: string; state: 'live' | 'closed' | 'failed'; resumed: boolean; contextReset: boolean; reason: string | null; at: string; stale?: true; kodaToolsUnavailableOn?: string; projectCodeUnavailableOn?: string; mcp?: ThreadMcpStatus; mcpCatalog?: Record<string, ThreadMcpCatalogEntry> }
 
+/** JSONB rejects lone UTF-16 surrogates; replace malformed code units while preserving valid pairs. */
+function wellFormedJsonString(value: string): string {
+  let result = '';
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        result += value[index] + value[index + 1];
+        index += 1;
+      } else result += '\uFFFD';
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) result += '\uFFFD';
+    else result += value[index];
+  }
+  return result;
+}
+
 /** Reads a message's stored `toolSummary` (JSON, written only by this fold) as its typed entries. */
 const readSummary = (json: Prisma.JsonValue | null): ToolSummaryEntry[] => (json as unknown as ToolSummaryEntry[] | null) ?? [];
 
@@ -680,14 +697,28 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     const previous = (await db.chatThread.findUnique({ where: { id: threadId }, select: { session: true } }))?.session as unknown as StoredSession | null | undefined;
     if (previous?.jobId !== batch.jobId) return false;
     const catalog = previous.mcpCatalog ?? {};
-    if (!(line.serverId in catalog) && Object.keys(catalog).length >= THREAD_MCP_CATALOG_LIMITS.maxServers) return false;
+    const serverId = wellFormedJsonString(line.serverId);
+    if (!Object.hasOwn(catalog, serverId) && Object.keys(catalog).length >= THREAD_MCP_CATALOG_LIMITS.maxServers) return false;
     const entry: ThreadMcpCatalogEntry = {
-      at: line.at,
-      resources: line.resources,
-      prompts: line.prompts,
+      at: wellFormedJsonString(line.at),
+      resources: line.resources.map((resource) => ({
+        uri: wellFormedJsonString(resource.uri),
+        name: wellFormedJsonString(resource.name),
+        ...(resource.description === undefined ? {} : { description: wellFormedJsonString(resource.description) }),
+        ...(resource.mimeType === undefined ? {} : { mimeType: wellFormedJsonString(resource.mimeType) }),
+      })),
+      prompts: line.prompts.map((prompt) => ({
+        name: wellFormedJsonString(prompt.name),
+        ...(prompt.description === undefined ? {} : { description: wellFormedJsonString(prompt.description) }),
+        arguments: prompt.arguments.map((argument) => ({
+          name: wellFormedJsonString(argument.name),
+          ...(argument.description === undefined ? {} : { description: wellFormedJsonString(argument.description) }),
+          required: argument.required,
+        })),
+      })),
       ...(line.truncated === true ? { truncated: true as const } : {}),
     };
-    const session: StoredSession = { ...previous, mcpCatalog: { ...catalog, [line.serverId]: entry } };
+    const session: StoredSession = { ...previous, mcpCatalog: { ...catalog, [serverId]: entry } };
     await db.chatThread.update({ where: { id: threadId }, data: { session: session as unknown as Prisma.InputJsonValue } });
     return true;
   }
