@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T12:12:46.823Z",
+  "updatedAt": "2026-12-08T12:27:54.211Z",
   "userStories": [
     {
       "id": "US-001",
@@ -970,14 +970,17 @@
       "dependencies": [
         "US-014"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "This increment reuses the existing image plan, upstream prompt preparation and US-013 stop fence; image concatenation and validation are bounded, with strict TDD retained for stopped-session input safety."
+        "reasoning": "This increment reuses the existing image plan, upstream prompt preparation and US-013 stop fence; image concatenation and validation are bounded, with strict TDD retained for stopped-session input safety.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-job-run.ts",
@@ -994,7 +997,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c988714418fa222a7ba9a1a9be0745247f4171af"
     },
     {
       "id": "US-016",
