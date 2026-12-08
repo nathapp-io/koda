@@ -40,7 +40,7 @@ import { buildProjectThreadTools, buildThreadTools } from './tools';
 import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
 import { prepareThreadWeb, trackThreadWeb, type TrackedThreadWeb, type ThreadWebOpened } from './web/thread-web-run';
 import { buildJobMcpInput, type RepoMcpReader } from './mcp/job-mcp-input';
-import { expandMcpMentions } from '@nathapp/nax-agent/mcp';
+import { expandMcpMentions, prepareMcpPrompt } from '@nathapp/nax-agent/mcp';
 import type { ThreadMcpInput } from './mcp/session-mcp';
 
 /** The thread stream file, inside the job's own `.jobs/<jobId>` directory. */
@@ -1223,26 +1223,57 @@ export class ThreadJobRun {
       // thread with no exposure records nothing.
       this.trackedWeb?.recordMessage(text);
       let sendText = text;
-      let expansionLine: { messageId: string; mentions: Array<{ ref: string; status: string; note: string }> } | undefined;
+      let promptRefusal: string | undefined;
+      let refusalCode: 'images_refused' | 'mcp_prompt_refused' = 'images_refused';
+      let expansionLine: {
+        messageId: string;
+        prompt?: { serverId: string; name: string };
+        mentions: Array<{ ref: string; status: string; note: string }>;
+      } | undefined;
       if (this.sessionMcpComposer !== null) {
         // US-013: the expansion is an asynchronous step in front of the send, so this turn too is held by it: a stop
         // that lands while a resource body is being read discards that answer instead of sending the turn with it.
         heldBeforeSend = true;
-        const expanded = await expandMcpMentions(text, {
-          workdir: this.sessionMcpComposer.workdir,
-          resources: this.sessionMcpComposer.resources,
-        });
-        if (expanded.records.length > 0) {
-          sendText = expanded.message;
-          expansionLine = {
-            messageId,
-            mentions: expanded.records.map((record) => ({ ref: record.path, status: record.status, note: record.note })),
-          };
+        const composer = this.sessionMcpComposer;
+        const promptMatch = /^\/(?<server>[^\s:]+):(?<prompt>\S+)(?:\s+(?<rest>[\s\S]*))?$/.exec(text);
+        const serverId = promptMatch?.groups?.['server'];
+        const prompt = promptMatch?.groups?.['prompt'];
+        if (promptMatch !== null && serverId !== undefined && prompt !== undefined && composer.prompts.ids.includes(serverId)) {
+          const prepared = await prepareMcpPrompt({
+            serverId,
+            prompt,
+            rest: promptMatch.groups?.['rest'] ?? '',
+            prompts: composer.prompts,
+            cwd: composer.workdir,
+            model: composer.model,
+            acceptsImages: () => session.acceptsImages?.() ?? Promise.resolve(false),
+          });
+          if ('notice' in prepared) {
+            promptRefusal = sanitizeDiagnostic(prepared.notice);
+            refusalCode = 'mcp_prompt_refused';
+          } else {
+            sendText = prepared.message;
+            expansionLine = { messageId, prompt: { serverId, name: prompt }, mentions: [] };
+          }
+        } else {
+          const expanded = await expandMcpMentions(text, {
+            workdir: composer.workdir,
+            resources: composer.resources,
+          });
+          if (expanded.records.length > 0) {
+            sendText = expanded.message;
+            expansionLine = {
+              messageId,
+              mentions: expanded.records.map((record) => ({ ref: record.path, status: record.status, note: record.note })),
+            };
+          }
         }
       }
       // US-012: the images are read before the session is asked to send, so a model that cannot read them, a read
       // the API refuses and bytes that do not match their checksum all refuse the turn instead of dropping them.
-      const plan = await this.turnSendPlan(session, images, turn.signal);
+      const plan = promptRefusal === undefined
+        ? await this.turnSendPlan(session, images, turn.signal)
+        : { ok: false as const, reason: promptRefusal };
       // Fix round 1 (F1): a run that stopped while the plan was being made reads nothing for it and has nothing left
       // to re-arm.
       if (!this.accepting()) return;
@@ -1264,7 +1295,7 @@ export class ThreadJobRun {
           }
           if (this.accepting()) writer.flush();
         } else {
-          this.refuseTurn(writer, session.id, plan.reason);
+          this.refuseTurn(writer, session.id, refusalCode, plan.reason);
         }
       }
     } catch (error) {
@@ -1313,7 +1344,7 @@ export class ThreadJobRun {
    * assistant message: a `turn_start` and its `turn_end`, sharing a fresh turn id, with no output, zero usage and no
    * cost. Nothing is thrown and the session is left open — the person resends, or picks a model that reads images.
    */
-  private refuseTurn(writer: ThreadEventWriter, sessionId: string, reason: string): void {
+  private refuseTurn(writer: ThreadEventWriter, sessionId: string, code: 'images_refused' | 'mcp_prompt_refused', reason: string): void {
     const turnId = randomUUID();
     const at = this.deps.now().toISOString();
     writer.event({ type: 'turn_start', sessionId, turnId, at, metadata: {} });
@@ -1326,7 +1357,7 @@ export class ThreadJobRun {
       output: '',
       usage: { inputTokens: 0, outputTokens: 0 },
       costUsd: 0,
-      error: { code: 'images_refused', message: reason },
+      error: { code, message: reason },
       metadata: {},
     });
   }

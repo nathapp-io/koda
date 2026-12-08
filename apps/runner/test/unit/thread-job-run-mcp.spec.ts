@@ -528,6 +528,133 @@ describe('ThreadJobRun expands native resource mentions (US-012)', () => {
   });
 });
 
+/** US-014: whole-text prompt commands use nax's preparation and refusal semantics. */
+describe('ThreadJobRun prepares MCP prompt turns (US-014)', () => {
+  const promptEntry = { name: 'review', arguments: [{ name: 'path', required: true }] };
+
+  function promptComposer(options: {
+    ids?: string[];
+    entries?: unknown[];
+    getResult?: unknown;
+    getCalls?: unknown[][];
+  } = {}): SessionMcpComposer {
+    const getCalls = options.getCalls ?? [];
+    return {
+      workdir: WORKTREE, model: 'openai/gpt-x',
+      prompts: {
+        ids: options.ids ?? ['docs'],
+        async entries(serverId: string, workdir: string) {
+          void serverId; void workdir;
+          return options.entries ?? [promptEntry];
+        },
+        async get(serverId: string, workdir: string, name: string, args: Record<string, string>) {
+          getCalls.push([serverId, workdir, name, args]);
+          return options.getResult ?? { ok: true, result: { messages: [{ role: 'user', content: { type: 'text', text: 'Review it' } }] } };
+        },
+      },
+      resources: { ids: [], async entries() { return []; }, async read() { throw new Error('unused'); } },
+    } as unknown as SessionMcpComposer;
+  }
+
+  async function input(ctx: RunningContext, text: string, messageId = 'msg-prompt') {
+    expect(ctx.run.command('THREAD_INPUT', { messageId, text })).toEqual({ result: 'ok' });
+    await waitFor(async () => (await streamLines()).some((line) => line.type === 'turn_end'));
+  }
+
+  test('AC-1: parses the required path argument and calls the composer prompt access', async () => {
+    const calls: unknown[][] = [];
+    const ctx = await running({ composer: promptComposer({ getCalls: calls }) });
+    await input(ctx, '/docs:review src/a.ts');
+    expect(calls).toEqual([['docs', WORKTREE, 'review', { path: 'src/a.ts' }]]);
+    await ctx.finish();
+  });
+
+  test('AC-2: sends the prompt response in nax prompt envelope', async () => {
+    const ctx = await running({ composer: promptComposer() });
+    await input(ctx, '/docs:review src/a.ts');
+    expect(ctx.state.sent[0]).toStartWith('<mcp-prompt');
+    expect(ctx.state.sent[0]).toContain('Review it');
+    await ctx.finish();
+  });
+
+  test('AC-3: prompt expansion note records prompt identity', async () => {
+    const ctx = await running({ composer: promptComposer() });
+    await input(ctx, '/docs:review src/a.ts');
+    expect((await streamLines()).find((line) => line.type === 'input_expanded')?.prompt).toEqual({ serverId: 'docs', name: 'review' });
+    await ctx.finish();
+  });
+
+  test('AC-4: prompt expansion note has no mention records', async () => {
+    const ctx = await running({ composer: promptComposer() });
+    await input(ctx, '/docs:review src/a.ts');
+    expect((await streamLines()).find((line) => line.type === 'input_expanded')?.mentions).toEqual([]);
+    await ctx.finish();
+  });
+
+  test('AC-5: missing required argument refuses with exact usage wording', async () => {
+    const ctx = await running({ composer: promptComposer() });
+    await input(ctx, '/docs:review');
+    expect((await streamLines()).find((line) => line.type === 'turn_end')?.error).toEqual({ code: 'mcp_prompt_refused', message: 'usage: /docs:review <path>' });
+    await ctx.finish();
+  });
+
+  test('AC-6: usage refusal does not send a turn', async () => {
+    const ctx = await running({ composer: promptComposer() });
+    await input(ctx, '/docs:review');
+    expect(ctx.state.sent).toEqual([]);
+    await ctx.finish();
+  });
+
+  test('AC-7: failed prompt fetch refuses with exact wording', async () => {
+    const ctx = await running({ composer: promptComposer({ getResult: { ok: false, reason: 'boom' } }) });
+    await input(ctx, '/docs:review src/a.ts');
+    expect((await streamLines()).find((line) => line.type === 'turn_end')?.error).toEqual({ code: 'mcp_prompt_refused', message: 'prompt /docs:review not sent: boom' });
+    await ctx.finish();
+  });
+
+  test('AC-8: refusal diagnostic sanitizes the runner home path', async () => {
+    setDiagnosticLocalPaths({ runnerHome: homeDir });
+    const ctx = await running({ composer: promptComposer({ getResult: { ok: false, reason: `failure at ${homeDir}/secret` } }) });
+    await input(ctx, '/docs:review src/a.ts');
+    const message = ((await streamLines()).find((line) => line.type === 'turn_end')?.error as { message: string }).message;
+    expect(message).toContain('<runner-home>');
+    expect(message).not.toContain(homeDir);
+    await ctx.finish();
+  });
+
+  test('AC-9: refused prompt leaves run live and accepts the next input', async () => {
+    const ctx = await running({ composer: promptComposer() });
+    await input(ctx, '/docs:review');
+    expect(ctx.journal.getJob(jobId, leaseEpoch)?.state).toBe('RUNNING');
+    expect(ctx.run.command('THREAD_INPUT', { messageId: 'msg-next-prompt', text: 'next' })).toEqual({ result: 'ok' });
+    await waitFor(() => ctx.state.sent.length === 1);
+    expect(ctx.state.sent[0]).toBe('next');
+    await ctx.finish();
+  });
+
+  test('AC-10: unknown prompt server does not call prompt get', async () => {
+    const calls: unknown[][] = [];
+    const ctx = await running({ composer: promptComposer({ ids: ['docs'], getCalls: calls }) });
+    await input(ctx, '/other:review x');
+    expect(calls).toEqual([]);
+    await ctx.finish();
+  });
+
+  test('AC-11: unknown server command remains literal text', async () => {
+    const ctx = await running({ composer: promptComposer() });
+    await input(ctx, '/other:review x');
+    expect(ctx.state.sent[0]).toBe('/other:review x');
+    await ctx.finish();
+  });
+
+  test('AC-12: an unlisted prompt refuses with exact not-listed wording', async () => {
+    const ctx = await running({ composer: promptComposer({ entries: [] }) });
+    await input(ctx, '/docs:missing');
+    expect((await streamLines()).find((line) => line.type === 'turn_end')?.error).toEqual({ code: 'mcp_prompt_refused', message: 'prompt /docs:missing not sent: no prompt "missing" on MCP server "docs"' });
+    await ctx.finish();
+  });
+});
+
 /**
  * thread-mcp US-013 — the expansion step's boundaries: both turn inputs are expanded (`THREAD_INPUT` and a new
  * thread's `initialMessage`), a steer is literal, a thread whose session opened without a composer behaves exactly
