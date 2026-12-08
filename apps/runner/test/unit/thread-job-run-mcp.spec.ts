@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ThreadAssign } from '@nathapp/fleet-protocol';
+import { THREAD_STREAM_LIMITS, type ThreadAssign } from '@nathapp/fleet-protocol';
 import type { AgentSession } from '@nathapp/nax-agent';
 import { expandMcpMentions } from '@nathapp/nax-agent/mcp';
 import { setDiagnosticLocalPaths } from '../../src/diagnostics';
@@ -757,6 +757,21 @@ describe('ThreadEventWriter mcpStatus line (US-015)', () => {
     const { path, writer } = makeWriter();
     writer.inputExpanded({ messageId: 'msg_1', mentions: [{ ref: 'r'.repeat(1500), status: 'attached', note: 'ok' }] });
     expect((((await readLines(path))[0]?.mentions as Array<{ ref: string }>)[0]?.ref)).toHaveLength(1200);
+  });
+
+  test('F1: inputExpanded drops trailing mentions until the JSONL line fits the protocol byte limit', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    writer.inputExpanded({
+      messageId: 'msg_1',
+      mentions: Array.from({ length: 50 }, (_, index) => ({
+        ref: `s:${index}:` + 'r'.repeat(1200), status: 'attached', note: 'n'.repeat(300),
+      })),
+    });
+    const line = (await readLines(path))[0] ?? {};
+    expect(Buffer.byteLength(`${JSON.stringify(line)}\n`, 'utf8')).toBeLessThanOrEqual(THREAD_STREAM_LIMITS.lineMaxBytes);
+    expect((line.mentions as unknown[]).length).toBeLessThan(50);
+    expect(line.messageId).toBe('msg_1');
   });
 
   test('AC-13: inputExpanded on a sealed writer appends nothing', async () => {

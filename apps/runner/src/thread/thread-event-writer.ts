@@ -380,7 +380,25 @@ export class ThreadEventWriter {
       status: mention.status,
       note: cutTo(sanitizeDiagnostic(mention.note), limits.noteMaxChars),
     }));
-    this.appendRunner({ type: 'input_expanded', at: this.now().toISOString(), messageId: line.messageId, ...(line.prompt === undefined ? {} : { prompt: line.prompt }), mentions });
+    const cappedMentionCount = mentions.length;
+    const at = this.now().toISOString();
+    const makeLine = (): Record<string, unknown> => ({
+      type: 'input_expanded', at, messageId: line.messageId,
+      ...(line.prompt === undefined ? {} : { prompt: line.prompt }), mentions,
+    });
+    let output = makeLine();
+    while (lineBytes(output) > LINE_MAX_BYTES && mentions.length > 0) {
+      mentions.pop();
+      output = makeLine();
+    }
+    if (lineBytes(output) > LINE_MAX_BYTES) {
+      this.onWarn(`dropped an oversized input_expanded line (${LINE_MAX_BYTES}-byte line limit)`);
+      return;
+    }
+    if (mentions.length < cappedMentionCount) {
+      this.onWarn(`dropped ${cappedMentionCount - mentions.length} mention entries from the input_expanded line (${LINE_MAX_BYTES}-byte line limit)`);
+    }
+    this.appendRunner(output);
   }
 
   inputConsumed(messageId: string): void {
