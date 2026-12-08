@@ -3,6 +3,9 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ThreadAssign } from '@nathapp/fleet-protocol';
 import type { AgentSession } from '@nathapp/nax-agent';
+import { expandMcpMentions } from '@nathapp/nax-agent/mcp';
+import { setDiagnosticLocalPaths } from '../../src/diagnostics';
+import type { SessionMcpComposer } from '../../src/thread/session-factory';
 import type { CredentialProvider } from '../../src/credentials/broker';
 import type { Git, GitOptions, GitResult } from '../../src/executor/git';
 import { Journal } from '../../src/journal/journal';
@@ -100,6 +103,7 @@ interface SetupOptions {
   /** Whether the opened session carries an MCP pool. */
   sessionMcp?: 'ok' | 'none';
   catalog?: readonly CollectedMcpCatalog[];
+  composer?: SessionMcpComposer;
   acp?: boolean;
   /** Make the opened session's `close()` throw synchronously instead of answering a promise. */
   sessionCloseThrows?: boolean;
@@ -111,7 +115,7 @@ function setup(options: SetupOptions = {}) {
   const thread = threadFor(options);
   const journal = Journal.open(':memory:');
   journal.insertJob({ assign: assignFor('THREAD', { jobId, thread }), leaseEpoch, repoKey: 'acme/app', jobDir: join(workspaceRoot, '.jobs', jobId) });
-  const state: { open?: Record<string, unknown>; streamRegistered?: boolean } = {};
+  const state: { open?: Record<string, unknown>; streamRegistered?: boolean; sent: string[] } = { sent: [] };
   const repoReads: Array<{ git: Git; repoDir: string; baseRef: string }> = [];
   const grantedCalls: string[] = [];
   const keyCalls: string[] = [];
@@ -120,11 +124,17 @@ function setup(options: SetupOptions = {}) {
   const openGate = options.holdOpen === true
     ? new Promise<void>((resolve) => { releaseOpen = resolve; })
     : Promise.resolve();
-  const mcp = { status: MCP_STATUS, close: async () => { mcpCloses.count += 1; }, ...(options.catalog === undefined ? {} : { catalog: options.catalog }) } as SessionMcp;
+  const mcp = { status: MCP_STATUS, close: async () => { mcpCloses.count += 1; }, ...(options.catalog === undefined ? {} : { catalog: options.catalog }), ...(options.composer === undefined ? {} : { composer: options.composer }) } as SessionMcp;
   // A close that throws before it returns a promise is the case a `.catch()` chained onto the call cannot see.
-  const openedSession: AgentSession = options.sessionCloseThrows === true
-    ? { ...session, close: () => { throw new Error('session close exploded'); } }
-    : session;
+  const openedSession: AgentSession = {
+    ...session,
+    async *send(text: string) {
+      state.sent.push(text);
+      yield { type: 'turn_start', sessionId: threadId, turnId: 'turn-1', at: new Date(0).toISOString(), metadata: {} } as never;
+      yield { type: 'turn_end', sessionId: threadId, turnId: 'turn-1', at: new Date(0).toISOString(), status: 'completed' } as never;
+    },
+    ...(options.sessionCloseThrows === true ? { close: () => { throw new Error('session close exploded'); } } : {}),
+  };
   const run = async (args: readonly string[], gitOptions: GitOptions): Promise<GitResult> => {
     void args;
     void gitOptions;
@@ -211,6 +221,7 @@ async function running(options: SetupOptions = {}) {
 type RunningContext = Awaited<ReturnType<typeof running>>;
 
 afterEach(async () => {
+  setDiagnosticLocalPaths(undefined);
   await rm(root, { recursive: true, force: true });
 });
 
@@ -381,6 +392,114 @@ describe('ThreadJobRun MCP input at open (US-015)', () => {
     expect(ctx.mcpInput()).toBeDefined();
     await waitFor(async () => (await streamLines()).some((line) => line.type === 'session_started'));
     expect((await streamLines()).some((line) => line.type === 'mcp_status')).toBe(false);
+    await ctx.finish();
+  });
+});
+
+describe('ThreadJobRun expands native resource mentions (US-012)', () => {
+  function composer(read: (serverId: string, workdir: string, uri: string, maxBytes: number) => Promise<{ content: string; isError: boolean; bytesPreTruncation: number }>, calls: unknown[]): SessionMcpComposer {
+    return {
+      workdir: WORKTREE, model: 'openai/gpt-x',
+      prompts: { ids: [], async entries() { return undefined; }, async get() { return { ok: false, reason: 'unused' }; } },
+      resources: {
+        ids: ['docs'], async entries() { return []; },
+        async read(serverId, workdir, uri, maxBytes) {
+          calls.push([serverId, workdir, uri, maxBytes]);
+          return read(serverId, workdir, uri, maxBytes);
+        },
+      },
+    } as SessionMcpComposer;
+  }
+
+  function trackedComposer() {
+    let accesses = 0;
+    const value = composer(async () => ({ content: 'unused', isError: false, bytesPreTruncation: 6 }), []);
+    Object.defineProperty(value, 'resources', {
+      get() {
+        accesses += 1;
+        return { ids: ['docs'], async entries() { return []; }, async read() { throw new Error('no mention expected'); } };
+      },
+    });
+    return { value, accesses: () => accesses };
+  }
+
+  async function turn(options: { text: string; body?: string; composer?: SessionMcpComposer } ) {
+    const calls: unknown[] = [];
+    const content = options.body ?? 'First line\\nSecond line';
+    const actualComposer = options.composer ?? composer(async () => ({ content, isError: false, bytesPreTruncation: Buffer.byteLength(content) }), calls);
+    const ctx = await running({ kind: 'REPO', composer: actualComposer });
+    expect(ctx.run.command('THREAD_INPUT', { messageId: 'msg-mention', text: options.text })).toEqual({ result: 'ok' });
+    await waitFor(() => ctx.state.sent.length > 0);
+    return { ...ctx, calls, actualComposer };
+  }
+
+  test('AC-5: reads the mentioned URI through the live composer with its workdir and byte ceiling', async () => {
+    const ctx = await turn({ text: 'see @docs:docs://guide/intro' });
+    expect(ctx.calls).toEqual([['docs', WORKTREE, 'docs://guide/intro', 100_000]]);
+    await ctx.finish();
+  });
+
+  test('AC-6: sends the expanded resource body', async () => {
+    const ctx = await turn({ text: 'see @docs:docs://guide/intro', body: 'resource body' });
+    expect(ctx.state.sent[0]).toContain('resource body');
+    await ctx.finish();
+  });
+
+  test('AC-7: records exact attached note metadata', async () => {
+    const ctx = await turn({ text: 'see @docs:docs://guide/intro', body: 'line one\\nline two' });
+    const line = (await streamLines()).find((entry) => entry.type === 'input_expanded');
+    const expected = await expandMcpMentions('see @docs:docs://guide/intro', {
+      workdir: WORKTREE,
+      resources: ctx.actualComposer.resources,
+    });
+    expect(line?.mentions).toEqual([{ ref: 'docs:docs://guide/intro', status: 'attached', note: expected.records[0]?.note }]);
+    await ctx.finish();
+  });
+
+  test('AC-8: mention-only expansion omits prompt metadata', async () => {
+    const ctx = await turn({ text: 'see @docs:docs://guide/intro' });
+    const line = (await streamLines()).find((entry) => entry.type === 'input_expanded');
+    expect(line).toBeDefined();
+    expect(line).not.toHaveProperty('prompt');
+    await ctx.finish();
+  });
+
+  test('AC-9: writes consumed, expansion notes, then turn_start', async () => {
+    const ctx = await turn({ text: 'see @docs:docs://guide/intro' });
+    const types = (await streamLines()).map((line) => line.type);
+    const consumed = types.indexOf('input_consumed');
+    expect(types.slice(consumed, consumed + 3)).toEqual(['input_consumed', 'input_expanded', 'turn_start']);
+    await ctx.finish();
+  });
+
+  test('AC-10: sanitizes the runner home from a failed resource-read note', async () => {
+    setDiagnosticLocalPaths({ runnerHome: homeDir });
+    const calls: unknown[] = [];
+    const ctx = await turn({
+      text: 'see @docs:docs://guide/intro',
+      composer: composer(async () => ({ content: `read failed at ${homeDir}/private`, isError: true, bytesPreTruncation: 1 }), calls),
+    });
+    const line = (await streamLines()).find((entry) => entry.type === 'input_expanded');
+    const mention = (line?.mentions as Array<{ note: string }>)[0];
+    expect(mention?.note).toContain('<runner-home>');
+    expect(mention?.note).not.toContain(homeDir);
+    await ctx.finish();
+    setDiagnosticLocalPaths(undefined);
+  });
+
+  test('AC-11: plain hello is sent unchanged after expansion checks the composer', async () => {
+    const tracked = trackedComposer();
+    const ctx = await turn({ text: 'hello', composer: tracked.value });
+    expect(ctx.state.sent[0]).toBe('hello');
+    expect(tracked.accesses()).toBeGreaterThan(0);
+    await ctx.finish();
+  });
+
+  test('AC-12: plain hello runs the composer expansion path but emits no input_expanded line', async () => {
+    const tracked = trackedComposer();
+    const ctx = await turn({ text: 'hello', composer: tracked.value });
+    expect(tracked.accesses()).toBeGreaterThan(0);
+    expect((await streamLines()).some((line) => line.type === 'input_expanded')).toBe(false);
     await ctx.finish();
   });
 });
@@ -607,6 +726,46 @@ describe('ThreadEventWriter mcpStatus line (US-015)', () => {
     const line = (await readLines(path))[0] ?? {};
     expect(Buffer.byteLength(JSON.stringify(line) + String.fromCharCode(10), 'utf8')).toBeLessThanOrEqual(60_000);
     expect((line.prompts as unknown[]).length).toBeLessThan(prompts.length);
+  });
+
+  test('AC-1: inputExpanded writes one exact line with timestamp, message id and mentions', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    writer.inputExpanded({ messageId: 'msg_1', mentions: [{ ref: 'docs:docs://guide', status: 'attached', note: '12 lines' }] });
+    expect(await readLines(path)).toEqual([{
+      type: 'input_expanded', at: '2026-01-01T00:00:00.000Z', messageId: 'msg_1',
+      mentions: [{ ref: 'docs:docs://guide', status: 'attached', note: '12 lines' }],
+    }]);
+  });
+
+  test('AC-2: inputExpanded caps mentions at 50', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    writer.inputExpanded({ messageId: 'msg_1', mentions: Array.from({ length: 60 }, (_, i) => ({ ref: `s:${i}`, status: 'attached', note: 'ok' })) });
+    expect(((await readLines(path))[0]?.mentions as unknown[])).toHaveLength(50);
+  });
+
+  test('AC-3: inputExpanded caps each mention note at 300 characters', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    writer.inputExpanded({ messageId: 'msg_1', mentions: [{ ref: 'docs:uri', status: 'attached', note: 'n'.repeat(500) }] });
+    expect((((await readLines(path))[0]?.mentions as Array<{ note: string }>)[0]?.note)).toHaveLength(300);
+  });
+
+  test('AC-4: inputExpanded caps each mention ref at 1200 characters', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    writer.inputExpanded({ messageId: 'msg_1', mentions: [{ ref: 'r'.repeat(1500), status: 'attached', note: 'ok' }] });
+    expect((((await readLines(path))[0]?.mentions as Array<{ ref: string }>)[0]?.ref)).toHaveLength(1200);
+  });
+
+  test('AC-13: inputExpanded on a sealed writer appends nothing', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    writer.closed('closed');
+    const before = await readFile(path, 'utf8');
+    writer.inputExpanded({ messageId: 'msg_1', mentions: [] });
+    expect(await readFile(path, 'utf8')).toBe(before);
   });
 
   test('AC-8: mcpCatalog on a sealed writer appends nothing', async () => {

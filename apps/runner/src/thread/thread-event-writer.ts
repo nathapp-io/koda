@@ -1,10 +1,11 @@
 import { appendFileSync, statSync } from 'node:fs';
-import { THREAD_MCP_CATALOG_LIMITS, THREAD_STREAM_LIMITS, type ThreadBackend, type ThreadPublishedPr, type ThreadMcpCatalogPrompt, type ThreadMcpCatalogResource } from '@nathapp/fleet-protocol';
+import { THREAD_INPUT_EXPANDED_LIMITS, THREAD_MCP_CATALOG_LIMITS, THREAD_STREAM_LIMITS, type ThreadBackend, type ThreadInputExpandedLine, type ThreadPublishedPr, type ThreadMcpCatalogPrompt, type ThreadMcpCatalogResource } from '@nathapp/fleet-protocol';
 import type { SessionEvent } from '@nathapp/nax-agent';
 import { redactSecrets } from '@nathapp/nax-agent/redact';
 import { TUNING } from '../daemon/tuning';
 import { publishedLineFits } from './thread-published-line';
 import { errorMessage } from '../errors';
+import { sanitizeDiagnostic } from '../diagnostics';
 import { PathError } from '../paths/safe-segment';
 import type { CollectedMcpCatalog, ThreadMcpStatus } from './mcp/session-mcp';
 import { systemNow, systemSleep, type Now, type Sleep } from '../time';
@@ -367,6 +368,19 @@ export class ThreadEventWriter {
       return;
     }
     this.appendRunner(line);
+  }
+
+  /** Writes bounded, sanitized expansion metadata for the user message that triggered a turn. */
+  inputExpanded(line: Omit<ThreadInputExpandedLine, 'type' | 'at'>): void {
+    if (this.sealed) return;
+    this.releaseAll();
+    const limits = THREAD_INPUT_EXPANDED_LIMITS;
+    const mentions = line.mentions.slice(0, limits.maxMentions).map((mention) => ({
+      ref: cutTo(mention.ref, limits.refMaxChars),
+      status: mention.status,
+      note: cutTo(sanitizeDiagnostic(mention.note), limits.noteMaxChars),
+    }));
+    this.appendRunner({ type: 'input_expanded', at: this.now().toISOString(), messageId: line.messageId, ...(line.prompt === undefined ? {} : { prompt: line.prompt }), mentions });
   }
 
   inputConsumed(messageId: string): void {

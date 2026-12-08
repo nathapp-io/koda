@@ -40,6 +40,7 @@ import { buildProjectThreadTools, buildThreadTools } from './tools';
 import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
 import { prepareThreadWeb, trackThreadWeb, type TrackedThreadWeb, type ThreadWebOpened } from './web/thread-web-run';
 import { buildJobMcpInput, type RepoMcpReader } from './mcp/job-mcp-input';
+import { expandMcpMentions } from '@nathapp/nax-agent/mcp';
 import type { ThreadMcpInput } from './mcp/session-mcp';
 
 /** The thread stream file, inside the job's own `.jobs/<jobId>` directory. */
@@ -1215,6 +1216,21 @@ export class ThreadJobRun {
       // just given without asking. Only message text reaches here — model output and tool results never do — and a
       // thread with no exposure records nothing.
       this.trackedWeb?.recordMessage(text);
+      let sendText = text;
+      let expansionLine: { messageId: string; mentions: Array<{ ref: string; status: string; note: string }> } | undefined;
+      if (this.sessionMcpComposer !== null) {
+        const expanded = await expandMcpMentions(text, {
+          workdir: this.sessionMcpComposer.workdir,
+          resources: this.sessionMcpComposer.resources,
+        });
+        if (expanded.records.length > 0) {
+          sendText = expanded.message;
+          expansionLine = {
+            messageId,
+            mentions: expanded.records.map((record) => ({ ref: record.path, status: record.status, note: record.note })),
+          };
+        }
+      }
       // US-012: the images are read before the session is asked to send, so a model that cannot read them, a read
       // the API refuses and bytes that do not match their checksum all refuse the turn instead of dropping them.
       const plan = await this.turnSendPlan(session, images, turn.signal);
@@ -1226,10 +1242,11 @@ export class ThreadJobRun {
       // is already fenced by `accepting()` above.
       const stoppedByTurn = imagesPending && turn.signal.aborted;
       if (!stoppedByTurn && !('stopped' in plan)) {
+        if (expansionLine !== undefined) writer.inputExpanded(expansionLine);
         if (plan.ok) {
           // Session adapters may return the stream directly or resolve it asynchronously; await handles both forms.
           // A resolved void means the adapter has no more events for this turn, not a failed session.
-          const stream = plan.input === undefined ? await session.send(text) : await session.send(text, plan.input);
+          const stream = plan.input === undefined ? await session.send(sendText) : await session.send(sendText, plan.input);
           if (stream !== undefined && stream !== null) for await (const event of stream) {
             if (!this.accepting()) break;
             this.consume(event, writer);
