@@ -528,6 +528,33 @@ describe('US-002: project thread conversation ordering and cap wiring', () => {
   })
 })
 
+describe('US-020 project MCP catalog wiring', () => {
+  const catalog = { docs: { at: '2026-01-01T00:00:00.000Z', resources: [], prompts: [] } }
+
+  test('AC-1: a native thread passes its session catalog to the composer', async () => {
+    const m = mountPage({
+      composerMarker: true,
+      thread: threadDetail({ session: { jobId:'j1', state:'live', resumed:false, contextReset:false, reason:null, at:'', mcpCatalog:catalog } }),
+    })
+    await m.settle()
+    expect(JSON.parse(String(m.app.one('[data-testid="thread-composer"]')?.props['data-mcp-catalog']))).toEqual(catalog)
+    m.app.unmount()
+  })
+
+  test('AC-2: an ACP thread does not pass its session catalog to the composer', async () => {
+    const m = mountPage({
+      composerMarker: true,
+      thread: threadDetail({
+        backend: { kind:'acp', agent:'codex' },
+        session: { jobId:'j1', state:'live', resumed:false, contextReset:false, reason:null, at:'', mcpCatalog:catalog },
+      }),
+    })
+    await m.settle()
+    expect(JSON.parse(String(m.app.one('[data-testid="thread-composer"]')?.props['data-mcp-catalog']))).toBeNull()
+    m.app.unmount()
+  })
+})
+
 describe('US-006 AC14-AC15: pages/[project]/threads/[id].vue', () => {
   test('US-009 AC-14..15: mounts Start flow with the project slug and loaded thread', async () => {
     const loaded = threadDetail({ id: 'loaded-thread' })
