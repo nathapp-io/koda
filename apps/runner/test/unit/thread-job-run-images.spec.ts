@@ -183,20 +183,62 @@ async function linesWith(context: Context, type: string, timeoutMs = 2_000): Pro
 afterAll(async () => { await Promise.all(roots.map((path) => rm(path, { recursive: true, force: true }))); });
 
 describe('ThreadJobRun prompt images and initial prompt (US-015)', () => {
-  function promptComposer(get: (started?: () => void) => Promise<unknown>): import('../../src/thread/session-factory').SessionMcpComposer {
+  function promptComposer(get: (started?: () => void) => Promise<unknown>, calls: unknown[][] = []): import('../../src/thread/session-factory').SessionMcpComposer {
     return {
       model: 'openai/gpt-x', workdir: '/work',
-      prompts: { ids: ['docs'], async entries() { return [{ name: 'review', arguments: [] }]; }, async get(_id: string, _cwd: string, _name: string, _args: Record<string, string>) { return get(); } },
+      prompts: { ids: ['docs'], async entries() { return [{ name: 'review', arguments: [{ name: 'path', required: true }] }]; }, async get(...args: [string, string, string, Record<string, string>]) { calls.push(args); return get(); } },
       resources: { ids: [], async entries() { return []; }, async read() { throw new Error('unused'); } },
     } as unknown as import('../../src/thread/session-factory').SessionMcpComposer;
   }
+
+  test('US-015 AC-1: ASSIGN initial prompt asks access for its prompt name', async () => {
+    const calls: unknown[][] = [];
+    const composer = promptComposer(async () => ({ ok: true, result: { messages: [{ role: 'user', content: { type: 'text', text: 'review body' } }] } }), calls);
+    const ctx = setup({ composer, initialText: '/docs:review src/a.ts' });
+    const { started } = await running(ctx);
+    try {
+      await waitFor(() => calls.length > 0, { timeoutMs: 2_000, intervalMs: 5 });
+      expect(calls[0]?.[2]).toBe('review');
+    } finally { ctx.run.halt(); await started; ctx.journal.close(); }
+  });
+
+  test('US-015 AC-2-3: sends attached image before prompt image', async () => {
+    const attached = [ref('img-1', 'image/png', PNG)];
+    const promptData = base64(GIF);
+    const composer = promptComposer(async () => ({ ok: true, result: { messages: [{ role: 'user', content: { type: 'text', text: 'review' } }, { role: 'user', content: { type: 'image', mimeType: 'image/gif', data: promptData } }] } }));
+    const ctx = setup({ composer, bytes: { 'img-1': PNG } });
+    const { started } = await running(ctx);
+    try {
+      ctx.run.command('THREAD_INPUT', { messageId: 'prompt-images', text: '/docs:review src/a.ts', images: attached });
+      await waitFor(() => ctx.sent.length > 0, { timeoutMs: 2_000, intervalMs: 5 });
+      expect(ctx.sent[0]?.input?.images).toHaveLength(2);
+      expect(ctx.sent[0]?.input?.images?.[0]).toEqual({ mimeType: 'image/png', data: base64(PNG) });
+      expect(ctx.sent[0]?.input?.images?.[1]).toEqual({ mimeType: 'image/gif', data: promptData });
+    } finally { ctx.run.halt(); await started; ctx.journal.close(); }
+  });
+
+  test('US-015 AC-4-6: invalid combined images refuse with prefix and do not send', async () => {
+    const refs = Array.from({ length: 10 }, (_, i) => ref(`img-${i}`, 'image/png', PNG));
+    const composer = promptComposer(async () => ({ ok: true, result: { messages: [{ role: 'user', content: { type: 'text', text: 'review' } }, { role: 'user', content: { type: 'image', mimeType: 'image/gif', data: base64(GIF) } }] } }));
+    const bytes = Object.fromEntries(refs.map((image) => [image.id, PNG]));
+    const ctx = setup({ composer, bytes });
+    const { started } = await running(ctx);
+    try {
+      ctx.run.command('THREAD_INPUT', { messageId: 'prompt-too-many', text: '/docs:review src/a.ts', images: refs });
+      const lines = await linesWith(ctx, 'turn_end');
+      const end = lines.find((line) => line.type === 'turn_end');
+      expect((end?.error as { code?: string }).code).toBe('images_refused');
+      expect((end?.error as { message?: string }).message?.startsWith('images not sent: ')).toBe(true);
+      expect(ctx.sent).toEqual([]);
+    } finally { ctx.run.halt(); await started; ctx.journal.close(); }
+  });
 
   test('US-015 AC-7-9: stop while prompt get is pending discards expansion and refusal', async () => {
     const gate = deferred(); const startedGet = deferred();
     const composer = promptComposer(async () => { startedGet.resolve(); await gate.promise; return { ok: false, reason: 'boom' }; });
     const ctx = setup({ composer }); const { started } = await running(ctx);
     try {
-      ctx.run.command('THREAD_INPUT', { messageId: 'prompt-stop', text: '/docs:review' });
+      ctx.run.command('THREAD_INPUT', { messageId: 'prompt-stop', text: '/docs:review src/a.ts' });
       await startedGet.promise;
       ctx.run.command('THREAD_STOP_TURN', {}); gate.resolve(); await Bun.sleep(30);
       const lines = (await streamLines(ctx)) ?? [];
