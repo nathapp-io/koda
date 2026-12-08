@@ -174,6 +174,13 @@ describe('ThreadEventWriter (US-007)', () => {
     expect((await readLines(setup.path))[0]).toEqual({ type: 'input_consumed', at: now().toISOString(), messageId: 'msg1' });
   });
 
+  test('branch fix B3: writes the stopped turn runner line for the message it ended', async () => {
+    const setup = await makeWriter();
+    if (!setup) return;
+    setup.writer.turnStopped('msg1');
+    expect((await readLines(setup.path))[0]).toEqual({ type: 'turn_stopped', at: now().toISOString(), messageId: 'msg1' });
+  });
+
   test('US-007 AC-13: coalesces wakes and issues one trailing wake after the gap', async () => {
     let time = 0;
     const wakes: number[] = [];

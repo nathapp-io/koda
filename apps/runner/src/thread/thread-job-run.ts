@@ -1195,7 +1195,9 @@ export class ThreadJobRun {
    * B3: the turn has a lifetime of its own (`turnAbort`), apart from the run's. `THREAD_STOP_TURN` ends it wherever
    * it stands — during the model question, the image reads or the expansion — while the run and its session stay open
    * for the next input. A turn stopped while it was still preparing writes no turn line and sends nothing: the person
-   * asked for no turn, so there is no refusal to report.
+   * asked for no turn, so there is no refusal to report. It does end with a line of its own (`turn_stopped`), because
+   * the API reads a turn's ending from a line and asks for the thread's waiting check on it — without one, a follow-up
+   * queued behind the stopped turn waits for the sweep instead of starting.
    *
    * US-013: the text this turn sends is the TYPED text expanded — a mention turn sends the resource bodies nax attaches
    * to it — while what the web-exposure tracker records above is the typed text alone: a body must not teach the
@@ -1299,15 +1301,20 @@ export class ThreadJobRun {
       if (!this.accepting()) return;
       // A stop that landed while this turn was still preparing refuses to send it — whether what stood in front of the
       // send was the expansion or the image reads; the tail below re-arms the idle timer, so the session takes the next
-      // input the way it does after any finished turn. Nothing is written for it either: no `input_expanded` note and no
-      // refused turn, because the person asked for no turn. A halt or a close during the preparation is already fenced
-      // by `accepting()` above.
+      // input the way it does after any finished turn. Nothing is sent for it and there is no refusal and no
+      // `input_expanded` note, because the person asked for no turn. A halt or a close during the preparation is
+      // already fenced by `accepting()` above.
       const stoppedByTurn = heldBeforeSend && turn.signal.aborted;
       // Branch fix B1: the message is the turn's until this point, so the API and the web keep seeing one open turn for
       // the whole preparation. It is written for a stopped turn too — the turn took the message and ended it — so the
       // message never stays `pending` with nothing left to finish it.
       writer.inputConsumed(messageId);
-      if (!stoppedByTurn && !('stopped' in plan)) {
+      // Branch fix B3: a preparation that ended this way writes no turn line at all, so the API — which reads a turn's
+      // ending from `turn_end` — would never ask for the thread's waiting check again. A follow-up the person queued
+      // while the first message was still in flight would then wait for the minute-scale sweep or the session's own
+      // end. This line is that ending, and nothing else: no assistant turn, no refusal, no notes.
+      if ('stopped' in plan || stoppedByTurn) writer.turnStopped(messageId);
+      else {
         if (expansionLine !== undefined) writer.inputExpanded(expansionLine);
         if (plan.ok) {
           // Session adapters may return the stream directly or resolve it asynchronously; await handles both forms.

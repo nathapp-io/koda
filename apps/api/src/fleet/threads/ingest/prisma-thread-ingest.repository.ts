@@ -160,6 +160,12 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
               for (const consumed of await this.foldInputConsumed(threadId, line.messageId)) messageIds.add(consumed);
               messageIds.add(line.messageId);
             }
+            // branch fix B3: a turn the person stopped before it was sent writes no `turn_end`, so this line is what says
+            // the turn is over. The thread's waiting check is what starts a follow-up queued behind it — without this,
+            // that message waited for the stranded-waiting sweep or the session's own end.
+            else if (line.type === 'turn_stopped') {
+              waitingCheck = threadId;
+            }
             else if (isToolLine(line)) {
               const folded = await this.foldToolLine(threadId, line);
               skippedLines += folded.skipped;

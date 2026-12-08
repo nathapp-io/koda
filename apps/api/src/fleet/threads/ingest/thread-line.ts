@@ -9,6 +9,17 @@ export interface InputConsumedThreadLine {
 }
 
 /**
+ * branch fix B3: the turn the person stopped while the runner was still preparing it (an MCP expansion, an image
+ * read), so it was never sent. Such a turn writes no `turn_end` and no refusal, so this line is the only thing that
+ * says it is over; the fold asks for the thread's waiting check on it.
+ */
+export interface TurnStoppedThreadLine {
+  type: 'turn_stopped';
+  messageId: string;
+  at?: string;
+}
+
+/**
  * thread-steer: the running turn's verdict on one `THREAD_STEER`. `applied: true` means the turn took the text;
  * `false` means it never did (no turn, an unsupported backend, or the turn ended first), so the message waits.
  */
@@ -261,7 +272,7 @@ export interface DiscardFailedThreadLine {
 
 export type WriteThreadLine = WriteDocThreadLine | PublishedThreadLine | PublishFailedThreadLine | DiscardedThreadLine | DiscardFailedThreadLine;
 
-export type ThreadLine = InputConsumedThreadLine | SteerResultThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | TodoListThreadLine | McpStatusThreadLine | McpCatalogThreadLine | InputExpandedThreadLine | WriteThreadLine;
+export type ThreadLine = InputConsumedThreadLine | TurnStoppedThreadLine | SteerResultThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | TodoListThreadLine | McpStatusThreadLine | McpCatalogThreadLine | InputExpandedThreadLine | WriteThreadLine;
 export type ParsedThreadLine = ThreadLine | { bad: true } | { ignored: true };
 
 /**
@@ -674,6 +685,14 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
       if (typeof value.messageId !== 'string' || value.messageId.length < 1 || value.messageId.length > 64) return { bad: true };
       const line: InputConsumedThreadLine = { type: 'input_consumed', messageId: value.messageId };
       if (typeof value.at === 'string') line.at = value.at;
+      return line;
+    }
+    case 'turn_stopped': {
+      // branch fix B3: the ending of a turn the person stopped before it was sent. It names the message it ended, like
+      // `input_consumed`, and a line without a usable id can end no message.
+      if (!isNonEmptyString(value.messageId, 64)) return { bad: true };
+      const line: TurnStoppedThreadLine = { type: 'turn_stopped', messageId: value.messageId };
+      if (isIsoDate(value.at)) line.at = value.at;
       return line;
     }
     case 'steer_result': {

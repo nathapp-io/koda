@@ -13,6 +13,35 @@ describe('parseThreadLine (US-002)', () => {
   });
 });
 
+/**
+ * branch fix B3: the line a turn writes when the person stopped it while the runner was still preparing it. It is the
+ * only thing that says such a turn is over — it sends nothing, writes no `turn_end` and no refusal — so the API reads
+ * the end of the turn from it and starts the follow-up queued behind it.
+ */
+describe('parseThreadLine turn_stopped (branch fix B3)', () => {
+  it('parses a valid turn_stopped line', () => {
+    expect(parseThreadLine('{"type":"turn_stopped","messageId":"m1","at":"2026-12-08T09:00:00.000Z"}')).toEqual({
+      type: 'turn_stopped',
+      messageId: 'm1',
+      at: '2026-12-08T09:00:00.000Z',
+    });
+  });
+
+  it('keeps the line without its time when the time is not an instant', () => {
+    expect(parseThreadLine('{"type":"turn_stopped","messageId":"m1","at":"whenever"}')).toEqual({
+      type: 'turn_stopped',
+      messageId: 'm1',
+    });
+  });
+
+  it.each(['{"type":"turn_stopped"}', '{"type":"turn_stopped","messageId":""}', '{"type":"turn_stopped","messageId":7}'])(
+    'rejects %s: a line that names no message cannot end one',
+    (raw) => {
+      expect(parseThreadLine(raw)).toEqual({ bad: true });
+    },
+  );
+});
+
 describe('parseThreadLine round persistence bounds', () => {
   it.each(['text_delta', 'stream_reset', 'usage'])('bounds %s rounds to PostgreSQL Int', type => {
     const fields = { type, turnId: 't1', text: 'x', inputTokens: 0, outputTokens: 0, costUsd: 0 };

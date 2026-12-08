@@ -1143,6 +1143,39 @@ describe('PrismaThreadIngestRepository steer results and the waiting check (thre
     expect(listener).toHaveBeenCalledWith({ threadId: 'T' });
   });
 
+  /**
+   * branch fix B3: a turn the person stopped before it was sent sends nothing and writes no `turn_end`, so a follow-up
+   * queued behind it had nothing to start it but the minute-scale sweep. Its `turn_stopped` line is that ending: it
+   * carries no message change, and it asks for the waiting check the same way a finished turn does.
+   */
+  it('B3: a batch that folded a turn_stopped emits the check', async () => {
+    const { client } = fakeClient({ messages: [messageRow({ id: 'm1', threadId: 'T', status: 'completed' })] });
+    const emitter = new EventEmitter2();
+    let committed = false;
+    const received: unknown[] = [];
+    emitter.on(THREAD_WAITING_CHECK, (event) => { expect(committed).toBe(true); received.push(event); });
+
+    await repoWith(client, undefined, emitter, () => { committed = true; })
+      .fold(batch([consumed('m1'), { type: 'turn_stopped', messageId: 'm1' }]));
+
+    expect(received).toEqual([{ threadId: 'T' }]);
+  });
+
+  it('B3: a turn_stopped line of a batch that also closed the session emits no check', async () => {
+    // The session is over, so the start is the job's terminal transition's to ask for — the same rule a `turn_end`
+    // in a closing batch follows.
+    const { client } = fakeClient({ messages: [messageRow({ id: 'm1', threadId: 'T', status: 'completed' })] });
+    const emitter = new EventEmitter2();
+    const listener = vi.fn();
+    emitter.on(THREAD_WAITING_CHECK, listener);
+
+    await repoWith(client, undefined, emitter).fold(batch([
+      consumed('m1'), { type: 'turn_stopped', messageId: 'm1' }, { type: 'session_closed', reason: 'closed' },
+    ]));
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   it('AC-9: text deltas alone emit no check', async () => {
     const { client } = fakeClient();
     const emitter = new EventEmitter2();

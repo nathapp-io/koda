@@ -407,6 +407,17 @@ export class ThreadEventWriter {
     this.appendRunner({ type: 'input_consumed', at: this.now().toISOString(), messageId });
   }
 
+  /**
+   * Branch fix B3: the turn the person stopped before it was sent. It writes no `turn_end` and no refusal, so this
+   * line is what tells the API the turn is over — the follow-up queued behind it starts at once instead of waiting
+   * for the stranded-waiting sweep.
+   */
+  turnStopped(messageId: string): void {
+    if (this.sealed) return;
+    this.releaseAll();
+    this.appendRunner({ type: 'turn_stopped', at: this.now().toISOString(), messageId });
+  }
+
   steerResult(messageId: string, applied: boolean): void {
     if (this.sealed) return;
     this.releaseAll();

@@ -274,6 +274,13 @@ export type ThreadRunnerLine =
   | { type: 'session_started'; mode?: ThreadMode; at: string; resumed: boolean; backend: ThreadBackend; skillShas: string[]; stale?: true }
   | { type: 'session_closed'; at: string; reason: ThreadCloseReason }
   | { type: 'input_consumed'; at: string; messageId: string }
+  /**
+   * The turn the person stopped while the runner was still preparing it (an MCP expansion, an image read), so it was
+   * never sent. Such a turn writes no `turn_end` and no refusal, so this line is the only thing that says it is over.
+   * The API asks for the thread's waiting-turn check on it, exactly as it does on a `turn_end`, instead of leaving a
+   * follow-up queued behind the turn to wait for the sweep (branch fix B3).
+   */
+  | { type: 'turn_stopped'; at: string; messageId: string }
   | { type: 'steer_result'; at: string; messageId: string; applied: boolean }
   | { type: 'session_failed'; at: string; reason: ThreadFailReason }
   | { type: 'write_doc'; at: string; path: string; bytes: number }

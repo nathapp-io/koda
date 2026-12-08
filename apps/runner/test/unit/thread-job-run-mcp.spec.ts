@@ -862,6 +862,54 @@ describe('ThreadJobRun expansion boundaries (US-013)', () => {
     await ctx.finish();
   });
 
+  /**
+   * Branch fix B3: a follow-up the person sends while a slow preparation is still pending is refused `turn_running`,
+   * which is the API's cue to store it `waiting` and ask for the check that starts it. That check runs as soon as it
+   * is asked for, sees the first message still in flight, and is asked for again by whatever ends the turn — a
+   * `turn_end`. A turn the person STOPPED before it was sent writes no turn line at all, so a preparation that ended
+   * that way left the follow-up with nothing to start it but the minute-scale sweep or the session's own end. The
+   * stopped turn therefore ends with a line of its own: distinguishable from a refusal, carrying no assistant turn.
+   */
+  test('branch fix B3: a stopped preparation ends with a turn_stopped line, so the follow-up queued behind it starts', async () => {
+    const reads: unknown[][] = [];
+    const started = deferred();
+    const gate = deferred();
+    const ctx = await running({ kind: 'REPO', composer: composerWith(reads, { started, gate }) });
+    expect(ctx.run.command('THREAD_INPUT', { messageId: 'msg-stop', text: MENTION })).toEqual({ result: 'ok' });
+    await started.promise;
+    // The follow-up arrives while the first turn is still preparing: the turn slot is taken, so the runner refuses it
+    // and the API stores it `waiting` for the next turn.
+    expect(ctx.run.command('THREAD_INPUT', { messageId: 'msg-queued', text: 'follow-up' }))
+      .toEqual({ result: 'rejected', detail: 'turn_running' });
+    expect(ctx.run.command('THREAD_STOP_TURN', {})).toEqual({ result: 'ok' });
+    gate.resolve();
+    // The answer is delivered and discarded; give the turn every chance to send.
+    await Bun.sleep(20);
+
+    const lines = await streamLines();
+    expect(ctx.state.sent).toEqual([]);
+    // Nothing was sent, so there is no turn line, no refusal and no note — exactly what a stopped preparation is.
+    expect(lines.filter((line) => ['turn_start', 'turn_end', 'input_expanded'].includes(String(line.type)))).toEqual([]);
+    // What the stream does carry: the message completed, then the turn's distinguishable ending naming it.
+    expect(lines.filter((line) => ['input_consumed', 'turn_stopped'].includes(String(line.type))))
+      .toEqual([
+        { type: 'input_consumed', at: expect.any(String), messageId: 'msg-stop' },
+        { type: 'turn_stopped', at: expect.any(String), messageId: 'msg-stop' },
+      ]);
+
+    // The queued follow-up starts on its own once the stopped turn released the slot: the first message is ended, and
+    // the API's waiting check for this thread can dispatch it at once instead of waiting for the sweep.
+    let outcome = { result: 'rejected' } as { result: string };
+    await waitFor(() => {
+      outcome = ctx.run.command('THREAD_INPUT', { messageId: 'msg-queued', text: 'follow-up' });
+      return outcome.result === 'ok';
+    }, { timeoutMs: 2_000, intervalMs: 5, message: 'the run never accepted the queued follow-up' });
+    expect(outcome).toEqual({ result: 'ok' });
+    await waitFor(() => ctx.state.sent.length === 1, { timeoutMs: 2_000, intervalMs: 5, message: 'the queued follow-up never reached the session' });
+    expect(ctx.state.sent[0]).toBe('follow-up');
+    await ctx.finish();
+  });
+
   test('AC-10: after that stopped turn the next input is answered ok and reaches send', async () => {
     const ctx = await stoppedMidExpansion();
     expect(ctx.state.sent).toEqual([]);
