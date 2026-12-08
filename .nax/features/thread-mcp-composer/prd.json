@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T09:45:03.115Z",
+  "updatedAt": "2026-12-08T10:04:33.016Z",
   "userStories": [
     {
       "id": "US-001",
@@ -314,14 +314,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The fold reuses mcp_status's existing ownership/transaction pattern and shared read mapper rather than introducing a new subsystem; strict TDD remains necessary for stale-session isolation."
+        "reasoning": "The fold reuses mcp_status's existing ownership/transaction pattern and shared read mapper rather than introducing a new subsystem; strict TDD remains necessary for stale-session isolation.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
@@ -356,7 +359,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "f4414d47765cc41e46098cec1ba9abd0bc7ce245"
     },
     {
       "id": "US-006",
