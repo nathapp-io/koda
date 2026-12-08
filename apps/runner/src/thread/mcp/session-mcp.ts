@@ -1,14 +1,21 @@
 import {
   createMcpPool as packageCreateMcpPool,
+  createMcpPromptAccess as packageCreateMcpPromptAccess,
   createMcpProviders as packageCreateMcpProviders,
+  createMcpResourceAccess as packageCreateMcpResourceAccess,
   redactMcpReason,
+  type McpAccessInput,
   type McpLockFile,
+  type McpPromptAccess,
+  type McpPromptInfo,
+  type McpResourceAccess,
+  type McpResourceList,
   type McpServerConfig,
   type McpServerEvent,
   type McpWithheldEntry,
 } from '@nathapp/nax-agent/mcp';
 import type { ProviderTool, ToolProvider } from '@nathapp/nax-agent';
-import type { ThreadMcpAssign, ThreadMcpServerAssign, ThreadMcpStatusLine, ThreadMode } from '@nathapp/fleet-protocol';
+import { THREAD_MCP_CATALOG_LIMITS, type ThreadMcpAssign, type ThreadMcpCatalogPrompt, type ThreadMcpCatalogResource, type ThreadMcpServerAssign, type ThreadMcpStatusLine, type ThreadMode } from '@nathapp/fleet-protocol';
 import { sanitizeDiagnostic } from '../../diagnostics';
 import { errorMessage } from '../../errors';
 import { createMcpFetch as packageCreateMcpFetch, type McpFetchOptions } from './mcp-fetch';
@@ -58,10 +65,21 @@ export const THREAD_MCP_LOCK_HINT =
  */
 export const MCP_OPEN_DEADLINE_MS = 20_000;
 
+/**
+ * How long the catalog listings of a session may take, measured from the end of the prewarm (US-009).
+ *
+ * They run in their own window rather than on what is left of {@link MCP_OPEN_DEADLINE_MS}: the session has
+ * already opened by then, and one server whose `prompts/list` never answers must not starve the composer of
+ * every other server's rows. A server that misses this window offers no rows until the next session.
+ */
+export const MCP_CATALOG_DEADLINE_MS = 5_000;
+
 /** The provider/pool factories. nax-agent's own functions unless a caller (a spec, a host) injects one. */
 export type CreateMcpPool = typeof packageCreateMcpPool;
 export type CreateMcpProviders = typeof packageCreateMcpProviders;
 export type CreateMcpFetch = typeof packageCreateMcpFetch;
+export type CreateMcpPromptAccess = typeof packageCreateMcpPromptAccess;
+export type CreateMcpResourceAccess = typeof packageCreateMcpResourceAccess;
 
 /** What one thread session's MCP build is given: its two server sources and the session's own facts. */
 export interface ThreadMcpInput {
@@ -85,6 +103,8 @@ export interface BuildThreadMcpInput extends ThreadMcpInput {
   readonly createMcpPool?: CreateMcpPool;
   readonly createMcpProviders?: CreateMcpProviders;
   readonly createMcpFetch?: CreateMcpFetch;
+  readonly createMcpPromptAccess?: CreateMcpPromptAccess;
+  readonly createMcpResourceAccess?: CreateMcpResourceAccess;
 }
 
 /** The servers' own account of themselves, as the session's `mcp_status` line carries it. */
@@ -94,9 +114,27 @@ export interface ThreadMcpStatus {
   withheldOmitted?: number;
 }
 
+/** One server's catalog as the build collected it; the writer adds `type` and `at`. */
+export interface CollectedMcpCatalog {
+  serverId: string;
+  resources: ThreadMcpCatalogResource[];
+  prompts: ThreadMcpCatalogPrompt[];
+  truncated?: true;
+}
+
+/** What the composer's two menus are filled from: nax-agent's own access handles, over this session's pool. */
+export interface ThreadMcpAccess {
+  prompts: McpPromptAccess;
+  resources: McpResourceAccess;
+}
+
 export interface BuiltThreadMcp {
   readonly providers: readonly ToolProvider[];
   readonly status: ThreadMcpStatus;
+  /** One entry per attached server that answered in the catalog window; absent with no pool. */
+  readonly catalog?: readonly CollectedMcpCatalog[];
+  /** The handles a turn expands `@` mentions and `/server:prompt` through; absent with no pool. */
+  readonly composer?: ThreadMcpAccess;
   close(): Promise<void>;
 }
 
@@ -382,6 +420,163 @@ function wrappedProvider(
   return { ...wrapped, instructions: (workdir: string) => instructions(workdir) };
 }
 
+/**
+ * One attached server's two catalog listings, as the catalog window saw them: the answers it gave, how many
+ * of the two are still outstanding when the loop stops waiting, and whether one of them rejected.
+ */
+interface CatalogListing {
+  prompts?: readonly McpPromptInfo[];
+  resources?: McpResourceList['resources'];
+  pending: number;
+  rejected: boolean;
+}
+
+/** What one guarded access call answered: the listing (an array or nothing), or its rejection. */
+type ListingAnswer<T> =
+  | { readonly state: 'answered'; readonly values: readonly T[] | undefined }
+  | { readonly state: 'rejected' };
+
+/**
+ * One access call, guarded: a rejection is recorded as a rejection, never thrown at the build.
+ *
+ * The handles themselves answer `undefined` on a failure, but a host may inject its own (a spec, another
+ * surface), and `createMcpResourceAccess.entries` reads its pool accessor before its own guard, so a
+ * rejection can reach here. A call that throws before it returns a promise is the same fact as a rejection —
+ * and both are told apart from a handle that answered nothing, because the two answers mean different things
+ * to the catalog: `undefined` is a side with no rows, a rejection is a server that cannot be offered at all.
+ */
+function guardedListing<T>(call: () => Promise<readonly T[] | undefined>): Promise<ListingAnswer<T>> {
+  try {
+    return Promise.resolve(call()).then(
+      (values): ListingAnswer<T> => ({ state: 'answered', values }),
+      (): ListingAnswer<T> => ({ state: 'rejected' }),
+    );
+  } catch {
+    return Promise.resolve({ state: 'rejected' });
+  }
+}
+
+/** A catalog resource takes the server's own fields, sanitized; one whose uri the sanitizer rewrites is gone. */
+function catalogResource(resource: McpResourceList['resources'][number]): ThreadMcpCatalogResource | undefined {
+  const uri = sanitizeDiagnostic(resource.uri);
+  // A rewritten uri could not be resolved — a redacted or cut one names no resource — so the row is left out
+  // of the catalog. The agent still reaches the resource itself through the server's `read_resource` tool.
+  if (uri !== resource.uri) return undefined;
+  return {
+    uri,
+    name: sanitizeDiagnostic(resource.name),
+    ...(resource.description === undefined ? {} : { description: sanitizeDiagnostic(resource.description) }),
+    ...(resource.mimeType === undefined ? {} : { mimeType: sanitizeDiagnostic(resource.mimeType) }),
+  };
+}
+
+/** A catalog prompt takes the server's own fields, sanitized. */
+function catalogPrompt(prompt: McpPromptInfo): ThreadMcpCatalogPrompt {
+  return {
+    name: sanitizeDiagnostic(prompt.name),
+    ...(prompt.description === undefined ? {} : { description: sanitizeDiagnostic(prompt.description) }),
+    arguments: prompt.arguments.map((argument) => ({
+      name: sanitizeDiagnostic(argument.name),
+      ...(argument.description === undefined ? {} : { description: sanitizeDiagnostic(argument.description) }),
+      required: argument.required,
+    })),
+  };
+}
+
+/**
+ * Each attached server's prompts and resources, collected after the prewarm within {@link MCP_CATALOG_DEADLINE_MS}.
+ *
+ * Both listings of every server start before any is awaited, so one silent server costs the whole set one
+ * wait rather than one wait per server. Three things decide a server's entry:
+ *
+ * 1. a listing that rejected, failed or answered nothing is no rows from that side — a server with no array
+ *    on either side is not in the catalog at all, and says nothing in the job log;
+ * 2. a server still listing at the cutoff gets no entry and ONE warning naming it, because its absence is
+ *    the only one a person can do something about;
+ * 3. the answers are sanitized like every other diagnostic leaving this machine, and a resource whose uri
+ *    the sanitizer rewrites is dropped rather than reported under a uri that resolves to nothing.
+ *
+ * A halt ends the wait: the pool is the caller's to close, and the build rejects with the signal's reason.
+ */
+async function collectCatalogs(args: {
+  readonly access: ThreadMcpAccess;
+  readonly ids: readonly string[];
+  readonly workdir: string;
+  readonly signal: AbortSignal;
+  readonly warn: (message: string) => void;
+}): Promise<CollectedMcpCatalog[]> {
+  if (args.ids.length === 0) return [];
+  if (args.signal.aborted) throw args.signal.reason;
+
+  const listings = new Map<string, CatalogListing>();
+  const started: Promise<void>[] = [];
+  for (const id of args.ids) {
+    const listing: CatalogListing = { pending: 2, rejected: false };
+    listings.set(id, listing);
+    started.push(
+      guardedListing(() => args.access.prompts.entries(id, args.workdir)).then((answer) => {
+        if (answer.state === 'answered') listing.prompts = answer.values;
+        else listing.rejected = true;
+        listing.pending -= 1;
+      }),
+      guardedListing(() => args.access.resources.entries(id, args.workdir)).then((answer) => {
+        if (answer.state === 'answered') listing.resources = answer.values;
+        else listing.rejected = true;
+        listing.pending -= 1;
+      }),
+    );
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    const settles = Promise.all(started).then(() => 'settled' as const);
+    const deadline = new Promise<'deadline'>((resolve) => {
+      timer = setTimeout(resolve, MCP_CATALOG_DEADLINE_MS, 'deadline');
+    });
+    const aborted = new Promise<'abort'>((resolve) => {
+      onAbort = () => resolve('abort');
+      args.signal.addEventListener('abort', onAbort, { once: true });
+    });
+    if ((await Promise.race([settles, deadline, aborted])) === 'abort') throw args.signal.reason;
+  } finally {
+    clearTimeout(timer);
+    if (onAbort !== undefined) args.signal.removeEventListener('abort', onAbort);
+  }
+
+  const entries: CollectedMcpCatalog[] = [];
+  for (const id of args.ids) {
+    const listing = listings.get(id);
+    if (listing === undefined) continue;
+    if (listing.pending > 0) {
+      args.warn(
+        `MCP: catalog of server ${id} did not answer within ${MCP_CATALOG_DEADLINE_MS} ms;`
+        + ' the composer offers none of its prompts or resources until the next session',
+      );
+      continue;
+    }
+    // A listing that rejected is a server that cannot be offered: nax answers `undefined` for both a failure
+    // and a server with nothing to offer, so a rejection here is the host's own report of a failure. The
+    // server gets no entry and no warning — the other servers keep theirs — and a failed listing is not the
+    // same fact as a pending one, which a person is told about below.
+    if (listing.rejected) continue;
+    // Only an array is a listing: anything else — a handle answering nothing, a host's own accessor — is no
+    // rows from that side. The other side's array is kept with an empty list beside it.
+    const prompts = Array.isArray(listing.prompts) ? listing.prompts : undefined;
+    const resources = Array.isArray(listing.resources) ? listing.resources : undefined;
+    if (prompts === undefined && resources === undefined) continue;
+    // The cap counts reported servers, not attached ones: a server past it is counted here so its own
+    // pending warning above is still written.
+    if (entries.length >= THREAD_MCP_CATALOG_LIMITS.maxServers) continue;
+    entries.push({
+      serverId: id,
+      resources: (resources ?? []).map(catalogResource).filter((resource) => resource !== undefined),
+      prompts: (prompts ?? []).map(catalogPrompt),
+    });
+  }
+  return entries;
+}
+
 export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltThreadMcp> {
   const servers: Record<string, McpServerConfig> = {};
   const sources = new Map<string, ServerSource>();
@@ -475,13 +670,12 @@ export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltT
   }
 
   // From here the pool exists and the session does not own it yet: whatever ends this build — an abort, a
-  // listing that throws where even `prewarmListings` cannot catch it, a status that cannot be built — must
-  // not leave its connections behind. `close()` is idempotent, so the abort path's own close is not a second.
-  let listings: Map<string, ListingOutcome>;
-  let status: ThreadMcpStatus;
+  // listing that throws where even `prewarmListings` cannot catch it, a status that cannot be built, a halt
+  // while the catalog is still listing — must not leave its connections behind. `close()` is idempotent, so
+  // the abort path's own close is not a second.
   try {
-    listings = await prewarmListings(providers, input.workdir, input.signal, close);
-    status = fixedStatus({
+    const listings = await prewarmListings(providers, input.workdir, input.signal, close);
+    const status = fixedStatus({
       servers,
       sources,
       unlocked,
@@ -490,17 +684,35 @@ export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltT
       withheld,
       workdir: input.workdir,
     });
+    const wrapped = providers.map((provider) => wrappedProvider(
+      provider,
+      listings.get(provider.id) ?? { state: 'pending' },
+      input.mode,
+      new Set(Object.hasOwn(readOnlyNames, provider.id) ? readOnlyNames[provider.id] : []),
+    ));
+    // US-009: the composer's handles are nax-agent's own, built over the pool this session holds and over the
+    // providers it OFFERS — a `read` thread's filter included, since that is the surface the gates read. Only
+    // the attached servers are in them, in status order: a server the status dropped offers no rows.
+    const attached = status.servers.filter((server) => server.state === 'attached').map((server) => server.id);
+    const accessServers: Record<string, { timeoutMs: number }> = {};
+    for (const id of attached) accessServers[id] = { timeoutMs: servers[id].timeoutMs };
+    const accessInput: McpAccessInput = { ids: attached, servers: accessServers, providers: wrapped, pool };
+    const composer: ThreadMcpAccess = {
+      prompts: (input.createMcpPromptAccess ?? packageCreateMcpPromptAccess)(accessInput),
+      resources: (input.createMcpResourceAccess ?? packageCreateMcpResourceAccess)(accessInput),
+    };
+    // Collected after the prewarm, in the catalog's own window: the session is open either way, and what a
+    // server did not answer by this cutoff is what it offers until the next session.
+    const catalog = await collectCatalogs({
+      access: composer,
+      ids: attached,
+      workdir: input.workdir,
+      signal: input.signal,
+      warn: input.warn,
+    });
+    return { providers: wrapped, status, catalog, composer, close };
   } catch (error) {
     await close();
     throw error;
   }
-
-  const wrapped = providers.map((provider) => wrappedProvider(
-    provider,
-    listings.get(provider.id) ?? { state: 'pending' },
-    input.mode,
-    new Set(Object.hasOwn(readOnlyNames, provider.id) ? readOnlyNames[provider.id] : []),
-  ));
-
-  return { providers: wrapped, status, close };
 }
