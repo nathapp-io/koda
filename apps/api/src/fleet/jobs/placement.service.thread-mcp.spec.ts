@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { ThreadAssign } from '../common/thread-jobs';
 import type { RunnerCapabilities } from '../common/protocol';
 import { FleetCommandType, FleetJobState } from '../../common/enums';
@@ -48,6 +49,29 @@ describe('thread MCP assignment helpers (US-007)', () => {
     expect(withThreadMcp(thread(), { servers: [docs], privateHosts: ['mcp.lan'] })).toEqual({
       ...thread(), mcp: { servers: [docs], privateHosts: ['mcp.lan'] },
     });
+  });
+
+  it('US-003 AC-1: includes SSE servers for a composer-capable runner', () => {
+    const sse = { ...docs, id: 'sse-docs', transport: 'sse' as const };
+    expect(withThreadMcp(thread(), { servers: [sse], privateHosts: [] }, caps({ threadMcpComposer: true }), vi.fn()).mcp?.servers.map((server) => server.id)).toContain('sse-docs');
+  });
+
+  it('US-003 AC-2: omits SSE but preserves HTTP for an older runner', () => {
+    const sse = { ...docs, id: 'sse-docs', transport: 'sse' as const };
+    expect(withThreadMcp(thread(), { servers: [docs, sse], privateHosts: [] }, caps(), vi.fn()).mcp?.servers.map((server) => server.id)).toEqual(['docs']);
+  });
+
+  it('US-003 AC-3: warns once with the omitted SSE server id', () => {
+    const warn = vi.fn();
+    const sse = { ...docs, id: 'sse-docs', transport: 'sse' as const };
+    withThreadMcp(thread(), { servers: [sse], privateHosts: [] }, caps(), warn);
+    expect(warn).toHaveBeenCalledExactlyOnceWith('sse-docs');
+  });
+
+  it('US-003 AC-4: does not attach an MCP block when only SSE is omitted for a REPO thread', () => {
+    const sse = { ...docs, id: 'sse-docs', transport: 'sse' as const };
+    const result = withThreadMcp(thread(), { servers: [sse], privateHosts: [] }, caps(), vi.fn());
+    expect(result).not.toHaveProperty('mcp');
   });
 
   it('AC-7: leaves a thread without an MCP property when no enabled server exists', () => {
@@ -140,6 +164,19 @@ describe('PlacementService thread MCP gate (US-007)', () => {
     );
     expect(await service.placeJob('j1', now)).toMatchObject({ assigned: true });
     expect(repo.findProjectMcp).not.toHaveBeenCalled();
+  });
+
+  it('US-003 AC-6: logs one warning naming the job and omitted SSE server', async () => {
+    const logger = vi.spyOn(Logger.prototype, 'warn');
+    logger.mockClear();
+    const sse = { ...docs, id: 'sse-docs', transport: 'sse' as const };
+    const { service, repo, now } = placementFixture(thread(), caps());
+    repo.findProjectMcp.mockResolvedValue({ servers: [sse], privateHosts: [] });
+    await service.placeJob('j1', now);
+    expect(logger).toHaveBeenCalledTimes(1);
+    expect(logger.mock.calls[0]?.[0]).toContain('j1');
+    expect(logger.mock.calls[0]?.[0]).toContain('sse-docs');
+    logger.mockRestore();
   });
 
   it('attaches MCP only to an eligible native session assignment', async () => {
