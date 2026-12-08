@@ -465,6 +465,8 @@
         "headersInvalid": "Headers must be a valid JSON object.",
         "tokenHeader": "Vault token header",
         "tokenScheme": "Token scheme",
+        "transport": "Transport",
+        "transportValues": { "http": "HTTP", "sse": "SSE" },
         "tokenSchemeValues": {
           "bearer": "Bearer (the header carries 'Bearer <token>')",
           "raw": "Raw (the header carries the token)"

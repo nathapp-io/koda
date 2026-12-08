@@ -51,6 +51,22 @@ function htmlElements(app: { root: FakeNode }): HtmlNode[] {
   return strings.flatMap(html => compilerDom.parse(html).children.flatMap(node => [node, ...descendants(node)]))
 }
 
+describe('US-020 expansion notes', () => {
+  test('AC-4/5: user input expansion renders prompt and mention ref with note as text', () => {
+    const app = mountMessage(message({ role: 'user', inputExpansion: { prompt: { serverId: 'docs', name: 'review' }, mentions: [{ ref: 'docs:docs://guide/intro', status: 'attached', note: '12 lines' }] } }))
+    expect(app.text()).toContain('/docs:review')
+    expect(app.text()).toContain('docs:docs://guide/intro')
+    expect(app.text()).toContain('12 lines')
+    expect(app.one('[data-testid="thread-message-expansion"]')).toBeDefined()
+    app.unmount()
+  })
+  test('AC-6: null expansion renders no expansion block', () => {
+    const app = mountMessage(message({ role: 'user', inputExpansion: null }))
+    expect(app.one('[data-testid="thread-message-expansion"]')).toBeUndefined()
+    app.unmount()
+  })
+})
+
 describe('US-003 ThreadMessage overflow and interpolation', () => {
   test('AC-1: assistant code block scrolls inside a constrained message root', () => {
     const line = 'x'.repeat(300)

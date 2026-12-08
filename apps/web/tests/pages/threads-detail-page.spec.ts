@@ -179,7 +179,7 @@ interface CapturedHead {
 function composerMarker(): unknown {
   return Vue.defineComponent({
     name: 'ComposerMarker',
-    props: ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages', 'turnRunning', 'backendKind', 'hasWaitingMessage'],
+    props: ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages', 'turnRunning', 'backendKind', 'hasWaitingMessage', 'mcpCatalog'],
     setup(props: Record<string, unknown>) {
       return () => Vue.h('div', {
         'data-testid': 'thread-composer',
@@ -188,6 +188,7 @@ function composerMarker(): unknown {
         'data-turn-running': String(props.turnRunning),
         'data-backend-kind': String(props.backendKind ?? ''),
         'data-has-waiting-message': String(props.hasWaitingMessage),
+        'data-mcp-catalog': JSON.stringify(props.mcpCatalog ?? null),
       })
     },
   })

@@ -93,6 +93,13 @@ function imageSrc(image: ChatMessageImage): string | null {
     />
     <div v-else class="whitespace-pre-wrap break-words">{{ props.message.content }}</div>
 
+    <div v-if="isUser && props.message.inputExpansion" class="mt-2 space-y-1 text-xs text-muted-foreground" data-testid="thread-message-expansion">
+      <div v-if="props.message.inputExpansion.prompt">/{{ props.message.inputExpansion.prompt.serverId }}:{{ props.message.inputExpansion.prompt.name }}</div>
+      <div v-for="mention in props.message.inputExpansion.mentions" :key="mention.ref" class="flex flex-wrap gap-2">
+        <span>{{ mention.ref }}</span><span>{{ mention.note }}</span>
+      </div>
+    </div>
+
     <div
       v-if="isUser && props.message.images?.length"
       class="mt-3 flex flex-wrap gap-2"
