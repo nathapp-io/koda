@@ -1515,6 +1515,7 @@
         "stop": "Stop",
         "steerHint": "Steers the running turn",
         "waitHint": "Runs after this turn",
+        "mcpPartial": "Some MCP prompts or resources are not shown because the catalog was truncated.",
         "readOnly": "You can read this thread, but only the creator can send messages.",
         "pendingApproval": "Message pending approval: {id}"
       },

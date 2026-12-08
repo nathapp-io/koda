@@ -5,7 +5,7 @@ import { toTypedSchema } from '@vee-validate/zod'
 import ThreadImageAttach from '~/components/fleet/threads/ThreadImageAttach.vue'
 import { buildThreadMessageSchema } from '~/lib/thread-create'
 import type { ComposerReason, ThreadMcpCatalogEntry } from '~/lib/thread-types'
-import { activeTrigger, filterRows, insertRow, promptRows, resourceRows } from '~/lib/thread-mcp-composer'
+import { activeTrigger, catalogTruncated, filterRows, insertRow, promptRows, resourceRows } from '~/lib/thread-mcp-composer'
 import type { ThreadMcpComposerRow } from '~/lib/thread-mcp-composer'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 
@@ -99,7 +99,15 @@ const mcpRows = computed<ThreadMcpComposerRow[]>(() => {
   if (current.kind === 'prompt') return filterRows(promptRows(props.mcpCatalog), current.query)
   return filterRows(resourceRows(props.mcpCatalog), current.query)
 })
-const mcpListboxOpen = computed(() => !listboxDismissed.value && mcpRows.value.length > 0)
+const mcpListboxOpen = computed(() =>
+  !listboxDismissed.value && mcpRows.value.length > 0 && hintKey.value !== 'fleet.threads.composer.steerHint',
+)
+const mcpPartial = computed(() => mcpListboxOpen.value && catalogTruncated(props.mcpCatalog))
+const highlightedOptionId = computed(() => {
+  if (!mcpListboxOpen.value) return undefined
+  const row = mcpRows.value[highlightedIndex.value]
+  return row === undefined ? undefined : `thread-composer-mcp-option-${encodeURIComponent(`${row.kind}:${row.insert}`)}`
+})
 
 watch(mcpRows, () => { highlightedIndex.value = 0 })
 
@@ -290,6 +298,7 @@ function stop(): void {
         :placeholder="t('fleet.threads.composer.placeholder')"
         :aria-label="t('fleet.threads.composer.placeholder')"
         :disabled="!props.composerState.canSend"
+        :aria-activedescendant="highlightedOptionId"
         class="min-h-[80px] text-sm"
         data-testid="thread-composer-input"
         @update:model-value="updateDraft($event)"
@@ -298,11 +307,16 @@ function stop(): void {
         @keydown="handleKeydown"
         @paste="handlePaste"
       />
-      <div v-if="mcpListboxOpen" class="rounded-md border border-border bg-popover p-1" data-testid="thread-composer-mcp-listbox">
+      <p v-if="mcpPartial" class="px-2 py-1 text-xs text-muted-foreground" data-testid="thread-composer-mcp-partial">
+        {{ t('fleet.threads.composer.mcpPartial') }}
+      </p>
+      <div v-if="mcpListboxOpen" class="rounded-md border border-border bg-popover p-1" role="listbox" data-testid="thread-composer-mcp-listbox">
         <button
           v-for="(row, index) in mcpRows"
           :key="`${row.kind}:${row.insert}`"
           type="button"
+          role="option"
+          :id="`thread-composer-mcp-option-${encodeURIComponent(`${row.kind}:${row.insert}`)}`"
           class="flex w-full flex-col items-start rounded px-2 py-1 text-left text-sm hover:bg-accent"
           :class="{ 'bg-accent': index === highlightedIndex }"
           :data-highlighted="index === highlightedIndex ? 'true' : 'false'"

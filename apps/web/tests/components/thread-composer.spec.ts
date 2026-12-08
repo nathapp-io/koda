@@ -222,6 +222,74 @@ describe('US-018: composer MCP listbox', () => {
   })
 })
 
+describe('US-019 composer listbox states and accessibility', () => {
+  test('AC-1: hides the listbox while a native running turn will be steered', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), {
+      mcpCatalog, turnRunning: true, backendKind: 'native', hasWaitingMessage: false,
+    })
+    typeText(app, '/')
+    await settle()
+    expect(app.one('[data-testid="thread-composer-mcp-listbox"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-2: keeps the listbox open for a queued send behind the running turn', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), {
+      mcpCatalog, turnRunning: true, backendKind: 'native', hasWaitingMessage: true,
+    })
+    typeText(app, '/')
+    await settle()
+    expect(app.one('[data-testid="thread-composer-mcp-listbox"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('AC-3: shows the partial catalog note when an entry is truncated', async () => {
+    const catalog = { ...mcpCatalog, partial: { ...mcpCatalog.docs, truncated: true as const } }
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), { mcpCatalog: catalog })
+    typeText(app, '/')
+    await settle()
+    expect(app.text()).toContain('Some MCP prompts or resources are not shown because the catalog was truncated.')
+    app.unmount()
+  })
+
+  test('AC-4: omits the partial note when no catalog entry is truncated', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), { mcpCatalog })
+    typeText(app, '/')
+    await settle()
+    expect(app.one('[data-testid="thread-composer-mcp-partial"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-5: gives the open listbox the listbox role', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), { mcpCatalog })
+    typeText(app, '/')
+    await settle()
+    expect(app.one('[data-testid="thread-composer-mcp-listbox"]')?.props.role).toBe('listbox')
+    app.unmount()
+  })
+
+  test('AC-6: gives every suggestion the option role', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), { mcpCatalog })
+    typeText(app, '/')
+    await settle()
+    const rows = app.find('[data-testid="thread-composer-mcp-row"]')
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.every((row) => row.props.role === 'option')).toBe(true)
+    app.unmount()
+  })
+
+  test('AC-7: points the textarea at the highlighted option id', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), { mcpCatalog })
+    typeText(app, '/')
+    await settle()
+    const input = textarea(app)
+    const highlighted = app.find('[data-testid="thread-composer-mcp-row"]')[0]
+    expect(input?.props['aria-activedescendant']).toBe(highlighted?.props.id)
+    expect(highlighted?.props.id).toEqual(expect.any(String))
+    app.unmount()
+  })
+})
+
 describe('US-007 AC1-AC4, AC6-AC7: ThreadComposer', () => {
   test('AC-1: successful send clears the draft and does not render an error', async () => {
     const send = jest.fn(async () => ({ ok: true }))

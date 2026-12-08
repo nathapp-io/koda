@@ -1515,6 +1515,7 @@
         "stop": "停止",
         "steerHint": "将引导正在进行的这一轮",
         "waitHint": "将在这一轮结束后运行",
+        "mcpPartial": "MCP 目录已截断，部分提示或资源未显示。",
         "readOnly": "你可以阅读该线程，但只有创建者可以发送消息。",
         "pendingApproval": "消息等待审批：{id}"
       },
