@@ -218,4 +218,13 @@ describe('parseThreadLine mcp_catalog lines (US-004)', () => {
     const parsed = asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine({ prompts: [prompt({ arguments: [promptArgument({ required: 'yes' })] })] }))));
     expect(parsed.prompts[0]?.arguments).toEqual([]);
   });
+
+  it('drops prompt rows whose required arguments field is absent or not an array', () => {
+    const parsed = asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine({ prompts: [
+      { name: 'missing-arguments' },
+      { name: 'wrong-type-arguments', arguments: 'not-an-array' },
+      prompt(),
+    ] }))));
+    expect(parsed.prompts.map(({ name }) => name)).toEqual(['review']);
+  });
 });

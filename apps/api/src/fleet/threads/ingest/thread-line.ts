@@ -546,15 +546,13 @@ function parseMcpCatalog(value: Record<string, unknown>): McpCatalogThreadLine |
   const prompts: McpCatalogThreadLine['prompts'] = [];
   if (Array.isArray(value.prompts)) {
     for (const row of value.prompts) {
-      if (!isRecord(row) || !isNonEmptyString(row.name, Number.MAX_SAFE_INTEGER)) continue;
+      if (!isRecord(row) || !isNonEmptyString(row.name, Number.MAX_SAFE_INTEGER) || !Array.isArray(row.arguments)) continue;
       if (row.description !== undefined && !isString(row.description)) continue;
       const args: McpCatalogThreadLine['prompts'][number]['arguments'] = [];
-      if (Array.isArray(row.arguments)) {
-        for (const arg of row.arguments) {
-          if (!isRecord(arg) || !isNonEmptyString(arg.name, Number.MAX_SAFE_INTEGER) || typeof arg.required !== 'boolean') continue;
-          if (arg.description !== undefined && !isString(arg.description)) continue;
-          args.push({ name: bounded(arg.name, limits.nameMaxChars), ...(isString(arg.description) ? { description: bounded(arg.description, limits.descriptionMaxChars) } : {}), required: arg.required });
-        }
+      for (const arg of row.arguments) {
+        if (!isRecord(arg) || !isNonEmptyString(arg.name, Number.MAX_SAFE_INTEGER) || typeof arg.required !== 'boolean') continue;
+        if (arg.description !== undefined && !isString(arg.description)) continue;
+        args.push({ name: bounded(arg.name, limits.nameMaxChars), ...(isString(arg.description) ? { description: bounded(arg.description, limits.descriptionMaxChars) } : {}), required: arg.required });
       }
       if (args.length > limits.maxArguments) { args.length = limits.maxArguments; truncated = true; }
       prompts.push({ name: bounded(row.name, limits.nameMaxChars), ...(isString(row.description) ? { description: bounded(row.description, limits.descriptionMaxChars) } : {}), arguments: args });
