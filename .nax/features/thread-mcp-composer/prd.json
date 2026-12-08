@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T11:16:26.377Z",
+  "updatedAt": "2026-12-08T11:30:39.438Z",
   "userStories": [
     {
       "id": "US-001",
@@ -725,14 +725,17 @@
       "dependencies": [
         "US-010"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Existing session factory and two startup seams only propagate the upstream handles and catalog; this is standard additive wiring, with strict TDD retained for live session ownership."
+        "reasoning": "Existing session factory and two startup seams only propagate the upstream handles and catalog; this is standard additive wiring, with strict TDD retained for live session ownership.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/thread/session-factory.ts",
@@ -763,7 +766,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "89b69bc433db37350e8327b022742a2a38fda54f"
     },
     {
       "id": "US-012",
