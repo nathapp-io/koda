@@ -336,9 +336,11 @@ describe('ThreadJobRun MCP input at open (US-015)', () => {
       catch { return false; }
     });
     const lines = await streamLines();
-    const relevant = lines.filter((line) => ['mcp_status', 'mcp_catalog'].includes(String(line.type)));
-    expect(relevant.map((line) => line.type)).toEqual(['mcp_status', 'mcp_catalog', 'mcp_catalog']);
-    expect(relevant.slice(1).map((line) => line.serverId)).toEqual(['docs', 'issues']);
+    const statusIndex = lines.findIndex((line) => line.type === 'mcp_status');
+    expect(statusIndex).toBeGreaterThanOrEqual(0);
+    const consecutive = lines.slice(statusIndex, statusIndex + 3);
+    expect(consecutive.map((line) => line.type)).toEqual(['mcp_status', 'mcp_catalog', 'mcp_catalog']);
+    expect(consecutive.slice(1).map((line) => line.serverId)).toEqual(['docs', 'issues']);
     await ctx.finish();
   });
 
