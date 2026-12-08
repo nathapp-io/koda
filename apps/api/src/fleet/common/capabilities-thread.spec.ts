@@ -22,6 +22,24 @@ function rejection(raw: unknown): unknown {
 
 const models = (count: number): string[] => Array.from({ length: count }, (_, i) => `model-${i}`);
 
+describe('parseCapabilitiesCore threadMcpComposer (thread-mcp-composer US-001)', () => {
+  it('AC-5: keeps threadMcpComposer when exactly true', () => {
+    expect(parseCapabilitiesCore({ ...valid, threadMcpComposer: true })).toHaveProperty('threadMcpComposer', true);
+  });
+
+  it('AC-6: omits threadMcpComposer when absent', () => {
+    const parsed = parseCapabilitiesCore(valid);
+    expect(parsed).not.toHaveProperty('threadMcpComposer');
+    expect(parseCapabilitiesCore({ ...valid, threadMcpComposer: true })).toHaveProperty('threadMcpComposer', true);
+  });
+
+  it("AC-7: rejects threadMcpComposer: 'yes' naming threadMcpComposer", () => {
+    const err = rejection({ ...valid, threadMcpComposer: 'yes' });
+    expect(err).toBeInstanceOf(CapabilityValidationError);
+    expect(err).toMatchObject({ reason: 'threadMcpComposer' });
+  });
+});
+
 describe('parseCapabilitiesCore threadImages (thread-images US-001)', () => {
   it('AC-3: keeps threadImages when exactly true', () => {
     expect(parseCapabilitiesCore({ ...valid, threadImages: true })).toHaveProperty('threadImages', true);

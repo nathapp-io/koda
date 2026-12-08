@@ -94,6 +94,8 @@ export interface RunnerCapabilities {
   threadImages?: true;
   /** thread-mcp: the runner supports MCP servers on native thread sessions. */
   threadMcp?: true;
+  /** thread-mcp-composer: the runner supports SSE MCP transport, catalog and input expansion. */
+  threadMcpComposer?: true;
   /** thread-publish-pr: the runner can push published thread work and open draft PRs. */
   threadPublishPr?: true;
   /** thread-steer: the runner hands a text to the turn that is running. Absent on older runners, whose steers wait. */

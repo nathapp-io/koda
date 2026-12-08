@@ -178,7 +178,7 @@ function parseCredential(c: unknown, i: number): RunnerCredential {
 export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
   if (!isObj(raw)) fail('not an object');
   if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > MAX_CAPABILITIES_BYTES) fail('too large');
-  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadPublishPr, threadSteer, workspaceThreads, botReview, botFix, botRulings, providerVault, agentsRun } = raw;
+  const { nax, sandbox, profiles, credentials, tools, executors, approvals, interaction, configJobs, threadBackends, threadWrite, projectThreads, kodaTools, projectCode, threadWeb, threadImages, threadMcp, threadMcpComposer, threadPublishPr, threadSteer, workspaceThreads, botReview, botFix, botRulings, providerVault, agentsRun } = raw;
 
   if (
     !isObj(nax) || !isStr(nax.version) || !Array.isArray(nax.protocols) || nax.protocols.length === 0 ||
@@ -211,6 +211,8 @@ export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
   if (threadImages !== undefined && threadImages !== true) fail('threadImages');
   // thread-mcp: strict capability flag; absent on runners without native thread MCP support.
   if (threadMcp !== undefined && threadMcp !== true) fail('threadMcp');
+  // thread-mcp-composer: strict capability flag; absent on runners without composer support.
+  if (threadMcpComposer !== undefined && threadMcpComposer !== true) fail('threadMcpComposer');
   // thread-publish-pr: strict capability flag; absent on runners without thread PR publishing support.
   if (threadPublishPr !== undefined && threadPublishPr !== true) fail('threadPublishPr');
   // thread-steer: strict capability flag; absent on runners that cannot hand a text to the running turn.
@@ -249,6 +251,7 @@ export function parseCapabilitiesCore(raw: unknown): RunnerCapabilities {
     ...(threadWeb === true ? { threadWeb: true as const } : {}),
     ...(threadImages === true ? { threadImages: true as const } : {}),
     ...(threadMcp === true ? { threadMcp: true as const } : {}),
+    ...(threadMcpComposer === true ? { threadMcpComposer: true as const } : {}),
     ...(threadPublishPr === true ? { threadPublishPr: true as const } : {}),
     ...(threadSteer === true ? { threadSteer: true as const } : {}),
     ...(workspaceThreads === true ? { workspaceThreads: true as const } : {}),

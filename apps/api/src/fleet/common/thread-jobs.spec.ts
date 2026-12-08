@@ -112,6 +112,27 @@ describe('thread image limits (thread-images US-001)', () => {
   });
 });
 
+describe('thread MCP composer limits (US-001)', () => {
+  it('AC-1: the API catalog limits deep-equal the protocol limits', () => {
+    expect(apiThreads.THREAD_MCP_CATALOG_LIMITS).toEqual(pkg.THREAD_MCP_CATALOG_LIMITS);
+  });
+
+  it('AC-2: the catalog limits match the pinned values', () => {
+    expect(apiThreads.THREAD_MCP_CATALOG_LIMITS).toEqual({
+      lineMaxBytes: 60_000, maxServers: 50, maxResources: 200, maxPrompts: 100,
+      maxArguments: 16, nameMaxChars: 128, uriMaxChars: 1024, descriptionMaxChars: 300,
+    });
+  });
+
+  it('AC-3: the API input expansion limits deep-equal the protocol limits', () => {
+    expect(apiThreads.THREAD_INPUT_EXPANDED_LIMITS).toEqual(pkg.THREAD_INPUT_EXPANDED_LIMITS);
+  });
+
+  it('AC-4: input expansion limits match the pinned values', () => {
+    expect(apiThreads.THREAD_INPUT_EXPANDED_LIMITS).toEqual({ maxMentions: 50, refMaxChars: 1200, noteMaxChars: 300 });
+  });
+});
+
 describe('thread PR limits (thread-publish-pr US-001 AC-15)', () => {
   it('AC-15: exports and mirrors the pinned THREAD_PR_LIMITS', () => {
     const expected = { maxBodyChars: 4000, maxUrlChars: 512, maxDetailChars: 500, maxNumber: 2_147_483_647 };
