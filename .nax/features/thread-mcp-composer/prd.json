@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T12:35:14.519Z",
+  "updatedAt": "2026-12-08T12:43:40.480Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1132,14 +1132,17 @@
       "dependencies": [
         "US-017"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Mounted completion UI reuses upstream pure helpers and existing Vue form patterns without adding server or access abstractions."
+        "reasoning": "Mounted completion UI reuses upstream pure helpers and existing Vue form patterns without adding server or access abstractions.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadComposer.vue",
@@ -1165,7 +1168,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "ce8f9751fd7c96f146e44d382da8a34885a8a85c"
     },
     {
       "id": "US-019",
