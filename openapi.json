@@ -28887,6 +28887,41 @@
             "type": "string",
             "nullable": true
           },
+          "inputExpansion": {
+            "type": "object",
+            "nullable": true,
+            "description": "The notes the runner reported for this message's expanded input; null when no input_expanded line named it (thread-mcp-composer US-006)",
+            "properties": {
+              "prompt": {
+                "type": "object",
+                "properties": {
+                  "serverId": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              },
+              "mentions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -28914,6 +28949,7 @@
           "usage",
           "costUsd",
           "costSource",
+          "inputExpansion",
           "createdAt",
           "images"
         ]

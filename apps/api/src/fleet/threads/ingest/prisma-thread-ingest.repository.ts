@@ -19,11 +19,11 @@ import {
   appendPendingApproval, readPendingApprovals, removePendingApproval, type ThreadPendingApproval,
 } from '../domain/pending-approvals';
 import { ACTIVE_STATES, isTerminal } from '../../jobs/job-state';
-import type { ApprovalRequestedThreadLine, AssistantThreadLine, McpStatusThreadLine, QuestionThreadLine, SessionThreadLine, SteerResultThreadLine, ThreadLine, TodoListThreadLine, ToolThreadLine, UsageThreadLine } from './thread-line';
+import type { ApprovalRequestedThreadLine, AssistantThreadLine, InputExpandedThreadLine, McpStatusThreadLine, QuestionThreadLine, SessionThreadLine, SteerResultThreadLine, ThreadLine, TodoListThreadLine, ToolThreadLine, UsageThreadLine } from './thread-line';
 import { writeLinePatch, type WriteFoldPatch, type WriteLine } from './thread-write-fold';
 import { foldMcpStatusLine, mcpStatusOf } from './mcp-status-fold';
 import { ProjectMcpService } from '../../../projects/mcp/project-mcp.service';
-import type { ThreadMcpCatalogEntry, ThreadMcpStatus, ThreadTodos } from '../domain/chat-thread.domain';
+import type { ChatMessageInputExpansion, ThreadMcpCatalogEntry, ThreadMcpStatus, ThreadTodos } from '../domain/chat-thread.domain';
 import { THREAD_MCP_CATALOG_LIMITS } from '../../common/thread-jobs';
 import {
   upsertInformationalQuestion, upsertToolSummary, type ToolSummaryEntry,
@@ -198,6 +198,13 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
             }
             else if (line.type === 'mcp_catalog') {
               if (await this.foldMcpCatalog(batch, threadId, line, stale)) threadChanged = true;
+            }
+            // thread-mcp-composer US-006: the notes the runner reported for one message's expanded input. They land on
+            // the named message when it is a `user` message of this thread; the message's own live event is what tells
+            // the open page to re-read it. A line naming an assistant message, another thread's message, or no message
+            // at all is skipped without a write.
+            else if (line.type === 'input_expanded') {
+              if (await this.foldInputExpanded(threadId, line)) messageIds.add(line.messageId);
             }
             else if (isMcpStatusLine(line)) {
               await this.foldMcpStatus(batch, job.projectId, threadId, line, stale, job.assignedAt);
@@ -720,6 +727,37 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     };
     const session: StoredSession = { ...previous, mcpCatalog: { ...catalog, [serverId]: entry } };
     await db.chatThread.update({ where: { id: threadId }, data: { session: session as unknown as Prisma.InputJsonValue } });
+    return true;
+  }
+
+  /**
+   * thread-mcp-composer US-006: stores the notes an `input_expanded` line reported on the message it names. Only a
+   * `user` message of this thread takes them: an assistant message, another thread's message, or an id no message has
+   * is skipped without a write, so a foreign or stale line can never annotate someone else's transcript. The line's
+   * value is written whole (a later line replaces an earlier one) and the typed message content is never touched.
+   *
+   * Every string goes through `wellFormedJsonString` for the reason the catalog fold does: JSONB refuses an unpaired
+   * surrogate, so one such value would fail the fold transaction and every line in it.
+   *
+   * Returns whether the message was written, which is what publishes its `message` live event.
+   */
+  private async foldInputExpanded(threadId: string, line: InputExpandedThreadLine): Promise<boolean> {
+    const db = this.prisma.client;
+    const message = await db.chatMessage.findUnique({ where: { id: line.messageId }, select: { id: true, threadId: true, role: true } });
+    if (!message || message.threadId !== threadId || message.role !== 'user') return false;
+    const expansion: ChatMessageInputExpansion = {
+      ...(line.prompt === undefined ? {} : { prompt: {
+        serverId: wellFormedJsonString(line.prompt.serverId), name: wellFormedJsonString(line.prompt.name),
+      } }),
+      mentions: line.mentions.map((mention) => ({
+        ref: wellFormedJsonString(mention.ref),
+        status: wellFormedJsonString(mention.status),
+        note: wellFormedJsonString(mention.note),
+      })),
+    };
+    await db.chatMessage.update({
+      where: { id: message.id }, data: { inputExpansion: expansion as unknown as Prisma.InputJsonValue },
+    });
     return true;
   }
 

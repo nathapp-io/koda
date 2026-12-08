@@ -1,4 +1,4 @@
-import { THREAD_MCP_CATALOG_LIMITS, THREAD_PR_LIMITS, THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
+import { THREAD_INPUT_EXPANDED_LIMITS, THREAD_MCP_CATALOG_LIMITS, THREAD_PR_LIMITS, THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
 import type { ThreadMode, ThreadPrError, ThreadPublishedPr } from '../../common/thread-jobs';
 import { PENDING_APPROVAL_LIMITS } from '../domain/pending-approvals';
 
@@ -195,6 +195,28 @@ export interface McpCatalogThreadLine {
   truncated?: true;
 }
 
+/**
+ * thread-mcp-composer US-006: one `@server:uri` mention the runner expanded for a message, in nax's own note shape.
+ * `status` is nax's word for how the mention resolved and `note` the line it shows beside it.
+ */
+export interface ThreadInputExpandedMention {
+  ref: string;
+  status: string;
+  note: string;
+}
+
+/**
+ * thread-mcp-composer US-006: the notes the runner reported for one message's expanded input, parsed as untrusted
+ * input. Only the notes are carried — never the expanded body the model read.
+ */
+export interface InputExpandedThreadLine {
+  type: 'input_expanded';
+  at: string;
+  messageId: string;
+  prompt?: { serverId: string; name: string };
+  mentions: ThreadInputExpandedMention[];
+}
+
 export type AssistantThreadLine = TurnStartThreadLine | TextDeltaThreadLine | StreamResetThreadLine | UsageThreadLine | TurnEndThreadLine;
 
 export type ToolThreadLine = ToolCallThreadLine | ToolResultThreadLine | ApprovalRequestedThreadLine | ApprovalResolvedThreadLine;
@@ -239,7 +261,7 @@ export interface DiscardFailedThreadLine {
 
 export type WriteThreadLine = WriteDocThreadLine | PublishedThreadLine | PublishFailedThreadLine | DiscardedThreadLine | DiscardFailedThreadLine;
 
-export type ThreadLine = InputConsumedThreadLine | SteerResultThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | TodoListThreadLine | McpStatusThreadLine | McpCatalogThreadLine | WriteThreadLine;
+export type ThreadLine = InputConsumedThreadLine | SteerResultThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | TodoListThreadLine | McpStatusThreadLine | McpCatalogThreadLine | InputExpandedThreadLine | WriteThreadLine;
 export type ParsedThreadLine = ThreadLine | { bad: true } | { ignored: true };
 
 /**
@@ -573,6 +595,39 @@ function parseMcpCatalog(value: Record<string, unknown>): McpCatalogThreadLine |
   return line;
 }
 
+/**
+ * thread-mcp-composer US-006: the `input_expanded` line, parsed as untrusted input. `messageId` is its one required
+ * field (a line without a usable one is bad); every mention is capped and cut, and a mention missing any of its three
+ * strings is dropped. An ill-typed `prompt` is dropped while the line and its mentions are kept.
+ */
+const INPUT_EXPANDED_MESSAGE_ID_MAX = 64;
+/** A mention's `status` is one of nax's words (`ok`, `error`, ...), never a paragraph. */
+const INPUT_EXPANDED_STATUS_MAX = 32;
+
+function parseInputExpandedMention(value: unknown): ThreadInputExpandedMention | null {
+  if (!isRecord(value) || !isString(value.ref) || !isString(value.status) || !isString(value.note)) return null;
+  const limits = THREAD_INPUT_EXPANDED_LIMITS;
+  return {
+    ref: cutTo(value.ref, limits.refMaxChars),
+    status: cutTo(value.status, INPUT_EXPANDED_STATUS_MAX),
+    note: cutTo(value.note, limits.noteMaxChars),
+  };
+}
+
+function parseInputExpanded(value: Record<string, unknown>): InputExpandedThreadLine | { bad: true } {
+  if (!isNonEmptyString(value.messageId, INPUT_EXPANDED_MESSAGE_ID_MAX)) return { bad: true };
+  const line: InputExpandedThreadLine = {
+    type: 'input_expanded',
+    at: isIsoDate(value.at) ? value.at : new Date().toISOString(),
+    messageId: value.messageId,
+    mentions: parseMcpEntries(value.mentions, parseInputExpandedMention, THREAD_INPUT_EXPANDED_LIMITS.maxMentions),
+  };
+  if (isRecord(value.prompt) && isNonEmptyString(value.prompt.serverId, Number.MAX_SAFE_INTEGER) && isNonEmptyString(value.prompt.name, Number.MAX_SAFE_INTEGER)) {
+    line.prompt = { serverId: cutTo(value.prompt.serverId, MCP_NAME_MAX), name: cutTo(value.prompt.name, MCP_NAME_MAX) };
+  }
+  return line;
+}
+
 /** thread-mcp US-008: an `mcp_status` line, bounded and typed as the fold expects it. Never fatal. */
 function parseMcpStatus(value: Record<string, unknown>): McpStatusThreadLine {
   const line: McpStatusThreadLine = {
@@ -705,6 +760,8 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
       return parseMcpStatus(value);
     case 'mcp_catalog':
       return parseMcpCatalog(value);
+    case 'input_expanded':
+      return parseInputExpanded(value);
     default:
       return { bad: true };
   }

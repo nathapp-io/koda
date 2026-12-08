@@ -1604,6 +1604,11 @@ model ChatMessage {
   clientMessageId  String?
   content          String   @db.Text
   toolSummary      Json?
+  /// thread-mcp-composer US-006: the notes the runner reported for this message's expanded input — the prompt it
+  /// rendered (`{ serverId, name }`) and the `@server:uri` mentions it expanded (`{ ref, status, note }`, at most 50).
+  /// Only the notes are kept, never the expanded body the model read, so the transcript survives a reload with the
+  /// same annotations nax shows.
+  inputExpansion   Json?
   /// pending | streaming | complete | cancelled | errored | timed_out | interrupted, plus thread-steer's two
   /// in-flight values — `steering` (handed to the running turn, not yet taken) and `waiting` (will start a later
   /// turn) — and its two final values, `steered` (the turn took it) and `discarded` (the person removed it).
