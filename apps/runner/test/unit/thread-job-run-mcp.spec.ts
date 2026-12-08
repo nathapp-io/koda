@@ -9,7 +9,7 @@ import { Journal } from '../../src/journal/journal';
 import type { JobRow } from '../../src/journal/types';
 import { createMemoryLogger } from '../../src/logger';
 import type { RepoMcp } from '../../src/thread/mcp/repo-mcp';
-import type { ThreadMcpInput, ThreadMcpStatus } from '../../src/thread/mcp/session-mcp';
+import type { CollectedMcpCatalog, ThreadMcpInput, ThreadMcpStatus } from '../../src/thread/mcp/session-mcp';
 import type { SessionMcp } from '../../src/thread/session-factory';
 import { THREAD_EVENTS_FILE, ThreadJobRun } from '../../src/thread/thread-job-run';
 import { ThreadEventWriter } from '../../src/thread/thread-event-writer';
@@ -486,6 +486,80 @@ describe('ThreadEventWriter mcpStatus line (US-015)', () => {
     writer.closed('closed');
     const before = await readFile(path, 'utf8');
     writer.mcpStatus({ servers: [], withheld: [] });
+    expect(await readFile(path, 'utf8')).toBe(before);
+  });
+
+  test('AC-1: mcpCatalog writes a fitting catalog line with its timestamp', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    const entry: CollectedMcpCatalog = {
+      serverId: 'docs', resources: [{ uri: 'docs://guide', name: 'Guide' }],
+      prompts: [{ name: 'review', arguments: [{ name: 'path', required: true }] }],
+    };
+    writer.mcpCatalog(entry);
+    expect(await readLines(path)).toEqual([{
+      type: 'mcp_catalog', at: '2026-01-01T00:00:00.000Z', ...entry,
+    }]);
+  });
+
+  test('AC-2: mcpCatalog caps resources at 200', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    writer.mcpCatalog({ serverId: 'docs', resources: Array.from({ length: 250 }, (_, i) => ({ uri: `docs://${i}`, name: `R${i}` })), prompts: [] });
+    expect(((await readLines(path))[0]?.resources as unknown[])).toHaveLength(200);
+  });
+
+  test('AC-3: mcpCatalog marks a list-cap drop as truncated', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    writer.mcpCatalog({ serverId: 'docs', resources: Array.from({ length: 250 }, (_, i) => ({ uri: `docs://${i}`, name: `R${i}` })), prompts: [] });
+    expect((await readLines(path))[0]?.truncated).toBe(true);
+  });
+
+  test('AC-4: mcpCatalog cuts prompt descriptions at 300 characters', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    writer.mcpCatalog({ serverId: 'docs', resources: [], prompts: [{ name: 'review', description: 'd'.repeat(500), arguments: [] }] });
+    expect((((await readLines(path))[0]?.prompts as Array<{ description: string }>)[0]?.description)).toHaveLength(300);
+  });
+
+  test('AC-5: mcpCatalog fits an oversized multibyte resource catalog within 60000 UTF-8 bytes', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    writer.mcpCatalog({ serverId: '文書', resources: Array.from({ length: 200 }, (_, i) => ({ uri: `docs://${i}/` + '路'.repeat(500), name: '名'.repeat(128), description: '説'.repeat(300) })), prompts: [] });
+    const line = (await readLines(path))[0] ?? {};
+    expect(Buffer.byteLength(JSON.stringify(line) + String.fromCharCode(10), 'utf8')).toBeLessThanOrEqual(60_000);
+  });
+
+  test('AC-6: mcpCatalog drops resources from the end and marks byte truncation', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    const resources = Array.from({ length: 200 }, (_, i) => ({ uri: `docs://${i}/` + '路'.repeat(500), name: '名'.repeat(128), description: '説'.repeat(300) }));
+    writer.mcpCatalog({ serverId: 'docs', resources, prompts: [] });
+    const line = (await readLines(path))[0] ?? {};
+    expect((line.resources as unknown[]).length).toBeLessThan(resources.length);
+    expect(line.truncated).toBe(true);
+  });
+
+  test('AC-7: mcpCatalog bounds an oversized prompts-only catalog by dropping prompts', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    const prompts = Array.from({ length: 100 }, (_, i) => ({
+      name: `prompt-${i}`, description: '説'.repeat(300),
+      arguments: Array.from({ length: 16 }, (__, j) => ({ name: `argument-${j}-` + '名'.repeat(120), description: '説'.repeat(300), required: true })),
+    }));
+    writer.mcpCatalog({ serverId: 'docs', resources: [], prompts });
+    const line = (await readLines(path))[0] ?? {};
+    expect(Buffer.byteLength(JSON.stringify(line) + String.fromCharCode(10), 'utf8')).toBeLessThanOrEqual(60_000);
+    expect((line.prompts as unknown[]).length).toBeLessThan(prompts.length);
+  });
+
+  test('AC-8: mcpCatalog on a sealed writer appends nothing', async () => {
+    await mkdir(testRoot, { recursive: true });
+    const { path, writer } = makeWriter();
+    writer.closed('closed');
+    const before = await readFile(path, 'utf8');
+    writer.mcpCatalog({ serverId: 'docs', resources: [], prompts: [] });
     expect(await readFile(path, 'utf8')).toBe(before);
   });
 
