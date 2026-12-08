@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T10:04:33.016Z",
+  "updatedAt": "2026-12-08T10:25:38.051Z",
   "userStories": [
     {
       "id": "US-001",
@@ -390,14 +390,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "New persisted message metadata crosses parser/fold/DTO/read seams with security-critical cross-thread and user-role write fencing."
+        "reasoning": "New persisted message metadata crosses parser/fold/DTO/read seams with security-critical cross-thread and user-role write fencing.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/ingest/thread-line.ts",
@@ -443,7 +446,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "13b5eb89374310271f87670b062e0fb50e666dfe"
     },
     {
       "id": "US-007",
