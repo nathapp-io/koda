@@ -527,7 +527,10 @@ describe('ThreadEventWriter mcpStatus line (US-015)', () => {
     await mkdir(testRoot, { recursive: true });
     const { path, writer } = makeWriter();
     writer.mcpCatalog({ serverId: '文書', resources: Array.from({ length: 200 }, (_, i) => ({ uri: `docs://${i}/` + '路'.repeat(500), name: '名'.repeat(128), description: '説'.repeat(300) })), prompts: [] });
-    const line = (await readLines(path))[0] ?? {};
+    const lines = await readLines(path);
+    expect(lines).toHaveLength(1);
+    const line = lines[0];
+    expect(line?.type).toBe('mcp_catalog');
     expect(Buffer.byteLength(JSON.stringify(line) + String.fromCharCode(10), 'utf8')).toBeLessThanOrEqual(60_000);
   });
 
