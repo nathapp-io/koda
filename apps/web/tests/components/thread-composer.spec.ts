@@ -101,6 +101,123 @@ function actionButton(app: Mounted, key: string): FakeNode | undefined {
   return found[0]
 }
 
+const mcpCatalog = {
+  docs: {
+    at: '2026-12-08T09:00:00.000Z',
+    resources: [{ uri: 'docs://guide/intro', name: 'Intro' }],
+    prompts: [
+      { name: 'review', arguments: [{ name: 'path', required: true }], description: 'Review a file' },
+      { name: 'revise', arguments: [], description: 'Revise a file' },
+      { name: 'summarize', arguments: [], description: 'Summarize a file' },
+    ],
+  },
+}
+
+function pressKey(app: Mounted, key: string): void {
+  const onKeydown = textarea(app)?.props.onKeydown
+  if (typeof onKeydown === 'function') {
+    (onKeydown as (event: { key: string; shiftKey?: boolean; preventDefault: () => void }) => void)({
+      key, preventDefault: () => undefined,
+    })
+  }
+}
+
+describe('US-018: composer MCP listbox', () => {
+  test('AC-1 and AC-2: slash trigger shows prompt label and usage', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), { mcpCatalog })
+    typeText(app, '/')
+    await settle()
+    expect(app.text()).toContain('docs:review')
+    expect(app.text()).toContain('/docs:review <path>')
+    app.unmount()
+  })
+
+  test('AC-3: filters prompt rows as the trigger query is typed', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), { mcpCatalog })
+    typeText(app, '/rev')
+    await settle()
+    expect(app.text()).toContain('docs:review')
+    expect(app.text()).toContain('docs:revise')
+    expect(app.text()).not.toContain('docs:summarize')
+    app.unmount()
+  })
+
+  test('AC-4 and AC-5: Enter inserts the highlighted row without sending', async () => {
+    const send = jest.fn(async () => ({ ok: true }))
+    const app = mountComposer({ canSend: true, reason: null }, send, false, jest.fn(), () => enI18n(), { mcpCatalog })
+    typeText(app, '/')
+    await settle()
+    pressKey(app, 'Enter')
+    await settle()
+    expect(textarea(app)?.props['model-value']).toBe('/docs:review ')
+    expect(send).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('AC-6 and AC-7: clicking a row inserts it and closes the listbox', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), { mcpCatalog })
+    typeText(app, '/')
+    await settle()
+    const row = app.find('[data-testid="thread-composer-mcp-row"]')[0]
+    expect(row).toBeDefined()
+    if (typeof row?.props.onClick === 'function') (row.props.onClick as () => void)()
+    await settle()
+    expect(textarea(app)?.props['model-value']).toBe('/docs:review ')
+    expect(app.find('[data-testid="thread-composer-mcp-row"]')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('AC-8: ArrowDown moves the highlight to the second row', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), { mcpCatalog })
+    typeText(app, '/')
+    await settle()
+    pressKey(app, 'ArrowDown')
+    await settle()
+    const rows = app.find('[data-testid="thread-composer-mcp-row"]')
+    expect(rows).toHaveLength(3)
+    expect(rows[1].props['data-highlighted']).toBe('true')
+    app.unmount()
+  })
+
+  test('AC-9 and AC-10: Escape closes the listbox without changing the draft', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), { mcpCatalog })
+    typeText(app, '/rev')
+    await settle()
+    pressKey(app, 'Escape')
+    await settle()
+    expect(textarea(app)?.props['model-value']).toBe('/rev')
+    expect(app.find('[data-testid="thread-composer-mcp-row"]')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('AC-11: resource trigger shows catalog resource', async () => {
+    const app = mountComposer({ canSend: true, reason: null }, undefined, false, jest.fn(), () => enI18n(), { mcpCatalog })
+    typeText(app, 'see @')
+    await settle()
+    expect(app.text()).toContain('Intro')
+    app.unmount()
+  })
+
+  test('AC-12: absent catalog keeps the listbox closed', async () => {
+    const app = mountComposer({ canSend: true, reason: null })
+    typeText(app, '/')
+    await settle()
+    expect(app.find('[data-testid="thread-composer-mcp-row"]')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('AC-13: Enter without a catalog preserves normal send behavior', async () => {
+    const send = jest.fn(async () => ({ ok: true }))
+    const app = mountComposer({ canSend: true, reason: null }, send)
+    typeText(app, 'hello')
+    pressEnter(app)
+    await settle()
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledWith('hello', [])
+    app.unmount()
+  })
+})
+
 describe('US-007 AC1-AC4, AC6-AC7: ThreadComposer', () => {
   test('AC-1: successful send clears the draft and does not render an error', async () => {
     const send = jest.fn(async () => ({ ok: true }))
