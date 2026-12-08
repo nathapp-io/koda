@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T12:02:41.412Z",
+  "updatedAt": "2026-12-08T12:12:46.823Z",
   "userStories": [
     {
       "id": "US-001",
@@ -915,14 +915,17 @@
       "dependencies": [
         "US-013"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The shared helper owns grammar and rendering; koda adds a prompt branch and a refusal code to the existing turn method, with strict TDD for eligibility and session diagnostics."
+        "reasoning": "The shared helper owns grammar and rendering; koda adds a prompt branch and a refusal code to the existing turn method, with strict TDD for eligibility and session diagnostics.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-job-run.ts",
@@ -939,7 +942,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "d20fc89fc79efb3bae3617cbe3f911f3a8d99704"
     },
     {
       "id": "US-015",
