@@ -65,7 +65,7 @@ export interface ThreadPendingQuestion {
 export interface ThreadMcpServerStatus {
   id: string
   source: 'repo' | 'project'
-  transport: 'stdio' | 'http'
+  transport: 'stdio' | 'http' | 'sse'
   state: 'attached' | 'dropped'
   reason?: string
 }
@@ -85,6 +85,12 @@ export interface ThreadMcpStatus {
   withheld: ThreadMcpWithheldTool[]
   withheldOmitted?: number
 }
+
+export interface ThreadMcpCatalogResource { uri: string; name: string; description?: string; mimeType?: string }
+export interface ThreadMcpCatalogPromptArgument { name: string; description?: string; required: boolean }
+export interface ThreadMcpCatalogPrompt { name: string; description?: string; arguments: ThreadMcpCatalogPromptArgument[] }
+export interface ThreadMcpCatalogEntry { at: string; resources: ThreadMcpCatalogResource[]; prompts: ThreadMcpCatalogPrompt[]; truncated?: true }
+export interface ChatMessageInputExpansion { prompt?: { serverId: string; name: string }; mentions: { ref: string; status: string; note: string }[] }
 
 export interface ThreadTodoItem {
   text: string
@@ -113,6 +119,8 @@ export interface ThreadSession {
   projectCodeUnavailableOn?: string
   /** MCP servers attached to this session and tools withheld by the repository lock or project approvals. */
   mcp?: ThreadMcpStatus
+  /** Advisory resource and prompt snapshot reported by the runner. */
+  mcpCatalog?: Record<string, ThreadMcpCatalogEntry>
 }
 
 /**
@@ -308,6 +316,7 @@ export interface ChatMessageDto {
   status: string
   errorReason: string | null
   usage: unknown
+  inputExpansion?: ChatMessageInputExpansion | null
   costUsd: string | null
   costSource: string | null
   createdAt: string
