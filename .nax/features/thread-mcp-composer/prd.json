@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T10:34:18.502Z",
+  "updatedAt": "2026-12-08T10:44:35.560Z",
   "userStories": [
     {
       "id": "US-001",
@@ -538,14 +538,17 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Read-only tool offering is an access-control boundary even though the filter and probe additions are small."
+        "reasoning": "Read-only tool offering is an access-control boundary even though the filter and probe additions are small.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/thread/mcp/session-mcp.ts",
@@ -572,7 +575,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "4efcae9e15ee4abbd1966ff76b783e2e8708a31e"
     },
     {
       "id": "US-009",
