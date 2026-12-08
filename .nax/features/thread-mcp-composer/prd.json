@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T09:13:39.494Z",
+  "updatedAt": "2026-12-08T09:27:15.350Z",
   "userStories": [
     {
       "id": "US-001",
@@ -95,14 +95,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Persistent transport crosses schema, DTOs, audited repositories and assign mapping; endpoint approval invalidation is security-critical."
+        "reasoning": "Persistent transport crosses schema, DTOs, audited repositories and assign mapping; endpoint approval invalidation is security-critical.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/projects/mcp/project-mcp.service.ts",
@@ -160,7 +163,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "9ebabca839aae0fc69904e5fbf92396ebb48a5a6"
     },
     {
       "id": "US-003",
