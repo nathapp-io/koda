@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T11:04:53.164Z",
+  "updatedAt": "2026-12-08T11:16:26.377Z",
   "userStories": [
     {
       "id": "US-001",
@@ -671,14 +671,17 @@
       "dependencies": [
         "US-009"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Additive writer method with deterministic nested caps and byte budgeting follows existing mcp_status serialization patterns."
+        "reasoning": "Additive writer method with deterministic nested caps and byte budgeting follows existing mcp_status serialization patterns.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-event-writer.ts",
@@ -695,7 +698,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "faf9dfe19c4a8ea559f98d01c735789707c7cd40"
     },
     {
       "id": "US-011",
