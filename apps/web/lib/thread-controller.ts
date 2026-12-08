@@ -235,9 +235,25 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
     return items
   }
 
-  const refreshMessages = async (): Promise<void> => {
+  /**
+   * Branch fix B2: a `message` event names one row, and that row can sit at or below the refresh cursor — the notes a
+   * turn's expansion reported (`inputExpansion`) land on the person's own message, which the runner completed before
+   * the expansion answered. `refetchAfterSeq` never carries it, so the named row is re-read on its own from its
+   * sequence, through the same merge every other read uses (a delta that arrived meanwhile still wins).
+   */
+  const readNamedMessage = async (messageId: string, afterSeq: number): Promise<void> => {
+    const row = messages.value.find(message => message.id === messageId)
+    // Only a held row at or below the cursor needs the extra read: anything newer is already in the tail read.
+    if (row === undefined || row.seq > afterSeq) return
+    await readMessages(row.seq - 1, 1)
+  }
+
+  const refreshMessages = async (namedMessageId?: string): Promise<void> => {
     const session = epoch
-    await readMessages(refetchAfterSeq(messages.value))
+    const afterSeq = refetchAfterSeq(messages.value)
+    await readMessages(afterSeq)
+    if (session !== epoch) return
+    if (namedMessageId !== undefined) await readNamedMessage(namedMessageId, afterSeq)
     if (session === epoch) syncPolling()
   }
 
@@ -306,8 +322,11 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
         scheduleTextRepair()
       }
     },
-    onMessage: () => {
-      inBackground(refreshMessages)
+    onMessage: (event) => {
+      // Branch fix B2: the event names the row it changed; a row the cursor already passed (an expansion's notes on an
+      // already-completed message) is re-read by that id, so the page shows the notes without a full reload.
+      if (event.type !== 'message') return
+      inBackground(() => refreshMessages(event.messageId))
     },
     onQuestion: () => {
       inBackground(reloadThread)

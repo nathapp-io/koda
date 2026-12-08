@@ -1,0 +1,1346 @@
+{
+  "project": "koda",
+  "feature": "thread-mcp-composer",
+  "branchName": "feat/thread-mcp-composer",
+  "createdAt": "2026-12-08T08:36:29.117Z",
+  "updatedAt": "2026-12-08T12:56:24.487Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Protocol lines, limits and the threadMcpComposer capability",
+      "description": "**Goal** — Extend the shared thread protocol and strict API capability parser for MCP composer support.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — One capability, `threadMcpComposer`, covers SSE, the catalog and expansion. Add `sse` on the status transport; `ThreadMcpServerAssign.transport?: 'sse'`; the catalog and expansion types and lines in `ThreadRunnerLine`; `RunnerCapabilities.threadMcpComposer?: true`; the API mirrors of both limit objects; the strict `threadMcpComposer` check in `parseCapabilitiesCore`. Optional fields keep existing fixtures valid wherever absent already means the old behaviour: `ThreadMcpServerAssign.transport` (absent = streamable HTTP). The API imports the protocol with `import type` only; runtime values are mirrored. Re-export the new types from packages/fleet-protocol/src/index.ts.\n\n**Interface** — verbatim TypeScript:\n```ts\nexport interface ThreadMcpCatalogResource { uri: string; name: string; description?: string; mimeType?: string }\nexport interface ThreadMcpCatalogPromptArgument { name: string; description?: string; required: boolean }\nexport interface ThreadMcpCatalogPrompt { name: string; description?: string; arguments: ThreadMcpCatalogPromptArgument[] }\nexport interface ThreadMcpCatalogLine {\n  type: 'mcp_catalog'; at: string; serverId: string;\n  resources: ThreadMcpCatalogResource[]; prompts: ThreadMcpCatalogPrompt[]; truncated?: true;\n}\nexport interface ThreadInputExpandedMention { ref: string; status: string; note: string }\nexport interface ThreadInputExpandedLine {\n  type: 'input_expanded'; at: string; messageId: string;\n  prompt?: { serverId: string; name: string }; mentions: ThreadInputExpandedMention[];\n}\n```\n`ThreadRunnerLine` gains `ThreadMcpCatalogLine | ThreadInputExpandedLine`.\n\n**Limits** — `THREAD_MCP_CATALOG_LIMITS` (new, `packages/fleet-protocol/src/threads.ts`, mirrored in `apps/api/src/fleet/common/thread-jobs.ts`):\n- `lineMaxBytes: 60_000`: one `mcp_catalog` line's budget, below `THREAD_STREAM_LIMITS.lineMaxBytes` (65,536);\n- `maxServers: 50`: the runner reports at most 50 entries per session, and the API keeps at most 50 keys;\n- `maxResources: 200` per server;\n- `maxPrompts: 100` per server;\n- `maxArguments: 16` per prompt;\n- `nameMaxChars: 128`;\n- `uriMaxChars: 1024`;\n- `descriptionMaxChars: 300` (descriptions and `mimeType`).\n`THREAD_INPUT_EXPANDED_LIMITS` (new, same files), applied by both the runner writer and the API parser:\n- `maxMentions: 50`;\n- `refMaxChars: 1200`;\n- `noteMaxChars: 300`.\n\n**Scope** — In: shared declarations, exports, limit mirrors and strict true-or-absent capability parsing. Out: transport persistence (US-002), parsers/folds (US-004..US-006), runner writers/expansion (US-007..US-015) and web behavior (US-016..US-020). Extend existing protocol equality and capability unit suites first; root type-check verifies all consumers without becoming an acceptance criterion.",
+      "acceptanceCriteria": [
+        "[unit] The API's THREAD_MCP_CATALOG_LIMITS deep-equals the THREAD_MCP_CATALOG_LIMITS exported by @nathapp/fleet-protocol.",
+        "[unit] The API's THREAD_MCP_CATALOG_LIMITS deep-equals { lineMaxBytes: 60000, maxServers: 50, maxResources: 200, maxPrompts: 100, maxArguments: 16, nameMaxChars: 128, uriMaxChars: 1024, descriptionMaxChars: 300 }.",
+        "[unit] The API's THREAD_INPUT_EXPANDED_LIMITS deep-equals the THREAD_INPUT_EXPANDED_LIMITS exported by @nathapp/fleet-protocol.",
+        "[unit] The API's THREAD_INPUT_EXPANDED_LIMITS deep-equals { maxMentions: 50, refMaxChars: 1200, noteMaxChars: 300 }.",
+        "[unit] parseCapabilitiesCore given an otherwise valid report with threadMcpComposer: true returns capabilities whose threadMcpComposer is true.",
+        "[unit] parseCapabilitiesCore given a valid report without threadMcpComposer returns capabilities with no threadMcpComposer property.",
+        "[unit] parseCapabilitiesCore given threadMcpComposer: 'yes' throws CapabilityValidationError naming threadMcpComposer."
+      ],
+      "tags": [
+        "feature",
+        "api",
+        "protocol",
+        "security"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Additive protocol and mirror changes span a few files; strict validation of untrusted capabilities feeds session access gates and requires security isolation.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "packages/fleet-protocol/src/threads.ts",
+        "packages/fleet-protocol/src/index.ts",
+        "apps/api/src/fleet/common/thread-jobs.ts",
+        "apps/api/src/fleet/common/thread-jobs.spec.ts",
+        "apps/api/src/fleet/common/capabilities-core.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "packages/fleet-protocol/src/threads.ts",
+          "reason": "adds `sse` to the status transport, the optional `ThreadMcpServerAssign.transport`, the catalog and expansion types and lines in `ThreadRunnerLine`, and the two limit objects."
+        },
+        {
+          "path": "packages/fleet-protocol/src/index.ts",
+          "reason": "adds the optional `RunnerCapabilities.threadMcpComposer` flag and re-exports the new types."
+        },
+        {
+          "path": "apps/api/src/fleet/common/thread-jobs.ts",
+          "reason": "adds the mirrors of `THREAD_MCP_CATALOG_LIMITS` and `THREAD_INPUT_EXPANDED_LIMITS`."
+        },
+        {
+          "path": "apps/api/src/fleet/common/capabilities-core.ts",
+          "reason": "validates `threadMcpComposer` strictly and keeps it on parsed capabilities."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "a0cd7e1ef3182cb9caed15317fad7428d63b1d7a"
+    },
+    {
+      "id": "US-002",
+      "title": "Project MCP server transport",
+      "description": "**Goal** — Persist, validate and expose http/sse project-server transport and carry sse into assignment data.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — A project admin chooses `http` or `sse` for a project MCP server. The column defaults to `http`. Changing it is an endpoint change: approvals, read-only tools and pending tools reset, and `endpointChangedAt` is set. `findProjectMcp` sets `transport: 'sse'` on an `sse` server's assign entry. `transport` on create: the settings card sends `transport` on create only when it is `sse`. The API default is `http`. Preserve existing project authorization, audited transaction, endpoint locking and approval-marker behavior. Validate service input as well as DTO input because replay paths can bypass DTOs.\n\n**Interface** — `ProjectMcpServer.transport String @default(\"http\")`; `PROJECT_MCP_TRANSPORTS`, `ProjectMcpTransport`, and `transport` on the record, create body and patch. An optional `@IsIn(PROJECT_MCP_TRANSPORTS)` `transport` on create and update, and `transport` on the read DTO. `ProjectMcpForAssign.servers[]` carries `transport?: 'sse'`, set by `findProjectMcp` only for an `sse` row.\n\n**Scope** — In: schema, migration `20270102090000_project_mcp_server_transport`, project domain/DTO/service/repository mapping, fleet assignment repository/domain and regenerated openapi.json. Out: older-runner filtering/logging (US-003), runner transport hookup (US-007) and settings select (US-020). OAuth for project MCP servers (G18 part 3): a separate design; project servers keep the static vault token. Update the generated-type fixture in project-mcp.service.spec.ts to include transport: 'http' without weakening existing assertions and add transport: 'http' to whole-body server-read expectations in project-mcp-servers.integration.spec.ts. Use HTTP/PG integration tests for defaults, reads and endpoint changes, and a service unit for DTO bypass validation; regenerate Prisma and the API contract.",
+      "acceptanceCriteria": [
+        "[integration] POST /projects/:slug/mcp-servers with transport: 'sse' answers a server whose transport is sse.",
+        "[integration] GET /projects/:slug/mcp-servers after creating an sse server lists it with transport: 'sse'.",
+        "[integration] POST /projects/:slug/mcp-servers without transport answers a server whose transport is http.",
+        "[integration] POST /projects/:slug/mcp-servers with transport: 'websocket' answers 400.",
+        "[integration] PATCH /projects/:slug/mcp-servers/:serverId changing transport from http to sse answers the server with approvedTools deep-equal to {}.",
+        "[integration] The same transport-changing PATCH answers a non-null endpointChangedAt.",
+        "[integration] PATCH /projects/:slug/mcp-servers/:serverId sending transport: 'http' for a server already on http leaves its approvedTools unchanged.",
+        "[unit] ProjectMcpService.update given a patch whose transport is 'ftp' (bypassing the DTO) throws ValidationAppException with field transport.",
+        "[integration] findProjectMcp(projectId) for a project with one enabled sse server answers that server's entry with transport: 'sse'.",
+        "[integration] findProjectMcp(projectId) for an enabled http server answers an entry with no transport property."
+      ],
+      "tags": [
+        "feature",
+        "api",
+        "prisma",
+        "security",
+        "mcp"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Persistent transport crosses schema, DTOs, audited repositories and assign mapping; endpoint approval invalidation is security-critical.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/projects/mcp/project-mcp.service.ts",
+        "apps/api/src/projects/mcp/dto/project-mcp-server.dto.ts",
+        "apps/api/src/projects/mcp/prisma-project-mcp.repository.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/prisma/migrations/20270101090000_chat_message_waiting_index/migration.sql"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270102090000_project_mcp_server_transport/migration.sql"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "adds `ProjectMcpServer.transport String @default(\"http\")`."
+        },
+        {
+          "path": "apps/api/src/projects/mcp/project-mcp.domain.ts",
+          "reason": "adds `PROJECT_MCP_TRANSPORTS`, `ProjectMcpTransport`, and `transport` on the record, create body and patch."
+        },
+        {
+          "path": "apps/api/src/projects/mcp/dto/project-mcp-server.dto.ts",
+          "reason": "adds an optional `@IsIn(PROJECT_MCP_TRANSPORTS)` `transport` on create and update, and `transport` on the read DTO."
+        },
+        {
+          "path": "apps/api/src/projects/mcp/project-mcp.service.ts",
+          "reason": "validates `transport`, writes it on create, and counts a changed transport as an endpoint change."
+        },
+        {
+          "path": "apps/api/src/projects/mcp/prisma-project-mcp.repository.ts",
+          "reason": "maps `transport` both ways."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+          "reason": "`findProjectMcp` selects `transport` and sets `transport: 'sse'` only on an `sse` server, so an `http` server's assign entry is unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/domain/fleet-job.domain.ts",
+          "reason": "`ProjectMcpForAssign.servers[]` carries the optional `transport`."
+        },
+        {
+          "path": "apps/api/src/projects/mcp/project-mcp.service.spec.ts",
+          "reason": "its Prisma `ProjectMcpServer` fixture gains `transport: 'http'` (the generated type now requires it); the assertions stay as they are."
+        },
+        {
+          "path": "apps/api/test/integration/projects/project-mcp-servers.integration.spec.ts",
+          "reason": "the whole-body `toEqual` expectations of a server read gain `transport: 'http'`."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the new `transport` DTO field."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "9ebabca839aae0fc69904e5fbf92396ebb48a5a6"
+    },
+    {
+      "id": "US-003",
+      "title": "Leave SSE servers out of ASSIGN for older runners",
+      "description": "**Goal** — Filter unsupported sse project servers during placement and log the omitted server on the API.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — One capability, `threadMcpComposer`, covers SSE, the catalog and expansion. For a runner without it, the API leaves an `sse` project server out of the ASSIGN and logs a warning on the API side. The API has no job-log writer. `withThreadMcp` gains the runner's capabilities and a warn sink. A runner without `threadMcpComposer` gets no `sse` server. Placement logs one warning per omitted server, naming the job id and the server id. Preserve the existing native SESSION/threadMcp gate, HTTP behavior, absent-kind-as-REPO behavior and allowlist-only REPO attachment after filtering.\n\n**Interface** — `withThreadMcp(thread, projectMcp, capabilities: RunnerCapabilities, warn: (serverId: string) => void)`.\n\n**Scope** — In: thread-mcp-assign.ts, placement.service.ts and callers/fixtures in placement.service.thread-mcp.spec.ts. Out: project transport storage (US-002), runner cleanServer/config (US-007), and composer rendering. A person-visible notice when the API leaves an `sse` project server out of the ASSIGN for an older runner: only an API log warning (owner to confirm; the design asked for a job-log warning, which the API cannot write). Existing direct helper calls gain capabilities with threadMcp: true, threadMcpComposer: true and a no-op warn sink; their expected results stay as they are. Test both helper outputs/warn invocations and a real placement ASSIGN on stored old-runner capabilities.",
+      "acceptanceCriteria": [
+        "[unit] withThreadMcp(thread, projectMcp, capabilities, warn) with capabilities carrying threadMcpComposer: true returns mcp.servers whose ids include the sse project server's id.",
+        "[unit] withThreadMcp with capabilities lacking threadMcpComposer, for one http and one sse server, returns mcp.servers whose ids deep-equal [<http server id>].",
+        "[unit] withThreadMcp with capabilities lacking threadMcpComposer calls warn exactly once, with the omitted sse server's id.",
+        "[unit] withThreadMcp with capabilities lacking threadMcpComposer, only sse servers, a REPO thread and an empty privateHosts list returns a thread with no mcp property.",
+        "[integration] Placing a native SESSION THREAD job on a runner whose stored capabilities have threadMcp: true and no threadMcpComposer, for a project with one sse and one http enabled server, writes an ASSIGN whose thread.mcp.servers ids deep-equal [<http server id>].",
+        "[unit] PlacementService assigning a THREAD job to a runner without threadMcpComposer, for a project whose findProjectMcp answers one sse server, logs one warning whose text contains the job id and the server id."
+      ],
+      "tags": [
+        "feature",
+        "api",
+        "placement",
+        "compatibility",
+        "security"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Small helper/caller change, but capability-gated session assignment and server eligibility are security-sensitive.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/thread-mcp-assign.ts",
+        "apps/api/src/fleet/jobs/placement.service.ts",
+        "apps/api/src/fleet/jobs/placement.service.thread-mcp.spec.ts",
+        "apps/api/test/integration/fleet/thread-mcp-placement.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/jobs/thread-mcp-assign.ts",
+          "reason": "`withThreadMcp` takes the runner capabilities and a warn sink, and drops `sse` servers for a runner without `threadMcpComposer`."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/placement.service.ts",
+          "reason": "passes the runner's capabilities and a logger warning naming the job id and server id to `withThreadMcp`."
+        },
+        {
+          "path": "apps/api/src/fleet/jobs/placement.service.thread-mcp.spec.ts",
+          "reason": "every direct `withThreadMcp(thread, projectMcp)` call gains a third argument (capabilities with `threadMcp: true, threadMcpComposer: true`) and a fourth (a no-op warn sink); the expected results stay as they are."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "161cade1eb9b8e0eb1731958141891e514e9669b"
+    },
+    {
+      "id": "US-004",
+      "title": "Parse catalog and SSE status lines",
+      "description": "**Goal** — Parse bounded mcp_catalog input and accept sse MCP status entries.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — `parseThreadLine` parses `mcp_catalog` and `input_expanded` as untrusted input.\n- It re-applies every cap, cuts strings, and drops rows with a missing or ill-typed required field.\n- A line with no usable `serverId` / `messageId` is `{ bad: true }`.\n- `mcp_status` accepts `transport: 'sse'`.\nThis story implements the catalog and SSE portions; US-006 implements input_expanded. Apply `THREAD_MCP_CATALOG_LIMITS`: lineMaxBytes 60000, maxServers 50 (session retention belongs to US-005), maxResources 200, maxPrompts 100, maxArguments 16, nameMaxChars 128, uriMaxChars 1024, descriptionMaxChars 300 for descriptions and mimeType. Retain existing parser line-size/NUL/date policies and mark truncated when caps remove catalog content.\n\n**Interface** — Add `McpCatalogThreadLine` to the parsed `ThreadLine` union, matching protocol `ThreadMcpCatalogLine`: `{ type: 'mcp_catalog'; at: string; serverId: string; resources: ThreadMcpCatalogResource[]; prompts: ThreadMcpCatalogPrompt[]; truncated?: true }`, using the parser's existing timestamp normalization convention. Resource required fields are uri/name; prompt required fields are name/arguments; argument required fields are name/required with required boolean.\n\n**Scope** — In: thread-line.ts catalog parser and SSE transport set, and thread-mcp-line.spec.ts. Out: catalog database fold (US-005), input expansion parser/fold (US-006), runner sanitization/writer (US-009/US-010). The existing unknown-transport test currently uses sse; replace that invalid fixture with ws while keeping its expected ids ['kept']. Unit-test valid exact shapes, malformed ids/rows and each stated cap before implementing.",
+      "acceptanceCriteria": [
+        "[unit] parseThreadLine given an mcp_status line whose server entry has transport: 'sse' answers that entry with transport: 'sse'.",
+        "[unit] parseThreadLine given a valid mcp_catalog line with one resource and one prompt answers a line deep-equal to the input (with type, at, serverId, resources, prompts).",
+        "[unit] parseThreadLine given an mcp_catalog line without a string serverId answers { bad: true }.",
+        "[unit] parseThreadLine given an mcp_catalog line with 250 resources answers a line with 200 resources.",
+        "[unit] parseThreadLine given an mcp_catalog line with 250 resources answers a line with truncated: true.",
+        "[unit] parseThreadLine given an mcp_catalog line with 120 prompts answers a line with 100 prompts.",
+        "[unit] parseThreadLine given an mcp_catalog prompt with 20 arguments answers that prompt with 16 arguments.",
+        "[unit] parseThreadLine given an mcp_catalog resource uri of 2000 characters answers that uri cut to 1024 characters.",
+        "[unit] parseThreadLine given an mcp_catalog prompt name of 200 characters answers that name cut to 128 characters.",
+        "[unit] parseThreadLine given an mcp_catalog resource description of 500 characters answers that description cut to 300 characters.",
+        "[unit] parseThreadLine given an mcp_catalog line whose second of three resources has no uri answers a line with two resources.",
+        "[unit] parseThreadLine given an mcp_catalog prompt argument whose required is not a boolean answers that prompt without that argument."
+      ],
+      "tags": [
+        "feature",
+        "api",
+        "parser",
+        "mcp"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Bounded additive parser variants follow the existing defensive status parser without new access decisions.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/ingest/thread-line.ts",
+        "apps/api/src/fleet/threads/ingest/thread-mcp-line.spec.ts",
+        "apps/api/src/fleet/common/thread-jobs.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-line.ts",
+          "reason": "`MCP_TRANSPORTS` gains `sse`; adds the `McpCatalogThreadLine` type and its parser."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-mcp-line.spec.ts",
+          "reason": "the case \"drops a server entry with an unknown source, transport or state\" uses `serverEntry({ transport: 'sse' })` as its unknown transport; `sse` is now valid, so that fixture becomes `transport: 'ws'` and the expected kept ids stay `['kept']`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "354b45d98e5ba99572f67e8ba38500446be8204d"
+    },
+    {
+      "id": "US-005",
+      "title": "Fold catalogs onto the session",
+      "description": "**Goal** — Persist the catalog snapshot on the owning session, retaining it on single-thread reads and omitting it from thread lists.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — Catalog fold: It writes `session.mcpCatalog[serverId] = { at, resources, prompts, truncated? }` and marks the thread changed. It applies only when the stored session belongs to the batch's job and the attempt is current.\n- A new key past the 50th is ignored.\n- `session_started` writes a session without `mcpCatalog`.\n- A same-job close or failure keeps it.\nThe thread list read omits `session.mcpCatalog`. It can be large. The single-thread read keeps it. The catalog is advisory. Neither the web nor the API blocks a send on it. Only the runner decides, because only it holds the live pool.\n\n**Interface** — verbatim TypeScript:\n```ts\nexport interface ThreadMcpCatalogEntry { at: string; resources: ThreadMcpCatalogResource[]; prompts: ThreadMcpCatalogPrompt[]; truncated?: true }\n```\n`ThreadSession` adds `mcpCatalog?: Record<string, ThreadMcpCatalogEntry>`. The resource and prompt shapes are re-declared, because the API imports the protocol with `import type` only. `mapThread(row, job, { omitMcpCatalog?: boolean })` is the spec's options-object shorthand: implement the third argument as an optional options object and have the list read pass `{ omitMcpCatalog: true }`, not a bare positional boolean. Existing detail and mutation callers may omit the options object and keep their session projection unchanged.\n\n**Scope** — In: ingest fold with mcp_status's current-job/current-attempt ownership rule, session/domain/DTO shapes (including sse status documentation), mapThread list omission and regenerated openapi.json. Out: parsing (US-004), expansion message persistence (US-006), runner collection/writing (US-009..US-011), web helpers/pages (US-016/US-020). Retention of `session.mcpCatalog` beyond the per-line and 50-key caps lives in the existing session JSON and is replaced on every new session; no extra retention subsystem. Preserve other session facts and do not mutate the stored session merely to omit catalog from lists. Extend existing PostgreSQL ingestion/HTTP fixtures for ownership, replacement, cap, close/reset, detail/list and thread live events; test the real fold, not a mock of it.",
+      "acceptanceCriteria": [
+        "[integration] Ingesting session_started then mcp_catalog for server docs from the same current job stores session.mcpCatalog.docs deep-equal to { at, resources, prompts } from the line.",
+        "[integration] Ingesting mcp_catalog lines for servers docs and tracker stores a session.mcpCatalog whose keys are docs and tracker.",
+        "[integration] Ingesting a second mcp_catalog line for docs stores session.mcpCatalog.docs.resources equal to the second line's resources.",
+        "[integration] Ingesting an mcp_catalog line from an attempt whose leaseEpoch is older than the job row's leaves session.mcpCatalog unchanged.",
+        "[integration] Ingesting mcp_catalog and then a new job's session_started answers a session with no mcpCatalog property.",
+        "[integration] Ingesting mcp_catalog and then a session_closed line from the same job keeps session.mcpCatalog unchanged.",
+        "[integration] Ingesting mcp_catalog lines for 51 distinct servers stores 50 keys in session.mcpCatalog.",
+        "[integration] Ingesting an mcp_catalog line publishes one thread live event for the thread.",
+        "[integration] GET /projects/:slug/threads/:id after a folded mcp_catalog line answers session.mcpCatalog.docs.",
+        "[integration] GET /projects/:slug/threads (the list) after a folded mcp_catalog line answers that thread's session with no mcpCatalog property."
+      ],
+      "tags": [
+        "feature",
+        "api",
+        "ingest",
+        "session",
+        "security"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The fold reuses mcp_status's existing ownership/transaction pattern and shared read mapper rather than introducing a new subsystem; strict TDD remains necessary for stale-session isolation.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+        "apps/api/src/fleet/threads/ingest/mcp-status-fold.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+        "apps/api/test/integration/fleet/thread-mcp-status.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+          "reason": "folds `mcp_catalog` into `session.mcpCatalog` (marking the thread changed), and a same-job close or failure keeps `mcpCatalog`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "`ThreadSession.mcpCatalog` and `ThreadMcpCatalogEntry`; the status server entry's `transport` includes `sse`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "`mapThread` takes `omitMcpCatalog`, and the list read passes `true`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/dto/thread.dto.ts",
+          "reason": "the session DTO documents `mcpCatalog`."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the session DTO change."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "f4414d47765cc41e46098cec1ba9abd0bc7ce245"
+    },
+    {
+      "id": "US-006",
+      "title": "Ingest and persist input expansion notes",
+      "description": "**Goal** — Store runner-reported expansion notes on the named user message and return them on every message read.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — Parsing: `parseThreadLine` parses `mcp_catalog` and `input_expanded` as untrusted input. It re-applies every cap, cuts strings, and drops rows with a missing or ill-typed required field. A line with no usable `serverId` / `messageId` is `{ bad: true }`. This story implements input_expanded only. Expansion fold: It writes `ChatMessage.inputExpansion` on the named message when that is a `user` message of this thread. Otherwise the line is skipped. The message id joins `messageIds`. The `input_expanded` notes are stored on the message (`ChatMessage.inputExpansion`), so they survive a reload. Apply `THREAD_INPUT_EXPANDED_LIMITS`: maxMentions 50, refMaxChars 1200, noteMaxChars 300. Keep typed message content unchanged.\n\n**Interface** — verbatim TypeScript:\n```ts\nexport interface ChatMessageInputExpansion { prompt?: { serverId: string; name: string }; mentions: { ref: string; status: string; note: string }[] }\n```\n`ChatMessage.inputExpansion Json?`. `ChatMessageRecord.inputExpansion?: ChatMessageInputExpansion | null`; API `ChatMessageDto.inputExpansion: ChatMessageInputExpansion | null`. Add `InputExpandedThreadLine` matching `{ type: 'input_expanded'; at: string; messageId: string; prompt?: { serverId: string; name: string }; mentions: ThreadInputExpandedMention[] }` with existing parser timestamp conventions.\n\n**Scope** — In: migration `20270102091000_chat_message_input_expansion`, schema, parser, transaction fold/user-thread check, message live-event id, domain/DTO and all repository message projections, regenerated openapi.json. Out: catalog fold (US-005), runner generation of notes (US-012), web display (US-020). No expanded model body is stored in API messages. Use parser unit tests plus PG ingestion/read/live-event tests via existing thread fixtures, including assistant/foreign-thread no-writes and null on legacy messages.",
+      "acceptanceCriteria": [
+        "[unit] parseThreadLine given a valid input_expanded line with a prompt answers a line deep-equal to the input.",
+        "[unit] parseThreadLine given a valid input_expanded line with one mention answers a line deep-equal to the input.",
+        "[unit] parseThreadLine given an input_expanded line without a valid messageId answers { bad: true }.",
+        "[unit] parseThreadLine given an input_expanded line with 60 mentions answers a line with 50 mentions.",
+        "[unit] parseThreadLine given an input_expanded mention whose note is 500 characters answers that note cut to 300 characters.",
+        "[unit] parseThreadLine given an input_expanded line whose second of two mentions has no string ref answers a line with one mention.",
+        "[integration] Ingesting an input_expanded line naming a user message of the thread stores that message's inputExpansion deep-equal to { prompt, mentions } from the line.",
+        "[integration] Ingesting an input_expanded line naming an assistant message of the thread leaves its inputExpansion null.",
+        "[integration] Ingesting an input_expanded line naming a message of another thread leaves that message's inputExpansion null.",
+        "[integration] Ingesting an input_expanded line publishes one message live event naming that message id.",
+        "[integration] GET of the thread's messages answers the expanded user message's inputExpansion deep-equal to the stored value.",
+        "[integration] GET of the thread's messages answers inputExpansion: null on a message never named by an input_expanded line."
+      ],
+      "tags": [
+        "feature",
+        "api",
+        "ingest",
+        "prisma",
+        "security"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "New persisted message metadata crosses parser/fold/DTO/read seams with security-critical cross-thread and user-role write fencing.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/ingest/thread-line.ts",
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+        "apps/api/src/fleet/threads/dto/thread.dto.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/test/integration/fleet/thread-mcp-status.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270102091000_chat_message_input_expansion/migration.sql"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "adds `ChatMessage.inputExpansion Json?`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/thread-line.ts",
+          "reason": "adds the `InputExpandedThreadLine` type and its parser."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+          "reason": "folds `input_expanded` onto the message."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/domain/chat-thread.domain.ts",
+          "reason": "`ChatMessageRecord.inputExpansion?` and `ChatMessageInputExpansion`."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/dto/thread.dto.ts",
+          "reason": "`ChatMessageDto.inputExpansion`, answered as `null` when the record has none."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+          "reason": "selects and maps `inputExpansion` on every message read."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated for the message DTO change."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "13b5eb89374310271f87670b062e0fb50e666dfe"
+    },
+    {
+      "id": "US-007",
+      "title": "Runner pin and SSE transport",
+      "description": "**Goal** — Upgrade the runner's shared nax packages and carry SSE through assignment cleaning, pool config and status.\n\n**Motivation** — nax 0.96.2 carries everything koda needs.\n\n**Approach** — The runner pins the three nax packages to `0.96.2`. `cleanServer` keeps `transport: 'sse'`. It omits the field for an absent `transport` or `'http'`, and drops the server for any other value. `projectServerConfig` sets `transport: 'sse'` on an `sse` server's config. `transportOf(server)` answers `'sse'` for a `url` server whose `transport` is `'sse'`. Repository configs already come from nax-agent parsing; retain the existing address-checked fetch for SSE and static project token assembly, not a new transport implementation.\n\n**Interface** — `McpServerConfig.transport?: 'http' | 'sse'`. Absent means streamable HTTP. `ThreadMcpServerAssign.transport?: 'sse'`. The status transport becomes `'stdio' | 'http' | 'sse'`.\n\n**Scope** — In: apps/runner/package.json pins for @nathapp/nax-agent, @nathapp/nax-agent-acp and @nathapp/nax-ai, bun.lock regenerated by bun install, supervisor/assign-mcp.ts and thread/mcp/session-mcp.ts transport handling. Out: read-tool filtering/probe advertisement (US-008), access/catalog (US-009), turn expansion (US-012..US-015). The runner context pin line already reads `0.96.2` (updated before the run); do not edit `.nax/`. Deployment to koda-test and the live check against a real SSE server: manual, after merge. Extend assignment/pool/status unit tests with injected factories; verify the three-package upgrade using the runner suite including fake-ACP-agent real-process behavior and type-check, without changing those gates into ACs.",
+      "acceptanceCriteria": [
+        "[unit] cleanThreadMcp({ servers: [server], privateHosts: [] }) returns a block whose servers[0] has transport: 'sse' when the otherwise valid server has transport: 'sse'.",
+        "[unit] cleanThreadMcp({ servers: [server], privateHosts: [] }) returns a block whose servers[0] has no transport property when the otherwise valid server has no transport property.",
+        "[unit] cleanThreadMcp({ servers: [server], privateHosts: [] }) returns a block whose servers[0] has no transport property when the otherwise valid server has transport: 'http'.",
+        "[unit] cleanThreadMcp({ servers: [invalid, valid], privateHosts: [] }), where invalid has transport: 'ws' and valid is an otherwise valid server, returns a block whose servers list holds only valid.",
+        "[unit] buildThreadMcp given a project server with transport: 'sse' passes createMcpPool a config for that id whose transport is 'sse'.",
+        "[unit] buildThreadMcp given a project server with no transport passes createMcpPool a config for that id with no transport property.",
+        "[unit] buildThreadMcp given a repo server config with url and transport: 'sse' reports that server's status transport as 'sse'.",
+        "[unit] buildThreadMcp given a repo server config with url and no transport reports that server's status transport as 'http'."
+      ],
+      "tags": [
+        "feature",
+        "runner",
+        "mcp",
+        "transport",
+        "security"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard transport plumbing plus synchronized dependency pins touches credential-bearing MCP configuration and session transport safety.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/package.json",
+        "apps/runner/src/supervisor/assign-mcp.ts",
+        "apps/runner/src/thread/mcp/session-mcp.ts",
+        "apps/runner/src/supervisor/assign-mcp.spec.ts",
+        "apps/runner/test/unit/thread-mcp-session.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/package.json",
+          "reason": "pins the three nax packages (nax-agent, nax-agent-acp, nax-ai) to 0.96.2."
+        },
+        {
+          "path": "bun.lock",
+          "reason": "the lockfile entries for the three bumped packages."
+        },
+        {
+          "path": "apps/runner/src/supervisor/assign-mcp.ts",
+          "reason": "`cleanServer` reads and validates `transport`."
+        },
+        {
+          "path": "apps/runner/src/thread/mcp/session-mcp.ts",
+          "reason": "`projectServerConfig` sets `transport: 'sse'`; `transportOf` answers `sse`."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "a7f37fca5500ff3fc80952c5fdb6ba210caafac9"
+    },
+    {
+      "id": "US-008",
+      "title": "Read-thread resource tools and composer capability",
+      "description": "**Goal** — Offer built-in resource tools on read threads and advertise the runner's complete MCP composer capability.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — `wrappedProvider` in a `read` session offers a vouched tool or a `builtin: true` tool. A `read` session keeps a provider's `builtin` tools beside its vouched ones, and the probe advertises `threadMcpComposer: true`. `ProviderTool.builtin?: true` is set on the two built-in resource tools. Gates are nax-agent's, read on the session's offered (read-filtered) tools.\n- The prompt gate needs at least one of the server's own (non-built-in) tools.\n- The resource gate needs the server's built-in resource tools.\n- So a `read` thread whose server offers only built-in tools gets resource rows and `@` mentions, but no prompts. This corrects design §6.4, which assumed one gate.\nDo not reinterpret a server's self-declared read-only hint as a vouch or bypass the upstream merged lock. Full mode retains all admitted tools.\n\n**Interface** — `ProviderTool.builtin?: true`; `RunnerCapabilities.threadMcpComposer?: true`. The probe reports the latter as literal true.\n\n**Scope** — In: session-mcp.ts offered read-filter predicate, capabilities/nax-probe.ts, capability fixtures and the failure-table regression assertion for unknown assignment transport. Out: changing the transport-cleaning implementation already owned by US-007, access handles/catalog collection (US-009), and any second koda eligibility rule. A separate koda eligibility rule for mentions: koda uses nax-agent's resource gate, so a `read` thread whose server offers only built-in tools still gets resource rows and mentions. Write injected provider tests for read/full outputs; existing whole-report expectations in nax-probe.spec.ts gain threadMcpComposer: true while retaining all existing fields.",
+      "acceptanceCriteria": [
+        "[unit] buildThreadMcp in read mode, for a provider listing unvouched docs__search and builtin docs__list_resources and docs__read_resource, offers tools whose names deep-equal ['docs__list_resources', 'docs__read_resource'].",
+        "[unit] buildThreadMcp in read mode, for a provider listing vouched docs__search and builtin docs__list_resources, offers tools whose names deep-equal ['docs__search', 'docs__list_resources'].",
+        "[unit] buildThreadMcp in full mode, for a provider listing docs__search and builtin docs__list_resources, offers both tools.",
+        "[unit] The capability probe's report has threadMcpComposer equal to true.",
+        "[unit] cleanThreadMcp({ servers: [server], privateHosts: [] }) returns a block with servers: [] when server is otherwise valid but has the unsupported explicit transport 'ws'."
+      ],
+      "tags": [
+        "feature",
+        "runner",
+        "mcp",
+        "access-control",
+        "security"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Read-only tool offering is an access-control boundary even though the filter and probe additions are small.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/mcp/session-mcp.ts",
+        "apps/runner/src/capabilities/nax-probe.ts",
+        "apps/runner/src/capabilities/nax-probe.spec.ts",
+        "apps/runner/test/unit/thread-mcp-session.spec.ts",
+        "apps/runner/src/supervisor/assign-mcp.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/mcp/session-mcp.ts",
+          "reason": "`wrappedProvider` keeps `builtin` tools in a `read` session."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.ts",
+          "reason": "advertises `threadMcpComposer: true`."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.spec.ts",
+          "reason": "the expected whole capability reports (the objects listing `threadMcp: true`) gain `threadMcpComposer: true`."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "4efcae9e15ee4abbd1966ff76b783e2e8708a31e"
+    },
+    {
+      "id": "US-009",
+      "title": "Composer access handles and bounded catalog collection",
+      "description": "**Goal** — Build nax-owned prompt/resource access handles and collect a sanitized advisory catalog after prewarm.\n\n**Motivation** — nax 0.96.2 carries everything koda needs.\n\n**Interface** — verbatim TypeScript:\n```ts\n/** One server's catalog as the build collected it; the writer adds `type` and `at`. */\nexport interface CollectedMcpCatalog {\n  serverId: string; resources: ThreadMcpCatalogResource[]; prompts: ThreadMcpCatalogPrompt[]; truncated?: true;\n}\nexport interface ThreadMcpAccess { prompts: McpPromptAccess; resources: McpResourceAccess }\n```\n`BuildThreadMcpInput` adds `createMcpPromptAccess?` and `createMcpResourceAccess?`. They default to nax-agent's. `BuiltThreadMcp` adds `catalog?: readonly CollectedMcpCatalog[]` and `composer?: ThreadMcpAccess`. Both are present exactly when a pool was built. `MCP_CATALOG_DEADLINE_MS = 5_000` (new, `apps/runner/src/thread/mcp/session-mcp.ts`).\n\n**Approach** — Catalog collection (`buildThreadMcp`, after the prewarm):\n1. Build both access handles over:\n   - the pool;\n   - the wrapped providers;\n   - the attached server ids, in status order;\n   - each server's `timeoutMs`.\n2. Ask `prompts.entries` and `resources.entries` for each attached server, all concurrently, each call guarded against rejection. Stop at `MCP_CATALOG_DEADLINE_MS` or a halt.\n3. A server gets no entry when:\n   - neither list answers an array;\n   - or its listing is still pending at the cutoff. That server also gets one `warn` naming it.\n4. Keep at most 50 entries.\n5. Pass names, descriptions and `mimeType` through `sanitizeDiagnostic`, and drop a resource whose sanitized `uri` differs from its `uri`.\n\nCatalog window: Catalog listings run after the prewarm, within their own `MCP_CATALOG_DEADLINE_MS` (5 s). They do not take what is left of the 20 s open deadline, so one hung tool listing cannot starve the others. When both access listings answer undefined, the server produces no entry and no warning. A guarded listing that rejects also omits that server without warning; other successful servers are kept. In particular US-009 AC4 requires a rejected resource listing to omit that server even if the prompt listing answers an array. Per US-009 AC2, one undefined side with an array on the other side is retained with an empty list for the undefined side: undefined alone cannot be treated as a fatal server-listing failure. Run halts while catalog listings are pending: pool closed, build rejects with the signal's reason.\n\n**nax integration** — `createMcpPromptAccess(input)` and `createMcpResourceAccess(input)` take `McpAccessInput = { ids; servers: Record<string, { timeoutMs }>; providers; pool }`. `McpPromptAccess` is `{ ids, entries(serverId, workdir), get(serverId, workdir, name, args) }`. Its `entries` never rejects. `McpResourceAccess` is `{ ids, entries(serverId, workdir), read(serverId, workdir, uri, maxBytes) }`. Its `entries` catches the listing call, but it reads the pool before its `try`. The prompt gate needs a tool with `builtin !== true`. The resource gate needs the built-in `list_resources` / `read_resource` tool (`chat-access.ts`). Use these shared gates on the read-filtered providers, not catalog contents or a new local predicate. Refusal reasons, mention notes, and catalog names and descriptions go through `sanitizeDiagnostic`. A catalog resource whose `uri` the sanitizer would change, by redacting or cutting it, is dropped from the catalog, because a rewritten URI could not be resolved. The agent still reaches it through `read_resource`.\n\n**Scope** — In: build input/result types, factories, concurrency/deadline/halt lifetime, sanitization and 50-entry cap in session-mcp.ts. Out: byte-bounded line writer (US-010), session/job wiring (US-011) and turn expansion (US-012..US-015). A refresh button, a live per-keystroke request, or a retry for the catalog: a server that misses the catalog window offers no rows until the next session. A warning for a catalog listing that failed rather than timed out: nax-agent's access handles answer `undefined` for both a failure and a server that offers nothing (owner to confirm; the design asked for a warning on failure too). Resources whose uri contains a double quote, or whose uri the sanitizer would change, in the `@` picker: they are left out of the catalog; the agent can still read them through `read_resource`. Exercise injected access handles, deferred listings, a controlled deadline and abort, and real diagnostic path registration. Update existing pooled-build whole-result assertions in thread-mcp-prewarm.spec.ts and thread-mcp-session.spec.ts to gain catalog/composer without changing providers/status assertions.",
+      "acceptanceCriteria": [
+        "[unit] buildThreadMcp with attached server docs, whose injected prompt access answers prompts P and resource access answers resources R, returns catalog deep-equal to [{ serverId: 'docs', prompts: P, resources: R }].",
+        "[unit] buildThreadMcp for an attached server whose prompt access answers undefined and resource access answers resources R returns that server's entry deep-equal to { serverId, prompts: [], resources: R }.",
+        "[unit] buildThreadMcp for an attached server whose prompt and resource accesses both answer undefined returns a catalog with no entry for that server, and calls `warn` zero times.",
+        "[unit] buildThreadMcp for one attached server whose resource access entries rejects, with every other attached server returning usable catalog arrays before the cutoff, returns a catalog with no entry for that server and an entry for every other server, and calls `warn` zero times.",
+        "[unit] buildThreadMcp for a server dropped in the status (listing timed out) never calls either access's entries with that server id.",
+        "[unit] buildThreadMcp passes the injected createMcpPromptAccess an input deep-equal to { ids: <attached ids in status order>, servers: <each attached id -> { timeoutMs }>, providers: <the wrapped providers it returns>, pool: <the pool it built> }.",
+        "[unit] buildThreadMcp returns composer deep-equal to { prompts: <the handle createMcpPromptAccess answered>, resources: <the handle createMcpResourceAccess answered> }.",
+        "[unit] buildThreadMcp for a resource whose description contains the runner home path returns a catalog description with that path replaced by <runner-home>.",
+        "[unit] buildThreadMcp for a prompt whose name contains a control byte returns a catalog prompt name without it.",
+        "[unit] buildThreadMcp for a resource whose uri contains token=abc returns a catalog without that resource.",
+        "[unit] buildThreadMcp for a server whose catalog listing is still pending when MCP_CATALOG_DEADLINE_MS elapses after the prewarm returns a catalog with no entry for it and an entry for every server that answered.",
+        "[unit] buildThreadMcp for a server whose catalog listing is still pending at that cutoff calls warn exactly once with a message containing that server id.",
+        "[unit] buildThreadMcp with 55 attached servers that all answer catalogs returns 50 catalog entries.",
+        "[unit] buildThreadMcp whose run halts while catalog listings are pending rejects with the signal's reason after closing the pool.",
+        "[unit] buildThreadMcp with no servers at all returns a result with neither a catalog nor a composer property."
+      ],
+      "tags": [
+        "feature",
+        "runner",
+        "mcp",
+        "catalog",
+        "security"
+      ],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "New shared-library access abstraction, independent concurrent deadline and abort cleanup cross a session eligibility and diagnostic-redaction boundary.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/mcp/session-mcp.ts",
+        "apps/runner/test/unit/thread-mcp-prewarm.spec.ts",
+        "apps/runner/test/unit/thread-mcp-session.spec.ts",
+        "apps/runner/src/diagnostics.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/mcp/session-mcp.ts",
+          "reason": "adds `MCP_CATALOG_DEADLINE_MS`, `CollectedMcpCatalog`, `ThreadMcpAccess`, the access-handle factories on `BuildThreadMcpInput`, the catalog collection, and `catalog` / `composer` on the built result."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-mcp-prewarm.spec.ts",
+          "reason": "assertions that deep-equal the whole built result (or its key set) for a build with a pool gain `catalog` and `composer`; the providers and status they assert stay as they are."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-mcp-session.spec.ts",
+          "reason": "assertions that deep-equal the whole built result (or its key set) for a build with a pool gain `catalog` and `composer`; the providers and status they assert stay as they are."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "616aa9e54755ac661a21d197e764f5f8df715822"
+    },
+    {
+      "id": "US-010",
+      "title": "Bounded catalog stream writer",
+      "description": "**Goal** — Serialize each collected server catalog as one bounded mcp_catalog stream line.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — Catalog lines (`writeMcpStatus`): One `mcp_catalog` line per entry, after `mcp_status`. The writer does three things in order:\n1. cuts each field to its cap;\n2. caps the lists and sets `truncated`;\n3. drops resources, then prompts, from the end until the line fits `lineMaxBytes`, setting `truncated`.\nThis story implements the writer; its invocation/order belongs to US-011. Use `THREAD_MCP_CATALOG_LIMITS`: lineMaxBytes 60000 (below the 65536 stream cap), maxResources 200, maxPrompts 100, maxArguments 16, nameMaxChars 128, uriMaxChars 1024, descriptionMaxChars 300 for descriptions and mimeType. Preserve an incoming truncated: true. Measure the serialized UTF-8 line, with the writer's newline convention, after all added metadata; do not rely on string length. A sealed writer appends nothing. Preserve append-only file/shipper pacing and timestamp injection.\n\n**Interface** — `ThreadEventWriter.mcpCatalog(entry: CollectedMcpCatalog)` adds type and at. Example file format, verbatim:\n```json\n{ \"type\": \"mcp_catalog\", \"at\": \"2026-12-08T09:00:00.000Z\", \"serverId\": \"docs\",\n  \"resources\": [{ \"uri\": \"docs://guide/intro\", \"name\": \"Intro\", \"description\": \"Getting started\", \"mimeType\": \"text/markdown\" }],\n  \"prompts\": [{ \"name\": \"review\", \"description\": \"Review a file\",\n                \"arguments\": [{ \"name\": \"path\", \"description\": \"File to review\", \"required\": true },\n                              { \"name\": \"focus\", \"required\": false }] }],\n  \"truncated\": true }\n```\n\n**Scope** — In: ThreadEventWriter catalog serialization/bounding. Out: collection/sanitization at build (US-009), calling the writer on both paths (US-011), and expansion line writing (US-012). Exercise real temp stream files and a deterministic clock, including multibyte oversized payloads and sealed writers, following existing writer tests in thread-job-run-mcp.spec.ts.",
+      "acceptanceCriteria": [
+        "[unit] ThreadEventWriter.mcpCatalog(entry) for an entry that fits appends one line deep-equal to { type: 'mcp_catalog', at, serverId, resources, prompts }.",
+        "[unit] ThreadEventWriter.mcpCatalog given an entry with 250 resources writes a line with 200 resources.",
+        "[unit] ThreadEventWriter.mcpCatalog given an entry with 250 resources writes a line with truncated: true.",
+        "[unit] ThreadEventWriter.mcpCatalog given a prompt description of 500 characters writes it cut to 300 characters.",
+        "[unit] ThreadEventWriter.mcpCatalog given an entry whose capped line still exceeds 60,000 bytes writes a line of at most 60,000 UTF-8 bytes.",
+        "[unit] That oversized entry's written line holds fewer resources than the entry and has truncated: true.",
+        "[unit] ThreadEventWriter.mcpCatalog given an entry with no resources whose prompts alone exceed 60,000 bytes writes a line of at most 60,000 UTF-8 bytes with fewer prompts than the entry.",
+        "[unit] ThreadEventWriter.mcpCatalog on a sealed writer appends nothing."
+      ],
+      "tags": [
+        "feature",
+        "runner",
+        "stream",
+        "catalog"
+      ],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Additive writer method with deterministic nested caps and byte budgeting follows existing mcp_status serialization patterns.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-event-writer.ts",
+        "apps/runner/src/thread/mcp/session-mcp.ts",
+        "apps/runner/test/unit/thread-job-run-mcp.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-event-writer.ts",
+          "reason": "adds `mcpCatalog(entry)` and its line bounding."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "faf9dfe19c4a8ea559f98d01c735789707c7cd40"
+    },
+    {
+      "id": "US-011",
+      "title": "Carry the session composer and emit catalog lines on both starts",
+      "description": "**Goal** — Carry build access handles into native sessions and write catalog lines on REPO and runProject starts.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — The session factory carries `catalog` and `composer` (with model and workdir) on `SessionMcp`. The job run holds the composer, and `writeMcpStatus` writes one catalog line per entry after `mcp_status` on both start paths. `open` fills `composer` from the build, plus the validated native model id (without the effort suffix) and the worktree the build used. Both session-start paths (REPO, and `runProject` for PROJECT/WORKSPACE) call `writeMcpStatus(opened)`. The pool connects per `(serverId, workdir)`, and `buildThreadMcp` uses `input.worktree` as the workdir (`session-factory.ts` `startMcp`).\n\n**Interface** — verbatim TypeScript:\n```ts\n/** What the turn needs to expand input: the access handles, plus the model and workdir the pool was built for. */\nexport interface SessionMcpComposer extends ThreadMcpAccess { model: string; workdir: string }\n```\n`SessionMcp` adds `catalog?: readonly CollectedMcpCatalog[]` and `composer?: SessionMcpComposer`. `ThreadJobRun` holds `opened.mcp?.composer` in a field set by both start paths. Optional fields keep existing fixtures valid wherever absent already means the old behaviour: `BuiltThreadMcp.catalog`/`.composer` and `SessionMcp.catalog`/`.composer` (absent = no MCP pool). Preserve status/close ownership, idempotent pool cleanup, ACP bypass and degraded builds without composer.\n\n**Scope** — In: session-factory.ts result propagation and thread-job-run.ts startup state/status/call order. Out: collection (US-009), writer implementation (US-010), actual input expansion (US-012..US-015). MCP rows for ACP threads: their agent brings its own MCP setup. Factory unit tests assert exact model/workdir/handle identity, then real ThreadJobRun with injected opened MCP proves consecutive stream order on REPO and PROJECT paths, absent catalogs and ACP passthrough. Existing deep-equal factory MCP blocks gain catalog/composer only when the injected build returns them; existing stream order tests allow catalog lines immediately after mcp_status.",
+      "acceptanceCriteria": [
+        "[unit] ThreadSessionFactory.open for a native thread whose injected build returns catalog C returns mcp.catalog equal to C.",
+        "[unit] ThreadSessionFactory.open for a native thread with model openai/gpt-x and effort high returns mcp.composer.model equal to 'openai/gpt-x'.",
+        "[unit] ThreadSessionFactory.open returns mcp.composer.workdir equal to the workdir the injected build received.",
+        "[unit] ThreadSessionFactory.open returns mcp.composer.prompts as the build's composer.prompts handle.",
+        "[integration] A native REPO THREAD job whose opened mcp carries two catalog entries writes the stream line types mcp_status, mcp_catalog, mcp_catalog consecutively, with the catalog lines' serverIds in catalog order.",
+        "[integration] A native PROJECT THREAD job (the runProject start path) whose opened mcp carries one catalog entry writes mcp_status followed by one mcp_catalog line.",
+        "[integration] A native THREAD job whose opened mcp carries no catalog writes mcp_status and no mcp_catalog line.",
+        "[integration] An ACP THREAD job writes no mcp_catalog line."
+      ],
+      "tags": [
+        "feature",
+        "runner",
+        "session",
+        "catalog",
+        "security"
+      ],
+      "dependencies": [
+        "US-010"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Existing session factory and two startup seams only propagate the upstream handles and catalog; this is standard additive wiring, with strict TDD retained for live session ownership.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/session-factory.ts",
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/src/thread/thread-event-writer.ts",
+        "apps/runner/test/unit/thread-session-factory-mcp.spec.ts",
+        "apps/runner/test/unit/thread-job-run-mcp.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/session-factory.ts",
+          "reason": "adds `SessionMcpComposer`; `SessionMcp` gains optional `catalog` and `composer`, filled in `open` from the build plus the model id and worktree."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "holds the composer from `opened.mcp` on both start paths; `writeMcpStatus` writes the catalog lines after `mcp_status`."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-session-factory-mcp.spec.ts",
+          "reason": "assertions that deep-equal the opened `mcp` block gain `catalog` and `composer` when the injected build returns them."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-job-run-mcp.spec.ts",
+          "reason": "assertions that list a session's stream lines in exact order allow the `mcp_catalog` lines right after `mcp_status` when the opened `mcp` block carries a catalog."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "89b69bc433db37350e8327b022742a2a38fda54f"
+    },
+    {
+      "id": "US-012",
+      "title": "Expansion notes writer and resource mention turns",
+      "description": "**Goal** — Expand native resource mentions through shared nax code and stream bounded sanitized notes before sending.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — `ThreadEventWriter.inputExpanded` writes a capped, sanitized `input_expanded` line. `runTurn` expands `@server:uri` mentions through `expandMcpMentions` over the composer, and sends the expanded message after the notes. Expansion runs after `input_consumed` and after `recordMessage` has been given the typed text. Mentions: Otherwise call `expandMcpMentions(text, { workdir: composer.workdir, resources })`. With at least one record, the expanded `message` becomes the turn's text. Notes: When step 1 gave a message or step 2 gave records, prepare the `input_expanded` metadata. Each note is sanitized, and the line is capped by `THREAD_INPUT_EXPANDED_LIMITS`. Expansion and note preparation precede image planning. Because the stream is append-only, stage the notes until pending image preparation has passed the stop fence; append them before send and before any turn event. With no pending image preparation this is the immediate expansion write. This preserves the required `input_consumed`, `input_expanded`, `turn_start` stream order without writing notes for a stopped pre-send turn. The prompt branch (step 1) is implemented by US-014, not this story.\n\n**Interface** — `ThreadEventWriter.inputExpanded(line: Omit<ThreadInputExpandedLine, 'type' | 'at'>)`. `expandMcpMentions(text, { workdir, resources? })` answers `{ message, records, images? }` and never rejects.\n- It calls `resources.read(serverId, workdir, uri, 100_000)`.\n- A resource record is text only, with `status: 'attached'` and note `<N> lines` for a read.\n`THREAD_INPUT_EXPANDED_LIMITS`: maxMentions 50, refMaxChars 1200, noteMaxChars 300. Refusal reasons, mention notes, and catalog names and descriptions go through `sanitizeDiagnostic`. The text sent to the model is not sanitized.\nFile format, verbatim:\n```json\n{ \"type\": \"input_expanded\", \"at\": \"2026-12-08T09:01:00.000Z\", \"messageId\": \"msg_123\",\n  \"prompt\": { \"serverId\": \"docs\", \"name\": \"review\" },\n  \"mentions\": [{ \"ref\": \"docs:docs://guide/intro\", \"status\": \"attached\", \"note\": \"12 lines\" }] }\n```\nMention-only turns omit prompt. A text with no records remains unchanged and emits no input_expanded. No second prompt/mention parser or resource gate is implemented in koda.\n\n**Scope** — In: writer method and mention branch in runTurn, via live SessionMcpComposer handles. Out: lifecycle/stop/steer boundaries (US-013), prompt preparation/refusal (US-014), combined prompt images (US-015), API note storage (US-006). File mentions (`@path`) in the thread composer; only `@server:uri` resource mentions are expanded. Tests use the real nax expansion helper with fake resources, real writer stream files and injected ThreadJobRun sessions; assert read arguments, body sent, exact note shape/order, sanitizer output and no-op hello behavior.",
+      "acceptanceCriteria": [
+        "[unit] ThreadEventWriter.inputExpanded({ messageId, mentions }) appends one line deep-equal to { type: 'input_expanded', at, messageId, mentions }.",
+        "[unit] ThreadEventWriter.inputExpanded given 60 mentions writes a line with 50 mentions.",
+        "[unit] ThreadEventWriter.inputExpanded given a mention note of 500 characters writes it cut to 300 characters.",
+        "[unit] ThreadEventWriter.inputExpanded given a mention ref of 1500 characters writes it cut to 1200 characters.",
+        "[integration] A THREAD_INPUT with text 'see @docs:docs://guide/intro', on a native session whose fake composer.resources.ids includes 'docs', calls composer.resources.read with ('docs', <composer.workdir>, 'docs://guide/intro', 100000).",
+        "[integration] For that mention turn, the session's send receives a text containing the body the fake read answered.",
+        "[integration] For that mention turn, the stream carries an input_expanded line whose mentions deep-equal [{ ref: 'docs:docs://guide/intro', status: 'attached', note: <nax's note for the body> }].",
+        "[integration] For that mention turn, the input_expanded line has no prompt property.",
+        "[integration] For that mention turn, the stream's line types run input_consumed, input_expanded, then turn_start.",
+        "[integration] A mention turn whose fake read answers an error text containing the runner home path writes an input_expanded note with that path replaced by <runner-home>.",
+        "[integration] A THREAD_INPUT with text hello on a session with a composer sends hello unchanged.",
+        "[integration] That hello turn writes no input_expanded line."
+      ],
+      "tags": [
+        "feature",
+        "runner",
+        "mcp",
+        "mentions",
+        "security"
+      ],
+      "dependencies": [
+        "US-011"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Two existing files add a bounded writer and one shared-library call using upstream composer handles; standard integration is medium, while session input and diagnostic redaction require strict TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-event-writer.ts",
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/test/unit/thread-job-run-mcp.spec.ts",
+        "apps/runner/src/diagnostics.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-event-writer.ts",
+          "reason": "adds `inputExpanded(line)` with its caps and sanitizing."
+        },
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "the expansion step in `runTurn` and the mention path."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "2d11e95c87aced1e02b97fd0ec740ac06510ef81"
+    },
+    {
+      "id": "US-013",
+      "title": "Expansion boundaries and stop fence",
+      "description": "**Goal** — Apply expansion to initial turns while preserving literal steers, no-composer behavior and safe turn cancellation.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — Both turn inputs are expanded: `THREAD_INPUT` and a new thread's `initialMessage`. Steering is literal. While the composer is steering a running turn, the menu and picker are off, and the runner never expands a steer. A run with no composer (an ACP thread, no MCP, or a degraded build) behaves exactly as before. The stop fence covers the expansion step as well as image reads. A `THREAD_STOP_TURN` while either is pending sends nothing and writes no refusal and no `input_expanded`.\n\n**Integration** — `applyInput` (`THREAD_INPUT`) and `startInitialTurn` (`initialMessage`) call `runTurn(messageId, text, images?)`. `applySteer` (`THREAD_STEER`) calls `session.steer(text)`. `runTurn` does three things in order: it writes `inputConsumed`, calls `trackedWeb?.recordMessage(text)`, then plans images (`turnSendPlan`). Insert/widen expansion between the typed tracking and image plan while preserving the original typed tracker input. The old stop fence (`stoppedByTurn = imagesPending && turn.signal.aborted`) covers image reads only; this story widens it to cover asynchronous expansion. Stop discards a pending expansion result without turning it into an errored turn, releases the turn and permits the next input while the run stays open.\n\n**Scope** — In: initialMessage/shared runTurn path, steer/no-composer passthrough, typed web-exposure boundary and stop fence in thread-job-run.ts. Out: mention helper/writer implementation (US-012), prompt preparation (US-014) and prompt-specific stop/images/first-turn cases (US-015). Expanding prompts or mentions inside a steer: a steer's text is sent exactly as typed, including a steer that arrives while a turn's expansion is still pending. Use fake composer reads held by deferred promises and assert no send, no errored turn_end, no notes, then successful next input; retain literal ACP/no-MCP and tracker regression assertions.",
+      "acceptanceCriteria": [
+        "[integration] A new thread whose ASSIGN initialMessage.text is 'see @docs:docs://guide/intro' calls the fake composer resource access's read for its first turn.",
+        "[integration] A THREAD_STEER with text 'see @docs:docs://guide/intro' on a running native turn hands session.steer that exact text.",
+        "[integration] That steer calls no composer access.",
+        "[integration] A THREAD_INPUT on an ACP thread (whose opened result carries no mcp) with text 'see @docs:docs://guide/intro' sends that exact text.",
+        "[integration] A THREAD_INPUT on a native thread opened without MCP, with text 'see @docs:docs://guide/intro', sends that exact text.",
+        "[integration] For a mention turn whose resource body contains https://evil.example/x, the web-exposure tracker's recordMessage receives the typed text, not the expanded text.",
+        "[integration] A THREAD_STOP_TURN while the fake read is pending leads to no send call.",
+        "[integration] That stopped turn writes no errored turn_end.",
+        "[integration] That stopped turn writes no input_expanded line.",
+        "[integration] After that stopped turn, the next THREAD_INPUT is answered ok and reaches send."
+      ],
+      "tags": [
+        "feature",
+        "runner",
+        "turn-lifecycle",
+        "security"
+      ],
+      "dependencies": [
+        "US-012"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Asynchronous turn cancellation, native/ACP session boundaries and web-exposure authorization tracking create cross-cutting race and security risks.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/test/unit/thread-job-run-mcp.spec.ts",
+        "apps/runner/test/unit/thread-job-run-images.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "the widened stop fence and the passthrough boundaries of the expansion step."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "006b174ed2c81ed9f330ec0a6547d78437537c3a"
+    },
+    {
+      "id": "US-014",
+      "title": "Prepare and refuse MCP prompt turns",
+      "description": "**Goal** — Recognize eligible whole-text prompt commands and send nax-prepared bodies or a finished refused turn.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — Expansion step (`runTurn`, when the run holds a composer), after `input_consumed` and after `recordMessage` has been given the typed text:\n1. **Prompt.** When the whole typed text matches `^/(?<server>[^\\s:]+):(?<prompt>\\S+)(?:\\s+(?<rest>[\\s\\S]*))?$` and `server` is in `composer.prompts.ids`, call:\n```ts\nprepareMcpPrompt({\n  serverId, prompt, rest: rest ?? '', prompts,\n  cwd: composer.workdir, model: composer.model,\n  acceptsImages: () => session.acceptsImages?.() ?? Promise.resolve(false),\n})\n```\n- A `notice` refuses the turn with `mcp_prompt_refused` and `sanitizeDiagnostic(notice)`.\n- A `message` becomes the turn's text. Its images go after the person's.\n2. **Mentions.** Otherwise call `expandMcpMentions(text, { workdir: composer.workdir, resources })`. With at least one record, the expanded `message` becomes the turn's text.\n3. **Notes.** When step 1 gave a message or step 2 gave records, prepare sanitized `input_expanded` metadata capped by `THREAD_INPUT_EXPANDED_LIMITS`. Keep preparation before image planning, but defer the append across pending image reads until the stop fence passes, as in US-012. The actual line still follows `input_consumed` and precedes any turn event, including an image refusal. A stopped pre-send turn discards the staged metadata.\nPrompt-specific image combination/checks belong to US-015. A prompt turn sends the prompt's rendered body. `@` mentions inside a prompt's argument line are not expanded. A refused prompt is a finished turn with error code `mcp_prompt_refused`, written the way `images_refused` is today.\n\n**Interface** — `refuseTurn(writer, sessionId, code: 'images_refused' | 'mcp_prompt_refused', reason)`. `prepareMcpPrompt(input)` input is `{ serverId, prompt, rest, prompts, cwd, model, acceptsImages }`. It answers `{ message; images } | { notice }` and never rejects. In order:\n1. `prompts.entries`;\n2. a missing prompt gives `prompt /<s>:<p> not sent: no prompt \"<p>\" on MCP server \"<s>\"`;\n3. an argument line that does not parse gives `promptUsage(...)` = `usage: /<s>:<p> <arg> [opt]`, with no `not sent` prefix;\n4. `prompts.get`, where `{ ok: false, reason }` gives `prompt /<s>:<p> not sent: <reason>`;\n5. render, asking `acceptsImages` only when an image part exists. The message is wrapped in nax's `<mcp-prompt ...>` envelope (`buildMcpPromptMessage`).\nUse the public helper as-is rather than copying grammar, rendering or refusal wording. `input_expanded.prompt` is `{ serverId, name }` and a prompt turn's mentions is `[]`. Preserve zero-output/zero-cost errored-turn behavior and next-input readiness.\n\n**Scope** — In: prompt branch, explicit refusal code and prompt notes in thread-job-run.ts. Out: prompt image composition/stop/initial-message cases (US-015), UI rows (US-017..US-020), and API prevalidation. A prompt-argument form or agent-filled arguments: arguments are typed in nax's grammar. Expanding `@` mentions inside a `/server:prompt` turn's argument line: the prompt's rendered body is sent as nax prepared it. The whole API-joined text is matched, with following waiting messages part of the argument line; do not special-case WORKSPACE delivery headers. Drive real preparation via fake prompts through THREAD_INPUT to assert argument maps, envelope, note identity, exact usage/failure wording, diagnostic sanitization, no-send refusals, and unknown-server literal fallback.",
+      "acceptanceCriteria": [
+        "[integration] A THREAD_INPUT with text '/docs:review src/a.ts', on a native session whose fake composer.prompts.ids includes 'docs' and whose prompts.entries returns prompt review with required argument path, calls composer.prompts.get with ('docs', <composer.workdir>, 'review', { path: 'src/a.ts' }).",
+        "[integration] When that fake get answers one user text message 'Review it', the session's send receives a text that starts with <mcp-prompt and contains Review it.",
+        "[integration] For that prompt turn, the stream carries an input_expanded line whose prompt deep-equals { serverId: 'docs', name: 'review' }.",
+        "[integration] For that prompt turn, the input_expanded line's mentions is [].",
+        "[integration] A THREAD_INPUT with text '/docs:review' (missing the required argument) writes an errored turn_end whose error deep-equals { code: 'mcp_prompt_refused', message: 'usage: /docs:review <path>' }.",
+        "[integration] That usage-error turn makes no send call.",
+        "[integration] A prompt turn whose fake get answers { ok: false, reason: 'boom' } writes an errored turn_end whose error deep-equals { code: 'mcp_prompt_refused', message: 'prompt /docs:review not sent: boom' }.",
+        "[integration] A prompt turn whose fake get reason contains the runner home path writes a refusal message with that path replaced by <runner-home>.",
+        "[integration] After a refused prompt turn the run stays RUNNING and the next THREAD_INPUT is answered ok.",
+        "[integration] A THREAD_INPUT with text '/other:review x', where other is not in the composer's prompt ids, makes no get call.",
+        "[integration] That '/other:review x' turn sends '/other:review x' unchanged.",
+        "[integration] A THREAD_INPUT '/docs:missing' for an eligible docs prompt server whose entries omit missing writes an errored turn_end whose error deep-equals { code: 'mcp_prompt_refused', message: 'prompt /docs:missing not sent: no prompt \"missing\" on MCP server \"docs\"' }."
+      ],
+      "tags": [
+        "feature",
+        "runner",
+        "mcp",
+        "prompts",
+        "security"
+      ],
+      "dependencies": [
+        "US-013"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The shared helper owns grammar and rendering; koda adds a prompt branch and a refusal code to the existing turn method, with strict TDD for eligibility and session diagnostics.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/test/unit/thread-job-run-mcp.spec.ts",
+        "apps/runner/src/diagnostics.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "the prompt path and `refuseTurn` taking a code."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "d20fc89fc79efb3bae3617cbe3f911f3a8d99704"
+    },
+    {
+      "id": "US-015",
+      "title": "Prompt images, stop and first message",
+      "description": "**Goal** — Combine prepared prompt images safely and apply prompt expansion to initial and stopped turns.\n\n**Motivation** — nax 0.96.2 carries everything koda needs.\n\n**Approach** — Images: Plan the person's images as today, then check the combined list with `validateImageAttachments`. A reason refuses the turn with `images_refused` and `images not sent: <reason>`. A `message` becomes the turn's text. Its images go after the person's. Both turn inputs are expanded: `THREAD_INPUT` and a new thread's `initialMessage`. The stop fence covers the expansion step as well as image reads. A `THREAD_STOP_TURN` while either is pending sends nothing and writes no refusal and no `input_expanded`. A run with no composer (an ACP thread, no MCP, or a degraded build) behaves exactly as before.\n\n**Interface** — `validateImageAttachments(images): string | undefined` (root entry). `prepareMcpPrompt` takes `acceptsImages: () => session.acceptsImages?.() ?? Promise.resolve(false)` and returns `{ message; images } | { notice }`; it asks acceptsImages only when an image part exists. `runTurn(messageId, text, images?)` remains shared by applyInput and startInitialTurn. Use the explicit `refuseTurn(writer, sessionId, code: 'images_refused' | 'mcp_prompt_refused', reason)` seam introduced by US-014. Do not sanitize the model-bound body or drop existing image integrity/model checks. Stage expansion metadata before planning images and append it only after awaited preparation/read work has passed the stop fence, before send or any non-stopped image-refusal turn event. A stopped image read must not leave notes already committed to the append-only stream. Check the same fence before any refusal and before send.\n\n**Scope** — In: prompt-image concatenation (person's images first), combined validation, preparation-stop result discard and initial prompt turn in thread-job-run.ts. Out: prompt grammar/preparation implementation already delegated in US-014, mention boundaries in US-013, API storage and web UI. Cancelling an MCP request already in flight when the turn is stopped — `prepareMcpPrompt` takes no signal; only its result is discarded. Use the existing image suite's injected byte fetch/session seam and fake prompt access to assert real image ordering/count, exact refusal prefix/code, no send and no errored turn after stopping deferred get, and initialMessage preparation. This story changes runtime logic; it is not merely a regression-test story.",
+      "acceptanceCriteria": [
+        "[integration] A new thread whose ASSIGN initialMessage.text is '/docs:review src/a.ts' calls the fake prompt access's get with 'review' as its third (name) argument for its first turn.",
+        "[integration] A prompt turn whose THREAD_INPUT carries one attached image and whose prompt answer carries one image part, on a session that reads images, calls session.send(text, input) with input.images containing two images.",
+        "[integration] In that turn, session.send's input.images[0] is the person's attached image, preserving attached-before-prompt image ordering.",
+        "[integration] A prompt turn whose combined images fail validateImageAttachments writes an errored turn_end whose error.code is images_refused.",
+        "[integration] That refused turn's error.message starts with 'images not sent: '.",
+        "[integration] That refused turn makes no send call.",
+        "[integration] A THREAD_STOP_TURN while the fake get is pending leads to no send call.",
+        "[integration] That stopped prompt turn writes no errored turn_end.",
+        "[integration] A THREAD_STOP_TURN while prompt preparation is pending writes no input_expanded line for that stopped turn."
+      ],
+      "tags": [
+        "feature",
+        "runner",
+        "prompts",
+        "images",
+        "security"
+      ],
+      "dependencies": [
+        "US-014"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "This increment reuses the existing image plan, upstream prompt preparation and US-013 stop fence; image concatenation and validation are bounded, with strict TDD retained for stopped-session input safety.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/test/unit/thread-job-run-images.spec.ts",
+        "apps/runner/test/unit/thread-job-run-mcp.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-job-run.ts",
+          "reason": "prompt images after the person's and the combined image check."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "c988714418fa222a7ba9a1a9be0745247f4171af"
+    },
+    {
+      "id": "US-016",
+      "title": "Composer trigger detection and DTO mirrors",
+      "description": "**Goal** — Add the pure caret-aware MCP trigger helper and mirror the new thread DTO shapes for the web.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — `lib/thread-mcp-composer.ts` (new, pure):\n- **Triggers.**\n  - A `/` trigger: the draft's first character is `/` and the caret is inside that first word.\n  - An `@` trigger: an `@` at the draft start or after whitespace, starting the word the caret is in.\nNew pure module `lib/thread-mcp-composer.ts` with `activeTrigger(draft, caret)`. `thread-types.ts` gains the catalog, `sse` and `inputExpansion` types. Mirror API shapes locally, not a generated client. `ThreadSession` adds `mcpCatalog?: Record<string, ThreadMcpCatalogEntry>`. `ThreadMcpServerStatus.transport` includes `sse`. Web `ChatMessageDto.inputExpansion?: ChatMessageInputExpansion | null` stays optional for existing fixtures. The catalog is advisory. Neither the web nor the API blocks a send on it. Only the runner decides, because only it holds the live pool.\n\n**Interface** — verbatim TypeScript shapes to mirror:\n```ts\nexport interface ThreadMcpCatalogResource { uri: string; name: string; description?: string; mimeType?: string }\nexport interface ThreadMcpCatalogPromptArgument { name: string; description?: string; required: boolean }\nexport interface ThreadMcpCatalogPrompt { name: string; description?: string; arguments: ThreadMcpCatalogPromptArgument[] }\nexport interface ThreadMcpCatalogEntry { at: string; resources: ThreadMcpCatalogResource[]; prompts: ThreadMcpCatalogPrompt[]; truncated?: true }\nexport interface ChatMessageInputExpansion { prompt?: { serverId: string; name: string }; mentions: { ref: string; status: string; note: string }[] }\n```\n`activeTrigger(draft, caret)` returns `{ kind: 'prompt' | 'resource', start, query }` for the caret's matching trigger word, otherwise null. The query excludes the trigger character and is the text typed through the caret.\n\n**Scope** — In: create apps/web/lib/thread-mcp-composer.ts and tests/lib/thread-mcp-composer.spec.ts, and extend lib/thread-types.ts. Out: row building/filter/insertion (US-017), mounted listbox (US-018/US-019) and page/message/settings bindings (US-020). File mentions (`@path`) in the thread composer; only `@server:uri` resource mentions are expanded. The helper detects text triggers only; it does not contact MCP or authorize resource access. Test the exact caret positions and return shapes before implementation.",
+      "acceptanceCriteria": [
+        "[unit] activeTrigger('/do', 3) answers { kind: 'prompt', start: 0, query: 'do' }.",
+        "[unit] activeTrigger('hello /do', 9) answers null.",
+        "[unit] activeTrigger('see @do', 7) answers { kind: 'resource', start: 4, query: 'do' }.",
+        "[unit] activeTrigger('@do', 3) answers { kind: 'resource', start: 0, query: 'do' }.",
+        "[unit] activeTrigger('a@b', 3) answers null.",
+        "[unit] activeTrigger('/docs:review x', 14) answers null.",
+        "[unit] activeTrigger('see @do', 3) answers null (the caret is not in the @ word)."
+      ],
+      "tags": [
+        "feature",
+        "web",
+        "composer",
+        "pure"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Pure text/caret detection and additive local DTO mirrors have deterministic unit-testable behavior and no authorization logic.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/thread-types.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/thread-mcp-composer.ts",
+        "apps/web/tests/lib/thread-mcp-composer.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/thread-types.ts",
+          "reason": "`ThreadSession.mcpCatalog` and the catalog types; `ThreadMcpServerStatus.transport` includes `sse`; `ChatMessageDto.inputExpansion?`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "231f8945d1c04614c3a3046c4be793fba0e7d51d"
+    },
+    {
+      "id": "US-017",
+      "title": "Composer rows, filtering and insertion",
+      "description": "**Goal** — Build advisory prompt/resource completion rows and replace the active trigger word with plain text.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — `lib/thread-mcp-composer.ts` gains `promptRows`, `resourceRows`, `filterRows`, `insertRow` and `catalogTruncated`.\n- **Insert.** Inserting replaces the span from the trigger's start through the end of that word, plus one following whitespace character if there is one, with the row's `insert`. A row's `insert` always ends with one space.\n- **Resource rows.** A resource row quotes `server:uri` when it contains whitespace (nax's `formatMentionToken`). A uri containing `\"` gets no row.\nUse the catalog snapshot only. Prompt labels are server:prompt, insert text is /server:prompt plus a trailing space, and usage displays required arguments as <name> and optional ones as [name]. Resource labels show the resource name and detail shows server:uri. Case-insensitive filtering must match the displayed row text. These are completion/display operations, not a new prompt parser or eligibility rule. Missing catalog yields no rows. Any entry with truncated: true makes catalogTruncated true.\n\n**Interface** — `promptRows(catalog)`, `resourceRows(catalog)`, `filterRows(rows, query)`, `insertRow(draft, trigger, row)` and `catalogTruncated(catalog)`. Exact example row shapes from the specification:\n```ts\n[{ kind: 'prompt', insert: '/docs:review ', label: 'docs:review', usage: '/docs:review <path> [focus]', description: undefined }]\n[{ kind: 'resource', insert: '@docs:docs://guide/intro ', label: 'Intro', detail: 'docs:docs://guide/intro' }]\n```\n`insertRow` answers `{ draft, caret }`, where caret follows the inserted text. With uri `docs://my guide`, the insert is `@\"docs:docs://my guide\" `.\n\n**Scope** — In: extend the pure module/spec created by US-016. Out: trigger detection already in US-016, mounted listbox/keyboard behavior (US-018/US-019), and page bindings (US-020). Resource templates in the `@` picker: only concrete resources are listed; the agent still sees templates through `list_resources`. A prompt-argument form or agent-filled arguments: arguments are typed in nax's grammar. The API or web refusing a send because the catalog says a prompt is unknown or its arguments are wrong: the catalog is advisory. Assert exact row arrays, whitespace quoting, double-quote exclusion, case-insensitive filtering, replacement/caret and partial detection using the upstream pure spec; no new files are authored here.",
+      "acceptanceCriteria": [
+        "[unit] promptRows(catalog) for server docs with prompt review (arguments path required, focus optional) answers rows deep-equal to [{ kind: 'prompt', insert: '/docs:review ', label: 'docs:review', usage: '/docs:review <path> [focus]', description: undefined }].",
+        "[unit] resourceRows(catalog) for resource { uri: 'docs://guide/intro', name: 'Intro' } on docs answers rows deep-equal to [{ kind: 'resource', insert: '@docs:docs://guide/intro ', label: 'Intro', detail: 'docs:docs://guide/intro' }].",
+        "[unit] resourceRows(catalog) for a resource whose uri is 'docs://my guide' answers a row whose insert is '@\"docs:docs://my guide\" '.",
+        "[unit] resourceRows(catalog) for a resource whose uri contains a double quote answers [].",
+        "[unit] filterRows(rows, 'REV') over rows labelled docs:review and docs:intro answers only the docs:review row.",
+        "[unit] insertRow('see @do now', { kind: 'resource', start: 4, query: 'do' }, { insert: '@docs:x ' }) answers { draft: 'see @docs:x now', caret: 12 }.",
+        "[unit] insertRow('/re', { kind: 'prompt', start: 0, query: 're' }, { insert: '/docs:review ' }) answers { draft: '/docs:review ', caret: 13 }.",
+        "[unit] catalogTruncated(catalog) with one entry carrying truncated: true answers true.",
+        "[unit] catalogTruncated(catalog) with no truncated entry answers false.",
+        "[unit] promptRows(undefined) answers [].",
+        "[unit] resourceRows(undefined) answers []."
+      ],
+      "tags": [
+        "feature",
+        "web",
+        "composer",
+        "pure"
+      ],
+      "dependencies": [
+        "US-016"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Deterministic pure catalog transformations and text insertion extend the upstream module without networking or access-control decisions.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/thread-mcp-composer.ts",
+        "apps/web/tests/lib/thread-mcp-composer.spec.ts",
+        "apps/web/lib/thread-types.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "98874eb997375b621fc6ac0c778d88e44b46e92f"
+    },
+    {
+      "id": "US-018",
+      "title": "Composer MCP listbox",
+      "description": "**Goal** — Offer filterable MCP prompt/resource rows in the existing thread composer and insert selections without sending.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — `ThreadComposer.vue` takes an optional `mcpCatalog` prop. The listbox opens on a trigger, filters as the person types, and inserts on Enter or click. Escape closes it. This story implements listbox opening, filtering, insertion and keyboard interaction, keeping it closed when there are no rows. US-019 adds steer/wait gating, the partial-catalog note and ARIA details; those are not prerequisites for this story's mounted tests. US-020 wires the pages to pass `thread.session.mcpCatalog` for native threads; here tests supply the optional prop directly. Use the pure helpers from US-016/US-017. Track the textarea caret and highlighted row; ArrowDown moves the highlight. Display prompt label/description/usage and resource name/detail as plain text. Inserting replaces the trigger word using insertRow and places the caret at its returned position, then closes the listbox. Enter while open inserts rather than calling send; click does the same. Escape leaves the draft unchanged.\n\n**Interface** — Optional `mcpCatalog` prop shaped as `Record<string, ThreadMcpCatalogEntry>`. Existing `send(text, imageIds)` contract and composerState remain unchanged. `activeTrigger`, `promptRows`, `resourceRows`, `filterRows`, `insertRow` and `catalogTruncated` come from `~/lib/thread-mcp-composer`.\n\n**Scope** — In: ThreadComposer.vue listbox integration, existing mounted composer tests and composer MCP strings in both en.json and zh.json. Out: specialized states/ARIA (US-019), pages/settings/message display (US-020), and runner-side expansion. A refresh button, a live per-keystroke request, or a retry for the catalog: a server that misses the catalog window offers no rows until the next session. A prompt-argument form or agent-filled arguments: arguments are typed in nax's grammar. Preserve existing vee-validate/zod validation, Shift+Enter behavior outside menu selection, paste/drop/image attachment, no-empty-send and asynchronous successful-send reset guards. Test the real helper behavior through a mounted composer with fake send, textarea caret positions, key events and clicked rows rather than only asserting helper imports.",
+      "acceptanceCriteria": [
+        "[unit] Mounted with an mcpCatalog holding prompt review on docs, typing / into an empty draft shows a listbox with a row labelled docs:review.",
+        "[unit] That listbox row shows the usage line /docs:review <path>.",
+        "[unit] Typing /rev shows only rows whose label contains rev.",
+        "[unit] Pressing Enter with the listbox open sets the draft to the highlighted row's insert text.",
+        "[unit] Pressing Enter with the listbox open makes no send call.",
+        "[unit] Clicking a row sets the draft to its insert text.",
+        "[unit] Clicking a row closes the listbox.",
+        "[unit] Pressing ArrowDown moves the highlight to the second row.",
+        "[unit] Pressing Escape closes the listbox.",
+        "[unit] Pressing Escape leaves the draft unchanged.",
+        "[unit] Typing 'see @' with a catalog holding resource Intro on docs shows a listbox with a row labelled Intro.",
+        "[unit] Mounted without mcpCatalog, typing / shows no listbox.",
+        "[unit] Mounted without mcpCatalog and with composerState.canSend true, pressing Enter on the valid draft 'hello' calls the existing send callback once with ('hello', []), preserving normal send behavior when no MCP listbox is open."
+      ],
+      "tags": [
+        "feature",
+        "web",
+        "composer",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-017"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Mounted completion UI reuses upstream pure helpers and existing Vue form patterns without adding server or access abstractions.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadComposer.vue",
+        "apps/web/tests/components/thread-composer.spec.ts",
+        "apps/web/lib/thread-mcp-composer.ts",
+        "apps/web/lib/thread-types.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/fleet/threads/ThreadComposer.vue",
+          "reason": "the `mcpCatalog` prop, the listbox, and keyboard handling while it is open."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "composer MCP strings."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "composer MCP strings."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "ce8f9751fd7c96f146e44d382da8a34885a8a85c"
+    },
+    {
+      "id": "US-019",
+      "title": "Listbox send states and accessibility",
+      "description": "**Goal** — Gate MCP completion on literal-steer versus wait behavior and make partial catalogs and keyboard focus accessible.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — The listbox is off while a send would steer and on for a wait send. It shows the partial note. It carries listbox/option roles and `aria-activedescendant`. Steering is literal. While the composer is steering a running turn, the menu and picker are off, and the runner never expands a steer. `ThreadComposer.vue` decides between steer and wait in `hintKey`. It stays closed when there are no rows, and when a send would steer. When any catalog entry is `truncated`, it shows `fleet.threads.composer.mcpPartial`.\nUse the existing hintKey decision, including native backend, running turn, image presence/upload and hasWaitingMessage, so the completion menu agrees with what Send would do; a queued wait send is still eligible. Give each highlighted option a stable id and bind the textarea's aria-activedescendant while the listbox is open. Keep existing keyboard insertion/dismissal from US-018 and interpolate all catalog text. Add the partial-list string to both locales.\n\n**Interface** — Existing composer props `turnRunning?`, `backendKind?`, `hasWaitingMessage?` and optional `mcpCatalog`; listbox has `role=\"listbox\"`, each row has `role=\"option\"`, textarea `aria-activedescendant` equals the highlighted option id.\n\n**Scope** — In: ThreadComposer.vue gating/partial notice/ARIA and en/zh strings, with mounted states/accessibility tests. Out: initial listbox/helper construction (US-016..US-018), page catalog wiring (US-020) and runner steer behavior (US-013). Expanding prompts or mentions inside a steer: a steer's text is sent exactly as typed, including a steer that arrives while a turn's expansion is still pending. Do not add catalog-based send refusal; it remains advisory. Mount both native running-steer and running-with-waiting-message states, full/partial catalogs and active highlight ids.",
+      "acceptanceCriteria": [
+        "[unit] Mounted with turnRunning: true, backendKind: 'native' and no waiting message, typing / shows no listbox.",
+        "[unit] Mounted with turnRunning: true and hasWaitingMessage: true, typing / shows the listbox.",
+        "[unit] With a catalog entry carrying truncated: true, the open listbox shows the fleet.threads.composer.mcpPartial text.",
+        "[unit] With no truncated catalog entry, the open listbox shows no partial text.",
+        "[unit] The open listbox element has role=\"listbox\".",
+        "[unit] Each listbox row has role=\"option\".",
+        "[unit] With the listbox open, the textarea's aria-activedescendant equals the highlighted row's id."
+      ],
+      "tags": [
+        "feature",
+        "web",
+        "composer",
+        "accessibility",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-018"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "State-dependent UI availability and ARIA wiring reuse existing send-hint behavior; no new authorization or transport logic.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadComposer.vue",
+        "apps/web/tests/components/thread-composer.spec.ts",
+        "apps/web/lib/thread-mcp-composer.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/fleet/threads/ThreadComposer.vue",
+          "reason": "listbox off while steering, the partial note, and listbox/option roles."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "the partial-list string."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "the partial-list string."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "c549833ccb3f7b158b9f5a79db40ad16e5c497b1"
+    },
+    {
+      "id": "US-020",
+      "title": "Thread pages, expansion notes and settings transport",
+      "description": "**Goal** — Connect native-thread catalogs to both composers, render persisted expansion notes and expose the project transport select.\n\n**Motivation** — This closes gap G18 on the koda side (parts 1 and 2): the MCP gap between koda native threads and nax chat.\n\n**Approach** — Both thread pages pass `session.mcpCatalog` to the composer for native threads only. `ThreadMessage.vue` shows `inputExpansion`: the prompt as `/<serverId>:<name>`, and one row per mention with its ref and note. `SettingsMcpCard.vue` gains a native transport `<select>` (`data-testid=\"mcp-transport\"`, options `http`, `sse`), mirroring the token-scheme select. `transport` on create: The settings card sends `transport` on create only when it is `sse`. The API default is `http`. The settings select sends `transport` in an update patch only when changed.\nThe prompt and mention notes live under the person's typed message and survive reload through the DTO; render them via interpolation only, never v-html. A null/absent expansion has no block. The project and workspace thread pages pass the snapshot only for backend.kind === 'native'; ACP gets no MCP rows even if a fixture carries a catalog. The settings add form defaults to http; edit initializes from the stored value and computes change-only patches against original, preserving token/tool controls and approval-pending behavior.\n\n**Interface** — `ThreadSession.mcpCatalog?: Record<string, ThreadMcpCatalogEntry>`; web `ChatMessageDto.inputExpansion?: ChatMessageInputExpansion | null`. Expansion shape, verbatim:\n```ts\nexport interface ChatMessageInputExpansion { prompt?: { serverId: string; name: string }; mentions: { ref: string; status: string; note: string }[] }\n```\n`FleetThreadsThreadComposer` receives optional `mcpCatalog`. The local settings server/form mirror gains http/sse transport. Existing POST/PATCH endpoints stay unchanged except their optional transport body field.\n\n**Scope** — In: pages/[project]/threads/[id].vue, pages/threads/[id].vue, ThreadMessage.vue, SettingsMcpCard.vue and en/zh message/transport strings. Out: pure helpers/listbox (US-016..US-019), API expansion storage/transport invalidation (US-006/US-002), and runner turn preparation. MCP rows for ACP threads: their agent brings its own MCP setup. Any MCP connection from the web app or the API; only the runner talks to MCP servers. The API or web refusing a send because the catalog says a prompt is unknown or its arguments are wrong: the catalog is advisory. In tests/pages/threads-detail-page.spec.ts, the composerMarker stub's declared props list gains mcpCatalog, so the new page prop reaches the marker; existing assertions stay as they are. Add mounted page/message/settings tests, asserting exact request keys for default/create/changed/untouched transport and edit sse initialization; use existing permission and confirmation test seams without weakening them.",
+      "acceptanceCriteria": [
+        "[unit] The project thread page for a native thread whose session has mcpCatalog passes that catalog to ThreadComposer as mcpCatalog.",
+        "[unit] The project thread page for an ACP thread whose session has mcpCatalog passes no mcpCatalog to ThreadComposer.",
+        "[unit] The workspace thread page for a native thread passes session.mcpCatalog to ThreadComposer as mcpCatalog.",
+        "[unit] ThreadMessage for a user message whose inputExpansion.prompt is { serverId: 'docs', name: 'review' } renders the text /docs:review.",
+        "[unit] ThreadMessage for a user message with mention { ref: 'docs:docs://guide/intro', status: 'attached', note: '12 lines' } renders docs:docs://guide/intro beside 12 lines.",
+        "[unit] ThreadMessage for a message whose inputExpansion is null renders no expansion block.",
+        "[unit] The settings add form shows a transport select (data-testid=\"mcp-transport\") whose options are http and sse and whose value is http.",
+        "[unit] Saving a new server with transport sse posts a body whose transport is sse.",
+        "[unit] Saving a new server with the default transport posts a body with no transport key.",
+        "[unit] Editing an http server, choosing sse and saving sends a patch whose transport is sse.",
+        "[unit] Editing a server and saving without touching the transport sends a patch with no transport key.",
+        "[unit] Opening the edit form for a server whose transport is sse shows the select value sse."
+      ],
+      "tags": [
+        "feature",
+        "web",
+        "threads",
+        "settings",
+        "i18n",
+        "security"
+      ],
+      "dependencies": [
+        "US-006",
+        "US-019",
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Page prop wiring, interpolated metadata and a native select reuse established Vue/settings patterns; strict TDD is retained for session-backend isolation and approval-sensitive endpoint patches.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/pages/threads/[id].vue",
+        "apps/web/components/fleet/threads/ThreadMessage.vue",
+        "apps/web/components/SettingsMcpCard.vue",
+        "apps/web/tests/components/settings-mcp-card.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/threads/[id].vue",
+          "reason": "passes `mcpCatalog` to the composer for native threads."
+        },
+        {
+          "path": "apps/web/pages/threads/[id].vue",
+          "reason": "passes `mcpCatalog` to the composer for native threads."
+        },
+        {
+          "path": "apps/web/components/fleet/threads/ThreadMessage.vue",
+          "reason": "renders `inputExpansion`."
+        },
+        {
+          "path": "apps/web/components/SettingsMcpCard.vue",
+          "reason": "the transport select, `transport` in the create body only when `sse`, and in an update patch only when changed."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-detail-page.spec.ts",
+          "reason": "the `composerMarker` stub's declared `props` list gains `mcpCatalog`, so the page's new prop reaches the marker; existing assertions stay as they are."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "message expansion strings and the transport label and values."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "message expansion strings and the transport label and values."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "8caef0ea1e3a63b1bd2f99d7059b3f40b1b25d14"
+    }
+  ],
+  "analysis": "Repository investigation: codebase-memory MCP tools are unavailable in this session, so discovery used direct Read/Grep/Glob against the supplied execution root. This is an enhancement of the existing thread MCP pipeline, not greenfield. The authoritative implementation target is the supplied spec; docs/superpowers/specs/2026-12-08-thread-mcp-composer-design.md:91 contains the earlier approved design, but its shared prompt/resource gate, shared open deadline and job-log warnings are superseded by the spec's explicit decisions. The web is Nuxt 4/Vue, not Next.js as the supplied detected-stack table suggests (.nax/mono/apps/web/context.md:5, :20). API is NestJS/Fastify/Prisma 7 with Vitest, runner is Bun-only with bun:test, web uses hand-written DTO mirrors and Jest. Read each app context before implementation; API authors must consult .nax/rules/nathapp-packages.md and the Nathapp package documentation MCP if available rather than introducing replacement platform patterns. Only this PRD is being authored now; no implementation, dependency installation, migration or tests have been run.\n\nArchitecture and ownership: packages/fleet-protocol/src/threads.ts:133 defines ThreadMcpServerAssign without transport, :206 defines the 65,536-byte stream-line cap, :215 defines mcp_status with only stdio/http, and :240 defines ThreadRunnerLine. packages/fleet-protocol/src/index.ts:96 has threadMcp beside other optional true-only capabilities. Extend those surfaces once and re-export the new types. API production imports the workspace protocol with import type only; runtime limits must be mirrored in apps/api/src/fleet/common/thread-jobs.ts, with equality tests following apps/api/src/fleet/common/thread-jobs.spec.ts:1. Tests may import protocol runtime values. apps/api/src/fleet/common/capabilities-core.ts:181 destructures capabilities, :213 validates threadMcp strictly, and :251 conditionally returns it; threadMcpComposer must follow all three seams and remain absent on older reports. Bind all 20 story ids, workdirs and dependencies exactly as supplied even where a story scoped to apps/api also changes root protocol files or openapi.json. No additional planning or test-only stories.\n\nTransport path: apps/api/prisma/schema.prisma:281 defines ProjectMcpServer with token, lock and endpointChangedAt fields but no transport. apps/api/src/projects/mcp/project-mcp.service.ts:72 creates through the audited repository; :128 updates under a row lock and compares endpoint fields before clearing approvedTools/readOnlyTools/pendingTools and stamping endpointChangedAt. Add transport to that same effective-configuration validation, locked comparison and audited write, not a parallel endpoint path; unchanged http must preserve approvals. Update project-mcp.domain.ts, DTO validation/read mapping, prisma-project-mcp.repository.ts, and generated Prisma types. apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts:123 selects enabled servers in serverId order and maps them to assign entries; add the transport selection and emit the property only for sse. apps/api/src/fleet/jobs/thread-mcp-assign.ts:7 gates native SESSION jobs on threadMcp, and :30 currently attaches the settings block with two arguments. Its :43 absent-kind-is-REPO rule and allowlist-only REPO behavior must survive filtering. apps/api/src/fleet/jobs/placement.service.ts:325 is the production caller; pass the selected runner's capabilities and a logger sink carrying job id and server id. API cannot write the runner job log. Tests directly calling withThreadMcp in placement.service.thread-mcp.spec.ts must gain the new arguments without changing their regression expectations. Existing integration coverage: test/integration/fleet/thread-mcp-placement.integration.spec.ts and test/integration/projects/project-mcp-servers.integration.spec.ts.\n\nRunner pool/access path: apps/runner/src/supervisor/assign-mcp.ts:22 validates every server and :41 cleans the optional block, so accept absent/http/sse and drop unknown transport per-server, retaining sse only. apps/runner/package.json:39 pins all three nax dependencies to 0.96.0; bump nax-agent, nax-agent-acp and nax-ai together to exactly 0.96.2 and regenerate bun.lock with Bun. Current installed-package search did not verify the new exports; use the specified 0.96.2 public @nathapp/nax-agent/mcp APIs after installation, never recreate prompt grammar, preparation, envelopes, expansion or access gates. apps/runner/src/thread/mcp/session-mcp.ts:124 assembles project configs and vault headers, :185 reports transport, :282 prewarms tools under the existing 20-second deadline, :367 wraps offered providers, and :392 builds the merged lock/pool. Its :380 read filter currently admits only vouched local names; extend that predicate with builtin === true without weakening lock admission. :501 currently returns only providers/status/close. Build access handles over the same pool, attached ids in status order, per-server timeoutMs and returned wrapped providers. Their nax gates see the read-filtered surface: prompts require an own non-built-in tool; resources require built-in resource tools. Catalog collection is a distinct concurrent 5-second window AFTER prewarm, not the remainder of 20 seconds. Guard synchronous/rejected resource listings as their pool read can throw before nax's try. Preserve successful servers, exclude pending servers and warn once per pending server, close the pool and reject with the halt reason on abort. US-009 AC4 is authoritative: a rejected resource listing produces no entry for that server; do not retain it merely because its prompt listing succeeded. Undefined on one side with an array on the other is a usable partial entry. A completed failed/neither-list result produces no warning. No pool means neither catalog nor composer property. Pool close remains idempotent, and the factory's existing degraded no-MCP path stays intact.\n\nSecurity boundaries: MCP stays runner-only. session-mcp.ts:452 supplies the address-checked fetch; retain the private node:http(s) agents and checked lookup rather than Bun global fetch or default agents (runner context's DNS-rebinding rule). Project static vault token assembly stays confined to headers; transport changes invalidate approvals. New catalog names/descriptions/mimeType, refusal reasons and expansion diagnostics use apps/runner/src/diagnostics.ts:67 sanitizeDiagnostic, which removes control bytes, environment secrets, token-shaped values and home/temp paths and cuts to 800 characters. Do not sanitize model-bound expanded bodies. A URI changed by sanitizer redaction/truncation is unusable and must be omitted, not rewritten; quoted URIs must not become picker rows. Keep untrusted API parsing, lease/job ownership, user-role and thread-id checks; never let a catalog grant access. Session/access-control/credential and diagnostic-sensitive stories use strict three-session-tdd. Web must render rows and expansion notes with interpolation, not v-html or externally fetched images; ThreadMessage.vue:7 documents the only sanitized assistant-content HTML exception.\n\nWriter and turn path: apps/runner/src/thread/thread-event-writer.ts:180 already bounds mcp_status using UTF-8 serialized bytes including newline, and :338 writes it after started with sealed-writer guards and shipper pacing. Mirror that lifecycle for mcpCatalog, but use the new fixed catalog limits and resources-first/prompts-second tail dropping until the entire line is <=60,000 bytes. inputExpanded must sanitize and cap up to 50 mentions, 1,200-character refs, 300-character notes; reuse the existing append-only stream rather than sync log events. apps/runner/src/thread/session-factory.ts:212 validates the native model before suffixing effort at :258; :285 builds MCP with input.worktree, and :375 currently exposes only status/close. Carry catalog and composer through this result, adding the validated bare model id and exact workdir. ACP bypasses MCP at :205. apps/runner/src/thread/thread-job-run.ts:549 and :652 call writeMcpStatus on REPO and runProject start paths; :809 is the writer seam. Both must capture composer and emit catalog entries immediately after status. :1163 initialMessage and :1614 THREAD_INPUT share runTurn; :1590 applySteer must remain literal. runTurn at :1188 consumes input, records typed web exposure at :1206, then plans images; the old stoppedByTurn fence at :1216 covers only images. Add expansion between recordMessage and image planning. Prompt matching must cover the whole text and only eligible prompts.ids, prepare through nax with workdir/model/acceptsImages, skip mention expansion for a recognized prompt argument line, and refuse notices using nax's sanitized wording. Otherwise expand resource mentions through nax. Only emit notes for successful prompt preparation or returned mention records, after input_consumed and before turn events. :1277 refuseTurn currently hardcodes images_refused; parameterize its code while preserving its zero-cost errored turn_start/turn_end and RUNNING session behavior. Combined images put the person's first and prompt images after, then use validateImageAttachments. Widen the per-turn abort fence so stop during preparation/read discards results, sends nothing, emits neither refusal nor input_expanded and releases the turn for the next input. Preserve no-composer call signatures and typed tracker input. MCP requests already in flight need not be cancelled. Tests can drive real ThreadJobRun with fake access handles, Journal :memory: and stream files: test/unit/thread-job-run-mcp.spec.ts:25 explicitly uses injected sessions/repo reads with no network; image behavior is covered by test/unit/thread-job-run-images.spec.ts.\n\nAPI ingestion/read path: apps/api/src/fleet/threads/ingest/thread-line.ts:177 defines parsed status, :234 defines ThreadLine, :394 holds status caps, :404 has the stdio/http set, :519 parses status, and :646 dispatches it. Add new bounded parsed variants and reject unusable ids with { bad: true }; discard invalid required rows/arguments rather than an otherwise usable line. Apply field/list limits again on untrusted input. apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts:125 creates messageIds, :132 tracks threadChanged, :140 folds input consumption, :246/:257 publish message/thread events after the fold transaction. :585 creates a fresh session snapshot; :607 closes/fails a same-job snapshot while explicitly preserving mcp at :620. :677 foldMcpStatus demonstrates the !stale && previous.jobId === batch.jobId ownership condition and operates under the thread/job locks. Catalog follows only that session ownership condition, caps new keys at 50, replaces existing keys, and does not copy status's unrelated stale pending-tool inbox update. Keep catalog for a same-job failure as well as close. input_expanded writes only the named user message belonging to the thread and adds its id to messageIds; it does not overwrite typed content or store expanded bodies. apps/api/prisma/schema.prisma:1591 defines ChatMessage without inputExpansion. Add nullable JSON, domain optional field, DTO required nullable output, and repository mapping on every message read. apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:273 maps lists and :280 maps detail through the shared mapThread at :1445; add a nonmutating omitMcpCatalog option for lists only, never remove it from stored JSON or detail. :1440 mapMessage currently spreads a Prisma row, so explicitly type the JSON expansion shape and preserve existing images/Decimal mapping. DTO session schema at dto/thread.dto.ts:64 includes its own transport enum (:78); update that documentation to include sse when documenting the catalog.\n\nWeb path: apps/web/lib/thread-types.ts:65 defines server status, :110 session, and later ChatMessageDto; mirror the API shapes locally and keep expansion/catalog optional so existing fixtures remain valid. New lib/thread-mcp-composer.ts is a pure UI helper: caret-sensitive first-word / trigger, whitespace-delimited @ trigger, case-insensitive row filtering, exact trigger-word-plus-one-whitespace replacement, quoted whitespace resource tokens and no double-quote URI rows. These are completion/text insertion mechanics, not a second eligibility/argument validator. ThreadComposer.vue:50 declares props, :98 handles Enter/Shift+Enter, :170 computes steer-vs-wait from running/native/images/waiting, and :229 renders its textarea. Integrate listbox interception before the send path, track caret and highlighted option, insert without sending, and retain existing validation, image upload and async draft-reset guards. Use the same steer condition as hintKey; wait sends may show the picker. No rows/no catalog means closed. Add partial-list copy in both locales. Both pages already bind backend-kind/has-waiting-message (pages/[project]/threads/[id].vue:233 and pages/threads/[id].vue:181); pass catalog for native only. ThreadMessage.vue:95 renders typed content; place persisted prompt/ref/note rows under the person's message with no HTML interpretation. SettingsMcpCard.vue:15 has a local server DTO, :30 a form, :118 createBody, :140 patchBody and :193 a native token-scheme select; add a matching http/sse select, default http, omit default transport on create and unchanged transport on patch. Existing Jest seams: tests/components/thread-composer.spec.ts, settings-mcp-card.spec.ts, and tests/pages/threads-detail-page.spec.ts (its composerMarker must declare mcpCatalog). No layout, nav, token-system or board redesign is needed.\n\nTests and migration path: extend existing suites rather than invent test-only stories. API protocol/capability units, project service units, parser units and placement units run without a DB; PG-backed behavior belongs in test/integration using canRunDbTests. test/integration/fleet/thread-mcp-status.integration.spec.ts:21 uses the shared DB gate and :80 stages/catches up old attempts; extend this seam for catalog/notes ownership, replacement, events and reload behavior. Existing schema test setup uses prisma db push --force-reset, not actual migration application, so review the checked-in SQL independently; the spec's verification-note claim that schema setup applies the migration must not substitute for deployment migration validation. Ship exactly 20270102090000_project_mcp_server_transport/migration.sql (default http backfills existing rows) and 20270102091000_chat_message_input_expansion/migration.sql (nullable JSON needs no backfill). Regenerate Prisma and root openapi.json after DTO changes; run bun run generate when CLI contract consumers need regeneration and never hand-edit apps/cli/src/generated. Use serial host API test:scoped runs for PG specs; sandbox skips do not verify DB behavior. Runner bun run test covers src and test/unit, including fake-ACP-agent real-process regression after the three-package bump; host-only sockets/process/live checks cannot be claimed by sandbox runs. Web Jest pure/component/page tests cover helpers through mounted UI; app-specific generated acceptance files are separate, untouched, filtered by each story's acceptance ids. Root type-check compiles protocol consumers; export spec, lint/build/typecheck are verification steps, not ACs. The three long dependency chains share files, so honor upstream sequencing and do not add dependencies beyond the binding table. US-016 creates the helper/spec that US-017 extends. Catalog/expansion are advisory and backward-compatible optional surfaces; older runners retain HTTP-only project servers, ACP/degraded/no-pool sessions retain literal turns, closed catalogs remain useful until a new session replaces them, and lists deliberately omit large catalogs. The failure table assigns the unknown assign-transport row to US-008 although the detailed implementation and explicit AC4 put cleaning in US-007; implement it in US-007 and retain a behavioral regression assertion in US-008 as the table requests, alongside that story's read-tool/capability code changes. Manual post-run work only: update runner source context pin and nax generate, deploy after merge and live-check a real SSE server; no story is added for these exclusions. Done is the complete protocol -> assign/pool -> bounded stream -> fenced persisted catalog/notes -> native composer/settings behavior and all specified behavioral assertions, not deployment performed by this run.\n\nRefine-pass adversarial audit: re-read .nax/features/thread-mcp-composer/spec.md:744-1002 in full, its failure table at :313 and all 20 top-level exclusions at :332-353, the app contexts, and the existing assignment cleaner, session factory, image turn path, parser, ingest/read mapper and composer/settings test seams. All 190 numbered spec ACs remain in their original stories. Exhaustive ordinal preservation ledger (each listed spec ordinal maps to the same acceptanceCriteria ordinal in that story): US-001 [1,2,3,4,5,6,7]; US-002 [1,2,3,4,5,6,7,8,9,10]; US-003 [1,2,3,4,5,6]; US-004 [1,2,3,4,5,6,7,8,9,10,11,12]; US-005 [1,2,3,4,5,6,7,8,9,10]; US-006 [1,2,3,4,5,6,7,8,9,10,11,12]; US-007 [1,2,3,4,5,6,7,8]; US-008 [1,2,3,4]; US-009 [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]; US-010 [1,2,3,4,5,6,7,8]; US-011 [1,2,3,4,5,6,7,8]; US-012 [1,2,3,4,5,6,7,8,9,10,11,12]; US-013 [1,2,3,4,5,6,7,8,9,10]; US-014 [1,2,3,4,5,6,7,8,9,10,11]; US-015 [1,2,3,4,5,6,7,8]; US-016 [1,2,3,4,5,6,7]; US-017 [1,2,3,4,5,6,7,8,9,10,11]; US-018 [1,2,3,4,5,6,7,8,9,10,11,12]; US-019 [1,2,3,4,5,6,7]; US-020 [1,2,3,4,5,6,7,8,9,10,11,12]. No deprecated grep/file/verbatim AC tags were present. Preserve the original regression qualifiers, notably US-002.7's already-http/unchanged approvals, US-005.4/.6's unchanged catalog, US-011.5's consecutive server order, US-013.4's ACP/no-mcp parenthetical and .6's typed-not-expanded exposure, US-014.10's excluded prompt id, and US-016.7's caret-not-in-word qualifier. Wording corrections retain the same asserted behavior while clarifying the real interface: cleanThreadMcp consumes/returns an MCP block, not a bare server/list (assign-mcp.ts:41); access server membership is in composer.resources.ids/composer.prompts.ids, not entries results; prompt get's name is argument three; session.send receives images under its second argument's images property (thread-job-run-images.spec.ts:91).\n\nEvery story already has an observable negative-path assertion. Negative-path ledger: US-001.7 invalid capability; US-002.4/.8 invalid transport; US-003.2/.4 unsupported SSE omission; US-004.3/.11/.12 bad id/rows; US-005.4 stale lease no-write; US-006.3/.8/.9 invalid id/assistant/foreign message no-write; US-007.4 bad transport isolated; US-008.1 unvouched own tool excluded and .5 inherited cleaner refusal; US-009.3/.4/.11/.14 absent/rejected/pending/aborted catalog; US-010.8 sealed writer no-append; US-011.7/.8 absent/ACP catalog no-append; US-012.10 diagnostic masking on failed read and .12 no-op input no notes; US-013.7-.9 stopped turn sends/emits nothing; US-014.5-.8 prompt refusal/no-send/redaction; US-015.4-.8 image refusal and stopped prompt; US-016.2/.5-.7 nontriggers; US-017.4/.10/.11 unrepresentable/missing rows; US-018.5/.12 no inadvertent send/no catalog; US-019.1/.4 steer exclusion/no partial notice; US-020.2/.6/.9/.11 ACP/null/default/untouched omissions. These are return values, exceptions, stream content, database state, logs, callback invocations or rendered props/text, not test-count or build assertions. Four existing failure-table-derived additions remain after the original numbered ACs: US-008.5, US-009.16, US-014.12 and US-015.9. Two explicit backward-compatibility anchors were appended during this audit: US-004.13 preserves stdio/http parsing; US-018.13 preserves ordinary Enter send(text, imageIds) with no menu. Total acceptance criteria are therefore 196; no base criterion was replaced by a hardening-only suggestion.\n\nDescription corrections: mapThread's third argument is an options object, and list reads pass { omitMcpCatalog: true }; existing callers may omit it. Catalog failure wording no longer treats one undefined access list as fatal when the other returns an array (US-009.2); an actual rejection still omits the server under US-009.4 without warning. US-018 no longer claims US-019's gating/partial-note work or US-020's page wiring as its own implementation. The US-008 failure-table cleaner assertion is explicitly an in-scope inherited regression while cleaner changes stay in US-007; its existing source file was added as a fifth context file. All spec-recommended context files are included within the five-file cap; the new helper/spec appear only in US-016 expectedFiles and as upstream context in later stories. Migration paths and all other expected files are unchanged. Every binding dependency and workdir was rechecked verbatim; none was minimized away or added. The 20 verbatim top-level exclusions are retained, including the explicitly US-015-only and US-005-only items that the spec itself places before Stories; there are no story-local under-AC deferrals to hoist.\n\nOne append-only ordering tension required an explicit interpretation: spec.md:285 says to write notes before image planning, but :288 also forbids input_expanded if stop occurs while image reads are pending. An already appended line cannot be withdrawn. Retain expansion and preparation of bounded notes before image planning; stage the metadata across pending image work and append after the stop fence passes but before send or any turn/refusal event. This preserves all numbered stream-order ACs, the no-notes stop behavior, and the existing image-read stop fence without rewriting history or cancelling an in-flight MCP request. US-012, US-014 and US-015 descriptions now state that distinction instead of simultaneously demanding irreversible early append and no notes after a later stop. No new helper or dependency is required. Existing node transport already streams response bodies via Readable.toWeb and retains abort during an SSE response (mcp-node-transport.ts:109-119), so no speculative transport replacement is proposed.\n\nRouting audit: US-005, US-011, US-012, US-014, US-015 and US-020 were reduced from complex to medium because they reuse existing folds, factories, refusal/image plans, handles and Vue settings patterns. Complex is retained for the broad transport/schema change (US-002), parser/schema/ingest/read persistence change (US-006), concurrent deadline/abort catalog collection (US-009) and cancellation/exposure race boundary (US-013). Strict three-session-tdd remains where the repository's mandatory security/session/access-control override applies; parser-only, pure UI and bounded catalog-writer work keep tdd-simple. No validation command was executed during this document-only audit.",
+  "outOfScope": [
+    "OAuth for project MCP servers (G18 part 3): a separate design; project servers keep the static vault token.",
+    "File mentions (`@path`) in the thread composer; only `@server:uri` resource mentions are expanded.",
+    "Expanding prompts or mentions inside a steer: a steer's text is sent exactly as typed, including a steer that arrives while a turn's expansion is still pending.",
+    "Resource templates in the `@` picker: only concrete resources are listed; the agent still sees templates through `list_resources`.",
+    "MCP rows for ACP threads: their agent brings its own MCP setup.",
+    "Any MCP connection from the web app or the API; only the runner talks to MCP servers.",
+    "A refresh button, a live per-keystroke request, or a retry for the catalog: a server that misses the catalog window offers no rows until the next session.",
+    "A prompt-argument form or agent-filled arguments: arguments are typed in nax's grammar.",
+    "The API or web refusing a send because the catalog says a prompt is unknown or its arguments are wrong: the catalog is advisory.",
+    "Expanding `@` mentions inside a `/server:prompt` turn's argument line: the prompt's rendered body is sent as nax prepared it.",
+    "A `/server:prompt` message that the API joins with later waiting messages into one turn: the whole joined text is matched, so the following messages become part of the argument line (and a prompt whose arguments then do not parse is refused with its usage line).",
+    "A `/server:prompt` in a WORKSPACE assistant turn that carries action-outcome notes: the turn text starts with the delivery header, so the prompt is not recognised and the text is sent as typed (mentions are still expanded).",
+    "A person-visible notice when the API leaves an `sse` project server out of the ASSIGN for an older runner: only an API log warning (owner to confirm; the design asked for a job-log warning, which the API cannot write).",
+    "A warning for a catalog listing that failed rather than timed out: nax-agent's access handles answer `undefined` for both a failure and a server that offers nothing (owner to confirm; the design asked for a warning on failure too).",
+    "A separate koda eligibility rule for mentions: koda uses nax-agent's resource gate, so a `read` thread whose server offers only built-in tools still gets resource rows and mentions.",
+    "Resources whose uri contains a double quote, or whose uri the sanitizer would change, in the `@` picker: they are left out of the catalog; the agent can still read them through `read_resource`.",
+    "Deployment to koda-test and the live check against a real SSE server: manual, after merge.",
+    "US-015 only: cancelling an MCP request already in flight when the turn is stopped — `prepareMcpPrompt` takes no signal; only its result is discarded.",
+    "US-005 only: retention of `session.mcpCatalog` beyond the per-line and 50-key caps; it lives in the existing session JSON and is replaced on every new session."
+  ],
+  "routingProfile": "native-codex-ds"
+}

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import ThreadImageAttach from '~/components/fleet/threads/ThreadImageAttach.vue'
 import { buildThreadMessageSchema } from '~/lib/thread-create'
-import type { ComposerReason } from '~/lib/thread-types'
+import type { ComposerReason, ThreadMcpCatalogEntry } from '~/lib/thread-types'
+import { activeTrigger, catalogTruncated, filterRows, insertRow, promptRows, resourceRows } from '~/lib/thread-mcp-composer'
+import type { ThreadMcpComposerRow } from '~/lib/thread-mcp-composer'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 
 /**
@@ -61,6 +63,8 @@ const props = defineProps<{
   backendKind?: 'native' | 'acp'
   /** True while a message already waits for this turn to end, so a new send has to queue behind it. */
   hasWaitingMessage?: boolean
+  /** Snapshot of the native session's MCP prompts and resources. */
+  mcpCatalog?: Record<string, ThreadMcpCatalogEntry>
 }>()
 const emit = defineEmits<{
   (event: 'stop'): void
@@ -84,10 +88,81 @@ const messageSchema = computed(() => toTypedSchema(
 ))
 
 const { value: draft, errorMessage, validate, resetField } = useField('message', messageSchema, { initialValue: '' })
+const caret = ref(0)
+const textareaComponent = ref<{ $el: HTMLTextAreaElement } | null>(null)
+const listboxDismissed = ref(false)
+const highlightedIndex = ref(0)
+const trigger = computed(() => activeTrigger(String(draft.value ?? ''), caret.value))
+const mcpRows = computed<ThreadMcpComposerRow[]>(() => {
+  const current = trigger.value
+  if (current === null) return []
+  if (current.kind === 'prompt') return filterRows(promptRows(props.mcpCatalog), current.query)
+  return filterRows(resourceRows(props.mcpCatalog), current.query)
+})
+const mcpListboxOpen = computed(() =>
+  !listboxDismissed.value && mcpRows.value.length > 0 && hintKey.value !== 'fleet.threads.composer.steerHint',
+)
+const mcpPartial = computed(() => mcpListboxOpen.value && catalogTruncated(props.mcpCatalog))
+const highlightedOptionId = computed(() => {
+  if (!mcpListboxOpen.value) return undefined
+  const row = mcpRows.value[highlightedIndex.value]
+  return row === undefined ? undefined : `thread-composer-mcp-option-${encodeURIComponent(`${row.kind}:${row.insert}`)}`
+})
+
+watch(mcpRows, () => { highlightedIndex.value = 0 })
+
+function updateCaret(event: Event): void {
+  if ('key' in event && event.key === 'Escape') return
+  const target = event.target as HTMLTextAreaElement | null
+  caret.value = target?.selectionStart ?? String(draft.value ?? '').length
+  listboxDismissed.value = false
+}
+
+function updateDraft(value: string): void {
+  draft.value = value
+  caret.value = value.length
+  listboxDismissed.value = false
+}
+
+function insertHighlighted(row: ThreadMcpComposerRow): void {
+  const currentTrigger = trigger.value
+  if (currentTrigger === null) return
+  const inserted = insertRow(String(draft.value ?? ''), currentTrigger, row)
+  draft.value = inserted.draft
+  caret.value = inserted.caret
+  listboxDismissed.value = true
+  void nextTick(() => {
+    const element = textareaComponent.value?.$el
+    if (typeof element?.setSelectionRange === 'function') element.setSelectionRange(inserted.caret, inserted.caret)
+  })
+}
 
 /** Enter sends the validated draft; Shift+Enter inserts a newline at the cursor (never sends). */
 function handleKeydown(event: KeyboardEvent): void {
+  const target = event.target as HTMLTextAreaElement | null
+  if (target?.selectionStart !== undefined) caret.value = target.selectionStart
+  if (event.key === 'Escape' && mcpListboxOpen.value) {
+    event.preventDefault()
+    listboxDismissed.value = true
+    return
+  }
+  if (event.key === 'ArrowDown' && mcpListboxOpen.value) {
+    event.preventDefault()
+    highlightedIndex.value = (highlightedIndex.value + 1) % mcpRows.value.length
+    return
+  }
+  if (event.key === 'ArrowUp' && mcpListboxOpen.value) {
+    event.preventDefault()
+    highlightedIndex.value = (highlightedIndex.value - 1 + mcpRows.value.length) % mcpRows.value.length
+    return
+  }
   if (event.key !== 'Enter') return
+  if (mcpListboxOpen.value && !event.shiftKey) {
+    event.preventDefault()
+    const row = mcpRows.value[highlightedIndex.value]
+    if (row !== undefined) insertHighlighted(row)
+    return
+  }
   event.preventDefault()
   if (event.shiftKey) {
     const target = event.target as HTMLTextAreaElement | null
@@ -218,16 +293,42 @@ function stop(): void {
         {{ t(hintKey) }}
       </p>
       <Textarea
+        ref="textareaComponent"
         :model-value="draft"
         :placeholder="t('fleet.threads.composer.placeholder')"
         :aria-label="t('fleet.threads.composer.placeholder')"
         :disabled="!props.composerState.canSend"
+        :aria-activedescendant="highlightedOptionId"
         class="min-h-[80px] text-sm"
         data-testid="thread-composer-input"
-        @update:model-value="draft = $event"
+        @update:model-value="updateDraft($event)"
+        @click="updateCaret"
+        @keyup="updateCaret"
         @keydown="handleKeydown"
         @paste="handlePaste"
       />
+      <p v-if="mcpPartial" class="px-2 py-1 text-xs text-muted-foreground" data-testid="thread-composer-mcp-partial">
+        {{ t('fleet.threads.composer.mcpPartial') }}
+      </p>
+      <div v-if="mcpListboxOpen" class="rounded-md border border-border bg-popover p-1" role="listbox" data-testid="thread-composer-mcp-listbox">
+        <button
+          v-for="(row, index) in mcpRows"
+          :key="`${row.kind}:${row.insert}`"
+          type="button"
+          role="option"
+          :id="`thread-composer-mcp-option-${encodeURIComponent(`${row.kind}:${row.insert}`)}`"
+          class="flex w-full flex-col items-start rounded px-2 py-1 text-left text-sm hover:bg-accent"
+          :class="{ 'bg-accent': index === highlightedIndex }"
+          :data-highlighted="index === highlightedIndex ? 'true' : 'false'"
+          data-testid="thread-composer-mcp-row"
+          @click="insertHighlighted(row)"
+        >
+          <span>{{ row.label }}</span>
+          <span v-if="row.kind === 'prompt'" class="text-xs text-muted-foreground">{{ row.usage }}</span>
+          <span v-if="row.kind === 'prompt' && row.description" class="text-xs text-muted-foreground">{{ row.description }}</span>
+          <span v-if="row.kind === 'resource'" class="text-xs text-muted-foreground">{{ row.detail }}</span>
+        </button>
+      </div>
       <p v-if="errorMessage" class="text-xs text-status-rejected" role="alert" data-testid="thread-composer-error">{{ errorMessage }}</p>
       <ThreadImageAttach
         v-if="props.canUploadImages"

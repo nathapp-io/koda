@@ -21,7 +21,7 @@ function stringRecord(value: unknown): value is Record<string, string> {
 
 function cleanServer(value: unknown): ThreadMcpServerAssign | null {
   if (!isObj(value)) return null;
-  const { id, url, headers, tokenHeader, tokenScheme, allowedTools, timeoutMs, instructions, approvedTools, readOnlyTools } = value;
+  const { id, url, headers, tokenHeader, tokenScheme, allowedTools, timeoutMs, instructions, approvedTools, readOnlyTools, transport } = value;
   if (typeof id !== 'string' || !PROJECT_ID.test(id) || id.includes('__') || id === 'web' || id === 'koda') return null;
   if (!httpUrl(url) || !stringRecord(headers)) return null;
   if (tokenHeader !== null && typeof tokenHeader !== 'string') return null;
@@ -31,8 +31,10 @@ function cleanServer(value: unknown): ThreadMcpServerAssign | null {
   if (instructions !== null && typeof instructions !== 'string') return null;
   if (!stringRecord(approvedTools) || Object.values(approvedTools).some((hash) => !/^[a-f0-9]{16}$/.test(hash))) return null;
   if (!strings(readOnlyTools)) return null;
+  if (transport !== undefined && transport !== 'http' && transport !== 'sse') return null;
   return {
     id, url, headers: { ...headers }, tokenHeader, tokenScheme: tokenScheme as ThreadMcpTokenScheme,
+    ...(transport === 'sse' ? { transport } : {}),
     allowedTools: allowedTools === null ? null : [...allowedTools], timeoutMs, instructions,
     approvedTools: { ...approvedTools }, readOnlyTools: [...readOnlyTools],
   };

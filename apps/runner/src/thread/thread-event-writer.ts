@@ -1,12 +1,13 @@
 import { appendFileSync, statSync } from 'node:fs';
-import { THREAD_STREAM_LIMITS, type ThreadBackend, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
+import { THREAD_INPUT_EXPANDED_LIMITS, THREAD_MCP_CATALOG_LIMITS, THREAD_STREAM_LIMITS, type ThreadBackend, type ThreadInputExpandedLine, type ThreadPublishedPr, type ThreadMcpCatalogPrompt, type ThreadMcpCatalogResource } from '@nathapp/fleet-protocol';
 import type { SessionEvent } from '@nathapp/nax-agent';
 import { redactSecrets } from '@nathapp/nax-agent/redact';
 import { TUNING } from '../daemon/tuning';
 import { publishedLineFits } from './thread-published-line';
 import { errorMessage } from '../errors';
+import { sanitizeDiagnostic } from '../diagnostics';
 import { PathError } from '../paths/safe-segment';
-import type { ThreadMcpStatus } from './mcp/session-mcp';
+import type { CollectedMcpCatalog, ThreadMcpStatus } from './mcp/session-mcp';
 import { systemNow, systemSleep, type Now, type Sleep } from '../time';
 
 const LINE_MAX_BYTES = THREAD_STREAM_LIMITS.lineMaxBytes;
@@ -19,6 +20,7 @@ const FORCED_CUT_CHARS = 4096;
 const CAP_RESERVE_BYTES = 4096;
 /** thread-mcp US-015: the `mcp_status` line's own budget, below the 64 KiB line cap the API parses. */
 const MCP_STATUS_MAX_BYTES = 60_000;
+const MCP_CATALOG_MAX_BYTES = THREAD_MCP_CATALOG_LIMITS.lineMaxBytes;
 /** thread-mcp US-015: a withheld tool's description is cut to this many characters. */
 const MCP_DESCRIPTION_MAX_CHARS = 200;
 /** thread-mcp US-015: a server's drop reason is cut to this many characters, as the API's ingest cuts it. */
@@ -217,6 +219,49 @@ function mcpStatusLine(
   return line;
 }
 
+/** Builds the fully bounded catalog line before measuring its serialized UTF-8 size. */
+function mcpCatalogLine(entry: CollectedMcpCatalog, at: string): Record<string, unknown> {
+  const limits = THREAD_MCP_CATALOG_LIMITS;
+  let truncated = entry.truncated === true;
+  const cutCatalogField = (value: string, max: number): string => {
+    const cut = cutTo(value, max);
+    if (cut !== value) truncated = true;
+    return cut;
+  };
+  const resources: ThreadMcpCatalogResource[] = entry.resources.slice(0, limits.maxResources).map((resource) => ({
+    uri: cutCatalogField(resource.uri, limits.uriMaxChars),
+    name: cutCatalogField(resource.name, limits.nameMaxChars),
+    ...(resource.description === undefined ? {} : { description: cutCatalogField(resource.description, limits.descriptionMaxChars) }),
+    ...(resource.mimeType === undefined ? {} : { mimeType: cutCatalogField(resource.mimeType, limits.descriptionMaxChars) }),
+  }));
+  const prompts: ThreadMcpCatalogPrompt[] = entry.prompts.slice(0, limits.maxPrompts).map((prompt) => ({
+    name: cutCatalogField(prompt.name, limits.nameMaxChars),
+    ...(prompt.description === undefined ? {} : { description: cutCatalogField(prompt.description, limits.descriptionMaxChars) }),
+    arguments: prompt.arguments.slice(0, limits.maxArguments).map((argument) => ({
+      name: cutCatalogField(argument.name, limits.nameMaxChars),
+      ...(argument.description === undefined ? {} : { description: cutCatalogField(argument.description, limits.descriptionMaxChars) }),
+      required: argument.required,
+    })),
+  }));
+  if (resources.length < entry.resources.length || prompts.length < entry.prompts.length
+    || entry.prompts.some((prompt, index) => prompt.arguments.length > (prompts[index]?.arguments.length ?? 0))) {
+    truncated = true;
+  }
+
+  const makeLine = (): Record<string, unknown> => ({
+    type: 'mcp_catalog', at, serverId: cutCatalogField(entry.serverId, limits.nameMaxChars), resources, prompts,
+    ...(truncated ? { truncated: true } : {}),
+  });
+  let line = makeLine();
+  while (lineBytes(line) > limits.lineMaxBytes && (resources.length > 0 || prompts.length > 0)) {
+    if (resources.length > 0) resources.pop();
+    else prompts.pop();
+    truncated = true;
+    line = makeLine();
+  }
+  return line;
+}
+
 /**
  * S5a slice B3: the thread stream writer. It serializes one JSON object per line — nax-agent's
  * session events interleaved with the runner's own lifecycle lines — into an append-only file,
@@ -312,10 +357,65 @@ export class ThreadEventWriter {
     this.appendRunner(mcpStatusLine(status, this.now().toISOString(), this.onWarn));
   }
 
+  /** Writes one bounded catalog snapshot; its payload and newline are measured as UTF-8 bytes. */
+  mcpCatalog(entry: CollectedMcpCatalog): void {
+    if (this.sealed) return;
+    this.releaseAll();
+    const line = mcpCatalogLine(entry, this.now().toISOString());
+    // The fixed metadata alone is small, but retain the guard if limits ever change.
+    if (lineBytes(line) > MCP_CATALOG_MAX_BYTES) {
+      this.onWarn(`dropped an oversized mcp_catalog line (${MCP_CATALOG_MAX_BYTES}-byte line limit)`);
+      return;
+    }
+    this.appendRunner(line);
+  }
+
+  /** Writes bounded, sanitized expansion metadata for the user message that triggered a turn. */
+  inputExpanded(line: Omit<ThreadInputExpandedLine, 'type' | 'at'>): void {
+    if (this.sealed) return;
+    this.releaseAll();
+    const limits = THREAD_INPUT_EXPANDED_LIMITS;
+    const mentions = line.mentions.slice(0, limits.maxMentions).map((mention) => ({
+      ref: cutTo(mention.ref, limits.refMaxChars),
+      status: mention.status,
+      note: cutTo(sanitizeDiagnostic(mention.note), limits.noteMaxChars),
+    }));
+    const cappedMentionCount = mentions.length;
+    const at = this.now().toISOString();
+    const makeLine = (): Record<string, unknown> => ({
+      type: 'input_expanded', at, messageId: line.messageId,
+      ...(line.prompt === undefined ? {} : { prompt: line.prompt }), mentions,
+    });
+    let output = makeLine();
+    while (lineBytes(output) > LINE_MAX_BYTES && mentions.length > 0) {
+      mentions.pop();
+      output = makeLine();
+    }
+    if (lineBytes(output) > LINE_MAX_BYTES) {
+      this.onWarn(`dropped an oversized input_expanded line (${LINE_MAX_BYTES}-byte line limit)`);
+      return;
+    }
+    if (mentions.length < cappedMentionCount) {
+      this.onWarn(`dropped ${cappedMentionCount - mentions.length} mention entries from the input_expanded line (${LINE_MAX_BYTES}-byte line limit)`);
+    }
+    this.appendRunner(output);
+  }
+
   inputConsumed(messageId: string): void {
     if (this.sealed) return;
     this.releaseAll();
     this.appendRunner({ type: 'input_consumed', at: this.now().toISOString(), messageId });
+  }
+
+  /**
+   * Branch fix B3: the turn the person stopped before it was sent. It writes no `turn_end` and no refusal, so this
+   * line is what tells the API the turn is over — the follow-up queued behind it starts at once instead of waiting
+   * for the stranded-waiting sweep.
+   */
+  turnStopped(messageId: string): void {
+    if (this.sealed) return;
+    this.releaseAll();
+    this.appendRunner({ type: 'turn_stopped', at: this.now().toISOString(), messageId });
   }
 
   steerResult(messageId: string, applied: boolean): void {

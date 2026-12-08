@@ -33,6 +33,23 @@ export const PROJECT_MCP_TOKEN_SCHEMES = ['bearer', 'raw'] as const;
 export type ProjectMcpTokenScheme = (typeof PROJECT_MCP_TOKEN_SCHEMES)[number];
 
 /**
+ * thread-mcp US-002: how the server's endpoint is spoken to. `http` is streamable HTTP, which every server
+ * spoke before the column existed and is the column's default; `sse` is the older HTTP+SSE transport. A
+ * String column, for the same reason `tokenScheme` is one.
+ *
+ * The transport is part of the endpoint — one URL speaks one protocol — so a change of transport is an
+ * endpoint change: it invalidates the approvals, read-only tools and pending tools of the endpoint it
+ * replaced, exactly as a url or header change does.
+ */
+export const PROJECT_MCP_TRANSPORTS = ['http', 'sse'] as const;
+export type ProjectMcpTransport = (typeof PROJECT_MCP_TRANSPORTS)[number];
+
+/** Whether `value` is one of {@link PROJECT_MCP_TRANSPORTS}. */
+export function isProjectMcpTransport(value: unknown): value is ProjectMcpTransport {
+  return typeof value === 'string' && (PROJECT_MCP_TRANSPORTS as readonly string[]).includes(value);
+}
+
+/**
  * Hard cap on one project's server list: a quota the create enforces under the project's row lock, so the
  * inventory the settings route answers is the whole inventory — a project never holds a server the list
  * cannot show, and placement never leaves one out. The read is bounded by the same number for the
@@ -63,6 +80,8 @@ export interface ProjectMcpServer {
   headers: Record<string, string>;
   tokenHeader: string | null;
   tokenScheme: ProjectMcpTokenScheme;
+  /** thread-mcp US-002: `http` (streamable HTTP) or `sse`; part of the endpoint. */
+  transport: ProjectMcpTransport;
   /** `null` means every tool the server lists. */
   allowedTools: string[] | null;
   timeoutMs: number;
@@ -87,6 +106,8 @@ export interface NewProjectMcpServer {
   headers?: Record<string, string>;
   tokenHeader?: string | null;
   tokenScheme?: ProjectMcpTokenScheme;
+  /** Omitted means the column default, `http`. */
+  transport?: ProjectMcpTransport;
   allowedTools?: string[] | null;
   timeoutMs?: number;
   enabled?: boolean;
@@ -104,6 +125,8 @@ export interface ProjectMcpServerPatch {
   headers?: Record<string, string>;
   tokenHeader?: string | null;
   tokenScheme?: ProjectMcpTokenScheme;
+  /** thread-mcp US-002: a changed transport is an endpoint change. */
+  transport?: ProjectMcpTransport;
   allowedTools?: string[] | null;
   timeoutMs?: number;
   enabled?: boolean;

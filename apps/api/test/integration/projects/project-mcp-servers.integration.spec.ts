@@ -49,6 +49,8 @@ interface ServerBody {
   headers: Record<string, string>;
   tokenHeader: string | null;
   tokenScheme: string;
+  /** thread-mcp US-002: `http` (streamable HTTP) or `sse`. */
+  transport: string;
   allowedTools: string[] | null;
   timeoutMs: number;
   enabled: boolean;
@@ -56,6 +58,8 @@ interface ServerBody {
   approvedTools: Record<string, string>;
   readOnlyTools: string[];
   pendingTools: PendingMcpToolEntry[];
+  /** thread-mcp US-002: the endpoint marker, ISO 8601, or null when the endpoint never changed. */
+  endpointChangedAt: string | null;
   updatedAt: string;
 }
 
@@ -167,6 +171,7 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
       headers: {},
       tokenHeader: null,
       tokenScheme: 'bearer',
+      transport: 'http',
       allowedTools: null,
       timeoutMs: 60_000,
       enabled: true,
@@ -174,6 +179,7 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
       approvedTools: {},
       readOnlyTools: [],
       pendingTools: [],
+      endpointChangedAt: null,
       updatedAt: expect.any(String),
     });
     expect(await stored(project.id, 'docs')).toMatchObject({ url: 'https://mcp.example.com/mcp', enabled: true });
@@ -780,4 +786,100 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     expect((await stored(owner.id, 'docs'))?.approvedTools).toEqual({});
     expect(await db.projectMcpServer.count({ where: { projectId: target.id } })).toBe(0);
   }, TEST_TIMEOUT_MS);
+
+  /**
+   * thread-mcp US-002: which transport a project MCP server speaks.
+   *
+   * `http` (streamable HTTP) is what every server is until an admin picks otherwise, and `sse` is the other
+   * value. The transport is part of the endpoint — the same URL speaks a different protocol — so changing it
+   * invalidates the approvals, read-only tools and pending tools gathered against the old one and stamps
+   * `endpointChangedAt`, exactly as a url, header, token-header or token-scheme change does.
+   */
+  describe('thread-mcp US-002: the server transport', () => {
+    it("AC-1: POST with transport 'sse' answers a server whose transport is sse", async () => {
+      const project = await createProject('mcp-transport-sse', 'MTS');
+
+      const res = await createServer('mcp-transport-sse', {
+        serverId: 'docs', url: 'https://sse.example.com/mcp', transport: 'sse',
+      }).expect(201);
+
+      expect(data<ServerBody>(res)).toMatchObject({ serverId: 'docs', transport: 'sse' });
+      expect((await stored(project.id, 'docs'))?.transport).toBe('sse');
+    }, TEST_TIMEOUT_MS);
+
+    it("AC-2: GET after creating an sse server lists it with transport 'sse'", async () => {
+      const project = await createProject('mcp-transport-list', 'MTL');
+      await createServer('mcp-transport-list', { serverId: 'alpha', url: 'https://alpha.example.com/mcp', transport: 'sse' })
+        .expect(201);
+      await createServer('mcp-transport-list', { serverId: 'beta', url: 'https://beta.example.com/mcp' }).expect(201);
+
+      const res = await listServers('mcp-transport-list').expect(200);
+
+      expect(data<ServerBody[]>(res).map(({ serverId, transport }) => ({ serverId, transport }))).toEqual([
+        { serverId: 'alpha', transport: 'sse' },
+        { serverId: 'beta', transport: 'http' },
+      ]);
+      expect((await stored(project.id, 'alpha'))?.transport).toBe('sse');
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-3: POST without transport answers a server whose transport is http', async () => {
+      const project = await createProject('mcp-transport-default', 'MTD');
+
+      const res = await createServer('mcp-transport-default', { serverId: 'docs', url: 'https://mcp.example.com/mcp' })
+        .expect(201);
+
+      expect(data<ServerBody>(res).transport).toBe('http');
+      expect((await stored(project.id, 'docs'))?.transport).toBe('http');
+    }, TEST_TIMEOUT_MS);
+
+    it("AC-4: POST with transport 'websocket' answers 400 and stores nothing", async () => {
+      const project = await createProject('mcp-transport-unknown', 'MTU');
+
+      const res = await createServer('mcp-transport-unknown', {
+        serverId: 'docs', url: 'https://mcp.example.com/mcp', transport: 'websocket',
+      }).expect(400);
+
+      expect(res.body.message).toBe('Must be one of the allowed values');
+      expect(await db.projectMcpServer.count({ where: { projectId: project.id } })).toBe(0);
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-5: PATCH changing the transport from http to sse answers approvedTools deep-equal to {}', async () => {
+      const project = await createProject('mcp-transport-invalidate', 'MTI');
+      await givenServer(project.id);
+      await initializedToolState(project.id);
+      expect((await stored(project.id, 'docs'))?.approvedTools).toEqual({ old: 'ffffffffffffffff' });
+
+      const res = await patchServer('mcp-transport-invalidate', 'docs', { transport: 'sse' }).expect(200);
+
+      expect(data<ServerBody>(res)).toMatchObject({ transport: 'sse', approvedTools: {}, readOnlyTools: [], pendingTools: [] });
+      expect((await stored(project.id, 'docs'))?.approvedTools).toEqual({});
+      expect((await stored(project.id, 'docs'))?.transport).toBe('sse');
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-6: the same transport-changing PATCH answers a non-null endpointChangedAt', async () => {
+      const project = await createProject('mcp-transport-marker', 'MTK');
+      await givenServer(project.id);
+      await initializedToolState(project.id);
+
+      const res = await patchServer('mcp-transport-marker', 'docs', { transport: 'sse' }).expect(200);
+
+      expect(data<ServerBody>(res).endpointChangedAt).toEqual(expect.any(String));
+      expect((await stored(project.id, 'docs'))?.endpointChangedAt).toBeInstanceOf(Date);
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-7: PATCH sending transport http for a server already on http leaves its approvedTools unchanged', async () => {
+      const project = await createProject('mcp-transport-same', 'MTSA');
+      await givenServer(project.id);
+      await initializedToolState(project.id);
+
+      const res = await patchServer('mcp-transport-same', 'docs', { transport: 'http' }).expect(200);
+
+      expect(data<ServerBody>(res)).toMatchObject({ transport: 'http', approvedTools: { old: 'ffffffffffffffff' }, readOnlyTools: ['old'] });
+      const row = await stored(project.id, 'docs');
+      expect(row?.approvedTools).toEqual({ old: 'ffffffffffffffff' });
+      expect(row?.pendingTools).toHaveLength(2);
+      // A transport that did not change is not an endpoint change, so nothing is stamped.
+      expect(row?.endpointChangedAt).toBeNull();
+    }, TEST_TIMEOUT_MS);
+  });
 });

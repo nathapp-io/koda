@@ -1,9 +1,20 @@
-import { THREAD_PR_LIMITS, THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
+import { THREAD_INPUT_EXPANDED_LIMITS, THREAD_MCP_CATALOG_LIMITS, THREAD_PR_LIMITS, THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
 import type { ThreadMode, ThreadPrError, ThreadPublishedPr } from '../../common/thread-jobs';
 import { PENDING_APPROVAL_LIMITS } from '../domain/pending-approvals';
 
 export interface InputConsumedThreadLine {
   type: 'input_consumed';
+  messageId: string;
+  at?: string;
+}
+
+/**
+ * branch fix B3: the turn the person stopped while the runner was still preparing it (an MCP expansion, an image
+ * read), so it was never sent. Such a turn writes no `turn_end` and no refusal, so this line is the only thing that
+ * says it is over; the fold asks for the thread's waiting check on it.
+ */
+export interface TurnStoppedThreadLine {
+  type: 'turn_stopped';
   messageId: string;
   at?: string;
 }
@@ -147,7 +158,7 @@ export interface SessionFailedThreadLine {
 export interface McpStatusThreadServerEntry {
   id: string;
   source: 'repo' | 'project';
-  transport: 'stdio' | 'http';
+  transport: 'stdio' | 'http' | 'sse';
   state: 'attached' | 'dropped';
   reason?: string;
 }
@@ -184,6 +195,37 @@ export interface McpStatusThreadLine {
   withheldOmitted?: number;
   servers: McpStatusThreadServerEntry[];
   withheld: McpStatusThreadWithheldEntry[];
+}
+
+export interface McpCatalogThreadLine {
+  type: 'mcp_catalog';
+  at: string;
+  serverId: string;
+  resources: { uri: string; name: string; description?: string; mimeType?: string }[];
+  prompts: { name: string; description?: string; arguments: { name: string; description?: string; required: boolean }[] }[];
+  truncated?: true;
+}
+
+/**
+ * thread-mcp-composer US-006: one `@server:uri` mention the runner expanded for a message, in nax's own note shape.
+ * `status` is nax's word for how the mention resolved and `note` the line it shows beside it.
+ */
+export interface ThreadInputExpandedMention {
+  ref: string;
+  status: string;
+  note: string;
+}
+
+/**
+ * thread-mcp-composer US-006: the notes the runner reported for one message's expanded input, parsed as untrusted
+ * input. Only the notes are carried — never the expanded body the model read.
+ */
+export interface InputExpandedThreadLine {
+  type: 'input_expanded';
+  at: string;
+  messageId: string;
+  prompt?: { serverId: string; name: string };
+  mentions: ThreadInputExpandedMention[];
 }
 
 export type AssistantThreadLine = TurnStartThreadLine | TextDeltaThreadLine | StreamResetThreadLine | UsageThreadLine | TurnEndThreadLine;
@@ -230,7 +272,7 @@ export interface DiscardFailedThreadLine {
 
 export type WriteThreadLine = WriteDocThreadLine | PublishedThreadLine | PublishFailedThreadLine | DiscardedThreadLine | DiscardFailedThreadLine;
 
-export type ThreadLine = InputConsumedThreadLine | SteerResultThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | TodoListThreadLine | McpStatusThreadLine | WriteThreadLine;
+export type ThreadLine = InputConsumedThreadLine | TurnStoppedThreadLine | SteerResultThreadLine | AssistantThreadLine | ToolThreadLine | QuestionThreadLine | SessionThreadLine | TodoListThreadLine | McpStatusThreadLine | McpCatalogThreadLine | InputExpandedThreadLine | WriteThreadLine;
 export type ParsedThreadLine = ThreadLine | { bad: true } | { ignored: true };
 
 /**
@@ -401,7 +443,7 @@ const MCP_DESCRIPTION_MAX = 500;
 const MCP_REASON_MAX = 300;
 const MCP_SCHEMA_HASH_RE = /^[0-9a-f]{16}$/;
 const MCP_SOURCES: ReadonlySet<unknown> = new Set(['repo', 'project']);
-const MCP_TRANSPORTS: ReadonlySet<unknown> = new Set(['stdio', 'http']);
+const MCP_TRANSPORTS: ReadonlySet<unknown> = new Set(['stdio', 'http', 'sse']);
 const MCP_STATES: ReadonlySet<unknown> = new Set(['attached', 'dropped']);
 const MCP_LOCK_REASONS: ReadonlySet<unknown> = new Set(['absent-from-lock', 'schema-changed']);
 const TODO_MAX_ITEMS = 30;
@@ -515,6 +557,88 @@ function parseMcpEntries<T>(value: unknown, parse: (entry: unknown) => T | null,
   return kept;
 }
 
+function parseMcpCatalog(value: Record<string, unknown>): McpCatalogThreadLine | { bad: true } {
+  if (!isNonEmptyString(value.serverId, Number.MAX_SAFE_INTEGER)) return { bad: true };
+  const limits = THREAD_MCP_CATALOG_LIMITS;
+  let truncated = value.truncated === true;
+  const bounded = (text: string, max: number): string => {
+    if ([...text].length > max) truncated = true;
+    return cutTo(text, max);
+  };
+  const resources: McpCatalogThreadLine['resources'] = [];
+  if (Array.isArray(value.resources)) {
+    for (const row of value.resources) {
+      if (!isRecord(row) || !isNonEmptyString(row.uri, Number.MAX_SAFE_INTEGER) || !isNonEmptyString(row.name, Number.MAX_SAFE_INTEGER)) continue;
+      if (row.description !== undefined && !isString(row.description)) continue;
+      if (row.mimeType !== undefined && !isString(row.mimeType)) continue;
+      resources.push({ uri: bounded(row.uri, limits.uriMaxChars), name: bounded(row.name, limits.nameMaxChars),
+        ...(isString(row.description) ? { description: bounded(row.description, limits.descriptionMaxChars) } : {}),
+        ...(isString(row.mimeType) ? { mimeType: bounded(row.mimeType, limits.descriptionMaxChars) } : {}) });
+    }
+  }
+  const prompts: McpCatalogThreadLine['prompts'] = [];
+  if (Array.isArray(value.prompts)) {
+    for (const row of value.prompts) {
+      if (!isRecord(row) || !isNonEmptyString(row.name, Number.MAX_SAFE_INTEGER) || !Array.isArray(row.arguments)) continue;
+      if (row.description !== undefined && !isString(row.description)) continue;
+      const args: McpCatalogThreadLine['prompts'][number]['arguments'] = [];
+      for (const arg of row.arguments) {
+        if (!isRecord(arg) || !isNonEmptyString(arg.name, Number.MAX_SAFE_INTEGER) || typeof arg.required !== 'boolean') continue;
+        if (arg.description !== undefined && !isString(arg.description)) continue;
+        args.push({ name: bounded(arg.name, limits.nameMaxChars), ...(isString(arg.description) ? { description: bounded(arg.description, limits.descriptionMaxChars) } : {}), required: arg.required });
+      }
+      if (args.length > limits.maxArguments) { args.length = limits.maxArguments; truncated = true; }
+      prompts.push({ name: bounded(row.name, limits.nameMaxChars), ...(isString(row.description) ? { description: bounded(row.description, limits.descriptionMaxChars) } : {}), arguments: args });
+    }
+  }
+  if (resources.length > limits.maxResources) { resources.length = limits.maxResources; truncated = true; }
+  if (prompts.length > limits.maxPrompts) { prompts.length = limits.maxPrompts; truncated = true; }
+  if (resources.length !== (Array.isArray(value.resources) ? value.resources.filter((row) => isRecord(row) && isNonEmptyString(row.uri, Number.MAX_SAFE_INTEGER) && isNonEmptyString(row.name, Number.MAX_SAFE_INTEGER)).length : 0)) truncated = true;
+  if (prompts.length !== (Array.isArray(value.prompts) ? value.prompts.filter((row) => isRecord(row) && isNonEmptyString(row.name, Number.MAX_SAFE_INTEGER)).length : 0)) truncated = true;
+  const line: McpCatalogThreadLine = { type: 'mcp_catalog', at: isIsoDate(value.at) ? value.at : new Date().toISOString(), serverId: bounded(value.serverId, limits.nameMaxChars), resources, prompts };
+  if (truncated) line.truncated = true;
+  while (Buffer.byteLength(JSON.stringify(line), 'utf8') > limits.lineMaxBytes) {
+    if (line.resources.length > 0) line.resources.pop();
+    else if (line.prompts.length > 0) line.prompts.pop();
+    else return { bad: true };
+    line.truncated = true;
+  }
+  return line;
+}
+
+/**
+ * thread-mcp-composer US-006: the `input_expanded` line, parsed as untrusted input. `messageId` is its one required
+ * field (a line without a usable one is bad); every mention is capped and cut, and a mention missing any of its three
+ * strings is dropped. An ill-typed `prompt` is dropped while the line and its mentions are kept.
+ */
+const INPUT_EXPANDED_MESSAGE_ID_MAX = 64;
+/** A mention's `status` is one of nax's words (`ok`, `error`, ...), never a paragraph. */
+const INPUT_EXPANDED_STATUS_MAX = 32;
+
+function parseInputExpandedMention(value: unknown): ThreadInputExpandedMention | null {
+  if (!isRecord(value) || !isString(value.ref) || !isString(value.status) || !isString(value.note)) return null;
+  const limits = THREAD_INPUT_EXPANDED_LIMITS;
+  return {
+    ref: cutTo(value.ref, limits.refMaxChars),
+    status: cutTo(value.status, INPUT_EXPANDED_STATUS_MAX),
+    note: cutTo(value.note, limits.noteMaxChars),
+  };
+}
+
+function parseInputExpanded(value: Record<string, unknown>): InputExpandedThreadLine | { bad: true } {
+  if (!isNonEmptyString(value.messageId, INPUT_EXPANDED_MESSAGE_ID_MAX)) return { bad: true };
+  const line: InputExpandedThreadLine = {
+    type: 'input_expanded',
+    at: isIsoDate(value.at) ? value.at : new Date().toISOString(),
+    messageId: value.messageId,
+    mentions: parseMcpEntries(value.mentions, parseInputExpandedMention, THREAD_INPUT_EXPANDED_LIMITS.maxMentions),
+  };
+  if (isRecord(value.prompt) && isNonEmptyString(value.prompt.serverId, Number.MAX_SAFE_INTEGER) && isNonEmptyString(value.prompt.name, Number.MAX_SAFE_INTEGER)) {
+    line.prompt = { serverId: cutTo(value.prompt.serverId, MCP_NAME_MAX), name: cutTo(value.prompt.name, MCP_NAME_MAX) };
+  }
+  return line;
+}
+
 /** thread-mcp US-008: an `mcp_status` line, bounded and typed as the fold expects it. Never fatal. */
 function parseMcpStatus(value: Record<string, unknown>): McpStatusThreadLine {
   const line: McpStatusThreadLine = {
@@ -561,6 +685,14 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
       if (typeof value.messageId !== 'string' || value.messageId.length < 1 || value.messageId.length > 64) return { bad: true };
       const line: InputConsumedThreadLine = { type: 'input_consumed', messageId: value.messageId };
       if (typeof value.at === 'string') line.at = value.at;
+      return line;
+    }
+    case 'turn_stopped': {
+      // branch fix B3: the ending of a turn the person stopped before it was sent. It names the message it ended, like
+      // `input_consumed`, and a line without a usable id can end no message.
+      if (!isNonEmptyString(value.messageId, 64)) return { bad: true };
+      const line: TurnStoppedThreadLine = { type: 'turn_stopped', messageId: value.messageId };
+      if (isIsoDate(value.at)) line.at = value.at;
       return line;
     }
     case 'steer_result': {
@@ -645,6 +777,10 @@ export function parseThreadLine(raw: Buffer | string): ParsedThreadLine {
       return parseTodoList(value) ?? { bad: true };
     case 'mcp_status':
       return parseMcpStatus(value);
+    case 'mcp_catalog':
+      return parseMcpCatalog(value);
+    case 'input_expanded':
+      return parseInputExpanded(value);
     default:
       return { bad: true };
   }

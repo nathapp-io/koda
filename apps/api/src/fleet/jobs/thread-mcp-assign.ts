@@ -27,11 +27,20 @@ export function canAttachThreadMcp(
  * servers, if it had any, are not the kind of configuration it reads, so the block is left off — which is what the
  * feature spec says ("returns the thread unchanged when the project has no enabled server") for those kinds.
  */
-export function withThreadMcp(thread: ThreadAssign, projectMcp: ProjectMcpForAssign): ThreadAssign {
-  const hasServers = projectMcp.servers.length > 0;
+export function withThreadMcp(
+  thread: ThreadAssign,
+  projectMcp: ProjectMcpForAssign,
+  capabilities: RunnerCapabilities = { threadMcpComposer: true } as RunnerCapabilities,
+  warn: (serverId: string) => void = () => undefined,
+): ThreadAssign {
+  const servers: ThreadMcpServerAssign[] = projectMcp.servers.filter((server) => {
+    if (server.transport !== 'sse' || capabilities.threadMcpComposer === true) return true;
+    warn(server.id);
+    return false;
+  });
+  const hasServers = servers.length > 0;
   const allowlistOnly = !hasServers && projectMcp.privateHosts.length > 0 && readsRepositoryMcp(thread);
   if (!hasServers && !allowlistOnly) return thread;
-  const servers: ThreadMcpServerAssign[] = projectMcp.servers;
   const mcp: ThreadMcpAssign = { servers, privateHosts: projectMcp.privateHosts };
   return { ...thread, mcp };
 }

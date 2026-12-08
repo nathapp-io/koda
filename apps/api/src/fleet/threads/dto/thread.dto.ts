@@ -3,7 +3,7 @@ import { Allow } from 'class-validator';
 import type { ThreadSkillSource } from '../../../skills/skill-catalog.domain';
 import type { ChatThreadKind, ThreadMode, ThreadBackend } from '../../common/thread-jobs';
 import { THREAD_IMAGE_LIMITS } from '../../common/thread-jobs';
-import type { ThreadSession, ThreadTodos, ThreadWriteResult } from '../domain/chat-thread.domain';
+import type { ChatMessageInputExpansion, ThreadSession, ThreadTodos, ThreadWriteResult } from '../domain/chat-thread.domain';
 import type { ThreadSendRefusal } from '../thread-send-rules';
 import type { ChatThreadHandoff } from '../domain/chat-thread.domain';
 import { UNPLACEABLE_VERDICTS } from '../../jobs/unplaceable-verdict';
@@ -72,7 +72,7 @@ export class ThreadDto {
         servers: { type: 'array', items: { type: 'object', properties: {
           id: { type: 'string' },
           source: { type: 'string', enum: ['repo', 'project'] },
-          transport: { type: 'string', enum: ['stdio', 'http'] },
+          transport: { type: 'string', enum: ['stdio', 'http', 'sse'] },
           state: { type: 'string', enum: ['attached', 'dropped'] },
           reason: { type: 'string', description: 'Why the server was dropped; absent on one that attached' },
         } } },
@@ -86,6 +86,22 @@ export class ThreadDto {
         } } },
         withheldOmitted: { type: 'number', description: 'Withheld entries the runner dropped to fit the line (US-015)' },
       },
+    },
+    mcpCatalog: {
+      type: 'object', description: 'Advisory MCP resource and prompt catalogs captured for this session (US-005)',
+      additionalProperties: { type: 'object', properties: {
+        at: { type: 'string', format: 'date-time' },
+        resources: { type: 'array', items: { type: 'object', properties: {
+          uri: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, mimeType: { type: 'string' },
+        } } },
+        prompts: { type: 'array', items: { type: 'object', properties: {
+          name: { type: 'string' }, description: { type: 'string' },
+          arguments: { type: 'array', items: { type: 'object', properties: {
+            name: { type: 'string' }, description: { type: 'string' }, required: { type: 'boolean' },
+          } } },
+        } } },
+        truncated: { type: 'boolean' },
+      } },
     },
   } }) session: ThreadSession | null;
   @ApiProperty({ nullable: true, type: 'object', description: "The agent's current todo list (thread-todo)", properties: {
@@ -176,6 +192,12 @@ export class ChatMessageDto {
   @ApiProperty({ nullable: true }) usage: unknown;
   @ApiProperty({ nullable: true }) costUsd: string | null;
   @ApiProperty({ nullable: true }) costSource: string | null;
+  @ApiProperty({ nullable: true, type: 'object', description: 'The notes the runner reported for this message\'s expanded input; null when no input_expanded line named it (thread-mcp-composer US-006)', properties: {
+    prompt: { type: 'object', properties: { serverId: { type: 'string' }, name: { type: 'string' } } },
+    mentions: { type: 'array', items: { type: 'object', properties: {
+      ref: { type: 'string' }, status: { type: 'string' }, note: { type: 'string' },
+    } } },
+  } }) inputExpansion: ChatMessageInputExpansion | null;
   @ApiProperty() createdAt: Date;
   @ApiProperty({ type: [ChatMessageImageDto], description: 'The message\'s images in send order; empty when it carries none' }) images: ChatMessageImageDto[];
 }

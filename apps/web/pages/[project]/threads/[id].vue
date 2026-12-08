@@ -239,6 +239,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
         :turn-running="turnRunning"
         :backend-kind="controller.thread.value.backend.kind"
         :has-waiting-message="hasWaiting"
+        :mcp-catalog="controller.thread.value.backend.kind === 'native' ? controller.thread.value.session?.mcpCatalog : undefined"
         @stop="onStop"
       />
       <FleetThreadsThreadFlowsPanel :slug="slug" :thread-id="threadId" />

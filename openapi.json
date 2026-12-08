@@ -27852,7 +27852,8 @@
                           "type": "string",
                           "enum": [
                             "stdio",
-                            "http"
+                            "http",
+                            "sse"
                           ]
                         },
                         "state": {
@@ -27906,6 +27907,73 @@
                   "withheldOmitted": {
                     "type": "number",
                     "description": "Withheld entries the runner dropped to fit the line (US-015)"
+                  }
+                }
+              },
+              "mcpCatalog": {
+                "type": "object",
+                "description": "Advisory MCP resource and prompt catalogs captured for this session (US-005)",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "resources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "uri": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "mimeType": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "prompts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "arguments": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
                   }
                 }
               }
@@ -28380,7 +28448,8 @@
                           "type": "string",
                           "enum": [
                             "stdio",
-                            "http"
+                            "http",
+                            "sse"
                           ]
                         },
                         "state": {
@@ -28434,6 +28503,73 @@
                   "withheldOmitted": {
                     "type": "number",
                     "description": "Withheld entries the runner dropped to fit the line (US-015)"
+                  }
+                }
+              },
+              "mcpCatalog": {
+                "type": "object",
+                "description": "Advisory MCP resource and prompt catalogs captured for this session (US-005)",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "resources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "uri": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "mimeType": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "prompts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "arguments": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
                   }
                 }
               }
@@ -28751,6 +28887,41 @@
             "type": "string",
             "nullable": true
           },
+          "inputExpansion": {
+            "type": "object",
+            "nullable": true,
+            "description": "The notes the runner reported for this message's expanded input; null when no input_expanded line named it (thread-mcp-composer US-006)",
+            "properties": {
+              "prompt": {
+                "type": "object",
+                "properties": {
+                  "serverId": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              },
+              "mentions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -28778,6 +28949,7 @@
           "usage",
           "costUsd",
           "costSource",
+          "inputExpansion",
           "createdAt",
           "images"
         ]
@@ -29095,7 +29267,8 @@
                           "type": "string",
                           "enum": [
                             "stdio",
-                            "http"
+                            "http",
+                            "sse"
                           ]
                         },
                         "state": {
@@ -29149,6 +29322,73 @@
                   "withheldOmitted": {
                     "type": "number",
                     "description": "Withheld entries the runner dropped to fit the line (US-015)"
+                  }
+                }
+              },
+              "mcpCatalog": {
+                "type": "object",
+                "description": "Advisory MCP resource and prompt catalogs captured for this session (US-005)",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "resources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "uri": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "mimeType": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "prompts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "arguments": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
                   }
                 }
               }
@@ -29483,7 +29723,8 @@
                           "type": "string",
                           "enum": [
                             "stdio",
-                            "http"
+                            "http",
+                            "sse"
                           ]
                         },
                         "state": {
@@ -29537,6 +29778,73 @@
                   "withheldOmitted": {
                     "type": "number",
                     "description": "Withheld entries the runner dropped to fit the line (US-015)"
+                  }
+                }
+              },
+              "mcpCatalog": {
+                "type": "object",
+                "description": "Advisory MCP resource and prompt catalogs captured for this session (US-005)",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "resources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "uri": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "mimeType": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "prompts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "arguments": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
                   }
                 }
               }
@@ -30070,6 +30378,14 @@
             ],
             "type": "string"
           },
+          "transport": {
+            "enum": [
+              "http",
+              "sse"
+            ],
+            "type": "string",
+            "description": "How the endpoint is spoken to"
+          },
           "allowedTools": {
             "nullable": true,
             "description": "null offers every tool the server lists",
@@ -30109,6 +30425,11 @@
               "type": "object"
             }
           },
+          "endpointChangedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601: when the endpoint last changed; null when never"
+          },
           "updatedAt": {
             "type": "string",
             "description": "ISO 8601"
@@ -30119,6 +30440,7 @@
           "url",
           "headers",
           "tokenScheme",
+          "transport",
           "timeoutMs",
           "enabled",
           "approvedTools",
@@ -30158,6 +30480,14 @@
             ],
             "type": "string",
             "description": "How the token is written into that header"
+          },
+          "transport": {
+            "enum": [
+              "http",
+              "sse"
+            ],
+            "type": "string",
+            "description": "How the endpoint is spoken to; absent means http"
           },
           "allowedTools": {
             "nullable": true,
@@ -30217,6 +30547,14 @@
               "raw"
             ],
             "type": "string"
+          },
+          "transport": {
+            "enum": [
+              "http",
+              "sse"
+            ],
+            "type": "string",
+            "description": "How the endpoint is spoken to; a change is an endpoint change"
           },
           "allowedTools": {
             "nullable": true,

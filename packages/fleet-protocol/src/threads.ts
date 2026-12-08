@@ -132,6 +132,8 @@ export interface ThreadMcpServerAssign {
   headers: Record<string, string>;
   tokenHeader: string | null;
   tokenScheme: ThreadMcpTokenScheme;
+  /** Absent means the existing streamable HTTP transport. */
+  transport?: 'sse';
   allowedTools: string[] | null;
   timeoutMs: number;
   instructions: string | null;
@@ -228,7 +230,7 @@ export interface ThreadMcpStatusLine {
   servers: Array<{
     id: string;
     source: 'repo' | 'project';
-    transport: 'stdio' | 'http';
+    transport: 'stdio' | 'http' | 'sse';
     state: 'attached' | 'dropped';
     reason?: string;
   }>;
@@ -242,16 +244,50 @@ export interface ThreadMcpStatusLine {
   }>;
 }
 
+export interface ThreadMcpCatalogResource { uri: string; name: string; description?: string; mimeType?: string }
+export interface ThreadMcpCatalogPromptArgument { name: string; description?: string; required: boolean }
+export interface ThreadMcpCatalogPrompt { name: string; description?: string; arguments: ThreadMcpCatalogPromptArgument[] }
+export interface ThreadMcpCatalogLine {
+  type: 'mcp_catalog'; at: string; serverId: string;
+  resources: ThreadMcpCatalogResource[]; prompts: ThreadMcpCatalogPrompt[]; truncated?: true;
+}
+export interface ThreadInputExpandedMention { ref: string; status: string; note: string }
+export interface ThreadInputExpandedLine {
+  type: 'input_expanded'; at: string; messageId: string;
+  prompt?: { serverId: string; name: string }; mentions: ThreadInputExpandedMention[];
+}
+
+export const THREAD_MCP_CATALOG_LIMITS = {
+  lineMaxBytes: 60_000,
+  maxServers: 50,
+  maxResources: 200,
+  maxPrompts: 100,
+  maxArguments: 16,
+  nameMaxChars: 128,
+  uriMaxChars: 1024,
+  descriptionMaxChars: 300,
+} as const;
+export const THREAD_INPUT_EXPANDED_LIMITS = { maxMentions: 50, refMaxChars: 1200, noteMaxChars: 300 } as const;
+
 /** Lines the runner writes itself; other stream lines are nax-agent SessionEvents. */
 export type ThreadRunnerLine =
   | { type: 'session_started'; mode?: ThreadMode; at: string; resumed: boolean; backend: ThreadBackend; skillShas: string[]; stale?: true }
   | { type: 'session_closed'; at: string; reason: ThreadCloseReason }
   | { type: 'input_consumed'; at: string; messageId: string }
+  /**
+   * The turn the person stopped while the runner was still preparing it (an MCP expansion, an image read), so it was
+   * never sent. Such a turn writes no `turn_end` and no refusal, so this line is the only thing that says it is over.
+   * The API asks for the thread's waiting-turn check on it, exactly as it does on a `turn_end`, instead of leaving a
+   * follow-up queued behind the turn to wait for the sweep (branch fix B3).
+   */
+  | { type: 'turn_stopped'; at: string; messageId: string }
   | { type: 'steer_result'; at: string; messageId: string; applied: boolean }
   | { type: 'session_failed'; at: string; reason: ThreadFailReason }
   | { type: 'write_doc'; at: string; path: string; bytes: number }
   | { type: 'published'; at: string; sha: string; paths: string[]; ignored: string[]; specPresent: boolean; pr?: ThreadPublishedPr }
   | { type: 'publish_failed'; at: string; reason: ThreadPublishFailReason }
   | ThreadMcpStatusLine
+  | ThreadMcpCatalogLine
+  | ThreadInputExpandedLine
   | { type: 'discarded'; at: string; tipSha: string }
   | { type: 'discard_failed'; at: string; reason: ThreadDiscardFailReason };

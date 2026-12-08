@@ -32,7 +32,7 @@ import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
-import { allocateThreadSeq, readThreadTodos, repoThreadFields, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
+import { allocateThreadSeq, readThreadTodos, repoThreadFields, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
 import type { ThreadSkillSource } from '../../skills/skill-catalog.domain';
@@ -270,7 +270,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     const jobs = rows.length ? await this.prisma.client.fleetJob.findMany({ where: { threadId: { in: rows.map((row) => row.id) }, command: 'THREAD', state: { notIn: TERMINAL_JOB_STATES } }, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }], select: { id: true, state: true, threadId: true, requestedById: true, requestedByType: true } }) : [];
     const active = new Map<string, (typeof jobs)[number]>();
     for (const job of jobs) if (job.threadId && !active.has(job.threadId)) active.set(job.threadId, job);
-    return rows.map((row) => this.mapThread(row, active.get(row.id) ?? null));
+    return rows.map((row) => this.mapThread(row, active.get(row.id) ?? null, { omitMcpCatalog: true }));
   }
 
   async get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null> {
@@ -1436,13 +1436,28 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    *
    * thread-images US-005: a row read without its `images` relation (a stub, or a write that returns no include) maps
    * to `images: []`, and one read with it lists the images in `position` order.
+   *
+   * thread-mcp-composer US-006: `inputExpansion` is the notes an `input_expanded` line stored on this message; a row
+   * no such line named (every row written before the column existed included) answers `null`, never `undefined`, so
+   * every message read carries the field.
    */
   private mapMessage(row: Prisma.ChatMessageGetPayload<object> & { images?: readonly MessageImageRow[] }): ChatMessageRecord {
     const { threadId: _threadId, streamRound: _streamRound, streamRoundStart: _streamRoundStart, images, ...message } = row;
-    return { ...message, costUsd: row.costUsd?.toString() ?? null, images: (images ?? []).map(toMessageImage) };
+    return {
+      ...message, costUsd: row.costUsd?.toString() ?? null, images: (images ?? []).map(toMessageImage),
+      inputExpansion: (row.inputExpansion as unknown as ChatMessageInputExpansion | null) ?? null,
+    };
   }
 
-  private mapThread(row: Prisma.ChatThreadGetPayload<object> & { project?: { slug: string; name: string } }, activeJob: { id: string; state: string; requestedByType: string; requestedById: string } | null): ChatThreadRecord {
+  private mapThread(
+    row: Prisma.ChatThreadGetPayload<object> & { project?: { slug: string; name: string } },
+    activeJob: { id: string; state: string; requestedByType: string; requestedById: string } | null,
+    options: { omitMcpCatalog?: boolean } = {},
+  ): ChatThreadRecord {
+    const storedSession = (row.session as unknown as ThreadSession | null) ?? null;
+    const session = options.omitMcpCatalog && storedSession?.mcpCatalog !== undefined
+      ? (({ mcpCatalog: _mcpCatalog, ...rest }) => rest)(storedSession)
+      : storedSession;
     return {
       mode: (row.mode ?? 'read') as ThreadMode,
       id: row.id, kind: mapThreadKind(row.kind), projectId: row.projectId,
@@ -1452,7 +1467,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       backend: row.backend as unknown as ThreadBackend, status: row.status, archivedAt: row.archivedAt,
       skills: row.skills as unknown as ThreadSkillSource[], maxCostUsd: row.maxCostUsd.toString(),
       costUsd: row.costUsd.toString(), estimatedCostUsd: row.estimatedCostUsd?.toString() ?? null, tokens: row.tokens, specPath: row.specPath,
-      pendingQuestion: row.pendingQuestion, session: (row.session as unknown as ThreadSession | null) ?? null,
+      pendingQuestion: row.pendingQuestion, session,
       // thread-todo US-003: the agent's current list, read on every thread read (the detail and the list both).
       todos: readThreadTodos(row.todos),
       pendingApprovals: readPendingApprovals(row.pendingApprovals),

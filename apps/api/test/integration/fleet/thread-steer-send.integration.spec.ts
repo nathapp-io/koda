@@ -333,4 +333,50 @@ describeIntegration('thread steer send (PG, thread-steer US-002)', () => {
     expect(await prisma.assistantActionRequest.findUniqueOrThrow({ where: { requestId } }))
       .toMatchObject({ deliveredAt: null, deliveredMessageId: null });
   });
+
+  /**
+   * Branch fix B1: the running turn's preparation window — a slow MCP expansion, or the image reads — has no assistant
+   * message yet: the turn is in flight because the person's own message is still `pending` (the runner now writes
+   * `input_consumed` only when it is about to send). The send rule and Stop both judge that state, so a second send
+   * must steer or wait for the turn in flight rather than open a new one the runner then refuses `turn_running`.
+   */
+  const preparingTurn = async (): Promise<{ threadId: string; jobId: string; messageId: string }> => {
+    const threadId = await createThread();
+    const first = await sendOk(threadId, { text: 'first turn' });
+    const job = await prisma.fleetJob.findFirstOrThrow({ where: { threadId, command: 'THREAD' } });
+    await prisma.fleetJob.update({
+      where: { id: job.id },
+      data: { state: 'RUNNING', runnerId, leaseEpoch: 1, firstStartedAt: new Date(), startedAt: new Date() },
+    });
+    await prisma.chatThread.update({ where: { id: threadId }, data: { runnerId } });
+    // Left `pending`, which is what a turn still preparing its input looks like: consumed, but no turn_start yet.
+    expect((await storedMessage(first.message.id)).status).toBe('pending');
+    return { threadId, jobId: job.id, messageId: first.message.id };
+  };
+
+  it('branch fix B1: a send while the running turn prepares its input is stored steering and queues no THREAD_INPUT', async () => {
+    const { threadId, jobId } = await preparingTurn();
+
+    const answer = await sendOk(threadId, sendBody({ text: 'left, please' }));
+
+    expect((await storedMessage(answer.message.id)).status).toBe('steering');
+    expect(await commandsOf(jobId, 'THREAD_STEER')).toHaveLength(1);
+    expect(await commandsOf(jobId, 'THREAD_INPUT')).toHaveLength(0);
+    expect(answer.jobId).toBeNull();
+    expect(await prisma.fleetJob.count({ where: { threadId } })).toBe(1);
+  });
+
+  it('branch fix B1: the detail of a thread whose turn prepares its input answers sendRefusal null', async () => {
+    const { threadId } = await preparingTurn();
+
+    expect((await detail(threadId)).sendRefusal).toBeNull();
+  });
+
+  it('branch fix B1: Stop is answerable while the running turn prepares its input, and queues one THREAD_STOP_TURN', async () => {
+    const { threadId, jobId } = await preparingTurn();
+
+    await request(server).post(`/api/projects/web/threads/${threadId}/stop`).set(asDev()).send({}).expect(200);
+
+    expect(await commandsOf(jobId, 'THREAD_STOP_TURN')).toHaveLength(1);
+  });
 });

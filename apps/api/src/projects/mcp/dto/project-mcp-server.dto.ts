@@ -20,8 +20,10 @@ import {
 } from 'class-validator';
 import {
   PROJECT_MCP_TOKEN_SCHEMES,
+  PROJECT_MCP_TRANSPORTS,
   type ProjectMcpServer,
   type ProjectMcpTokenScheme,
+  type ProjectMcpTransport,
 } from '../project-mcp.domain';
 
 /**
@@ -61,6 +63,11 @@ export class CreateProjectMcpServerDto {
   @IsOptional()
   @IsIn(PROJECT_MCP_TOKEN_SCHEMES, { message: 'common.validation.isIn' })
   declare tokenScheme?: ProjectMcpTokenScheme;
+
+  @ApiPropertyOptional({ enum: PROJECT_MCP_TRANSPORTS, description: 'How the endpoint is spoken to; absent means http' })
+  @IsOptional()
+  @IsIn(PROJECT_MCP_TRANSPORTS, { message: 'common.validation.isIn' })
+  declare transport?: ProjectMcpTransport;
 
   @ApiPropertyOptional({ type: [String], nullable: true, description: 'Tool names the server may offer; null offers every tool' })
   @IsOptional()
@@ -133,6 +140,11 @@ export class UpdateProjectMcpServerDto {
   @IsIn(PROJECT_MCP_TOKEN_SCHEMES, { message: 'common.validation.isIn' })
   declare tokenScheme?: ProjectMcpTokenScheme;
 
+  @ApiPropertyOptional({ enum: PROJECT_MCP_TRANSPORTS, description: 'How the endpoint is spoken to; a change is an endpoint change' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(PROJECT_MCP_TRANSPORTS, { message: 'common.validation.isIn' })
+  declare transport?: ProjectMcpTransport;
+
   @ApiPropertyOptional({ type: [String], nullable: true, description: 'Tool names the server may offer; null offers every tool' })
   @IsOptional()
   @IsArray({ message: 'common.validation.isArray' })
@@ -192,6 +204,8 @@ export class ProjectMcpServerDto {
   @ApiPropertyOptional({ type: String, nullable: true, description: 'The header the vault token is sent in' })
   declare tokenHeader: string | null;
   @ApiProperty({ enum: PROJECT_MCP_TOKEN_SCHEMES }) declare tokenScheme: ProjectMcpTokenScheme;
+  @ApiProperty({ enum: PROJECT_MCP_TRANSPORTS, description: 'How the endpoint is spoken to' })
+  declare transport: ProjectMcpTransport;
   @ApiPropertyOptional({ type: [String], nullable: true, description: 'null offers every tool the server lists' })
   declare allowedTools: string[] | null;
   @ApiProperty() declare timeoutMs: number;
@@ -203,6 +217,8 @@ export class ProjectMcpServerDto {
   declare readOnlyTools: string[];
   @ApiProperty({ description: 'Withheld discoveries the ingest recorded: `{ name, reason, schemaHash, description, at }[]`' })
   declare pendingTools: ProjectMcpServer['pendingTools'];
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'ISO 8601: when the endpoint last changed; null when never' })
+  declare endpointChangedAt: string | null;
   @ApiProperty({ description: 'ISO 8601' }) declare updatedAt: string;
 
   static from(server: ProjectMcpServer): ProjectMcpServerDto {
@@ -212,6 +228,7 @@ export class ProjectMcpServerDto {
       headers: server.headers,
       tokenHeader: server.tokenHeader,
       tokenScheme: server.tokenScheme,
+      transport: server.transport,
       allowedTools: server.allowedTools,
       timeoutMs: server.timeoutMs,
       enabled: server.enabled,
@@ -219,6 +236,7 @@ export class ProjectMcpServerDto {
       approvedTools: server.approvedTools,
       readOnlyTools: server.readOnlyTools,
       pendingTools: server.pendingTools,
+      endpointChangedAt: server.endpointChangedAt?.toISOString() ?? null,
       updatedAt: server.updatedAt.toISOString(),
     });
   }

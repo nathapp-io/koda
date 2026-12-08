@@ -14,7 +14,7 @@ import {
 import { acpBackend, type AcpBackendOptions } from '@nathapp/nax-agent-acp/client';
 import { createSearchBackend, createSessionWeb, type WebExposure } from '@nathapp/nax-agent/web';
 import { buildThreadWeb, selectSearchBackend, type SearchBackendFactory, type ThreadSearchStatus, type ThreadWebPieces } from './web/session-web';
-import { buildThreadMcp, type BuiltThreadMcp, type ThreadMcpInput, type ThreadMcpStatus } from './mcp/session-mcp';
+import { buildThreadMcp, type BuiltThreadMcp, type CollectedMcpCatalog, type ThreadMcpAccess, type ThreadMcpInput, type ThreadMcpStatus } from './mcp/session-mcp';
 import type { ThreadAssign, ThreadBackend, ThreadFailReason } from '@nathapp/fleet-protocol';
 import type { ToolProvider } from '@nathapp/nax-agent';
 import type { ProcessRecorder } from '../daemon/owned-processes';
@@ -79,8 +79,15 @@ export interface ThreadWebInput {
  * the pool that backs the providers. The pool lives as long as the session: a caller that ends the session
  * closes this, and the factory closes it itself when the open that built it fails.
  */
+export interface SessionMcpComposer extends ThreadMcpAccess {
+  model: string;
+  workdir: string;
+}
+
 export interface SessionMcp {
   readonly status: ThreadMcpStatus;
+  readonly catalog?: readonly CollectedMcpCatalog[];
+  readonly composer?: SessionMcpComposer;
   close(): Promise<void>;
 }
 
@@ -266,7 +273,7 @@ export class ThreadSessionFactory {
         ...(toolProviders.length === 0 ? {} : { toolProviders }),
         ...(credentials === undefined ? {} : { credentials }),
       } satisfies NativeBackendOptions;
-      return await this.start(input, this.agent.nativeBackend(backendOptions), web, built);
+      return await this.start(input, this.agent.nativeBackend(backendOptions), web, built, model);
     } catch (error) {
       // Whatever ended this open — a refused backend, a tool-name collision between providers, a resume that
       // failed — the pool the build made belongs to no session, so it is released before the answer. A close
@@ -366,13 +373,21 @@ export class ThreadSessionFactory {
     backend: SessionBackend,
     web?: ThreadWebPieces,
     built?: BuiltThreadMcp,
+    nativeModel?: string,
   ): Promise<OpenThreadSessionResult> {
     const { thread } = input;
     const extra: { web?: { exposure: WebExposure; search: ThreadSearchStatus }; mcp?: SessionMcp } = {
       ...(web === undefined ? {} : { web: { exposure: web.exposure, search: web.searchStatus } }),
       // The pool outlives this call by design: the caller closes it when it ends the session, and an open that
       // succeeds here hands it over rather than keeping a second owner.
-      ...(built === undefined ? {} : { mcp: { status: built.status, close: () => built.close() } }),
+      ...(built === undefined ? {} : {
+        mcp: {
+          status: built.status,
+          ...(built.catalog === undefined ? {} : { catalog: built.catalog }),
+          ...(built.composer === undefined || nativeModel === undefined ? {} : { composer: { ...built.composer, model: nativeModel, workdir: input.worktree } }),
+          close: () => built.close(),
+        },
+      }),
     };
     const sessionOptions: CreateAgentSessionOptions = {
       backend: input.worktreeLease?.backend(backend, input.transcriptSignal) ?? backend,

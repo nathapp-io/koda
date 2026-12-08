@@ -271,6 +271,32 @@ describeIntegration('thread steer effects (PG, thread-steer US-003)', () => {
     expect(checks).not.toHaveBeenCalled();
   });
 
+  /**
+   * branch fix B3: the person queues a follow-up while the first turn is still preparing (an MCP expansion), then Stops
+   * that turn. It sends nothing, so the stream carries no `turn_end` — its own `turn_stopped` line is the ending, and
+   * without it the queued follow-up waited for the stranded-waiting sweep or the session's close instead of starting.
+   */
+  it('B3: a stopped preparation ends the turn, so the follow-up queued behind it starts at once', async () => {
+    const seed = await fresh('b3');
+    const lead = await userMessage(seed.threadId, { status: 'pending', content: 'first' });
+    const queued = await userMessage(seed.threadId, { status: 'waiting', content: 'follow-up' });
+
+    // Exactly what a turn stopped during its expansion writes: the message completed, and the stopped turn's ending.
+    await put(seed, [{ type: 'input_consumed', messageId: lead }, { type: 'turn_stopped', messageId: lead }]);
+
+    // The ending is what asks for the check, once for the batch.
+    expect(checks).toHaveBeenCalledTimes(1);
+    expect(checks).toHaveBeenCalledWith({ threadId: seed.threadId });
+    // And the check started the queued follow-up as the live session's next turn, on the job that already holds it.
+    await vi.waitFor(async () => {
+      await expect(message(queued)).resolves.toMatchObject({ status: 'pending', batchLeadId: null });
+    }, { timeout: 5000 });
+    await expect(message(lead)).resolves.toMatchObject({ status: 'complete' });
+    const inputs = await inputsOf(seed.jobId);
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0].payload).toMatchObject({ messageId: queued, text: 'follow-up' });
+  });
+
   it('AC-10: a THREAD job\'s terminal transition emits THREAD_WAITING_CHECK with its threadId after commit', async () => {
     const seed = await fresh('ac10');
     const job = await jobRecord(seed.jobId);

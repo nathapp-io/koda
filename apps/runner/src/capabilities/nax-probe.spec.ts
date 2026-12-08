@@ -19,6 +19,12 @@ describe('NaxCapabilityProbe thread images (US-011)', () => {
     expect(capabilities.threadImages).toBe(true);
   });
 
+  test('US-008 AC-4 advertises the thread MCP composer capability', async () => {
+    const home = await naxHome([]);
+    const { capabilities } = await probeWith(home, new FakeNaxCli()).run();
+    expect(capabilities.threadMcpComposer).toBe(true);
+  });
+
   test('US-009 AC-8 advertises thread MCP support', async () => {
     const home = await naxHome([]);
     const { capabilities } = await probeWith(home, new FakeNaxCli()).run();
@@ -251,6 +257,7 @@ describe('NaxCapabilityProbe (design §3.2, D98-D101)', () => {
       threadWeb: true,
       threadImages: true,
       threadMcp: true,
+      threadMcpComposer: true,
       threadPublishPr: true,
       threadSteer: true,
       approvals: { relay: true },
@@ -546,6 +553,7 @@ describe('NaxCapabilityProbe provider vault (C10 US-010)', () => {
       threadWeb: true,
       threadImages: true,
       threadMcp: true,
+      threadMcpComposer: true,
       threadPublishPr: true,
       threadSteer: true,
       approvals: { relay: true },

@@ -71,6 +71,18 @@ export interface ThreadSession {
   projectCodeUnavailableOn?: string;
   /** thread-mcp US-008: the MCP status the session opened with; kept when the same job closes it. */
   mcp?: ThreadMcpStatus;
+  /** thread-mcp US-005: advisory server catalogs collected when this session opened. */
+  mcpCatalog?: Record<string, ThreadMcpCatalogEntry>;
+}
+
+export interface ThreadMcpCatalogResource { uri: string; name: string; description?: string; mimeType?: string }
+export interface ThreadMcpCatalogPromptArgument { name: string; description?: string; required: boolean }
+export interface ThreadMcpCatalogPrompt { name: string; description?: string; arguments: ThreadMcpCatalogPromptArgument[] }
+export interface ThreadMcpCatalogEntry {
+  at: string;
+  resources: ThreadMcpCatalogResource[];
+  prompts: ThreadMcpCatalogPrompt[];
+  truncated?: true;
 }
 
 /**
@@ -240,12 +252,24 @@ export interface ChatMessageImage {
   expired: boolean;
 }
 
+/**
+ * thread-mcp-composer US-006: the notes the runner reported for one user message's expanded input — the prompt it
+ * rendered (when the input was one) and the `@server:uri` mentions it expanded, in the runner's own order. Only the
+ * notes cross this shape: the expanded body the model read is never stored in the API.
+ */
+export interface ChatMessageInputExpansion {
+  prompt?: { serverId: string; name: string };
+  mentions: { ref: string; status: string; note: string }[];
+}
+
 export interface ChatMessageRecord {
   id: string; seq: number; jobId: string | null; turnId: string | null; role: string; authorUserId: string | null;
   clientMessageId: string | null; content: string; toolSummary: unknown; status: string; errorReason: string | null;
   usage: unknown; costUsd: string | null; costSource: string | null; createdAt: Date;
   /** The message's images in `position` order; `[]` when it carries none. */
   images: ChatMessageImage[];
+  /** The notes the runner reported for this message's expanded input; null when no `input_expanded` line named it. */
+  inputExpansion?: ChatMessageInputExpansion | null;
 }
 
 /** Which threads a lookup may see: a project's REPO and PROJECT threads, or one user's WORKSPACE threads. */

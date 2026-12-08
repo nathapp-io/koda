@@ -3,7 +3,7 @@ import { ApiError } from '~/composables/useApi'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 import type { ThreadEventHandlers } from '~/lib/thread-event-stream'
 import { createThreadController, type ThreadController } from '~/lib/thread-controller'
-import type { ChatMessageDto, ThreadDetailDto } from '~/lib/thread-types'
+import type { ChatMessageDto, ChatMessageInputExpansion, ThreadDetailDto } from '~/lib/thread-types'
 
 const THREAD_PATH = '/projects/web/threads/th1'
 const MESSAGES_PATH = '/projects/web/threads/th1/messages'
@@ -1582,5 +1582,74 @@ describe('US-007 thread-steer: queued input and discarding a waiting message', (
     expect(h.messageCalls().length).toBe(readsBefore + 1)
     // The cursor starts before the queued message, so the refetch can see its new status.
     expect(h.get).toHaveBeenCalledWith(MESSAGES_PATH, { query: { afterSeq: '1', limit: '200' } })
+  })
+})
+
+/**
+ * Branch fix B2: the notes a turn's expansion reported (`input_expanded` → `ChatMessage.inputExpansion`) arrive as a
+ * `message` event naming the person's own message — a row the runner completed before the expansion answered. That row
+ * sits at or below the refresh cursor, so a tail-only refresh never carried it and the page kept `inputExpansion: null`
+ * until a full reload. The event's own message id now drives a re-read of that row, through the same merge as any read.
+ */
+describe('branch fix B2: an expansion message event refreshes the row it names', () => {
+  const EXPANSION: ChatMessageInputExpansion = { mentions: [{ ref: 'docs://intro', status: 'attached', note: '12 lines' }] };
+
+  /** A thread whose user message is already complete while its turn still streams; `annotate()` stores the notes. */
+  function expansionServer(): { get: jest.Mock; annotate: () => void } {
+    const rows = new Map<string, ChatMessageDto>([
+      ['u1', message({ id: 'u1', seq: 1, role: 'user', status: 'complete', content: 'see @docs:docs://intro' })],
+      ['a1', message({ id: 'a1', seq: 2, status: 'streaming', content: 'reading' })],
+    ]);
+    const get = jest.fn(async (path: string, options?: { query?: { afterSeq?: string; limit?: string } }) => {
+      if (path === THREAD_PATH) return thread()
+      if (path === MESSAGES_PATH) {
+        const after = Number(options?.query?.afterSeq ?? '0')
+        const limit = Number(options?.query?.limit ?? PAGE)
+        return { items: [...rows.values()].filter(row => row.seq > after).sort((a, b) => a.seq - b.seq).slice(0, limit) }
+      }
+      throw new Error(`unexpected path ${path}`)
+    })
+    const annotate = (): void => {
+      const row = rows.get('u1')
+      if (row === undefined) throw new Error('the user row vanished from the wire')
+      rows.set('u1', { ...row, inputExpansion: EXPANSION })
+    }
+    return { get, annotate }
+  }
+
+  test('B2: the notes land on the completed message, which the tail refresh cannot carry', async () => {
+    const server = expansionServer()
+    const h = makeHarness({ get: server.get })
+    await h.ctl.load()
+    h.ctl.start()
+    expect(h.ctl.messages.value.find(row => row.id === 'u1')?.inputExpansion ?? null).toBeNull()
+
+    // The API folded the runner's `input_expanded` line onto u1 and published u1's message event.
+    server.annotate()
+    h.handlers.onMessage?.({ id: 'e1', threadId: 'th1', at: '2026-10-14T00:00:01.000Z', type: 'message', messageId: 'u1' })
+    await settle()
+
+    expect(h.ctl.messages.value.find(row => row.id === 'u1')?.inputExpansion).toEqual(EXPANSION)
+    // The cursor starts at the streaming turn (seq 2), so the tail read covers seq > 1 only: u1 takes its own read.
+    expect(h.messageCalls()).toEqual([
+      [MESSAGES_PATH, { query: { afterSeq: '0', limit: '200' } }],
+      [MESSAGES_PATH, { query: { afterSeq: '1', limit: '200' } }],
+      [MESSAGES_PATH, { query: { afterSeq: '0', limit: '1' } }],
+    ])
+  })
+
+  test('B2: a message event for a row already past the cursor adds no extra read', async () => {
+    const server = expansionServer()
+    const h = makeHarness({ get: server.get })
+    await h.ctl.load()
+    h.ctl.start()
+    const before = h.messageCalls().length
+
+    h.handlers.onMessage?.({ id: 'e2', threadId: 'th1', at: '2026-10-14T00:00:01.000Z', type: 'message', messageId: 'a1' })
+    await settle()
+
+    // The streaming row sits past the cursor, so the tail read is all it needs.
+    expect(h.messageCalls().length).toBe(before + 1)
+    expect(h.get).toHaveBeenLastCalledWith(MESSAGES_PATH, { query: { afterSeq: '1', limit: '200' } })
   })
 })

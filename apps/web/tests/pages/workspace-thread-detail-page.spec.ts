@@ -148,8 +148,8 @@ const MARKERS: Record<string, Component> = {
   FleetThreadsThreadKodaToolsNotice: marker('page-thread-koda-tools-notice'),
   ThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath', 'discardAuthority']),
   FleetThreadsThreadTimeline: marker('page-thread-timeline', ['slug', 'imageBasePath', 'discardAuthority']),
-  ThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages', 'turnRunning', 'backendKind', 'hasWaitingMessage']),
-  FleetThreadsThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages', 'turnRunning', 'backendKind', 'hasWaitingMessage']),
+  ThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages', 'turnRunning', 'backendKind', 'hasWaitingMessage', 'mcpCatalog']),
+  FleetThreadsThreadComposer: marker('page-thread-composer', ['composerState', 'showStop', 'send', 'uploadPath', 'canUploadImages', 'turnRunning', 'backendKind', 'hasWaitingMessage', 'mcpCatalog']),
   ThreadActionBar: marker('page-thread-action-bar'),
   FleetThreadsThreadActionBar: marker('page-thread-action-bar'),
   ThreadStaleBanner: marker('page-thread-stale-banner'),
@@ -467,6 +467,16 @@ describe('US-002: workspace thread cap wiring', () => {
     const m = mountPage({ thread: workspaceThread({ maxCostUsd: '0.5' }) })
     await m.settle()
     expect(markerProp(m.app, 'page-thread-controls', 'maxCostUsd')).toBe('0.5')
+    m.app.unmount()
+  })
+})
+
+describe('US-020 workspace MCP catalog wiring', () => {
+  test('AC-3: native workspace thread passes session catalog to composer', async () => {
+    const catalog = { docs: { at: 'now', resources: [], prompts: [] } }
+    const m = mountPage({ thread: workspaceThread({ session: { jobId:'j1', state:'live', resumed:false, contextReset:false, reason:null, at:'', mcpCatalog:catalog } }) })
+    await m.settle()
+    expect(markerProp(m.app, 'page-thread-composer', 'mcpCatalog')).toEqual(catalog)
     m.app.unmount()
   })
 })

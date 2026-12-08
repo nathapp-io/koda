@@ -10,6 +10,7 @@ import {
   PROJECT_MCP_REPOSITORY,
   PROJECT_MCP_SERVERS_MAX,
   hasProjectMcpToolSeparator,
+  isProjectMcpTransport,
   isReservedProjectMcpServerId,
   matchesProjectMcpServerIdPattern,
   type IProjectMcpServerRepository,
@@ -68,6 +69,7 @@ export class ProjectMcpService {
    */
   async create(projectId: string, body: CreateProjectMcpServerBody): Promise<ProjectMcpServerDto> {
     this.assertServerId(body.serverId);
+    this.assertTransport(body.transport);
     await this.assertConfiguration(body.url, body);
     const created = await this.audit.audited(
       async () => {
@@ -83,6 +85,7 @@ export class ProjectMcpService {
             ...(body.headers === undefined ? {} : { headers: body.headers }),
             ...(body.tokenHeader === undefined ? {} : { tokenHeader: body.tokenHeader }),
             ...(body.tokenScheme === undefined ? {} : { tokenScheme: body.tokenScheme }),
+            ...(body.transport === undefined ? {} : { transport: body.transport }),
             ...(body.allowedTools === undefined ? {} : { allowedTools: body.allowedTools }),
             ...(body.timeoutMs === undefined ? {} : { timeoutMs: body.timeoutMs }),
             ...(body.enabled === undefined ? {} : { enabled: body.enabled }),
@@ -113,6 +116,7 @@ export class ProjectMcpService {
    * just set — are refused against the state the write sees.
    */
   async update(projectId: string, serverId: string, patch: UpdateProjectMcpServerBody): Promise<ProjectMcpServerDto> {
+    this.assertTransport(patch.transport);
     const updated = await this.audit.audited(
       async () => {
         const current = await this.repository.lockByServerId(projectId, serverId);
@@ -122,7 +126,8 @@ export class ProjectMcpService {
         const endpointChanged = (patch.url !== undefined && patch.url !== current.url) ||
           (patch.headers !== undefined && !sameHeaders(patch.headers, current.headers)) ||
           (patch.tokenHeader !== undefined && patch.tokenHeader !== current.tokenHeader) ||
-          (patch.tokenScheme !== undefined && patch.tokenScheme !== current.tokenScheme);
+          (patch.tokenScheme !== undefined && patch.tokenScheme !== current.tokenScheme) ||
+          (patch.transport !== undefined && patch.transport !== current.transport);
         const persistedPatch: ProjectMcpServerPatch = endpointChanged
           ? { ...patch, approvedTools: {}, readOnlyTools: [], pendingTools: [], endpointChangedAt: new Date() }
           : patch;
@@ -241,6 +246,21 @@ export class ProjectMcpService {
     if (isReservedProjectMcpServerId(serverId)) {
       throw new ValidationAppException(field, 'projects.mcpServerIdReserved');
     }
+  }
+
+  /**
+   * thread-mcp US-002: the transport rule, enforced on the service as well as on the DTO.
+   *
+   * A body reaches {@link create} and {@link update} from the HTTP pipe, which runs the DTO, and from a replay
+   * path that re-parses a frozen body through the same DTO — but the service is the last gate either way, and a
+   * value the column would store must be one the assign projection can read. The answer is the DTO's own 400,
+   * naming the field, so both paths refuse identically.
+   *
+   * `undefined` is admitted: an absent transport is the column default, never a value.
+   */
+  private assertTransport(transport: unknown): void {
+    if (transport === undefined || isProjectMcpTransport(transport)) return;
+    throw new ValidationAppException({ field: 'transport', property: 'transport' }, 'common.validation.isIn');
   }
 
   private async assertConfiguration(

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AgentSession, EmbedderTool, SendInput, SessionEvent } from '@nathapp/nax-agent';
+import { validateImageAttachments, type AgentSession, type EmbedderTool, type SendInput, type SessionEvent } from '@nathapp/nax-agent';
 import { THREAD_LIMITS, type ChatThreadKind, type StateEventPayload, type ThreadAssign, type ThreadCommandType, type ThreadImageRef, type ThreadPublishedPr } from '@nathapp/fleet-protocol';
 import type { CredentialProvider, RepoCredentialProvider } from '../credentials/broker';
 import { buildProjectCodeTools, type ProjectCodePin } from './project-code/code-tools';
@@ -26,7 +26,7 @@ import { ThreadLivePublish, publishInputMutex, type ThreadPublishRequest } from 
 import { runThreadAction, type ThreadDiscardInput, type ThreadDiscardResult } from './thread-action-run';
 import { isTerminalState } from '../supervisor/transitions';
 import { ensureSkills as defaultEnsureSkills, type EnsureSkillsOptions } from './skill-fetch';
-import type { OpenThreadSessionOptions, SessionMcp, ThreadProviderKeys, ThreadWebInput } from './session-factory';
+import type { OpenThreadSessionOptions, SessionMcp, SessionMcpComposer, ThreadProviderKeys, ThreadWebInput } from './session-factory';
 import type { ThreadWorktreeLease, ThreadWorktreeOwners } from './thread-worktree-owners';
 import { ThreadEventWriter } from './thread-event-writer';
 import { ESTIMATE_PROVIDERS, estimateUsageCost, loadBundledCatalog, resolveEstimateRates } from './cost-estimate';
@@ -40,6 +40,7 @@ import { buildProjectThreadTools, buildThreadTools } from './tools';
 import { createThreadExposureStore, type ThreadExposureStore } from './web/exposure-store';
 import { prepareThreadWeb, trackThreadWeb, type TrackedThreadWeb, type ThreadWebOpened } from './web/thread-web-run';
 import { buildJobMcpInput, type RepoMcpReader } from './mcp/job-mcp-input';
+import { expandMcpMentions, prepareMcpPrompt } from '@nathapp/nax-agent/mcp';
 import type { ThreadMcpInput } from './mcp/session-mcp';
 
 /** The thread stream file, inside the job's own `.jobs/<jobId>` directory. */
@@ -334,6 +335,8 @@ export class ThreadJobRun {
    * closing, which is why it is cleared there and not before.
    */
   private sessionMcp: SessionMcp | null = null;
+  /** US-011: session-scoped MCP access handles for subsequent composer turns. */
+  private sessionMcpComposer: SessionMcpComposer | null = null;
   /** Cost is the sum of `usage.costUsd` over the whole job (a `turn_end.costUsd` repeats its turn's usage). */
   private spent = 0;
   private maxCostUsd = Number.POSITIVE_INFINITY;
@@ -511,7 +514,10 @@ export class ThreadJobRun {
     // thread-mcp US-015: the pool belongs to the run from here on, so the halted and cancelled branches below — which
     // close a session the run never adopts — close it with them through `startSessionClose`. A failed open carries no
     // pool: the factory closed the one it built before answering (US-014).
-    if (opened.ok) this.sessionMcp = opened.mcp ?? null;
+    if (opened.ok) {
+      this.sessionMcp = opened.mcp ?? null;
+      this.sessionMcpComposer = opened.mcp?.composer ?? null;
+    }
     if (this.halted) {
       // There is no close of the run's own to await: the session `open` resolved is closed then, unawaited, so a
       // hung `close()` cannot block `start` — the `abandon` that halted this run has already returned.
@@ -546,7 +552,7 @@ export class ThreadJobRun {
     this.openStartupWindow();
     this.events.transition('RUNNING', undefined, { pid: null, pgid: null, branch: null });
     await this.createStream(thread, opened.resumed, prepared.stale === true);
-    this.writeMcpStatus(opened);
+    this.writeMcpStatus(opened, thread.backend.kind === 'native');
     this.writeTodoList(thread, opened);
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
     this.livePublish = new ThreadLivePublish({
@@ -619,7 +625,10 @@ export class ThreadJobRun {
       ...(mcp === undefined ? {} : { mcp }),
     });
     // thread-mcp US-015: the pool goes with the session on every path below, as on the REPO path.
-    if (opened.ok) this.sessionMcp = opened.mcp ?? null;
+    if (opened.ok) {
+      this.sessionMcp = opened.mcp ?? null;
+      this.sessionMcpComposer = opened.mcp?.composer ?? null;
+    }
     if (this.halted) {
       if (opened.ok) this.startSessionClose(opened.session);
       return;
@@ -649,7 +658,7 @@ export class ThreadJobRun {
     this.openStartupWindow();
     this.events.transition('RUNNING', undefined, { pid: null, pgid: null, branch: null });
     await this.createStream(thread, opened.resumed, false);
-    this.writeMcpStatus(opened);
+    this.writeMcpStatus(opened, thread.backend.kind === 'native');
     this.writeTodoList(thread, opened);
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
     this.startHeartbeat();
@@ -806,9 +815,12 @@ export class ThreadJobRun {
    * thread-mcp US-015: the session's fixed MCP status, written once right after `session_started`. A session that
    * opened without MCP (no input, or a build US-014 degraded to a warning) writes no line at all.
    */
-  private writeMcpStatus(opened: Extract<ThreadOpenResult, { ok: true }>): void {
+  private writeMcpStatus(opened: Extract<ThreadOpenResult, { ok: true }>, native: boolean): void {
     if (opened.mcp === undefined) return;
     this.writer?.mcpStatus(opened.mcp.status);
+    if (native) {
+      for (const entry of opened.mcp.catalog ?? []) this.writer?.mcpCatalog(entry);
+    }
   }
 
   /** Writes the current restored plan, or clears an earlier session's plan on a fresh open. */
@@ -1181,18 +1193,29 @@ export class ThreadJobRun {
    * re-armed, so the person can resend without the images or pick a model that reads them.
    *
    * B3: the turn has a lifetime of its own (`turnAbort`), apart from the run's. `THREAD_STOP_TURN` ends it wherever
-   * it stands — during the model question or the image reads — while the run and its session stay open for the next
-   * input. A turn stopped while its images were being read writes nothing and sends nothing: the person asked for no
-   * turn, so there is no refusal to report.
+   * it stands — during the model question, the image reads or the expansion — while the run and its session stay open
+   * for the next input. A turn stopped while it was still preparing writes no turn line and sends nothing: the person
+   * asked for no turn, so there is no refusal to report. It does end with a line of its own (`turn_stopped`), because
+   * the API reads a turn's ending from a line and asks for the thread's waiting check on it — without one, a follow-up
+   * queued behind the stopped turn waits for the sweep instead of starting.
+   *
+   * US-013: the text this turn sends is the TYPED text expanded — a mention turn sends the resource bodies nax attaches
+   * to it — while what the web-exposure tracker records above is the typed text alone: a body must not teach the
+   * thread that it may fetch the URLs the body happens to carry.
+   *
+   * `input_consumed` acknowledges taking the message before recording its typed text and preparing its MCP content
+   * or images. It is written once, even if preparation is later stopped or refuses to send.
    */
   private async runTurn(messageId: string, text: string, images?: readonly ThreadImageRef[]): Promise<void> {
     const session = this.session;
     const writer = this.writer;
     if (session === null || writer === null) return;
     const turn = new AbortController();
-    // Only a turn carrying images is held before its send, so only that turn is stopped by the fence below: a
-    // text-only turn reaches the session in this same tick, and a stop on it stays the session's own cancel.
+    // US-013: the fence below guards a turn whose send was deferred by an asynchronous step — the expansion, the
+    // image reads, or both. A turn with neither reaches the session in this same tick, so a stop that lands on it
+    // stays the session's own cancel, exactly as before.
     const imagesPending = images !== undefined && images.length > 0;
+    let heldBeforeSend = imagesPending;
     this.turnAbort = turn;
     this.turnRunning = true;
     this.stopIdle();
@@ -1204,28 +1227,108 @@ export class ThreadJobRun {
       // just given without asking. Only message text reaches here — model output and tool results never do — and a
       // thread with no exposure records nothing.
       this.trackedWeb?.recordMessage(text);
+      let sendText = text;
+      let promptRefusal: string | undefined;
+      let promptImages: SendInput['images'] = undefined;
+      let refusalCode: 'images_refused' | 'mcp_prompt_refused' = 'images_refused';
+      let expansionLine: {
+        messageId: string;
+        prompt?: { serverId: string; name: string };
+        mentions: Array<{ ref: string; status: string; note: string }>;
+      } | undefined;
+      if (this.sessionMcpComposer !== null) {
+        // US-013: the expansion is an asynchronous step in front of the send, so this turn too is held by it: a stop
+        // that lands while a resource body is being read discards that answer instead of sending the turn with it.
+        heldBeforeSend = true;
+        const composer = this.sessionMcpComposer;
+        const promptMatch = /^\/(?<server>[^\s:]+):(?<prompt>\S+)(?:\s+(?<rest>[\s\S]*))?$/.exec(text);
+        const serverId = promptMatch?.groups?.['server'];
+        const prompt = promptMatch?.groups?.['prompt'];
+        if (promptMatch !== null && serverId !== undefined && prompt !== undefined && composer.prompts.ids.includes(serverId)) {
+          const prepared = await prepareMcpPrompt({
+            serverId,
+            prompt,
+            rest: promptMatch.groups?.['rest'] ?? '',
+            prompts: composer.prompts,
+            cwd: composer.workdir,
+            model: composer.model,
+            acceptsImages: () => session.acceptsImages?.() ?? Promise.resolve(false),
+          });
+          if ('notice' in prepared) {
+            promptRefusal = sanitizeDiagnostic(prepared.notice);
+            refusalCode = 'mcp_prompt_refused';
+          } else {
+            sendText = prepared.message;
+            promptImages = prepared.images;
+            expansionLine = { messageId, prompt: { serverId, name: prompt }, mentions: [] };
+          }
+        } else {
+          const expanded = await expandMcpMentions(text, {
+            workdir: composer.workdir,
+            resources: {
+              ids: composer.resources.ids,
+              entries: (...args) => composer.resources.entries(...args),
+              async read(...args) {
+                const answer = await composer.resources.read(...args);
+                // nax cuts refusal text before returning a note. Redact first so a long local path (or secret)
+                // cannot be cut into a prefix that the stream writer's diagnostic sanitizer no longer recognizes.
+                return answer.isError ? { ...answer, content: sanitizeDiagnostic(answer.content) } : answer;
+              },
+            },
+          });
+          if (expanded.records.length > 0) {
+            sendText = expanded.message;
+            expansionLine = {
+              messageId,
+              mentions: expanded.records.map((record) => ({ ref: record.path, status: record.status, note: record.note })),
+            };
+          }
+        }
+      }
       // US-012: the images are read before the session is asked to send, so a model that cannot read them, a read
       // the API refuses and bytes that do not match their checksum all refuse the turn instead of dropping them.
-      const plan = await this.turnSendPlan(session, images, turn.signal);
+      let plan: TurnSendPlan = promptRefusal === undefined
+        ? await this.turnSendPlan(session, images, turn.signal)
+        : { ok: false, reason: promptRefusal };
+      if ('ok' in plan && plan.ok && promptImages !== undefined && promptImages.length > 0) {
+        const combined = [...(plan.input?.images ?? []), ...promptImages];
+        const invalid = validateImageAttachments(combined);
+        if (invalid !== undefined) {
+          // The prompt's own images are already prepared by nax; a combined-list refusal uses the same public prefix.
+          promptRefusal = `images not sent: ${invalid}`;
+          refusalCode = 'images_refused';
+          plan = { ok: false, reason: promptRefusal };
+        } else {
+          plan = { ok: true, input: { images: combined } };
+        }
+      }
       // Fix round 1 (F1): a run that stopped while the plan was being made reads nothing for it and has nothing left
       // to re-arm.
       if (!this.accepting()) return;
-      // A stop that ended this turn's image preparation refuses to send it; the tail below re-arms the idle timer, so
-      // the session takes the next input the way it does after any finished turn. A halt or a close during the read
-      // is already fenced by `accepting()` above.
-      const stoppedByTurn = imagesPending && turn.signal.aborted;
-      if (!stoppedByTurn && !('stopped' in plan)) {
+      // A stop that landed while this turn was still preparing refuses to send it — whether what stood in front of the
+      // send was the expansion or the image reads; the tail below re-arms the idle timer, so the session takes the next
+      // input the way it does after any finished turn. Nothing is sent for it and there is no refusal and no
+      // `input_expanded` note, because the person asked for no turn. A halt or a close during the preparation is
+      // already fenced by `accepting()` above.
+      const stoppedByTurn = heldBeforeSend && turn.signal.aborted;
+      // Branch fix B3: a preparation that ended this way writes no turn line at all, so the API — which reads a turn's
+      // ending from `turn_end` — would never ask for the thread's waiting check again. A follow-up the person queued
+      // while the first message was still in flight would then wait for the minute-scale sweep or the session's own
+      // end. This line is that ending, and nothing else: no assistant turn, no refusal, no notes.
+      if ('stopped' in plan || stoppedByTurn) writer.turnStopped(messageId);
+      else {
+        if (expansionLine !== undefined) writer.inputExpanded(expansionLine);
         if (plan.ok) {
           // Session adapters may return the stream directly or resolve it asynchronously; await handles both forms.
           // A resolved void means the adapter has no more events for this turn, not a failed session.
-          const stream = plan.input === undefined ? await session.send(text) : await session.send(text, plan.input);
+          const stream = plan.input === undefined ? await session.send(sendText) : await session.send(sendText, plan.input);
           if (stream !== undefined && stream !== null) for await (const event of stream) {
             if (!this.accepting()) break;
             this.consume(event, writer);
           }
           if (this.accepting()) writer.flush();
         } else {
-          this.refuseTurn(writer, session.id, plan.reason);
+          this.refuseTurn(writer, session.id, refusalCode, plan.reason);
         }
       }
     } catch (error) {
@@ -1274,7 +1377,7 @@ export class ThreadJobRun {
    * assistant message: a `turn_start` and its `turn_end`, sharing a fresh turn id, with no output, zero usage and no
    * cost. Nothing is thrown and the session is left open — the person resends, or picks a model that reads images.
    */
-  private refuseTurn(writer: ThreadEventWriter, sessionId: string, reason: string): void {
+  private refuseTurn(writer: ThreadEventWriter, sessionId: string, code: 'images_refused' | 'mcp_prompt_refused', reason: string): void {
     const turnId = randomUUID();
     const at = this.deps.now().toISOString();
     writer.event({ type: 'turn_start', sessionId, turnId, at, metadata: {} });
@@ -1287,7 +1390,7 @@ export class ThreadJobRun {
       output: '',
       usage: { inputTokens: 0, outputTokens: 0 },
       costUsd: 0,
-      error: { code: 'images_refused', message: reason },
+      error: { code, message: reason },
       metadata: {},
     });
   }

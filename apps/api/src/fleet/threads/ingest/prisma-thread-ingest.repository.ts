@@ -19,11 +19,12 @@ import {
   appendPendingApproval, readPendingApprovals, removePendingApproval, type ThreadPendingApproval,
 } from '../domain/pending-approvals';
 import { ACTIVE_STATES, isTerminal } from '../../jobs/job-state';
-import type { ApprovalRequestedThreadLine, AssistantThreadLine, McpStatusThreadLine, QuestionThreadLine, SessionThreadLine, SteerResultThreadLine, ThreadLine, TodoListThreadLine, ToolThreadLine, UsageThreadLine } from './thread-line';
+import type { ApprovalRequestedThreadLine, AssistantThreadLine, InputExpandedThreadLine, McpStatusThreadLine, QuestionThreadLine, SessionThreadLine, SteerResultThreadLine, ThreadLine, TodoListThreadLine, ToolThreadLine, UsageThreadLine } from './thread-line';
 import { writeLinePatch, type WriteFoldPatch, type WriteLine } from './thread-write-fold';
 import { foldMcpStatusLine, mcpStatusOf } from './mcp-status-fold';
 import { ProjectMcpService } from '../../../projects/mcp/project-mcp.service';
-import type { ThreadMcpStatus, ThreadTodos } from '../domain/chat-thread.domain';
+import type { ChatMessageInputExpansion, ThreadMcpCatalogEntry, ThreadMcpStatus, ThreadTodos } from '../domain/chat-thread.domain';
+import { THREAD_MCP_CATALOG_LIMITS } from '../../common/thread-jobs';
 import {
   upsertInformationalQuestion, upsertToolSummary, type ToolSummaryEntry,
 } from './tool-summary';
@@ -36,7 +37,24 @@ const UNFOLDED_STREAM_LIMIT = 200;
 const QUESTION_TEXT_MAX = 2048;
 
 /** A ThreadSession as stored in `ChatThread.session` (the API `session` JSON). */
-interface StoredSession { jobId: string; state: 'live' | 'closed' | 'failed'; resumed: boolean; contextReset: boolean; reason: string | null; at: string; stale?: true; kodaToolsUnavailableOn?: string; projectCodeUnavailableOn?: string; mcp?: ThreadMcpStatus }
+interface StoredSession { jobId: string; state: 'live' | 'closed' | 'failed'; resumed: boolean; contextReset: boolean; reason: string | null; at: string; stale?: true; kodaToolsUnavailableOn?: string; projectCodeUnavailableOn?: string; mcp?: ThreadMcpStatus; mcpCatalog?: Record<string, ThreadMcpCatalogEntry> }
+
+/** JSONB rejects lone UTF-16 surrogates; replace malformed code units while preserving valid pairs. */
+function wellFormedJsonString(value: string): string {
+  let result = '';
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        result += value[index] + value[index + 1];
+        index += 1;
+      } else result += '\uFFFD';
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) result += '\uFFFD';
+    else result += value[index];
+  }
+  return result;
+}
 
 /** Reads a message's stored `toolSummary` (JSON, written only by this fold) as its typed entries. */
 const readSummary = (json: Prisma.JsonValue | null): ToolSummaryEntry[] => (json as unknown as ToolSummaryEntry[] | null) ?? [];
@@ -123,6 +141,8 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
         const changedTurns = new Set<string>();
         const messageEventTurns = new Set<string>();
         const messageIds = new Set<string>();
+        /** thread-mcp-composer US-006: the batch's expansion notes, folded in one pass once the loop is done (M2). */
+        const expandedNotes: InputExpandedThreadLine[] = [];
         const deltaText = new Map<string, string>();
         const resetTurns = new Set<string>();
         const questions: Array<{ requestId: string; text: string }> = [];
@@ -139,6 +159,12 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
             if (line.type === 'input_consumed') {
               for (const consumed of await this.foldInputConsumed(threadId, line.messageId)) messageIds.add(consumed);
               messageIds.add(line.messageId);
+            }
+            // branch fix B3: a turn the person stopped before it was sent writes no `turn_end`, so this line is what says
+            // the turn is over. The thread's waiting check is what starts a follow-up queued behind it — without this,
+            // that message waited for the stranded-waiting sweep or the session's own end.
+            else if (line.type === 'turn_stopped') {
+              waitingCheck = threadId;
             }
             else if (isToolLine(line)) {
               const folded = await this.foldToolLine(threadId, line);
@@ -177,6 +203,17 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
               const publication = await this.foldWriteLine(batch, threadId, line);
               if (publication) publications.push(publication);
               threadChanged = true;
+            }
+            else if (line.type === 'mcp_catalog') {
+              if (await this.foldMcpCatalog(batch, threadId, line, stale)) threadChanged = true;
+            }
+            // thread-mcp-composer US-006: the notes the runner reported for one message's expanded input. They land on
+            // the named message when it is a `user` message of this thread; the message's own live event is what tells
+            // the open page to re-read it. A line naming an assistant message, another thread's message, or no message
+            // at all is skipped without a write. Branch fix M2: the lines are collected here and folded once, after the
+            // loop, so a batch of notes costs one write per message instead of a read and a write per line.
+            else if (line.type === 'input_expanded') {
+              expandedNotes.push(line);
             }
             else if (isMcpStatusLine(line)) {
               await this.foldMcpStatus(batch, job.projectId, threadId, line, stale, job.assignedAt);
@@ -228,6 +265,10 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
               }
             }
           }
+          // thread-mcp-composer US-006 (branch fix M2): the batch's `input_expanded` lines fold here, in one pass over
+          // the messages they name, instead of a read and a write per line inside the loop. Each written message joins
+          // the live events below, exactly as its own line did before.
+          for (const expanded of await this.foldInputExpanded(threadId, expandedNotes)) messageIds.add(expanded);
           if (costChanged) await this.rederiveCosts(batch, job, threadId, changedTurns);
         }
         await db.threadIngestCursor.upsert({
@@ -617,6 +658,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       ...(current?.stale === true ? { stale: true as const } : {}),
       // thread-mcp US-008: the status the session opened with outlives the session itself.
       ...(current?.mcp === undefined ? {} : { mcp: current.mcp }),
+      ...(current?.mcpCatalog === undefined ? {} : { mcpCatalog: current.mcpCatalog }),
       reason: line.reason,
       at,
     };
@@ -661,6 +703,86 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       ...(capabilities?.kodaTools === true ? {} : { kodaToolsUnavailableOn: runner.name }),
       ...(thread?.kind === 'PROJECT' && capabilities?.projectCode !== true ? { projectCodeUnavailableOn: runner.name } : {}),
     };
+  }
+
+  /** Fold one catalog only into the session owned by this current job attempt. */
+  private async foldMcpCatalog(
+    batch: ThreadIngestBatch,
+    threadId: string,
+    line: Extract<ThreadLine, { type: 'mcp_catalog' }>,
+    stale: boolean,
+  ): Promise<boolean> {
+    if (stale) return false;
+    const db = this.prisma.client;
+    const previous = (await db.chatThread.findUnique({ where: { id: threadId }, select: { session: true } }))?.session as unknown as StoredSession | null | undefined;
+    if (previous?.jobId !== batch.jobId) return false;
+    const catalog = previous.mcpCatalog ?? {};
+    const serverId = wellFormedJsonString(line.serverId);
+    if (!Object.hasOwn(catalog, serverId) && Object.keys(catalog).length >= THREAD_MCP_CATALOG_LIMITS.maxServers) return false;
+    const entry: ThreadMcpCatalogEntry = {
+      at: wellFormedJsonString(line.at),
+      resources: line.resources.map((resource) => ({
+        uri: wellFormedJsonString(resource.uri),
+        name: wellFormedJsonString(resource.name),
+        ...(resource.description === undefined ? {} : { description: wellFormedJsonString(resource.description) }),
+        ...(resource.mimeType === undefined ? {} : { mimeType: wellFormedJsonString(resource.mimeType) }),
+      })),
+      prompts: line.prompts.map((prompt) => ({
+        name: wellFormedJsonString(prompt.name),
+        ...(prompt.description === undefined ? {} : { description: wellFormedJsonString(prompt.description) }),
+        arguments: prompt.arguments.map((argument) => ({
+          name: wellFormedJsonString(argument.name),
+          ...(argument.description === undefined ? {} : { description: wellFormedJsonString(argument.description) }),
+          required: argument.required,
+        })),
+      })),
+      ...(line.truncated === true ? { truncated: true as const } : {}),
+    };
+    const session: StoredSession = { ...previous, mcpCatalog: { ...catalog, [serverId]: entry } };
+    await db.chatThread.update({ where: { id: threadId }, data: { session: session as unknown as Prisma.InputJsonValue } });
+    return true;
+  }
+
+  /**
+   * thread-mcp-composer US-006: stores the notes an `input_expanded` line reported on the message it names. Only a
+   * `user` message of this thread takes them: an assistant message, another thread's message, or an id no message has
+   * is skipped without a write, so a foreign or stale line can never annotate someone else's transcript. The line's
+   * value is written whole (a later line replaces an earlier one) and the typed message content is never touched.
+   *
+   * Every string goes through `wellFormedJsonString` for the reason the catalog fold does: JSONB refuses an unpaired
+   * surrogate, so one such value would fail the fold transaction and every line in it.
+   *
+   * Branch fix M2: the whole batch folds in one call. A line's candidate value is built as the loop reads it, so the
+   * write per distinct message is the only round trip left — each write names the thread and the `user` role in its own
+   * filter, which is what fences a foreign message out without a read to compare against. Answers the messages written,
+   * which is what publishes their `message` live events.
+   */
+  private async foldInputExpanded(threadId: string, lines: readonly InputExpandedThreadLine[]): Promise<string[]> {
+    if (lines.length === 0) return [];
+    const db = this.prisma.client;
+    // A later line for the same message replaces an earlier one, exactly as folding them one at a time did.
+    const notes = new Map<string, ChatMessageInputExpansion>();
+    for (const line of lines) {
+      notes.set(line.messageId, {
+        ...(line.prompt === undefined ? {} : { prompt: {
+          serverId: wellFormedJsonString(line.prompt.serverId), name: wellFormedJsonString(line.prompt.name),
+        } }),
+        mentions: line.mentions.map((mention) => ({
+          ref: wellFormedJsonString(mention.ref),
+          status: wellFormedJsonString(mention.status),
+          note: wellFormedJsonString(mention.note),
+        })),
+      });
+    }
+    const written: string[] = [];
+    for (const [messageId, expansion] of notes) {
+      const { count } = await db.chatMessage.updateMany({
+        where: { id: messageId, threadId, role: 'user' },
+        data: { inputExpansion: expansion as unknown as Prisma.InputJsonValue },
+      });
+      if (count > 0) written.push(messageId);
+    }
+    return written;
   }
 
   /**

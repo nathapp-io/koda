@@ -12,7 +12,7 @@ const { t } = useI18n()
 const { permissions } = useProjectPermissions(props.slug)
 const can = (key: string) => permissions.value.has(key)
 const { confirm } = useConfirm()
-interface McpServer { serverId: string; url: string; headers: Record<string,string>; tokenHeader: string | null; tokenScheme: string | null; allowedTools: string[] | null; timeoutMs: number; enabled: boolean; instructions: string | null; approvedTools: Record<string,string>; readOnlyTools: string[]; pendingTools: Array<{ name: string; reason: string; schemaHash: string; description: string; at: string }>; updatedAt: string }
+interface McpServer { serverId: string; transport?: 'http' | 'sse'; url: string; headers: Record<string,string>; tokenHeader: string | null; tokenScheme: string | null; allowedTools: string[] | null; timeoutMs: number; enabled: boolean; instructions: string | null; approvedTools: Record<string,string>; readOnlyTools: string[]; pendingTools: Array<{ name: string; reason: string; schemaHash: string; description: string; at: string }>; updatedAt: string }
 
 /**
  * The two `tokenScheme` values the API accepts (`apps/api/src/projects/mcp/project-mcp.domain.ts`). The selector
@@ -26,8 +26,8 @@ const DEFAULT_TOKEN_SCHEME: TokenScheme = 'bearer'
 const schemeFrom = (value: string): TokenScheme => TOKEN_SCHEME.catch(DEFAULT_TOKEN_SCHEME).parse(value)
 
 /** The form's own shape: every field is text, a checkbox or the scheme selector; the tool filter is a name list. */
-interface McpForm { serverId: string; url: string; headers: string; tokenHeader: string; tokenScheme: TokenScheme; allTools: boolean; allowedTools: string[]; timeoutMs: string; enabled: boolean; instructions: string }
-const emptyForm = (): McpForm => ({ serverId:'', url:'', headers:'{}', tokenHeader:'', tokenScheme:DEFAULT_TOKEN_SCHEME, allTools:true, allowedTools:[], timeoutMs:'30000', enabled:true, instructions:'' })
+interface McpForm { serverId: string; url: string; transport: 'http' | 'sse'; headers: string; tokenHeader: string; tokenScheme: TokenScheme; allTools: boolean; allowedTools: string[]; timeoutMs: string; enabled: boolean; instructions: string }
+const emptyForm = (): McpForm => ({ serverId:'', url:'', transport:'http', headers:'{}', tokenHeader:'', tokenScheme:DEFAULT_TOKEN_SCHEME, allTools:true, allowedTools:[], timeoutMs:'30000', enabled:true, instructions:'' })
 
 const servers = ref<McpServer[]>([])
 const busy = ref(false)
@@ -100,7 +100,7 @@ function edit(server: McpServer) {
   original.value = server
   editing.value = server.serverId
   form.value = {
-    serverId: server.serverId, url: server.url, headers: JSON.stringify(server.headers ?? {}),
+    serverId: server.serverId, url: server.url, transport: server.transport === 'sse' ? 'sse' : 'http', headers: JSON.stringify(server.headers ?? {}),
     tokenHeader: server.tokenHeader ?? '', tokenScheme: server.tokenScheme === 'raw' ? 'raw' : DEFAULT_TOKEN_SCHEME,
     allTools: server.allowedTools === null, allowedTools: [...(server.allowedTools ?? [])],
     timeoutMs: String(server.timeoutMs), enabled: server.enabled, instructions: server.instructions ?? '',
@@ -116,6 +116,7 @@ function createBody() {
   return {
     serverId: form.value.serverId,
     url: form.value.url,
+    ...(form.value.transport === 'sse' ? { transport: 'sse' } : {}),
     headers: headers(),
     tokenHeader: form.value.tokenHeader || null,
     tokenScheme: form.value.tokenScheme,
@@ -139,6 +140,7 @@ function patchBody(server: McpServer) {
   if (form.value.url !== server.url) patch.url = form.value.url
   if (!sameHeaders(nextHeaders, server.headers ?? {})) patch.headers = nextHeaders
   if ((form.value.tokenHeader || null) !== server.tokenHeader) patch.tokenHeader = form.value.tokenHeader || null
+  if (form.value.transport !== (server.transport === 'sse' ? 'sse' : 'http')) patch.transport = form.value.transport
   if (form.value.tokenScheme !== (server.tokenScheme === 'raw' ? 'raw' : DEFAULT_TOKEN_SCHEME)) patch.tokenScheme = form.value.tokenScheme
   if (toolsEdited.value) patch.allowedTools = allowedTools()
   if (Number(form.value.timeoutMs) !== server.timeoutMs) patch.timeoutMs = Number(form.value.timeoutMs)
@@ -192,6 +194,7 @@ async function remove(server: McpServer) {
       <label>{{ t('projects.settings.mcp.url') }}<input data-testid="mcp-server-url" :value="form.url" type="url" :disabled="busy" @input="form.url = ($event.target as HTMLInputElement).value"></label>
       <label>{{ t('projects.settings.mcp.headers') }}<textarea v-model="form.headers" :disabled="busy" /></label>
       <label>{{ t('projects.settings.mcp.tokenHeader') }}<input data-testid="mcp-token-header" :value="form.tokenHeader" :disabled="busy" @input="form.tokenHeader = ($event.target as HTMLInputElement).value"></label>
+      <label>{{ t('projects.settings.mcp.transport') }}<select data-testid="mcp-transport" :value="form.transport" :disabled="busy" @change="form.transport = ($event.target as HTMLSelectElement).value === 'sse' ? 'sse' : 'http'"><option value="http">{{ t('projects.settings.mcp.transportValues.http') }}</option><option value="sse">{{ t('projects.settings.mcp.transportValues.sse') }}</option></select></label>
       <label>{{ t('projects.settings.mcp.tokenScheme') }}<select data-testid="mcp-token-scheme" :value="form.tokenScheme" :disabled="busy" @change="form.tokenScheme = schemeFrom(($event.target as HTMLSelectElement).value)"><option v-for="scheme in TOKEN_SCHEMES" :key="scheme" :value="scheme">{{ t(`projects.settings.mcp.tokenSchemeValues.${scheme}`) }}</option></select></label>
       <label class="flex items-center gap-2"><input data-testid="mcp-all-tools" type="checkbox" :checked="form.allTools" :disabled="busy" @change="setAllTools(($event.target as HTMLInputElement).checked)"><span>{{ t('projects.settings.mcp.offerAllTools') }}</span></label>
       <fieldset class="space-y-2">

@@ -1,4 +1,4 @@
-import { parseThreadLine, type McpStatusThreadLine } from './thread-line';
+import { parseThreadLine, type McpCatalogThreadLine, type McpStatusThreadLine } from './thread-line';
 
 const HASH = '0123456789abcdef';
 const AT = '2026-10-14T01:00:00.000Z';
@@ -134,7 +134,7 @@ describe('parseThreadLine mcp_status lines (US-008)', () => {
     const parsed = asMcpStatus(parseThreadLine(JSON.stringify({
       type: 'mcp_status',
       at: AT,
-      servers: [serverEntry({ source: 'global' }), serverEntry({ transport: 'sse' }), serverEntry({ state: 'pending' }), serverEntry({ id: 'kept' })],
+      servers: [serverEntry({ source: 'global' }), serverEntry({ transport: 'ws' }), serverEntry({ state: 'pending' }), serverEntry({ id: 'kept' })],
       withheld: [],
     })));
 
@@ -148,5 +148,83 @@ describe('parseThreadLine mcp_status lines (US-008)', () => {
     })));
 
     expect(parsed.withheld.map(({ name }) => name)).toEqual(['write']);
+  });
+});
+
+function asMcpCatalog(parsed: ReturnType<typeof parseThreadLine>): McpCatalogThreadLine {
+  if (!('type' in parsed) || parsed.type !== 'mcp_catalog') throw new Error(`expected mcp_catalog, got ${JSON.stringify(parsed)}`);
+  return parsed;
+}
+
+const resource = (over: Record<string, unknown> = {}) => ({ uri: 'docs://intro', name: 'Intro', ...over });
+const promptArgument = (over: Record<string, unknown> = {}) => ({ name: 'path', required: true, ...over });
+const prompt = (over: Record<string, unknown> = {}) => ({ name: 'review', arguments: [promptArgument()], ...over });
+const catalogLine = (over: Record<string, unknown> = {}) => ({ type: 'mcp_catalog', at: AT, serverId: 'docs', resources: [resource()], prompts: [prompt()], ...over });
+
+describe('parseThreadLine mcp_catalog lines (US-004)', () => {
+  it('US-004 AC-1: accepts sse mcp_status transport', () => {
+    const parsed = asMcpStatus(parseThreadLine(JSON.stringify({ type: 'mcp_status', servers: [serverEntry({ transport: 'sse' })], withheld: [] })));
+    expect(parsed.servers[0]?.transport).toBe('sse');
+  });
+
+  it('US-004 AC-2: parses a valid catalog with resource and prompt exactly', () => {
+    const line = catalogLine();
+    expect(asMcpCatalog(parseThreadLine(JSON.stringify(line)))).toEqual(line);
+  });
+
+  it('US-004 AC-3: rejects a catalog without a string serverId', () => {
+    expect(asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine()))).serverId).toBe('docs');
+    expect(parseThreadLine(JSON.stringify(catalogLine({ serverId: 42 })))).toEqual({ bad: true });
+  });
+
+  it('US-004 AC-4: caps resources at 200', () => {
+    const resources = Array.from({ length: 250 }, (_, i) => resource({ uri: `docs://${i}` }));
+    expect(asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine({ resources })))).resources).toHaveLength(200);
+  });
+
+  it('US-004 AC-5: marks a catalog truncated when the resource cap removes rows', () => {
+    const resources = Array.from({ length: 250 }, (_, i) => resource({ uri: `docs://${i}` }));
+    expect(asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine({ resources })))).truncated).toBe(true);
+  });
+
+  it('US-004 AC-6: caps prompts at 100', () => {
+    const prompts = Array.from({ length: 120 }, (_, i) => prompt({ name: `prompt-${i}` }));
+    expect(asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine({ prompts })))).prompts).toHaveLength(100);
+  });
+
+  it('US-004 AC-7: caps prompt arguments at 16', () => {
+    const args = Array.from({ length: 20 }, (_, i) => promptArgument({ name: `arg-${i}` }));
+    expect(asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine({ prompts: [prompt({ arguments: args })] })))).prompts[0]?.arguments).toHaveLength(16);
+  });
+
+  it('US-004 AC-8: cuts resource uri to 1024 characters', () => {
+    expect(asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine({ resources: [resource({ uri: 'u'.repeat(2000) })] })))).resources[0]?.uri).toHaveLength(1024);
+  });
+
+  it('US-004 AC-9: cuts prompt name to 128 characters', () => {
+    expect(asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine({ prompts: [prompt({ name: 'p'.repeat(200) })] })))).prompts[0]?.name).toHaveLength(128);
+  });
+
+  it('US-004 AC-10: cuts resource description to 300 characters', () => {
+    expect(asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine({ resources: [resource({ description: 'd'.repeat(500) })] })))).resources[0]?.description).toHaveLength(300);
+  });
+
+  it('US-004 AC-11: drops malformed resource rows while keeping later valid rows', () => {
+    const parsed = asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine({ resources: [resource({ uri: 'a' }), { name: 'missing uri' }, resource({ uri: 'c' })] }))));
+    expect(parsed.resources.map(({ uri }) => uri)).toEqual(['a', 'c']);
+  });
+
+  it('US-004 AC-12: drops prompt arguments with a non-boolean required field', () => {
+    const parsed = asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine({ prompts: [prompt({ arguments: [promptArgument({ required: 'yes' })] })] }))));
+    expect(parsed.prompts[0]?.arguments).toEqual([]);
+  });
+
+  it('drops prompt rows whose required arguments field is absent or not an array', () => {
+    const parsed = asMcpCatalog(parseThreadLine(JSON.stringify(catalogLine({ prompts: [
+      { name: 'missing-arguments' },
+      { name: 'wrong-type-arguments', arguments: 'not-an-array' },
+      prompt(),
+    ] }))));
+    expect(parsed.prompts.map(({ name }) => name)).toEqual(['review']);
   });
 });

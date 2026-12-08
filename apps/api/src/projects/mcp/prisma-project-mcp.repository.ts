@@ -15,6 +15,7 @@ import {
   type ProjectMcpServer,
   type ProjectMcpServerPatch,
   type ProjectMcpTokenScheme,
+  type ProjectMcpTransport,
 } from './project-mcp.domain';
 
 /**
@@ -52,6 +53,7 @@ export class PrismaProjectMcpRepository
       headers: stringRecord(row.headers),
       tokenHeader: row.tokenHeader,
       tokenScheme: row.tokenScheme as ProjectMcpTokenScheme,
+      transport: transportOf(row.transport),
       allowedTools: stringList(row.allowedTools),
       timeoutMs: row.timeoutMs,
       enabled: row.enabled,
@@ -73,6 +75,7 @@ export class PrismaProjectMcpRepository
       headers: domain.headers as unknown as Prisma.InputJsonValue,
       tokenHeader: domain.tokenHeader,
       tokenScheme: domain.tokenScheme,
+      transport: domain.transport,
       allowedTools: jsonOrDbNull(domain.allowedTools),
       timeoutMs: domain.timeoutMs,
       enabled: domain.enabled,
@@ -89,6 +92,7 @@ export class PrismaProjectMcpRepository
     if (patch.headers !== undefined) data.headers = patch.headers as unknown as Prisma.InputJsonValue;
     if (patch.tokenHeader !== undefined) data.tokenHeader = patch.tokenHeader;
     if (patch.tokenScheme !== undefined) data.tokenScheme = patch.tokenScheme;
+    if (patch.transport !== undefined) data.transport = patch.transport;
     if (patch.allowedTools !== undefined) data.allowedTools = jsonOrDbNull(patch.allowedTools);
     if (patch.timeoutMs !== undefined) data.timeoutMs = patch.timeoutMs;
     if (patch.enabled !== undefined) data.enabled = patch.enabled;
@@ -172,6 +176,7 @@ export class PrismaProjectMcpRepository
         ...(data.headers === undefined ? {} : { headers: data.headers as unknown as Prisma.InputJsonValue }),
         tokenHeader: data.tokenHeader ?? null,
         ...(data.tokenScheme === undefined ? {} : { tokenScheme: data.tokenScheme }),
+        ...(data.transport === undefined ? {} : { transport: data.transport }),
         ...(data.allowedTools === undefined ? {} : { allowedTools: jsonOrDbNull(data.allowedTools) }),
         ...(data.timeoutMs === undefined ? {} : { timeoutMs: data.timeoutMs }),
         ...(data.enabled === undefined ? {} : { enabled: data.enabled }),
@@ -324,4 +329,15 @@ function pendingEntry(value: Prisma.JsonValue): PendingMcpToolEntry | null {
 /** A nullable tool list: SQL NULL for "no restriction", the array otherwise. */
 function jsonOrDbNull(value: string[] | null): Prisma.NullableJsonNullValueInput | Prisma.InputJsonValue {
   return value === null ? Prisma.DbNull : (value as unknown as Prisma.InputJsonValue);
+}
+
+/**
+ * thread-mcp US-002: the stored transport, read defensively.
+ *
+ * The column is unconstrained text, so a value this app did not write is not trusted: only `sse` is a transport
+ * other than the one every server spoke before the column existed, and anything else reads as `http` — the
+ * default a row without the value behaves as.
+ */
+function transportOf(value: string): ProjectMcpTransport {
+  return value === 'sse' ? 'sse' : 'http';
 }

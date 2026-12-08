@@ -2,6 +2,8 @@
 import type { ChatThreadKind, ThreadAgent, ThreadCommandType, ThreadWebSearchBackend } from '@nathapp/fleet-protocol';
 
 export type {
+  ThreadMcpCatalogResource, ThreadMcpCatalogPromptArgument, ThreadMcpCatalogPrompt, ThreadMcpCatalogLine,
+  ThreadInputExpandedMention, ThreadInputExpandedLine,
   AcpProbeError, AcpProbeErrorCode, ChatThreadKind, ProjectRepoAssign, ProjectRepoUnavailable,
   ThreadAction, ThreadAcpOffer, ThreadAgent, ThreadAnswerPayload, ThreadAssign, ThreadBackend, ThreadBackends, ThreadCommandType,
   ThreadMode, ThreadImageRef, ThreadInputPayload, ThreadPublishedPr, ThreadPrError, ThreadPublishPayload, ThreadSkill, ThreadSkillSource, ThreadSteerPayload, ThreadWebAssign, ThreadWebSearchBackend,
@@ -14,6 +16,21 @@ export const CHAT_THREAD_KINDS: readonly ChatThreadKind[] = ['REPO', 'PROJECT', 
 
 export const THREAD_STREAM = 'thread' as const;
 export const THREAD_STREAM_LIMITS = { lineMaxBytes: 65_536, streamMaxBytes: 209_715_200 } as const;
+
+/** Mirror of the package's THREAD_MCP_CATALOG_LIMITS; protocol.spec.ts pins runtime parity. */
+export const THREAD_MCP_CATALOG_LIMITS = {
+  lineMaxBytes: 60_000,
+  maxServers: 50,
+  maxResources: 200,
+  maxPrompts: 100,
+  maxArguments: 16,
+  nameMaxChars: 128,
+  uriMaxChars: 1024,
+  descriptionMaxChars: 300,
+} as const;
+
+/** Mirror of the package's THREAD_INPUT_EXPANDED_LIMITS. */
+export const THREAD_INPUT_EXPANDED_LIMITS = { maxMentions: 50, refMaxChars: 1200, noteMaxChars: 300 } as const;
 
 /** Runtime mirror of the package's THREAD_PR_LIMITS; thread-jobs.spec.ts pins them equal. */
 export const THREAD_PR_LIMITS = { maxBodyChars: 4000, maxUrlChars: 512, maxDetailChars: 500, maxNumber: 2_147_483_647 } as const;

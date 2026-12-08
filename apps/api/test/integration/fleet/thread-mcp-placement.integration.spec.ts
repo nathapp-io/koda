@@ -106,6 +106,39 @@ describeIntegration('thread MCP placement (US-007)', () => {
     });
   });
 
+  /**
+   * thread-mcp US-002: which transport a project server speaks, as the assign projection carries it. Only `sse` is
+   * projected — an `http` server's entry keeps the shape an older runner already understands, and the field is absent
+   * rather than `'http'`, because absent means streamable HTTP to every reader.
+   */
+  it("US-002 AC-9: findProjectMcp answers an enabled sse server's entry with transport sse", async () => {
+    const { project } = await projectWithRepo();
+    const serverId = next('sse-docs');
+    await prisma.projectMcpServer.create({ data: {
+      projectId: project.id, serverId, url: 'https://sse.example.com/mcp', transport: 'sse',
+    } });
+
+    const repository = new PrismaFleetJobRepository({ client: prisma } as never);
+    const result = await repository.findProjectMcp(project.id);
+
+    expect(result.servers).toHaveLength(1);
+    expect(result.servers[0]).toMatchObject({ id: serverId, transport: 'sse' });
+  });
+
+  it('US-002 AC-10: findProjectMcp answers an enabled http server an entry with no transport property', async () => {
+    const { project } = await projectWithRepo();
+    const serverId = next('http-docs');
+    await prisma.projectMcpServer.create({ data: {
+      projectId: project.id, serverId, url: 'https://docs.example/mcp', transport: 'http',
+    } });
+
+    const repository = new PrismaFleetJobRepository({ client: prisma } as never);
+    const result = await repository.findProjectMcp(project.id);
+
+    expect(result.servers).toHaveLength(1);
+    expect(result.servers[0]).not.toHaveProperty('transport');
+  });
+
   it('AC-10/AC-13: assigns enabled project MCP settings but never a credential value', async () => {
     const { project } = await projectWithRepo();
     const threadId = await createThread(project.slug);
@@ -126,6 +159,21 @@ describeIntegration('thread MCP placement (US-007)', () => {
     const payload = payloadFor(assigned, job.id);
     expect(payload.thread?.mcp?.servers[0]?.id).toBe(serverId);
     expect(JSON.stringify(payload)).not.toContain(ASSIGNMENT_SECRET);
+  });
+
+  it('US-003 AC-5: omits SSE from ASSIGN for a runner without threadMcpComposer', async () => {
+    const { project } = await projectWithRepo();
+    const threadId = await createThread(project.slug);
+    const httpId = next('http-docs');
+    const sseId = next('sse-docs');
+    await prisma.projectMcpServer.create({ data: { projectId: project.id, serverId: httpId, url: 'https://http.example/mcp', transport: 'http' } });
+    await prisma.projectMcpServer.create({ data: { projectId: project.id, serverId: sseId, url: 'https://sse.example/mcp', transport: 'sse' } });
+    const oldCapabilities = threadCaps({ threadMcp: true, projectThreads: true });
+    const runner = await enrollRunner(server, world.tokens.root, next('old-composer-runner'), { capabilities: oldCapabilities });
+    await send(project.slug, threadId);
+    const job = await jobFor(threadId);
+    const assigned = await sync(runner.apiKey, oldCapabilities);
+    expect(payloadFor(assigned, job.id).thread?.mcp?.servers.map((server) => server.id)).toEqual([httpId]);
   });
 
   it('AC-11: does not attach MCP settings to a runner without threadMcp', async () => {
