@@ -23,6 +23,11 @@ describe('cleanThreadMcp (US-009)', () => {
   test('AC-3: omits HTTP transport to preserve the default', () => {
     expect(cleanThreadMcp({ ...VALID, servers: [{ ...VALID.servers[0], transport: 'http' }] })?.servers[0]).not.toHaveProperty('transport');
   });
+  test('US-008 AC-5: drops an otherwise valid server with unsupported ws transport', () => {
+    expect(cleanThreadMcp({ ...VALID, servers: [{ ...VALID.servers[0], transport: 'ws' }] })).toEqual({
+      servers: [], privateHosts: VALID.privateHosts,
+    });
+  });
   test('AC-4: drops a server with an unsupported transport and keeps valid peers', () => {
     expect(cleanThreadMcp({ ...VALID, servers: [{ ...VALID.servers[0], id: 'invalid', transport: 'ws' }, VALID.servers[0]] })?.servers).toEqual(VALID.servers);
   });

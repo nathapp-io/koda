@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { ProviderTool } from '@nathapp/nax-agent';
 import type { McpServerConfig } from '@nathapp/nax-agent/mcp';
 import type { ThreadMcpServerAssign, ThreadMode } from '@nathapp/fleet-protocol';
 import type { McpFetchOptions } from '../../src/thread/mcp/mcp-fetch';
@@ -162,6 +163,69 @@ describe('buildThreadMcp', () => {
     const built = await buildThreadMcp(h.input({ repo: REPO({ servers: { graph: REPO_SERVER() } }) }));
 
     expect(built.status.servers[0]).toMatchObject({ id: 'graph', transport: 'http' });
+  });
+
+  test('AC-1: read mode offers built-in resource tools but not an unvouched tool', async () => {
+    const h = harness();
+    const built = await buildThreadMcp(h.input({
+      mode: 'read',
+      repo: REPO({
+        servers: { graph: REPO_SERVER() },
+        lock: { version: 1, servers: { graph: { search: '0123456789abcdef' } } },
+      }),
+      createMcpProviders: () => [{
+        id: 'graph', kind: 'discovered', stages: ['*'],
+        tools: async () => [
+          { localName: 'docs__search', builtin: false },
+          { localName: 'docs__list_resources', builtin: true },
+          { localName: 'docs__read_resource', builtin: true },
+        ] as ProviderTool[],
+      }],
+    }));
+
+    expect((await built.providers[0].tools('/work')).map((tool) => tool.localName)).toEqual([
+      'docs__list_resources', 'docs__read_resource',
+    ]);
+  });
+
+  test('AC-2: read mode offers both vouched and built-in tools', async () => {
+    const h = harness();
+    const built = await buildThreadMcp(h.input({
+      mode: 'read',
+      repo: REPO({ servers: { graph: REPO_SERVER() }, lock: {
+        version: 1, servers: { graph: { docs__search: '0123456789abcdef' } }, readOnly: { graph: ['docs__search'] },
+      } }),
+      createMcpProviders: () => [{
+        id: 'graph', kind: 'discovered', stages: ['*'],
+        tools: async () => [
+          { localName: 'docs__search', builtin: false },
+          { localName: 'docs__list_resources', builtin: true },
+        ] as ProviderTool[],
+      }],
+    }));
+
+    expect((await built.providers[0].tools('/work')).map((tool) => tool.localName)).toEqual([
+      'docs__search', 'docs__list_resources',
+    ]);
+  });
+
+  test('AC-3: full mode retains ordinary and built-in tools', async () => {
+    const h = harness();
+    const built = await buildThreadMcp(h.input({
+      mode: 'full',
+      repo: REPO({ servers: { graph: REPO_SERVER() } }),
+      createMcpProviders: () => [{
+        id: 'graph', kind: 'discovered', stages: ['*'],
+        tools: async () => [
+          { localName: 'docs__search', builtin: false },
+          { localName: 'docs__list_resources', builtin: true },
+        ] as ProviderTool[],
+      }],
+    }));
+
+    expect((await built.providers[0].tools('/work')).map((tool) => tool.localName)).toEqual([
+      'docs__search', 'docs__list_resources',
+    ]);
   });
 
   test('AC-1: hands createMcpPool exactly the repo and the project server ids', async () => {

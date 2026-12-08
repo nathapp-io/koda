@@ -366,7 +366,9 @@ function wrappedProvider(
   vouched: ReadonlySet<string>,
 ): ToolProvider {
   const answered = listing.state === 'settled' ? listing.tools : [];
-  const offered = mode === 'read' ? answered.filter((tool) => vouched.has(tool.localName)) : answered;
+  const offered = mode === 'read'
+    ? answered.filter((tool) => tool.builtin === true || vouched.has(tool.localName))
+    : answered;
   const wrapped: ToolProvider = {
     id: provider.id,
     kind: provider.kind,
