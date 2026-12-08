@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T11:30:39.438Z",
+  "updatedAt": "2026-12-08T11:47:22.129Z",
   "userStories": [
     {
       "id": "US-001",
@@ -797,14 +797,17 @@
       "dependencies": [
         "US-011"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Two existing files add a bounded writer and one shared-library call using upstream composer handles; standard integration is medium, while session input and diagnostic redaction require strict TDD."
+        "reasoning": "Two existing files add a bounded writer and one shared-library call using upstream composer handles; standard integration is medium, while session input and diagnostic redaction require strict TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/runner/src/thread/thread-event-writer.ts",
@@ -826,7 +829,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "2d11e95c87aced1e02b97fd0ec740ac06510ef81"
     },
     {
       "id": "US-013",
