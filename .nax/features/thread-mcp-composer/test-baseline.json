@@ -1,0 +1,12 @@
+{
+  "kind": "captured",
+  "source": "preflight",
+  "capturedAt": "2026-12-08T09:03:24.177Z",
+  "baseRef": "a0cd7e1ef3182cb9caed15317fad7428d63b1d7a",
+  "packageDirs": [
+    "apps/api",
+    "apps/runner",
+    "apps/web"
+  ],
+  "entries": []
+}
