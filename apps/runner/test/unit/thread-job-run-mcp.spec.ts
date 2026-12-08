@@ -75,11 +75,11 @@ const MCP_STATUS: ThreadMcpStatus = {
   }],
 };
 
-function threadFor(options: { kind?: 'REPO' | 'PROJECT' | 'WORKSPACE'; mcp?: ThreadAssign['mcp'] }): ThreadAssign {
+function threadFor(options: { kind?: 'REPO' | 'PROJECT' | 'WORKSPACE'; mcp?: ThreadAssign['mcp']; acp?: boolean }): ThreadAssign {
   const kind = options.kind;
   return {
     threadId, action: 'SESSION', ...(kind === undefined ? {} : { kind }), feature: `thread-${threadId}`, resume: false,
-    instructions: 'be helpful', backend: { kind: 'native', model: 'minimax/MiniMax-M3' },
+    instructions: 'be helpful', backend: options.acp === true ? { kind: 'acp', agent: 'codex' } : { kind: 'native', model: 'minimax/MiniMax-M3' },
     skills: [], initialMessage: null,
     ...(options.mcp === undefined ? {} : { mcp: options.mcp }),
     ...(kind === 'PROJECT'
@@ -99,6 +99,8 @@ interface SetupOptions {
   granted?: boolean;
   /** Whether the opened session carries an MCP pool. */
   sessionMcp?: 'ok' | 'none';
+  catalog?: readonly CollectedMcpCatalog[];
+  acp?: boolean;
   /** Make the opened session's `close()` throw synchronously instead of answering a promise. */
   sessionCloseThrows?: boolean;
   /** Hold `sessions.open` until the test releases it, so a halt can land inside the open. */
@@ -118,7 +120,7 @@ function setup(options: SetupOptions = {}) {
   const openGate = options.holdOpen === true
     ? new Promise<void>((resolve) => { releaseOpen = resolve; })
     : Promise.resolve();
-  const mcp: SessionMcp = { status: MCP_STATUS, close: async () => { mcpCloses.count += 1; } };
+  const mcp = { status: MCP_STATUS, close: async () => { mcpCloses.count += 1; }, ...(options.catalog === undefined ? {} : { catalog: options.catalog }) } as SessionMcp;
   // A close that throws before it returns a promise is the case a `.catch()` chained onto the call cannot see.
   const openedSession: AgentSession = options.sessionCloseThrows === true
     ? { ...session, close: () => { throw new Error('session close exploded'); } }
@@ -320,6 +322,54 @@ describe('ThreadJobRun MCP input at open (US-015)', () => {
     expect(statuses).toHaveLength(1);
     expect(statuses[0]?.index).toBeGreaterThan(started);
     expect(statuses[0]?.line).toMatchObject({ type: 'mcp_status', servers: MCP_STATUS.servers, withheld: MCP_STATUS.withheld });
+    await ctx.finish();
+  });
+
+  test('AC-5: REPO startup writes catalog lines after status in catalog order', async () => {
+    const catalog: CollectedMcpCatalog[] = [
+      { serverId: 'docs', resources: [], prompts: [] },
+      { serverId: 'issues', resources: [], prompts: [] },
+    ];
+    const ctx = await running({ kind: 'REPO', catalog });
+    await waitFor(async () => {
+      try { return (await streamLines()).some((line) => line.type === 'mcp_status'); }
+      catch { return false; }
+    });
+    const lines = await streamLines();
+    const relevant = lines.filter((line) => ['mcp_status', 'mcp_catalog'].includes(String(line.type)));
+    expect(relevant.map((line) => line.type)).toEqual(['mcp_status', 'mcp_catalog', 'mcp_catalog']);
+    expect(relevant.slice(1).map((line) => line.serverId)).toEqual(['docs', 'issues']);
+    await ctx.finish();
+  });
+
+  test('AC-6: PROJECT startup writes its catalog immediately after status', async () => {
+    const ctx = await running({ kind: 'PROJECT', catalog: [{ serverId: 'docs', resources: [], prompts: [] }] });
+    await waitFor(async () => {
+      try { return (await streamLines()).some((line) => line.type === 'mcp_status'); }
+      catch { return false; }
+    });
+    const relevant = (await streamLines()).filter((line) => ['mcp_status', 'mcp_catalog'].includes(String(line.type)));
+    expect(relevant.map((line) => line.type)).toEqual(['mcp_status', 'mcp_catalog']);
+    expect(relevant[1]?.serverId).toBe('docs');
+    await ctx.finish();
+  });
+
+  test('AC-7: a native opened MCP with no catalog writes status and no catalog', async () => {
+    const ctx = await running({ kind: 'REPO' });
+    await waitFor(async () => {
+      try { return (await streamLines()).some((line) => line.type === 'mcp_status'); }
+      catch { return false; }
+    });
+    const lines = await streamLines();
+    expect(lines.filter((line) => line.type === 'mcp_status')).toHaveLength(1);
+    expect(lines.some((line) => line.type === 'mcp_catalog')).toBe(false);
+    await ctx.finish();
+  });
+
+  test('AC-8: an ACP opened session emits no catalog line', async () => {
+    const ctx = await running({ kind: 'REPO', acp: true, catalog: [{ serverId: 'agent-owned', resources: [], prompts: [] }] });
+    await waitFor(async () => (await streamLines()).some((line) => line.type === 'session_started'));
+    expect((await streamLines()).some((line) => line.type === 'mcp_catalog')).toBe(false);
     await ctx.finish();
   });
 

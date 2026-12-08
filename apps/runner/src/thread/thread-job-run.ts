@@ -26,7 +26,7 @@ import { ThreadLivePublish, publishInputMutex, type ThreadPublishRequest } from 
 import { runThreadAction, type ThreadDiscardInput, type ThreadDiscardResult } from './thread-action-run';
 import { isTerminalState } from '../supervisor/transitions';
 import { ensureSkills as defaultEnsureSkills, type EnsureSkillsOptions } from './skill-fetch';
-import type { OpenThreadSessionOptions, SessionMcp, ThreadProviderKeys, ThreadWebInput } from './session-factory';
+import type { OpenThreadSessionOptions, SessionMcp, SessionMcpComposer, ThreadProviderKeys, ThreadWebInput } from './session-factory';
 import type { ThreadWorktreeLease, ThreadWorktreeOwners } from './thread-worktree-owners';
 import { ThreadEventWriter } from './thread-event-writer';
 import { ESTIMATE_PROVIDERS, estimateUsageCost, loadBundledCatalog, resolveEstimateRates } from './cost-estimate';
@@ -334,6 +334,8 @@ export class ThreadJobRun {
    * closing, which is why it is cleared there and not before.
    */
   private sessionMcp: SessionMcp | null = null;
+  /** US-011: session-scoped MCP access handles for subsequent composer turns. */
+  private sessionMcpComposer: SessionMcpComposer | null = null;
   /** Cost is the sum of `usage.costUsd` over the whole job (a `turn_end.costUsd` repeats its turn's usage). */
   private spent = 0;
   private maxCostUsd = Number.POSITIVE_INFINITY;
@@ -511,7 +513,10 @@ export class ThreadJobRun {
     // thread-mcp US-015: the pool belongs to the run from here on, so the halted and cancelled branches below — which
     // close a session the run never adopts — close it with them through `startSessionClose`. A failed open carries no
     // pool: the factory closed the one it built before answering (US-014).
-    if (opened.ok) this.sessionMcp = opened.mcp ?? null;
+    if (opened.ok) {
+      this.sessionMcp = opened.mcp ?? null;
+      this.sessionMcpComposer = opened.mcp?.composer ?? null;
+    }
     if (this.halted) {
       // There is no close of the run's own to await: the session `open` resolved is closed then, unawaited, so a
       // hung `close()` cannot block `start` — the `abandon` that halted this run has already returned.
@@ -546,7 +551,7 @@ export class ThreadJobRun {
     this.openStartupWindow();
     this.events.transition('RUNNING', undefined, { pid: null, pgid: null, branch: null });
     await this.createStream(thread, opened.resumed, prepared.stale === true);
-    this.writeMcpStatus(opened);
+    this.writeMcpStatus(opened, thread.backend.kind === 'native');
     this.writeTodoList(thread, opened);
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
     this.livePublish = new ThreadLivePublish({
@@ -619,7 +624,10 @@ export class ThreadJobRun {
       ...(mcp === undefined ? {} : { mcp }),
     });
     // thread-mcp US-015: the pool goes with the session on every path below, as on the REPO path.
-    if (opened.ok) this.sessionMcp = opened.mcp ?? null;
+    if (opened.ok) {
+      this.sessionMcp = opened.mcp ?? null;
+      this.sessionMcpComposer = opened.mcp?.composer ?? null;
+    }
     if (this.halted) {
       if (opened.ok) this.startSessionClose(opened.session);
       return;
@@ -649,7 +657,7 @@ export class ThreadJobRun {
     this.openStartupWindow();
     this.events.transition('RUNNING', undefined, { pid: null, pgid: null, branch: null });
     await this.createStream(thread, opened.resumed, false);
-    this.writeMcpStatus(opened);
+    this.writeMcpStatus(opened, thread.backend.kind === 'native');
     this.writeTodoList(thread, opened);
     if (this.afterStartup() === 'stop') { await this.waitForEnd(); return; }
     this.startHeartbeat();
@@ -806,9 +814,12 @@ export class ThreadJobRun {
    * thread-mcp US-015: the session's fixed MCP status, written once right after `session_started`. A session that
    * opened without MCP (no input, or a build US-014 degraded to a warning) writes no line at all.
    */
-  private writeMcpStatus(opened: Extract<ThreadOpenResult, { ok: true }>): void {
+  private writeMcpStatus(opened: Extract<ThreadOpenResult, { ok: true }>, native: boolean): void {
     if (opened.mcp === undefined) return;
     this.writer?.mcpStatus(opened.mcp.status);
+    if (native) {
+      for (const entry of opened.mcp.catalog ?? []) this.writer?.mcpCatalog(entry);
+    }
   }
 
   /** Writes the current restored plan, or clears an earlier session's plan on a fresh open. */

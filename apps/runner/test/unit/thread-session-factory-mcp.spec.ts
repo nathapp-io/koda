@@ -15,6 +15,7 @@ import type {
   BuiltThreadMcp,
   ThreadMcpInput,
   ThreadMcpStatus,
+  ThreadMcpAccess,
 } from '../../src/thread/mcp/session-mcp';
 
 /**
@@ -47,12 +48,20 @@ const MCP_PROVIDERS: ToolProvider[] = [
 
 type McpMode = 'ok' | 'throws' | 'none';
 
+const MCP_CATALOG: NonNullable<BuiltThreadMcp['catalog']> = [{ serverId: 'docs', prompts: [], resources: [] }];
+const MCP_COMPOSER = {
+  prompts: { ids: [], entries: async () => [], get: async () => undefined },
+  resources: { ids: [], entries: async () => [], read: async () => undefined },
+} as unknown as ThreadMcpAccess;
+
 interface SetupOptions {
   threadWeb?: ThreadAssign['web'];
   web?: ThreadWebInput;
   acp?: boolean;
   mcp?: McpMode;
   createAgentSessionThrows?: boolean;
+  model?: string;
+  effort?: string;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -61,9 +70,10 @@ function setup(options: SetupOptions = {}) {
   const warnings: string[] = [];
   const closes = { count: 0 };
   let webProvider: ToolProvider | undefined;
+  const model = options.model ?? 'm/x';
   const backend: ThreadAssign['backend'] = options.acp
     ? { kind: 'acp', agent: 'codex' }
-    : { kind: 'native', model: 'm/x' };
+    : { kind: 'native', model, ...(options.effort === undefined ? {} : { effort: options.effort }) };
   const thread: ThreadAssign = {
     threadId: 'thread-mcp', action: 'SESSION', feature: 'feature', resume: false,
     instructions: 'instructions', backend, skills: [], initialMessage: null,
@@ -73,7 +83,7 @@ function setup(options: SetupOptions = {}) {
   const close = async () => { closes.count += 1; };
   const factory = new ThreadSessionFactory({
     homeDir: '/runner-home', naxHome: '/nax-home',
-    nativeModels: async () => ({ models: ['m/x'], defaultModel: 'm/x' }),
+    nativeModels: async () => ({ models: [model], defaultModel: model }),
     agent: {
       createAgentSession: async (_args: CreateAgentSessionOptions) => {
         if (options.createAgentSessionThrows === true) throw new Error('the backend refused this session');
@@ -88,7 +98,7 @@ function setup(options: SetupOptions = {}) {
       buildThreadMcp: async (input) => {
         builds.push(input);
         if (options.mcp === 'throws') throw new Error('invalid provider id "do cs"');
-        const built: BuiltThreadMcp = { providers: MCP_PROVIDERS, status: MCP_STATUS, close };
+        const built: BuiltThreadMcp = { providers: MCP_PROVIDERS, status: MCP_STATUS, close, catalog: MCP_CATALOG, composer: MCP_COMPOSER };
         return built;
       },
     },
@@ -154,6 +164,30 @@ test('AC-5: an ACP open carrying MCP input never builds an MCP pool', async () =
   // Positive control: a native open of the same shape does build, so the zero above is the ACP backend.
   const native = setup({ threadWeb: {}, web: webInput, mcp: 'ok' }); await native.open();
   expect(native.builds).toHaveLength(1);
+});
+
+async function openWithComposer() {
+  const result = await setup({ mcp: 'ok', model: 'openai/gpt-x', effort: 'high' }).open();
+  if (!result.ok) throw new Error('this open must succeed');
+  return result;
+}
+
+test('AC-1: native open carries the built catalog', async () => {
+  expect((await openWithComposer()).mcp?.catalog).toEqual(MCP_CATALOG);
+});
+
+test('AC-2: composer model is the validated native model without its effort suffix', async () => {
+  expect((await openWithComposer()).mcp?.composer?.model).toBe('openai/gpt-x');
+});
+
+test('AC-3: composer workdir is the worktree passed to the MCP build', async () => {
+  expect((await openWithComposer()).mcp?.composer?.workdir).toBe('/work/tree');
+});
+
+test('AC-4: composer preserves the build access handle identities', async () => {
+  const composer = (await openWithComposer()).mcp?.composer;
+  expect(composer?.prompts).toBe(MCP_COMPOSER.prompts);
+  expect(composer?.resources).toBe(MCP_COMPOSER.resources);
 });
 
 test('AC-6: the ok result carries the built MCP status and its close', async () => {
