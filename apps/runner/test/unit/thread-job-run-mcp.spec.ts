@@ -496,12 +496,14 @@ describe('ThreadJobRun expands native resource mentions (US-012)', () => {
     await ctx.finish();
   });
 
-  test('AC-10: sanitizes the runner home from a failed resource-read note', async () => {
-    setDiagnosticLocalPaths({ runnerHome: homeDir });
+  test('AC-10: sanitizes the runner home from a failed resource-read note before nax truncates it', async () => {
+    // A long registered home must be redacted before nax cuts refusal reasons to 200 characters.
+    const diagnosticHome = join(homeDir, 'nested'.repeat(40));
+    setDiagnosticLocalPaths({ runnerHome: diagnosticHome });
     const calls: unknown[] = [];
     const ctx = await turn({
       text: 'see @docs:docs://guide/intro',
-      composer: composer(async () => ({ content: `read failed at ${homeDir}/private`, isError: true, bytesPreTruncation: 1 }), calls),
+      composer: composer(async () => ({ content: `read failed at ${diagnosticHome}/private`, isError: true, bytesPreTruncation: 1 }), calls),
     });
     const line = (await streamLines()).find((entry) => entry.type === 'input_expanded');
     const mention = (line?.mentions as Array<{ note: string }>)[0];
@@ -567,6 +569,43 @@ describe('ThreadJobRun prepares MCP prompt turns (US-014)', () => {
     await input(ctx, '/docs:review src/a.ts');
     expect(calls).toEqual([['docs', WORKTREE, 'review', { path: 'src/a.ts' }]]);
     await ctx.finish();
+  });
+
+  test.each(['input', 'initialMessage'] as const)('D-1: %s is consumed and tracked before prompt preparation', async (source) => {
+    const text = '/docs:review https://example.com/file';
+    const exposure = createWebExposure();
+    const composer = promptComposer();
+    const get = composer.prompts.get.bind(composer.prompts);
+    const started = deferred();
+    const gate = deferred();
+    let linesAtGet: Record<string, unknown>[] = [];
+    let seenAtGet: readonly string[] = [];
+    composer.prompts.get = async (...args) => {
+      linesAtGet = await streamLines();
+      seenAtGet = exposure.snapshot().seenUrls;
+      started.resolve();
+      await gate.promise;
+      return get(...args);
+    };
+    const ctx = await running({
+      composer, web: { exposure, search: 'off' },
+      ...(source === 'initialMessage' ? { initialMessage: { messageId: 'msg-order', text } } : {}),
+    });
+    try {
+      if (source === 'input') expect(ctx.run.command('THREAD_INPUT', { messageId: 'msg-order', text })).toEqual({ result: 'ok' });
+      await started.promise;
+      expect(linesAtGet.filter((line) => line.type === 'input_consumed')).toEqual([
+        { type: 'input_consumed', at: expect.any(String), messageId: 'msg-order' },
+      ]);
+      expect(seenAtGet).toEqual(extractWebUrls(text));
+      expect(ctx.state.sent).toEqual([]);
+      gate.resolve();
+      await waitFor(() => ctx.state.sent.length === 1);
+      expect((await streamLines()).filter((line) => line.type === 'input_consumed')).toHaveLength(1);
+    } finally {
+      gate.resolve();
+      await ctx.finish();
+    }
   });
 
   test('AC-2: sends the prompt response in nax prompt envelope', async () => {
@@ -832,30 +871,29 @@ describe('ThreadJobRun expansion boundaries (US-013)', () => {
     await ctx.finish();
   });
 
-  /**
-   * Branch fix B1: `input_consumed` is the line the API completes the person's message with, and an open turn is read
-   * from a message still `pending` — so writing it before the awaited expansion left the API and the web with no open
-   * turn for as long as the read took: a second send opened a NEW turn (and the runner refused it `turn_running`) and
-   * Stop was hidden. The line belongs to the send, not to the start of the preparation.
-   */
-  test('branch fix B1: the message stays in flight while the expansion is pending, and consumed only with the send', async () => {
+  test('D-1: input_consumed precedes the pending resource expansion and is written only once', async () => {
     const ctx = await turnInsideExpansion();
-    // The read is in flight, so the turn is too; nothing has completed the person's message yet.
-    const whilePending = (await streamLines()).filter((line) => line.type === 'input_consumed');
-    expect(whilePending).toEqual([]);
+    try {
+      // Consumption acknowledges taking the input, not completing MCP preparation or sending it.
+      const whilePending = (await streamLines()).filter((line) => line.type === 'input_consumed');
+      expect(whilePending).toEqual([{ type: 'input_consumed', at: expect.any(String), messageId: 'msg-turn' }]);
+      expect(ctx.state.sent).toEqual([]);
+      expect((await streamLines()).some((line) => line.type === 'input_expanded')).toBe(false);
 
-    ctx.gate.resolve();
-    await waitFor(() => ctx.state.sent.length === 1, { timeoutMs: 2_000, intervalMs: 5, message: 'the expanded turn never reached the session' });
+      ctx.gate.resolve();
+      await waitFor(() => ctx.state.sent.length === 1, { timeoutMs: 2_000, intervalMs: 5, message: 'the expanded turn never reached the session' });
 
-    const types = (await streamLines()).map((line) => line.type);
-    const consumed = types.indexOf('input_consumed');
-    expect(consumed).toBeGreaterThan(-1);
-    // Consumed, then the notes, then the turn itself: the same order as before the fix, now written once the read answered.
-    expect(types.slice(consumed)).toEqual(['input_consumed', 'input_expanded', 'turn_start', 'turn_end']);
-    await ctx.finish();
+      const types = (await streamLines()).map((line) => line.type);
+      const consumed = types.indexOf('input_consumed');
+      expect(consumed).toBeGreaterThan(-1);
+      expect(types.slice(consumed)).toEqual(['input_consumed', 'input_expanded', 'turn_start', 'turn_end']);
+    } finally {
+      ctx.gate.resolve();
+      await ctx.finish();
+    }
   });
 
-  test('branch fix B1: a turn stopped while it prepared still completes its message', async () => {
+  test('a turn stopped while it prepared still completes its message exactly once', async () => {
     const ctx = await stoppedMidExpansion();
     // The turn took the message and ended it, so no message is left `pending` with nothing to finish it.
     expect((await streamLines()).filter((line) => line.type === 'input_consumed').map((line) => line.messageId)).toEqual(['msg-stop']);

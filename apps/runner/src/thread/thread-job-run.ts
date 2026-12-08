@@ -1203,12 +1203,8 @@ export class ThreadJobRun {
    * to it — while what the web-exposure tracker records above is the typed text alone: a body must not teach the
    * thread that it may fetch the URLs the body happens to carry.
    *
-   * Branch fix B1: `input_consumed` is the line that tells the API the turn has the message, and the API reads an open
-   * turn off exactly that — a `pending` message is a turn in flight, and a completed one with no assistant message yet
-   * is not. So the line is written when the turn is really about to be sent, never before the expansion or the image
-   * reads it may await: written up front (as it was) a slow expansion left the API and the web with no open turn for
-   * seconds, a second send was classified as a NEW turn instead of steering or waiting for this one, and Stop was
-   * hidden. A turn stopped while it prepared still writes it, so its message never stays `pending` for good.
+   * `input_consumed` acknowledges taking the message before recording its typed text and preparing its MCP content
+   * or images. It is written once, even if preparation is later stopped or refuses to send.
    */
   private async runTurn(messageId: string, text: string, images?: readonly ThreadImageRef[]): Promise<void> {
     const session = this.session;
@@ -1226,6 +1222,7 @@ export class ThreadJobRun {
     this.turnSettled = new Promise<void>((resolve) => { this.turnDone = resolve; });
     let failure: unknown = null;
     try {
+      writer.inputConsumed(messageId);
       // US-011: the URLs this message names are seen before the turn reads them, so the thread may fetch one it was
       // just given without asking. Only message text reaches here — model output and tool results never do — and a
       // thread with no exposure records nothing.
@@ -1268,7 +1265,16 @@ export class ThreadJobRun {
         } else {
           const expanded = await expandMcpMentions(text, {
             workdir: composer.workdir,
-            resources: composer.resources,
+            resources: {
+              ids: composer.resources.ids,
+              entries: (...args) => composer.resources.entries(...args),
+              async read(...args) {
+                const answer = await composer.resources.read(...args);
+                // nax cuts refusal text before returning a note. Redact first so a long local path (or secret)
+                // cannot be cut into a prefix that the stream writer's diagnostic sanitizer no longer recognizes.
+                return answer.isError ? { ...answer, content: sanitizeDiagnostic(answer.content) } : answer;
+              },
+            },
           });
           if (expanded.records.length > 0) {
             sendText = expanded.message;
@@ -1305,10 +1311,6 @@ export class ThreadJobRun {
       // `input_expanded` note, because the person asked for no turn. A halt or a close during the preparation is
       // already fenced by `accepting()` above.
       const stoppedByTurn = heldBeforeSend && turn.signal.aborted;
-      // Branch fix B1: the message is the turn's until this point, so the API and the web keep seeing one open turn for
-      // the whole preparation. It is written for a stopped turn too — the turn took the message and ended it — so the
-      // message never stays `pending` with nothing left to finish it.
-      writer.inputConsumed(messageId);
       // Branch fix B3: a preparation that ended this way writes no turn line at all, so the API — which reads a turn's
       // ending from `turn_end` — would never ask for the thread's waiting check again. A follow-up the person queued
       // while the first message was still in flight would then wait for the minute-scale sweep or the session's own
