@@ -141,6 +141,8 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
         const changedTurns = new Set<string>();
         const messageEventTurns = new Set<string>();
         const messageIds = new Set<string>();
+        /** thread-mcp-composer US-006: the batch's expansion notes, folded in one pass once the loop is done (M2). */
+        const expandedNotes: InputExpandedThreadLine[] = [];
         const deltaText = new Map<string, string>();
         const resetTurns = new Set<string>();
         const questions: Array<{ requestId: string; text: string }> = [];
@@ -202,9 +204,10 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
             // thread-mcp-composer US-006: the notes the runner reported for one message's expanded input. They land on
             // the named message when it is a `user` message of this thread; the message's own live event is what tells
             // the open page to re-read it. A line naming an assistant message, another thread's message, or no message
-            // at all is skipped without a write.
+            // at all is skipped without a write. Branch fix M2: the lines are collected here and folded once, after the
+            // loop, so a batch of notes costs one write per message instead of a read and a write per line.
             else if (line.type === 'input_expanded') {
-              if (await this.foldInputExpanded(threadId, line)) messageIds.add(line.messageId);
+              expandedNotes.push(line);
             }
             else if (isMcpStatusLine(line)) {
               await this.foldMcpStatus(batch, job.projectId, threadId, line, stale, job.assignedAt);
@@ -256,6 +259,10 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
               }
             }
           }
+          // thread-mcp-composer US-006 (branch fix M2): the batch's `input_expanded` lines fold here, in one pass over
+          // the messages they name, instead of a read and a write per line inside the loop. Each written message joins
+          // the live events below, exactly as its own line did before.
+          for (const expanded of await this.foldInputExpanded(threadId, expandedNotes)) messageIds.add(expanded);
           if (costChanged) await this.rederiveCosts(batch, job, threadId, changedTurns);
         }
         await db.threadIngestCursor.upsert({
@@ -739,26 +746,37 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
    * Every string goes through `wellFormedJsonString` for the reason the catalog fold does: JSONB refuses an unpaired
    * surrogate, so one such value would fail the fold transaction and every line in it.
    *
-   * Returns whether the message was written, which is what publishes its `message` live event.
+   * Branch fix M2: the whole batch folds in one call. A line's candidate value is built as the loop reads it, so the
+   * write per distinct message is the only round trip left — each write names the thread and the `user` role in its own
+   * filter, which is what fences a foreign message out without a read to compare against. Answers the messages written,
+   * which is what publishes their `message` live events.
    */
-  private async foldInputExpanded(threadId: string, line: InputExpandedThreadLine): Promise<boolean> {
+  private async foldInputExpanded(threadId: string, lines: readonly InputExpandedThreadLine[]): Promise<string[]> {
+    if (lines.length === 0) return [];
     const db = this.prisma.client;
-    const message = await db.chatMessage.findUnique({ where: { id: line.messageId }, select: { id: true, threadId: true, role: true } });
-    if (!message || message.threadId !== threadId || message.role !== 'user') return false;
-    const expansion: ChatMessageInputExpansion = {
-      ...(line.prompt === undefined ? {} : { prompt: {
-        serverId: wellFormedJsonString(line.prompt.serverId), name: wellFormedJsonString(line.prompt.name),
-      } }),
-      mentions: line.mentions.map((mention) => ({
-        ref: wellFormedJsonString(mention.ref),
-        status: wellFormedJsonString(mention.status),
-        note: wellFormedJsonString(mention.note),
-      })),
-    };
-    await db.chatMessage.update({
-      where: { id: message.id }, data: { inputExpansion: expansion as unknown as Prisma.InputJsonValue },
-    });
-    return true;
+    // A later line for the same message replaces an earlier one, exactly as folding them one at a time did.
+    const notes = new Map<string, ChatMessageInputExpansion>();
+    for (const line of lines) {
+      notes.set(line.messageId, {
+        ...(line.prompt === undefined ? {} : { prompt: {
+          serverId: wellFormedJsonString(line.prompt.serverId), name: wellFormedJsonString(line.prompt.name),
+        } }),
+        mentions: line.mentions.map((mention) => ({
+          ref: wellFormedJsonString(mention.ref),
+          status: wellFormedJsonString(mention.status),
+          note: wellFormedJsonString(mention.note),
+        })),
+      });
+    }
+    const written: string[] = [];
+    for (const [messageId, expansion] of notes) {
+      const { count } = await db.chatMessage.updateMany({
+        where: { id: messageId, threadId, role: 'user' },
+        data: { inputExpansion: expansion as unknown as Prisma.InputJsonValue },
+      });
+      if (count > 0) written.push(messageId);
+    }
+    return written;
   }
 
   /**

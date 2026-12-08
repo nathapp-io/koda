@@ -832,6 +832,36 @@ describe('ThreadJobRun expansion boundaries (US-013)', () => {
     await ctx.finish();
   });
 
+  /**
+   * Branch fix B1: `input_consumed` is the line the API completes the person's message with, and an open turn is read
+   * from a message still `pending` — so writing it before the awaited expansion left the API and the web with no open
+   * turn for as long as the read took: a second send opened a NEW turn (and the runner refused it `turn_running`) and
+   * Stop was hidden. The line belongs to the send, not to the start of the preparation.
+   */
+  test('branch fix B1: the message stays in flight while the expansion is pending, and consumed only with the send', async () => {
+    const ctx = await turnInsideExpansion();
+    // The read is in flight, so the turn is too; nothing has completed the person's message yet.
+    const whilePending = (await streamLines()).filter((line) => line.type === 'input_consumed');
+    expect(whilePending).toEqual([]);
+
+    ctx.gate.resolve();
+    await waitFor(() => ctx.state.sent.length === 1, { timeoutMs: 2_000, intervalMs: 5, message: 'the expanded turn never reached the session' });
+
+    const types = (await streamLines()).map((line) => line.type);
+    const consumed = types.indexOf('input_consumed');
+    expect(consumed).toBeGreaterThan(-1);
+    // Consumed, then the notes, then the turn itself: the same order as before the fix, now written once the read answered.
+    expect(types.slice(consumed)).toEqual(['input_consumed', 'input_expanded', 'turn_start', 'turn_end']);
+    await ctx.finish();
+  });
+
+  test('branch fix B1: a turn stopped while it prepared still completes its message', async () => {
+    const ctx = await stoppedMidExpansion();
+    // The turn took the message and ended it, so no message is left `pending` with nothing to finish it.
+    expect((await streamLines()).filter((line) => line.type === 'input_consumed').map((line) => line.messageId)).toEqual(['msg-stop']);
+    await ctx.finish();
+  });
+
   test('AC-10: after that stopped turn the next input is answered ok and reaches send', async () => {
     const ctx = await stoppedMidExpansion();
     expect(ctx.state.sent).toEqual([]);

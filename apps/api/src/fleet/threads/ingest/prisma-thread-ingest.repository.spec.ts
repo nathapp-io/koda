@@ -1227,3 +1227,66 @@ describe('PrismaThreadIngestRepository steer results and the waiting check (thre
     ]));
   });
 });
+
+/**
+ * thread-mcp-composer US-006 (branch fix M2): the expansion notes a batch carries fold in one pass. Folding a line at a
+ * time took a read to judge the message and a write to store the notes — two round trips per note; the judgement now
+ * rides in the write's own filter (`id`, `threadId`, `role`), so a batch costs one write per distinct message and no
+ * read at all. The guards themselves do not move: a foreign message, an assistant message and an unknown id are still
+ * skipped without a write, and a later line still replaces an earlier one.
+ */
+describe('PrismaThreadIngestRepository expansion notes in one pass (branch fix M2)', () => {
+  const row = (id: string, role: string, threadId = 'T'): Msg => ({
+    id, threadId, seq: 1, jobId: null, turnId: null, role, content: 'hi', status: 'complete', errorReason: null,
+    streamRound: null, streamRoundStart: null,
+  });
+  const note = (messageId: string, noteText = '12 lines'): ThreadLine => ({
+    type: 'input_expanded', messageId, mentions: [{ ref: 'docs://intro', status: 'attached', note: noteText }],
+  });
+  const notes = (noteText: string) => ({ mentions: [{ ref: 'docs://intro', status: 'attached', note: noteText }] });
+  const expansionOf = (messages: Msg[], id: string): unknown =>
+    (messages.find((m) => m.id === id) as unknown as { inputExpansion?: unknown } | undefined)?.inputExpansion;
+  const messageEvents = (events: Awaited<ReturnType<ReturnType<typeof repoWith>['fold']>>['events']): string[] =>
+    events.flatMap((event) => (event.type === 'message' ? [event.messageId] : []));
+
+  it('M2: two notes of one batch take one write each and no lookup', async () => {
+    const { client, messages } = fakeClient({ messages: [row('u1', 'user'), row('u2', 'user')] });
+
+    const result = await repoWith(client).fold(batch([note('u1'), note('u2')]));
+
+    // No read decides ownership: the write's own filter does, so the fold costs one statement per distinct message.
+    expect(client.chatMessage.findUnique).not.toHaveBeenCalled();
+    expect(client.chatMessage.update).not.toHaveBeenCalled();
+    expect(client.chatMessage.updateMany).toHaveBeenCalledTimes(2);
+    expect(client.chatMessage.updateMany.mock.calls.map(([args]) => (args as { where: unknown }).where)).toEqual([
+      { id: 'u1', threadId: 'T', role: 'user' },
+      { id: 'u2', threadId: 'T', role: 'user' },
+    ]);
+    expect(expansionOf(messages, 'u1')).toEqual(notes('12 lines'));
+    expect(expansionOf(messages, 'u2')).toEqual(notes('12 lines'));
+    expect(messageEvents(result.events)).toEqual(['u1', 'u2']);
+  });
+
+  it('M2: a foreign, an assistant and an unknown message are skipped without a write or an event', async () => {
+    const { client, messages } = fakeClient({ messages: [
+      row('own', 'user'), row('assistant', 'assistant'), row('foreign', 'user', 'OTHER'),
+    ] });
+
+    const result = await repoWith(client).fold(batch([note('assistant'), note('foreign'), note('missing'), note('own')]));
+
+    expect(expansionOf(messages, 'own')).toEqual(notes('12 lines'));
+    expect(expansionOf(messages, 'assistant')).toBeUndefined();
+    expect(expansionOf(messages, 'foreign')).toBeUndefined();
+    // Four lines, one message written: the three skipped ones wrote nothing and announced nothing.
+    expect(messageEvents(result.events)).toEqual(['own']);
+  });
+
+  it('M2: a later note for the same message replaces the earlier one in a single write', async () => {
+    const { client, messages } = fakeClient({ messages: [row('u1', 'user')] });
+
+    await repoWith(client).fold(batch([note('u1', 'first'), note('u1', 'second')]));
+
+    expect(expansionOf(messages, 'u1')).toEqual(notes('second'));
+    expect(client.chatMessage.updateMany).toHaveBeenCalledTimes(1);
+  });
+});

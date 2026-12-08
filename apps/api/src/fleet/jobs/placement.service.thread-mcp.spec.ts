@@ -169,14 +169,19 @@ describe('PlacementService thread MCP gate (US-007)', () => {
   it('US-003 AC-6: logs one warning naming the job and omitted SSE server', async () => {
     const logger = vi.spyOn(Logger.prototype, 'warn');
     logger.mockClear();
-    const sse = { ...docs, id: 'sse-docs', transport: 'sse' as const };
-    const { service, repo, now } = placementFixture(thread(), caps());
-    repo.findProjectMcp.mockResolvedValue({ servers: [sse], privateHosts: [] });
-    await service.placeJob('j1', now);
-    expect(logger).toHaveBeenCalledTimes(1);
-    expect(logger.mock.calls[0]?.[0]).toContain('j1');
-    expect(logger.mock.calls[0]?.[0]).toContain('sse-docs');
-    logger.mockRestore();
+    // Branch fix M1: the spy is put back whether the assertions pass or throw — an assertion that fails must not leave
+    // a Logger prototype spy installed for every later test in this worker.
+    try {
+      const sse = { ...docs, id: 'sse-docs', transport: 'sse' as const };
+      const { service, repo, now } = placementFixture(thread(), caps());
+      repo.findProjectMcp.mockResolvedValue({ servers: [sse], privateHosts: [] });
+      await service.placeJob('j1', now);
+      expect(logger).toHaveBeenCalledTimes(1);
+      expect(logger.mock.calls[0]?.[0]).toContain('j1');
+      expect(logger.mock.calls[0]?.[0]).toContain('sse-docs');
+    } finally {
+      logger.mockRestore();
+    }
   });
 
   it('attaches MCP only to an eligible native session assignment', async () => {
