@@ -23,7 +23,8 @@ import type { ApprovalRequestedThreadLine, AssistantThreadLine, McpStatusThreadL
 import { writeLinePatch, type WriteFoldPatch, type WriteLine } from './thread-write-fold';
 import { foldMcpStatusLine, mcpStatusOf } from './mcp-status-fold';
 import { ProjectMcpService } from '../../../projects/mcp/project-mcp.service';
-import type { ThreadMcpStatus, ThreadTodos } from '../domain/chat-thread.domain';
+import type { ThreadMcpCatalogEntry, ThreadMcpStatus, ThreadTodos } from '../domain/chat-thread.domain';
+import { THREAD_MCP_CATALOG_LIMITS } from '../../common/thread-jobs';
 import {
   upsertInformationalQuestion, upsertToolSummary, type ToolSummaryEntry,
 } from './tool-summary';
@@ -36,7 +37,7 @@ const UNFOLDED_STREAM_LIMIT = 200;
 const QUESTION_TEXT_MAX = 2048;
 
 /** A ThreadSession as stored in `ChatThread.session` (the API `session` JSON). */
-interface StoredSession { jobId: string; state: 'live' | 'closed' | 'failed'; resumed: boolean; contextReset: boolean; reason: string | null; at: string; stale?: true; kodaToolsUnavailableOn?: string; projectCodeUnavailableOn?: string; mcp?: ThreadMcpStatus }
+interface StoredSession { jobId: string; state: 'live' | 'closed' | 'failed'; resumed: boolean; contextReset: boolean; reason: string | null; at: string; stale?: true; kodaToolsUnavailableOn?: string; projectCodeUnavailableOn?: string; mcp?: ThreadMcpStatus; mcpCatalog?: Record<string, ThreadMcpCatalogEntry> }
 
 /** Reads a message's stored `toolSummary` (JSON, written only by this fold) as its typed entries. */
 const readSummary = (json: Prisma.JsonValue | null): ToolSummaryEntry[] => (json as unknown as ToolSummaryEntry[] | null) ?? [];
@@ -177,6 +178,9 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
               const publication = await this.foldWriteLine(batch, threadId, line);
               if (publication) publications.push(publication);
               threadChanged = true;
+            }
+            else if (line.type === 'mcp_catalog') {
+              if (await this.foldMcpCatalog(batch, threadId, line, stale)) threadChanged = true;
             }
             else if (isMcpStatusLine(line)) {
               await this.foldMcpStatus(batch, job.projectId, threadId, line, stale, job.assignedAt);
@@ -617,6 +621,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       ...(current?.stale === true ? { stale: true as const } : {}),
       // thread-mcp US-008: the status the session opened with outlives the session itself.
       ...(current?.mcp === undefined ? {} : { mcp: current.mcp }),
+      ...(current?.mcpCatalog === undefined ? {} : { mcpCatalog: current.mcpCatalog }),
       reason: line.reason,
       at,
     };
@@ -661,6 +666,30 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       ...(capabilities?.kodaTools === true ? {} : { kodaToolsUnavailableOn: runner.name }),
       ...(thread?.kind === 'PROJECT' && capabilities?.projectCode !== true ? { projectCodeUnavailableOn: runner.name } : {}),
     };
+  }
+
+  /** Fold one catalog only into the session owned by this current job attempt. */
+  private async foldMcpCatalog(
+    batch: ThreadIngestBatch,
+    threadId: string,
+    line: Extract<ThreadLine, { type: 'mcp_catalog' }>,
+    stale: boolean,
+  ): Promise<boolean> {
+    if (stale) return false;
+    const db = this.prisma.client;
+    const previous = (await db.chatThread.findUnique({ where: { id: threadId }, select: { session: true } }))?.session as unknown as StoredSession | null | undefined;
+    if (previous?.jobId !== batch.jobId) return false;
+    const catalog = previous.mcpCatalog ?? {};
+    if (!(line.serverId in catalog) && Object.keys(catalog).length >= THREAD_MCP_CATALOG_LIMITS.maxServers) return false;
+    const entry: ThreadMcpCatalogEntry = {
+      at: line.at,
+      resources: line.resources,
+      prompts: line.prompts,
+      ...(line.truncated === true ? { truncated: true as const } : {}),
+    };
+    const session: StoredSession = { ...previous, mcpCatalog: { ...catalog, [line.serverId]: entry } };
+    await db.chatThread.update({ where: { id: threadId }, data: { session: session as unknown as Prisma.InputJsonValue } });
+    return true;
   }
 
   /**

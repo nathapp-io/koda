@@ -270,7 +270,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     const jobs = rows.length ? await this.prisma.client.fleetJob.findMany({ where: { threadId: { in: rows.map((row) => row.id) }, command: 'THREAD', state: { notIn: TERMINAL_JOB_STATES } }, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }], select: { id: true, state: true, threadId: true, requestedById: true, requestedByType: true } }) : [];
     const active = new Map<string, (typeof jobs)[number]>();
     for (const job of jobs) if (job.threadId && !active.has(job.threadId)) active.set(job.threadId, job);
-    return rows.map((row) => this.mapThread(row, active.get(row.id) ?? null));
+    return rows.map((row) => this.mapThread(row, active.get(row.id) ?? null, { omitMcpCatalog: true }));
   }
 
   async get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null> {
@@ -1442,7 +1442,15 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return { ...message, costUsd: row.costUsd?.toString() ?? null, images: (images ?? []).map(toMessageImage) };
   }
 
-  private mapThread(row: Prisma.ChatThreadGetPayload<object> & { project?: { slug: string; name: string } }, activeJob: { id: string; state: string; requestedByType: string; requestedById: string } | null): ChatThreadRecord {
+  private mapThread(
+    row: Prisma.ChatThreadGetPayload<object> & { project?: { slug: string; name: string } },
+    activeJob: { id: string; state: string; requestedByType: string; requestedById: string } | null,
+    options: { omitMcpCatalog?: boolean } = {},
+  ): ChatThreadRecord {
+    const storedSession = (row.session as unknown as ThreadSession | null) ?? null;
+    const session = options.omitMcpCatalog && storedSession?.mcpCatalog !== undefined
+      ? (({ mcpCatalog: _mcpCatalog, ...rest }) => rest)(storedSession)
+      : storedSession;
     return {
       mode: (row.mode ?? 'read') as ThreadMode,
       id: row.id, kind: mapThreadKind(row.kind), projectId: row.projectId,
@@ -1452,7 +1460,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       backend: row.backend as unknown as ThreadBackend, status: row.status, archivedAt: row.archivedAt,
       skills: row.skills as unknown as ThreadSkillSource[], maxCostUsd: row.maxCostUsd.toString(),
       costUsd: row.costUsd.toString(), estimatedCostUsd: row.estimatedCostUsd?.toString() ?? null, tokens: row.tokens, specPath: row.specPath,
-      pendingQuestion: row.pendingQuestion, session: (row.session as unknown as ThreadSession | null) ?? null,
+      pendingQuestion: row.pendingQuestion, session,
       // thread-todo US-003: the agent's current list, read on every thread read (the detail and the list both).
       todos: readThreadTodos(row.todos),
       pendingApprovals: readPendingApprovals(row.pendingApprovals),

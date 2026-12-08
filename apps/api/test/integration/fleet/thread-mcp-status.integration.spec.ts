@@ -15,6 +15,7 @@ import { enrollRunner, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/
 import { putThreadLines, seedThreadJobFor, ThreadJobSeed } from '../../helpers/thread-fixtures';
 import { LogStore, LOG_STORE, logKey } from '../../../src/fleet/logs/log-store';
 import { ThreadIngestor } from '../../../src/fleet/threads/ingest/thread-ingestor';
+import { ThreadEventBus } from '../../../src/live/thread-event-bus';
 import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
 
 // The nax sandbox withholds host Postgres/Docker.
@@ -288,6 +289,101 @@ describeIntegration('fleet thread mcp_status ingest (PG, US-008)', () => {
     const after = await row(docs.serverId);
     expect(after.pendingTools).toEqual([]);
     expect(after.updatedAt).toEqual(before.updatedAt);
+  });
+
+  const catalogLine = (serverId: string, resources: object[] = [{ uri: `docs://${serverId}`, name: serverId }], prompts: object[] = []) => ({
+    type: 'mcp_catalog', at: AT, serverId, resources, prompts,
+  });
+  const catalogOf = async (threadId: string): Promise<Record<string, unknown> | undefined> =>
+    (await session(threadId))?.mcpCatalog as Record<string, unknown> | undefined;
+  const seedCatalog = async (threadId: string, serverId = 'docs') => {
+    const current = await session(threadId);
+    if (!current) throw new Error(`missing test session ${threadId}`);
+    await prisma.chatThread.update({ where: { id: threadId }, data: { session: {
+      ...current, mcpCatalog: { [serverId]: { at: AT, resources: [{ uri: 'docs://existing', name: 'Existing' }], prompts: [] } },
+    } } });
+    expect(await catalogOf(threadId)).toHaveProperty(serverId);
+  };
+
+  it('US-005 AC-1: folds a current job catalog onto its session', async () => {
+    const s = await fresh('mcp-catalog-ac1');
+    const line = catalogLine('docs', [{ uri: 'docs://guide', name: 'Guide' }], [{ name: 'review', arguments: [] }]);
+    await put(s, [started(), line]);
+    expect((await catalogOf(s.threadId))?.docs).toEqual({ at: AT, resources: line.resources, prompts: line.prompts });
+  });
+
+  it('US-005 AC-2: keeps catalogs for multiple servers', async () => {
+    const s = await fresh('mcp-catalog-ac2');
+    await put(s, [started(), catalogLine('docs'), catalogLine('tracker')]);
+    expect(Object.keys((await catalogOf(s.threadId)) ?? {}).sort()).toEqual(['docs', 'tracker']);
+  });
+
+  it('US-005 AC-3: replaces a server catalog with its latest line', async () => {
+    const s = await fresh('mcp-catalog-ac3');
+    await put(s, [started(), catalogLine('docs', [{ uri: 'docs://old', name: 'Old' }]), catalogLine('docs', [{ uri: 'docs://new', name: 'New' }])]);
+    expect((await catalogOf(s.threadId))?.docs).toMatchObject({ resources: [{ uri: 'docs://new', name: 'New' }] });
+  });
+
+  it('US-005 AC-4: ignores catalog lines from stale lease attempts', async () => {
+    const s = await fresh('mcp-catalog-ac4');
+    await put(s, [started()]);
+    await seedCatalog(s.threadId);
+    const before = await catalogOf(s.threadId);
+    await stage(s.jobId, [catalogLine('other')]);
+    await prisma.fleetJob.update({ where: { id: s.jobId }, data: { leaseEpoch: 2 } });
+    await catchUp(s.jobId, 1);
+    expect(await catalogOf(s.threadId)).toEqual(before);
+  });
+
+  it('US-005 AC-5: a new job session_started clears the previous catalog', async () => {
+    const s = await fresh('mcp-catalog-ac5');
+    await put(s, [started(), catalogLine('docs')]);
+    await seedCatalog(s.threadId);
+    const later = await laterJob(s);
+    await put(later, [started()]);
+    expect(await catalogOf(s.threadId)).toBeUndefined();
+  });
+
+  it('US-005 AC-6: a same-job close preserves the catalog', async () => {
+    const s = await fresh('mcp-catalog-ac6');
+    await put(s, [started(), catalogLine('docs')]);
+    await seedCatalog(s.threadId);
+    const before = await catalogOf(s.threadId);
+    await put(s, [{ type: 'session_closed', at: AT, reason: 'done' }], (await prisma.fleetJobLog.findFirstOrThrow({ where: { jobId: s.jobId, stream: 'thread' } })).sizeBytes);
+    expect(await catalogOf(s.threadId)).toEqual(before);
+  });
+
+  it('US-005 AC-7: caps a session at 50 distinct catalog servers', async () => {
+    const s = await fresh('mcp-catalog-ac7');
+    await put(s, [started(), ...Array.from({ length: 51 }, (_, index) => catalogLine(`server-${index}`))]);
+    expect(Object.keys((await catalogOf(s.threadId)) ?? {})).toHaveLength(50);
+  });
+
+  it('US-005 AC-8: catalog fold emits one thread live event', async () => {
+    const s = await fresh('mcp-catalog-ac8');
+    await put(s, [started()]);
+    const ingestor = app.get(ThreadIngestor) as unknown as { events: ThreadEventBus };
+    const publish = vi.spyOn(ingestor.events, 'publish');
+    await stage(s.jobId, [catalogLine('docs')]);
+    await catchUp(s.jobId);
+    expect(publish.mock.calls.filter(([event]) => event.type === 'thread' && event.threadId === s.threadId)).toHaveLength(1);
+    publish.mockRestore();
+  });
+
+  it('US-005 AC-9: thread detail includes the folded catalog', async () => {
+    const s = await fresh('mcp-catalog-ac9');
+    await put(s, [started(), catalogLine('docs')]);
+    const res = await request(server).get(`/api/projects/web/threads/${s.threadId}`).set('Authorization', `Bearer ${world.tokens.viewer}`).expect(200);
+    expect((res.body.data as { session: { mcpCatalog: Record<string, unknown> } }).session.mcpCatalog.docs).toMatchObject({ at: AT });
+  });
+
+  it('US-005 AC-10: thread list omits the catalog without mutating the stored session', async () => {
+    const s = await fresh('mcp-catalog-ac10');
+    await put(s, [started(), catalogLine('docs')]);
+    const res = await request(server).get('/api/projects/web/threads').set('Authorization', `Bearer ${world.tokens.viewer}`).expect(200);
+    const item = (res.body.data as { items: Array<{ id: string; session: Record<string, unknown> }> }).items.find(({ id }) => id === s.threadId);
+    expect(item?.session).not.toHaveProperty('mcpCatalog');
+    expect(await catalogOf(s.threadId)).toHaveProperty('docs');
   });
 
   it('US-008 AC-15: a same-job session_closed keeps session.mcp and the session\'s other facts', async () => {

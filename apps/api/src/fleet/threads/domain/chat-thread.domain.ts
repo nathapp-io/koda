@@ -71,6 +71,18 @@ export interface ThreadSession {
   projectCodeUnavailableOn?: string;
   /** thread-mcp US-008: the MCP status the session opened with; kept when the same job closes it. */
   mcp?: ThreadMcpStatus;
+  /** thread-mcp US-005: advisory server catalogs collected when this session opened. */
+  mcpCatalog?: Record<string, ThreadMcpCatalogEntry>;
+}
+
+export interface ThreadMcpCatalogResource { uri: string; name: string; description?: string; mimeType?: string }
+export interface ThreadMcpCatalogPromptArgument { name: string; description?: string; required: boolean }
+export interface ThreadMcpCatalogPrompt { name: string; description?: string; arguments: ThreadMcpCatalogPromptArgument[] }
+export interface ThreadMcpCatalogEntry {
+  at: string;
+  resources: ThreadMcpCatalogResource[];
+  prompts: ThreadMcpCatalogPrompt[];
+  truncated?: true;
 }
 
 /**
