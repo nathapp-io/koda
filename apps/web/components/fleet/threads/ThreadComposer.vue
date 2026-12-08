@@ -104,6 +104,7 @@ const mcpListboxOpen = computed(() => !listboxDismissed.value && mcpRows.value.l
 watch(mcpRows, () => { highlightedIndex.value = 0 })
 
 function updateCaret(event: Event): void {
+  if ('key' in event && event.key === 'Escape') return
   const target = event.target as HTMLTextAreaElement | null
   caret.value = target?.selectionStart ?? String(draft.value ?? '').length
   listboxDismissed.value = false

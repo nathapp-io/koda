@@ -184,6 +184,10 @@ describe('US-018: composer MCP listbox', () => {
     typeText(app, '/rev')
     await settle()
     pressKey(app, 'Escape')
+    const onKeyup = textarea(app)?.props.onKeyup
+    if (typeof onKeyup === 'function') {
+      (onKeyup as (event: { key: string; target: { selectionStart: number } }) => void)({ key: 'Escape', target: { selectionStart: 4 } })
+    }
     await settle()
     expect(textarea(app)?.props['model-value']).toBe('/rev')
     expect(app.find('[data-testid="thread-composer-mcp-row"]')).toHaveLength(0)
