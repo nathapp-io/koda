@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T12:31:20.487Z",
+  "updatedAt": "2026-12-08T12:35:14.519Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1080,14 +1080,17 @@
       "dependencies": [
         "US-016"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Deterministic pure catalog transformations and text insertion extend the upstream module without networking or access-control decisions."
+        "reasoning": "Deterministic pure catalog transformations and text insertion extend the upstream module without networking or access-control decisions.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/thread-mcp-composer.ts",
@@ -1098,7 +1101,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "98874eb997375b621fc6ac0c778d88e44b46e92f"
     },
     {
       "id": "US-018",
