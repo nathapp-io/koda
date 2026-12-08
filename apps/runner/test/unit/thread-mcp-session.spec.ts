@@ -134,6 +134,36 @@ function harness(): McpHarness {
 }
 
 describe('buildThreadMcp', () => {
+  test('AC-5: passes SSE transport for a project server to createMcpPool', async () => {
+    const h = harness();
+    await buildThreadMcp(h.input({ project: { servers: [PROJECT_SERVER({ transport: 'sse' })], privateHosts: [] } }));
+
+    expect(h.poolCalls[0].servers?.docs).toHaveProperty('transport', 'sse');
+  });
+
+  test('AC-6: omits transport for a project server using the HTTP default', async () => {
+    const h = harness();
+    await buildThreadMcp(h.input({ project: { servers: [PROJECT_SERVER()], privateHosts: [] } }));
+
+    expect(h.poolCalls[0].servers?.docs).not.toHaveProperty('transport');
+  });
+
+  test('AC-7: reports SSE for an SSE repository URL server', async () => {
+    const h = harness();
+    const built = await buildThreadMcp(h.input({
+      repo: REPO({ servers: { graph: REPO_SERVER({ transport: 'sse' }) } }),
+    }));
+
+    expect(built.status.servers[0]).toMatchObject({ id: 'graph', transport: 'sse' });
+  });
+
+  test('AC-8: reports HTTP for a repository URL server without transport', async () => {
+    const h = harness();
+    const built = await buildThreadMcp(h.input({ repo: REPO({ servers: { graph: REPO_SERVER() } }) }));
+
+    expect(built.status.servers[0]).toMatchObject({ id: 'graph', transport: 'http' });
+  });
+
   test('AC-1: hands createMcpPool exactly the repo and the project server ids', async () => {
     const h = harness();
     await buildThreadMcp(h.input({

@@ -14,8 +14,17 @@ const VALID = {
 } satisfies ThreadMcpAssign;
 
 describe('cleanThreadMcp (US-009)', () => {
-  test('AC-1: keeps a valid MCP block exactly', () => {
-    expect(cleanThreadMcp(VALID)).toEqual(VALID);
+  test('AC-1: keeps SSE transport on a valid server', () => {
+    expect(cleanThreadMcp({ ...VALID, servers: [{ ...VALID.servers[0], transport: 'sse' }] })?.servers[0]).toHaveProperty('transport', 'sse');
+  });
+  test('AC-2: omits transport when it is absent', () => {
+    expect(cleanThreadMcp(VALID)?.servers[0]).not.toHaveProperty('transport');
+  });
+  test('AC-3: omits HTTP transport to preserve the default', () => {
+    expect(cleanThreadMcp({ ...VALID, servers: [{ ...VALID.servers[0], transport: 'http' }] })?.servers[0]).not.toHaveProperty('transport');
+  });
+  test('AC-4: drops a server with an unsupported transport and keeps valid peers', () => {
+    expect(cleanThreadMcp({ ...VALID, servers: [{ ...VALID.servers[0], id: 'invalid', transport: 'ws' }, VALID.servers[0]] })?.servers).toEqual(VALID.servers);
   });
   test('AC-2: drops servers with reserved double-underscore ids and keeps valid peers', () => {
     expect(cleanThreadMcp({ ...VALID, servers: [{ ...VALID.servers[0], id: 'bad__id' }, VALID.servers[0]] })?.servers).toEqual(VALID.servers);

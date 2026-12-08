@@ -133,6 +133,7 @@ async function projectServerConfig(
   }
   return {
     url: server.url,
+    ...(server.transport === 'sse' ? { transport: 'sse' as const } : {}),
     headers,
     // An HTTP server: no command, no arguments, no environment of its own.
     args: [],
@@ -175,9 +176,9 @@ function unlockedStatus(id: string): ServerStatus {
   return { id, source: 'repo', transport: 'stdio', state: 'dropped', reason: NOT_IN_REPOSITORY_LOCK };
 }
 
-/** What a server talks over: a `url` is streamable HTTP, a `command` is a stdio child. */
-function transportOf(server: McpServerConfig | undefined): 'stdio' | 'http' {
-  return server?.url === undefined ? 'stdio' : 'http';
+/** What a server talks over: URL servers default to streamable HTTP; command servers use stdio. */
+function transportOf(server: McpServerConfig | undefined): 'stdio' | 'http' | 'sse' {
+  return server?.url === undefined ? 'stdio' : server.transport === 'sse' ? 'sse' : 'http';
 }
 
 /** The last event the pool recorded for this server in this workdir; the workdir is part of the pool's key. */
