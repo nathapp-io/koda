@@ -347,7 +347,6 @@ A run with no composer (an ACP thread, no MCP, or a degraded build) behaves exac
 - A warning for a catalog listing that failed rather than timed out: nax-agent's access handles answer `undefined` for both a failure and a server that offers nothing (owner to confirm; the design asked for a warning on failure too).
 - A separate koda eligibility rule for mentions: koda uses nax-agent's resource gate, so a `read` thread whose server offers only built-in tools still gets resource rows and mentions.
 - Resources whose uri contains a double quote, or whose uri the sanitizer would change, in the `@` picker: they are left out of the catalog; the agent can still read them through `read_resource`.
-- Updating `.nax/mono/apps/runner/context.md` (the runner pin line `0.96.0` -> `0.96.2`) and running `nax generate`: a manual step after the run, because `.nax/` is read-only to the run.
 - Deployment to koda-test and the live check against a real SSE server: manual, after merge.
 - US-015 only: cancelling an MCP request already in flight when the turn is stopped — `prepareMcpPrompt` takes no signal; only its result is discarded.
 - US-005 only: retention of `session.mcpCatalog` beyond the per-line and 50-key caps; it lives in the existing session JSON and is replaced on every new session.
