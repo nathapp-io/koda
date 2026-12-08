@@ -3,7 +3,7 @@
   "feature": "thread-mcp-composer",
   "branchName": "feat/thread-mcp-composer",
   "createdAt": "2026-12-08T08:36:29.117Z",
-  "updatedAt": "2026-12-08T09:34:27.884Z",
+  "updatedAt": "2026-12-08T09:45:03.115Z",
   "userStories": [
     {
       "id": "US-001",
@@ -254,14 +254,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Bounded additive parser variants follow the existing defensive status parser without new access decisions."
+        "reasoning": "Bounded additive parser variants follow the existing defensive status parser without new access decisions.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/ingest/thread-line.ts",
@@ -282,7 +285,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "354b45d98e5ba99572f67e8ba38500446be8204d"
     },
     {
       "id": "US-005",
