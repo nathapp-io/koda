@@ -1193,18 +1193,24 @@ export class ThreadJobRun {
    * re-armed, so the person can resend without the images or pick a model that reads them.
    *
    * B3: the turn has a lifetime of its own (`turnAbort`), apart from the run's. `THREAD_STOP_TURN` ends it wherever
-   * it stands — during the model question or the image reads — while the run and its session stay open for the next
-   * input. A turn stopped while its images were being read writes nothing and sends nothing: the person asked for no
-   * turn, so there is no refusal to report.
+   * it stands — during the model question, the image reads or the expansion — while the run and its session stay open
+   * for the next input. A turn stopped while it was still preparing writes nothing and sends nothing: the person asked
+   * for no turn, so there is no refusal to report.
+   *
+   * US-013: the text this turn sends is the TYPED text expanded — a mention turn sends the resource bodies nax attaches
+   * to it — while what the web-exposure tracker records above is the typed text alone: a body must not teach the
+   * thread that it may fetch the URLs the body happens to carry.
    */
   private async runTurn(messageId: string, text: string, images?: readonly ThreadImageRef[]): Promise<void> {
     const session = this.session;
     const writer = this.writer;
     if (session === null || writer === null) return;
     const turn = new AbortController();
-    // Only a turn carrying images is held before its send, so only that turn is stopped by the fence below: a
-    // text-only turn reaches the session in this same tick, and a stop on it stays the session's own cancel.
+    // US-013: the fence below guards a turn whose send was deferred by an asynchronous step — the expansion, the
+    // image reads, or both. A turn with neither reaches the session in this same tick, so a stop that lands on it
+    // stays the session's own cancel, exactly as before.
     const imagesPending = images !== undefined && images.length > 0;
+    let heldBeforeSend = imagesPending;
     this.turnAbort = turn;
     this.turnRunning = true;
     this.stopIdle();
@@ -1219,6 +1225,9 @@ export class ThreadJobRun {
       let sendText = text;
       let expansionLine: { messageId: string; mentions: Array<{ ref: string; status: string; note: string }> } | undefined;
       if (this.sessionMcpComposer !== null) {
+        // US-013: the expansion is an asynchronous step in front of the send, so this turn too is held by it: a stop
+        // that lands while a resource body is being read discards that answer instead of sending the turn with it.
+        heldBeforeSend = true;
         const expanded = await expandMcpMentions(text, {
           workdir: this.sessionMcpComposer.workdir,
           resources: this.sessionMcpComposer.resources,
@@ -1237,10 +1246,12 @@ export class ThreadJobRun {
       // Fix round 1 (F1): a run that stopped while the plan was being made reads nothing for it and has nothing left
       // to re-arm.
       if (!this.accepting()) return;
-      // A stop that ended this turn's image preparation refuses to send it; the tail below re-arms the idle timer, so
-      // the session takes the next input the way it does after any finished turn. A halt or a close during the read
-      // is already fenced by `accepting()` above.
-      const stoppedByTurn = imagesPending && turn.signal.aborted;
+      // A stop that landed while this turn was still preparing refuses to send it — whether what stood in front of the
+      // send was the expansion or the image reads; the tail below re-arms the idle timer, so the session takes the next
+      // input the way it does after any finished turn. Nothing is written for it either: no `input_expanded` note and no
+      // refused turn, because the person asked for no turn. A halt or a close during the preparation is already fenced
+      // by `accepting()` above.
+      const stoppedByTurn = heldBeforeSend && turn.signal.aborted;
       if (!stoppedByTurn && !('stopped' in plan)) {
         if (expansionLine !== undefined) writer.inputExpanded(expansionLine);
         if (plan.ok) {
