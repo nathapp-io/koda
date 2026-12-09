@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T08:49:19.332Z",
+  "updatedAt": "2026-12-09T09:14:51.290Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1139,14 +1139,17 @@
       "dependencies": [
         "US-018"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Credential hooks span transport retry, session assembly and sanitized status, with real HTTP verification of the security-sensitive 401 seam."
+        "reasoning": "Credential hooks span transport retry, session assembly and sanitized status, with real HTTP verification of the security-sensitive 401 seam.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/thread/mcp/session-mcp.ts",
@@ -1168,7 +1171,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "acf33ff3b5ee7c3882881af68d2fc8e4af583fbc"
     },
     {
       "id": "US-020",
