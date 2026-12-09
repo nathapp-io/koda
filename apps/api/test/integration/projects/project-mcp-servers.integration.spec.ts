@@ -25,6 +25,7 @@ import { fixtureDb, withTestActor } from '../../helpers/action-context';
 import { backendPid, waitForBlockedWrite } from '../../helpers/wait-for-blocked-write';
 import { PrismaProjectMcpRepository } from '../../../src/projects/mcp/prisma-project-mcp.repository';
 import { ProjectMcpService } from '../../../src/projects/mcp/project-mcp.service';
+import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
 import type { PendingMcpToolEntry } from '../../../src/projects/mcp/project-mcp.domain';
 
 // The nax sandbox withholds host Postgres/Docker.
@@ -115,6 +116,13 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
   const givenServer = async (projectId: string, serverId = 'docs', url = 'https://mcp.example.com/mcp'): Promise<void> => {
     await db.projectMcpServer.create({ data: { projectId, serverId, url } });
   };
+
+  const givenOAuthServer = async (projectId: string, serverId = 'docs') => db.projectMcpServer.create({
+    data: { projectId, serverId, url: 'https://mcp.example.com/mcp', authKind: 'oauth', oauthGrant: 'authorization_code' },
+  });
+  const givenSession = async (serverRowId: string, over: Record<string, unknown> = {}) => db.projectMcpOAuthSession.create({
+    data: { serverRowId, status: 'connected', ...over },
+  });
 
   const stored = (projectId: string, serverId: string) =>
     db.projectMcpServer.findUnique({ where: { projectId_serverId: { projectId, serverId } } });
@@ -941,6 +949,103 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
       expect(row?.pendingTools).toHaveLength(2);
       // A transport that did not change is not an endpoint change, so nothing is stamped.
       expect(row?.endpointChangedAt).toBeNull();
+    }, TEST_TIMEOUT_MS);
+  });
+
+  describe('US-005 OAuth endpoint invalidation and status', () => {
+    it('AC-1: changing oauthClientId clears the approved tool map', async () => {
+      const project = await createProject('mcp-us5-ac1', 'USA');
+      const oauth = await givenOAuthServer(project.id);
+      await db.projectMcpServer.update({ where: { id: oauth.id }, data: { approvedTools: { old: 'ffffffffffffffff' } } });
+      const response = await patchServer(project.slug, 'docs', { oauthClientId: 'client-2' }).expect(200);
+      expect(data<ServerBody>(response).approvedTools).toEqual({});
+      expect((await stored(project.id, 'docs'))?.approvedTools).toEqual({});
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-2: changing oauthClientId stamps endpointChangedAt in the response and row', async () => {
+      const project = await createProject('mcp-us5-ac2', 'USB');
+      await givenOAuthServer(project.id);
+      const response = await patchServer(project.slug, 'docs', { oauthClientId: 'client-2' }).expect(200);
+      expect(data<ServerBody>(response).endpointChangedAt).not.toBeNull();
+      expect((await stored(project.id, 'docs'))?.endpointChangedAt).toBeInstanceOf(Date);
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-3: switching static auth to OAuth stamps endpointChangedAt', async () => {
+      const project = await createProject('mcp-us5-ac3', 'USC');
+      await givenServer(project.id);
+      const response = await patchServer(project.slug, 'docs', { authKind: 'oauth', oauthGrant: 'authorization_code' }).expect(200);
+      expect(data<ServerBody>(response).endpointChangedAt).not.toBeNull();
+      expect(data<ServerBody>(response).authKind).toBe('oauth');
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-4 and AC-5: changing oauthScope resets the connected session and clears tokens with endpoint_changed', async () => {
+      const project = await createProject('mcp-us5-ac45', 'USD');
+      const oauth = await givenOAuthServer(project.id);
+      await givenSession(oauth.id, { encryptedEntry: 'entry', encryptedAccessToken: 'token', accessTokenFingerprint: '0123456789ab' });
+      const response = await patchServer(project.slug, 'docs', { oauthScope: 'new-scope' }).expect(200);
+      const session = await db.projectMcpOAuthSession.findUniqueOrThrow({ where: { serverRowId: oauth.id } });
+      expect(session).toMatchObject({ status: 'sign_in_required', lastError: 'endpoint_changed', encryptedEntry: null, encryptedAccessToken: null, accessTokenFingerprint: null });
+      expect(data<ServerBody>(response).endpointChangedAt).not.toBeNull();
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-6: changing url deletes pending sign-ins for that server', async () => {
+      const project = await createProject('mcp-us5-ac6', 'USE');
+      const oauth = await givenOAuthServer(project.id);
+      await db.projectMcpOAuthPending.create({ data: { state: 'pending-ac6', serverRowId: oauth.id, projectId: project.id, startedById: 'starter', encryptedPending: 'sealed', expiresAt: new Date(Date.now() + 60_000) } });
+      await patchServer(project.slug, 'docs', { url: 'https://new-mcp.example.com/mcp' }).expect(200);
+      expect(await db.projectMcpOAuthPending.findMany({ where: { serverRowId: oauth.id } })).toEqual([]);
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-7: changing only timeoutMs preserves a connected session', async () => {
+      const project = await createProject('mcp-us5-ac7', 'USF');
+      const oauth = await givenOAuthServer(project.id);
+      await givenSession(oauth.id);
+      await patchServer(project.slug, 'docs', { timeoutMs: 30_000 }).expect(200);
+      expect(await db.projectMcpOAuthSession.findUniqueOrThrow({ where: { serverRowId: oauth.id } })).toMatchObject({ status: 'connected', lastError: null });
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-8: list includes connected status, connector name, and ISO connection time', async () => {
+      const project = await createProject('mcp-us5-ac8', 'USG');
+      const oauth = await givenOAuthServer(project.id);
+      const user = await db.user.findUniqueOrThrow({ where: { email: 'root@koda.test' } });
+      const connectedAt = new Date('2026-12-01T00:00:00.000Z');
+      await givenSession(oauth.id, { connectedById: user.id, connectedAt });
+      const listed = data<ServerBody[]>(await listServers(project.slug).expect(200));
+      expect(listed.find(({ serverId }) => serverId === 'docs')?.oauthStatus).toEqual({ state: 'connected', connectedByName: 'Root', connectedAt: connectedAt.toISOString(), lastError: null });
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-9: an OAuth server without a session lists not_connected with null details', async () => {
+      const project = await createProject('mcp-us5-ac9', 'USH');
+      await givenOAuthServer(project.id);
+      const listed = data<ServerBody[]>(await listServers(project.slug).expect(200));
+      expect(listed.find(({ serverId }) => serverId === 'docs')?.oauthStatus).toEqual({ state: 'not_connected', connectedByName: null, connectedAt: null, lastError: null });
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-11: list exposes sign_in_required and the last error', async () => {
+      const project = await createProject('mcp-us5-ac11', 'USI');
+      const oauth = await givenOAuthServer(project.id);
+      await givenSession(oauth.id, { status: 'sign_in_required', lastError: 'refresh_refused' });
+      const listed = data<ServerBody[]>(await listServers(project.slug).expect(200));
+      expect(listed.find(({ serverId }) => serverId === 'docs')?.oauthStatus).toMatchObject({ state: 'sign_in_required', lastError: 'refresh_refused' });
+    }, TEST_TIMEOUT_MS);
+
+    it('AC-12: an audit failure rolls back both session reset and pending deletion', async () => {
+      const project = await createProject('mcp-us5-ac12', 'USJ');
+      const oauth = await givenOAuthServer(project.id);
+      await givenSession(oauth.id, { encryptedEntry: 'entry', encryptedAccessToken: 'token', accessTokenFingerprint: '0123456789ab' });
+      await db.projectMcpOAuthPending.create({ data: { state: 'pending-ac12', serverRowId: oauth.id, projectId: project.id, startedById: 'starter', encryptedPending: 'sealed', expiresAt: new Date(Date.now() + 60_000) } });
+      const beforeSession = await db.projectMcpOAuthSession.findUniqueOrThrow({ where: { serverRowId: oauth.id } });
+      const beforePending = await db.projectMcpOAuthPending.findMany({ where: { serverRowId: oauth.id } });
+      const audit = app.get(AuditRecorder);
+      const record = vi.spyOn(audit, 'record').mockRejectedValueOnce(new Error('forced audit failure'));
+      try {
+        await patchServer(project.slug, 'docs', { url: 'https://rollback.example.com/mcp' }).expect(500);
+      } finally {
+        record.mockRestore();
+      }
+      expect(await db.projectMcpOAuthSession.findUniqueOrThrow({ where: { serverRowId: oauth.id } })).toEqual(beforeSession);
+      expect(await db.projectMcpOAuthPending.findMany({ where: { serverRowId: oauth.id } })).toEqual(beforePending);
+      expect((await stored(project.id, 'docs'))?.url).toBe('https://mcp.example.com/mcp');
     }, TEST_TIMEOUT_MS);
   });
 });
