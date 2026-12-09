@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T09:28:48.935Z",
+  "updatedAt": "2026-12-09T09:43:07.925Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1313,14 +1313,17 @@
         "US-007",
         "US-011"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "OAuth navigation, destructive sign-out actions and SSR/query lifecycle cross card/page boundaries and require strict URL and permission-safe behavior."
+        "reasoning": "OAuth navigation, destructive sign-out actions and SSR/query lifecycle cross card/page boundaries and require strict URL and permission-safe behavior.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/components/SettingsMcpCard.vue",
@@ -1333,7 +1336,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "960dae67fa07327e2d901cbe065e44f078abe1c1"
     },
     {
       "id": "US-023",
