@@ -322,8 +322,12 @@ export class PlacementService {
       ? withThreadWeb(withProjectRepos, runner.capabilities, await this.repo.findProjectWeb(job.projectId))
       : withProjectRepos;
     const withMcp = canAttachThreadMcp(withWeb, runner.capabilities)
-      ? withThreadMcp(withWeb, await this.repo.findProjectMcp(job.projectId), runner.capabilities, (serverId) => {
-        this.logger.warn(`job ${job.id} omitted SSE MCP server ${serverId}: runner lacks threadMcpComposer`);
+      ? withThreadMcp(withWeb, await this.repo.findProjectMcp(job.projectId), runner.capabilities, (serverId, reason) => {
+        if (reason === 'sse') {
+          this.logger.warn(`job ${job.id} omitted SSE MCP server ${serverId}: runner lacks threadMcpComposer`);
+        } else {
+          this.logger.warn(`job ${job.id} omitted OAuth MCP server ${serverId}: runner lacks threadMcpOAuth`);
+        }
       })
       : withWeb;
     const payload = buildAssignPayload(after, repo, cloneUrlFor(repo, this.vcsConfig), gitIdentityFor(repo, this.fleetConfig), withMcp, ruleOverride);

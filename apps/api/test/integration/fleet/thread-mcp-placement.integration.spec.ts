@@ -106,6 +106,27 @@ describeIntegration('thread MCP placement (US-007)', () => {
     });
   });
 
+  it('AC-1/AC-2/AC-3: projects OAuth auth without a token header and leaves static auth absent', async () => {
+    const { project } = await projectWithRepo();
+    const oauthId = next('oauth-docs');
+    const staticId = next('static-docs');
+    await prisma.projectMcpServer.create({ data: {
+      projectId: project.id, serverId: oauthId, url: 'https://oauth.example/mcp', authKind: 'oauth', tokenHeader: null,
+    } });
+    await prisma.projectMcpServer.create({ data: {
+      projectId: project.id, serverId: staticId, url: 'https://static.example/mcp', authKind: 'static', tokenHeader: 'Authorization',
+    } });
+
+    const repository = new PrismaFleetJobRepository({ client: prisma } as never);
+    const result = await repository.findProjectMcp(project.id);
+    const oauth = result.servers.find((server) => server.id === oauthId);
+    const staticServer = result.servers.find((server) => server.id === staticId);
+
+    expect(oauth).toMatchObject({ auth: 'oauth', tokenHeader: null });
+    expect(staticServer).toBeDefined();
+    expect(staticServer).not.toHaveProperty('auth');
+  });
+
   /**
    * thread-mcp US-002: which transport a project server speaks, as the assign projection carries it. Only `sse` is
    * projected — an `http` server's entry keeps the shape an older runner already understands, and the field is absent
