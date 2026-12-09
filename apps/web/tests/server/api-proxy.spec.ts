@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { proxyHeaders, resolveProxyTarget } from '~/server/utils/proxy-target'
+import { proxyHeaders, proxyOptions, resolveProxyTarget } from '~/server/utils/proxy-target'
 
 describe('M23 api proxy target resolution', () => {
   it('proxies /api/tickets to the runtime-configured API target', () => {
@@ -56,7 +56,19 @@ describe('api proxy headers (#304)', () => {
 
   it('the catch-all proxy sends these headers', () => {
     const source = readFileSync(path.join(__dirname, '..', '..', 'server', 'api', '[...].ts'), 'utf8')
-    expect(source).toMatch(/headers: proxyHeaders\(event\.context\.clientIp, getRequestHeader\(event, 'accept'\)\)/)
+    expect(source).toMatch(/proxyRequest\(event, target, proxyOptions\(event\.context\.clientIp, getRequestHeader\(event, 'accept'\)\)\)/)
+  })
+})
+
+describe('api proxy redirects (v0.5.8: MCP OAuth callback)', () => {
+  // h3 proxyRequest fetches with redirect 'follow' by default, so an API 302 (GET /api/mcp-oauth/callback) was
+  // followed against the API host and the browser got the API's 404 instead of the redirect.
+  it('hands an upstream redirect to the browser instead of following it', () => {
+    expect(proxyOptions('203.0.113.7', 'text/html').fetchOptions).toEqual({ redirect: 'manual' })
+  })
+
+  it('keeps the proxy headers beside the redirect option', () => {
+    expect(proxyOptions('203.0.113.7', 'text/html').headers).toEqual(proxyHeaders('203.0.113.7', 'text/html'))
   })
 })
 

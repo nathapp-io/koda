@@ -11,7 +11,7 @@
  * config.apiInternalUrl directly, see composables/useApi.ts) — this handler
  * serves browser traffic only.
  */
-import { proxyHeaders, resolveProxyTarget } from '../utils/proxy-target'
+import { proxyOptions, resolveProxyTarget } from '../utils/proxy-target'
 
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig(event)
@@ -20,9 +20,8 @@ export default defineEventHandler(async (event) => {
   const target = resolveProxyTarget(event.path.replace(/^\/api/, ''), {
     apiInternalUrl: String(config.apiInternalUrl ?? ''),
   })
-  // Overrides any browser-sent x-client-ip (see utils/client-ip.ts) and restores
-  // the Accept header proxyRequest would drop (#304).
-  return proxyRequest(event, target, {
-    headers: proxyHeaders(event.context.clientIp, getRequestHeader(event, 'accept')),
-  })
+  // Overrides any browser-sent x-client-ip (see utils/client-ip.ts), restores
+  // the Accept header proxyRequest would drop (#304), and passes an API redirect
+  // through to the browser instead of following it (v0.5.8, MCP OAuth callback).
+  return proxyRequest(event, target, proxyOptions(event.context.clientIp, getRequestHeader(event, 'accept')))
 })

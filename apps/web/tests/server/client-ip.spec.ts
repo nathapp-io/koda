@@ -69,8 +69,9 @@ describe('wiring', () => {
 
   test('catch-all /api proxy overrides browser headers with the event client IP', () => {
     expect(read('server', 'api', '[...].ts')).toMatch(
-      /proxyRequest\(event, target, \{\s*headers: proxyHeaders\(event\.context\.clientIp, /,
+      /proxyRequest\(event, target, proxyOptions\(event\.context\.clientIp, /,
     )
+    expect(read('server', 'utils', 'proxy-target.ts')).toMatch(/headers: proxyHeaders\(clientIp, accept\)/)
     expect(read('server', 'utils', 'proxy-target.ts')).toMatch(/\.\.\.clientIpHeaders\(clientIp\),?\s*\}/)
   })
 

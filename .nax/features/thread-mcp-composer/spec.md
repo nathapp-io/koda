@@ -343,8 +343,8 @@ A run with no composer (an ACP thread, no MCP, or a degraded build) behaves exac
 - Expanding `@` mentions inside a `/server:prompt` turn's argument line: the prompt's rendered body is sent as nax prepared it.
 - A `/server:prompt` message that the API joins with later waiting messages into one turn: the whole joined text is matched, so the following messages become part of the argument line (and a prompt whose arguments then do not parse is refused with its usage line).
 - A `/server:prompt` in a WORKSPACE assistant turn that carries action-outcome notes: the turn text starts with the delivery header, so the prompt is not recognised and the text is sent as typed (mentions are still expanded).
-- A person-visible notice when the API leaves an `sse` project server out of the ASSIGN for an older runner: only an API log warning (owner to confirm; the design asked for a job-log warning, which the API cannot write).
-- A warning for a catalog listing that failed rather than timed out: nax-agent's access handles answer `undefined` for both a failure and a server that offers nothing (owner to confirm; the design asked for a warning on failure too).
+- A person-visible notice when the API leaves an `sse` project server out of the ASSIGN for an older runner: only an API log warning (owner confirmed 2026-12-09; the design asked for a job-log warning, which the API cannot write).
+- A warning for a catalog listing that failed rather than timed out: nax-agent's access handles answer `undefined` for both a failure and a server that offers nothing (owner confirmed 2026-12-09; the design asked for a warning on failure too).
 - A separate koda eligibility rule for mentions: koda uses nax-agent's resource gate, so a `read` thread whose server offers only built-in tools still gets resource rows and mentions.
 - Resources whose uri contains a double quote, or whose uri the sanitizer would change, in the `@` picker: they are left out of the catalog; the agent can still read them through `read_resource`.
 - Deployment to koda-test and the live check against a real SSE server: manual, after merge.
