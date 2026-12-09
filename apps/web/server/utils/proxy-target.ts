@@ -27,3 +27,17 @@ export function proxyHeaders(clientIp: string | undefined, accept: string | unde
     ...clientIpHeaders(clientIp),
   }
 }
+
+/**
+ * The options the runtime /api proxy passes to h3 `proxyRequest`: the headers above, and `redirect: 'manual'`.
+ * h3 fetches the upstream with the fetch default (`follow`), so an API redirect was followed on the server
+ * against the API host — GET /api/mcp-oauth/callback answers 302 to a web page (`/<slug>/settings?...`), and
+ * the browser got the API's 404 for that path instead. With `manual` the 302 and its Location reach the browser,
+ * which resolves the relative Location against the web origin.
+ */
+export function proxyOptions(
+  clientIp: string | undefined,
+  accept: string | undefined,
+): { headers: Record<string, string>; fetchOptions: { redirect: 'manual' } } {
+  return { headers: proxyHeaders(clientIp, accept), fetchOptions: { redirect: 'manual' } }
+}
