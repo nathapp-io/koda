@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T09:21:46.357Z",
+  "updatedAt": "2026-12-09T09:28:48.935Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1259,14 +1259,17 @@
         "US-020",
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Bounded rendering change with access-control gating and authentication state, so security isolation applies."
+        "reasoning": "Bounded rendering change with access-control gating and authentication state, so security isolation applies.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/SettingsMcpCard.vue",
@@ -1277,7 +1280,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "3bc988ba40a796a7ab3788c39f416ddf6ff9b055"
     },
     {
       "id": "US-022",
