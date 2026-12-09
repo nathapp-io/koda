@@ -329,7 +329,8 @@ describe('ProjectMcpOAuthService.finish', () => {
     lockByServerId: vi.fn<(projectId: string, serverId: string) => Promise<ProjectMcpServer | null>>(),
   };
   const oauth = {
-    takePending: vi.fn<(state: string) => Promise<ProjectMcpOAuthPending | null>>(),
+    takePending: vi.fn<(state: string, startedById: string) => Promise<ProjectMcpOAuthPending | null>>(),
+    findPending: vi.fn<(state: string) => Promise<ProjectMcpOAuthPending | null>>(),
     upsertSession: vi.fn<(serverRowId: string, write: ProjectMcpOAuthSessionWrite) => Promise<unknown>>(),
   };
   const instanceSecurity = { mcpPrivateHosts: vi.fn<() => Promise<string[]>>() };
@@ -402,7 +403,9 @@ describe('ProjectMcpOAuthService.finish', () => {
     vi.clearAllMocks();
     servers.findByRowId.mockResolvedValue(serverOf());
     servers.lockByServerId.mockResolvedValue(serverOf());
-    oauth.takePending.mockResolvedValue(pendingRow);
+    // Like the repository: the row is taken only by the principal that began it.
+    oauth.takePending.mockImplementation(async (_state, startedById) => (startedById === pendingRow.startedById ? pendingRow : null));
+    oauth.findPending.mockResolvedValue(pendingRow);
     oauth.upsertSession.mockResolvedValue(sessionOf());
     instanceSecurity.mcpPrivateHosts.mockResolvedValue(['mcp.lan']);
     access.findSlugById.mockResolvedValue('project-one');
@@ -431,6 +434,7 @@ describe('ProjectMcpOAuthService.finish', () => {
 
   it('AC-1: an unknown state redirects to the fixed expired location', async () => {
     oauth.takePending.mockResolvedValueOnce(null);
+    oauth.findPending.mockResolvedValueOnce(null);
 
     const answer = await finish();
 
@@ -439,16 +443,28 @@ describe('ProjectMcpOAuthService.finish', () => {
     expect(oauth.upsertSession).not.toHaveBeenCalled();
   });
 
-  it('AC-4/5/6: wrong user consumes state and refuses without session or audit', async () => {
+  it('AC-4/5/6: wrong user refuses without consuming the state, a session or an audit', async () => {
     const other = { actorType: 'user', id: 'user-2' } as unknown as KodaPrincipal;
 
     const answer = await finish({ principal: other });
 
     expect(answer.location).toBe('/project-one/settings?tab=project&mcpOAuth=failed&mcpOAuthError=wrong_user&mcpServer=docs');
-    expect(oauth.takePending).toHaveBeenCalledWith(PENDING.state);
+    // v0.5.7 pre-release review: the take is scoped to the starter, so another user's visit leaves the row for them.
+    expect(oauth.takePending).toHaveBeenCalledExactlyOnceWith(PENDING.state, 'user-2');
+    expect(oauth.findPending).toHaveBeenCalledExactlyOnceWith(PENDING.state);
     expect(seams.finish).not.toHaveBeenCalled();
     expect(oauth.upsertSession).not.toHaveBeenCalled();
     expect(audit.audited).not.toHaveBeenCalled();
+  });
+
+  it('another user seeing an expired sign-in is sent to the expired location, not wrong_user', async () => {
+    const other = { actorType: 'user', id: 'user-2' } as unknown as KodaPrincipal;
+    oauth.findPending.mockResolvedValueOnce({ ...pendingRow, expiresAt: new Date(0) });
+
+    const answer = await finish({ principal: other });
+
+    expect(answer.location).toBe('/?mcpOAuth=failed&mcpOAuthError=expired');
+    expect(servers.findByRowId).not.toHaveBeenCalled();
   });
 
   it('AC-7/8: revoked permission refuses before finishing', async () => {
@@ -467,7 +483,7 @@ describe('ProjectMcpOAuthService.finish', () => {
     const answer = await finish();
 
     expect(answer.location).toBe('/?mcpOAuth=failed&mcpOAuthError=expired');
-    expect(oauth.takePending).toHaveBeenCalledWith(PENDING.state);
+    expect(oauth.takePending).toHaveBeenCalledWith(PENDING.state, 'user-1');
     expect(seams.finish).not.toHaveBeenCalled();
     expect(oauth.upsertSession).not.toHaveBeenCalled();
     expect(audit.audited).not.toHaveBeenCalled();
@@ -508,7 +524,7 @@ describe('ProjectMcpOAuthService.finish', () => {
     const other = { actorType: 'user', id: 'user-2' } as unknown as KodaPrincipal;
     oauth.takePending.mockImplementationOnce(async () => {
       noteAuditWrite('ProjectMcpOAuthPending.delete');
-      return pendingRow;
+      return null;
     });
     const controller = new McpOAuthCallbackController(service);
     const reply = { redirect: vi.fn() };
@@ -558,7 +574,7 @@ describe('ProjectMcpOAuthService.finish', () => {
     const answer = await finish();
 
     expect(answer.location).toBe('/project-one/settings?tab=project&mcpOAuth=failed&mcpOAuthError=refused&mcpServer=docs');
-    expect(oauth.takePending).toHaveBeenCalledWith(PENDING.state);
+    expect(oauth.takePending).toHaveBeenCalledWith(PENDING.state, 'user-1');
     expect(seams.finish).not.toHaveBeenCalled();
     expect(oauth.upsertSession).not.toHaveBeenCalled();
     expect(audit.audited).not.toHaveBeenCalled();

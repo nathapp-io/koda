@@ -286,11 +286,19 @@ export class PrismaProjectMcpOAuthRepository
    * has to wrap this in `bookkeeping('project.mcp-oauth-pending')` (thread-mcp US-003): the redemption is a
    * counted write even though Prisma does not count it.
    */
-  async takePending(state: string): Promise<ProjectMcpOAuthPending | null> {
+  async takePending(state: string, startedById: string): Promise<ProjectMcpOAuthPending | null> {
     const rows = await this.db.$queryRaw<ProjectMcpOAuthPendingRow[]>(Prisma.sql`
       DELETE FROM "ProjectMcpOAuthPending"
-      WHERE "state" = ${state}
+      WHERE "state" = ${state} AND "startedById" = ${startedById}
       RETURNING *
+    `);
+    const [row] = rows;
+    return row === undefined ? null : this.toPendingDomain(row);
+  }
+
+  async findPending(state: string): Promise<ProjectMcpOAuthPending | null> {
+    const rows = await this.db.$queryRaw<ProjectMcpOAuthPendingRow[]>(Prisma.sql`
+      SELECT * FROM "ProjectMcpOAuthPending" WHERE "state" = ${state}
     `);
     const [row] = rows;
     return row === undefined ? null : this.toPendingDomain(row);

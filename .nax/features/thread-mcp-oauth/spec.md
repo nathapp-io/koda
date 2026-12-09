@@ -400,7 +400,7 @@ Read-only symbols, verified on koda `feat/thread-mcp-oauth` (`70a884981`, main `
 | Connect with `WEB_PUBLIC_URL` unset | 503 `projects.mcpOAuthWebUrlMissing` | US-008 |
 | `beginMcpOAuthSignIn` throws (discovery, registration, guard refusal) | 502 `projects.mcpOAuthBeginFailed`, one `warn`, no pending row | US-008 |
 | Callback state unknown or expired | 302 `/?mcpOAuth=failed&mcpOAuthError=expired` | US-010 |
-| Callback by another user | pending row consumed, 302 with `wrong_user`, no session written | US-010 |
+| Callback by another user | pending row left for its starter (changed in the v0.5.7 pre-release review: the take is scoped to `startedById`), 302 with `wrong_user`, no session written | US-010 |
 | Callback after the key was revoked | 302 with `not_found`, no session written | US-010 |
 | `finishMcpOAuthSignIn` throws, or the callback carries `error` | 302 with `refused`, no session written | US-010 |
 | OAuth fetch to a blocked or unresolvable address, or a 3xx answer | the request rejects with `McpOAuthAddressError` before any socket connects to a blocked address | US-006 |

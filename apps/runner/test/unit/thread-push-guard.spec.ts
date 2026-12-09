@@ -83,6 +83,21 @@ test('AC-7: refuses a push when a second origin URL follows the clone URL', asyn
   expect(await originBranches()).toBe('');
 });
 
+/**
+ * v0.5.7 pre-release review: the URL-scoped forms of the TLS trust keys, and the curl resolve override, let an
+ * agent pin the forge host to its own address and trust its own CA. Each is refused like its global form.
+ */
+test.each([
+  ['http.https://github.com/.sslCAInfo', '/tmp/agent-ca.pem', 'unsafe git config: http.https://github.com/.sslcainfo'],
+  ['http.https://github.com/.sslCAPath', '/tmp/agent-ca', 'unsafe git config: http.https://github.com/.sslcapath'],
+  ['http.curloptResolve', 'github.com:443:127.0.0.1', 'unsafe git config: http.curloptresolve'],
+  ['http.https://github.com/.curloptResolve', 'github.com:443:127.0.0.1', 'unsafe git config: http.https://github.com/.curloptresolve'],
+])('refuses a push when local config sets %s', async (key, value, detail) => {
+  await setLocal(key, value);
+  expect(await pushWith()).toEqual({ kind: 'failed', detail });
+  expect(await originBranches()).toBe('');
+});
+
 test('AC-10: bounds a detail built from an oversized offending key', async () => {
   await setLocal(`http.https://${'a'.repeat(4_980)}.invalid/.proxy`, 'http://proxy.example.invalid:8080');
   const outcome = await pushWith();
