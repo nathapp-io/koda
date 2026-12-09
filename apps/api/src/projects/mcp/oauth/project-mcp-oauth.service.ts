@@ -312,9 +312,18 @@ export class ProjectMcpOAuthService {
     }
 
     const connectedAt = utcNow();
-    await this.audit.audited(
-      async () =>
-        this.repository.upsertSession(server.id, {
+    const connected = await this.audit.audited(
+      async () => {
+        // Match PATCH's server-row lock ordering: whichever transaction gets this row first wins. If PATCH
+        // committed while OAuth was exchanging the code, its newer marker prevents this stale session write.
+        const current = await this.servers.lockByServerId(pending.projectId, server.serverId);
+        if (
+          current === null ||
+          (current.endpointChangedAt !== null && current.endpointChangedAt.getTime() > pending.createdAt.getTime())
+        ) {
+          return null;
+        }
+        return this.repository.upsertSession(server.id, {
           status: 'connected',
           encryptedEntry: sealedEntry,
           encryptedAccessToken: sealedToken.encryptedKey,
@@ -323,15 +332,17 @@ export class ProjectMcpOAuthService {
           lastError: null,
           connectedById: principal.id,
           connectedAt,
-        }),
-      () => ({
+        });
+      },
+      (result) => result === null ? [] : [{
         key: 'project.mcp.connect',
         resourceType: 'project_mcp_server',
         resourceId: server.id,
         projectId: pending.projectId,
         summary: `connected oauth for mcp server ${server.serverId}`,
-      }),
+      }],
     );
+    if (connected === null) return refused('refused');
 
     return { location: connectedLocation(slug, server.serverId) };
   }

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { noteAuditWrite, runInAuditScope } from '../../../action-context/audit-coverage';
+import { McpOAuthCallbackController } from './mcp-oauth-callback.controller';
 import { Logger } from '@nestjs/common';
 import { McpOAuthSignInError } from '@nathapp/nax-agent/mcp';
 import { AppException, NotFoundAppException } from '@nathapp/nestjs-common';
@@ -296,6 +298,7 @@ describe('ProjectMcpOAuthService.connect', () => {
 describe('ProjectMcpOAuthService.finish', () => {
   const servers = {
     findByRowId: vi.fn<(serverRowId: string) => Promise<ProjectMcpServer | null>>(),
+    lockByServerId: vi.fn<(projectId: string, serverId: string) => Promise<ProjectMcpServer | null>>(),
   };
   const oauth = {
     takePending: vi.fn<(state: string) => Promise<ProjectMcpOAuthPending | null>>(),
@@ -366,6 +369,7 @@ describe('ProjectMcpOAuthService.finish', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     servers.findByRowId.mockResolvedValue(serverOf());
+    servers.lockByServerId.mockResolvedValue(serverOf());
     oauth.takePending.mockResolvedValue(pendingRow);
     oauth.upsertSession.mockResolvedValue(sessionOf());
     instanceSecurity.mcpPrivateHosts.mockResolvedValue(['mcp.lan']);
@@ -465,6 +469,37 @@ describe('ProjectMcpOAuthService.finish', () => {
 
     expect(answer.location).toContain('mcpOAuthError=refused');
     expect(seams.finish).not.toHaveBeenCalled();
+    expect(oauth.upsertSession).not.toHaveBeenCalled();
+  });
+
+  it('AC-13: runs wrong-user refusal under the audit throw guard and redirects 302 without an audit entry', async () => {
+    const other = { actorType: 'user', id: 'user-2' } as unknown as KodaPrincipal;
+    oauth.takePending.mockImplementationOnce(async () => {
+      noteAuditWrite('ProjectMcpOAuthPending.delete');
+      return pendingRow;
+    });
+    const controller = new McpOAuthCallbackController(service);
+    const reply = { redirect: vi.fn() };
+
+    await runInAuditScope('mcp-oauth-callback', async () => {
+      await controller.callback(undefined, PENDING.state, undefined, undefined, other, reply);
+    });
+
+    expect(reply.redirect).toHaveBeenCalledExactlyOnceWith(
+      '/project-one/settings?tab=project&mcpOAuth=failed&mcpOAuthError=wrong_user&mcpServer=docs',
+      302,
+    );
+    expect(audit.audited).not.toHaveBeenCalled();
+  });
+
+  it('AC-14: rechecks the endpoint marker under the server lock after OAuth finish', async () => {
+    servers.lockByServerId.mockResolvedValueOnce(serverOf({ endpointChangedAt: new Date(1) }));
+
+    const answer = await finish();
+
+    expect(seams.finish).toHaveBeenCalledOnce();
+    expect(servers.lockByServerId).toHaveBeenCalledExactlyOnceWith('project-1', 'docs');
+    expect(answer.location).toContain('mcpOAuthError=refused');
     expect(oauth.upsertSession).not.toHaveBeenCalled();
   });
 
