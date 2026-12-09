@@ -1,6 +1,6 @@
 {
   "name": "@nathapp/koda-web",
-  "version": "0.5.7",
+  "version": "0.5.8",
   "private": true,
   "scripts": {
     "build": "nuxt build",
