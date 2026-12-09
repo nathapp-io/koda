@@ -84,6 +84,11 @@ export class ProjectMcpService {
             url: body.url,
             ...(body.headers === undefined ? {} : { headers: body.headers }),
             ...(body.tokenHeader === undefined ? {} : { tokenHeader: body.tokenHeader }),
+            authKind: body.authKind ?? 'static',
+            oauthGrant: (body.authKind ?? 'static') === 'static' ? null : body.oauthGrant ?? null,
+            oauthClientId: (body.authKind ?? 'static') === 'static' ? null : body.oauthClientId ?? null,
+            oauthScope: (body.authKind ?? 'static') === 'static' ? null : body.oauthScope ?? null,
+            oauthIssuer: (body.authKind ?? 'static') === 'static' ? null : body.oauthIssuer ?? null,
             ...(body.tokenScheme === undefined ? {} : { tokenScheme: body.tokenScheme }),
             ...(body.transport === undefined ? {} : { transport: body.transport }),
             ...(body.allowedTools === undefined ? {} : { allowedTools: body.allowedTools }),
@@ -123,14 +128,18 @@ export class ProjectMcpService {
         if (current === null) throw this.notFound();
         const effective = { ...current, ...patch };
         await this.assertConfiguration(effective.url, effective);
+        const persistedInput: ProjectMcpServerPatch = effective.authKind === 'static' &&
+          (patch.authKind === 'static' || patch.oauthGrant !== undefined || patch.oauthClientId !== undefined || patch.oauthScope !== undefined || patch.oauthIssuer !== undefined)
+          ? { ...patch, oauthGrant: null, oauthClientId: null, oauthScope: null, oauthIssuer: null }
+          : patch;
         const endpointChanged = (patch.url !== undefined && patch.url !== current.url) ||
           (patch.headers !== undefined && !sameHeaders(patch.headers, current.headers)) ||
           (patch.tokenHeader !== undefined && patch.tokenHeader !== current.tokenHeader) ||
           (patch.tokenScheme !== undefined && patch.tokenScheme !== current.tokenScheme) ||
           (patch.transport !== undefined && patch.transport !== current.transport);
         const persistedPatch: ProjectMcpServerPatch = endpointChanged
-          ? { ...patch, approvedTools: {}, readOnlyTools: [], pendingTools: [], endpointChangedAt: new Date() }
-          : patch;
+          ? { ...persistedInput, approvedTools: {}, readOnlyTools: [], pendingTools: [], endpointChangedAt: new Date() }
+          : persistedInput;
         const server = await this.repository.patch(projectId, serverId, persistedPatch);
         if (server === null) throw this.notFound();
         return server;
@@ -272,12 +281,21 @@ export class ProjectMcpService {
       allowedTools?: unknown;
       timeoutMs?: unknown;
       instructions?: unknown;
+      authKind?: unknown;
+      oauthGrant?: unknown;
+      oauthClientId?: unknown;
+      oauthScope?: unknown;
+      oauthIssuer?: unknown;
     },
   ): Promise<void> {
     assertProjectMcpUrl(url, await this.instanceSecurity.mcpPrivateHosts());
     const fail = (field: string): never => {
       throw new ValidationAppException({ field, property: field }, 'projects.mcpConfigurationInvalid');
     };
+    if (config.authKind !== undefined && config.authKind !== 'static' && config.authKind !== 'oauth') {
+      throw new ValidationAppException({ field: 'authKind', property: 'authKind' }, 'common.validation.isIn');
+    }
+    const authKind = config.authKind ?? 'static';
     const headerName = /^[A-Za-z0-9-]{1,64}$/;
     const headers = config.headers === undefined ? {} : config.headers;
     if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) fail('headers');
@@ -295,6 +313,21 @@ export class ProjectMcpService {
       config.allowedTools.some((name) => typeof name !== 'string' || name.length < 1 || name.length > 128))) fail('allowedTools');
     if (config.timeoutMs !== undefined && (!Number.isInteger(config.timeoutMs) || Number(config.timeoutMs) < 1000 || Number(config.timeoutMs) > 600000)) fail('timeoutMs');
     if (config.instructions != null && (typeof config.instructions !== 'string' || config.instructions.length > 2000)) fail('instructions');
+    if (authKind === 'oauth') {
+      if (config.oauthGrant !== 'authorization_code' && config.oauthGrant !== 'client_credentials') fail('oauthGrant');
+      if (config.tokenHeader != null) fail('tokenHeader');
+      if (entries.some(([name]) => name.toLowerCase() === 'authorization')) fail('headers');
+      if (config.oauthGrant === 'client_credentials') {
+        if (typeof config.oauthClientId !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(config.oauthClientId)) fail('oauthClientId');
+        if (typeof config.oauthIssuer !== 'string') fail('oauthIssuer');
+      } else if (config.oauthIssuer != null) fail('oauthIssuer');
+      if (config.oauthClientId != null && (typeof config.oauthClientId !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(config.oauthClientId))) fail('oauthClientId');
+      if (config.oauthScope != null && (typeof config.oauthScope !== 'string' || !/^[\x20-\x7e]{1,512}$/.test(config.oauthScope))) fail('oauthScope');
+      if (config.oauthIssuer != null) {
+        if (typeof config.oauthIssuer !== 'string' || config.oauthIssuer.length > 2048) fail('oauthIssuer');
+        try { if (new URL(config.oauthIssuer).protocol !== 'https:') fail('oauthIssuer'); } catch { fail('oauthIssuer'); }
+      }
+    }
   }
 
   private duplicate(serverId: string): ConflictAppException {

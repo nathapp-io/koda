@@ -21,6 +21,10 @@ import {
 import {
   PROJECT_MCP_TOKEN_SCHEMES,
   PROJECT_MCP_TRANSPORTS,
+  PROJECT_MCP_AUTH_KINDS,
+  PROJECT_MCP_OAUTH_GRANTS,
+  type ProjectMcpAuthKind,
+  type ProjectMcpOAuthGrant,
   type ProjectMcpServer,
   type ProjectMcpTokenScheme,
   type ProjectMcpTransport,
@@ -58,6 +62,23 @@ export class CreateProjectMcpServerDto {
   @IsOptional()
   @IsString({ message: 'common.validation.isString' })
   declare tokenHeader?: string | null;
+
+  @ApiPropertyOptional({ enum: PROJECT_MCP_AUTH_KINDS })
+  @IsOptional()
+  @IsIn(PROJECT_MCP_AUTH_KINDS, { message: 'common.validation.isIn' })
+  declare authKind?: ProjectMcpAuthKind;
+
+  @ApiPropertyOptional({ enum: PROJECT_MCP_OAUTH_GRANTS, nullable: true })
+  @IsOptional()
+  @IsIn(PROJECT_MCP_OAUTH_GRANTS, { message: 'common.validation.isIn' })
+  declare oauthGrant?: ProjectMcpOAuthGrant | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString()
+  declare oauthClientId?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString()
+  declare oauthScope?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString()
+  declare oauthIssuer?: string | null;
 
   @ApiPropertyOptional({ enum: PROJECT_MCP_TOKEN_SCHEMES, description: 'How the token is written into that header' })
   @IsOptional()
@@ -135,6 +156,23 @@ export class UpdateProjectMcpServerDto {
   @IsString({ message: 'common.validation.isString' })
   declare tokenHeader?: string | null;
 
+  @ApiPropertyOptional({ enum: PROJECT_MCP_AUTH_KINDS })
+  @IsOptional()
+  @IsIn(PROJECT_MCP_AUTH_KINDS, { message: 'common.validation.isIn' })
+  declare authKind?: ProjectMcpAuthKind;
+
+  @ApiPropertyOptional({ enum: PROJECT_MCP_OAUTH_GRANTS, nullable: true })
+  @IsOptional()
+  @IsIn(PROJECT_MCP_OAUTH_GRANTS, { message: 'common.validation.isIn' })
+  declare oauthGrant?: ProjectMcpOAuthGrant | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString()
+  declare oauthClientId?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString()
+  declare oauthScope?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) @IsOptional() @IsString()
+  declare oauthIssuer?: string | null;
+
   @ApiPropertyOptional({ enum: PROJECT_MCP_TOKEN_SCHEMES })
   @ValidateIf((_object, value) => value !== undefined)
   @IsIn(PROJECT_MCP_TOKEN_SCHEMES, { message: 'common.validation.isIn' })
@@ -203,6 +241,11 @@ export class ProjectMcpServerDto {
   declare headers: Record<string, string>;
   @ApiPropertyOptional({ type: String, nullable: true, description: 'The header the vault token is sent in' })
   declare tokenHeader: string | null;
+  @ApiProperty({ enum: PROJECT_MCP_AUTH_KINDS }) declare authKind: ProjectMcpAuthKind;
+  @ApiPropertyOptional({ enum: PROJECT_MCP_OAUTH_GRANTS, nullable: true }) declare oauthGrant: ProjectMcpOAuthGrant | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare oauthClientId: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare oauthScope: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) declare oauthIssuer: string | null;
   @ApiProperty({ enum: PROJECT_MCP_TOKEN_SCHEMES }) declare tokenScheme: ProjectMcpTokenScheme;
   @ApiProperty({ enum: PROJECT_MCP_TRANSPORTS, description: 'How the endpoint is spoken to' })
   declare transport: ProjectMcpTransport;
@@ -227,6 +270,11 @@ export class ProjectMcpServerDto {
       url: server.url,
       headers: server.headers,
       tokenHeader: server.tokenHeader,
+      authKind: server.authKind,
+      oauthGrant: server.oauthGrant,
+      oauthClientId: server.oauthClientId,
+      oauthScope: server.oauthScope,
+      oauthIssuer: server.oauthIssuer,
       tokenScheme: server.tokenScheme,
       transport: server.transport,
       allowedTools: server.allowedTools,

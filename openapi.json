@@ -30399,6 +30399,33 @@
             "nullable": true,
             "description": "The header the vault token is sent in"
           },
+          "authKind": {
+            "enum": [
+              "static",
+              "oauth"
+            ],
+            "type": "string"
+          },
+          "oauthGrant": {
+            "nullable": true,
+            "enum": [
+              "authorization_code",
+              "client_credentials"
+            ],
+            "type": "string"
+          },
+          "oauthClientId": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthScope": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthIssuer": {
+            "type": "string",
+            "nullable": true
+          },
           "tokenScheme": {
             "enum": [
               "bearer",
@@ -30467,6 +30494,7 @@
           "serverId",
           "url",
           "headers",
+          "authKind",
           "tokenScheme",
           "transport",
           "timeoutMs",
@@ -30500,6 +30528,33 @@
             "type": "string",
             "nullable": true,
             "description": "The header the vault token is sent in; null sends no token"
+          },
+          "authKind": {
+            "enum": [
+              "static",
+              "oauth"
+            ],
+            "type": "string"
+          },
+          "oauthGrant": {
+            "nullable": true,
+            "enum": [
+              "authorization_code",
+              "client_credentials"
+            ],
+            "type": "string"
+          },
+          "oauthClientId": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthScope": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthIssuer": {
+            "type": "string",
+            "nullable": true
           },
           "tokenScheme": {
             "enum": [
@@ -30568,6 +30623,33 @@
             "type": "string",
             "nullable": true,
             "description": "The header the vault token is sent in; null sends no token"
+          },
+          "authKind": {
+            "enum": [
+              "static",
+              "oauth"
+            ],
+            "type": "string"
+          },
+          "oauthGrant": {
+            "nullable": true,
+            "enum": [
+              "authorization_code",
+              "client_credentials"
+            ],
+            "type": "string"
+          },
+          "oauthClientId": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthScope": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthIssuer": {
+            "type": "string",
+            "nullable": true
           },
           "tokenScheme": {
             "enum": [

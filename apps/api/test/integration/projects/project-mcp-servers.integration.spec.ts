@@ -48,6 +48,11 @@ interface ServerBody {
   url: string;
   headers: Record<string, string>;
   tokenHeader: string | null;
+  authKind: string;
+  oauthGrant: string | null;
+  oauthClientId: string | null;
+  oauthScope: string | null;
+  oauthIssuer: string | null;
   tokenScheme: string;
   /** thread-mcp US-002: `http` (streamable HTTP) or `sse`. */
   transport: string;
@@ -170,6 +175,11 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
       url: 'https://mcp.example.com/mcp',
       headers: {},
       tokenHeader: null,
+      authKind: 'static',
+      oauthGrant: null,
+      oauthClientId: null,
+      oauthScope: null,
+      oauthIssuer: null,
       tokenScheme: 'bearer',
       transport: 'http',
       allowedTools: null,
@@ -183,6 +193,38 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
       updatedAt: expect.any(String),
     });
     expect(await stored(project.id, 'docs')).toMatchObject({ url: 'https://mcp.example.com/mcp', enabled: true });
+  }, TEST_TIMEOUT_MS);
+
+  it('US-004: creates OAuth servers and clears OAuth settings for static configuration', async () => {
+    const project = await createProject('mcp-oauth-settings', 'MOS');
+    const authCode = await createServer('mcp-oauth-settings', {
+      serverId: 'oauth-code', url: 'https://mcp.example.com/mcp', authKind: 'oauth',
+      oauthGrant: 'authorization_code', tokenHeader: null,
+    }).expect(201);
+    expect(data<ServerBody>(authCode)).toMatchObject({ authKind: 'oauth', oauthGrant: 'authorization_code' });
+
+    const client = await createServer('mcp-oauth-settings', {
+      serverId: 'oauth-client', url: 'https://mcp.example.com/mcp', authKind: 'oauth',
+      oauthGrant: 'client_credentials', oauthClientId: 'svc', oauthIssuer: 'https://auth.example.com',
+    }).expect(201);
+    expect(data<ServerBody>(client).oauthIssuer).toBe('https://auth.example.com');
+
+    const staticServer = await createServer('mcp-oauth-settings', {
+      serverId: 'static-srv', url: 'https://mcp.example.com/mcp', authKind: 'static', oauthScope: 'read',
+    }).expect(201);
+    expect(data<ServerBody>(staticServer).oauthScope).toBeNull();
+    expect(await stored(project.id, 'static-srv')).toMatchObject({ authKind: 'static', oauthScope: null });
+  }, TEST_TIMEOUT_MS);
+
+  it('US-004: applies sparse OAuth PATCH fields and clears OAuth values when switching to static', async () => {
+    await createProject('mcp-oauth-patch', 'MOP');
+    await createServer('mcp-oauth-patch', {
+      serverId: 'docs', url: 'https://mcp.example.com/mcp', authKind: 'oauth', oauthGrant: 'authorization_code',
+    }).expect(201);
+    expect(data<ServerBody>(await patchServer('mcp-oauth-patch', 'docs', { oauthScope: 'tools:read' }).expect(200)).oauthScope)
+      .toBe('tools:read');
+    expect(data<ServerBody>(await patchServer('mcp-oauth-patch', 'docs', { authKind: 'static' }).expect(200)).oauthGrant)
+      .toBeNull();
   }, TEST_TIMEOUT_MS);
 
   it('AC-2: GET by a project member with project.read answers the project\'s servers in serverId order', async () => {

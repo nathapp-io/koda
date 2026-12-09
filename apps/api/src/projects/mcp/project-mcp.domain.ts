@@ -106,6 +106,11 @@ export interface ProjectMcpServer {
   /** Not secret: a token belongs in the vault under `mcp-<serverId>`. */
   headers: Record<string, string>;
   tokenHeader: string | null;
+  authKind: ProjectMcpAuthKind;
+  oauthGrant: ProjectMcpOAuthGrant | null;
+  oauthClientId: string | null;
+  oauthScope: string | null;
+  oauthIssuer: string | null;
   tokenScheme: ProjectMcpTokenScheme;
   /** thread-mcp US-002: `http` (streamable HTTP) or `sse`; part of the endpoint. */
   transport: ProjectMcpTransport;
@@ -132,6 +137,11 @@ export interface NewProjectMcpServer {
   url: string;
   headers?: Record<string, string>;
   tokenHeader?: string | null;
+  authKind?: ProjectMcpAuthKind;
+  oauthGrant?: ProjectMcpOAuthGrant | null;
+  oauthClientId?: string | null;
+  oauthScope?: string | null;
+  oauthIssuer?: string | null;
   tokenScheme?: ProjectMcpTokenScheme;
   /** Omitted means the column default, `http`. */
   transport?: ProjectMcpTransport;
@@ -151,6 +161,11 @@ export interface ProjectMcpServerPatch {
   url?: string;
   headers?: Record<string, string>;
   tokenHeader?: string | null;
+  authKind?: ProjectMcpAuthKind;
+  oauthGrant?: ProjectMcpOAuthGrant | null;
+  oauthClientId?: string | null;
+  oauthScope?: string | null;
+  oauthIssuer?: string | null;
   tokenScheme?: ProjectMcpTokenScheme;
   /** thread-mcp US-002: a changed transport is an endpoint change. */
   transport?: ProjectMcpTransport;

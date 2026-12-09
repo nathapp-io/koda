@@ -26,6 +26,11 @@ const server = (over: Partial<ProjectMcpServer> = {}): ProjectMcpServer => ({
   // The mapping creates prototypes-less records (`stringRecord`), which a plain object compare must still accept.
   headers: Object.assign(Object.create(null) as Record<string, string>, { 'X-Org': 'koda' }),
   tokenHeader: null,
+  authKind: 'static',
+  oauthGrant: null,
+  oauthClientId: null,
+  oauthScope: null,
+  oauthIssuer: null,
   tokenScheme: 'bearer',
   // thread-mcp US-002: the generated row type requires the column, so the fixture carries its default.
   transport: 'http',
@@ -145,6 +150,44 @@ describe('ProjectMcpService.update — the transport (thread-mcp US-002)', () =>
     await expect(attempt).rejects.toBeInstanceOf(ValidationAppException);
     await expect(attempt).rejects.toMatchObject({ httpStatus: 400, args: { field: 'transport' } });
     expect(repository.patch).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectMcpService OAuth settings', () => {
+  it('rejects an OAuth configuration without a grant and names oauthGrant', async () => {
+    const { service, repository } = fixture(null);
+    await expect(service.create('p1', {
+      serverId: 'docs', url: 'https://docs.example/mcp', authKind: 'oauth',
+    } as never)).rejects.toMatchObject({ httpStatus: 400, args: { field: 'oauthGrant' } });
+    expect(repository.insert).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid OAuth configuration fields with the field-specific error', async () => {
+    const cases: Array<{ config: Record<string, unknown>; field: string; code?: string }> = [
+      { config: { authKind: 'oauth', oauthGrant: 'authorization_code', tokenHeader: 'X-Token' }, field: 'tokenHeader' },
+      { config: { authKind: 'oauth', oauthGrant: 'authorization_code', headers: { Authorization: 'x' } }, field: 'headers' },
+      { config: { authKind: 'oauth', oauthGrant: 'client_credentials', oauthClientId: 'svc' }, field: 'oauthIssuer' },
+      { config: { authKind: 'oauth', oauthGrant: 'client_credentials', oauthIssuer: 'https://auth.example.com' }, field: 'oauthClientId' },
+      { config: { authKind: 'oauth', oauthGrant: 'authorization_code', oauthIssuer: 'https://auth.example.com' }, field: 'oauthIssuer' },
+      { config: { authKind: 'oauth', oauthGrant: 'client_credentials', oauthClientId: 'svc', oauthIssuer: 'http://auth.example.com' }, field: 'oauthIssuer' },
+      { config: { authKind: 'oauth', oauthGrant: 'authorization_code', oauthClientId: 'a'.repeat(257) }, field: 'oauthClientId' },
+      { config: { authKind: 'bearer' }, field: 'authKind', code: 'common.validation.isIn' },
+    ];
+    for (const { config, field, code } of cases) {
+      const { service } = fixture(null);
+      const call = service.create('p1', { serverId: 'docs', url: 'https://docs.example/mcp', ...config } as never);
+      await expect(call).rejects.toMatchObject({ args: { field } });
+      if (code) await expect(call).rejects.toThrow(code);
+    }
+  });
+
+  it('does not add OAuth keys to a timeout-only patch of a static server', async () => {
+    const { service, repository } = fixture(server());
+    await service.update('p1', 'docs', { timeoutMs: 30_000 });
+    const written = repository.patch.mock.calls[0]?.[2] as Record<string, unknown>;
+    for (const field of ['oauthGrant', 'oauthClientId', 'oauthScope', 'oauthIssuer']) {
+      expect(written).not.toHaveProperty(field);
+    }
   });
 });
 

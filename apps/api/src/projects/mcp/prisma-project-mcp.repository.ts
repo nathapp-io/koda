@@ -52,6 +52,11 @@ export class PrismaProjectMcpRepository
       url: row.url,
       headers: stringRecord(row.headers),
       tokenHeader: row.tokenHeader,
+      authKind: row.authKind as ProjectMcpServer['authKind'],
+      oauthGrant: row.oauthGrant as ProjectMcpServer['oauthGrant'],
+      oauthClientId: row.oauthClientId,
+      oauthScope: row.oauthScope,
+      oauthIssuer: row.oauthIssuer,
       tokenScheme: row.tokenScheme as ProjectMcpTokenScheme,
       transport: transportOf(row.transport),
       allowedTools: stringList(row.allowedTools),
@@ -74,6 +79,11 @@ export class PrismaProjectMcpRepository
       url: domain.url,
       headers: domain.headers as unknown as Prisma.InputJsonValue,
       tokenHeader: domain.tokenHeader,
+      authKind: domain.authKind,
+      oauthGrant: domain.oauthGrant,
+      oauthClientId: domain.oauthClientId,
+      oauthScope: domain.oauthScope,
+      oauthIssuer: domain.oauthIssuer,
       tokenScheme: domain.tokenScheme,
       transport: domain.transport,
       allowedTools: jsonOrDbNull(domain.allowedTools),
@@ -91,6 +101,11 @@ export class PrismaProjectMcpRepository
     if (patch.url !== undefined) data.url = patch.url;
     if (patch.headers !== undefined) data.headers = patch.headers as unknown as Prisma.InputJsonValue;
     if (patch.tokenHeader !== undefined) data.tokenHeader = patch.tokenHeader;
+    if (patch.authKind !== undefined) data.authKind = patch.authKind;
+    if (patch.oauthGrant !== undefined) data.oauthGrant = patch.oauthGrant;
+    if (patch.oauthClientId !== undefined) data.oauthClientId = patch.oauthClientId;
+    if (patch.oauthScope !== undefined) data.oauthScope = patch.oauthScope;
+    if (patch.oauthIssuer !== undefined) data.oauthIssuer = patch.oauthIssuer;
     if (patch.tokenScheme !== undefined) data.tokenScheme = patch.tokenScheme;
     if (patch.transport !== undefined) data.transport = patch.transport;
     if (patch.allowedTools !== undefined) data.allowedTools = jsonOrDbNull(patch.allowedTools);
@@ -175,6 +190,11 @@ export class PrismaProjectMcpRepository
         url: data.url,
         ...(data.headers === undefined ? {} : { headers: data.headers as unknown as Prisma.InputJsonValue }),
         tokenHeader: data.tokenHeader ?? null,
+        authKind: data.authKind ?? 'static',
+        oauthGrant: data.authKind === 'oauth' ? data.oauthGrant ?? null : null,
+        oauthClientId: data.authKind === 'oauth' ? data.oauthClientId ?? null : null,
+        oauthScope: data.authKind === 'oauth' ? data.oauthScope ?? null : null,
+        oauthIssuer: data.authKind === 'oauth' ? data.oauthIssuer ?? null : null,
         ...(data.tokenScheme === undefined ? {} : { tokenScheme: data.tokenScheme }),
         ...(data.transport === undefined ? {} : { transport: data.transport }),
         ...(data.allowedTools === undefined ? {} : { allowedTools: jsonOrDbNull(data.allowedTools) }),
