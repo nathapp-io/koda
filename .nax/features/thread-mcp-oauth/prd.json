@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T06:50:08.198Z",
+  "updatedAt": "2026-12-09T07:02:26.593Z",
   "userStories": [
     {
       "id": "US-001",
@@ -603,14 +603,17 @@
       "dependencies": [
         "US-009"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Ordered failure branches extend the two callback files created upstream using existing permission and sealing boundaries; revoked access and secret-state handling still require strict security TDD."
+        "reasoning": "Ordered failure branches extend the two callback files created upstream using existing permission and sealing boundaries; revoked access and secret-state handling still require strict security TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/projects/mcp/oauth/project-mcp-oauth.service.ts",
@@ -621,7 +624,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "04383f0e4a605de6ec4f261b3971df78d2642b2a"
     },
     {
       "id": "US-011",
