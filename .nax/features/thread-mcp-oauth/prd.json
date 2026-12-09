@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T07:24:21.856Z",
+  "updatedAt": "2026-12-09T07:55:44.945Z",
   "userStories": [
     {
       "id": "US-001",
@@ -776,14 +776,17 @@
       "dependencies": [
         "US-012"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Client-credentials minting reuses the refresh lock/deadline framework but adds first-session creation, vault-secret lookup and retry throttling; credential exchange requires strict security TDD."
+        "reasoning": "Client-credentials minting reuses the refresh lock/deadline framework but adds first-session creation, vault-secret lookup and retry throttling; credential exchange requires strict security TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/projects/mcp/oauth/project-mcp-oauth-tokens.ts",
@@ -795,7 +798,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "212697d7e93dbbb47cbfc24230c4f0b4a3b4e5f8"
     },
     {
       "id": "US-014",
