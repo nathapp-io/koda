@@ -340,8 +340,9 @@ export interface IProjectMcpOAuthRepository {
    */
   lockSession<T>(serverRowId: string, run: (session: ProjectMcpOAuthSession | null) => Promise<T>): Promise<T>;
   /**
-   * Stores one begun sign-in. The server's expired rows are deleted first, then its oldest rows beyond
-   * `MCP_OAUTH_PENDING_PER_SERVER_MAX - 1`, so the insert leaves it at most that many live rows.
+   * Stores one begun sign-in. The owning server row is locked first, then the server's expired rows are
+   * deleted and its oldest rows beyond `MCP_OAUTH_PENDING_PER_SERVER_MAX - 1`, so the insert leaves it at most
+   * that many live rows — including when two Connects for one server are in flight at once.
    */
   createPending(pending: NewProjectMcpOAuthPending): Promise<ProjectMcpOAuthPending>;
   /**

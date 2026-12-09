@@ -159,14 +159,21 @@ export class PrismaProjectMcpOAuthRepository
   }
 
   /**
-   * The connect's write: the server's expired rows go, then its oldest rows beyond the cap minus one (the
-   * row this call is about to insert takes the last slot), then the new row. All three in one transaction,
-   * so a reader never sees the server over its cap and a failure leaves the previous rows untouched.
+   * The connect's write: the server row is locked, then its expired rows go, then its oldest rows beyond the
+   * cap minus one (the row this call is about to insert takes the last slot), then the new row — all in one
+   * transaction.
+   *
+   * The lock on the owning `ProjectMcpServer` row is what makes the cap hold under concurrent Connects (fix
+   * round 1): two transactions that purge before either inserts would both see room for one more row and both
+   * insert. Waiting on the server row means the second call's purge reads the first call's committed rows, so
+   * the server is never left over its cap. It also serialises a Connect against the settings PATCH, which
+   * takes the same row and deletes this server's pending rows when the endpoint changes.
    */
   async createPending(pending: NewProjectMcpOAuthPending): Promise<ProjectMcpOAuthPending> {
     const now = new Date();
     const expiresAt = pending.expiresAt ?? new Date(now.getTime() + MCP_OAUTH_PENDING_TTL_MS);
     const row = await this.tx.run(async () => {
+      await this.lockServerRow(pending.serverRowId);
       await this.purgePendings(pending.serverRowId, now);
       return this.db.projectMcpOAuthPending.create({
         data: {
@@ -180,6 +187,17 @@ export class PrismaProjectMcpOAuthRepository
       });
     });
     return this.toPendingDomain(row);
+  }
+
+  /**
+   * `SELECT … FOR UPDATE` on the owning server row, inside the caller's transaction: the per-server lock every
+   * `createPending` waits on, so the purge-and-insert sequence of two Connects cannot interleave. A server row
+   * that is gone answers no row and the insert's foreign key refuses; that race is the caller's 404 to answer.
+   */
+  private async lockServerRow(serverRowId: string): Promise<void> {
+    await this.db.$queryRaw(Prisma.sql`
+      SELECT "id" FROM "ProjectMcpServer" WHERE "id" = ${serverRowId} FOR UPDATE
+    `);
   }
 
   /** Deletes expired rows, then all but the newest `MCP_OAUTH_PENDING_PER_SERVER_MAX - 1` of what is left. */

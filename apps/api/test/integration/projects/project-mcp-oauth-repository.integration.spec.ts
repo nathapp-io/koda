@@ -234,6 +234,57 @@ describeIntegration('thread-mcp US-002: MCP OAuth session and pending repository
     expect(states).toEqual([...seeded.slice(1), 'state-ac7-new']);
   }, TEST_TIMEOUT_MS);
 
+  /**
+   * Fix round 1 (F1): the cap has to hold while two Connects for one server are in flight, not only one after
+   * the other. Each call purges and inserts in its own transaction, so without a per-server serialisation both
+   * can read the same "there is room" snapshot and both insert — leaving the server over its cap. The purge is
+   * held open here so the interleaving does not depend on luck.
+   */
+  it('AC-7: concurrent createPending calls for one server stop at the cap of 5 rows', async () => {
+    const serverRowId = await givenServer('ac7-concurrent');
+    const now = Date.now();
+    const seeded = Array.from({ length: MCP_OAUTH_PENDING_PER_SERVER_MAX - 1 }, (_, index) => `state-ac7-concurrent-${index}`);
+    for (const [index, state] of seeded.entries()) {
+      await givenPending(serverRowId, state, {
+        createdAt: new Date(now - (MCP_OAUTH_PENDING_PER_SERVER_MAX - index) * 300_000),
+        expiresAt: new Date(now + 600_000),
+      });
+    }
+    const internals = PrismaProjectMcpOAuthRepository.prototype as unknown as {
+      purgePendings(serverRowId: string, now: Date): Promise<void>;
+    };
+    // Widened after the purge's own read: the two calls now overlap between "how many rows are left" and the
+    // insert, which is exactly the window the cap has to survive.
+    const originalPurge = internals.purgePendings;
+    const purge = vi.spyOn(internals, 'purgePendings').mockImplementation(async function (
+      this: typeof internals,
+      rowId: string,
+      at: Date,
+    ) {
+      const purged = originalPurge.call(this, rowId, at);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return purged;
+    });
+    const states = ['state-ac7-concurrent-a', 'state-ac7-concurrent-b', 'state-ac7-concurrent-c'];
+    try {
+      await Promise.all(states.map((state) => repo.createPending({
+        state,
+        serverRowId,
+        projectId,
+        startedById: 'user-starter',
+        encryptedPending: `sealed:${state}`,
+      })));
+    } finally {
+      purge.mockRestore();
+    }
+
+    const stored = await pendingStates(serverRowId);
+    expect(stored).toHaveLength(MCP_OAUTH_PENDING_PER_SERVER_MAX);
+    // The oldest seeded row went first, and every begun sign-in that fit survived: none was silently dropped.
+    expect(stored).not.toContain(seeded[0]);
+    for (const state of states) expect(stored).toContain(state);
+  }, TEST_TIMEOUT_MS);
+
   it('AC-8: resetSession leaves the session sign_in_required/endpoint_changed with every secret cleared', async () => {
     const serverRowId = await givenServer('ac8');
     await repo.upsertSession(serverRowId, {
