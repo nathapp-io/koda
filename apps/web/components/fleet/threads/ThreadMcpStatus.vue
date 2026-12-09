@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { ThreadMcpStatus as ThreadMcpStatusDto } from '~/lib/thread-types'
 
-defineProps<{
+const props = withDefaults(defineProps<{
   mcp: ThreadMcpStatusDto
-}>()
+  slug?: string
+}>(), { slug: '' })
 
 const { t } = useI18n()
+const { permissions } = useProjectPermissionsFor(() => props.slug || null)
 </script>
 
 <template>
@@ -17,7 +19,15 @@ const { t } = useI18n()
         <span>{{ server.source }}</span>
         <span>{{ server.transport }}</span>
         <span>{{ server.state }}</span>
-        <span v-if="server.reason">{{ server.reason }}</span>
+        <template v-if="server.signInRequired">
+          <span>{{ t('fleet.threads.mcp.needsSignIn') }}</span>
+          <a
+            v-if="props.slug && permissions.has('project.update')"
+            :href="`/${props.slug}/settings?tab=project`"
+            data-testid="mcp-sign-in-link"
+          >{{ t('fleet.threads.mcp.needsSignIn') }}</a>
+        </template>
+        <span v-else-if="server.reason">{{ server.reason }}</span>
       </li>
     </ul>
     <ul v-if="mcp.withheld.length" class="mt-2 space-y-2">

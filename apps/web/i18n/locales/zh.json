@@ -1506,6 +1506,7 @@
       },
       "mcp": {
         "title": "MCP 服务器状态",
+        "needsSignIn": "需要登录",
         "approveInSettings": "请在项目设置中批准此工具。",
         "pinInRepoLock": "请在仓库锁定文件中固定此工具。",
         "withheldOmitted": "另有 {count} 个被拦截的工具未显示。"

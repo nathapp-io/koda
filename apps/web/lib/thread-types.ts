@@ -67,6 +67,7 @@ export interface ThreadMcpServerStatus {
   source: 'repo' | 'project'
   transport: 'stdio' | 'http' | 'sse'
   state: 'attached' | 'dropped'
+  signInRequired?: true
   reason?: string
 }
 

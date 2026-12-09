@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { i18nStub } from '../helpers/fleet-harness'
 import type { ThreadDetailDto, ThreadMcpStatus } from '~/lib/thread-types'
@@ -27,7 +27,20 @@ const timelineChildStubs = Object.fromEntries([
   'FleetThreadsThreadWriteMarker', 'FleetThreadsThreadJobCard',
 ].map(name => [name, defineComponent({ setup: () => () => h('div') })]))
 
-describe('US-019 ThreadMcpStatus', () => {
+const signInStatus: ThreadMcpStatus = {
+  servers: [{ id: 'docs', source: 'project', transport: 'http', state: 'dropped', signInRequired: true, reason: 'unauthorized' }],
+  withheld: [],
+}
+const permissionSet = (keys: string[]) => ({ has: (key: string) => keys.includes(key), hasOwn: (key: string) => keys.includes(key) })
+const mountWithPermissions = (slug: string, keys: string[]) => mountSfc(componentFile, {
+  props: { mcp: signInStatus, slug },
+  globals: {
+    useI18n: () => ({ t: (key: string) => key }),
+    useProjectPermissionsFor: () => ({ permissions: ref(permissionSet(keys)) }),
+  },
+})
+
+describe('US-023 ThreadMcpStatus', () => {
   test('AC-3: shows one server row per server with id, source, transport, and state', () => {
     const app = mountStatus(status)
 
@@ -69,6 +82,47 @@ describe('US-019 ThreadMcpStatus', () => {
     expect(app.find('b')).toHaveLength(0)
   })
 
+  test('AC-1: dropped sign-in-required servers render the localized needs-sign-in state', () => {
+    expect(mountWithPermissions('', []).text()).toContain('fleet.threads.mcp.needsSignIn')
+  })
+
+  test('AC-2: project.update readers get a project settings link', () => {
+    const app = mountWithPermissions('proj', ['project.update'])
+    const link = app.one('[data-testid="mcp-sign-in-link"]')
+    expect(link).toBeDefined()
+    expect(link?.props.href).toBe('/proj/settings?tab=project')
+  })
+
+  test('AC-3: readers without project.update get no sign-in link', () => {
+    expect(mountWithPermissions('proj', []).one('[data-testid="mcp-sign-in-link"]')).toBeUndefined()
+  })
+
+  test('AC-4: an empty project slug gets no sign-in link', () => {
+    expect(mountWithPermissions('', ['project.update']).one('[data-testid="mcp-sign-in-link"]')).toBeUndefined()
+  })
+
+  test('AC-5: an empty slug is passed as null to the reactive permission getter', () => {
+    const targets: Array<string | null> = []
+    const app = mountSfc(componentFile, {
+      props: { mcp: signInStatus, slug: '' },
+      globals: {
+        useI18n: () => ({ t: (key: string) => key }),
+        useProjectPermissionsFor: (getter: () => string | null) => {
+          targets.push(getter())
+          return { permissions: ref(permissionSet([])) }
+        },
+      },
+    })
+    expect(app.root.children.length).toBeGreaterThan(0)
+    expect(targets).toEqual([null])
+  })
+
+  test('AC-7: a dropped server without signInRequired keeps its reason without sign-in diagnosis', () => {
+    const app = mountStatus({ servers: [{ id: 'docs', source: 'project', transport: 'http', state: 'dropped', reason: 'connection-refused' }], withheld: [] })
+    expect(app.text()).toContain('connection-refused')
+    expect(app.text()).not.toContain('fleet.threads.mcp.needsSignIn')
+  })
+
   test('AC-1: ThreadTimeline renders status for a session that has MCP data', () => {
     const timelineFile = webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue')
     const thread: ThreadDetailDto = {
@@ -107,5 +161,27 @@ describe('US-019 ThreadMcpStatus', () => {
     })
 
     expect(app.find('[data-testid="thread-mcp-status"]')).toHaveLength(0)
+  })
+
+  test('AC-6: ThreadTimeline passes its slug to ThreadMcpStatus', () => {
+    const timelineFile = webFile('components', 'fleet', 'threads', 'ThreadTimeline.vue')
+    const thread: ThreadDetailDto = {
+      id: 't1', kind: 'REPO', repoId: 'r1', baseRef: 'main', feature: 'feature', title: 'Thread',
+      createdById: 'u1', runnerId: 'r1', backend: { kind: 'native' }, status: 'ACTIVE', archivedAt: null,
+      skills: [], maxCostUsd: '5', costUsd: '0', tokens: null, specPath: null, pendingQuestion: null,
+      session: { jobId: 'j1', state: 'live', resumed: false, contextReset: false, reason: null, at: 'now', mcp: signInStatus },
+      lastActivityAt: 'now', createdAt: 'now', activeJob: null, sendRefusal: null, writtenPaths: [],
+      publishedSha: null, specPublished: false, lastWrite: null, handoff: { plan: null, run: null }, preApproval: null,
+    }
+    const app = mountSfc(timelineFile, {
+      props: { thread, messages: [], isCreator: true, canAnswer: true, slug: 'proj' },
+      globals: {
+        useI18n: () => i18nStub(),
+        useApprovalCountdown: () => ({ now: { value: new Date() } }),
+        useProjectPermissionsFor: () => ({ permissions: ref(permissionSet(['project.update'])) }),
+      },
+      alias: { '~/composables/useApprovalCountdown': { useApprovalCountdown: () => ({ now: { value: new Date() } }) } },
+    })
+    expect(app.one('[data-testid="mcp-sign-in-link"]')?.props.href).toBe('/proj/settings?tab=project')
   })
 })
