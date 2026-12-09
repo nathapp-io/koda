@@ -17,6 +17,9 @@ import { canRunDbTests } from '../../helpers/test-environment';
  */
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
+import { Logger } from '@nestjs/common';
+import { AppException } from '@nathapp/nestjs-common';
+import { ProjectMcpOAuthController } from '../../../src/projects/mcp/oauth/project-mcp-oauth.controller';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { ProviderCredentialsService } from '../../../src/fleet/provider-credentials/provider-credentials.service';
 import { MCP_OAUTH_PENDING_TTL_MS } from '../../../src/projects/mcp/oauth/mcp-oauth.constants';
@@ -78,6 +81,10 @@ describeIntegration('thread-mcp US-007: MCP OAuth Connect (PG)', () => {
 
   const server = () => app.getHttpServer();
   const auth = (who: 'root' | 'member') => ({ Authorization: `Bearer ${tokens[who]}` });
+  const generatedKey = (value: number): string => {
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    return `M${letters[Math.floor(value / 26) % 26]}${letters[value % 26]}`;
+  };
 
   /** A fresh project per test: each of these cases owns the rows it writes. */
   const createProject = async (slug: string, key: string): Promise<ProjectBody> => {
@@ -248,6 +255,98 @@ describeIntegration('thread-mcp US-007: MCP OAuth Connect (PG)', () => {
     expect(await db.auditEntry.count()).toBe(before);
     expect(await db.auditEntry.count({ where: { resourceType: 'project_mcp_server', resourceId: row.id } })).toBe(0);
     expect(await pendings(row.id)).toHaveLength(1);
+  }, TEST_TIMEOUT_MS);
+
+  it('US-008 refuses a server not held by the project before begin', async () => {
+    const project = await createProject('mcp-oauth-missing-server', 'MMS');
+    await connect('mcp-oauth-missing-server', 'foreign').expect(404);
+    expect(seams.begin).not.toHaveBeenCalled();
+  }, TEST_TIMEOUT_MS);
+
+  it.each([
+    ['client_credentials', 'oauth', 400],
+    [null, 'static', 400],
+  ] as const)('US-008 refuses noninteractive %s/%s Connect without begin', async (grant, authKind, status) => {
+    const slug = `mcp-oauth-noninteractive-${begunCount++}`;
+    const project = await createProject(slug, generatedKey(begunCount));
+    const row = await db.projectMcpServer.create({
+      data: { projectId: project.id, serverId: 'docs', url: SERVER_URL, authKind, oauthGrant: grant },
+    });
+    await connect(slug).expect(status);
+    expect(seams.begin).not.toHaveBeenCalled();
+    expect(await pendings(row.id)).toHaveLength(0);
+  }, TEST_TIMEOUT_MS);
+
+  it('US-008 refuses a static server with vault disabled before the vault check', async () => {
+    const slug = `mcp-oauth-static-vault-${begunCount++}`;
+    const project = await createProject(slug, generatedKey(begunCount));
+    const row = await db.projectMcpServer.create({
+      data: { projectId: project.id, serverId: 'docs', url: SERVER_URL, authKind: 'static' },
+    });
+    const enabled = vi.spyOn(credentials, 'assertEnabled').mockImplementation(() => {
+      throw new AppException(503, {}, 'fleet.providerCredentials.vaultOff', 503);
+    });
+    await connect(slug).expect(400);
+    expect(enabled).not.toHaveBeenCalled();
+    expect(seams.begin).not.toHaveBeenCalled();
+    expect(await pendings(row.id)).toHaveLength(0);
+    enabled.mockRestore();
+  }, TEST_TIMEOUT_MS);
+
+  it('US-008 answers vault-off and missing-web-url refusals without beginning', async () => {
+    const slug = `mcp-oauth-config-refusal-${begunCount++}`;
+    const project = await createProject(slug, generatedKey(begunCount));
+    const row = await givenOAuthServer(project.id);
+    const assertEnabled = vi.spyOn(credentials, 'assertEnabled').mockImplementation(() => {
+      throw new AppException(503, {}, 'fleet.providerCredentials.vaultOff', 503);
+    });
+    await connect(slug).expect(503);
+    assertEnabled.mockRestore();
+    const controller = app.get(ProjectMcpOAuthController, { strict: false });
+    const emailConfig = (controller as unknown as { email: { webPublicUrl: string | null } }).email;
+    const savedUrl = emailConfig.webPublicUrl;
+    emailConfig.webPublicUrl = null;
+    try {
+      await connect(slug).expect(503);
+    } finally {
+      emailConfig.webPublicUrl = savedUrl;
+    }
+    expect(seams.begin).not.toHaveBeenCalled();
+    expect(await pendings(row.id)).toHaveLength(0);
+  }, TEST_TIMEOUT_MS);
+
+  it.each([
+    ['begin throws', async () => { throw new Error('discovery failed'); }],
+    ['javascript authorization URL', async () => ({ authorizationUrl: new URL('javascript:alert(1)'), pending: PENDING })],
+    ['http authorization URL', async () => ({ authorizationUrl: new URL('http://auth.example.com/a'), pending: PENDING })],
+  ])('US-008 refuses %s without pending rows', async (_label, implementation) => {
+    const slug = `mcp-oauth-begin-failure-${begunCount++}`;
+    const project = await createProject(slug, generatedKey(begunCount));
+    const row = await givenOAuthServer(project.id);
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockClear();
+    seams.begin.mockImplementationOnce(implementation as never);
+    await connect(slug).expect(502);
+    expect(await pendings(row.id)).toHaveLength(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  }, TEST_TIMEOUT_MS);
+
+  it('AC-13: failed reconnect preserves the exact connected session snapshot', async () => {
+    const project = await createProject('mcp-oauth-reconnect-failure', 'MRF');
+    const row = await givenOAuthServer(project.id);
+    await db.projectMcpOAuthSession.create({
+      data: {
+        serverRowId: row.id, status: 'connected', encryptedEntry: 'sealed-entry-snapshot',
+        encryptedAccessToken: 'sealed-access-snapshot', accessTokenFingerprint: 'fingerprint-snapshot',
+        connectedById: userIds['root'], connectedAt: new Date('2026-01-01T00:00:00Z'),
+      },
+    });
+    const before = await db.projectMcpOAuthSession.findUniqueOrThrow({ where: { serverRowId: row.id } });
+    seams.begin.mockRejectedValueOnce(new Error('discovery failed'));
+    await connect('mcp-oauth-reconnect-failure').expect(502);
+    const after = await db.projectMcpOAuthSession.findUniqueOrThrow({ where: { serverRowId: row.id } });
+    expect(after).toEqual(before);
+    expect(await pendings(row.id)).toHaveLength(0);
   }, TEST_TIMEOUT_MS);
 
   it('AC-10: connect by a member without project.mcp.connect answers 403, and begins nothing', async () => {
