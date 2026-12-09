@@ -218,6 +218,23 @@ function describe(error: unknown): string {
 /** Statuses whose response has no body (the Response constructor refuses one). */
 const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([101, 204, 205, 304]);
 
+/**
+ * The most of an authorization server's answer this transport will hold: 1 MiB.
+ *
+ * An OAuth document is a metadata document, a token set or a registration — kilobytes at most. A reachable
+ * server is still free to answer with an endless body, and the answer is read into memory, so the size is
+ * capped and the connection refused rather than letting one server decide how much memory the API spends.
+ */
+export const MCP_OAUTH_MAX_RESPONSE_BYTES = 1024 * 1024;
+
+/** The refusal of an answer larger than {@link MCP_OAUTH_MAX_RESPONSE_BYTES}. */
+export class McpOAuthResponseSizeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'McpOAuthResponseSizeError';
+  }
+}
+
 /** A body this transport can send, read into bytes or text. */
 async function bodyOf(body: RequestInit['body']): Promise<string | Uint8Array | undefined> {
   if (body === null || body === undefined) return undefined;
@@ -259,7 +276,8 @@ function abortErrorOf(signal: AbortSignal): Error {
  *
  * Only what an OAuth client sends is supported: a string, bytes or URLSearchParams body (or none), a
  * plain header set and an abort signal. The answer is read into memory — an authorization server's
- * documents are small — and redirects are never followed; the caller refuses a 3xx.
+ * documents are small — up to {@link MCP_OAUTH_MAX_RESPONSE_BYTES}, and redirects are never followed; the
+ * caller refuses a 3xx.
  */
 function createNodeRequest(): McpOAuthRequest {
   // This transport's own agents, with no keep-alive: a pooled socket is reused without calling the new
@@ -296,7 +314,20 @@ function createNodeRequest(): McpOAuthRequest {
           incomingRef = incoming;
           incoming.on('close', release);
           const chunks: Buffer[] = [];
+          let received = 0;
           incoming.on('data', (chunk: Buffer) => {
+            received += chunk.byteLength;
+            // A server that answers more than the cap is refused while its answer is still arriving: the
+            // socket is destroyed, so the API never holds an unbounded body in memory.
+            if (received > MCP_OAUTH_MAX_RESPONSE_BYTES) {
+              incoming.destroy();
+              reject(
+                new McpOAuthResponseSizeError(
+                  `OAuth answer from ${url.host} is larger than ${MCP_OAUTH_MAX_RESPONSE_BYTES} bytes`,
+                ),
+              );
+              return;
+            }
             chunks.push(chunk);
           });
           incoming.on('error', (error) => {

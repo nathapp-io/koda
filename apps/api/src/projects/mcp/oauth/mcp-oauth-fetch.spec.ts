@@ -2,7 +2,13 @@ import * as http from 'node:http';
 import type { LookupFunction } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { isBlockedAddress } from './mcp-blocked-address';
-import { createMcpOAuthFetch, McpOAuthAddressError, type McpOAuthRequest } from './mcp-oauth-fetch';
+import {
+  createMcpOAuthFetch,
+  McpOAuthAddressError,
+  McpOAuthResponseSizeError,
+  MCP_OAUTH_MAX_RESPONSE_BYTES,
+  type McpOAuthRequest,
+} from './mcp-oauth-fetch';
 
 /**
  * thread-mcp US-006 — the address-guarded fetch every API OAuth request to an authorization server
@@ -370,6 +376,25 @@ describe('the default transport', () => {
         const guarded = createMcpOAuthFetch([`127.0.0.1:${port}`]);
 
         expect(await rejectionOf(guarded(`http://127.0.0.1:${port}/token`))).toBeInstanceOf(McpOAuthAddressError);
+      },
+    );
+  });
+
+  it('beyond the ACs: refuses an answer larger than the response size cap', async () => {
+    await withServer(
+      (_request, answer) => {
+        answer.writeHead(200, { 'content-type': 'application/json' });
+        // The client hangs up once the cap is passed, so the rest of this write may fail.
+        answer.on('error', () => undefined);
+        answer.end(Buffer.alloc(MCP_OAUTH_MAX_RESPONSE_BYTES + 1, 0x61));
+      },
+      async (port) => {
+        const guarded = createMcpOAuthFetch([`127.0.0.1:${port}`]);
+
+        const error = await rejectionOf(guarded(`http://127.0.0.1:${port}/token`));
+
+        expect(error).toBeInstanceOf(McpOAuthResponseSizeError);
+        expect((error as Error).message).toContain(String(MCP_OAUTH_MAX_RESPONSE_BYTES));
       },
     );
   });
