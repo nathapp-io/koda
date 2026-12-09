@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T09:14:51.290Z",
+  "updatedAt": "2026-12-09T09:21:46.357Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1205,14 +1205,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Standard form and locale extension, but it changes authentication configuration payloads and approval-sensitive sparse patch behavior."
+        "reasoning": "Standard form and locale extension, but it changes authentication configuration payloads and approval-sensitive sparse patch behavior.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/SettingsMcpCard.vue",
@@ -1224,7 +1227,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "f30c7dfd1e8c76ceeabf53ce30b743b0993aa568"
     },
     {
       "id": "US-021",
