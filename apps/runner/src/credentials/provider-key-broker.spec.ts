@@ -120,6 +120,26 @@ describe('OAuth broker keys', () => {
 });
 
 describe('OAuth lookup lifecycle regressions', () => {
+  test('F1: a refusal during an in-flight lookup waits for a fingerprint-bearing follow-up', async () => {
+    const w = world(() => new Promise<void>(() => undefined));
+    const row = w.job();
+    w.cache.want('j1', 1, 'mcp-docs');
+    w.cache.apply(w.cache.requests(), [w.grant({ providerId: 'mcp-docs', fingerprint: 'f1' })], []);
+    // A renewal is already out when the MCP server refuses the cached access token.
+    w.cache.want('j1', 1, 'mcp-docs');
+    const sent = w.cache.requests();
+    const pending = w.broker.providerOAuthKey(row, 'mcp-docs', { refused: true });
+    w.cache.apply(sent, [w.grant({ providerId: 'mcp-docs', fingerprint: 'f1' })], []);
+    expect(await Promise.race([pending.then(() => 'settled'), Bun.sleep(0).then(() => 'pending')])).toBe('pending');
+    expect(w.cache.state('j1', 1, 'mcp-docs', T0)).toEqual({ kind: 'pending' });
+    const followUp = w.cache.requests();
+    expect(followUp).toEqual([{ jobId: 'j1', leaseEpoch: 1, providerId: 'mcp-docs', refusedFingerprint: 'f1' }]);
+    const joined = w.broker.providerOAuthKey(row, 'mcp-docs', { refused: false });
+    w.cache.apply(followUp, [w.grant({ providerId: 'mcp-docs', key: 'replacement', fingerprint: 'f2' })], []);
+    expect(await within(pending, 'refusal follow-up')).toEqual({ kind: 'key', key: 'replacement', fingerprint: 'f2' });
+    expect(await within(joined, 'joined refusal follow-up')).toEqual({ kind: 'key', key: 'replacement', fingerprint: 'f2' });
+    w.journal.close();
+  });
   test('a timing override caps the final poll without changing the static 55-second wait', async () => {
     const w = world(undefined, { ...FAST, providerOAuthKeyWaitMs: 925 });
     const row = w.job();

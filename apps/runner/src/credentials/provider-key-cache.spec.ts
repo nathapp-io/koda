@@ -56,6 +56,37 @@ describe('OAuth provider cache', () => {
 });
 
 describe('OAuth refusal boundaries', () => {
+  for (const response of ['grant', 'denial'] as const) {
+    test(`F1: an in-flight ${response} cannot answer an upgraded refusal, even after the follow-up is sent`, async () => {
+      const cache = new ProviderKeyCache(timing);
+      cache.want('j1', 1, 'mcp-docs');
+      cache.apply(cache.requests(), [grant({ providerId: 'mcp-docs', fingerprint: 'f1' })], []);
+      const first = cache.want('j1', 1, 'mcp-docs');
+      const oldRequest = cache.requests();
+      let wakes = 0;
+      cache.onNeed(() => { wakes += 1; });
+      const refused = cache.want('j1', 1, 'mcp-docs', { refusedFingerprint: 'f1' });
+      expect(refused.answered).toBe(first.answered);
+      const followUp = cache.requests();
+      expect(followUp).toEqual([{ jobId: 'j1', leaseEpoch: 1, providerId: 'mcp-docs', refusedFingerprint: 'f1' }]);
+      let settled = false;
+      void refused.answered.then(() => { settled = true; });
+      cache.apply(oldRequest,
+        response === 'grant' ? [grant({ providerId: 'mcp-docs', fingerprint: 'f1' })] : [],
+        response === 'denial' ? [denial({ providerId: 'mcp-docs', reason: 'sign_in_required' })] : []);
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      expect(cache.state('j1', 1, 'mcp-docs', T0)).toEqual({ kind: 'pending' });
+      expect(cache.requests()).toEqual(followUp);
+      expect(wakes).toBe(1);
+      cache.apply(followUp, [grant({ providerId: 'mcp-docs', key: 'replacement', fingerprint: 'f2' })], []);
+      expect(await refused.answered).toMatchObject({ kind: 'grant', grant: { key: 'replacement', fingerprint: 'f2' } });
+      // Even a late replay cannot overwrite the replacement after it settled the shared waiters.
+      cache.apply(oldRequest, [grant({ providerId: 'mcp-docs', fingerprint: 'f1' })], []);
+      expect(cache.state('j1', 1, 'mcp-docs', T0)).toMatchObject({ kind: 'grant', grant: { fingerprint: 'f2' } });
+    });
+  }
+
   test('upgrading a queued request drops only the matching grant and clears the refusal on the next generation', async () => {
     const cache = new ProviderKeyCache(timing);
     cache.want('j1', 1, 'mcp-docs');

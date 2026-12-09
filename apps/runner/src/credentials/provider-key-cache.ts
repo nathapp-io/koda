@@ -121,6 +121,11 @@ export class ProviderKeyCache {
     if (current?.wanted) {
       const waiter = current.waiter ?? newWaiter(current.generation);
       if (current !== existing || waiter !== current.waiter) this.entries = new Map([...this.entries, [key, { ...current, waiter }]]);
+      // A transmitted request cannot be edited. Keep the shared wait pending for a follow-up sync instead;
+      // entryFor fences its older answer using the fingerprint actually carried by that request.
+      if (current.inflight > 0 && current.refusedFingerprint !== existing?.refusedFingerprint) {
+        for (const listener of this.listeners) listener();
+      }
       return waiter;
     }
     const generation = (current?.generation ?? 0) + 1;
@@ -196,13 +201,13 @@ export class ProviderKeyCache {
    * lookup's result (US-008 D-1). The newest grant and denial are also kept for a plain read.
    */
   apply(requested: readonly ProviderKeyRequest[], grants: readonly ProviderKeyGrant[], errors: readonly ProviderKeyError[]): void {
-    const epochOf = new Map<string, number>();
+    const requestOf = new Map<string, ProviderKeyRequest>();
     for (const request of requested) {
-      if (!epochOf.has(scopeOf(request.jobId, request.providerId))) epochOf.set(scopeOf(request.jobId, request.providerId), request.leaseEpoch);
+      if (!requestOf.has(scopeOf(request.jobId, request.providerId))) requestOf.set(scopeOf(request.jobId, request.providerId), request);
     }
     const next = new Map(this.entries);
     for (const grant of grants) {
-      const entry = this.entryFor(next, epochOf, grant.jobId, grant.providerId);
+      const entry = this.entryFor(next, requestOf, grant.jobId, grant.providerId);
       if (!entry) continue;
       const expiresAtMs = Date.parse(grant.expiresAt);
       if (Number.isNaN(expiresAtMs)) continue;   // pending expiry is an error, never an invented grant
@@ -213,7 +218,7 @@ export class ProviderKeyCache {
       });
     }
     for (const error of errors) {
-      const entry = this.entryFor(next, epochOf, error.jobId, error.providerId);
+      const entry = this.entryFor(next, requestOf, error.jobId, error.providerId);
       if (!entry) continue;
       const reason = error.reason === 'sign_in_required' ? 'sign_in_required' : entry.served ? 'revoked' : 'none';
       const waiter = settleWaiter(entry, this.answeredGeneration(entry), { kind: 'denied', reason });
@@ -229,8 +234,14 @@ export class ProviderKeyCache {
     return entry.inflight > 0 ? entry.inflight : entry.generation;
   }
 
-  private entryFor(entries: ReadonlyMap<string, Entry>, epochOf: ReadonlyMap<string, number>, jobId: string, providerId: string): Entry | null {
-    const epoch = epochOf.get(scopeOf(jobId, providerId));
-    return epoch === undefined ? null : entries.get(keyOf(jobId, epoch, providerId)) ?? null;
+  private entryFor(entries: ReadonlyMap<string, Entry>, requestOf: ReadonlyMap<string, ProviderKeyRequest>, jobId: string, providerId: string): Entry | null {
+    const request = requestOf.get(scopeOf(jobId, providerId));
+    if (!request) return null;
+    const entry = entries.get(keyOf(jobId, request.leaseEpoch, providerId));
+    // A refusal can revise a shared generation after its request was sent. Bind the response to that
+    // immutable request payload, not the entry's latest inflight marker (a follow-up may already be out).
+    // Ignore both grants and denials from the superseded request without caching or settling them.
+    if (!entry || request.refusedFingerprint !== entry.refusedFingerprint) return null;
+    return entry;
   }
 }
