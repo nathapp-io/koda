@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T08:02:04.282Z",
+  "updatedAt": "2026-12-09T08:14:16.619Z",
   "userStories": [
     {
       "id": "US-001",
@@ -884,14 +884,17 @@
         "US-001",
         "US-014"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "expert",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Cross-module credential release combines lease fencing, scope authorization, bounded concurrent network pre-work and backward-compatible vault handouts."
+        "reasoning": "Cross-module credential release combines lease fencing, scope authorization, bounded concurrent network pre-work and backward-compatible vault handouts.",
+        "initialComplexity": "expert",
+        "modelTier": "powerful",
+        "initialModelTier": "powerful"
       },
       "contextFiles": [
         "apps/api/src/fleet/sync/sync.service.ts",
@@ -925,7 +928,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "1fc61d3dd35bdf41bf2e793aa08bfc4dca8de3ab"
     },
     {
       "id": "US-016",
