@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T07:02:26.593Z",
+  "updatedAt": "2026-12-09T07:10:18.210Z",
   "userStories": [
     {
       "id": "US-001",
@@ -651,14 +651,17 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "A bounded existing-service extension, but credential deletion and permission/audit branching require the security override."
+        "reasoning": "A bounded existing-service extension, but credential deletion and permission/audit branching require the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/projects/mcp/oauth/project-mcp-oauth.service.ts",
@@ -670,7 +673,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "72dde7646cd328392a10dbdd588942e766db84ae"
     },
     {
       "id": "US-012",
