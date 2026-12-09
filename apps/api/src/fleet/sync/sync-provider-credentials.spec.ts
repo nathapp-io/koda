@@ -1,4 +1,5 @@
 import { createMock } from '@golevelup/ts-vitest';
+import type { ProjectMcpOAuthTokens } from '../../projects/mcp/oauth/project-mcp-oauth-tokens';
 import { ValidationAppException } from '@nathapp/nestjs-common';
 import type { ITransactionManager } from '@nathapp/nestjs-data';
 import { FleetJobKind, FleetJobState } from '../../common/enums';
@@ -52,6 +53,7 @@ function harness() {
     createMock<PlacementService>(), createMock(), notifier, { syncWaitMs: 5_000 },
     createMock<GitTokenBroker>(), fence, createMock(), createMock(), tx, createMock(),
     createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }), credentials, activity,
+    createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
   );
   const sync = (providerRequests: unknown[], overrides: Record<string, unknown> = {}) =>
     service.sync('runner1', { ...base, ...overrides, providerRequests });

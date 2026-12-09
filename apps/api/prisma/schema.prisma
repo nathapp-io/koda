@@ -301,10 +301,90 @@ model ProjectMcpServer {
   /// Pre-release review R6: when the endpoint (url, headers, token header or scheme) last changed; null when
   /// never. An approval captured earlier, or a session configured earlier, no longer speaks for this endpoint.
   endpointChangedAt DateTime?
+  /// thread-mcp US-002: how the endpoint proves who koda is. `static` is the vault token named by
+  /// `tokenHeader`; `oauth` is the sign-in (or the minted token) stored in `oauthSession`. A String
+  /// column, like every other enum-shaped column here.
+  authKind      String   @default("static")
+  /// thread-mcp US-002: `authorization_code` or `client_credentials`; null for a static server.
+  oauthGrant    String?
+  /// thread-mcp US-002: the OAuth client koda is. `client_credentials` uses the vault key
+  /// `mcp-<serverId>` as its secret, so no secret is stored in this column.
+  oauthClientId String?
+  /// thread-mcp US-002: the scope koda asks for; null means the authorization server's default.
+  oauthScope    String?
+  /// thread-mcp US-002: the issuer for `client_credentials`; `authorization_code` discovers it.
+  oauthIssuer   String?
+  /// Branch review B4: the sign-in generation, advanced by every Disconnect. A begun sign-in records the
+  /// generation it started under, and the callback refuses to write a session for any other one — so a
+  /// callback already exchanging its code when a Disconnect committed cannot connect the server afterwards.
+  oauthGeneration Int    @default(0)
+  oauthSession  ProjectMcpOAuthSession?
+  oauthPendings ProjectMcpOAuthPending[]
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
   @@unique([projectId, serverId])
+}
+
+/// thread-mcp US-002: the one OAuth sign-in of a project MCP server, sealed with the vault's key.
+///
+/// One row per server (`serverRowId` is unique), so a project's threads share one sign-in (Out of Scope:
+/// no per-person sign-in). `encryptedAccessToken` is the authoritative token for both grants — the
+/// callback, a refresh and a mint all write it with `accessTokenFingerprint` and `accessTokenExpiresAt` —
+/// and `encryptedEntry` (the whole nax-agent `McpOAuthEntry`, `authorization_code` only) is what the next
+/// refresh needs. `status` and `lastError` are the settings badge and the thread status's signal.
+///
+/// `connectedById` and `lastError` are plain columns with no foreign key, like the other creator columns a
+/// deleted principal may leave behind. The server relation cascades: a project MCP server row is hard
+/// configuration, so its sign-in goes with it.
+model ProjectMcpOAuthSession {
+  id                     String   @id @default(cuid())
+  serverRowId            String   @unique
+  server                 ProjectMcpServer @relation(fields: [serverRowId], references: [id], onDelete: Cascade)
+  /// `connected` | `sign_in_required` (a String column, not a Prisma enum).
+  status                 String
+  encryptedEntry         String?
+  encryptedAccessToken   String?
+  accessTokenFingerprint String?
+  accessTokenExpiresAt   DateTime?
+  /// `endpoint_changed`, `refresh_refused`, `client_credentials_refused`, `unreadable`; null when the last attempt worked.
+  lastError              String?
+  connectedById          String?
+  connectedAt            DateTime?
+  lastRefreshAt          DateTime?
+  lastAttemptAt          DateTime?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
+/// thread-mcp US-002: a sign-in that has begun and is waiting for its callback.
+///
+/// `state` is the value the browser carries back from the authorization server and is unique, so a state
+/// is redeemed at most once (`takePending` deletes and returns in one statement). `encryptedPending` holds
+/// the whole nax-agent `McpOAuthPendingSignIn` — it carries the PKCE verifier, so it is secret-grade.
+/// `projectId` and `startedById` are plain columns (no foreign key): the callback reads them to decide
+/// whether the signed-in user may redeem this state, and a purged row leaves nothing behind. The server
+/// relation cascades, and `serverRowId` is indexed because every purge and the Disconnect look-up are
+/// scoped by it.
+model ProjectMcpOAuthPending {
+  id               String   @id @default(cuid())
+  state            String   @unique
+  serverRowId      String
+  server           ProjectMcpServer @relation(fields: [serverRowId], references: [id], onDelete: Cascade)
+  projectId        String
+  startedById      String
+  encryptedPending String
+  expiresAt        DateTime
+  /// Branch review B1: the server's `endpointChangedAt` when this sign-in began — the endpoint version the
+  /// flow was built for. The callback refuses a server whose marker no longer equals it, so an edit made
+  /// while the begin ran cannot bind the old endpoint's token to the new endpoint.
+  endpointChangedAt DateTime?
+  /// Branch review B4: the server's `oauthGeneration` when this sign-in began. A Disconnect advances the
+  /// server's generation, so a callback that arrives after one stores nothing.
+  oauthGeneration  Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  @@index([serverRowId])
 }
 
 /// Fleet S4b US-004: one pending invitation per project/email. Only the sha256 hash of the raw token is stored.

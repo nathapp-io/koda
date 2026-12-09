@@ -20,6 +20,23 @@ describe('cleanThreadMcp (US-009)', () => {
   test('AC-2: omits transport when it is absent', () => {
     expect(cleanThreadMcp(VALID)?.servers[0]).not.toHaveProperty('transport');
   });
+  test("US-017 AC-2: keeps oauth auth when tokenHeader is null", () => {
+    const server = { ...VALID.servers[0], auth: 'oauth', tokenHeader: null };
+    expect(cleanThreadMcp({ ...VALID, servers: [server] })?.servers[0]).toMatchObject({ auth: 'oauth' });
+  });
+  test("US-017 AC-3: drops oauth auth when tokenHeader is non-null", () => {
+    const server = { ...VALID.servers[0], auth: 'oauth', tokenHeader: 'X-Token' };
+    expect(cleanThreadMcp({ ...VALID, servers: [server] })?.servers).toEqual([]);
+  });
+  test("US-017 AC-4: drops unsupported present auth values", () => {
+    const server = { ...VALID.servers[0], auth: 'basic' };
+    expect(cleanThreadMcp({ ...VALID, servers: [server] })?.servers).toEqual([]);
+  });
+  test('US-017 AC-5: leaves auth absent for static server entries', () => {
+    const server = cleanThreadMcp(VALID)?.servers[0];
+    expect(server).toBeDefined();
+    expect(server).not.toHaveProperty('auth');
+  });
   test('AC-3: omits HTTP transport to preserve the default', () => {
     expect(cleanThreadMcp({ ...VALID, servers: [{ ...VALID.servers[0], transport: 'http' }] })?.servers[0]).not.toHaveProperty('transport');
   });

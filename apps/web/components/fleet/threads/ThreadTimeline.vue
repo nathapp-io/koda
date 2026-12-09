@@ -77,7 +77,7 @@ function onDiscard(messageId: string): void {
     <div v-if="props.thread.session && props.thread.session.contextReset" class="rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground" data-testid="thread-context-reset">
       {{ t('fleet.threads.detail.contextReset') }}
     </div>
-    <ThreadMcpStatus v-if="props.thread.session?.mcp" :mcp="props.thread.session.mcp" />
+    <ThreadMcpStatus v-if="props.thread.session?.mcp" :mcp="props.thread.session.mcp" :slug="props.slug" />
     <template v-for="entry in entries" :key="entry.key">
       <FleetThreadsThreadMessage
         v-if="entry.kind === 'message'"

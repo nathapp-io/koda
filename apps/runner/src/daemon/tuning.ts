@@ -22,6 +22,8 @@ export interface Tuning {
   readonly tokenPollMs: number;
   /** US-008: how long a provider-key socket holds a request open for a key that has not arrived (55 s). */
   readonly providerKeyServeWaitMs: number;
+  /** OAuth MCP lookups have a shorter deadline than static keys and the provider-key socket. */
+  readonly providerOAuthKeyWaitMs: number;
   /** US-008: a cached provider grant is served only while more than this is left before its expiry (60 s). */
   readonly providerKeyRefreshMarginMs: number;
   /** D102, design §3.2: how often the capability probe runs (it also runs at start and on SIGHUP). */
@@ -90,6 +92,7 @@ export const TUNING: Tuning = Object.freeze({
   tokenServeWaitMs: 30_000,
   tokenPollMs: 250,
   providerKeyServeWaitMs: 55_000,
+  providerOAuthKeyWaitMs: 15_000,
   providerKeyRefreshMarginMs: 60_000,
   capabilityProbeMs: 600_000,
   naxCallTimeoutMs: 30_000,

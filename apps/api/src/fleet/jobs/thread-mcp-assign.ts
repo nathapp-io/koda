@@ -30,13 +30,19 @@ export function canAttachThreadMcp(
 export function withThreadMcp(
   thread: ThreadAssign,
   projectMcp: ProjectMcpForAssign,
-  capabilities: RunnerCapabilities = { threadMcpComposer: true } as RunnerCapabilities,
-  warn: (serverId: string) => void = () => undefined,
+  capabilities: RunnerCapabilities = { threadMcpComposer: true, threadMcpOAuth: true } as RunnerCapabilities,
+  warn: (serverId: string, reason: 'sse' | 'oauth') => void = () => undefined,
 ): ThreadAssign {
   const servers: ThreadMcpServerAssign[] = projectMcp.servers.filter((server) => {
-    if (server.transport !== 'sse' || capabilities.threadMcpComposer === true) return true;
-    warn(server.id);
-    return false;
+    if (server.transport === 'sse' && capabilities.threadMcpComposer !== true) {
+      warn(server.id, 'sse');
+      return false;
+    }
+    if (server.auth === 'oauth' && capabilities.threadMcpOAuth !== true) {
+      warn(server.id, 'oauth');
+      return false;
+    }
+    return true;
   });
   const hasServers = servers.length > 0;
   const allowlistOnly = !hasServers && projectMcp.privateHosts.length > 0 && readsRepositoryMcp(thread);

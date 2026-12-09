@@ -127,7 +127,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
         orderBy: { serverId: 'asc' },
         take: PROJECT_MCP_SERVERS_MAX,
         select: {
-          serverId: true, url: true, headers: true, tokenHeader: true, tokenScheme: true, transport: true,
+          serverId: true, url: true, headers: true, tokenHeader: true, tokenScheme: true, transport: true, authKind: true,
           allowedTools: true, timeoutMs: true, instructions: true, approvedTools: true, readOnlyTools: true,
         },
       }),
@@ -139,6 +139,7 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
         url: server.url,
         headers: stringRecord(server.headers),
         tokenHeader: server.tokenHeader,
+        ...(server.authKind === 'oauth' ? { auth: 'oauth' as const } : {}),
         tokenScheme: server.tokenScheme as ThreadMcpServerAssign['tokenScheme'],
         // thread-mcp US-002: only `sse` is projected. The field means "not streamable HTTP", so an `http`
         // server's entry carries no `transport` at all and reads the same on a runner that predates it.

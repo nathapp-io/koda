@@ -1,4 +1,5 @@
 import { createMock } from '@golevelup/ts-vitest';
+import type { ProjectMcpOAuthTokens } from '../../projects/mcp/oauth/project-mcp-oauth-tokens';
 import type { ITransactionManager } from '@nathapp/nestjs-data';
 import type { FleetJobRecord, FleetRepoRef, IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import { FleetJobKind, FleetJobState } from '../../common/enums';
@@ -43,6 +44,7 @@ function harness(command: FleetJobKind, provider: 'github' | 'gitlab' = 'github'
     { syncWaitMs: 0 }, broker, fence, createMock(), createMock(), txManager, createMock(),
     createMock<ChatThreadRepository>({ archivedThreadIds: async () => [] }),
     createMock<ProviderCredentialsService>(), createMock<FleetActivityService>(),
+    createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
   );
   const sync = (fresh = false) => service.sync('runner-1', { ...base, tokenRequests: [{ jobId: job.id, leaseEpoch: job.leaseEpoch, ...(fresh ? { fresh: true } : {}) }] });
   return { sync, github, job, repo: selectedRepo, broker, credentials, checker };

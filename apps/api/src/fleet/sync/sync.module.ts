@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '@nathapp/nestjs-prisma';
+import { ProjectMcpModule } from '../../projects/mcp/project-mcp.module';
 import { ApprovalStoreModule } from '../approvals/approval-store.module';
 import { FleetActivityModule } from '../activity/fleet-activity.module';
 import { BudgetsModule } from '../budgets/budgets.module';
@@ -17,7 +18,7 @@ import { RunnerSyncController } from './runner-sync.controller';
 import { SyncService } from './sync.service';
 
 @Module({
-  imports: [PrismaModule, ApprovalStoreModule, FleetActivityModule, BudgetsModule, FleetJobsModule, GitBrokerModule, FleetTicketsModule, ThreadStoreModule, ProviderCredentialsModule],
+  imports: [PrismaModule, ApprovalStoreModule, FleetActivityModule, BudgetsModule, FleetJobsModule, GitBrokerModule, FleetTicketsModule, ThreadStoreModule, ProviderCredentialsModule, ProjectMcpModule],
   controllers: [RunnerSyncController],
   providers: [FenceService, JobReportProcessor, CommandAckProcessor, PrAttributionService, SyncService, FleetSweeper],
   exports: [FenceService, FleetSweeper],

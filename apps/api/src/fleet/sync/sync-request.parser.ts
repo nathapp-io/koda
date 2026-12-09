@@ -74,7 +74,13 @@ function parseTokenRequest(v: unknown): TokenRequest {
 function parseProviderRequest(v: unknown): ProviderKeyRequest {
   if (!isObj(v) || !isStr(v.jobId, 64) || !isInt(v.leaseEpoch, 0)) fail('providerRequest');
   if (!isStr(v.providerId, 48) || !PROVIDER_ID_PATTERN.test(v.providerId)) fail('providerRequest');
-  return { jobId: v.jobId as string, leaseEpoch: v.leaseEpoch as number, providerId: v.providerId as string };
+  if (v.refusedFingerprint !== undefined && (typeof v.refusedFingerprint !== 'string' || !/^[0-9a-f]{12}$/.test(v.refusedFingerprint))) fail('providerRequest');
+  return {
+    jobId: v.jobId as string,
+    leaseEpoch: v.leaseEpoch as number,
+    providerId: v.providerId as string,
+    ...(v.refusedFingerprint !== undefined ? { refusedFingerprint: v.refusedFingerprint as string } : {}),
+  };
 }
 
 /** Envelope validation of an untrusted runner sync (spec §3.2). Payload semantics: interpretEvent. */

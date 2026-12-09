@@ -1,7 +1,26 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { ModulesContainer } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import type { AssistantToolRegistry } from '../../fleet/assistant/assistant-tool.registry';
+import { EMAIL_CFG } from '../../config/email.config';
+import { ProjectMcpOAuthController } from '../../projects/mcp/oauth/project-mcp-oauth.controller';
+import { ProjectMcpOAuthService } from '../../projects/mcp/oauth/project-mcp-oauth.service';
 import { PERMISSION_CATALOG, PENDING_SURFACE_KEYS } from '../catalog';
+import { ProjectAccessService } from '../../projects/project-access.service';
+import { ProjectMembershipGuard } from '../../projects/project-membership.guard';
+import { PermissionService } from '../permission.service';
+import { RequiresGuard } from '../requires.guard';
+import { Reflector } from '@nestjs/core';
 import type { RequiresMetadata } from '../requires.decorator';
-import { findContractViolations, type ContractViolation, type PermissionDeclarations } from './permission-contract';
+import {
+  collectPermissionDeclarations,
+  findContractViolations,
+  type ContractViolation,
+  type PermissionDeclarations,
+} from './permission-contract';
+
+/** The service module reaches nax-agent's ESM entry, which this contract test never exercises. */
+vi.mock('../../projects/mcp/oauth/project-mcp-oauth.service', () => ({ ProjectMcpOAuthService: class {} }));
 
 describe('permission contract checker', () => {
   const expectedPending = new Set([
@@ -9,7 +28,7 @@ describe('permission contract checker', () => {
     'fleet.job.shell.escalate',
     'fleet.budget.override',
     'fleet.flow.start',
-    // thread-images US-004 declared the two upload routes, so neither upload key is pending any more.
+    // thread-mcp US-007 declared `project.mcp.connect` on the Connect route, so it is no longer pending.
   ]);
   const requires = (keys: readonly string[], enforcedBy: 'guard' | 'service' = 'guard'): RequiresMetadata => ({
     keys,
@@ -105,5 +124,47 @@ describe('permission contract checker', () => {
 
   it('counts tools and system writers as declarations', () => {
     expect(findContractViolations(declarations({ tools: [{ tool: 'koda_x', key: 'k.one' }], systemWriters: [{ writer: 'XSweeper', key: 'k.two' }] }), [{ key: 'k.one' }, { key: 'k.two' }], new Set())).toEqual([]);
+  });
+
+  /**
+   * thread-mcp US-007 AC-12 — the Connect route the catalog now expects. The declarations are collected off a
+   * Nest container holding the real controller, so the walk reads the route exactly as the booted app's walk
+   * does: `@Requires('project.mcp.connect')`, `RequiresGuard` in the handler's own `@UseGuards`, and no approval
+   * gate — a gate without an approvable key would be a violation of its own.
+   *
+   * Every other catalog key reads as `unused-key` here, because this container holds one controller; that kind
+   * is the collection's scope, not the route's contract, so it is filtered out.
+   */
+  it('US-007 AC-12: reports no violation for the Connect route', async () => {
+    const module = await Test.createTestingModule({
+      controllers: [ProjectMcpOAuthController],
+      providers: [
+        { provide: ProjectMcpOAuthService, useValue: {} },
+        { provide: EMAIL_CFG, useValue: { webPublicUrl: null } },
+        // The guards' own dependencies: Nest builds the classes named by `@UseGuards`, and this container
+        // never enters them — it only reads their metadata through the walker.
+        { provide: ProjectMembershipGuard, useValue: {} },
+        { provide: RequiresGuard, useValue: {} },
+        { provide: ProjectAccessService, useValue: {} },
+        { provide: PermissionService, useValue: {} },
+        { provide: Reflector, useValue: {} },
+      ],
+    }).compile();
+
+    try {
+      const collected = collectPermissionDeclarations(
+        module.get(ModulesContainer),
+        { list: () => [] } as unknown as AssistantToolRegistry,
+      );
+      const connectRoute = 'POST /projects/:slug/mcp-servers/:serverId/oauth/connect';
+      // The walk has to have found the route, or the assertion below would hold over nothing.
+      expect(collected.routes.map(({ route }) => route)).toContain(connectRoute);
+
+      const violations = findContractViolations(collected);
+      expect(violations.filter((violation) => violation.kind !== 'unused-key')).toEqual([]);
+      expect(violations.filter((violation) => 'route' in violation && violation.route === connectRoute)).toEqual([]);
+    } finally {
+      await module.close();
+    }
   });
 });

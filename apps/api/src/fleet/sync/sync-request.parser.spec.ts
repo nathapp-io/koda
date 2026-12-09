@@ -36,6 +36,21 @@ describe('parseSyncRequest (spec §3.2)', () => {
     expect(() => parseSyncRequest(raw)).toThrow(ValidationAppException);
   });
 
+  it('AC-4: retains valid refusedFingerprint on provider requests', () => {
+    expect(parseSyncRequest({ ...base, providerRequests: [{ jobId: 'j', leaseEpoch: 1, providerId: 'mcp-docs', refusedFingerprint: 'a1b2c3d4e5f6' }] }).providerRequests)
+      .toEqual([{ jobId: 'j', leaseEpoch: 1, providerId: 'mcp-docs', refusedFingerprint: 'a1b2c3d4e5f6' }]);
+  });
+  it('AC-5: rejects an invalid refusedFingerprint just like an invalid providerId', () => {
+    const badFingerprint = () => parseSyncRequest({ ...base, providerRequests: [{ jobId: 'j', leaseEpoch: 1, providerId: 'mcp-docs', refusedFingerprint: 'XYZ' }] });
+    const badProviderId = () => parseSyncRequest({ ...base, providerRequests: [{ jobId: 'j', leaseEpoch: 1, providerId: 'BAD' }] });
+    expect(badFingerprint).toThrow(ValidationAppException);
+    expect(badProviderId).toThrow(ValidationAppException);
+  });
+  it('AC-6: omits absent refusedFingerprint', () => {
+    expect(parseSyncRequest({ ...base, providerRequests: [{ jobId: 'j', leaseEpoch: 1, providerId: 'mcp-docs' }] }).providerRequests)
+      .toEqual([{ jobId: 'j', leaseEpoch: 1, providerId: 'mcp-docs' }]);
+  });
+
   it('AC-1: retains fresh true on token requests', () => {
     const parsed = parseSyncRequest({ ...base, tokenRequests: [{ jobId: 'j1', leaseEpoch: 1, fresh: true }] });
     expect(parsed.tokenRequests).toEqual([{ jobId: 'j1', leaseEpoch: 1, fresh: true }]);

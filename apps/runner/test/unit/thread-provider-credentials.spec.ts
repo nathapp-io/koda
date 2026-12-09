@@ -221,18 +221,24 @@ function runSetup(overrides: { kind?: 'PROJECT' | 'REPO'; credentials?: Credenti
   const journal = Journal.open(':memory:');
   journal.insertJob({ assign: assignFor('THREAD', { jobId, thread: assigned }), leaseEpoch, repoKey: 'acme/app', jobDir: join(workspaceRoot, '.jobs', jobId) });
   const calls: string[] = [];
-  const state: { open?: Record<string, unknown> } = {};
+  const oauthCalls: Array<{ job: JobRow; providerId: string; opts: { refused: boolean }; receiver: unknown }> = [];
+  const state: { open?: Record<string, unknown>; servedRow?: JobRow } = {};
   const mode = overrides.credentials ?? 'vault';
   const credentials: CredentialProvider = {
     async acquire() { calls.push('credentials.acquire'); return { ok: true, credentials: { helper: '/job/git-cred', binDir: null } }; },
     async release() { calls.push('credentials.release'); },
     ...(mode === 'acquire-release-only' ? {} : {
-      async serveProviderKeys() {
+      async serveProviderKeys(row: JobRow) {
+        state.servedRow = row;
         calls.push('providerKeys.serve');
         if (mode === 'serve-fails') throw new Error('socket dir unsafe');
         return SOCKET;
       },
       async providerKeyGranted() { calls.push('providerKeys.granted'); return true; },
+      async providerOAuthKey(job: JobRow, providerId: string, opts: { refused: boolean }) {
+        oauthCalls.push({ job, providerId, opts, receiver: this });
+        return { kind: 'key' as const, key: 'oauth-key', fingerprint: 'f1' };
+      },
       async releaseProviderKeys() { calls.push('providerKeys.release'); },
     }),
   };
@@ -255,7 +261,7 @@ function runSetup(overrides: { kind?: 'PROJECT' | 'REPO'; credentials?: Credenti
     journal, log: createMemoryLogger(), now: () => new Date('2026-01-01T00:00:00.000Z'),
     sleep: async () => undefined, mutex: { acquire: async () => () => undefined }, logs, host, tuning,
   };
-  return { journal, calls, state, run: new ThreadJobRun(deps, jobId, leaseEpoch) };
+  return { journal, calls, state, oauthCalls, credentials, run: new ThreadJobRun(deps, jobId, leaseEpoch) };
 }
 
 /** A run that reached RUNNING with its stream registered, and the pending `start` promise. */
@@ -266,6 +272,33 @@ async function running(overrides: { kind?: 'PROJECT' | 'REPO'; credentials?: Cre
   await waitFor(() => context.journal.getJob(jobId, leaseEpoch)?.state === 'RUNNING');
   return { ...context, finish: async () => { context.run.halt(); await starting; context.journal.close(); } };
 }
+
+describe('ThreadJobRun OAuth provider keys', () => {
+  test('OAuth AC-13: the session oauthKey forwards the row, provider, refusal and receiver', async () => {
+    const ctx = await running({ kind: 'PROJECT' });
+    try {
+      const keys = ctx.state.open?.['providerKeys'] as ThreadProviderKeys;
+      expect(typeof keys.oauthKey).toBe('function');
+      expect(await keys.oauthKey?.('mcp-docs', { refused: true })).toEqual({ kind: 'key', key: 'oauth-key', fingerprint: 'f1' });
+      expect(ctx.oauthCalls).toHaveLength(1);
+      const row = ctx.state.servedRow;
+      if (!row) throw new Error('provider socket was never served');
+      expect(ctx.oauthCalls[0]).toEqual({ job: row, providerId: 'mcp-docs', opts: { refused: true }, receiver: ctx.credentials });
+      expect(ctx.oauthCalls[0]?.job).toBe(row);
+    } finally { await ctx.finish(); }
+  });
+
+  test('OAuth AC-14: a halted session oauthKey asks the credential provider nothing', async () => {
+    const ctx = await running({ kind: 'PROJECT' });
+    try {
+      const keys = ctx.state.open?.['providerKeys'] as ThreadProviderKeys;
+      expect(typeof keys.oauthKey).toBe('function');
+      ctx.run.halt();
+      expect(await keys.oauthKey?.('mcp-docs', { refused: false })).toEqual({ kind: 'unavailable' });
+      expect(ctx.oauthCalls).toHaveLength(0);
+    } finally { await ctx.finish(); }
+  });
+});
 
 describe('ThreadJobRun provider keys (US-011)', () => {
   test('AC-8: a PROJECT thread serves the provider-key socket before it opens the session', async () => {

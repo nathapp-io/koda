@@ -50,6 +50,40 @@ export function isProjectMcpTransport(value: unknown): value is ProjectMcpTransp
 }
 
 /**
+ * thread-mcp US-002: how a server proves who koda is. `static` is the vault token the server is configured
+ * with (`tokenHeader` and `tokenScheme`); `oauth` is the sign-in stored in `ProjectMcpOAuthSession`, or the
+ * token minted from koda's own client credentials. A String column, like `tokenScheme` and `transport`.
+ *
+ * It is part of the endpoint: turning OAuth on or off, or changing any `oauth*` setting, invalidates
+ * everything gathered against the old one (US-005 treats it exactly like a url change).
+ */
+export const PROJECT_MCP_AUTH_KINDS = ['static', 'oauth'] as const;
+export type ProjectMcpAuthKind = (typeof PROJECT_MCP_AUTH_KINDS)[number];
+
+/**
+ * thread-mcp US-002: which OAuth grant an `oauth` server uses. `authorization_code` is one sign-in per
+ * project server, shared by every thread of the project; `client_credentials` needs no human — koda mints
+ * with the vault key `mcp-<serverId>` as the client secret. Null for a static server.
+ */
+export const PROJECT_MCP_OAUTH_GRANTS = ['authorization_code', 'client_credentials'] as const;
+export type ProjectMcpOAuthGrant = (typeof PROJECT_MCP_OAUTH_GRANTS)[number];
+
+/**
+ * thread-mcp US-002: the state of a server's sign-in. `connected` means a token is stored and needs no
+ * human; `sign_in_required` means it is missing, unreadable, refused or invalidated by an endpoint change,
+ * and the settings card and the thread status say so.
+ */
+export const PROJECT_MCP_OAUTH_SESSION_STATUSES = ['connected', 'sign_in_required'] as const;
+export type ProjectMcpOAuthSessionStatus = (typeof PROJECT_MCP_OAUTH_SESSION_STATUSES)[number];
+
+/** Read-only answer to a runner's request for the current project MCP OAuth grant. */
+export type ProjectMcpOAuthGrantOutcome =
+  | { kind: 'token'; key: string; expiresAt: Date | null; fingerprint: string }
+  | { kind: 'sign_in_required' }
+  | { kind: 'none' }
+  | { kind: 'not_oauth' };
+
+/**
  * Hard cap on one project's server list: a quota the create enforces under the project's row lock, so the
  * inventory the settings route answers is the whole inventory — a project never holds a server the list
  * cannot show, and placement never leaves one out. The read is bounded by the same number for the
@@ -79,6 +113,11 @@ export interface ProjectMcpServer {
   /** Not secret: a token belongs in the vault under `mcp-<serverId>`. */
   headers: Record<string, string>;
   tokenHeader: string | null;
+  authKind: ProjectMcpAuthKind;
+  oauthGrant: ProjectMcpOAuthGrant | null;
+  oauthClientId: string | null;
+  oauthScope: string | null;
+  oauthIssuer: string | null;
   tokenScheme: ProjectMcpTokenScheme;
   /** thread-mcp US-002: `http` (streamable HTTP) or `sse`; part of the endpoint. */
   transport: ProjectMcpTransport;
@@ -94,6 +133,12 @@ export interface ProjectMcpServer {
   pendingTools: PendingMcpToolEntry[];
   /** Pre-release review R6: when the endpoint last changed; null when never. */
   endpointChangedAt: Date | null;
+  /**
+   * Branch review B4: the sign-in generation. Every Disconnect advances it, and a begun sign-in records the
+   * generation it started under, so a callback that redeemed its pending row before a Disconnect committed
+   * cannot connect the server after it.
+   */
+  oauthGeneration: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -105,6 +150,11 @@ export interface NewProjectMcpServer {
   url: string;
   headers?: Record<string, string>;
   tokenHeader?: string | null;
+  authKind?: ProjectMcpAuthKind;
+  oauthGrant?: ProjectMcpOAuthGrant | null;
+  oauthClientId?: string | null;
+  oauthScope?: string | null;
+  oauthIssuer?: string | null;
   tokenScheme?: ProjectMcpTokenScheme;
   /** Omitted means the column default, `http`. */
   transport?: ProjectMcpTransport;
@@ -124,6 +174,11 @@ export interface ProjectMcpServerPatch {
   url?: string;
   headers?: Record<string, string>;
   tokenHeader?: string | null;
+  authKind?: ProjectMcpAuthKind;
+  oauthGrant?: ProjectMcpOAuthGrant | null;
+  oauthClientId?: string | null;
+  oauthScope?: string | null;
+  oauthIssuer?: string | null;
   tokenScheme?: ProjectMcpTokenScheme;
   /** thread-mcp US-002: a changed transport is an endpoint change. */
   transport?: ProjectMcpTransport;
@@ -164,6 +219,11 @@ export interface IProjectMcpServerRepository {
   /** One server by its project name, or null. */
   findByServerId(projectId: string, serverId: string): Promise<ProjectMcpServer | null>;
   /**
+   * One server by its row id, or null. The callback's lookup (thread-mcp US-009): the pending row it redeems
+   * names the server row, and the redirect it builds needs the server's project name.
+   */
+  findByRowId(serverRowId: string): Promise<ProjectMcpServer | null>;
+  /**
    * One server by its project name, read under `SELECT … FOR UPDATE` — the row a comparison is taken on,
    * inside the caller's `txManager.run`. Null when the project has no such server.
    */
@@ -193,6 +253,13 @@ export interface IProjectMcpServerRepository {
   /** Hard-deletes one project server; true when a row was deleted. */
   remove(projectId: string, serverId: string): Promise<boolean>;
   /**
+   * Branch review B4: advances the server's sign-in generation by one and answers it. A Disconnect calls this
+   * inside the transaction that deletes the session (or, with no session, under the pending bookkeeping), so a
+   * callback that redeemed its pending row before the Disconnect committed can no longer write a session: it
+   * compares the generation it recorded at Connect against the one it reads under the server row's lock.
+   */
+  bumpOAuthGeneration(serverRowId: string): Promise<number>;
+  /**
    * Replaces `pendingTools` with `entries` minus names currently approved on that row. The filter and
    * write are atomic, so ingest cannot re-add an approved tool after a concurrent approval. Answers
    * false when the project has no such server.
@@ -207,4 +274,159 @@ export interface IProjectMcpServerRepository {
     entries: readonly PendingMcpToolEntry[],
     configuredAt: Date | null,
   ): Promise<boolean>;
+}
+
+/* ---------------------------------------------------------------------------------------------------------
+ * thread-mcp US-002: the OAuth sign-in of a project MCP server.
+ * ------------------------------------------------------------------------------------------------------ */
+
+/** The module-internal OAuth repository token. Never exported from the module. */
+export const PROJECT_MCP_OAUTH_REPOSITORY = Symbol('PROJECT_MCP_OAUTH_REPOSITORY');
+
+/**
+ * One server's stored sign-in, mapped out of its row. No Prisma type crosses this boundary, and the two
+ * sealed columns stay ciphertext: opening them is the service's job, with the vault's key.
+ */
+export interface ProjectMcpOAuthSession {
+  id: string;
+  serverRowId: string;
+  status: ProjectMcpOAuthSessionStatus;
+  /** The sealed nax-agent `McpOAuthEntry` (`authorization_code` only); what the next refresh reads. */
+  encryptedEntry: string | null;
+  /** The sealed current access token, for both grants — the one column a grant is read from. */
+  encryptedAccessToken: string | null;
+  /** The access token's fingerprint, as the vault computes it; what a runner's refusal names. */
+  accessTokenFingerprint: string | null;
+  accessTokenExpiresAt: Date | null;
+  /** `endpoint_changed`, `refresh_refused`, `client_credentials_refused`, `unreadable`; null when the last attempt worked. */
+  lastError: string | null;
+  connectedById: string | null;
+  connectedAt: Date | null;
+  lastRefreshAt: Date | null;
+  lastAttemptAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/**
+ * The columns one write of a session names. `undefined` leaves a column as it is; `null` clears it — the
+ * difference matters, because a refresh writes the new token without touching the entry, while a refusal
+ * clears both.
+ */
+export interface ProjectMcpOAuthSessionWrite {
+  status?: ProjectMcpOAuthSessionStatus;
+  encryptedEntry?: string | null;
+  encryptedAccessToken?: string | null;
+  accessTokenFingerprint?: string | null;
+  accessTokenExpiresAt?: Date | null;
+  lastError?: string | null;
+  connectedById?: string | null;
+  connectedAt?: Date | null;
+  lastRefreshAt?: Date | null;
+  lastAttemptAt?: Date | null;
+}
+
+/** A begun sign-in that is waiting for its callback, mapped out of its row. */
+export interface ProjectMcpOAuthPending {
+  id: string;
+  state: string;
+  serverRowId: string;
+  projectId: string;
+  startedById: string;
+  /** The sealed nax-agent `McpOAuthPendingSignIn`; it carries the PKCE verifier, so it never leaves the API. */
+  encryptedPending: string;
+  expiresAt: Date;
+  /**
+   * Branch review B1: the server's `endpointChangedAt` when the begin started — the endpoint version this flow
+   * speaks for. The callback refuses a server whose marker no longer equals it.
+   */
+  endpointChangedAt: Date | null;
+  /** Branch review B4: the server's sign-in generation when the begin started; a Disconnect advances it. */
+  oauthGeneration: number;
+  createdAt: Date;
+}
+
+/**
+ * The pending write of one Connect. `expiresAt` defaults to now + `MCP_OAUTH_PENDING_TTL_MS`.
+ *
+ * `endpointChangedAt` and `oauthGeneration` are required on purpose: they are the versions the flow was begun
+ * under, and the write is the last moment they can be captured. A caller that cannot name them has not read the
+ * server it is beginning a sign-in for.
+ */
+export interface NewProjectMcpOAuthPending {
+  state: string;
+  serverRowId: string;
+  projectId: string;
+  startedById: string;
+  encryptedPending: string;
+  endpointChangedAt: Date | null;
+  oauthGeneration: number;
+  expiresAt?: Date;
+}
+
+/**
+ * Module-internal repository contract for the OAuth tables. `ProjectMcpOAuthService` and the token service
+ * are the only callers, and the module never exports this token (`.nax/rules/api-data.md`). Every method is
+ * keyed by `serverRowId`, because a session hangs off exactly one server row.
+ */
+export interface IProjectMcpOAuthRepository {
+  /** The server's session, or null when it has none. */
+  findSession(serverRowId: string): Promise<ProjectMcpOAuthSession | null>;
+  /**
+   * Branch review M1: the sessions of many servers in one query. The settings list reads every OAuth server's
+   * status, so a per-server `findSession` would cost one query per server (up to `PROJECT_MCP_SERVERS_MAX`).
+   */
+  findSessions(serverRowIds: readonly string[]): Promise<ProjectMcpOAuthSession[]>;
+  /**
+   * Branch review M1: the names of many users in one query, keyed by user id, for the `connectedByName` the
+   * status read answers. A user the installation no longer holds is simply absent from the map.
+   */
+  findConnectedByNames(userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
+  /**
+   * Inserts the session, or updates the one the server already has, and answers the stored row. Only the
+   * columns `write` names are written, so a token refresh and an attempt stamp cannot overwrite each other.
+   * A row created without a `status` is `sign_in_required`: a session exists only because something began a
+   * sign-in or a mint that has not succeeded yet.
+   */
+  upsertSession(serverRowId: string, write: ProjectMcpOAuthSessionWrite): Promise<ProjectMcpOAuthSession>;
+  /**
+   * Inserts the tokenless `sign_in_required` row a first mint takes its lock on, and does nothing at all when the
+   * server already has a session — one statement against the unique `serverRowId`, so a caller racing another
+   * caller's first mint cannot put the session that caller just minted back into `sign_in_required`. Answers true
+   * when a row was inserted.
+   */
+  createSessionIfAbsent(serverRowId: string): Promise<boolean>;
+  /**
+   * Marks the session `sign_in_required` with `lastError: endpoint_changed`, clearing the entry, the access
+   * token, its fingerprint and its expiry: everything gathered for the endpoint this one replaced. Null when
+   * the server has no session, so an endpoint change on a never-connected server writes nothing.
+   */
+  resetSession(serverRowId: string): Promise<ProjectMcpOAuthSession | null>;
+  /** Deletes the server's session (Disconnect); true when a row was deleted. */
+  deleteSession(serverRowId: string): Promise<boolean>;
+  /**
+   * Runs `run` inside a transaction holding `SELECT … FOR UPDATE` on the session row, and answers it the row
+   * read under that lock — so a refresh or a mint re-reads the state the previous holder committed before it
+   * decides. The transaction's timeout is `MCP_OAUTH_LOCK_TIMEOUT_MS`
+   * (`PrismaService.withTransaction`, the sanctioned manual-transaction form).
+   */
+  lockSession<T>(serverRowId: string, run: (session: ProjectMcpOAuthSession | null) => Promise<T>): Promise<T>;
+  /**
+   * Stores one begun sign-in. The owning server row is locked first, then the server's expired rows are
+   * deleted and its oldest rows beyond `MCP_OAUTH_PENDING_PER_SERVER_MAX - 1`, so the insert leaves it at most
+   * that many live rows — including when two Connects for one server are in flight at once.
+   *
+   * Branch review B1: under that same lock the row's current versions are compared with the ones the begin
+   * captured. A server whose endpoint changed (or whose sign-in generation advanced) while the begin ran
+   * answers `null` and stores nothing: the flow this call just built speaks for a configuration the project no
+   * longer holds, so binding it would let its callback connect the new endpoint with the old endpoint's token.
+   */
+  createPending(pending: NewProjectMcpOAuthPending): Promise<ProjectMcpOAuthPending | null>;
+  /**
+   * Removes and returns the row of one `state` in a single statement (`DELETE … RETURNING`), so a state is
+   * redeemed at most once even when two callbacks race for it. Null when no such row is left.
+   */
+  takePending(state: string): Promise<ProjectMcpOAuthPending | null>;
+  /** Deletes every pending row of one server (a Disconnect, or an endpoint change); answers how many. */
+  deletePendingForServer(serverRowId: string): Promise<number>;
 }

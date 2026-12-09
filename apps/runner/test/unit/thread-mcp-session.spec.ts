@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProviderTool } from '@nathapp/nax-agent';
-import type { McpServerConfig } from '@nathapp/nax-agent/mcp';
+import type { McpAuthHook, McpServerConfig, McpServerEvent } from '@nathapp/nax-agent/mcp';
 import type { ThreadMcpServerAssign, ThreadMode } from '@nathapp/fleet-protocol';
 import type { McpFetchOptions } from '../../src/thread/mcp/mcp-fetch';
 import type { RepoMcp } from '../../src/thread/mcp/repo-mcp';
@@ -66,6 +66,8 @@ interface McpHarness {
   readonly fetchCalls: McpFetchOptions[];
   /** What the injected `createMcpFetch` answered, so a test can prove the pool got that very function. */
   readonly fetch: typeof fetch;
+  /** What the pool answers `events()` with; a test sets the last event a server's status is read from. */
+  readonly events: McpServerEvent[];
   readonly warnings: string[];
   readonly closes: () => number;
   input(over?: Partial<BuildThreadMcpInput>): BuildThreadMcpInput;
@@ -76,6 +78,7 @@ function harness(): McpHarness {
   const poolCalls: PoolArgs[] = [];
   const providerCalls: ProviderArgs[] = [];
   const fetchCalls: McpFetchOptions[] = [];
+  const events: McpServerEvent[] = [];
   const warnings: string[] = [];
   const closed = { count: 0 };
   const builtFetch = (async () => new Response('ok')) as unknown as typeof fetch;
@@ -92,7 +95,7 @@ function harness(): McpHarness {
       call: async () => {
         throw new Error('building a session takes no MCP call');
       },
-      events: () => [],
+      events: () => events,
       close: async () => {
         closed.count += 1;
       },
@@ -114,6 +117,7 @@ function harness(): McpHarness {
     providerCalls,
     fetchCalls,
     fetch: builtFetch,
+    events,
     warnings,
     closes: () => closed.count,
     input(over = {}) {
@@ -506,5 +510,133 @@ describe('buildThreadMcp', () => {
 
     await expect(buildThreadMcp(input)).rejects.toBe(thrown);
     expect(h.closes()).toBe(1);
+  });
+
+  // US-019: a project server that signs in with koda. Its credential is the pool's auth hook, not a vault
+  // token in a header, and the status says when the connect failed for want of a sign-in instead of an outage.
+  const SIGN_IN_REQUIRED = 'sign-in required: connect it in the project settings (MCP servers)';
+
+  const OAUTH_SERVER = (over: Partial<ThreadMcpServerAssign> = {}): ThreadMcpServerAssign =>
+    PROJECT_SERVER({ auth: 'oauth', ...over });
+
+  test('AC-1: the pool is handed an auth resolver that answers a hook for an OAuth project server', async () => {
+    const h = harness();
+    const asked: Array<{ serverId: string; refused: boolean }> = [];
+    await buildThreadMcp(h.input({
+      project: { servers: [OAUTH_SERVER()], privateHosts: [] },
+      oauthTokens: (serverId, opts) => {
+        asked.push({ serverId, refused: opts.refused });
+        return Promise.resolve({ kind: 'key', key: 'at-1', fingerprint: 'f1' });
+      },
+    }));
+
+    const servers = h.poolCalls[0].servers ?? {};
+    const hook: McpAuthHook | undefined = h.poolCalls[0].auth?.('docs', servers.docs);
+    expect(hook).toBeDefined();
+    expect(await hook?.token()).toBe('at-1');
+    expect(asked).toEqual([{ serverId: 'docs', refused: false }]);
+  });
+
+  test('AC-2: the auth resolver answers nothing for a static project server\'s id', async () => {
+    const h = harness();
+    await buildThreadMcp(h.input({
+      tokens: async () => 'vault-token',
+      project: {
+        servers: [OAUTH_SERVER(), PROJECT_SERVER({ id: 'static', tokenHeader: 'Authorization' })],
+        privateHosts: [],
+      },
+    }));
+
+    const servers = h.poolCalls[0].servers ?? {};
+    expect(h.poolCalls[0].auth?.('docs', servers.docs)).toBeDefined();
+    expect(h.poolCalls[0].auth?.('static', servers.static)).toBeUndefined();
+  });
+
+  test('AC-3: an OAuth project server never reads the vault for a token', async () => {
+    const h = harness();
+    const asked: string[] = [];
+    await buildThreadMcp(h.input({
+      tokens: async (id) => {
+        asked.push(id);
+        return 'vault-token';
+      },
+      project: { servers: [OAUTH_SERVER({ tokenHeader: 'Authorization' })], privateHosts: [] },
+    }));
+
+    expect(asked).toEqual([]);
+  });
+
+  test('AC-4: an OAuth project server\'s headers carry no Authorization key', async () => {
+    const h = harness();
+    await buildThreadMcp(h.input({
+      tokens: async () => 'vault-token',
+      project: { servers: [OAUTH_SERVER({ tokenHeader: 'Authorization' })], privateHosts: [] },
+    }));
+
+    expect(h.poolCalls[0].servers?.docs.headers).not.toHaveProperty('Authorization');
+  });
+
+  test('AC-11: a connect that failed for want of a sign-in is dropped and flagged', async () => {
+    const h = harness();
+    h.events.push({
+      kind: 'connect-failed',
+      serverId: 'docs',
+      workdir: '/work',
+      at: '2026-12-09T00:00:00.000Z',
+      reason: SIGN_IN_REQUIRED,
+      attempt: 1,
+      authRequired: true,
+    });
+
+    const built = await buildThreadMcp(h.input({ project: { servers: [OAUTH_SERVER()], privateHosts: [] } }));
+
+    expect(built.status.servers).toEqual([
+      { id: 'docs', source: 'project', transport: 'http', state: 'dropped', reason: SIGN_IN_REQUIRED, signInRequired: true },
+    ]);
+  });
+
+  test('an auth-required project server is dropped while the project\'s other server attaches', async () => {
+    const h = harness();
+    h.events.push({
+      kind: 'connect-failed',
+      serverId: 'docs',
+      workdir: '/work',
+      at: '2026-12-09T00:00:00.000Z',
+      reason: SIGN_IN_REQUIRED,
+      attempt: 1,
+      authRequired: true,
+    });
+
+    const built = await buildThreadMcp(h.input({
+      tokens: async () => 'vault-token',
+      project: {
+        servers: [OAUTH_SERVER(), PROJECT_SERVER({ id: 'static', tokenHeader: 'Authorization' })],
+        privateHosts: [],
+      },
+    }));
+
+    expect(built.status.servers).toEqual([
+      { id: 'docs', source: 'project', transport: 'http', state: 'dropped', reason: SIGN_IN_REQUIRED, signInRequired: true },
+      { id: 'static', source: 'project', transport: 'http', state: 'attached' },
+    ]);
+  });
+
+  test('AC-12: a connect failure that is no sign-in demand carries no signInRequired key', async () => {
+    const h = harness();
+    h.events.push({
+      kind: 'connect-failed',
+      serverId: 'docs',
+      workdir: '/work',
+      at: '2026-12-09T00:00:00.000Z',
+      reason: 'connect ECONNREFUSED https://docs.example/mcp',
+      attempt: 1,
+    });
+
+    const built = await buildThreadMcp(h.input({ project: { servers: [OAUTH_SERVER()], privateHosts: [] } }));
+
+    expect(built.status.servers).toEqual([
+      { id: 'docs', source: 'project', transport: 'http', state: 'dropped', reason: 'connect ECONNREFUSED https://docs.example/mcp' },
+    ]);
+    expect(Object.hasOwn(built.status.servers[0], 'signInRequired')).toBe(false);
   });
 });

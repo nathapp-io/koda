@@ -5,6 +5,7 @@ import {
   createMcpResourceAccess as packageCreateMcpResourceAccess,
   redactMcpReason,
   type McpAccessInput,
+  type McpAuthHook,
   type McpLockFile,
   type McpPromptAccess,
   type McpPromptInfo,
@@ -16,9 +17,11 @@ import {
 } from '@nathapp/nax-agent/mcp';
 import type { ProviderTool, ToolProvider } from '@nathapp/nax-agent';
 import { THREAD_MCP_CATALOG_LIMITS, type ThreadMcpAssign, type ThreadMcpCatalogPrompt, type ThreadMcpCatalogResource, type ThreadMcpServerAssign, type ThreadMcpStatusLine, type ThreadMode } from '@nathapp/fleet-protocol';
+import type { ProviderOAuthKeyAnswer } from '../../credentials/provider-key-cache';
 import { sanitizeDiagnostic } from '../../diagnostics';
 import { errorMessage } from '../../errors';
 import { createMcpFetch as packageCreateMcpFetch, type McpFetchOptions } from './mcp-fetch';
+import { createProjectMcpOAuthHook, type McpOAuthTokens } from './mcp-oauth-hook';
 import type { RepoMcp } from './repo-mcp';
 
 /**
@@ -91,6 +94,12 @@ export interface ThreadMcpInput {
   readonly mode: ThreadMode;
   /** Resolves a project server's vault key; `undefined` when the project holds no key for that server. */
   tokens(serverId: string): Promise<string | undefined>;
+  /**
+   * US-019: resolves a project OAuth server's access token through koda's OAuth-only lookup (provider
+   * `mcp-<id>`), never the static vault socket. Absent when this job holds no such lookup: an OAuth server's
+   * request then answers `unavailable`, and the server is dropped as failed rather than sent unauthenticated.
+   */
+  oauthTokens?(serverId: string, opts: { refused: boolean }): Promise<ProviderOAuthKeyAnswer>;
   /** A warning for the job log. */
   warn(message: string): void;
   /** The run's halt signal. */
@@ -158,13 +167,18 @@ function repoServerConfig(server: McpServerConfig): McpServerConfig {
  * The token is the one thing here that must not escape: it is read once, placed in the header the server's
  * configuration names, and never returned or logged. `undefined` means the vault holds no `mcp-<id>` key for
  * this project, which is why the server is then dropped rather than sent unauthenticated.
+ *
+ * US-019: an OAuth server (`auth: 'oauth'`) is the one server with no vault token at all. Its credential is
+ * the session pool's auth hook, read before every request and renewed on a 401, so this reads no key and sets
+ * no token header — and it never answers `undefined`, because a missing access token is the connect's own
+ * failure (`sign_in_required` or `unavailable`) rather than a configuration fault.
  */
 async function projectServerConfig(
   server: ThreadMcpServerAssign,
   tokens: ThreadMcpInput['tokens'],
 ): Promise<McpServerConfig | undefined> {
   const headers: Record<string, string> = { ...server.headers };
-  if (server.tokenHeader !== null) {
+  if (server.auth !== 'oauth' && server.tokenHeader !== null) {
     const token = await tokens(server.id);
     if (token === undefined) return undefined;
     headers[server.tokenHeader] = server.tokenScheme === 'bearer' ? `Bearer ${token}` : token;
@@ -248,6 +262,10 @@ function listingFailureReason(error: unknown, server: McpServerConfig | undefine
  * 4. a listing that rejected is dropped with its message;
  * 5. everything else is attached — including a server the pool is reconnecting to, whose tools are pinned
  *    for the session and whose connection it will replace on the next call.
+ *
+ * US-019: a failed connect the pool marked `authRequired` is a server that needs a person to sign in, not one
+ * that is down, so the entry also carries `signInRequired` — the flag the web reads, rather than the reason
+ * text. Every other disconnect leaves the key off entirely.
  */
 function serverStatus(args: {
   readonly id: string;
@@ -265,7 +283,14 @@ function serverStatus(args: {
 
   const { latest } = args;
   // The reason is read by people on other machines: the runner's own folders are replaced by placeholders.
-  if (latest?.kind === 'connect-failed') return { ...entry, state: 'dropped', reason: sanitizeDiagnostic(latest.reason) };
+  if (latest?.kind === 'connect-failed') {
+    return {
+      ...entry,
+      state: 'dropped',
+      reason: sanitizeDiagnostic(latest.reason),
+      ...(latest.authRequired === true ? { signInRequired: true as const } : {}),
+    };
+  }
   if (latest?.kind === 'disconnected' && !latest.reconnect) return { ...entry, state: 'dropped', reason: sanitizeDiagnostic(latest.reason) };
 
   if (args.listing.state === 'failed') {
@@ -582,6 +607,13 @@ export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltT
   const sources = new Map<string, ServerSource>();
   const lockedServers: Record<string, Record<string, string>> = {};
   const readOnlyNames: Record<string, string[]> = {};
+  // US-019: one OAuth hook per kept project server that signs in with koda, and only for those: a repo server
+  // and a static project server keep the headers they were configured with, and no hook answers for them.
+  const authHooks = new Map<string, McpAuthHook>();
+  const oauthLookup = input.oauthTokens;
+  const oauthTokens: McpOAuthTokens = oauthLookup === undefined
+    ? () => Promise.resolve<ProviderOAuthKeyAnswer>({ kind: 'unavailable' })
+    : (serverId, opts) => oauthLookup(serverId, opts);
   const repoLock = input.repo?.lock;
 
   for (const [id, server] of Object.entries(input.repo?.servers ?? {})) {
@@ -609,6 +641,7 @@ export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltT
     sources.set(server.id, 'project');
     lockedServers[server.id] = { ...server.approvedTools };
     readOnlyNames[server.id] = [...server.readOnlyTools];
+    if (server.auth === 'oauth') authHooks.set(server.id, createProjectMcpOAuthHook(server.id, oauthTokens));
   }
 
   // The one lock this session's tools are admitted by: a kept repo server pins what the repository's lock
@@ -633,6 +666,10 @@ export async function buildThreadMcp(input: BuildThreadMcpInput): Promise<BuiltT
     // would hold the session for a server the person can see reported as dropped.
     retry: { maxAttempts: 1, baseDelayMs: 0 },
     fetch: createFetch(fetchOptions),
+    // US-019: the pool reads a project OAuth server's token before every request and hands a 401 back to the
+    // same hook for one renewal. A server with no hook — a repo server, a static project one — answers nothing
+    // here and keeps the headers it was configured with.
+    auth: (serverId: string) => authHooks.get(serverId),
   });
 
   // The session's whole disposal, however many paths reach it: a close, a halt and a failed open all call it,

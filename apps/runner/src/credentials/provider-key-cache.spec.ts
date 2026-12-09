@@ -15,6 +15,95 @@ const denial = (over: Partial<ProviderKeyError> = {}): ProviderKeyError => ({ jo
 /** The queued requests as an assertion message: a failure names what the cache would send. */
 const queued = (cache: ProviderKeyCache): string => `queued provider requests: ${JSON.stringify(cache.requests())}`;
 
+describe('OAuth provider cache', () => {
+  for (const served of [false, true]) {
+    test(`OAuth AC-${served ? 3 : 2}: sign_in_required settles ${served ? 'a served' : 'a new'} provider distinctly`, async () => {
+      const cache = new ProviderKeyCache(timing);
+      if (served) {
+        cache.want('j1', 1, 'mcp-docs');
+        cache.apply(cache.requests(), [grant({ providerId: 'mcp-docs' })], []);
+        cache.markServed('j1', 1, 'mcp-docs');
+      }
+      const wait = cache.want('j1', 1, 'mcp-docs');
+      cache.apply(cache.requests(), [], [denial({ providerId: 'mcp-docs', reason: 'sign_in_required' })]);
+      expect(await wait.answered).toEqual({ kind: 'denied', reason: 'sign_in_required' });
+    });
+  }
+
+  test('OAuth AC-4: a refused fingerprint is carried by requests', () => {
+    const cache = new ProviderKeyCache(timing);
+    cache.want('j1', 1, 'mcp-docs', { refusedFingerprint: 'f1' });
+    expect(cache.requests()).toEqual([{ jobId: 'j1', leaseEpoch: 1, providerId: 'mcp-docs', refusedFingerprint: 'f1' }]);
+  });
+
+  test('OAuth AC-5: refusing a live fingerprint drops its cached grant immediately', () => {
+    const cache = new ProviderKeyCache(timing);
+    cache.want('j1', 1, 'mcp-docs');
+    cache.apply(cache.requests(), [grant({ providerId: 'mcp-docs', fingerprint: 'f1', expiresAt: iso(T0 + 300_000) })], []);
+    cache.want('j1', 1, 'mcp-docs', { refusedFingerprint: 'f1' });
+    expect(cache.state('j1', 1, 'mcp-docs', T0)).toEqual({ kind: 'pending' });
+  });
+
+  test('OAuth AC-6: a refusal supersedes a queued request and shares its answer', async () => {
+    const cache = new ProviderKeyCache(timing);
+    const first = cache.want('j1', 1, 'mcp-docs');
+    const refused = cache.want('j1', 1, 'mcp-docs', { refusedFingerprint: 'f1' });
+    expect(refused.answered).toBe(first.answered);
+    expect(cache.requests()).toEqual([{ jobId: 'j1', leaseEpoch: 1, providerId: 'mcp-docs', refusedFingerprint: 'f1' }]);
+    cache.apply(cache.requests(), [grant({ providerId: 'mcp-docs', fingerprint: 'f2' })], []);
+    expect(await first.answered).toMatchObject({ kind: 'grant', grant: { fingerprint: 'f2' } });
+  });
+});
+
+describe('OAuth refusal boundaries', () => {
+  for (const response of ['grant', 'denial'] as const) {
+    test(`F1: an in-flight ${response} cannot answer an upgraded refusal, even after the follow-up is sent`, async () => {
+      const cache = new ProviderKeyCache(timing);
+      cache.want('j1', 1, 'mcp-docs');
+      cache.apply(cache.requests(), [grant({ providerId: 'mcp-docs', fingerprint: 'f1' })], []);
+      const first = cache.want('j1', 1, 'mcp-docs');
+      const oldRequest = cache.requests();
+      let wakes = 0;
+      cache.onNeed(() => { wakes += 1; });
+      const refused = cache.want('j1', 1, 'mcp-docs', { refusedFingerprint: 'f1' });
+      expect(refused.answered).toBe(first.answered);
+      const followUp = cache.requests();
+      expect(followUp).toEqual([{ jobId: 'j1', leaseEpoch: 1, providerId: 'mcp-docs', refusedFingerprint: 'f1' }]);
+      let settled = false;
+      void refused.answered.then(() => { settled = true; });
+      cache.apply(oldRequest,
+        response === 'grant' ? [grant({ providerId: 'mcp-docs', fingerprint: 'f1' })] : [],
+        response === 'denial' ? [denial({ providerId: 'mcp-docs', reason: 'sign_in_required' })] : []);
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      expect(cache.state('j1', 1, 'mcp-docs', T0)).toEqual({ kind: 'pending' });
+      expect(cache.requests()).toEqual(followUp);
+      expect(wakes).toBe(1);
+      cache.apply(followUp, [grant({ providerId: 'mcp-docs', key: 'replacement', fingerprint: 'f2' })], []);
+      expect(await refused.answered).toMatchObject({ kind: 'grant', grant: { key: 'replacement', fingerprint: 'f2' } });
+      // Even a late replay cannot overwrite the replacement after it settled the shared waiters.
+      cache.apply(oldRequest, [grant({ providerId: 'mcp-docs', fingerprint: 'f1' })], []);
+      expect(cache.state('j1', 1, 'mcp-docs', T0)).toMatchObject({ kind: 'grant', grant: { fingerprint: 'f2' } });
+    });
+  }
+
+  test('upgrading a queued request drops only the matching grant and clears the refusal on the next generation', async () => {
+    const cache = new ProviderKeyCache(timing);
+    cache.want('j1', 1, 'mcp-docs');
+    cache.apply(cache.requests(), [grant({ providerId: 'mcp-docs', fingerprint: 'f1' })], []);
+    const first = cache.want('j1', 1, 'mcp-docs');
+    cache.want('j1', 1, 'mcp-docs', { refusedFingerprint: 'other' });
+    expect(cache.state('j1', 1, 'mcp-docs', T0)).toMatchObject({ kind: 'grant', grant: { fingerprint: 'f1' } });
+    const refused = cache.want('j1', 1, 'mcp-docs', { refusedFingerprint: 'f1' });
+    expect(cache.state('j1', 1, 'mcp-docs', T0)).toEqual({ kind: 'pending' });
+    expect(refused.answered).toBe(first.answered);
+    cache.apply(cache.requests(), [], [denial({ providerId: 'mcp-docs', reason: 'sign_in_required' })]);
+    expect(await first.answered).toEqual({ kind: 'denied', reason: 'sign_in_required' });
+    cache.want('j1', 1, 'mcp-docs');
+    expect(cache.requests()).toEqual([{ jobId: 'j1', leaseEpoch: 1, providerId: 'mcp-docs' }]);
+  });
+});
+
 describe('ProviderKeyCache requests (US-008)', () => {
   test('AC-6: a wanted provider is requested once for its job and epoch', () => {
     const cache = new ProviderKeyCache(timing);
@@ -61,7 +150,7 @@ describe('ProviderKeyCache apply (US-008)', () => {
     const requested = cache.requests();
     cache.apply(requested, [grant()], []);
     expect(cache.state('j1', 2, 'openrouter', T0), 'the wire ISO expiry must become epoch milliseconds, with its account').toEqual({
-      kind: 'grant', grant: { key: 'sk-or-1', expiresAtMs: T0 + 600_000, account: 'koda:global:fleet' },
+      kind: 'grant', grant: { key: 'sk-or-1', fingerprint: '0123456789ab', expiresAtMs: T0 + 600_000, account: 'koda:global:fleet' },
     });
     expect(cache.requests(), 'an answered request must not be asked for again').toEqual([]);
   });

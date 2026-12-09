@@ -1,6 +1,7 @@
-import { describe, test, expect, jest, afterEach } from '@jest/globals'
+import { describe, test, expect, jest, afterEach, beforeEach } from '@jest/globals'
 import { nextTick } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { toastRecorder } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
 import * as confirmModule from '../../composables/useConfirm'
 
@@ -9,14 +10,17 @@ const get = jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => [])
 const post = jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({}))
 const patch = jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({}))
 const del = jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({}))
-let permissions = new Set(['project.update', 'project.credential.read'])
+let permissions = new Set(['project.update', 'project.credential.read', 'project.mcp.connect'])
 let confirm = jest.fn(async () => true)
+/** What the card told the person through `useAppToast` (US-022 shows refusals and connect failures there). */
+const toasts = toastRecorder()
 const server = { serverId: 'docs', url: 'https://mcp.example.com/mcp', headers: {}, tokenHeader: 'Authorization', tokenScheme: 'bearer', allowedTools: null as string[] | null, timeoutMs: 30000, enabled: true, instructions: null as string | null, approvedTools: {} as Record<string,string>, readOnlyTools: [] as string[], pendingTools: [], updatedAt: '' }
 function mount() {
   return mountSfc(file, { props: { slug: 'web' }, alias: { '~/composables/useApi': apiModule, '~/composables/useConfirm': confirmModule }, globals: {
-    useApi: () => ({ $api: { get, post, patch, delete: del } }), useI18n: () => ({ t: (key: string, params?: Record<string,string>) => key === 'projects.settings.mcp.tokenMissing' ? `${key} ${params?.provider}` : key }),
+    useApi: () => ({ $api: { get, post, patch, delete: del } }), useI18n: () => ({ t: (key: string, params?: Record<string,string>) => key === 'projects.settings.mcp.oauth.connectedBy' ? `${key} ${params?.name}` : ['projects.settings.mcp.tokenMissing','projects.settings.mcp.oauth.clientSecretHint'].includes(key) ? `${key} ${params?.provider}` : key }),
     useProjectPermissions: () => ({ permissions: { value: { has: (key: string) => permissions.has(key) } } }),
     useConfirm: () => ({ confirm }),
+    useAppToast: () => toasts,
   } })
 }
 const tick = async () => { await nextTick(); await Promise.resolve(); await nextTick() }
@@ -38,7 +42,7 @@ const removeTool = async (app: ReturnType<typeof mount>, index: number) => {
   await nextTick()
 }
 const submit = async (app: ReturnType<typeof mount>, id: string) => { const n=app.one(`[data-testid="${id}"]`); await (n?.props.onSubmit as (e:{preventDefault:()=>void})=>Promise<void>)({preventDefault:jest.fn()}); await tick() }
-afterEach(() => { get.mockReset().mockImplementation(async () => []); post.mockReset().mockImplementation(async () => ({})); patch.mockReset().mockImplementation(async () => ({})); del.mockReset().mockImplementation(async () => ({})); permissions = new Set(['project.update','project.credential.read']); confirm = jest.fn(async () => true) })
+afterEach(() => { get.mockReset().mockImplementation(async () => []); post.mockReset().mockImplementation(async () => ({})); patch.mockReset().mockImplementation(async () => ({})); del.mockReset().mockImplementation(async () => ({})); permissions = new Set(['project.update','project.credential.read','project.mcp.connect']); confirm = jest.fn(async () => true); for (const list of [toasts.errors, toasts.successes, toasts.calls]) list.length = 0 })
 
 describe('SettingsMcpCard acceptance', () => {
  test('AC-1: settings page renders MCP card after web card', async () => { const { readFileSync } = await import('node:fs'); const source=readFileSync(webFile('pages','[project]','settings.vue'),'utf8'); expect(source.indexOf('<SettingsMcpCard')).toBeGreaterThan(source.indexOf('<SettingsWebCard')) })
@@ -227,4 +231,285 @@ describe('SettingsMcpCard acceptance', () => {
  test('AC-9: 202 edit result displays the pending approval notice', async () => { get.mockResolvedValue([server]); patch.mockResolvedValue({id:'approval-1',permissionKey:'project.update',status:'pending'}); const a=mount(); await tick(); a.one('[data-testid="mcp-edit"]')?.props.onClick?.(); await nextTick(); await submit(a,'mcp-add-form'); expect(a.text()).toContain('projects.settings.mcp.pendingApproval'); a.unmount() })
  test('AC-9: 202 remove result displays the pending approval notice', async () => { get.mockResolvedValue([server]); del.mockResolvedValue({id:'approval-1',permissionKey:'project.update',status:'pending'}); const a=mount(); await tick(); a.one('[data-testid="mcp-remove"]')?.props.onClick?.(); await tick(); expect(a.text()).toContain('projects.settings.mcp.pendingApproval'); a.unmount() })
  test('AC-10: 400 error appears beside form and retains values', async () => { post.mockRejectedValue({data:{message:'Bad MCP URL'}}); const a=mount(); await input(a,'mcp-server-id','docs'); await input(a,'mcp-server-url',server.url); await submit(a,'mcp-add-form'); expect(a.text()).toContain('Bad MCP URL'); expect(a.one('[data-testid="mcp-server-url"]')?.props.value).toBe(server.url); a.unmount() })
+
+ test('US-020 AC-1: new server authentication defaults to static', () => { const a=mount(); expect(a.one('[data-testid="mcp-auth-kind"]')?.props.value).toBe('static'); a.unmount() })
+ test('US-020 AC-2/3/4: OAuth selection exposes grant/client id and hides token header', async () => { const a=mount(); await select(a,'mcp-auth-kind','oauth'); expect(a.one('[data-testid="mcp-oauth-grant"]')).toBeDefined(); expect(a.one('[data-testid="mcp-oauth-client-id"]')).toBeDefined(); expect(a.one('[data-testid="mcp-token-header"]')).toBeUndefined(); a.unmount() })
+ test('US-020 AC-5/6: client credentials expose issuer and vault secret hint', async () => { const a=mount(); await input(a,'mcp-server-id','docs'); await select(a,'mcp-auth-kind','oauth'); await select(a,'mcp-oauth-grant','client_credentials'); expect(a.one('[data-testid="mcp-oauth-issuer"]')).toBeDefined(); expect(a.text()).toContain('mcp-docs'); a.unmount() })
+ test('US-020 AC-7: authorization code does not expose issuer', async () => { const a=mount(); await select(a,'mcp-auth-kind','oauth'); await select(a,'mcp-oauth-grant','authorization_code'); expect(a.one('[data-testid="mcp-oauth-issuer"]')).toBeUndefined(); a.unmount() })
+ test('US-020 AC-8: new static create keeps the old request body without authKind', async () => { const a=mount(); await input(a,'mcp-server-id','docs'); await input(a,'mcp-server-url',server.url); await submit(a,'mcp-add-form'); expect(post.mock.calls[0]?.[1]).not.toHaveProperty('authKind'); a.unmount() })
+ test('US-020 AC-9: OAuth create sends grant, client id and null token header', async () => { const a=mount(); await input(a,'mcp-server-id','docs'); await input(a,'mcp-server-url',server.url); await select(a,'mcp-auth-kind','oauth'); await select(a,'mcp-oauth-grant','authorization_code'); await input(a,'mcp-oauth-client-id','c1'); await submit(a,'mcp-add-form'); expect(post).toHaveBeenCalledWith('/projects/web/mcp-servers', expect.objectContaining({authKind:'oauth',oauthGrant:'authorization_code',oauthClientId:'c1',tokenHeader:null})); expect(post.mock.calls[0]?.[1]).not.toHaveProperty('oauthScope'); a.unmount() })
+ test('US-020 AC-10: emptying OAuth scope sends null in PATCH', async () => { get.mockResolvedValue([{...server,authKind:'oauth',oauthGrant:'authorization_code',oauthClientId:'c1',oauthScope:'read',oauthIssuer:null,tokenHeader:null}]); const a=mount(); await tick(); a.one('[data-testid="mcp-edit"]')?.props.onClick?.(); await nextTick(); await input(a,'mcp-oauth-scope',''); await submit(a,'mcp-add-form'); expect(patch.mock.calls[0]?.[1]).toEqual({oauthScope:null}); a.unmount() })
+ test('US-020 AC-11: switching existing OAuth server to static sends null token header', async () => { get.mockResolvedValue([{...server,authKind:'oauth',oauthGrant:'authorization_code',oauthClientId:'c1',oauthScope:null,oauthIssuer:null,tokenHeader:null}]); const a=mount(); await tick(); a.one('[data-testid="mcp-edit"]')?.props.onClick?.(); await nextTick(); await select(a,'mcp-auth-kind','static'); await submit(a,'mcp-add-form'); expect(patch.mock.calls[0]?.[1]).toEqual({authKind:'static',tokenHeader:null}); a.unmount() })
+ test('US-020 clears the stored issuer when switching a client-credentials server to authorization code', async () => { get.mockResolvedValue([{...server,authKind:'oauth',oauthGrant:'client_credentials',oauthClientId:'c1',oauthScope:null,oauthIssuer:'https://issuer.example',tokenHeader:null}]); const a=mount(); await tick(); a.one('[data-testid="mcp-edit"]')?.props.onClick?.(); await nextTick(); await select(a,'mcp-oauth-grant','authorization_code'); await submit(a,'mcp-add-form'); expect(patch.mock.calls[0]?.[1]).toEqual({oauthGrant:'authorization_code',oauthIssuer:null}); a.unmount() })
+ test('US-020 AC-12/13: missing client-credentials issuer shows validation and sends no request', async () => { const a=mount(); await input(a,'mcp-server-id','docs'); await input(a,'mcp-server-url',server.url); await select(a,'mcp-auth-kind','oauth'); await select(a,'mcp-oauth-grant','client_credentials'); await input(a,'mcp-oauth-client-id','c1'); await submit(a,'mcp-add-form'); expect(a.text()).toContain('projects.settings.mcp.oauth.issuerRequired'); expect(post).not.toHaveBeenCalled(); a.unmount() })
+ test('US-020 AC-14: missing client id shows validation', async () => { const a=mount(); await input(a,'mcp-server-id','docs'); await input(a,'mcp-server-url',server.url); await select(a,'mcp-auth-kind','oauth'); await select(a,'mcp-oauth-grant','client_credentials'); await input(a,'mcp-oauth-issuer','https://issuer.example'); await submit(a,'mcp-add-form'); expect(a.text()).toContain('projects.settings.mcp.oauth.clientIdRequired'); expect(post).not.toHaveBeenCalled(); a.unmount() })
+ test('US-020 AC-15: editing OAuth server fills client id', async () => { get.mockResolvedValue([{...server,authKind:'oauth',oauthGrant:'authorization_code',oauthClientId:'c1',oauthScope:null,oauthIssuer:null,tokenHeader:null}]); const a=mount(); await tick(); a.one('[data-testid="mcp-edit"]')?.props.onClick?.(); await nextTick(); expect(a.one('[data-testid="mcp-oauth-client-id"]')?.props.value).toBe('c1'); a.unmount() })
+
+ // Branch review B5: a static server stores no grant (`oauthGrant: null`), so comparing the selector's value with
+ // the stored one treats the default as unchanged. Entering OAuth must name the grant even when it is the
+ // default — the API refuses `authKind: 'oauth'` with an effective `oauthGrant` of null.
+ test('B5: switching a static server to the default grant sends oauthGrant with the new authKind', async () => {
+   get.mockResolvedValue([{ ...server, authKind: 'static', oauthGrant: null, tokenHeader: 'Authorization' }])
+   const a = mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   await select(a, 'mcp-auth-kind', 'oauth')
+   await submit(a, 'mcp-add-form')
+   expect(patch).toHaveBeenCalledWith('/projects/web/mcp-servers/docs', {
+     authKind: 'oauth',
+     oauthGrant: 'authorization_code',
+     tokenHeader: null,
+   })
+   a.unmount()
+ })
+
+ test('B5: an OAuth server whose grant is unchanged does not resend it', async () => {
+   get.mockResolvedValue([{ ...server, authKind: 'oauth', oauthGrant: 'authorization_code', oauthClientId: 'c1', oauthScope: null, oauthIssuer: null, tokenHeader: null }])
+   const a = mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   await input(a, 'mcp-oauth-scope', 'read')
+   await submit(a, 'mcp-add-form')
+   const [, payload] = patch.mock.calls[0] as [string, Record<string, unknown>]
+   expect(payload).toEqual({ oauthScope: 'read' })
+   a.unmount()
+ })
+
+ // Branch review B6: a static server's token header is part of its endpoint. Editing it while staying static used
+ // to send an empty PATCH, so the edit was silently discarded; clearing it is an edit too.
+ test('B6: editing a static server\'s token header sends the new header', async () => {
+   get.mockResolvedValue([{ ...server, authKind: 'static', tokenHeader: 'Authorization' }])
+   const a = mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   await input(a, 'mcp-token-header', 'X-Token')
+   await submit(a, 'mcp-add-form')
+   expect(patch).toHaveBeenCalledWith('/projects/web/mcp-servers/docs', { tokenHeader: 'X-Token' })
+   a.unmount()
+ })
+
+ test('B6: clearing a static server\'s token header sends null', async () => {
+   get.mockResolvedValue([{ ...server, authKind: 'static', tokenHeader: 'Authorization' }])
+   const a = mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   await input(a, 'mcp-token-header', '')
+   await submit(a, 'mcp-add-form')
+   expect(patch).toHaveBeenCalledWith('/projects/web/mcp-servers/docs', { tokenHeader: null })
+   a.unmount()
+ })
+
+ test('B6: an untouched static header sends no tokenHeader key', async () => {
+   get.mockResolvedValue([{ ...server, authKind: 'static', tokenHeader: 'Authorization' }])
+   const a = mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   await input(a, 'mcp-server-url', 'https://changed.example/mcp')
+   await submit(a, 'mcp-add-form')
+   const [, payload] = patch.mock.calls[0] as [string, Record<string, unknown>]
+   expect(payload).toEqual({ url: 'https://changed.example/mcp' })
+   a.unmount()
+ })
+
+ const oauthServer = (state: 'connected' | 'sign_in_required' | 'not_connected', grant: 'authorization_code' | 'client_credentials' = 'authorization_code') => ({ ...server, tokenHeader: null, authKind: 'oauth', oauthGrant: grant, oauthStatus: { state, connectedByName: state === 'connected' ? 'Ada' : null, connectedAt: null, lastError: null } })
+ test('US-021 AC-1: connected badge names the person', async () => { get.mockResolvedValue([oauthServer('connected')]); const a=mount(); await tick(); expect(a.text()).toContain('projects.settings.mcp.oauth.connectedBy Ada'); a.unmount() })
+ test('US-021 AC-2: sign-in-required badge uses needs-sign-in message', async () => { get.mockResolvedValue([oauthServer('sign_in_required')]); const a=mount(); await tick(); expect(a.text()).toContain('projects.settings.mcp.oauth.needsSignIn'); a.unmount() })
+ test('US-021 AC-3: not-connected badge uses not-connected message', async () => { get.mockResolvedValue([oauthServer('not_connected')]); const a=mount(); await tick(); expect(a.text()).toContain('projects.settings.mcp.oauth.notConnected'); a.unmount() })
+ test('US-021 AC-4: static server has no OAuth badge', async () => { get.mockResolvedValue([oauthServer('connected')]); const oauth=mount(); await tick(); expect(oauth.one('[data-testid="mcp-oauth-status"]')).toBeDefined(); oauth.unmount(); get.mockResolvedValue([{...server,authKind:'static',oauthStatus:null}]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-status"]')).toBeUndefined(); a.unmount() })
+ test('US-021 AC-5: authorization-code not connected has Connect', async () => { get.mockResolvedValue([oauthServer('not_connected')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-connect"]')).toBeDefined(); a.unmount() })
+ test('US-021 AC-6: authorization-code sign-in-required has Reconnect', async () => { get.mockResolvedValue([oauthServer('sign_in_required')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-reconnect"]')).toBeDefined(); a.unmount() })
+ test('US-021 AC-7: authorization-code connected has Reconnect', async () => { get.mockResolvedValue([oauthServer('connected')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-reconnect"]')).toBeDefined(); a.unmount() })
+ test('US-021 AC-8: client-credentials has neither Connect nor Reconnect', async () => { get.mockResolvedValue([oauthServer('not_connected','client_credentials')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-status"]')).toBeDefined(); expect(a.one('[data-testid="mcp-oauth-connect"]')).toBeUndefined(); expect(a.one('[data-testid="mcp-oauth-reconnect"]')).toBeUndefined(); a.unmount() })
+ test('US-021 AC-9: connected server has Disconnect', async () => { get.mockResolvedValue([oauthServer('connected')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-disconnect"]')).toBeDefined(); a.unmount() })
+ test('US-021 AC-10: not-connected server has no Disconnect', async () => { get.mockResolvedValue([oauthServer('not_connected')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-status"]')).toBeDefined(); expect(a.one('[data-testid="mcp-oauth-disconnect"]')).toBeUndefined(); a.unmount() })
+ test('US-021 AC-11: missing connect permission hides Reconnect independently of update', async () => { get.mockResolvedValue([oauthServer('connected')]); const allowed=mount(); await tick(); expect(allowed.one('[data-testid="mcp-oauth-reconnect"]')).toBeDefined(); allowed.unmount(); permissions=new Set(['project.update']); const denied=mount(); await tick(); expect(denied.one('[data-testid="mcp-oauth-reconnect"]')).toBeUndefined(); denied.unmount() })
+ test('US-021 AC-12: missing connect permission hides Disconnect independently of update', async () => { get.mockResolvedValue([oauthServer('connected')]); const allowed=mount(); await tick(); expect(allowed.one('[data-testid="mcp-oauth-disconnect"]')).toBeDefined(); allowed.unmount(); permissions=new Set(['project.update']); const denied=mount(); await tick(); expect(denied.one('[data-testid="mcp-oauth-disconnect"]')).toBeUndefined(); denied.unmount() })
+
+ // Branch review B7: US-021 asks for Disconnect whenever a session exists, for either grant — `sign_in_required`
+ // is a session too (a lapsed one), and a `client_credentials` server's session is exactly what a Disconnect is
+ // for (the minted token is koda's own copy). The Connect controls stay interactive-only.
+ test('B7: a client_credentials session renders Disconnect and keeps the interactive controls out', async () => { get.mockResolvedValue([oauthServer('connected','client_credentials')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-disconnect"]')).toBeDefined(); expect(a.one('[data-testid="mcp-oauth-connect"]')).toBeUndefined(); expect(a.one('[data-testid="mcp-oauth-reconnect"]')).toBeUndefined(); a.unmount() })
+ test('B7: a client_credentials session in sign_in_required renders Disconnect', async () => { get.mockResolvedValue([oauthServer('sign_in_required','client_credentials')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-disconnect"]')).toBeDefined(); expect(a.one('[data-testid="mcp-oauth-reconnect"]')).toBeUndefined(); a.unmount() })
+ test('B7: an authorization_code session in sign_in_required renders Disconnect beside Reconnect', async () => { get.mockResolvedValue([oauthServer('sign_in_required')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-disconnect"]')).toBeDefined(); expect(a.one('[data-testid="mcp-oauth-reconnect"]')).toBeDefined(); a.unmount() })
+ test('B7: a client_credentials server with no session renders no Disconnect', async () => { get.mockResolvedValue([oauthServer('not_connected','client_credentials')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-disconnect"]')).toBeUndefined(); a.unmount() })
+ test('B7: a client_credentials Disconnect deletes the server OAuth state and reloads the list', async () => { const { nextTick } = await import('vue'); get.mockResolvedValue([{...oauthServer('connected','client_credentials')}]); const a=mount(); await tick(); const handler=a.one('[data-testid="mcp-oauth-disconnect"]')?.props.onClick as ()=>Promise<void>; await handler(); await tick(); await nextTick(); expect(del).toHaveBeenCalledWith('/projects/web/mcp-servers/docs/oauth'); expect(get.mock.calls.filter(([path]) => path === '/projects/web/mcp-servers')).toHaveLength(2); a.unmount() })
+})
+
+/**
+ * US-022 — the row's OAuth actions. Connect posts and then navigates the *document* to the authorization
+ * server; Disconnect asks first, deletes and reloads the list. The suite runs without a DOM, so each test
+ * supplies the one browser API the card touches (`window.location.assign`) and records every call to it:
+ * "never navigates" is then an assertion about the navigation itself, not about a message.
+ */
+describe('SettingsMcpCard OAuth actions (US-022)', () => {
+  const assign = jest.fn<(...args: unknown[]) => void>()
+  const scope = globalThis as unknown as Record<string, unknown>
+  let previousWindow: unknown
+
+  beforeEach(() => {
+    assign.mockReset()
+    previousWindow = scope.window
+    scope.window = { location: { assign } }
+  })
+  afterEach(() => {
+    if (previousWindow === undefined) delete scope.window
+    else scope.window = previousWindow
+  })
+
+  /** The visible server in one OAuth state, with no static token header (so no credential-status request). */
+  const oauthServer = (state: 'connected' | 'sign_in_required' | 'not_connected') => ({
+    ...server,
+    tokenHeader: null,
+    authKind: 'oauth',
+    oauthGrant: 'authorization_code',
+    oauthStatus: { state, connectedByName: null, connectedAt: null, lastError: null },
+  })
+  /** The server list, one read per call: how many times the card reloaded it is then countable. */
+  const listReads = () => get.mock.calls.filter(([path]) => path === '/projects/web/mcp-servers').length
+
+  /** Runs a row button's handler and lets the async action settle, so the assertions see its effects. */
+  async function click(app: ReturnType<typeof mount>, id: string): Promise<void> {
+    const handler = app.one(`[data-testid="${id}"]`)?.props.onClick as (() => Promise<void>) | undefined
+    expect(handler).toBeInstanceOf(Function)
+    await handler?.()
+    await tick()
+  }
+
+  test('AC-1: Connect posts to the server\'s oauth/connect route', async () => {
+    get.mockResolvedValue([oauthServer('not_connected')])
+    post.mockResolvedValue({ authorizationUrl: 'https://auth.example.com/a' })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-connect')
+    expect(post).toHaveBeenCalledWith('/projects/web/mcp-servers/docs/oauth/connect')
+    a.unmount()
+  })
+
+  test('AC-2: Connect navigates the document to the answered authorization URL', async () => {
+    get.mockResolvedValue([oauthServer('not_connected')])
+    post.mockResolvedValue({ authorizationUrl: 'https://auth.example.com/a' })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-connect')
+    expect(assign).toHaveBeenCalledWith('https://auth.example.com/a')
+    a.unmount()
+  })
+
+  test('AC-13: a non-http(s) authorization URL is never navigated to', async () => {
+    get.mockResolvedValue([oauthServer('not_connected')])
+    post.mockResolvedValue({ authorizationUrl: 'javascript:alert(1)' })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-connect')
+    expect(assign).not.toHaveBeenCalled()
+    a.unmount()
+  })
+
+  test('AC-13: an authorization URL that is not a URL at all is never navigated to, and says so', async () => {
+    get.mockResolvedValue([oauthServer('not_connected')])
+    post.mockResolvedValue({ authorizationUrl: 'not a url' })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-connect')
+    expect(assign).not.toHaveBeenCalled()
+    // The generic connect error: no `extractApiError` to show, because the request itself succeeded.
+    expect(toasts.errors).toEqual(['projects.settings.mcp.oauth.connectFailed'])
+    a.unmount()
+  })
+
+  test('Reconnect runs the same action as Connect', async () => {
+    get.mockResolvedValue([oauthServer('sign_in_required')])
+    post.mockResolvedValue({ authorizationUrl: 'https://auth.example.com/a' })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-reconnect')
+    expect(post).toHaveBeenCalledWith('/projects/web/mcp-servers/docs/oauth/connect')
+    expect(assign).toHaveBeenCalledWith('https://auth.example.com/a')
+    a.unmount()
+  })
+
+  test('AC-3: a refused Connect shows the API error as a toast', async () => {
+    get.mockResolvedValue([oauthServer('not_connected')])
+    post.mockRejectedValue({ data: { message: 'mcpOAuthBeginFailed' } })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-connect')
+    expect(toasts.errors).toEqual(['mcpOAuthBeginFailed'])
+    a.unmount()
+  })
+
+  test('AC-4: a refused Connect never navigates', async () => {
+    get.mockResolvedValue([oauthServer('not_connected')])
+    post.mockRejectedValue({ data: { message: 'mcpOAuthBeginFailed' } })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-connect')
+    expect(assign).not.toHaveBeenCalled()
+    a.unmount()
+  })
+
+  test('AC-5/AC-6: an accepted Disconnect deletes the server\'s OAuth state and reloads the list', async () => {
+    get.mockResolvedValue([oauthServer('connected')])
+    const a = mount()
+    await tick()
+    expect(listReads()).toBe(1)
+    await click(a, 'mcp-oauth-disconnect')
+    expect(confirm).toHaveBeenCalled()
+    expect(del).toHaveBeenCalledWith('/projects/web/mcp-servers/docs/oauth')
+    expect(listReads()).toBe(2)
+    a.unmount()
+  })
+
+  test('AC-5: the confirm dialog names Disconnect and is destructive', async () => {
+    get.mockResolvedValue([oauthServer('connected')])
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-disconnect')
+    const [options] = (confirm.mock.calls[0] ?? []) as unknown as [Record<string, unknown>]
+    expect(options).toEqual(expect.objectContaining({
+      title: 'projects.settings.mcp.oauth.disconnectConfirm',
+      body: 'projects.settings.mcp.oauth.disconnectConfirmBody',
+      confirmLabel: 'projects.settings.mcp.oauth.disconnect',
+      destructive: true,
+    }))
+    a.unmount()
+  })
+
+  test('AC-7: a declined Disconnect sends no request at all', async () => {
+    get.mockResolvedValue([oauthServer('connected')])
+    confirm = jest.fn(async () => false)
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-disconnect')
+    expect(del).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+    expect(patch).not.toHaveBeenCalled()
+    expect(listReads()).toBe(1)
+    a.unmount()
+  })
+
+  test('a refused Disconnect surfaces the API error and keeps the row', async () => {
+    get.mockResolvedValue([oauthServer('connected')])
+    del.mockRejectedValue({ data: { message: 'projects.mcpServerNotFound' } })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-disconnect')
+    expect(a.text()).toContain('projects.mcpServerNotFound')
+    a.unmount()
+  })
+
+  test('OAuth actions are never approval-gated: a plain answer reloads instead of showing the pending notice', async () => {
+    get.mockResolvedValue([oauthServer('connected')])
+    post.mockResolvedValue({ authorizationUrl: 'https://auth.example.com/a' })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-reconnect')
+    expect(a.text()).not.toContain('projects.settings.mcp.pendingApproval')
+    a.unmount()
+  })
 })

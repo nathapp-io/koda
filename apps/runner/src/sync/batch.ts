@@ -74,7 +74,7 @@ export function buildSyncRequest(input: BuildInput): SyncRequest {
     freeSlots,
     commandAcks,
     tokenRequests: (input.tokenRequests ?? []).slice(0, SYNC_LIMITS.tokenRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, ...(r.repoId === undefined ? {} : { repoId: r.repoId }), ...(r.fresh === true ? { fresh: true as const } : {}) })),
-    providerRequests: (input.providerRequests ?? []).slice(0, SYNC_LIMITS.providerRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, providerId: r.providerId })),
+    providerRequests: (input.providerRequests ?? []).slice(0, SYNC_LIMITS.providerRequests).map((r) => ({ jobId: r.jobId, leaseEpoch: r.leaseEpoch, providerId: r.providerId, ...(r.refusedFingerprint === undefined ? {} : { refusedFingerprint: r.refusedFingerprint }) })),
   };
   let budget = MAX_BODY_BYTES - byteLength({ ...head, jobs: [] });
   const jobs: JobReport[] = [];

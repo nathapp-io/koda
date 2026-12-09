@@ -161,6 +161,7 @@ export interface McpStatusThreadServerEntry {
   transport: 'stdio' | 'http' | 'sse';
   state: 'attached' | 'dropped';
   reason?: string;
+  signInRequired?: true;
 }
 
 /**
@@ -520,6 +521,7 @@ function parseMcpServerEntry(value: unknown): McpStatusThreadServerEntry | null 
   // `reason` is optional, but a value that is there and is not a string is a wrongly typed field: the whole entry
   // goes, as it does for any other field (a `null` reason included — the protocol's field is a string or absent).
   if (value.reason !== undefined && !isString(value.reason)) return null;
+  if (value.signInRequired !== undefined && value.signInRequired !== true) return null;
   const entry: McpStatusThreadServerEntry = {
     id: cutTo(value.id, MCP_NAME_MAX),
     source: value.source as McpStatusThreadServerEntry['source'],
@@ -527,6 +529,7 @@ function parseMcpServerEntry(value: unknown): McpStatusThreadServerEntry | null 
     state: value.state as McpStatusThreadServerEntry['state'],
   };
   if (isString(value.reason)) entry.reason = cutTo(value.reason, MCP_REASON_MAX);
+  if (value.signInRequired === true) entry.signInRequired = true;
   return entry;
 }
 

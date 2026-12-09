@@ -8,12 +8,14 @@ import { assertProjectMcpUrl } from './mcp-url-rule';
 import { ApproveProjectMcpToolsDto, ProjectMcpServerDto } from './dto/project-mcp-server.dto';
 import {
   PROJECT_MCP_REPOSITORY,
+  PROJECT_MCP_OAUTH_REPOSITORY,
   PROJECT_MCP_SERVERS_MAX,
   hasProjectMcpToolSeparator,
   isProjectMcpTransport,
   isReservedProjectMcpServerId,
   matchesProjectMcpServerIdPattern,
   type IProjectMcpServerRepository,
+  type IProjectMcpOAuthRepository,
   type NewProjectMcpServer,
   type PendingMcpToolEntry,
   type ProjectMcpServerPatch,
@@ -45,12 +47,46 @@ export class ProjectMcpService {
     @Inject(PROJECT_MCP_REPOSITORY) private readonly repository: IProjectMcpServerRepository,
     private readonly audit: AuditRecorder,
     private readonly instanceSecurity: InstanceSecurityService,
+    @Inject(PROJECT_MCP_OAUTH_REPOSITORY) private readonly oauthRepository: IProjectMcpOAuthRepository,
   ) {}
 
-  /** The project's servers, ordered by `serverId` (the read route's answer). */
+  /**
+   * The project's servers, ordered by `serverId` (the read route's answer).
+   *
+   * Branch review M1: the OAuth status of every OAuth server is read in two queries for the whole list — one for
+   * the sessions, one for the connectors' names — never one or two per server. With the project's server quota
+   * that is the difference between a constant read and up to 400 extra queries for one settings page.
+   */
   async list(projectId: string): Promise<ProjectMcpServerDto[]> {
     const servers = await this.repository.listByProject(projectId);
-    return servers.map((server) => ProjectMcpServerDto.from(server));
+    const dtos = servers.map((server) => ProjectMcpServerDto.from(server));
+    const oauth = servers.filter((server) => server.authKind === 'oauth');
+    if (oauth.length === 0) return dtos;
+
+    const sessions = new Map(
+      (await this.oauthRepository.findSessions(oauth.map((server) => server.id)))
+        .map((session) => [session.serverRowId, session]),
+    );
+    const connectorIds = [...new Set(
+      [...sessions.values()].flatMap((session) => session.connectedById === null ? [] : [session.connectedById]),
+    )];
+    const names = await this.oauthRepository.findConnectedByNames(connectorIds);
+
+    for (const [index, server] of servers.entries()) {
+      if (server.authKind !== 'oauth') continue;
+      const session = sessions.get(server.id);
+      const dto = dtos[index];
+      if (dto === undefined) continue;
+      dto.oauthStatus = {
+        state: session?.status ?? 'not_connected',
+        connectedByName: session?.connectedById === null || session?.connectedById === undefined
+          ? null
+          : names.get(session.connectedById) ?? null,
+        connectedAt: session?.connectedAt?.toISOString() ?? null,
+        lastError: session?.lastError ?? null,
+      };
+    }
+    return dtos;
   }
 
   /**
@@ -84,6 +120,11 @@ export class ProjectMcpService {
             url: body.url,
             ...(body.headers === undefined ? {} : { headers: body.headers }),
             ...(body.tokenHeader === undefined ? {} : { tokenHeader: body.tokenHeader }),
+            authKind: body.authKind ?? 'static',
+            oauthGrant: (body.authKind ?? 'static') === 'static' ? null : body.oauthGrant ?? null,
+            oauthClientId: (body.authKind ?? 'static') === 'static' ? null : body.oauthClientId ?? null,
+            oauthScope: (body.authKind ?? 'static') === 'static' ? null : body.oauthScope ?? null,
+            oauthIssuer: (body.authKind ?? 'static') === 'static' ? null : body.oauthIssuer ?? null,
             ...(body.tokenScheme === undefined ? {} : { tokenScheme: body.tokenScheme }),
             ...(body.transport === undefined ? {} : { transport: body.transport }),
             ...(body.allowedTools === undefined ? {} : { allowedTools: body.allowedTools }),
@@ -123,16 +164,29 @@ export class ProjectMcpService {
         if (current === null) throw this.notFound();
         const effective = { ...current, ...patch };
         await this.assertConfiguration(effective.url, effective);
+        const persistedInput: ProjectMcpServerPatch = effective.authKind === 'static' &&
+          (patch.authKind === 'static' || patch.oauthGrant !== undefined || patch.oauthClientId !== undefined || patch.oauthScope !== undefined || patch.oauthIssuer !== undefined)
+          ? { ...patch, oauthGrant: null, oauthClientId: null, oauthScope: null, oauthIssuer: null }
+          : patch;
         const endpointChanged = (patch.url !== undefined && patch.url !== current.url) ||
+          (patch.authKind !== undefined && patch.authKind !== current.authKind) ||
+          (patch.oauthGrant !== undefined && patch.oauthGrant !== current.oauthGrant) ||
+          (patch.oauthClientId !== undefined && patch.oauthClientId !== current.oauthClientId) ||
+          (patch.oauthScope !== undefined && patch.oauthScope !== current.oauthScope) ||
+          (patch.oauthIssuer !== undefined && patch.oauthIssuer !== current.oauthIssuer) ||
           (patch.headers !== undefined && !sameHeaders(patch.headers, current.headers)) ||
           (patch.tokenHeader !== undefined && patch.tokenHeader !== current.tokenHeader) ||
           (patch.tokenScheme !== undefined && patch.tokenScheme !== current.tokenScheme) ||
           (patch.transport !== undefined && patch.transport !== current.transport);
         const persistedPatch: ProjectMcpServerPatch = endpointChanged
-          ? { ...patch, approvedTools: {}, readOnlyTools: [], pendingTools: [], endpointChangedAt: new Date() }
-          : patch;
+          ? { ...persistedInput, approvedTools: {}, readOnlyTools: [], pendingTools: [], endpointChangedAt: new Date() }
+          : persistedInput;
         const server = await this.repository.patch(projectId, serverId, persistedPatch);
         if (server === null) throw this.notFound();
+        if (endpointChanged) {
+          await this.oauthRepository.resetSession(current.id);
+          await this.oauthRepository.deletePendingForServer(current.id);
+        }
         return server;
       },
       (server) => ({
@@ -272,12 +326,21 @@ export class ProjectMcpService {
       allowedTools?: unknown;
       timeoutMs?: unknown;
       instructions?: unknown;
+      authKind?: unknown;
+      oauthGrant?: unknown;
+      oauthClientId?: unknown;
+      oauthScope?: unknown;
+      oauthIssuer?: unknown;
     },
   ): Promise<void> {
     assertProjectMcpUrl(url, await this.instanceSecurity.mcpPrivateHosts());
     const fail = (field: string): never => {
       throw new ValidationAppException({ field, property: field }, 'projects.mcpConfigurationInvalid');
     };
+    if (config.authKind !== undefined && config.authKind !== 'static' && config.authKind !== 'oauth') {
+      throw new ValidationAppException({ field: 'authKind', property: 'authKind' }, 'common.validation.isIn');
+    }
+    const authKind = config.authKind ?? 'static';
     const headerName = /^[A-Za-z0-9-]{1,64}$/;
     const headers = config.headers === undefined ? {} : config.headers;
     if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) fail('headers');
@@ -295,6 +358,21 @@ export class ProjectMcpService {
       config.allowedTools.some((name) => typeof name !== 'string' || name.length < 1 || name.length > 128))) fail('allowedTools');
     if (config.timeoutMs !== undefined && (!Number.isInteger(config.timeoutMs) || Number(config.timeoutMs) < 1000 || Number(config.timeoutMs) > 600000)) fail('timeoutMs');
     if (config.instructions != null && (typeof config.instructions !== 'string' || config.instructions.length > 2000)) fail('instructions');
+    if (authKind === 'oauth') {
+      if (config.oauthGrant !== 'authorization_code' && config.oauthGrant !== 'client_credentials') fail('oauthGrant');
+      if (config.tokenHeader != null) fail('tokenHeader');
+      if (entries.some(([name]) => name.toLowerCase() === 'authorization')) fail('headers');
+      if (config.oauthGrant === 'client_credentials') {
+        if (typeof config.oauthClientId !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(config.oauthClientId)) fail('oauthClientId');
+        if (typeof config.oauthIssuer !== 'string') fail('oauthIssuer');
+      } else if (config.oauthIssuer != null) fail('oauthIssuer');
+      if (config.oauthClientId != null && (typeof config.oauthClientId !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(config.oauthClientId))) fail('oauthClientId');
+      if (config.oauthScope != null && (typeof config.oauthScope !== 'string' || !/^[\x20-\x7e]{1,512}$/.test(config.oauthScope))) fail('oauthScope');
+      if (config.oauthIssuer != null) {
+        if (typeof config.oauthIssuer !== 'string' || config.oauthIssuer.length > 2048) fail('oauthIssuer');
+        try { if (new URL(config.oauthIssuer).protocol !== 'https:') fail('oauthIssuer'); } catch { fail('oauthIssuer'); }
+      }
+    }
   }
 
   private duplicate(serverId: string): ConflictAppException {

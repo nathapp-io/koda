@@ -52,6 +52,11 @@ export class PrismaProjectMcpRepository
       url: row.url,
       headers: stringRecord(row.headers),
       tokenHeader: row.tokenHeader,
+      authKind: row.authKind as ProjectMcpServer['authKind'],
+      oauthGrant: row.oauthGrant as ProjectMcpServer['oauthGrant'],
+      oauthClientId: row.oauthClientId,
+      oauthScope: row.oauthScope,
+      oauthIssuer: row.oauthIssuer,
       tokenScheme: row.tokenScheme as ProjectMcpTokenScheme,
       transport: transportOf(row.transport),
       allowedTools: stringList(row.allowedTools),
@@ -62,6 +67,7 @@ export class PrismaProjectMcpRepository
       readOnlyTools: columnsOf(row.readOnlyTools),
       pendingTools: pendingOf(row.pendingTools),
       endpointChangedAt: row.endpointChangedAt ?? null,
+      oauthGeneration: row.oauthGeneration,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };
@@ -74,6 +80,11 @@ export class PrismaProjectMcpRepository
       url: domain.url,
       headers: domain.headers as unknown as Prisma.InputJsonValue,
       tokenHeader: domain.tokenHeader,
+      authKind: domain.authKind,
+      oauthGrant: domain.oauthGrant,
+      oauthClientId: domain.oauthClientId,
+      oauthScope: domain.oauthScope,
+      oauthIssuer: domain.oauthIssuer,
       tokenScheme: domain.tokenScheme,
       transport: domain.transport,
       allowedTools: jsonOrDbNull(domain.allowedTools),
@@ -91,6 +102,11 @@ export class PrismaProjectMcpRepository
     if (patch.url !== undefined) data.url = patch.url;
     if (patch.headers !== undefined) data.headers = patch.headers as unknown as Prisma.InputJsonValue;
     if (patch.tokenHeader !== undefined) data.tokenHeader = patch.tokenHeader;
+    if (patch.authKind !== undefined) data.authKind = patch.authKind;
+    if (patch.oauthGrant !== undefined) data.oauthGrant = patch.oauthGrant;
+    if (patch.oauthClientId !== undefined) data.oauthClientId = patch.oauthClientId;
+    if (patch.oauthScope !== undefined) data.oauthScope = patch.oauthScope;
+    if (patch.oauthIssuer !== undefined) data.oauthIssuer = patch.oauthIssuer;
     if (patch.tokenScheme !== undefined) data.tokenScheme = patch.tokenScheme;
     if (patch.transport !== undefined) data.transport = patch.transport;
     if (patch.allowedTools !== undefined) data.allowedTools = jsonOrDbNull(patch.allowedTools);
@@ -128,6 +144,14 @@ export class PrismaProjectMcpRepository
       where: { projectId_serverId: { projectId, serverId } },
     });
     return row === null ? null : this.toDomain(row);
+  }
+
+  /**
+   * The row-id read the callback needs (thread-mcp US-009): a redeemed pending row names the server row, and the
+   * redirect it answers needs the project's own name for the server. The generic base supplies the query.
+   */
+  async findByRowId(serverRowId: string): Promise<ProjectMcpServer | null> {
+    return await this.findById(serverRowId);
   }
 
   /**
@@ -175,6 +199,11 @@ export class PrismaProjectMcpRepository
         url: data.url,
         ...(data.headers === undefined ? {} : { headers: data.headers as unknown as Prisma.InputJsonValue }),
         tokenHeader: data.tokenHeader ?? null,
+        authKind: data.authKind ?? 'static',
+        oauthGrant: data.authKind === 'oauth' ? data.oauthGrant ?? null : null,
+        oauthClientId: data.authKind === 'oauth' ? data.oauthClientId ?? null : null,
+        oauthScope: data.authKind === 'oauth' ? data.oauthScope ?? null : null,
+        oauthIssuer: data.authKind === 'oauth' ? data.oauthIssuer ?? null : null,
         ...(data.tokenScheme === undefined ? {} : { tokenScheme: data.tokenScheme }),
         ...(data.transport === undefined ? {} : { transport: data.transport }),
         ...(data.allowedTools === undefined ? {} : { allowedTools: jsonOrDbNull(data.allowedTools) }),
@@ -236,6 +265,23 @@ export class PrismaProjectMcpRepository
     `);
     const [row] = rows;
     return row === undefined ? null : this.toDomain(row);
+  }
+
+  /**
+   * Branch review B4: advances the sign-in generation by one and answers it, inside the caller's transaction.
+   *
+   * The typed client, so the write is the ordinary guarded path; the caller marks it as bookkeeping, because it is
+   * not a domain write — no user can see a counter, and the entry that describes a Disconnect already names the
+   * session it removed. Its lock on the server row is the same row the callback locks before it upserts, which is
+   * what makes the fence hold.
+   */
+  async bumpOAuthGeneration(serverRowId: string): Promise<number> {
+    const row = await this.prisma.client.projectMcpServer.update({
+      where: { id: serverRowId },
+      data: { oauthGeneration: { increment: 1 } },
+      select: { oauthGeneration: true },
+    });
+    return row.oauthGeneration;
   }
 
   async remove(projectId: string, serverId: string): Promise<boolean> {

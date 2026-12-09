@@ -61,11 +61,39 @@ describe('thread MCP assignment helpers (US-007)', () => {
     expect(withThreadMcp(thread(), { servers: [docs, sse], privateHosts: [] }, caps(), vi.fn()).mcp?.servers.map((server) => server.id)).toEqual(['docs']);
   });
 
-  it('US-003 AC-3: warns once with the omitted SSE server id', () => {
+  it('US-003 AC-3: warns once with the omitted SSE server id and reason', () => {
     const warn = vi.fn();
     const sse = { ...docs, id: 'sse-docs', transport: 'sse' as const };
     withThreadMcp(thread(), { servers: [sse], privateHosts: [] }, caps(), warn);
-    expect(warn).toHaveBeenCalledExactlyOnceWith('sse-docs');
+    expect(warn).toHaveBeenCalledExactlyOnceWith('sse-docs', 'sse');
+  });
+
+  const oauthServer = { ...docs, id: 'oauth-docs', tokenHeader: null, auth: 'oauth' as const };
+
+  it('AC-4: keeps OAuth servers when the runner advertises OAuth and composer', () => {
+    expect(withThreadMcp(thread(), { servers: [oauthServer], privateHosts: [] }, caps({ threadMcpOAuth: true, threadMcpComposer: true })).mcp?.servers).toEqual([oauthServer]);
+  });
+
+  it('AC-5: drops OAuth servers when the runner lacks threadMcpOAuth', () => {
+    const result = withThreadMcp(thread(), { servers: [oauthServer], privateHosts: [] }, caps({ threadMcpOAuth: undefined }));
+    expect(result.mcp?.servers ?? []).toEqual([]);
+  });
+
+  it('AC-6: warns once with the dropped OAuth server id and reason', () => {
+    const warn = vi.fn();
+    withThreadMcp(thread(), { servers: [oauthServer], privateHosts: [] }, caps({ threadMcpOAuth: undefined }), warn);
+    expect(warn).toHaveBeenCalledExactlyOnceWith('oauth-docs', 'oauth');
+  });
+
+  it('AC-7: reports SSE first when both composer and OAuth are unsupported', () => {
+    const warn = vi.fn();
+    const both = { ...oauthServer, transport: 'sse' as const };
+    withThreadMcp(thread(), { servers: [both], privateHosts: [] }, caps({ threadMcpOAuth: undefined, threadMcpComposer: undefined }), warn);
+    expect(warn).toHaveBeenCalledExactlyOnceWith('oauth-docs', 'sse');
+  });
+
+  it('AC-8: keeps a static server when the runner lacks threadMcpOAuth', () => {
+    expect(withThreadMcp(thread(), { servers: [docs], privateHosts: [] }, caps({ threadMcpOAuth: undefined })).mcp?.servers).toEqual([docs]);
   });
 
   it('US-003 AC-4: does not attach an MCP block when only SSE is omitted for a REPO thread', () => {
@@ -166,7 +194,7 @@ describe('PlacementService thread MCP gate (US-007)', () => {
     expect(repo.findProjectMcp).not.toHaveBeenCalled();
   });
 
-  it('US-003 AC-6: logs one warning naming the job and omitted SSE server', async () => {
+  it('AC-10: logs the existing SSE omission warning text', async () => {
     const logger = vi.spyOn(Logger.prototype, 'warn');
     logger.mockClear();
     // Branch fix M1: the spy is put back whether the assertions pass or throw — an assertion that fails must not leave
@@ -176,9 +204,21 @@ describe('PlacementService thread MCP gate (US-007)', () => {
       const { service, repo, now } = placementFixture(thread(), caps());
       repo.findProjectMcp.mockResolvedValue({ servers: [sse], privateHosts: [] });
       await service.placeJob('j1', now);
-      expect(logger).toHaveBeenCalledTimes(1);
-      expect(logger.mock.calls[0]?.[0]).toContain('j1');
-      expect(logger.mock.calls[0]?.[0]).toContain('sse-docs');
+      expect(logger).toHaveBeenCalledExactlyOnceWith('job j1 omitted SSE MCP server sse-docs: runner lacks threadMcpComposer');
+    } finally {
+      logger.mockRestore();
+    }
+  });
+
+  it('AC-9: logs the OAuth omission warning for an eligible native session', async () => {
+    const logger = vi.spyOn(Logger.prototype, 'warn');
+    logger.mockClear();
+    try {
+      const oauth = { ...docs, id: 'oauth-docs', tokenHeader: null, auth: 'oauth' as const };
+      const { service, repo, now } = placementFixture(thread(), caps({ threadMcpOAuth: undefined }));
+      repo.findProjectMcp.mockResolvedValue({ servers: [oauth], privateHosts: [] });
+      await service.placeJob('j1', now);
+      expect(logger).toHaveBeenCalledExactlyOnceWith('job j1 omitted OAuth MCP server oauth-docs: runner lacks threadMcpOAuth');
     } finally {
       logger.mockRestore();
     }

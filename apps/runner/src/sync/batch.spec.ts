@@ -43,6 +43,13 @@ describe('clampAck (D59)', () => {
 });
 
 describe('buildSyncRequest', () => {
+  test('OAuth AC-1: forwards refusedFingerprint within the provider request cap', () => {
+    const providerRequests = Array.from({ length: 65 }, (_, i) => ({ jobId: `j${i}`, leaseEpoch: 1, providerId: 'mcp-docs', refusedFingerprint: 'f1' }));
+    const request = build({ providerRequests });
+    expect(request.providerRequests).toEqual(providerRequests.slice(0, SYNC_LIMITS.providerRequests));
+    expect(request.providerRequests?.[0]?.refusedFingerprint).toBe('f1');
+    expect(byteLength(request)).toBeLessThan(MAX_BODY_BYTES);
+  });
   test('reports pending events per job with their epoch, capped by the scale', () => {
     add('a');
     add('b');

@@ -16267,6 +16267,158 @@
         ]
       }
     },
+    "/api/projects/{slug}/mcp-servers/{serverId}/oauth/connect": {
+      "post": {
+        "operationId": "ProjectMcpOAuthController_connect",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMcpOAuthConnectDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "project.mcp.connect is missing"
+          },
+          "404": {
+            "description": "projects.mcpServerNotFound"
+          },
+          "503": {
+            "description": "projects.mcpOAuthWebUrlMissing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Begin an OAuth sign-in for a project MCP server (project.mcp.connect)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mcp-servers/{serverId}/oauth": {
+      "delete": {
+        "operationId": "ProjectMcpOAuthController_disconnect",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "OAuth state disconnected"
+          },
+          "403": {
+            "description": "project.mcp.connect is missing"
+          },
+          "404": {
+            "description": "projects.mcpServerNotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Disconnect OAuth for a project MCP server (project.mcp.connect)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/mcp-oauth/callback": {
+      "get": {
+        "operationId": "McpOAuthCallbackController_callback",
+        "parameters": [
+          {
+            "name": "error",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iss",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "The project settings tab, with mcpOAuth=connected, or mcpOAuth=failed and a mcpOAuthError from a fixed set"
+          },
+          "401": {
+            "description": "No signed-in session"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Complete a project MCP server OAuth sign-in (project.mcp.connect)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/fleet/runner/jobs/{jobId}/tools/{name}": {
       "post": {
         "operationId": "RunnerToolController_call",
@@ -27866,6 +28018,13 @@
                         "reason": {
                           "type": "string",
                           "description": "Why the server was dropped; absent on one that attached"
+                        },
+                        "signInRequired": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ],
+                          "description": "The project MCP server needs a new OAuth sign-in"
                         }
                       }
                     }
@@ -28462,6 +28621,13 @@
                         "reason": {
                           "type": "string",
                           "description": "Why the server was dropped; absent on one that attached"
+                        },
+                        "signInRequired": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ],
+                          "description": "The project MCP server needs a new OAuth sign-in"
                         }
                       }
                     }
@@ -29281,6 +29447,13 @@
                         "reason": {
                           "type": "string",
                           "description": "Why the server was dropped; absent on one that attached"
+                        },
+                        "signInRequired": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ],
+                          "description": "The project MCP server needs a new OAuth sign-in"
                         }
                       }
                     }
@@ -29737,6 +29910,13 @@
                         "reason": {
                           "type": "string",
                           "description": "Why the server was dropped; absent on one that attached"
+                        },
+                        "signInRequired": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ],
+                          "description": "The project MCP server needs a new OAuth sign-in"
                         }
                       }
                     }
@@ -30348,6 +30528,37 @@
           "items"
         ]
       },
+      "ProjectMcpOAuthStatusDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "enum": [
+              "connected",
+              "sign_in_required",
+              "not_connected"
+            ],
+            "type": "string"
+          },
+          "connectedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "connectedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "state",
+          "connectedByName",
+          "connectedAt",
+          "lastError"
+        ]
+      },
       "ProjectMcpServerDto": {
         "type": "object",
         "properties": {
@@ -30370,6 +30581,42 @@
             "type": "string",
             "nullable": true,
             "description": "The header the vault token is sent in"
+          },
+          "authKind": {
+            "enum": [
+              "static",
+              "oauth"
+            ],
+            "type": "string"
+          },
+          "oauthGrant": {
+            "nullable": true,
+            "enum": [
+              "authorization_code",
+              "client_credentials"
+            ],
+            "type": "string"
+          },
+          "oauthClientId": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthScope": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthIssuer": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthStatus": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProjectMcpOAuthStatusDto"
+              }
+            ]
           },
           "tokenScheme": {
             "enum": [
@@ -30439,6 +30686,8 @@
           "serverId",
           "url",
           "headers",
+          "authKind",
+          "oauthStatus",
           "tokenScheme",
           "transport",
           "timeoutMs",
@@ -30472,6 +30721,33 @@
             "type": "string",
             "nullable": true,
             "description": "The header the vault token is sent in; null sends no token"
+          },
+          "authKind": {
+            "enum": [
+              "static",
+              "oauth"
+            ],
+            "type": "string"
+          },
+          "oauthGrant": {
+            "nullable": true,
+            "enum": [
+              "authorization_code",
+              "client_credentials"
+            ],
+            "type": "string"
+          },
+          "oauthClientId": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthScope": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthIssuer": {
+            "type": "string",
+            "nullable": true
           },
           "tokenScheme": {
             "enum": [
@@ -30540,6 +30816,33 @@
             "type": "string",
             "nullable": true,
             "description": "The header the vault token is sent in; null sends no token"
+          },
+          "authKind": {
+            "enum": [
+              "static",
+              "oauth"
+            ],
+            "type": "string"
+          },
+          "oauthGrant": {
+            "nullable": true,
+            "enum": [
+              "authorization_code",
+              "client_credentials"
+            ],
+            "type": "string"
+          },
+          "oauthClientId": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthScope": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthIssuer": {
+            "type": "string",
+            "nullable": true
           },
           "tokenScheme": {
             "enum": [
@@ -30618,6 +30921,19 @@
         "required": [
           "tools",
           "readOnly"
+        ]
+      },
+      "ProjectMcpOAuthConnectDto": {
+        "type": "object",
+        "properties": {
+          "authorizationUrl": {
+            "type": "string",
+            "description": "The authorization server URL the browser navigates to next",
+            "example": "https://auth.example.com/authorize?response_type=code&client_id=koda&state=xyz"
+          }
+        },
+        "required": [
+          "authorizationUrl"
         ]
       },
       "KnowledgeRepoStateDto": {

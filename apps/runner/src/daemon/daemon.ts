@@ -352,7 +352,7 @@ async function startOwnedDaemon(
   const broker = new CredentialBroker({
     tokens, providerKeys, socketDir, runnerId: identity.runnerId, selfCommand: self,
     nowMs: () => Date.now(), sleep,
-    timing: { waitMs: tuning.tokenWaitMs, serveWaitMs: tuning.tokenServeWaitMs, pollMs: tuning.tokenPollMs, providerKeyWaitMs: tuning.providerKeyServeWaitMs },
+    timing: { waitMs: tuning.tokenWaitMs, serveWaitMs: tuning.tokenServeWaitMs, pollMs: tuning.tokenPollMs, providerKeyWaitMs: tuning.providerKeyServeWaitMs, providerOAuthKeyWaitMs: tuning.providerOAuthKeyWaitMs },
     uid,
   });
   opened.push(() => broker.closeAll());

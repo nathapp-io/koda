@@ -163,6 +163,7 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'project.credential.create': 'project',
   'project.credential.update': 'project',
   'project.credential.delete': 'project',
+  'project.mcp.connect': 'project',
   'fleet.flow.read': 'project',
   'fleet.flow.create': 'project',
   'fleet.flow.start': 'project',
@@ -350,6 +351,26 @@ describe('PERMISSION_CATALOG', () => {
       risk: 'high',
       approval: { approvable: true, default: 'agent' },
     });
+  });
+
+  it('US-003 AC-1/2: project.mcp.connect is project-scoped and not approvable', () => {
+    expect(findCatalogEntry('project.mcp.connect')).toMatchObject({
+      key: 'project.mcp.connect',
+      access: 'role',
+      scope: 'project',
+      approval: { approvable: false, floor: 'none', default: 'none' },
+    });
+    expect(NON_APPROVABLE_KEYS.has('project.mcp.connect')).toBe(true);
+  });
+
+  it('US-007 AC-11: project.mcp.connect is no longer a pending surface key', () => {
+    // The key waited for a surface only until US-007's Connect route declared it; `ProjectMcpOAuthController`
+    // now carries `@Requires('project.mcp.connect')`, so the contract test would report a pending declaration.
+    expect(PENDING_SURFACE_KEYS.has('project.mcp.connect')).toBe(false);
+  });
+
+  it('US-003 AC-3: project.update stays approvable', () => {
+    expect(findCatalogEntry('project.update')?.approval.approvable).toBe(true);
   });
 
   it('US-005 AC-14: project.credential.read is a low-risk project key', () => {
@@ -936,8 +957,12 @@ describe('thread image upload keys', () => {
       });
     }
     expect(NON_APPROVABLE_KEYS).toEqual(
-      new Set(['thread.image.upload', 'thread.workspace.image.upload']),
+      new Set(['project.mcp.connect', 'thread.image.upload', 'thread.workspace.image.upload']),
     );
+  });
+
+  it('US-003 AC-2: project.mcp.connect is excluded from approval-policy choices', () => {
+    expect(approvableKeys().map((entry) => entry.key)).not.toContain('project.mcp.connect');
   });
 
   it('AC-10: the project upload key is project-scoped and the workspace one global', () => {

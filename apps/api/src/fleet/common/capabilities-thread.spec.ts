@@ -22,6 +22,20 @@ function rejection(raw: unknown): unknown {
 
 const models = (count: number): string[] => Array.from({ length: count }, (_, i) => `model-${i}`);
 
+describe('parseCapabilitiesCore threadMcpOAuth (thread-mcp-oauth US-001)', () => {
+  it('AC-1: keeps threadMcpOAuth true', () => {
+    expect(parseCapabilitiesCore({ ...valid, threadMcpOAuth: true })).toHaveProperty('threadMcpOAuth', true);
+  });
+  it('AC-2: omits threadMcpOAuth when absent', () => {
+    expect(parseCapabilitiesCore(valid)).not.toHaveProperty('threadMcpOAuth');
+  });
+  it('AC-3: refuses threadMcpOAuth false', () => {
+    const err = rejection({ ...valid, threadMcpOAuth: false });
+    expect(err).toBeInstanceOf(CapabilityValidationError);
+    expect(err).toMatchObject({ reason: 'threadMcpOAuth' });
+  });
+});
+
 describe('parseCapabilitiesCore threadMcpComposer (thread-mcp-composer US-001)', () => {
   it('AC-5: keeps threadMcpComposer when exactly true', () => {
     expect(parseCapabilitiesCore({ ...valid, threadMcpComposer: true })).toHaveProperty('threadMcpComposer', true);

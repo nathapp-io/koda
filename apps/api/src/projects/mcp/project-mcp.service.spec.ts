@@ -26,6 +26,11 @@ const server = (over: Partial<ProjectMcpServer> = {}): ProjectMcpServer => ({
   // The mapping creates prototypes-less records (`stringRecord`), which a plain object compare must still accept.
   headers: Object.assign(Object.create(null) as Record<string, string>, { 'X-Org': 'koda' }),
   tokenHeader: null,
+  authKind: 'static',
+  oauthGrant: null,
+  oauthClientId: null,
+  oauthScope: null,
+  oauthIssuer: null,
   tokenScheme: 'bearer',
   // thread-mcp US-002: the generated row type requires the column, so the fixture carries its default.
   transport: 'http',
@@ -38,6 +43,8 @@ const server = (over: Partial<ProjectMcpServer> = {}): ProjectMcpServer => ({
   pendingTools: [{
     name: 'fetch', reason: 'absent-from-lock', schemaHash: 'fedcba9876543210', description: '', at: '2026-12-23T09:00:00.000Z',
   }],
+  endpointChangedAt: null,
+  oauthGeneration: 0,
   createdAt: new Date('2026-12-23T09:00:00.000Z'),
   updatedAt: new Date('2026-12-23T09:00:00.000Z'),
   ...over,
@@ -68,13 +75,21 @@ function fixture(current: ProjectMcpServer | null) {
     lockProjectAndCountServers: vi.fn(async () => 0),
   };
   const audit = { audited: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
+  const oauth = {
+    resetSession: vi.fn(async () => null),
+    deletePendingForServer: vi.fn(async () => 0),
+    findSession: vi.fn(async () => null),
+    findSessions: vi.fn(async () => []),
+    findConnectedByNames: vi.fn(async () => new Map<string, string>()),
+  };
   const instanceSecurity = { mcpPrivateHosts: vi.fn(async () => [] as string[]) };
   const service = new ProjectMcpService(
     repository as never,
     audit as never,
     instanceSecurity as never,
+    oauth as never,
   );
-  return { service, repository, audit };
+  return { service, repository, audit, oauth };
 }
 
 describe('ProjectMcpService.update — the endpoint decision is taken on the locked row (review B2)', () => {
@@ -145,6 +160,115 @@ describe('ProjectMcpService.update — the transport (thread-mcp US-002)', () =>
     await expect(attempt).rejects.toBeInstanceOf(ValidationAppException);
     await expect(attempt).rejects.toMatchObject({ httpStatus: 400, args: { field: 'transport' } });
     expect(repository.patch).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectMcpService OAuth settings', () => {
+  it('rejects an OAuth configuration without a grant and names oauthGrant', async () => {
+    const { service, repository } = fixture(null);
+    await expect(service.create('p1', {
+      serverId: 'docs', url: 'https://docs.example/mcp', authKind: 'oauth',
+    } as never)).rejects.toMatchObject({ httpStatus: 400, args: { field: 'oauthGrant' } });
+    expect(repository.insert).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid OAuth configuration fields with the field-specific error', async () => {
+    const cases: Array<{ config: Record<string, unknown>; field: string; code?: string }> = [
+      { config: { authKind: 'oauth', oauthGrant: 'authorization_code', tokenHeader: 'X-Token' }, field: 'tokenHeader' },
+      { config: { authKind: 'oauth', oauthGrant: 'authorization_code', headers: { Authorization: 'x' } }, field: 'headers' },
+      { config: { authKind: 'oauth', oauthGrant: 'client_credentials', oauthClientId: 'svc' }, field: 'oauthIssuer' },
+      { config: { authKind: 'oauth', oauthGrant: 'client_credentials', oauthIssuer: 'https://auth.example.com' }, field: 'oauthClientId' },
+      { config: { authKind: 'oauth', oauthGrant: 'authorization_code', oauthIssuer: 'https://auth.example.com' }, field: 'oauthIssuer' },
+      { config: { authKind: 'oauth', oauthGrant: 'client_credentials', oauthClientId: 'svc', oauthIssuer: 'http://auth.example.com' }, field: 'oauthIssuer' },
+      { config: { authKind: 'oauth', oauthGrant: 'authorization_code', oauthClientId: 'a'.repeat(257) }, field: 'oauthClientId' },
+      { config: { authKind: 'bearer' }, field: 'authKind', code: 'common.validation.isIn' },
+    ];
+    for (const { config, field, code } of cases) {
+      const { service } = fixture(null);
+      const call = service.create('p1', { serverId: 'docs', url: 'https://docs.example/mcp', ...config } as never);
+      await expect(call).rejects.toMatchObject({ args: { field } });
+      if (code) await expect(call).rejects.toThrow(code);
+    }
+  });
+
+  it('does not add OAuth keys to a timeout-only patch of a static server', async () => {
+    const { service, repository } = fixture(server());
+    await service.update('p1', 'docs', { timeoutMs: 30_000 });
+    const written = repository.patch.mock.calls[0]?.[2] as Record<string, unknown>;
+    for (const field of ['oauthGrant', 'oauthClientId', 'oauthScope', 'oauthIssuer']) {
+      expect(written).not.toHaveProperty(field);
+    }
+  });
+});
+
+describe('ProjectMcpService.update — OAuth invalidation', () => {
+  it('resets the session and removes pending sign-ins transactionally for OAuth setting changes', async () => {
+    const { service, repository, oauth } = fixture(server({
+      authKind: 'oauth', oauthGrant: 'authorization_code', oauthClientId: 'old',
+    }));
+    await service.update('p1', 'docs', { oauthClientId: 'new' });
+    expect(repository.patch).toHaveBeenCalledWith('p1', 'docs', expect.objectContaining({ approvedTools: {}, endpointChangedAt: expect.any(Date) }));
+    expect(oauth.resetSession).toHaveBeenCalledWith('srv-1');
+    expect(oauth.deletePendingForServer).toHaveBeenCalledWith('srv-1');
+  });
+
+  it('does not invalidate OAuth sign-in for a timeout-only patch', async () => {
+    const { service, oauth } = fixture(server({ authKind: 'oauth', oauthGrant: 'authorization_code' }));
+    await service.update('p1', 'docs', { timeoutMs: 30_000 });
+    expect(oauth.resetSession).not.toHaveBeenCalled();
+    expect(oauth.deletePendingForServer).not.toHaveBeenCalled();
+  });
+
+  it('projects OAuth session state while static servers have null status', async () => {
+    const { service, repository, oauth } = fixture(server({ authKind: 'oauth', oauthGrant: 'authorization_code' }));
+    oauth.findSessions.mockResolvedValue([{
+      id: 'session', serverRowId: 'srv-1', status: 'connected', encryptedEntry: null,
+      encryptedAccessToken: null, accessTokenFingerprint: null, accessTokenExpiresAt: null,
+      lastError: null, connectedById: null, connectedAt: new Date('2026-12-01T00:00:00.000Z'),
+      lastRefreshAt: null, lastAttemptAt: null, createdAt: new Date(), updatedAt: new Date(),
+    }]);
+    repository.listByProject.mockResolvedValue([server({ authKind: 'oauth', oauthGrant: 'authorization_code' })]);
+    const [dto] = await service.list('p1');
+    expect(dto?.oauthStatus).toEqual({ state: 'connected', connectedByName: null, connectedAt: '2026-12-01T00:00:00.000Z', lastError: null });
+  });
+
+  /**
+   * Branch review M1: the status of a whole list is two queries, not one — or two — per server. A project at its
+   * server quota used to cost up to 400 extra queries for one settings page; the batched reads make it constant.
+   */
+  it('M1: reads every OAuth server\'s session and connector name in one query each', async () => {
+    const { service, repository, oauth } = fixture(null);
+    const servers = Array.from({ length: 5 }, (_, index) =>
+      server({ serverId: `docs-${index}`, id: `srv-${index}`, authKind: 'oauth', oauthGrant: 'authorization_code' }));
+    const staticServer = server({ serverId: 'static', id: 'srv-static', authKind: 'static', oauthGrant: null });
+    repository.listByProject.mockResolvedValue([...servers, staticServer]);
+    oauth.findSessions.mockResolvedValue(servers.map((row, index) => ({
+      id: `session-${index}`, serverRowId: row.id, status: 'connected' as const, encryptedEntry: null,
+      encryptedAccessToken: null, accessTokenFingerprint: null, accessTokenExpiresAt: null,
+      lastError: null, connectedById: 'user-1', connectedAt: null, lastRefreshAt: null, lastAttemptAt: null,
+      createdAt: new Date(), updatedAt: new Date(),
+    })));
+    oauth.findConnectedByNames.mockResolvedValue(new Map([['user-1', 'Ada']]));
+
+    const dtos = await service.list('p1');
+
+    expect(oauth.findSession).not.toHaveBeenCalled();
+    expect(oauth.findSessions).toHaveBeenCalledExactlyOnceWith(['srv-0', 'srv-1', 'srv-2', 'srv-3', 'srv-4']);
+    expect(oauth.findConnectedByNames).toHaveBeenCalledExactlyOnceWith(['user-1']);
+    expect(dtos.filter((dto) => dto.oauthStatus !== null)).toHaveLength(servers.length);
+    expect(dtos[0]?.oauthStatus?.connectedByName).toBe('Ada');
+    expect(dtos[servers.length]?.oauthStatus).toBeNull();
+  });
+
+  /** A project with no OAuth server queries no OAuth table at all. */
+  it('M1: a list of static servers performs no OAuth read', async () => {
+    const { service, repository, oauth } = fixture(null);
+    repository.listByProject.mockResolvedValue([server({ authKind: 'static', oauthGrant: null })]);
+
+    await service.list('p1');
+
+    expect(oauth.findSessions).not.toHaveBeenCalled();
+    expect(oauth.findConnectedByNames).not.toHaveBeenCalled();
   });
 });
 

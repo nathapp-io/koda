@@ -9,10 +9,11 @@ import SettingsMcpPendingTools from './SettingsMcpPendingTools.vue'
 const props = defineProps<{ slug: string }>()
 const { $api } = useApi()
 const { t } = useI18n()
+const toast = useAppToast()
 const { permissions } = useProjectPermissions(props.slug)
 const can = (key: string) => permissions.value.has(key)
 const { confirm } = useConfirm()
-interface McpServer { serverId: string; transport?: 'http' | 'sse'; url: string; headers: Record<string,string>; tokenHeader: string | null; tokenScheme: string | null; allowedTools: string[] | null; timeoutMs: number; enabled: boolean; instructions: string | null; approvedTools: Record<string,string>; readOnlyTools: string[]; pendingTools: Array<{ name: string; reason: string; schemaHash: string; description: string; at: string }>; updatedAt: string }
+interface McpServer { serverId: string; transport?: 'http' | 'sse'; url: string; headers: Record<string,string>; tokenHeader: string | null; tokenScheme: string | null; authKind?: 'static' | 'oauth'; oauthGrant?: 'authorization_code' | 'client_credentials' | null; oauthClientId?: string | null; oauthScope?: string | null; oauthIssuer?: string | null; oauthStatus?: { state: 'connected' | 'sign_in_required' | 'not_connected'; connectedByName: string | null; connectedAt: string | null; lastError: string | null } | null; allowedTools: string[] | null; timeoutMs: number; enabled: boolean; instructions: string | null; approvedTools: Record<string,string>; readOnlyTools: string[]; pendingTools: Array<{ name: string; reason: string; schemaHash: string; description: string; at: string }>; updatedAt: string }
 
 /**
  * The two `tokenScheme` values the API accepts (`apps/api/src/projects/mcp/project-mcp.domain.ts`). The selector
@@ -26,8 +27,8 @@ const DEFAULT_TOKEN_SCHEME: TokenScheme = 'bearer'
 const schemeFrom = (value: string): TokenScheme => TOKEN_SCHEME.catch(DEFAULT_TOKEN_SCHEME).parse(value)
 
 /** The form's own shape: every field is text, a checkbox or the scheme selector; the tool filter is a name list. */
-interface McpForm { serverId: string; url: string; transport: 'http' | 'sse'; headers: string; tokenHeader: string; tokenScheme: TokenScheme; allTools: boolean; allowedTools: string[]; timeoutMs: string; enabled: boolean; instructions: string }
-const emptyForm = (): McpForm => ({ serverId:'', url:'', transport:'http', headers:'{}', tokenHeader:'', tokenScheme:DEFAULT_TOKEN_SCHEME, allTools:true, allowedTools:[], timeoutMs:'30000', enabled:true, instructions:'' })
+interface McpForm { serverId: string; url: string; transport: 'http' | 'sse'; headers: string; tokenHeader: string; tokenScheme: TokenScheme; authKind: 'static' | 'oauth'; oauthGrant: 'authorization_code' | 'client_credentials'; oauthClientId: string; oauthScope: string; oauthIssuer: string; allTools: boolean; allowedTools: string[]; timeoutMs: string; enabled: boolean; instructions: string }
+const emptyForm = (): McpForm => ({ serverId:'', url:'', transport:'http', headers:'{}', tokenHeader:'', tokenScheme:DEFAULT_TOKEN_SCHEME, authKind:'static', oauthGrant:'authorization_code', oauthClientId:'', oauthScope:'', oauthIssuer:'', allTools:true, allowedTools:[], timeoutMs:'30000', enabled:true, instructions:'' })
 
 const servers = ref<McpServer[]>([])
 const busy = ref(false)
@@ -102,6 +103,9 @@ function edit(server: McpServer) {
   form.value = {
     serverId: server.serverId, url: server.url, transport: server.transport === 'sse' ? 'sse' : 'http', headers: JSON.stringify(server.headers ?? {}),
     tokenHeader: server.tokenHeader ?? '', tokenScheme: server.tokenScheme === 'raw' ? 'raw' : DEFAULT_TOKEN_SCHEME,
+    authKind: server.authKind === 'oauth' ? 'oauth' : 'static',
+    oauthGrant: server.oauthGrant === 'client_credentials' ? 'client_credentials' : 'authorization_code',
+    oauthClientId: server.oauthClientId ?? '', oauthScope: server.oauthScope ?? '', oauthIssuer: server.oauthIssuer ?? '',
     allTools: server.allowedTools === null, allowedTools: [...(server.allowedTools ?? [])],
     timeoutMs: String(server.timeoutMs), enabled: server.enabled, instructions: server.instructions ?? '',
   }
@@ -118,8 +122,14 @@ function createBody() {
     url: form.value.url,
     ...(form.value.transport === 'sse' ? { transport: 'sse' } : {}),
     headers: headers(),
-    tokenHeader: form.value.tokenHeader || null,
+    tokenHeader: form.value.authKind === 'oauth' ? null : (form.value.tokenHeader || null),
     tokenScheme: form.value.tokenScheme,
+    ...(form.value.authKind === 'oauth' ? {
+      authKind: 'oauth', oauthGrant: form.value.oauthGrant,
+      ...(form.value.oauthClientId ? { oauthClientId: form.value.oauthClientId } : {}),
+      ...(form.value.oauthScope ? { oauthScope: form.value.oauthScope } : {}),
+      ...(form.value.oauthGrant === 'client_credentials' && form.value.oauthIssuer ? { oauthIssuer: form.value.oauthIssuer } : {}),
+    } : {}),
     allowedTools: allowedTools(),
     timeoutMs: Number(form.value.timeoutMs),
     enabled: form.value.enabled,
@@ -139,7 +149,26 @@ function patchBody(server: McpServer) {
   const nextHeaders = headers()
   if (form.value.url !== server.url) patch.url = form.value.url
   if (!sameHeaders(nextHeaders, server.headers ?? {})) patch.headers = nextHeaders
-  if ((form.value.tokenHeader || null) !== server.tokenHeader) patch.tokenHeader = form.value.tokenHeader || null
+  const currentAuthKind = server.authKind === 'oauth' ? 'oauth' : 'static'
+  const nextAuthKind = form.value.authKind
+  if (nextAuthKind !== currentAuthKind) patch.authKind = nextAuthKind
+  if (nextAuthKind === 'oauth') {
+    // The token header is gone: an OAuth server proves itself with its access token (branch review B5).
+    if (nextAuthKind !== currentAuthKind) patch.tokenHeader = null
+    // A static server stores no grant, so its stored `null` is not the value the selector shows. Entering OAuth
+    // must name the grant that was chosen even when it is the default, or the PATCH would switch to OAuth with
+    // an effective grant of `null` — which the API refuses (branch review B5).
+    if (nextAuthKind !== currentAuthKind || form.value.oauthGrant !== (server.oauthGrant ?? 'authorization_code')) patch.oauthGrant = form.value.oauthGrant
+    if ((form.value.oauthClientId || null) !== (server.oauthClientId ?? null)) patch.oauthClientId = form.value.oauthClientId || null
+    if ((form.value.oauthScope || null) !== (server.oauthScope ?? null)) patch.oauthScope = form.value.oauthScope || null
+    if (form.value.oauthGrant === 'authorization_code' && (server.oauthGrant === 'client_credentials' || form.value.oauthIssuer !== (server.oauthIssuer ?? ''))) patch.oauthIssuer = null
+    else if ((form.value.oauthIssuer || null) !== (server.oauthIssuer ?? null)) patch.oauthIssuer = form.value.oauthIssuer || null
+  } else if (nextAuthKind !== currentAuthKind || (form.value.tokenHeader || null) !== (server.tokenHeader ?? null)) {
+    // A static server's header is part of its endpoint, so an edit to it is a change like any other — including
+    // clearing it. It used to be sent only on a change of authentication kind, which silently dropped the edit
+    // (branch review B6).
+    patch.tokenHeader = form.value.tokenHeader || null
+  }
   if (form.value.transport !== (server.transport === 'sse' ? 'sse' : 'http')) patch.transport = form.value.transport
   if (form.value.tokenScheme !== (server.tokenScheme === 'raw' ? 'raw' : DEFAULT_TOKEN_SCHEME)) patch.tokenScheme = form.value.tokenScheme
   if (toolsEdited.value) patch.allowedTools = allowedTools()
@@ -154,7 +183,12 @@ function sameHeaders(next: Record<string,string>, current: Record<string,string>
   return keys.length === Object.keys(current).length && keys.every(key => Object.hasOwn(current, key) && current[key] === next[key])
 }
 async function save() {
-  error.value = ''; pending.value = false; busy.value = true
+  error.value = ''; pending.value = false
+  if (form.value.authKind === 'oauth' && form.value.oauthGrant === 'client_credentials') {
+    if (!form.value.oauthIssuer) { error.value = t('projects.settings.mcp.oauth.issuerRequired'); return }
+    if (!form.value.oauthClientId) { error.value = t('projects.settings.mcp.oauth.clientIdRequired'); return }
+  }
+  busy.value = true
   try {
     const result = editing.value && original.value
       ? await $api.patch(apiPath`/projects/${props.slug}/mcp-servers/${editing.value}`, patchBody(original.value))
@@ -171,6 +205,70 @@ async function remove(server: McpServer) {
   catch (err) { error.value = extractApiError(err) }
   finally { busy.value = false }
 }
+
+/**
+ * Where the browser may be sent after Connect: the answered `authorizationUrl`, but only when it is a
+ * real http(s) URL.
+ *
+ * The check parses the answer instead of matching a prefix, so `javascript:alert(1)`, `https:/x`
+ * without a host, and a value that is not a string at all all fail the same way — nothing is
+ * navigated to and the caller shows the generic connect error. The API refuses a non-`https:`
+ * `authorizationUrl` itself (US-008), so this is the second line of the same rule on the client: a
+ * web page is the one place a `javascript:` URL would actually run.
+ */
+function signInTarget(authorizationUrl: unknown): string | null {
+  if (typeof authorizationUrl !== 'string') return null
+  try {
+    const { protocol } = new URL(authorizationUrl)
+    return protocol === 'https:' || protocol === 'http:' ? authorizationUrl : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Connect (and Reconnect, which is the same action): begin a sign-in and follow it.
+ *
+ * A refusal is the API's own message (`extractApiError` — a missing key, an unset `WEB_PUBLIC_URL`,
+ * a discovery failure) shown as a toast, because the row's buttons may be far from the form's error
+ * line. An answer that is not a usable URL is not a refusal of a request, so it gets the generic
+ * connect message instead. Nothing is navigated to in either case.
+ *
+ * This is not approval-gated: `project.mcp.connect` is not approvable (spec, Out of Scope), so the
+ * answer carries an `authorizationUrl` rather than an approval request.
+ */
+async function connect(server: McpServer) {
+  busy.value = true
+  try {
+    const answer = await $api.post<{ authorizationUrl?: unknown }>(apiPath`/projects/${props.slug}/mcp-servers/${server.serverId}/oauth/connect`)
+    const target = signInTarget(answer?.authorizationUrl)
+    if (!target) { toast.error(t('projects.settings.mcp.oauth.connectFailed')); return }
+    window.location.assign(target)
+  } catch (err) { toast.error(extractApiError(err)) }
+  finally { busy.value = false }
+}
+
+/**
+ * Disconnect: confirm, delete koda's own copy of the sign-in and reload the list so the badge and the
+ * buttons follow the new state.
+ *
+ * The confirmation reuses the button's own label, and the copy states the consequence (koda forgets
+ * the tokens; the authorization server keeps its grant — Disconnect does not revoke it). A refusal
+ * lands on the card's error line like the sibling Delete configuration action's does.
+ */
+async function disconnect(server: McpServer) {
+  const ok = await confirm({
+    title: t('projects.settings.mcp.oauth.disconnectConfirm', { serverId: server.serverId }),
+    body: t('projects.settings.mcp.oauth.disconnectConfirmBody'),
+    confirmLabel: t('projects.settings.mcp.oauth.disconnect'),
+    destructive: true,
+  })
+  if (!ok) return
+  error.value = ''; busy.value = true
+  try { await $api.delete(apiPath`/projects/${props.slug}/mcp-servers/${server.serverId}/oauth`); await load() }
+  catch (err) { error.value = extractApiError(err) }
+  finally { busy.value = false }
+}
 </script>
 
 <template>
@@ -182,6 +280,16 @@ async function remove(server: McpServer) {
     <p v-else-if="servers.length === 0 && !listLoading">{{ t('projects.settings.mcp.empty') }}</p>
     <article v-for="server in servers" :key="server.serverId" class="rounded border border-border p-4 space-y-2">
       <h3>{{ server.serverId }}</h3><p>{{ server.url }}</p>
+      <p v-if="server.authKind === 'oauth' && server.oauthStatus" data-testid="mcp-oauth-status" role="status">
+        {{ server.oauthStatus.state === 'connected' ? t('projects.settings.mcp.oauth.connectedBy', { name: server.oauthStatus.connectedByName ?? '' }) : server.oauthStatus.state === 'sign_in_required' ? t('projects.settings.mcp.oauth.needsSignIn') : t('projects.settings.mcp.oauth.notConnected') }}
+      </p>
+      <template v-if="server.authKind === 'oauth' && can('project.mcp.connect')">
+        <template v-if="server.oauthGrant === 'authorization_code'">
+          <button v-if="server.oauthStatus?.state === 'not_connected'" type="button" data-testid="mcp-oauth-connect" :disabled="busy" @click="connect(server)">{{ t('projects.settings.mcp.oauth.connect') }}</button>
+          <button v-else type="button" data-testid="mcp-oauth-reconnect" :disabled="busy" @click="connect(server)">{{ t('projects.settings.mcp.oauth.reconnect') }}</button>
+        </template>
+        <button v-if="server.oauthStatus?.state === 'connected' || server.oauthStatus?.state === 'sign_in_required'" type="button" data-testid="mcp-oauth-disconnect" :disabled="busy" @click="disconnect(server)">{{ t('projects.settings.mcp.oauth.disconnect') }}</button>
+      </template>
       <SettingsMcpPendingTools :slug="slug" :server="server" @saved="load" />
       <p v-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'missing'" role="status">{{ t('projects.settings.mcp.tokenMissing', { provider:`mcp-${server.serverId}` }) }}</p>
       <p v-else-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'available'" role="status">{{ t('projects.settings.mcp.tokenAvailable') }}</p>
@@ -193,7 +301,17 @@ async function remove(server: McpServer) {
       <label>{{ t('projects.settings.mcp.serverId') }}<input data-testid="mcp-server-id" :value="form.serverId" :disabled="!!editing || busy" @input="form.serverId = ($event.target as HTMLInputElement).value"></label>
       <label>{{ t('projects.settings.mcp.url') }}<input data-testid="mcp-server-url" :value="form.url" type="url" :disabled="busy" @input="form.url = ($event.target as HTMLInputElement).value"></label>
       <label>{{ t('projects.settings.mcp.headers') }}<textarea v-model="form.headers" :disabled="busy" /></label>
-      <label>{{ t('projects.settings.mcp.tokenHeader') }}<input data-testid="mcp-token-header" :value="form.tokenHeader" :disabled="busy" @input="form.tokenHeader = ($event.target as HTMLInputElement).value"></label>
+      <label>{{ t('projects.settings.mcp.oauth.authentication') }}<select data-testid="mcp-auth-kind" :value="form.authKind" :disabled="busy" @change="form.authKind = ($event.target as HTMLSelectElement).value === 'oauth' ? 'oauth' : 'static'"><option value="static">{{ t('projects.settings.mcp.oauth.static') }}</option><option value="oauth">{{ t('projects.settings.mcp.oauth.oauth') }}</option></select></label>
+      <template v-if="form.authKind === 'oauth'">
+        <label>{{ t('projects.settings.mcp.oauth.grant') }}<select data-testid="mcp-oauth-grant" :value="form.oauthGrant" :disabled="busy" @change="form.oauthGrant = ($event.target as HTMLSelectElement).value === 'client_credentials' ? 'client_credentials' : 'authorization_code'"><option value="authorization_code">{{ t('projects.settings.mcp.oauth.authorizationCode') }}</option><option value="client_credentials">{{ t('projects.settings.mcp.oauth.clientCredentials') }}</option></select></label>
+        <label>{{ t('projects.settings.mcp.oauth.clientId') }}<input data-testid="mcp-oauth-client-id" :value="form.oauthClientId" :disabled="busy" @input="form.oauthClientId = ($event.target as HTMLInputElement).value"></label>
+        <label>{{ t('projects.settings.mcp.oauth.scope') }}<input data-testid="mcp-oauth-scope" :value="form.oauthScope" :disabled="busy" @input="form.oauthScope = ($event.target as HTMLInputElement).value"></label>
+        <template v-if="form.oauthGrant === 'client_credentials'">
+          <label>{{ t('projects.settings.mcp.oauth.issuer') }}<input data-testid="mcp-oauth-issuer" :value="form.oauthIssuer" :disabled="busy" @input="form.oauthIssuer = ($event.target as HTMLInputElement).value"></label>
+          <p class="text-sm text-muted-foreground">{{ t('projects.settings.mcp.oauth.clientSecretHint', { provider: `mcp-${form.serverId || '<serverId>'}` }) }}</p>
+        </template>
+      </template>
+      <label v-if="form.authKind === 'static'">{{ t('projects.settings.mcp.tokenHeader') }}<input data-testid="mcp-token-header" :value="form.tokenHeader" :disabled="busy" @input="form.tokenHeader = ($event.target as HTMLInputElement).value"></label>
       <label>{{ t('projects.settings.mcp.transport') }}<select data-testid="mcp-transport" :value="form.transport" :disabled="busy" @change="form.transport = ($event.target as HTMLSelectElement).value === 'sse' ? 'sse' : 'http'"><option value="http">{{ t('projects.settings.mcp.transportValues.http') }}</option><option value="sse">{{ t('projects.settings.mcp.transportValues.sse') }}</option></select></label>
       <label>{{ t('projects.settings.mcp.tokenScheme') }}<select data-testid="mcp-token-scheme" :value="form.tokenScheme" :disabled="busy" @change="form.tokenScheme = schemeFrom(($event.target as HTMLSelectElement).value)"><option v-for="scheme in TOKEN_SCHEMES" :key="scheme" :value="scheme">{{ t(`projects.settings.mcp.tokenSchemeValues.${scheme}`) }}</option></select></label>
       <label class="flex items-center gap-2"><input data-testid="mcp-all-tools" type="checkbox" :checked="form.allTools" :disabled="busy" @change="setAllTools(($event.target as HTMLInputElement).checked)"><span>{{ t('projects.settings.mcp.offerAllTools') }}</span></label>

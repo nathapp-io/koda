@@ -43,6 +43,7 @@
     "@lancedb/lancedb": "0.17.0",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
+    "@nathapp/nax-agent": "0.96.5",
     "@nathapp/nestjs-app": "~4.10.0",
     "@nathapp/nestjs-audit": "~4.10.0",
     "@nathapp/nestjs-auth": "~4.10.0",

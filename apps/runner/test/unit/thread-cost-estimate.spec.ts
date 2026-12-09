@@ -82,12 +82,31 @@ async function runHarness(options: Options = {}) {
   const starting = run.start('prepare');
   if (options.waitForRunning !== false) {
     await waitFor(() => journal.getJob(jobId, epoch)?.state === 'RUNNING');
-    await waitFor(async () => (await lines()).some((line) => line.type === 'turn_end'));
+    await waitFor(async () => (await presentLines())?.some((line) => line.type === 'turn_end') === true);
   }
   return {
     journal, logger, run, starting,
     async finish() { run.halt(); await starting; journal.close(); },
   };
+}
+
+/**
+ * The stream's lines, or null while the run is recreating the file. `openStream` removes the stream once the row is
+ * RUNNING and appends the start line afterwards, so a read that lands in that window sees a missing or still-empty
+ * file; that is "not yet", never a failure. Anything else — a file that exists but holds a line that is not JSON —
+ * still throws.
+ */
+async function presentLines(): Promise<Record<string, unknown>[] | null> {
+  let text: string;
+  try {
+    text = await readFile(stream, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  const body = text.trim();
+  if (body === '') return null;
+  return body.split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
 async function lines(): Promise<Record<string, unknown>[]> {
@@ -168,7 +187,7 @@ test('AC-14: catalog preparation settles before RUNNING', async () => {
   expect(h.journal.getJob(jobId, epoch)?.state).not.toBe('RUNNING');
   resolve(catalog);
   await waitFor(() => h.journal.getJob(jobId, epoch)?.state === 'RUNNING');
-  await waitFor(async () => (await lines()).some((line) => line.type === 'turn_end'));
+  await waitFor(async () => (await presentLines())?.some((line) => line.type === 'turn_end') === true);
   await h.finish();
 });
 
@@ -200,6 +219,6 @@ test('AC-19: after catalog failure an accepted input still completes its turn', 
     return accepted;
   });
   expect(accepted).toBe(true);
-  await waitFor(async () => (await lines()).some((line) => line.type === 'turn_end' && line.status === 'completed'));
+  await waitFor(async () => (await presentLines())?.some((line) => line.type === 'turn_end' && line.status === 'completed') === true);
   await h.finish();
 });

@@ -2,6 +2,8 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { AuthException } from '@nathapp/nestjs-common';
 import { FleetJobKind } from '../../common/enums';
+import { ProjectMcpOAuthTokens } from '../../projects/mcp/oauth/project-mcp-oauth-tokens';
+import { MCP_OAUTH_GRANT_MARGIN_MS, MCP_OAUTH_PREPASS_BUDGET_MS } from '../../projects/mcp/oauth/mcp-oauth.constants';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
 import type { LiveFleetJobEvent } from '../../live/live-event';
@@ -70,6 +72,7 @@ export class SyncService {
     @Inject(CHAT_THREAD_REPOSITORY) private readonly threads: ChatThreadRepository,
     private readonly providerCredentials: ProviderCredentialsService,
     private readonly activity: FleetActivityService,
+    private readonly mcpOAuth: ProjectMcpOAuthTokens,
   ) {}
 
   async sync(runnerId: string, raw: unknown): Promise<SyncResponse> {
@@ -211,12 +214,11 @@ export class SyncService {
   }
 
   /**
-   * US-006: hand out provider keys. Each request is fenced like a token request (row lock first, so two
-   * overlapping syncs queue one ABANDON), then checked for a runner-held state, for an enabled vault,
-   * and for the job's scope — a THREAD job's own thread, a fleet job's project/repo. Nothing is
-   * decrypted before those checks pass, and the issue row and its `credential.issued` activity commit in
-   * the same transaction, so the attribution and the hand-out cannot disagree. The batch takes its job
-   * locks in jobId order (see below), so two overlapping reversed batches cannot deadlock.
+   * Hand out provider keys. OAuth refresh runs in a checked, bounded pre-pass before any job locks.
+   * The transaction repeats the fence, runner-held state and vault checks, then resolves the job's scope
+   * (a THREAD job's own thread, a fleet job's project/repo). It reads only stored OAuth access tokens;
+   * static keys retain their atomic issue row and `credential.issued` activity. Job locks stay in jobId
+   * order, so overlapping reversed batches cannot deadlock, and stale fences still queue one ABANDON.
    */
   protected async grantProviderKeys(
     runnerId: string,
@@ -228,6 +230,8 @@ export class SyncService {
     const providerKeyErrors: ProviderKeyError[] = [];
     const unknownJobIds: string[] = [];
     if (requests.length === 0) return { providerKeys, providerKeyErrors, unknownJobIds };
+    // OAuth may do network work under its own session lock/deadline, never under our job locks.
+    await this.refreshMcpOAuth(runnerId, requests, enabled);
     await this.txManager.run(async () => {
       // Lock every distinct job first, in jobId order: two overlapping syncs whose batches name the same
       // jobs in opposite orders would otherwise each hold their first lock and wait on the other's, and
@@ -253,10 +257,31 @@ export class SyncService {
           continue;
         }
         const scope = await this.credentialScopeOf(job);
-        // A thread job whose turn is gone has no scope to resolve in: answer none rather than guess one.
-        const credential = scope
-          ? await this.providerCredentials.resolve({ projectId: scope.projectId, repoId: scope.repoId, providerId: req.providerId })
-          : null;
+        // A thread job whose turn is gone has no scope, including for an OAuth grant.
+        if (scope === null) {
+          providerKeyErrors.push({ jobId: job.id, providerId: req.providerId, reason: 'none' });
+          continue;
+        }
+        if (req.providerId.startsWith('mcp-')) {
+          const serverId = req.providerId.slice(4);
+          const grant = await this.mcpOAuth.currentGrant(scope.projectId, serverId, now);
+          if (grant.kind !== 'not_oauth') {
+            if (grant.kind === 'token') {
+              const leaseEnd = now.getTime() + PROVIDER_KEY_LEASE_MS;
+              providerKeys.push({
+                jobId: job.id, providerId: req.providerId, key: grant.key,
+                expiresAt: new Date(grant.expiresAt === null ? leaseEnd
+                  : Math.min(leaseEnd, grant.expiresAt.getTime() - MCP_OAUTH_GRANT_MARGIN_MS)).toISOString(),
+                account: `koda:oauth:${serverId}`, fingerprint: grant.fingerprint,
+              });
+            } else {
+              providerKeyErrors.push({ jobId: job.id, providerId: req.providerId, reason: grant.kind });
+            }
+            // OAuth hand-outs have no vault issue row/activity; lastRefreshAt tracks their activity.
+            continue;
+          }
+        }
+        const credential = await this.providerCredentials.resolve({ projectId: scope.projectId, repoId: scope.repoId, providerId: req.providerId });
         const key = credential === null ? null : this.providerCredentials.issueKey(credential);
         if (credential === null || key === null) {
           providerKeyErrors.push({ jobId: job.id, providerId: req.providerId, reason: 'none' });
@@ -274,6 +299,31 @@ export class SyncService {
       }
     });
     return { providerKeys, providerKeyErrors, unknownJobIds };
+  }
+
+  /** Best-effort refresh ahead of job locks. Collections live for this batch only (at most 64 requests). */
+  private async refreshMcpOAuth(runnerId: string, requests: readonly ProviderKeyRequest[], enabled: boolean): Promise<void> {
+    const mcpRequests = requests.filter((req) => req.providerId.startsWith('mcp-'));
+    if (mcpRequests.length === 0) return;
+    const entries = new Set<string>();
+    let timer: ReturnType<typeof setTimeout>;
+    const budget = new Promise<void>((resolve) => { timer = setTimeout(resolve, MCP_OAUTH_PREPASS_BUDGET_MS); });
+    const refreshes = Promise.all(mcpRequests.map(async (req) => {
+      const job = await this.repo.findById(req.jobId);
+      if (!job || !this.fence.holds(job, runnerId, req.leaseEpoch) || this.providerRefusalOf(job, enabled) !== null) return;
+      const serverId = req.providerId.slice(4);
+      const entry = JSON.stringify([job.projectId, serverId, req.refusedFingerprint ?? null]);
+      if (entries.has(entry)) return;
+      entries.add(entry);
+      // ensureFresh catches its own failures and owns its session lock and deadline. Do not cancel it
+      // when our budget expires: this sync reads storage, and the next sync can reuse its eventual write.
+      await this.mcpOAuth.ensureFresh(job.projectId, serverId, req.refusedFingerprint);
+    }));
+    try {
+      await Promise.race([refreshes, budget]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Why this job may not be handed a key, or null when it may. State and vault first: they leak nothing. */
