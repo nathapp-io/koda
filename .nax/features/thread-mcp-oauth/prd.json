@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T07:55:44.945Z",
+  "updatedAt": "2026-12-09T08:02:04.282Z",
   "userStories": [
     {
       "id": "US-001",
@@ -828,14 +828,17 @@
       "dependencies": [
         "US-013"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "A small read-only decision tree is nevertheless the credential-release boundary and must enforce project, decryption and expiry rules."
+        "reasoning": "A small read-only decision tree is nevertheless the credential-release boundary and must enforce project, decryption and expiry rules.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/projects/mcp/oauth/project-mcp-oauth-tokens.ts",
@@ -846,7 +849,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "4e1196c5e3b9a9e8f532a1681ccfca5d62da9f76"
     },
     {
       "id": "US-015",
