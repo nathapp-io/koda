@@ -1,4 +1,5 @@
 import type { ThreadAssign } from '@nathapp/fleet-protocol';
+import type { ProviderOAuthKeyAnswer } from '../../credentials/provider-key-cache';
 import { errorMessage } from '../../errors';
 import type { Git } from '../../executor/git';
 import type { ThreadProviderKeys } from '../session-factory';
@@ -71,6 +72,29 @@ async function tokenFor(providerKeys: ThreadProviderKeys | undefined, serverId: 
   }
 }
 
+/**
+ * One project OAuth server's access token (US-019): koda's OAuth-only lookup for provider `mcp-<id>`, which the
+ * API refreshes for the runner and the broker hands over after at most `tuning.providerOAuthKeyWaitMs`.
+ *
+ * Every reason koda cannot answer is `unavailable`, never a fallback to the static vault token: a job served no
+ * OAuth lookup (a runner without one, or a spec's acquire/release fake), a lookup that throws, and a lookup the
+ * broker gave up on all mean "no access token", which the hook reports as the connect's own failure. A job that
+ * IS signed out is told apart by the lookup's own `sign_in_required` answer, which only koda can give.
+ */
+async function oauthTokenFor(
+  providerKeys: ThreadProviderKeys | undefined,
+  serverId: string,
+  opts: { refused: boolean },
+): Promise<ProviderOAuthKeyAnswer> {
+  const lookup = providerKeys?.oauthKey;
+  if (providerKeys === undefined || lookup === undefined) return { kind: 'unavailable' };
+  try {
+    return await lookup.call(providerKeys, `mcp-${serverId}`, { refused: opts.refused });
+  } catch {
+    return { kind: 'unavailable' };
+  }
+}
+
 /** The repository's own servers, with every warning it collected written to the job log. */
 async function readRepo(args: JobMcpInputArgs): Promise<RepoMcp | undefined> {
   const read = args.readRepoMcp ?? defaultReadRepoMcp;
@@ -105,6 +129,8 @@ export async function buildJobMcpInput(args: JobMcpInputArgs): Promise<ThreadMcp
     ...(args.thread.mcp === undefined ? {} : { project: args.thread.mcp }),
     mode: args.thread.mode ?? 'read',
     tokens: (serverId: string) => tokenFor(args.providerKeys, serverId),
+    // US-019: an OAuth project server's credential is its own lookup, never the static one above.
+    oauthTokens: (serverId: string, opts: { refused: boolean }) => oauthTokenFor(args.providerKeys, serverId, opts),
     warn: args.warn,
     signal: args.signal,
   };
