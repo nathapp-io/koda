@@ -423,10 +423,13 @@ export interface IProjectMcpOAuthRepository {
    */
   createPending(pending: NewProjectMcpOAuthPending): Promise<ProjectMcpOAuthPending | null>;
   /**
-   * Removes and returns the row of one `state` in a single statement (`DELETE … RETURNING`), so a state is
-   * redeemed at most once even when two callbacks race for it. Null when no such row is left.
+   * Removes and returns the row of one `state` begun by `startedById`, in a single statement (`DELETE … RETURNING`),
+   * so a state is redeemed at most once even when two callbacks race for it. Null when no such row is left, or when
+   * another principal began it: that row stays, so a visit by someone else does not spend the starter's sign-in.
    */
-  takePending(state: string): Promise<ProjectMcpOAuthPending | null>;
+  takePending(state: string, startedById: string): Promise<ProjectMcpOAuthPending | null>;
+  /** Reads the row of one `state` without removing it (to tell a foreign callback from an unknown state). */
+  findPending(state: string): Promise<ProjectMcpOAuthPending | null>;
   /** Deletes every pending row of one server (a Disconnect, or an endpoint change); answers how many. */
   deletePendingForServer(serverRowId: string): Promise<number>;
 }

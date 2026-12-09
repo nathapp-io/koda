@@ -259,14 +259,15 @@ export class ProjectMcpOAuthService {
   async finish(input: FinishProjectMcpOAuthInput): Promise<ProjectMcpOAuthCallbackAnswer> {
     const { callback, principal } = input;
     const state = callback.state;
+    // v0.5.7 pre-release review: the take is scoped to the principal that began the sign-in, so a callback opened by
+    // anyone else leaves the row in place for its starter instead of spending it.
     const pending =
       state === undefined
         ? null
-        : await bookkeeping('project.mcp-oauth-pending', () => this.repository.takePending(state));
+        : await bookkeeping('project.mcp-oauth-pending', () => this.repository.takePending(state, principal.id));
+    if (pending === null) return state === undefined ? { location: failedLocation('expired') } : this.unredeemed(state);
     // Nothing left to name: the browser's home is the only place a state no row answers can be sent.
-    if (pending === null || pending.expiresAt.getTime() <= utcNow().getTime()) {
-      return { location: failedLocation('expired') };
-    }
+    if (pending.expiresAt.getTime() <= utcNow().getTime()) return { location: failedLocation('expired') };
 
     const [server, slug] = await Promise.all([
       this.servers.findByRowId(pending.serverRowId),
@@ -363,6 +364,21 @@ export class ProjectMcpOAuthService {
     if (connected === null) return refused('refused');
 
     return { location: connectedLocation(slug, server.serverId) };
+  }
+
+  /**
+   * The answer for a state this principal could not take: `wrong_user` on the server's settings page when a live
+   * row began by someone else holds it (the row is left untouched), else the fixed expired location.
+   */
+  private async unredeemed(state: string): Promise<ProjectMcpOAuthCallbackAnswer> {
+    const held = await this.repository.findPending(state);
+    if (held === null || held.expiresAt.getTime() <= utcNow().getTime()) return { location: failedLocation('expired') };
+    const [server, slug] = await Promise.all([
+      this.servers.findByRowId(held.serverRowId),
+      this.access.findSlugById(held.projectId),
+    ]);
+    if (server === null || slug === null) return { location: failedLocation('not_found') };
+    return { location: failedSettingsLocation(slug, server.serverId, 'wrong_user') };
   }
 
   /**

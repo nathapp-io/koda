@@ -37,8 +37,11 @@ const UNSAFE_CONFIG_KEY_RE = [
   '^http\\..*\\.proxy$',
   '^http\\.sslverify$',
   '^http\\..*\\.sslverify$',
-  '^http\\.sslcainfo$',
-  '^http\\.sslcapath$',
+  // The URL-scoped forms too (`http.<url>.sslCAInfo`): git applies them over the global key for a matching URL.
+  '^http\\.(.*\\.)?sslcainfo$',
+  '^http\\.(.*\\.)?sslcapath$',
+  // A resolve override pins the forge host to another address; with a trusted CA above it would carry the token.
+  '^http\\.(.*\\.)?curloptresolve$',
   '^url\\..*\\.insteadof$',
   '^url\\..*\\.pushinsteadof$',
   '^remote\\.origin\\.pushurl$',

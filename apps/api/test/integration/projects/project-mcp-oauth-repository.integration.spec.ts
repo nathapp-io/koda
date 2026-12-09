@@ -164,8 +164,8 @@ describeIntegration('thread-mcp US-002: MCP OAuth session and pending repository
     const serverRowId = await givenServer('ac4');
     const seeded = await givenPending(serverRowId, 'state-ac4');
 
-    const first = await repo.takePending('state-ac4');
-    const second = await repo.takePending('state-ac4');
+    const first = await repo.takePending('state-ac4', 'user-starter');
+    const second = await repo.takePending('state-ac4', 'user-starter');
 
     expect(first).toMatchObject({ state: 'state-ac4', serverRowId, projectId, startedById: 'user-starter' });
     // The row comes back from a `DELETE … RETURNING`, so the mapping must still read real timestamp columns.
@@ -178,11 +178,21 @@ describeIntegration('thread-mcp US-002: MCP OAuth session and pending repository
     const serverRowId = await givenServer('ac5');
     await givenPending(serverRowId, 'state-ac5');
 
-    const answers = await Promise.all([repo.takePending('state-ac5'), repo.takePending('state-ac5')]);
+    const answers = await Promise.all([repo.takePending('state-ac5', 'user-starter'), repo.takePending('state-ac5', 'user-starter')]);
 
     expect(answers.filter((answer) => answer !== null)).toHaveLength(1);
     expect(answers.map((answer) => answer?.state)).toContain('state-ac5');
     expect(await db.projectMcpOAuthPending.count({ where: { state: 'state-ac5' } })).toBe(0);
+  }, TEST_TIMEOUT_MS);
+
+  it('takePending by another principal returns null and leaves the row for its starter (v0.5.7 review)', async () => {
+    const serverRowId = await givenServer('foreign');
+    await givenPending(serverRowId, 'state-foreign');
+
+    expect(await repo.takePending('state-foreign', 'user-other')).toBeNull();
+    expect(await repo.findPending('state-foreign')).toMatchObject({ state: 'state-foreign', startedById: 'user-starter' });
+    expect(await repo.takePending('state-foreign', 'user-starter')).toMatchObject({ state: 'state-foreign' });
+    expect(await repo.findPending('state-foreign')).toBeNull();
   }, TEST_TIMEOUT_MS);
 
   it('AC-6: createPending for a server holding an expired pending row leaves no expired row for that server', async () => {
