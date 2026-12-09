@@ -499,6 +499,12 @@
           "scope": "范围",
           "issuer": "签发方 URL",
           "clientSecretHint": "客户端密钥从保险库密钥 {provider} 读取。",
+          "connectedBy": "已由 {name} 连接",
+          "needsSignIn": "需要登录",
+          "notConnected": "未连接",
+          "connect": "连接",
+          "reconnect": "重新连接",
+          "disconnect": "断开连接",
           "issuerRequired": "客户端凭据授权需要填写签发方。",
           "clientIdRequired": "客户端凭据授权需要填写客户端 ID。"
         },

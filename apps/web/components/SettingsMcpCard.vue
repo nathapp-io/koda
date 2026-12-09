@@ -12,7 +12,7 @@ const { t } = useI18n()
 const { permissions } = useProjectPermissions(props.slug)
 const can = (key: string) => permissions.value.has(key)
 const { confirm } = useConfirm()
-interface McpServer { serverId: string; transport?: 'http' | 'sse'; url: string; headers: Record<string,string>; tokenHeader: string | null; tokenScheme: string | null; authKind?: 'static' | 'oauth'; oauthGrant?: 'authorization_code' | 'client_credentials' | null; oauthClientId?: string | null; oauthScope?: string | null; oauthIssuer?: string | null; allowedTools: string[] | null; timeoutMs: number; enabled: boolean; instructions: string | null; approvedTools: Record<string,string>; readOnlyTools: string[]; pendingTools: Array<{ name: string; reason: string; schemaHash: string; description: string; at: string }>; updatedAt: string }
+interface McpServer { serverId: string; transport?: 'http' | 'sse'; url: string; headers: Record<string,string>; tokenHeader: string | null; tokenScheme: string | null; authKind?: 'static' | 'oauth'; oauthGrant?: 'authorization_code' | 'client_credentials' | null; oauthClientId?: string | null; oauthScope?: string | null; oauthIssuer?: string | null; oauthStatus?: { state: 'connected' | 'sign_in_required' | 'not_connected'; connectedByName: string | null; connectedAt: string | null; lastError: string | null } | null; allowedTools: string[] | null; timeoutMs: number; enabled: boolean; instructions: string | null; approvedTools: Record<string,string>; readOnlyTools: string[]; pendingTools: Array<{ name: string; reason: string; schemaHash: string; description: string; at: string }>; updatedAt: string }
 
 /**
  * The two `tokenScheme` values the API accepts (`apps/api/src/projects/mcp/project-mcp.domain.ts`). The selector
@@ -208,6 +208,14 @@ async function remove(server: McpServer) {
     <p v-else-if="servers.length === 0 && !listLoading">{{ t('projects.settings.mcp.empty') }}</p>
     <article v-for="server in servers" :key="server.serverId" class="rounded border border-border p-4 space-y-2">
       <h3>{{ server.serverId }}</h3><p>{{ server.url }}</p>
+      <p v-if="server.authKind === 'oauth' && server.oauthStatus" data-testid="mcp-oauth-status" role="status">
+        {{ server.oauthStatus.state === 'connected' ? t('projects.settings.mcp.oauth.connectedBy', { name: server.oauthStatus.connectedByName ?? '' }) : server.oauthStatus.state === 'sign_in_required' ? t('projects.settings.mcp.oauth.needsSignIn') : t('projects.settings.mcp.oauth.notConnected') }}
+      </p>
+      <template v-if="server.authKind === 'oauth' && server.oauthGrant === 'authorization_code' && can('project.mcp.connect')">
+        <button v-if="server.oauthStatus?.state === 'not_connected'" type="button" data-testid="mcp-oauth-connect">{{ t('projects.settings.mcp.oauth.connect') }}</button>
+        <button v-else type="button" data-testid="mcp-oauth-reconnect">{{ t('projects.settings.mcp.oauth.reconnect') }}</button>
+        <button v-if="server.oauthStatus?.state === 'connected'" type="button" data-testid="mcp-oauth-disconnect">{{ t('projects.settings.mcp.oauth.disconnect') }}</button>
+      </template>
       <SettingsMcpPendingTools :slug="slug" :server="server" @saved="load" />
       <p v-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'missing'" role="status">{{ t('projects.settings.mcp.tokenMissing', { provider:`mcp-${server.serverId}` }) }}</p>
       <p v-else-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'available'" role="status">{{ t('projects.settings.mcp.tokenAvailable') }}</p>

@@ -499,6 +499,12 @@
           "scope": "Scope",
           "issuer": "Issuer URL",
           "clientSecretHint": "Client secret is read from vault key {provider}.",
+          "connectedBy": "Connected by {name}",
+          "needsSignIn": "Needs sign-in",
+          "notConnected": "Not connected",
+          "connect": "Connect",
+          "reconnect": "Reconnect",
+          "disconnect": "Disconnect",
           "issuerRequired": "Issuer is required for client credentials.",
           "clientIdRequired": "Client ID is required for client credentials."
         },
