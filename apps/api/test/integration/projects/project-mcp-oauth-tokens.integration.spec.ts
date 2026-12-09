@@ -5,15 +5,18 @@ import { InstanceSecurityService } from '../../../src/auth/two-factor/instance-s
 import { ProviderCredentialsService } from '../../../src/fleet/provider-credentials/provider-credentials.service';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { PrismaProjectMcpRepository } from '../../../src/projects/mcp/prisma-project-mcp.repository';
+import { ProjectMcpService } from '../../../src/projects/mcp/project-mcp.service';
 import { PrismaProjectMcpOAuthRepository } from '../../../src/projects/mcp/oauth/prisma-project-mcp-oauth.repository';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { bootHttpApp } from '../../helpers/http-app';
 import { fixtureDb, expectGuardActive, withTestActor } from '../../helpers/action-context';
 import { resetDb } from '../../helpers/reset-db';
 
-const seams = vi.hoisted(() => ({ refresh: vi.fn() }));
+const seams = vi.hoisted(() => ({ refresh: vi.fn(), mint: vi.fn() }));
 vi.mock('@nathapp/nax-agent/mcp', async (original) => ({
-  ...await original<typeof import('@nathapp/nax-agent/mcp')>(), refreshMcpOAuthSession: seams.refresh,
+  ...await original<typeof import('@nathapp/nax-agent/mcp')>(),
+  refreshMcpOAuthSession: seams.refresh,
+  mintMcpClientCredentialsToken: seams.mint,
 }));
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 const NOW = new Date('2027-01-01T00:00:00Z');
@@ -51,7 +54,10 @@ describeIntegration('ProjectMcpOAuthTokens (PG)', () => {
     otherTokens = new ProjectMcpOAuthTokens(app.get(PrismaProjectMcpRepository), repo, app.get(InstanceSecurityService), credentials);
     projectId = (await db.project.create({ data: { name: 'refresh', slug: 'refresh', key: 'RFR' } })).id;
   }, 60_000);
-  beforeEach(() => { seams.refresh.mockReset().mockResolvedValue(NEXT); });
+  beforeEach(() => {
+    seams.refresh.mockReset().mockResolvedValue(NEXT);
+    seams.mint.mockReset().mockResolvedValue({ accessToken: 'cc-1', expiresAt: new Date(NOW.getTime() + 3_600_000) });
+  });
   afterEach(() => { vi.restoreAllMocks(); });
   afterAll(async () => { await app?.close(); vi.unstubAllEnvs(); });
 
@@ -66,6 +72,28 @@ describeIntegration('ProjectMcpOAuthTokens (PG)', () => {
     return server;
   };
   const asRunner = <T>(fn: () => Promise<T>) => withTestActor({ type: 'RUNNER', id: 'runner-refresh' }, fn);
+
+  /**
+   * One `client_credentials` server and its issued vault key `mcp-<serverId>`. `session` seeds the stored
+   * sign-in when the case needs one; a case that omits it exercises the first mint, which creates the row.
+   */
+  const givenClientCredentialsServer = async (session: Record<string, unknown> | null = null) => {
+    const serverId = `svc-${++count}`;
+    const server = await db.projectMcpServer.create({ data: {
+      projectId, serverId, url: URL, authKind: 'oauth', oauthGrant: 'client_credentials',
+      oauthClientId: 'service-account', oauthScope: 'mcp.read', oauthIssuer: 'https://issuer.example.com',
+    } });
+    const sealed = credentials.sealSecret('vault-client-secret');
+    await db.providerCredential.create({ data: {
+      scope: 'PROJECT', scopeKey: `project:${projectId}`, projectId, providerId: `mcp-${serverId}`,
+      name: serverId, encryptedKey: sealed.encryptedKey, last4: 'cret', fingerprint: sealed.fingerprint,
+      createdById: 'fixture', updatedById: 'fixture',
+    } });
+    if (session !== null) {
+      await db.projectMcpOAuthSession.create({ data: { serverRowId: server.id, status: 'sign_in_required', ...session } });
+    }
+    return server;
+  };
 
   it('AC-11: concurrent refreshes across service instances use the session row lock exactly once', async () => {
     const server = await givenSession();
@@ -122,5 +150,43 @@ describeIntegration('ProjectMcpOAuthTokens (PG)', () => {
       assertAuditCoverage(scope, 'throw');
     });
     expect(await repo.findSession(server.id)).toMatchObject({ status: 'sign_in_required', lastError: 'refresh_refused', encryptedEntry: null, encryptedAccessToken: null, lastAttemptAt: NOW });
+  }, 30_000);
+
+  it('AC-13: a mint writes inside the bookkeeping boundary and passes audit coverage in throw mode', async () => {
+    // No session row: the first mint creates it, stamps the attempt and stores the token — three writes.
+    const server = await givenClientCredentialsServer();
+    await expect(openAuditScope('runner.oauth-mint', async (scope) => {
+      await asRunner(() => tokens.ensureFresh(projectId, server.serverId, undefined, clock));
+      assertAuditCoverage(scope, 'throw');
+      expect(scope.writes).toEqual([]);
+    })).resolves.toBeUndefined();
+    expect(seams.mint).toHaveBeenCalledTimes(1);
+    const session = await repo.findSession(server.id);
+    expect(session).toMatchObject({
+      status: 'connected', lastError: null, accessTokenFingerprint: credentials.fingerprint('cc-1'), lastAttemptAt: NOW,
+    });
+    expect(credentials.openSecret(session?.encryptedAccessToken ?? '')).toBe('cc-1');
+  }, 30_000);
+
+  it('AC-15: a PATCH that changed oauthIssuer while the mint waited keeps the session sign_in_required', async () => {
+    const server = await givenClientCredentialsServer({ lastAttemptAt: new Date(NOW.getTime() - 60_000) });
+    const mcp = app.get(ProjectMcpService);
+    const lock = repo.lockSession.bind(repo);
+    let patched = false;
+    // The settings write lands after ensureFresh read the server and before it took the session row.
+    vi.spyOn(repo, 'lockSession').mockImplementation(async (id, cb) => {
+      if (!patched) {
+        patched = true;
+        await withTestActor({ type: 'SYSTEM', id: 'seed' }, () =>
+          mcp.update(projectId, server.serverId, { oauthIssuer: 'https://other.example.com' }));
+      }
+      return lock(id, cb);
+    });
+    await asRunner(() => tokens.ensureFresh(projectId, server.serverId, undefined, clock));
+    expect(patched).toBe(true);
+    expect(seams.mint).not.toHaveBeenCalled();
+    expect(await repo.findSession(server.id)).toMatchObject({
+      status: 'sign_in_required', lastError: 'endpoint_changed', lastAttemptAt: new Date(NOW.getTime() - 60_000),
+    });
   }, 30_000);
 });
