@@ -195,6 +195,23 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
     expect(await stored(project.id, 'docs')).toMatchObject({ url: 'https://mcp.example.com/mcp', enabled: true });
   }, TEST_TIMEOUT_MS);
 
+  it('AC-2: POST with OAuth authKind and no grant answers 400 naming oauthGrant', async () => {
+    await createProject('mcp-oauth-missing-grant', 'OMG');
+    const res = await createServer('mcp-oauth-missing-grant', {
+      serverId: 'docs', url: 'https://mcp.example.com/mcp', authKind: 'oauth', tokenHeader: null,
+    }).expect(400);
+    expect(res.body.message).toBe(sentence('en', 'mcpConfigurationInvalid', CODE_VALIDATION, { field: 'oauthGrant' }));
+  }, TEST_TIMEOUT_MS);
+
+  it('AC-10: POST with an unsupported authKind answers 400 common.validation.isIn', async () => {
+    await createProject('mcp-oauth-invalid-kind', 'OIK');
+    const res = await createServer('mcp-oauth-invalid-kind', {
+      serverId: 'docs', url: 'https://mcp.example.com/mcp', authKind: 'bearer',
+    }).expect(400);
+    expect(res.body.message).toBe('Must be one of the allowed values');
+    expect(JSON.stringify(res.body)).toContain('authKind');
+  }, TEST_TIMEOUT_MS);
+
   it('US-004: creates OAuth servers and clears OAuth settings for static configuration', async () => {
     const project = await createProject('mcp-oauth-settings', 'MOS');
     const authCode = await createServer('mcp-oauth-settings', {
