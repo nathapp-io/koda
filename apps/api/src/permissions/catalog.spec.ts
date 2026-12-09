@@ -361,7 +361,12 @@ describe('PERMISSION_CATALOG', () => {
       approval: { approvable: false, floor: 'none', default: 'none' },
     });
     expect(NON_APPROVABLE_KEYS.has('project.mcp.connect')).toBe(true);
-    expect(PENDING_SURFACE_KEYS.has('project.mcp.connect')).toBe(true);
+  });
+
+  it('US-007 AC-11: project.mcp.connect is no longer a pending surface key', () => {
+    // The key waited for a surface only until US-007's Connect route declared it; `ProjectMcpOAuthController`
+    // now carries `@Requires('project.mcp.connect')`, so the contract test would report a pending declaration.
+    expect(PENDING_SURFACE_KEYS.has('project.mcp.connect')).toBe(false);
   });
 
   it('US-003 AC-3: project.update stays approvable', () => {

@@ -71,8 +71,7 @@ export const PENDING_SURFACE_KEYS: ReadonlySet<string> = new Set([
   'fleet.job.shell.escalate',
   'fleet.budget.override',
   'fleet.flow.start',
-  // US-003: the OAuth Connect route is declared in US-007.
-  'project.mcp.connect',
+  // thread-mcp US-007 declared `project.mcp.connect` on the OAuth Connect route, so it left this list.
   // thread-images US-004 declared the two image upload routes, so `thread.image.upload` and
   // `thread.workspace.image.upload` left this list.
   // C10 US-004 declared the two GLOBAL credential update and delete routes, so

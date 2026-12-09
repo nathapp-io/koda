@@ -16267,6 +16267,59 @@
         ]
       }
     },
+    "/api/projects/{slug}/mcp-servers/{serverId}/oauth/connect": {
+      "post": {
+        "operationId": "ProjectMcpOAuthController_connect",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMcpOAuthConnectDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "project.mcp.connect is missing"
+          },
+          "404": {
+            "description": "projects.mcpServerNotFound"
+          },
+          "503": {
+            "description": "projects.mcpOAuthWebUrlMissing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Begin an OAuth sign-in for a project MCP server (project.mcp.connect)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/fleet/runner/jobs/{jobId}/tools/{name}": {
       "post": {
         "operationId": "RunnerToolController_call",
@@ -30769,6 +30822,19 @@
         "required": [
           "tools",
           "readOnly"
+        ]
+      },
+      "ProjectMcpOAuthConnectDto": {
+        "type": "object",
+        "properties": {
+          "authorizationUrl": {
+            "type": "string",
+            "description": "The authorization server URL the browser navigates to next",
+            "example": "https://auth.example.com/authorize?response_type=code&client_id=koda&state=xyz"
+          }
+        },
+        "required": [
+          "authorizationUrl"
         ]
       },
       "KnowledgeRepoStateDto": {

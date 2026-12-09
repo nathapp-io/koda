@@ -44,3 +44,10 @@ export const MCP_OAUTH_PREPASS_BUDGET_MS = 12_000;
 
 /** The client name koda registers with an authorization server. */
 export const MCP_OAUTH_CLIENT_NAME = 'koda';
+
+/**
+ * Where the browser comes back to: the web app's proxy path for the API's callback (thread-mcp US-007). The
+ * begin's `redirectUri` is `WEB_PUBLIC_URL` + this path, and the callback route US-009 adds answers on it, so
+ * both read the one value.
+ */
+export const MCP_OAUTH_CALLBACK_PATH = '/api/mcp-oauth/callback';

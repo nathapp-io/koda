@@ -11,6 +11,8 @@ import { ProjectMcpRouteCommands } from './project-mcp-route.commands';
 import { ProjectMcpServersController } from './project-mcp-servers.controller';
 import { ProjectMcpService } from './project-mcp.service';
 import { PrismaProjectMcpOAuthRepository } from './oauth/prisma-project-mcp-oauth.repository';
+import { ProjectMcpOAuthController } from './oauth/project-mcp-oauth.controller';
+import { ProjectMcpOAuthService } from './oauth/project-mcp-oauth.service';
 
 /**
  * thread-mcp US-003: a project's HTTP MCP servers.
@@ -24,6 +26,11 @@ import { PrismaProjectMcpOAuthRepository } from './oauth/prisma-project-mcp-oaut
  * `ProviderCredentialsModule` is here for its `ProviderCredentialsService`: the OAuth tables hold sealed
  * values only, so the OAuth services this module gains seal and open through the vault rather than the
  * master key. It brings no controller of its own into this module's routing.
+ *
+ * thread-mcp US-007 adds the second controller, `ProjectMcpOAuthController`, on the same
+ * `projects/:slug/mcp-servers` prefix: Connect begins a sign-in, and the callback and Disconnect that
+ * complete or undo it are the later stories' routes on the same controller. `ProjectMcpOAuthService` is
+ * provided but not exported — the module's public face stays `ProjectMcpService`.
  */
 @Module({
   imports: [
@@ -34,13 +41,14 @@ import { PrismaProjectMcpOAuthRepository } from './oauth/prisma-project-mcp-oaut
     ProviderCredentialsModule,
     TwoFactorModule,
   ],
-  controllers: [ProjectMcpServersController],
+  controllers: [ProjectMcpServersController, ProjectMcpOAuthController],
   providers: [
     PrismaProjectMcpRepository,
     { provide: PROJECT_MCP_REPOSITORY, useExisting: PrismaProjectMcpRepository },
     PrismaProjectMcpOAuthRepository,
     { provide: PROJECT_MCP_OAUTH_REPOSITORY, useExisting: PrismaProjectMcpOAuthRepository },
     ProjectMcpService,
+    ProjectMcpOAuthService,
     ProjectMcpRouteCommands,
   ],
   exports: [ProjectMcpService],
