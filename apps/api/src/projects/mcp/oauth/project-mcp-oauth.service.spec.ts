@@ -82,6 +82,7 @@ const serverOf = (over: Partial<ProjectMcpServer> = {}): ProjectMcpServer => ({
   readOnlyTools: [],
   pendingTools: [],
   endpointChangedAt: null,
+  oauthGeneration: 0,
   createdAt: new Date(0),
   updatedAt: new Date(0),
   ...over,
@@ -216,7 +217,34 @@ describe('ProjectMcpOAuthService.connect', () => {
       startedById: 'user-1',
       encryptedPending: `sealed:${JSON.stringify(PENDING)}`,
       expiresAt: new Date(now.getTime() + MCP_OAUTH_PENDING_TTL_MS),
+      // Branch review B1: the flow is bound to the versions the begin read.
+      endpointChangedAt: null,
+      oauthGeneration: 0,
     });
+  });
+
+  /**
+   * Branch review B1: discovery takes seconds, and a settings PATCH can commit inside that window. The pending
+   * row would then look newer than the edit, so the callback's fence would pass and the old endpoint's token
+   * would be stored for the new endpoint. The repository refuses to store the row and this call answers the
+   * begin's own 502 — nothing is left for a callback to redeem.
+   */
+  it('B1: refuses the begin with a 502 when the server changed while it ran, storing nothing', async () => {
+    servers.findByServerId.mockResolvedValue(serverOf({ endpointChangedAt: new Date(5), oauthGeneration: 3 }));
+    oauth.createPending.mockResolvedValueOnce(null);
+    const loggerWarn = vi.spyOn(Logger.prototype, 'warn').mockClear();
+
+    const error = await connect().catch((thrown: unknown) => thrown);
+
+    expect(oauth.createPending).toHaveBeenCalledWith(expect.objectContaining({
+      endpointChangedAt: new Date(5),
+      oauthGeneration: 3,
+    }));
+    expect(error).toBeInstanceOf(AppException);
+    expect((error as AppException).prefix).toBe('projects.mcpOAuthBeginFailed');
+    expect((error as AppException).httpStatus).toBe(502);
+    expect(loggerWarn).toHaveBeenCalledTimes(1);
+    loggerWarn.mockRestore();
   });
 
   it('refuses a server the project does not hold without beginning a sign-in', async () => {
@@ -346,6 +374,10 @@ describe('ProjectMcpOAuthService.finish', () => {
     startedById: 'user-1',
     encryptedPending: `sealed:${JSON.stringify(PENDING)}`,
     expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+    // Branch reviews B1 and B4: the versions the begin captured. The default server fixture carries the same
+    // ones, so a callback over an untouched server passes both fences.
+    endpointChangedAt: null,
+    oauthGeneration: 0,
     createdAt: new Date(0),
   };
 
@@ -511,5 +543,123 @@ describe('ProjectMcpOAuthService.finish', () => {
     expect(answer.location).toContain('mcpOAuthError=refused');
     expect(oauth.upsertSession).not.toHaveBeenCalled();
     expect(audit.audited).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Branch review B3: the vault can be switched off between Connect and the callback, and `openSecret` refuses
+   * with its 503 before it looks at the ciphertext. That used to escape the finish as a 503 the browser cannot
+   * act on; it is a refused sign-in like any other, and the pending row is already consumed.
+   */
+  it('B3: a callback over a sealed flow the disabled vault cannot open answers the refused redirect', async () => {
+    credentials.openSecret.mockImplementationOnce(() => {
+      throw new AppException(503, {}, 'fleet.providerCredentials.vaultOff', 503);
+    });
+
+    const answer = await finish();
+
+    expect(answer.location).toBe('/project-one/settings?tab=project&mcpOAuth=failed&mcpOAuthError=refused&mcpServer=docs');
+    expect(oauth.takePending).toHaveBeenCalledWith(PENDING.state);
+    expect(seams.finish).not.toHaveBeenCalled();
+    expect(oauth.upsertSession).not.toHaveBeenCalled();
+    expect(audit.audited).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Branch review B4: a Disconnect advances the server's sign-in generation. A callback that redeemed its
+   * pending row and is exchanging the code must not reconnect the server afterwards — and the check is taken
+   * under the server row's lock, at the write, so it sees the generation the Disconnect committed.
+   */
+  it('B4: refuses a callback whose sign-in generation was advanced by a Disconnect', async () => {
+    servers.lockByServerId.mockResolvedValueOnce(serverOf({ oauthGeneration: 1 }));
+
+    const answer = await finish();
+
+    // The exchange already ran (the pending row was redeemed before the Disconnect), and the write is refused.
+    expect(seams.finish).toHaveBeenCalledOnce();
+    expect(servers.lockByServerId).toHaveBeenCalledExactlyOnceWith('project-1', 'docs');
+    expect(answer.location).toContain('mcpOAuthError=refused');
+    expect(oauth.upsertSession).not.toHaveBeenCalled();
+    expect(audit.audited).toHaveBeenCalledOnce();
+  });
+
+  it('B4: a callback whose bound versions still match writes the session', async () => {
+    const answer = await finish();
+
+    expect(answer.location).toBe('/project-one/settings?tab=project&mcpOAuth=connected&mcpServer=docs');
+    expect(oauth.upsertSession).toHaveBeenCalledOnce();
+  });
+});
+
+/**
+ * Branch review B4 — Disconnect as the fence of a callback already in flight.
+ *
+ * The session, the pending rows and the sign-in generation advance are one transaction, so there is no window
+ * in which the server is disconnected but its generation still admits a callback. With no session the advance
+ * and the pending cleanup run under the pending bookkeeping, because there is nothing for a human to see.
+ */
+describe('ProjectMcpOAuthService.disconnect', () => {
+  const servers = {
+    findByServerId: vi.fn<(projectId: string, serverId: string) => Promise<ProjectMcpServer | null>>(),
+    bumpOAuthGeneration: vi.fn<(serverRowId: string) => Promise<number>>(),
+  };
+  const oauth = {
+    deleteSession: vi.fn<(serverRowId: string) => Promise<boolean>>(),
+    deletePendingForServer: vi.fn<(serverRowId: string) => Promise<number>>(),
+  };
+  /** The audited transaction as the service uses it: the work runs, then its entries are derived from it. */
+  const audit = {
+    audited: vi.fn(async (fn: () => Promise<unknown>, entriesOf: (result: unknown) => unknown) => {
+      const result = await fn();
+      entriesOf(result);
+      return result;
+    }),
+  };
+
+  const service = new ProjectMcpOAuthService(
+    servers as unknown as IProjectMcpServerRepository,
+    oauth as unknown as IProjectMcpOAuthRepository,
+    { mcpPrivateHosts: vi.fn() } as unknown as InstanceSecurityService,
+    { sealSecret: vi.fn(), openSecret: vi.fn(), assertEnabled: vi.fn() } as unknown as ProviderCredentialsService,
+    { findSlugById: vi.fn() } as unknown as ProjectAccessService,
+    { can: vi.fn() } as unknown as PermissionService,
+    audit as unknown as AuditRecorder,
+  );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    servers.findByServerId.mockResolvedValue(serverOf());
+    servers.bumpOAuthGeneration.mockResolvedValue(1);
+    oauth.deleteSession.mockResolvedValue(true);
+    oauth.deletePendingForServer.mockResolvedValue(1);
+  });
+
+  it('B4: advances the generation inside the audited transaction that deletes the session', async () => {
+    await service.disconnect('project-1', 'docs');
+
+    expect(audit.audited).toHaveBeenCalledOnce();
+    expect(servers.bumpOAuthGeneration).toHaveBeenCalledExactlyOnceWith('server-row-1');
+    expect(oauth.deleteSession).toHaveBeenCalledWith('server-row-1');
+    expect(oauth.deletePendingForServer).toHaveBeenCalledWith('server-row-1');
+    // The advance is written before the deletes, so a callback that takes the lock afterwards sees it.
+    expect(servers.bumpOAuthGeneration.mock.invocationCallOrder[0])
+      .toBeLessThan(oauth.deleteSession.mock.invocationCallOrder[0] ?? Infinity);
+  });
+
+  it('B4: a no-session Disconnect advances the generation too, under the pending bookkeeping', async () => {
+    oauth.deleteSession.mockResolvedValue(false);
+
+    await service.disconnect('project-1', 'docs');
+
+    expect(servers.bumpOAuthGeneration).toHaveBeenCalledTimes(1);
+    expect(oauth.deletePendingForServer).toHaveBeenCalledExactlyOnceWith('server-row-1');
+  });
+
+  it('answers the MCP server 404 for a server the project does not hold, changing nothing', async () => {
+    servers.findByServerId.mockResolvedValue(null);
+
+    const error = await service.disconnect('project-1', 'docs').catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(NotFoundAppException);
+    expect(servers.bumpOAuthGeneration).not.toHaveBeenCalled();
   });
 });

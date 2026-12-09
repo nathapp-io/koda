@@ -96,4 +96,18 @@ describe('US-004: project translation keys', () => {
     expect(i18n.translate('projects.404', { lang: 'en' })).toBe('Project not found');
     expect(i18n.translate('projects.404', { lang: 'zh' })).toBe('未找到项目');
   });
+
+  /**
+   * thread-mcp OAuth branch review B8: an `AppException`'s message is `<prefix>.<code>`, so a refusal written as
+   * a flat string resolves to nothing and the client receives the generic HTTP phrase instead of the key's own
+   * sentence. The three Connect refusals are asserted here at exactly the keys their codes produce.
+   */
+  it.each([
+    ['mcpOAuthNotInteractive.400', 'OAuth sign-in must be completed in a browser', 'OAuth 登录必须在浏览器中完成'],
+    ['mcpOAuthWebUrlMissing.503', 'OAuth sign-in is unavailable because the web URL is not configured', '未配置网站 URL，无法进行 OAuth 登录'],
+    ['mcpOAuthBeginFailed.502', 'Could not begin MCP OAuth sign-in', '无法开始 MCP OAuth 登录'],
+  ])('B8: translating projects.%s renders its own sentence in en and zh', (key, en, zh) => {
+    expect(i18n.translate(`projects.${key}`, { lang: 'en' })).toBe(en);
+    expect(i18n.translate(`projects.${key}`, { lang: 'zh' })).toBe(zh);
+  });
 });

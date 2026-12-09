@@ -150,17 +150,24 @@ function patchBody(server: McpServer) {
   if (form.value.url !== server.url) patch.url = form.value.url
   if (!sameHeaders(nextHeaders, server.headers ?? {})) patch.headers = nextHeaders
   const currentAuthKind = server.authKind === 'oauth' ? 'oauth' : 'static'
-  if (form.value.authKind !== currentAuthKind) {
-    patch.authKind = form.value.authKind
-    if (form.value.authKind === 'static') patch.tokenHeader = form.value.tokenHeader || null
-  }
-  if (form.value.authKind === 'oauth') {
-    if (form.value.authKind !== currentAuthKind) patch.tokenHeader = null
-    if (form.value.oauthGrant !== (server.oauthGrant ?? 'authorization_code')) patch.oauthGrant = form.value.oauthGrant
+  const nextAuthKind = form.value.authKind
+  if (nextAuthKind !== currentAuthKind) patch.authKind = nextAuthKind
+  if (nextAuthKind === 'oauth') {
+    // The token header is gone: an OAuth server proves itself with its access token (branch review B5).
+    if (nextAuthKind !== currentAuthKind) patch.tokenHeader = null
+    // A static server stores no grant, so its stored `null` is not the value the selector shows. Entering OAuth
+    // must name the grant that was chosen even when it is the default, or the PATCH would switch to OAuth with
+    // an effective grant of `null` — which the API refuses (branch review B5).
+    if (nextAuthKind !== currentAuthKind || form.value.oauthGrant !== (server.oauthGrant ?? 'authorization_code')) patch.oauthGrant = form.value.oauthGrant
     if ((form.value.oauthClientId || null) !== (server.oauthClientId ?? null)) patch.oauthClientId = form.value.oauthClientId || null
     if ((form.value.oauthScope || null) !== (server.oauthScope ?? null)) patch.oauthScope = form.value.oauthScope || null
     if (form.value.oauthGrant === 'authorization_code' && (server.oauthGrant === 'client_credentials' || form.value.oauthIssuer !== (server.oauthIssuer ?? ''))) patch.oauthIssuer = null
     else if ((form.value.oauthIssuer || null) !== (server.oauthIssuer ?? null)) patch.oauthIssuer = form.value.oauthIssuer || null
+  } else if (nextAuthKind !== currentAuthKind || (form.value.tokenHeader || null) !== (server.tokenHeader ?? null)) {
+    // A static server's header is part of its endpoint, so an edit to it is a change like any other — including
+    // clearing it. It used to be sent only on a change of authentication kind, which silently dropped the edit
+    // (branch review B6).
+    patch.tokenHeader = form.value.tokenHeader || null
   }
   if (form.value.transport !== (server.transport === 'sse' ? 'sse' : 'http')) patch.transport = form.value.transport
   if (form.value.tokenScheme !== (server.tokenScheme === 'raw' ? 'raw' : DEFAULT_TOKEN_SCHEME)) patch.tokenScheme = form.value.tokenScheme
@@ -276,10 +283,12 @@ async function disconnect(server: McpServer) {
       <p v-if="server.authKind === 'oauth' && server.oauthStatus" data-testid="mcp-oauth-status" role="status">
         {{ server.oauthStatus.state === 'connected' ? t('projects.settings.mcp.oauth.connectedBy', { name: server.oauthStatus.connectedByName ?? '' }) : server.oauthStatus.state === 'sign_in_required' ? t('projects.settings.mcp.oauth.needsSignIn') : t('projects.settings.mcp.oauth.notConnected') }}
       </p>
-      <template v-if="server.authKind === 'oauth' && server.oauthGrant === 'authorization_code' && can('project.mcp.connect')">
-        <button v-if="server.oauthStatus?.state === 'not_connected'" type="button" data-testid="mcp-oauth-connect" :disabled="busy" @click="connect(server)">{{ t('projects.settings.mcp.oauth.connect') }}</button>
-        <button v-else type="button" data-testid="mcp-oauth-reconnect" :disabled="busy" @click="connect(server)">{{ t('projects.settings.mcp.oauth.reconnect') }}</button>
-        <button v-if="server.oauthStatus?.state === 'connected'" type="button" data-testid="mcp-oauth-disconnect" :disabled="busy" @click="disconnect(server)">{{ t('projects.settings.mcp.oauth.disconnect') }}</button>
+      <template v-if="server.authKind === 'oauth' && can('project.mcp.connect')">
+        <template v-if="server.oauthGrant === 'authorization_code'">
+          <button v-if="server.oauthStatus?.state === 'not_connected'" type="button" data-testid="mcp-oauth-connect" :disabled="busy" @click="connect(server)">{{ t('projects.settings.mcp.oauth.connect') }}</button>
+          <button v-else type="button" data-testid="mcp-oauth-reconnect" :disabled="busy" @click="connect(server)">{{ t('projects.settings.mcp.oauth.reconnect') }}</button>
+        </template>
+        <button v-if="server.oauthStatus?.state === 'connected' || server.oauthStatus?.state === 'sign_in_required'" type="button" data-testid="mcp-oauth-disconnect" :disabled="busy" @click="disconnect(server)">{{ t('projects.settings.mcp.oauth.disconnect') }}</button>
       </template>
       <SettingsMcpPendingTools :slug="slug" :server="server" @saved="load" />
       <p v-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'missing'" role="status">{{ t('projects.settings.mcp.tokenMissing', { provider:`mcp-${server.serverId}` }) }}</p>

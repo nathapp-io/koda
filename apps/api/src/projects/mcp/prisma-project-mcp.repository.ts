@@ -67,6 +67,7 @@ export class PrismaProjectMcpRepository
       readOnlyTools: columnsOf(row.readOnlyTools),
       pendingTools: pendingOf(row.pendingTools),
       endpointChangedAt: row.endpointChangedAt ?? null,
+      oauthGeneration: row.oauthGeneration,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };
@@ -264,6 +265,23 @@ export class PrismaProjectMcpRepository
     `);
     const [row] = rows;
     return row === undefined ? null : this.toDomain(row);
+  }
+
+  /**
+   * Branch review B4: advances the sign-in generation by one and answers it, inside the caller's transaction.
+   *
+   * The typed client, so the write is the ordinary guarded path; the caller marks it as bookkeeping, because it is
+   * not a domain write — no user can see a counter, and the entry that describes a Disconnect already names the
+   * session it removed. Its lock on the server row is the same row the callback locks before it upserts, which is
+   * what makes the fence hold.
+   */
+  async bumpOAuthGeneration(serverRowId: string): Promise<number> {
+    const row = await this.prisma.client.projectMcpServer.update({
+      where: { id: serverRowId },
+      data: { oauthGeneration: { increment: 1 } },
+      select: { oauthGeneration: true },
+    });
+    return row.oauthGeneration;
   }
 
   async remove(projectId: string, serverId: string): Promise<boolean> {

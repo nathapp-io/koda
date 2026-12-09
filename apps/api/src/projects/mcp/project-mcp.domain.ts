@@ -133,6 +133,12 @@ export interface ProjectMcpServer {
   pendingTools: PendingMcpToolEntry[];
   /** Pre-release review R6: when the endpoint last changed; null when never. */
   endpointChangedAt: Date | null;
+  /**
+   * Branch review B4: the sign-in generation. Every Disconnect advances it, and a begun sign-in records the
+   * generation it started under, so a callback that redeemed its pending row before a Disconnect committed
+   * cannot connect the server after it.
+   */
+  oauthGeneration: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -247,6 +253,13 @@ export interface IProjectMcpServerRepository {
   /** Hard-deletes one project server; true when a row was deleted. */
   remove(projectId: string, serverId: string): Promise<boolean>;
   /**
+   * Branch review B4: advances the server's sign-in generation by one and answers it. A Disconnect calls this
+   * inside the transaction that deletes the session (or, with no session, under the pending bookkeeping), so a
+   * callback that redeemed its pending row before the Disconnect committed can no longer write a session: it
+   * compares the generation it recorded at Connect against the one it reads under the server row's lock.
+   */
+  bumpOAuthGeneration(serverRowId: string): Promise<number>;
+  /**
    * Replaces `pendingTools` with `entries` minus names currently approved on that row. The filter and
    * write are atomic, so ingest cannot re-add an approved tool after a concurrent approval. Answers
    * false when the project has no such server.
@@ -323,16 +336,31 @@ export interface ProjectMcpOAuthPending {
   /** The sealed nax-agent `McpOAuthPendingSignIn`; it carries the PKCE verifier, so it never leaves the API. */
   encryptedPending: string;
   expiresAt: Date;
+  /**
+   * Branch review B1: the server's `endpointChangedAt` when the begin started — the endpoint version this flow
+   * speaks for. The callback refuses a server whose marker no longer equals it.
+   */
+  endpointChangedAt: Date | null;
+  /** Branch review B4: the server's sign-in generation when the begin started; a Disconnect advances it. */
+  oauthGeneration: number;
   createdAt: Date;
 }
 
-/** The pending write of one Connect. `expiresAt` defaults to now + `MCP_OAUTH_PENDING_TTL_MS`. */
+/**
+ * The pending write of one Connect. `expiresAt` defaults to now + `MCP_OAUTH_PENDING_TTL_MS`.
+ *
+ * `endpointChangedAt` and `oauthGeneration` are required on purpose: they are the versions the flow was begun
+ * under, and the write is the last moment they can be captured. A caller that cannot name them has not read the
+ * server it is beginning a sign-in for.
+ */
 export interface NewProjectMcpOAuthPending {
   state: string;
   serverRowId: string;
   projectId: string;
   startedById: string;
   encryptedPending: string;
+  endpointChangedAt: Date | null;
+  oauthGeneration: number;
   expiresAt?: Date;
 }
 
@@ -344,7 +372,16 @@ export interface NewProjectMcpOAuthPending {
 export interface IProjectMcpOAuthRepository {
   /** The server's session, or null when it has none. */
   findSession(serverRowId: string): Promise<ProjectMcpOAuthSession | null>;
-  findConnectedByName(userId: string): Promise<string | null>;
+  /**
+   * Branch review M1: the sessions of many servers in one query. The settings list reads every OAuth server's
+   * status, so a per-server `findSession` would cost one query per server (up to `PROJECT_MCP_SERVERS_MAX`).
+   */
+  findSessions(serverRowIds: readonly string[]): Promise<ProjectMcpOAuthSession[]>;
+  /**
+   * Branch review M1: the names of many users in one query, keyed by user id, for the `connectedByName` the
+   * status read answers. A user the installation no longer holds is simply absent from the map.
+   */
+  findConnectedByNames(userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   /**
    * Inserts the session, or updates the one the server already has, and answers the stored row. Only the
    * columns `write` names are written, so a token refresh and an attempt stamp cannot overwrite each other.
@@ -378,8 +415,13 @@ export interface IProjectMcpOAuthRepository {
    * Stores one begun sign-in. The owning server row is locked first, then the server's expired rows are
    * deleted and its oldest rows beyond `MCP_OAUTH_PENDING_PER_SERVER_MAX - 1`, so the insert leaves it at most
    * that many live rows — including when two Connects for one server are in flight at once.
+   *
+   * Branch review B1: under that same lock the row's current versions are compared with the ones the begin
+   * captured. A server whose endpoint changed (or whose sign-in generation advanced) while the begin ran
+   * answers `null` and stores nothing: the flow this call just built speaks for a configuration the project no
+   * longer holds, so binding it would let its callback connect the new endpoint with the old endpoint's token.
    */
-  createPending(pending: NewProjectMcpOAuthPending): Promise<ProjectMcpOAuthPending>;
+  createPending(pending: NewProjectMcpOAuthPending): Promise<ProjectMcpOAuthPending | null>;
   /**
    * Removes and returns the row of one `state` in a single statement (`DELETE … RETURNING`), so a state is
    * redeemed at most once even when two callbacks race for it. Null when no such row is left.

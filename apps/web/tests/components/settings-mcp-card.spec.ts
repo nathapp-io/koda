@@ -245,6 +245,77 @@ describe('SettingsMcpCard acceptance', () => {
  test('US-020 AC-14: missing client id shows validation', async () => { const a=mount(); await input(a,'mcp-server-id','docs'); await input(a,'mcp-server-url',server.url); await select(a,'mcp-auth-kind','oauth'); await select(a,'mcp-oauth-grant','client_credentials'); await input(a,'mcp-oauth-issuer','https://issuer.example'); await submit(a,'mcp-add-form'); expect(a.text()).toContain('projects.settings.mcp.oauth.clientIdRequired'); expect(post).not.toHaveBeenCalled(); a.unmount() })
  test('US-020 AC-15: editing OAuth server fills client id', async () => { get.mockResolvedValue([{...server,authKind:'oauth',oauthGrant:'authorization_code',oauthClientId:'c1',oauthScope:null,oauthIssuer:null,tokenHeader:null}]); const a=mount(); await tick(); a.one('[data-testid="mcp-edit"]')?.props.onClick?.(); await nextTick(); expect(a.one('[data-testid="mcp-oauth-client-id"]')?.props.value).toBe('c1'); a.unmount() })
 
+ // Branch review B5: a static server stores no grant (`oauthGrant: null`), so comparing the selector's value with
+ // the stored one treats the default as unchanged. Entering OAuth must name the grant even when it is the
+ // default — the API refuses `authKind: 'oauth'` with an effective `oauthGrant` of null.
+ test('B5: switching a static server to the default grant sends oauthGrant with the new authKind', async () => {
+   get.mockResolvedValue([{ ...server, authKind: 'static', oauthGrant: null, tokenHeader: 'Authorization' }])
+   const a = mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   await select(a, 'mcp-auth-kind', 'oauth')
+   await submit(a, 'mcp-add-form')
+   expect(patch).toHaveBeenCalledWith('/projects/web/mcp-servers/docs', {
+     authKind: 'oauth',
+     oauthGrant: 'authorization_code',
+     tokenHeader: null,
+   })
+   a.unmount()
+ })
+
+ test('B5: an OAuth server whose grant is unchanged does not resend it', async () => {
+   get.mockResolvedValue([{ ...server, authKind: 'oauth', oauthGrant: 'authorization_code', oauthClientId: 'c1', oauthScope: null, oauthIssuer: null, tokenHeader: null }])
+   const a = mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   await input(a, 'mcp-oauth-scope', 'read')
+   await submit(a, 'mcp-add-form')
+   const [, payload] = patch.mock.calls[0] as [string, Record<string, unknown>]
+   expect(payload).toEqual({ oauthScope: 'read' })
+   a.unmount()
+ })
+
+ // Branch review B6: a static server's token header is part of its endpoint. Editing it while staying static used
+ // to send an empty PATCH, so the edit was silently discarded; clearing it is an edit too.
+ test('B6: editing a static server\'s token header sends the new header', async () => {
+   get.mockResolvedValue([{ ...server, authKind: 'static', tokenHeader: 'Authorization' }])
+   const a = mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   await input(a, 'mcp-token-header', 'X-Token')
+   await submit(a, 'mcp-add-form')
+   expect(patch).toHaveBeenCalledWith('/projects/web/mcp-servers/docs', { tokenHeader: 'X-Token' })
+   a.unmount()
+ })
+
+ test('B6: clearing a static server\'s token header sends null', async () => {
+   get.mockResolvedValue([{ ...server, authKind: 'static', tokenHeader: 'Authorization' }])
+   const a = mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   await input(a, 'mcp-token-header', '')
+   await submit(a, 'mcp-add-form')
+   expect(patch).toHaveBeenCalledWith('/projects/web/mcp-servers/docs', { tokenHeader: null })
+   a.unmount()
+ })
+
+ test('B6: an untouched static header sends no tokenHeader key', async () => {
+   get.mockResolvedValue([{ ...server, authKind: 'static', tokenHeader: 'Authorization' }])
+   const a = mount()
+   await tick()
+   a.one('[data-testid="mcp-edit"]')?.props.onClick?.()
+   await nextTick()
+   await input(a, 'mcp-server-url', 'https://changed.example/mcp')
+   await submit(a, 'mcp-add-form')
+   const [, payload] = patch.mock.calls[0] as [string, Record<string, unknown>]
+   expect(payload).toEqual({ url: 'https://changed.example/mcp' })
+   a.unmount()
+ })
+
  const oauthServer = (state: 'connected' | 'sign_in_required' | 'not_connected', grant: 'authorization_code' | 'client_credentials' = 'authorization_code') => ({ ...server, tokenHeader: null, authKind: 'oauth', oauthGrant: grant, oauthStatus: { state, connectedByName: state === 'connected' ? 'Ada' : null, connectedAt: null, lastError: null } })
  test('US-021 AC-1: connected badge names the person', async () => { get.mockResolvedValue([oauthServer('connected')]); const a=mount(); await tick(); expect(a.text()).toContain('projects.settings.mcp.oauth.connectedBy Ada'); a.unmount() })
  test('US-021 AC-2: sign-in-required badge uses needs-sign-in message', async () => { get.mockResolvedValue([oauthServer('sign_in_required')]); const a=mount(); await tick(); expect(a.text()).toContain('projects.settings.mcp.oauth.needsSignIn'); a.unmount() })
@@ -258,6 +329,15 @@ describe('SettingsMcpCard acceptance', () => {
  test('US-021 AC-10: not-connected server has no Disconnect', async () => { get.mockResolvedValue([oauthServer('not_connected')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-status"]')).toBeDefined(); expect(a.one('[data-testid="mcp-oauth-disconnect"]')).toBeUndefined(); a.unmount() })
  test('US-021 AC-11: missing connect permission hides Reconnect independently of update', async () => { get.mockResolvedValue([oauthServer('connected')]); const allowed=mount(); await tick(); expect(allowed.one('[data-testid="mcp-oauth-reconnect"]')).toBeDefined(); allowed.unmount(); permissions=new Set(['project.update']); const denied=mount(); await tick(); expect(denied.one('[data-testid="mcp-oauth-reconnect"]')).toBeUndefined(); denied.unmount() })
  test('US-021 AC-12: missing connect permission hides Disconnect independently of update', async () => { get.mockResolvedValue([oauthServer('connected')]); const allowed=mount(); await tick(); expect(allowed.one('[data-testid="mcp-oauth-disconnect"]')).toBeDefined(); allowed.unmount(); permissions=new Set(['project.update']); const denied=mount(); await tick(); expect(denied.one('[data-testid="mcp-oauth-disconnect"]')).toBeUndefined(); denied.unmount() })
+
+ // Branch review B7: US-021 asks for Disconnect whenever a session exists, for either grant — `sign_in_required`
+ // is a session too (a lapsed one), and a `client_credentials` server's session is exactly what a Disconnect is
+ // for (the minted token is koda's own copy). The Connect controls stay interactive-only.
+ test('B7: a client_credentials session renders Disconnect and keeps the interactive controls out', async () => { get.mockResolvedValue([oauthServer('connected','client_credentials')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-disconnect"]')).toBeDefined(); expect(a.one('[data-testid="mcp-oauth-connect"]')).toBeUndefined(); expect(a.one('[data-testid="mcp-oauth-reconnect"]')).toBeUndefined(); a.unmount() })
+ test('B7: a client_credentials session in sign_in_required renders Disconnect', async () => { get.mockResolvedValue([oauthServer('sign_in_required','client_credentials')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-disconnect"]')).toBeDefined(); expect(a.one('[data-testid="mcp-oauth-reconnect"]')).toBeUndefined(); a.unmount() })
+ test('B7: an authorization_code session in sign_in_required renders Disconnect beside Reconnect', async () => { get.mockResolvedValue([oauthServer('sign_in_required')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-disconnect"]')).toBeDefined(); expect(a.one('[data-testid="mcp-oauth-reconnect"]')).toBeDefined(); a.unmount() })
+ test('B7: a client_credentials server with no session renders no Disconnect', async () => { get.mockResolvedValue([oauthServer('not_connected','client_credentials')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-disconnect"]')).toBeUndefined(); a.unmount() })
+ test('B7: a client_credentials Disconnect deletes the server OAuth state and reloads the list', async () => { const { nextTick } = await import('vue'); get.mockResolvedValue([{...oauthServer('connected','client_credentials')}]); const a=mount(); await tick(); const handler=a.one('[data-testid="mcp-oauth-disconnect"]')?.props.onClick as ()=>Promise<void>; await handler(); await tick(); await nextTick(); expect(del).toHaveBeenCalledWith('/projects/web/mcp-servers/docs/oauth'); expect(get.mock.calls.filter(([path]) => path === '/projects/web/mcp-servers')).toHaveLength(2); a.unmount() })
 })
 
 /**

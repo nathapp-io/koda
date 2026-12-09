@@ -314,6 +314,10 @@ model ProjectMcpServer {
   oauthScope    String?
   /// thread-mcp US-002: the issuer for `client_credentials`; `authorization_code` discovers it.
   oauthIssuer   String?
+  /// Branch review B4: the sign-in generation, advanced by every Disconnect. A begun sign-in records the
+  /// generation it started under, and the callback refuses to write a session for any other one — so a
+  /// callback already exchanging its code when a Disconnect committed cannot connect the server afterwards.
+  oauthGeneration Int    @default(0)
   oauthSession  ProjectMcpOAuthSession?
   oauthPendings ProjectMcpOAuthPending[]
   createdAt     DateTime @default(now())
@@ -371,6 +375,13 @@ model ProjectMcpOAuthPending {
   startedById      String
   encryptedPending String
   expiresAt        DateTime
+  /// Branch review B1: the server's `endpointChangedAt` when this sign-in began — the endpoint version the
+  /// flow was built for. The callback refuses a server whose marker no longer equals it, so an edit made
+  /// while the begin ran cannot bind the old endpoint's token to the new endpoint.
+  endpointChangedAt DateTime?
+  /// Branch review B4: the server's `oauthGeneration` when this sign-in began. A Disconnect advances the
+  /// server's generation, so a callback that arrives after one stores nothing.
+  oauthGeneration  Int      @default(0)
   createdAt        DateTime @default(now())
 
   @@index([serverRowId])

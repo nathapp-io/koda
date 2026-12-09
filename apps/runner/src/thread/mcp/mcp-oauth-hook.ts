@@ -17,9 +17,13 @@
  *   `tuning.providerOAuthKeyWaitMs` — is a plain error, so the server is dropped as failed and NOT reported as
  *   needing a sign-in. It is never a fallback to a static vault token, because an OAuth server has none.
  *
- * The token lives in this closure and nowhere else: never in the environment, the journal, a log line or a
- * status line. A renewal replaces it, so the retried request reads the new token from memory rather than
- * asking koda again for every request of the session.
+ * Branch review B2: every ordinary read asks koda again. The runner's own key cache already answers a stored
+ * grant without a network round trip, and it is the only side that knows the grant's expiry, a Disconnect or a
+ * replacement sign-in — so a token kept in this closure for the whole session would keep serving bytes the
+ * project has already let lapse, and the server's own 401 would be the first sign anything had changed. Only the
+ * token a 401 renewed is held here, and only for the single retried request that renewal was for.
+ *
+ * The token never leaves this closure: never in the environment, the journal, a log line or a status line.
  */
 import { McpAuthRequiredError, type McpAuthHook } from '@nathapp/nax-agent/mcp';
 import type { ProviderOAuthKeyAnswer } from '../../credentials/provider-key-cache';
@@ -39,31 +43,36 @@ export function mcpNoAccessTokenMessage(serverId: string): string {
 }
 
 /**
- * One hook per project OAuth server, holding the token the connection layer sends.
+ * One hook per project OAuth server.
  *
- * `token()` reads koda once — on the first request of an open — and answers from memory afterwards, so a
- * session of many tool calls costs one lookup. `onUnauthorized()` is the 401's own path: it drops the refused
- * token first (a renewal that fails must not leave the refused bytes readable) and stores what koda renewed it
- * with, which the retried request then reads.
+ * `token()` reads koda before every request, so what it answers is the grant that exists now, not the one that
+ * existed when the session opened. The single exception is the request a 401 is retried with: `onUnauthorized()`
+ * stores the token koda renewed it to, and that one read consumes it, so the retry does not ask koda again for
+ * the token it was just handed. A renewal that fails leaves nothing stored, so the refused bytes are never
+ * served again.
  */
 export function createProjectMcpOAuthHook(serverId: string, oauthTokens: McpOAuthTokens): McpAuthHook {
-  let token: string | undefined;
+  /** The token `onUnauthorized()` renewed to, held only until the retried request reads it. */
+  let renewal: string | undefined;
 
   /** The token an answer carries, or the rejection that answer is worth. */
-  const accepted = (answer: ProviderOAuthKeyAnswer): string => {
-    if (answer.kind === 'key') {
-      token = answer.key;
-      return answer.key;
-    }
+  const answered = async (refused: boolean): Promise<string> => {
+    const answer = await oauthTokens(serverId, { refused });
     if (answer.kind === 'sign_in_required') throw new McpAuthRequiredError(MCP_SIGN_IN_REQUIRED_MESSAGE);
-    throw new Error(mcpNoAccessTokenMessage(serverId));
+    if (answer.kind === 'unavailable') throw new Error(mcpNoAccessTokenMessage(serverId));
+    return answer.key;
   };
 
   return {
-    token: async () => token ?? accepted(await oauthTokens(serverId, { refused: false })),
+    token: async () => {
+      const renewed = renewal;
+      renewal = undefined;
+      return renewed ?? await answered(false);
+    },
     onUnauthorized: async () => {
-      token = undefined;
-      accepted(await oauthTokens(serverId, { refused: true }));
+      // Nothing renewed yet: a renewal that fails must not leave the refused bytes readable by the retry.
+      renewal = undefined;
+      renewal = await answered(true);
     },
   };
 }

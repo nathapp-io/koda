@@ -99,9 +99,31 @@ export class PrismaProjectMcpOAuthRepository
     return row === null ? null : this.toDomain(row);
   }
 
-  async findConnectedByName(userId: string): Promise<string | null> {
-    const user = await this.db.user.findUnique({ where: { id: userId }, select: { name: true } });
-    return user?.name ?? null;
+  /**
+   * Branch review M1: the sessions of a whole settings page in one query. The read is bounded by the caller's
+   * list ({@link PROJECT_MCP_SERVERS_MAX} servers at most), and an empty list queries nothing.
+   */
+  async findSessions(serverRowIds: readonly string[]): Promise<ProjectMcpOAuthSession[]> {
+    if (serverRowIds.length === 0) return [];
+    const rows = await this.db.projectMcpOAuthSession.findMany({
+      where: { serverRowId: { in: [...serverRowIds] } },
+      take: serverRowIds.length,
+    });
+    return rows.map((row) => this.toDomain(row));
+  }
+
+  /**
+   * Branch review M1: the connectors' names in one query. Only the two columns the status read needs leave the
+   * database, and a deleted user is simply absent from the answer.
+   */
+  async findConnectedByNames(userIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    if (userIds.length === 0) return new Map();
+    const rows = await this.db.user.findMany({
+      where: { id: { in: [...userIds] } },
+      select: { id: true, name: true },
+      take: userIds.length,
+    });
+    return new Map(rows.map((row) => [row.id, row.name]));
   }
 
   /**
@@ -187,12 +209,19 @@ export class PrismaProjectMcpOAuthRepository
    * insert. Waiting on the server row means the second call's purge reads the first call's committed rows, so
    * the server is never left over its cap. It also serialises a Connect against the settings PATCH, which
    * takes the same row and deletes this server's pending rows when the endpoint changes.
+   *
+   * Branch review B1: that lock is also where the versions the begin captured are checked. A PATCH that
+   * committed while the begin ran (discovery can take seconds) advanced `endpointChangedAt`, and a Disconnect
+   * advanced `oauthGeneration`; either means the flow speaks for a configuration the project no longer holds,
+   * so nothing is stored and the caller is answered `null`. The check reads the row under `FOR UPDATE`, which
+   * is the same serialisation the PATCH and the callback take, so it cannot pass on a stale snapshot.
    */
-  async createPending(pending: NewProjectMcpOAuthPending): Promise<ProjectMcpOAuthPending> {
+  async createPending(pending: NewProjectMcpOAuthPending): Promise<ProjectMcpOAuthPending | null> {
     const now = new Date();
     const expiresAt = pending.expiresAt ?? new Date(now.getTime() + MCP_OAUTH_PENDING_TTL_MS);
     const row = await this.tx.run(async () => {
-      await this.lockServerRow(pending.serverRowId);
+      const versions = await this.lockServerRow(pending.serverRowId);
+      if (versions === null || !sameVersions(versions, pending)) return null;
       await this.purgePendings(pending.serverRowId, now);
       return this.db.projectMcpOAuthPending.create({
         data: {
@@ -202,21 +231,27 @@ export class PrismaProjectMcpOAuthRepository
           startedById: pending.startedById,
           encryptedPending: pending.encryptedPending,
           expiresAt,
+          endpointChangedAt: pending.endpointChangedAt,
+          oauthGeneration: pending.oauthGeneration,
         },
       });
     });
-    return this.toPendingDomain(row);
+    return row === null ? null : this.toPendingDomain(row);
   }
 
   /**
    * `SELECT … FOR UPDATE` on the owning server row, inside the caller's transaction: the per-server lock every
-   * `createPending` waits on, so the purge-and-insert sequence of two Connects cannot interleave. A server row
-   * that is gone answers no row and the insert's foreign key refuses; that race is the caller's 404 to answer.
+   * `createPending` waits on, so the purge-and-insert sequence of two Connects cannot interleave. It answers the
+   * versions the row holds, which the caller compares with the ones its begin captured — or null for a server
+   * row that is gone, whose insert the foreign key would refuse anyway.
    */
-  private async lockServerRow(serverRowId: string): Promise<void> {
-    await this.db.$queryRaw(Prisma.sql`
-      SELECT "id" FROM "ProjectMcpServer" WHERE "id" = ${serverRowId} FOR UPDATE
+  private async lockServerRow(serverRowId: string): Promise<ServerVersions | null> {
+    const rows = await this.db.$queryRaw<Array<{ endpointChangedAt: Date | null; oauthGeneration: number }>>(Prisma.sql`
+      SELECT "endpointChangedAt", "oauthGeneration" FROM "ProjectMcpServer" WHERE "id" = ${serverRowId} FOR UPDATE
     `);
+    const [row] = rows;
+    if (row === undefined) return null;
+    return { endpointChangedAt: row.endpointChangedAt, oauthGeneration: row.oauthGeneration };
   }
 
   /** Deletes expired rows, then all but the newest `MCP_OAUTH_PENDING_PER_SERVER_MAX - 1` of what is left. */
@@ -275,9 +310,27 @@ export class PrismaProjectMcpOAuthRepository
       startedById: row.startedById,
       encryptedPending: row.encryptedPending,
       expiresAt: row.expiresAt,
+      endpointChangedAt: row.endpointChangedAt ?? null,
+      oauthGeneration: row.oauthGeneration,
       createdAt: row.createdAt,
     };
   }
+}
+
+/** The two versions of a server row a begun sign-in is bound to. */
+interface ServerVersions {
+  endpointChangedAt: Date | null;
+  oauthGeneration: number;
+}
+
+/**
+ * Branch review B1: whether the server still holds the configuration a begin captured. Timestamps compare by
+ * value, so a marker the PATCH rewrote is a difference even when the two rows were read milliseconds apart.
+ */
+function sameVersions(versions: ServerVersions, pending: NewProjectMcpOAuthPending): boolean {
+  const current = versions.endpointChangedAt?.getTime() ?? null;
+  const captured = pending.endpointChangedAt?.getTime() ?? null;
+  return current === captured && versions.oauthGeneration === pending.oauthGeneration;
 }
 
 /**

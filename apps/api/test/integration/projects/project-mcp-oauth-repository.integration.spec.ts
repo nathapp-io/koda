@@ -195,13 +195,15 @@ describeIntegration('thread-mcp US-002: MCP OAuth session and pending repository
       expiresAt: past,
     });
 
-    await repo.createPending({
+    expect(await repo.createPending({
       state: 'state-ac6-new',
       serverRowId,
       projectId,
       startedById: 'user-starter',
       encryptedPending: 'sealed:new',
-    });
+      endpointChangedAt: null,
+      oauthGeneration: 0,
+    })).not.toBeNull();
 
     expect(await pendingStates(serverRowId)).toEqual(['state-ac6-new']);
     // The purge is the server's own: another server's expired row is not this call's business.
@@ -220,13 +222,15 @@ describeIntegration('thread-mcp US-002: MCP OAuth session and pending repository
       });
     }
 
-    await repo.createPending({
+    expect(await repo.createPending({
       state: 'state-ac7-new',
       serverRowId,
       projectId,
       startedById: 'user-starter',
       encryptedPending: 'sealed:new',
-    });
+      endpointChangedAt: null,
+      oauthGeneration: 0,
+    })).not.toBeNull();
 
     const states = await pendingStates(serverRowId);
     expect(states).toHaveLength(MCP_OAUTH_PENDING_PER_SERVER_MAX);
@@ -273,6 +277,8 @@ describeIntegration('thread-mcp US-002: MCP OAuth session and pending repository
         projectId,
         startedById: 'user-starter',
         encryptedPending: `sealed:${state}`,
+        endpointChangedAt: null,
+        oauthGeneration: 0,
       })));
     } finally {
       purge.mockRestore();
@@ -324,6 +330,66 @@ describeIntegration('thread-mcp US-002: MCP OAuth session and pending repository
     await expect(repo.resetSession(serverRowId)).resolves.toBeNull();
 
     expect(await db.projectMcpOAuthSession.count({ where: { serverRowId } })).toBe(0);
+  }, TEST_TIMEOUT_MS);
+
+  /**
+   * Branch review B1: the versions a begin captured are checked under the server row's lock, so a settings
+   * PATCH (or a Disconnect) that committed while discovery ran cannot be papered over by the pending row being
+   * inserted afterwards. Both answers below store nothing and leave the server's own rows as they were.
+   */
+  it('B1: createPending stores nothing when the endpoint changed since the begin', async () => {
+    const serverRowId = await givenServer('b1-endpoint');
+    const changedAt = new Date();
+    await db.projectMcpServer.update({ where: { id: serverRowId }, data: { endpointChangedAt: changedAt } });
+
+    const stored = await repo.createPending({
+      state: 'state-b1-endpoint',
+      serverRowId,
+      projectId,
+      startedById: 'user-starter',
+      encryptedPending: 'sealed:new',
+      // The begin read the server before the PATCH, so it captured the marker as it was then: null.
+      endpointChangedAt: null,
+      oauthGeneration: 0,
+    });
+
+    expect(stored).toBeNull();
+    expect(await pendingStates(serverRowId)).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  it('B1: createPending stores nothing when the sign-in generation advanced since the begin', async () => {
+    const serverRowId = await givenServer('b1-generation');
+    await db.projectMcpServer.update({ where: { id: serverRowId }, data: { oauthGeneration: { increment: 1 } } });
+
+    const stored = await repo.createPending({
+      state: 'state-b1-generation',
+      serverRowId,
+      projectId,
+      startedById: 'user-starter',
+      encryptedPending: 'sealed:new',
+      endpointChangedAt: null,
+      oauthGeneration: 0,
+    });
+
+    expect(stored).toBeNull();
+    expect(await pendingStates(serverRowId)).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  it('B1: createPending stores the row and the versions it was begun under when nothing changed', async () => {
+    const serverRowId = await givenServer('b1-unchanged');
+
+    const stored = await repo.createPending({
+      state: 'state-b1-unchanged',
+      serverRowId,
+      projectId,
+      startedById: 'user-starter',
+      encryptedPending: 'sealed:new',
+      endpointChangedAt: null,
+      oauthGeneration: 0,
+    });
+
+    expect(stored).toMatchObject({ state: 'state-b1-unchanged', endpointChangedAt: null, oauthGeneration: 0 });
+    expect(await pendingStates(serverRowId)).toEqual(['state-b1-unchanged']);
   }, TEST_TIMEOUT_MS);
 
   it("AC-9: deletePendingForServer leaves another server's pending row in place", async () => {

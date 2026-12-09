@@ -183,6 +183,8 @@ function harness(
   const native: NativeBackendOptions[] = [];
   const warnings: string[] = [];
   const oauthCalls: Array<{ serverId: string; refused: boolean }> = [];
+  /** The grant the fixture's cache is holding: the first token, then the one a 401 renewed. */
+  let current: typeof FIRST_TOKEN | typeof RENEWED_TOKEN = FIRST_TOKEN;
   const thread: ThreadAssign = {
     threadId: 'thread-mcp-http', action: 'SESSION', mode: 'ask', feature: 'feature', resume: false,
     instructions: 'instructions', backend: { kind: 'native', model: 'test/echo' }, skills: [], initialMessage: null,
@@ -233,7 +235,10 @@ function harness(
             oauthTokens: (serverId: string, opts: { refused: boolean }) => {
               oauthCalls.push({ serverId, refused: opts.refused });
               if (options.signInRequired === true) return Promise.resolve({ kind: 'sign_in_required' as const });
-              return Promise.resolve(opts.refused ? RENEWED_TOKEN : FIRST_TOKEN);
+              // The lease-aware cache the hook reads through: an ordinary read serves the grant in hand, and the
+              // refused read renews it, so every later ordinary read sees the renewed token (branch review B2).
+              if (opts.refused) current = RENEWED_TOKEN;
+              return Promise.resolve(current);
             },
           }
           : {}),
@@ -335,12 +340,16 @@ describe.skipIf(sandboxed)('an approved tool over a local streamable-HTTP MCP se
     expect(result.mcp?.status.servers).toEqual([
       { id: SERVER_ID, source: 'project', transport: 'http', state: 'attached' },
     ]);
-    // One read of the first token, one renewal asked in its name — never a third lookup for the request the
-    // renewal answered.
-    expect(h.oauthCalls).toEqual([
+    // Branch review B2: `token()` is read before every request and asks koda each time, so the connect's own
+    // handshake reads it more than once. What matters is that the refusal buys exactly one renewal, asked right
+    // after the token the server refused, and that the retried request answers from that renewal instead of
+    // asking koda for the token it was just handed.
+    expect(h.oauthCalls.slice(0, 2)).toEqual([
       { serverId: SERVER_ID, refused: false },
       { serverId: SERVER_ID, refused: true },
     ]);
+    expect(h.oauthCalls.filter((call) => call.refused)).toHaveLength(1);
+    expect(h.oauthCalls.slice(2).every((call) => !call.refused)).toBe(true);
     // The server itself saw the refused token and then the renewed one, so the attach is the retry's doing.
     expect(oauthServer.refused.slice(refusedBefore)).toEqual(['Bearer at-1']);
   }, 30_000);

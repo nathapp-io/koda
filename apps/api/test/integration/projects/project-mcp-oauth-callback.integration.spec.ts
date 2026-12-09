@@ -20,6 +20,7 @@ import type { NathApplication } from '@nathapp/nestjs-app';
 import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { ProviderCredentialsService } from '../../../src/fleet/provider-credentials/provider-credentials.service';
+import { PROVIDER_CREDENTIALS_CFG, type IProviderCredentialsConfig } from '../../../src/config/provider-credentials.config';
 import { MCP_OAUTH_PENDING_TTL_MS } from '../../../src/projects/mcp/oauth/mcp-oauth.constants';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
@@ -315,5 +316,80 @@ describeIntegration('thread-mcp US-009: MCP OAuth callback success (PG)', () => 
     }
 
     expect(await sessionOf(serverRow.id)).toBeNull();
+  }, TEST_TIMEOUT_MS);
+
+  /**
+   * Branch review B3 (US-010 AC-15): the vault can be switched off between Connect and the callback. The vault is
+   * genuinely disabled here — the booted config, not a spy — so the refusal comes from the real `assertEnabled`
+   * on the real secret store. It used to escape as a 503 the browser cannot act on; it is a refused sign-in.
+   */
+  it('B3: a callback reached with the vault disabled answers the refused redirect, not a 503', async () => {
+    const index = ++scenarios;
+    const project = await createProject(index);
+    const serverRow = await givenOAuthServer(project.id);
+    await givenPending(serverRow.id, project.id);
+    seams.finish.mockResolvedValueOnce(ENTRY);
+
+    const config = app.get<IProviderCredentialsConfig>(PROVIDER_CREDENTIALS_CFG);
+    const savedKey = config.encryptionKey;
+    config.encryptionKey = undefined;
+    let res: request.Response;
+    try {
+      expect(credentials.isEnabled()).toBe(false);
+      res = await callback(`code=c&state=${PENDING.state}`);
+    } finally {
+      config.encryptionKey = savedKey;
+    }
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe(
+      `/${project.slug}/settings?tab=project&mcpOAuth=failed&mcpOAuthError=refused&mcpServer=${serverRow.serverId}`,
+    );
+    // The pending row was consumed and nothing was written: no code exchange, no session.
+    expect(seams.finish).not.toHaveBeenCalled();
+    expect(await sessionOf(serverRow.id)).toBeNull();
+    expect(await db.projectMcpOAuthPending.count({ where: { state: PENDING.state } })).toBe(0);
+  }, TEST_TIMEOUT_MS);
+
+  /**
+   * Branch review B4: the callback redeems its pending row, exchanges the code (seconds) and only then locks the
+   * server row and upserts. A Disconnect completing inside that window used to be undone by the upsert. The
+   * Disconnect now advances the server's sign-in generation in the transaction that deletes the session, and the
+   * callback compares the generation it began under before it writes — so the paused callback answers `refused`
+   * and the server stays disconnected.
+   */
+  it('B4: a callback paused in its code exchange stores nothing after a Disconnect completes', async () => {
+    const index = ++scenarios;
+    const project = await createProject(index);
+    const serverRow = await givenOAuthServer(project.id);
+    await givenPending(serverRow.id, project.id);
+    // A connected session, so the Disconnect has one to delete and to audit.
+    await db.projectMcpOAuthSession.create({ data: { serverRowId: serverRow.id, status: 'connected' } });
+
+    let releaseExchange!: () => void;
+    const exchangeHeld = new Promise<void>((resolve) => { releaseExchange = resolve; });
+    let exchangeEntered!: () => void;
+    const entered = new Promise<void>((resolve) => { exchangeEntered = resolve; });
+    seams.finish.mockImplementationOnce(async () => {
+      exchangeEntered();
+      await exchangeHeld;
+      return ENTRY;
+    });
+
+    const pausedCallback = callback(`code=c&state=${PENDING.state}`).then((res) => res);
+    await entered;
+    await request(server()).delete(`/api/projects/${project.slug}/mcp-servers/${serverRow.serverId}/oauth`)
+      .set(auth()).expect(204);
+    releaseExchange();
+    const res = await pausedCallback;
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe(
+      `/${project.slug}/settings?tab=project&mcpOAuth=failed&mcpOAuthError=refused&mcpServer=${serverRow.serverId}`,
+    );
+    expect(await sessionOf(serverRow.id)).toBeNull();
+    // The Disconnect advanced the generation, which is the fence the paused callback compared against.
+    const stored = await db.projectMcpServer.findUniqueOrThrow({ where: { id: serverRow.id } });
+    expect(stored.oauthGeneration).toBe(1);
   }, TEST_TIMEOUT_MS);
 });

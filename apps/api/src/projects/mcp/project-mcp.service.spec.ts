@@ -43,6 +43,8 @@ const server = (over: Partial<ProjectMcpServer> = {}): ProjectMcpServer => ({
   pendingTools: [{
     name: 'fetch', reason: 'absent-from-lock', schemaHash: 'fedcba9876543210', description: '', at: '2026-12-23T09:00:00.000Z',
   }],
+  endpointChangedAt: null,
+  oauthGeneration: 0,
   createdAt: new Date('2026-12-23T09:00:00.000Z'),
   updatedAt: new Date('2026-12-23T09:00:00.000Z'),
   ...over,
@@ -77,7 +79,8 @@ function fixture(current: ProjectMcpServer | null) {
     resetSession: vi.fn(async () => null),
     deletePendingForServer: vi.fn(async () => 0),
     findSession: vi.fn(async () => null),
-    findConnectedByName: vi.fn(async () => null),
+    findSessions: vi.fn(async () => []),
+    findConnectedByNames: vi.fn(async () => new Map<string, string>()),
   };
   const instanceSecurity = { mcpPrivateHosts: vi.fn(async () => [] as string[]) };
   const service = new ProjectMcpService(
@@ -218,15 +221,54 @@ describe('ProjectMcpService.update — OAuth invalidation', () => {
 
   it('projects OAuth session state while static servers have null status', async () => {
     const { service, repository, oauth } = fixture(server({ authKind: 'oauth', oauthGrant: 'authorization_code' }));
-    oauth.findSession.mockResolvedValue({
+    oauth.findSessions.mockResolvedValue([{
       id: 'session', serverRowId: 'srv-1', status: 'connected', encryptedEntry: null,
       encryptedAccessToken: null, accessTokenFingerprint: null, accessTokenExpiresAt: null,
       lastError: null, connectedById: null, connectedAt: new Date('2026-12-01T00:00:00.000Z'),
       lastRefreshAt: null, lastAttemptAt: null, createdAt: new Date(), updatedAt: new Date(),
-    });
+    }]);
     repository.listByProject.mockResolvedValue([server({ authKind: 'oauth', oauthGrant: 'authorization_code' })]);
     const [dto] = await service.list('p1');
     expect(dto?.oauthStatus).toEqual({ state: 'connected', connectedByName: null, connectedAt: '2026-12-01T00:00:00.000Z', lastError: null });
+  });
+
+  /**
+   * Branch review M1: the status of a whole list is two queries, not one — or two — per server. A project at its
+   * server quota used to cost up to 400 extra queries for one settings page; the batched reads make it constant.
+   */
+  it('M1: reads every OAuth server\'s session and connector name in one query each', async () => {
+    const { service, repository, oauth } = fixture(null);
+    const servers = Array.from({ length: 5 }, (_, index) =>
+      server({ serverId: `docs-${index}`, id: `srv-${index}`, authKind: 'oauth', oauthGrant: 'authorization_code' }));
+    const staticServer = server({ serverId: 'static', id: 'srv-static', authKind: 'static', oauthGrant: null });
+    repository.listByProject.mockResolvedValue([...servers, staticServer]);
+    oauth.findSessions.mockResolvedValue(servers.map((row, index) => ({
+      id: `session-${index}`, serverRowId: row.id, status: 'connected' as const, encryptedEntry: null,
+      encryptedAccessToken: null, accessTokenFingerprint: null, accessTokenExpiresAt: null,
+      lastError: null, connectedById: 'user-1', connectedAt: null, lastRefreshAt: null, lastAttemptAt: null,
+      createdAt: new Date(), updatedAt: new Date(),
+    })));
+    oauth.findConnectedByNames.mockResolvedValue(new Map([['user-1', 'Ada']]));
+
+    const dtos = await service.list('p1');
+
+    expect(oauth.findSession).not.toHaveBeenCalled();
+    expect(oauth.findSessions).toHaveBeenCalledExactlyOnceWith(['srv-0', 'srv-1', 'srv-2', 'srv-3', 'srv-4']);
+    expect(oauth.findConnectedByNames).toHaveBeenCalledExactlyOnceWith(['user-1']);
+    expect(dtos.filter((dto) => dto.oauthStatus !== null)).toHaveLength(servers.length);
+    expect(dtos[0]?.oauthStatus?.connectedByName).toBe('Ada');
+    expect(dtos[servers.length]?.oauthStatus).toBeNull();
+  });
+
+  /** A project with no OAuth server queries no OAuth table at all. */
+  it('M1: a list of static servers performs no OAuth read', async () => {
+    const { service, repository, oauth } = fixture(null);
+    repository.listByProject.mockResolvedValue([server({ authKind: 'static', oauthGrant: null })]);
+
+    await service.list('p1');
+
+    expect(oauth.findSessions).not.toHaveBeenCalled();
+    expect(oauth.findConnectedByNames).not.toHaveBeenCalled();
   });
 });
 

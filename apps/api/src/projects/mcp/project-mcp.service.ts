@@ -50,24 +50,43 @@ export class ProjectMcpService {
     @Inject(PROJECT_MCP_OAUTH_REPOSITORY) private readonly oauthRepository: IProjectMcpOAuthRepository,
   ) {}
 
-  /** The project's servers, ordered by `serverId` (the read route's answer). */
+  /**
+   * The project's servers, ordered by `serverId` (the read route's answer).
+   *
+   * Branch review M1: the OAuth status of every OAuth server is read in two queries for the whole list — one for
+   * the sessions, one for the connectors' names — never one or two per server. With the project's server quota
+   * that is the difference between a constant read and up to 400 extra queries for one settings page.
+   */
   async list(projectId: string): Promise<ProjectMcpServerDto[]> {
     const servers = await this.repository.listByProject(projectId);
-    return Promise.all(servers.map(async (server) => {
-      const dto = ProjectMcpServerDto.from(server);
-      if (server.authKind !== 'oauth') return dto;
-      const session = await this.oauthRepository.findSession(server.id);
-      const connectedByName = session?.connectedById
-        ? await this.oauthRepository.findConnectedByName(session.connectedById)
-        : null;
+    const dtos = servers.map((server) => ProjectMcpServerDto.from(server));
+    const oauth = servers.filter((server) => server.authKind === 'oauth');
+    if (oauth.length === 0) return dtos;
+
+    const sessions = new Map(
+      (await this.oauthRepository.findSessions(oauth.map((server) => server.id)))
+        .map((session) => [session.serverRowId, session]),
+    );
+    const connectorIds = [...new Set(
+      [...sessions.values()].flatMap((session) => session.connectedById === null ? [] : [session.connectedById]),
+    )];
+    const names = await this.oauthRepository.findConnectedByNames(connectorIds);
+
+    for (const [index, server] of servers.entries()) {
+      if (server.authKind !== 'oauth') continue;
+      const session = sessions.get(server.id);
+      const dto = dtos[index];
+      if (dto === undefined) continue;
       dto.oauthStatus = {
         state: session?.status ?? 'not_connected',
-        connectedByName,
+        connectedByName: session?.connectedById === null || session?.connectedById === undefined
+          ? null
+          : names.get(session.connectedById) ?? null,
         connectedAt: session?.connectedAt?.toISOString() ?? null,
         lastError: session?.lastError ?? null,
       };
-      return dto;
-    }));
+    }
+    return dtos;
   }
 
   /**

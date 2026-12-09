@@ -19,6 +19,8 @@ import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { Logger } from '@nestjs/common';
 import { AppException } from '@nathapp/nestjs-common';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ProjectMcpOAuthController } from '../../../src/projects/mcp/oauth/project-mcp-oauth.controller';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { ProviderCredentialsService } from '../../../src/fleet/provider-credentials/provider-credentials.service';
@@ -48,6 +50,24 @@ const AUTHORIZATION_URL = 'https://auth.example.com/authorize?x=1';
 const SERVER_URL = 'https://mcp.example.com/mcp';
 /** A vault master key for this suite's boot: 64 hex characters, the shape `LocalSecretStore` requires. */
 const MASTER_KEY = 'abcdef0123456789'.repeat(4);
+
+/**
+ * Branch review B8: the refusal cases assert the error key, not only the status. `GlobalExceptionsFilter` renders
+ * `projects.<key>.<code>` from the API's own English catalog, so reading the catalog back here makes a swapped or
+ * generic refusal fail — which two 503s with different meanings could not do while both only said 503.
+ */
+function apiSentence(file: 'projects' | 'fleet', path: readonly string[]): string {
+  const catalog = JSON.parse(readFileSync(join(__dirname, `../../../src/i18n/en/${file}.json`), 'utf8')) as unknown;
+  const sentence = path.reduce<unknown>(
+    (node, segment) => (typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[segment] : undefined),
+    catalog,
+  );
+  if (typeof sentence !== 'string') throw new Error(`${file}: ${path.join('.')} is not a sentence`);
+  return sentence;
+}
+
+/** The message the API answers for `projects.<path…>` (or `fleet.<path…>`), read from the English catalog. */
+const refusal = (file: 'projects' | 'fleet', ...path: string[]): string => apiSentence(file, path);
 
 /** The pending nax-agent answers: secret-grade, and what the stored row must open to. */
 const PENDING = {
@@ -265,7 +285,9 @@ describeIntegration('thread-mcp US-007: MCP OAuth Connect (PG)', () => {
 
   it('US-008 refuses a server not held by the project before begin', async () => {
     const project = await createProject('mcp-oauth-missing-server', 'MMS');
-    await connect('mcp-oauth-missing-server', 'foreign').expect(404);
+    const res = await connect('mcp-oauth-missing-server', 'foreign').expect(404);
+    expect(res.body.ret).toBe(404);
+    expect(res.body.message).toBe(refusal('projects', 'mcpServerNotFound', '404'));
     expect(seams.begin).not.toHaveBeenCalled();
   }, TEST_TIMEOUT_MS);
 
@@ -278,7 +300,9 @@ describeIntegration('thread-mcp US-007: MCP OAuth Connect (PG)', () => {
     const row = await db.projectMcpServer.create({
       data: { projectId: project.id, serverId: 'docs', url: SERVER_URL, authKind, oauthGrant: grant },
     });
-    await connect(slug).expect(status);
+    const res = await connect(slug).expect(status);
+    // B8: the interactive refusal, not a configuration or vault one — all three are 400/503-class answers.
+    expect(res.body.message).toBe(refusal('projects', 'mcpOAuthNotInteractive', '400'));
     expect(seams.begin).not.toHaveBeenCalled();
     expect(await pendings(row.id)).toHaveLength(0);
   }, TEST_TIMEOUT_MS);
@@ -292,13 +316,18 @@ describeIntegration('thread-mcp US-007: MCP OAuth Connect (PG)', () => {
     const enabled = vi.spyOn(credentials, 'assertEnabled').mockImplementation(() => {
       throw new AppException(503, {}, 'fleet.providerCredentials.vaultOff', 503);
     });
-    await connect(slug).expect(400);
+    const res = await connect(slug).expect(400);
+    expect(res.body.message).toBe(refusal('projects', 'mcpOAuthNotInteractive', '400'));
     expect(enabled).not.toHaveBeenCalled();
     expect(seams.begin).not.toHaveBeenCalled();
     expect(await pendings(row.id)).toHaveLength(0);
     enabled.mockRestore();
   }, TEST_TIMEOUT_MS);
 
+  /**
+   * B8: two different configuration failures, two different keys. Both answer 503, so only the message tells a
+   * vault that is off from a `WEB_PUBLIC_URL` that is unset — and a swapped or generic refusal fails here.
+   */
   it('US-008 answers vault-off and missing-web-url refusals without beginning', async () => {
     const slug = `mcp-oauth-config-refusal-${begunCount++}`;
     const project = await createProject(slug, generatedKey(begunCount));
@@ -306,14 +335,20 @@ describeIntegration('thread-mcp US-007: MCP OAuth Connect (PG)', () => {
     const assertEnabled = vi.spyOn(credentials, 'assertEnabled').mockImplementation(() => {
       throw new AppException(503, {}, 'fleet.providerCredentials.vaultOff', 503);
     });
-    await connect(slug).expect(503);
+    const vaultOff = await connect(slug).expect(503);
+    expect(vaultOff.body.ret).toBe(503);
+    expect(vaultOff.body.message).toBe(apiSentence('fleet', ['providerCredentials', 'vaultOff', '503']));
     assertEnabled.mockRestore();
     const controller = app.get(ProjectMcpOAuthController, { strict: false });
     const emailConfig = (controller as unknown as { email: { webPublicUrl: string | null } }).email;
     const savedUrl = emailConfig.webPublicUrl;
     emailConfig.webPublicUrl = null;
     try {
-      await connect(slug).expect(503);
+      const noWebUrl = await connect(slug).expect(503);
+      expect(noWebUrl.body.ret).toBe(503);
+      expect(noWebUrl.body.message).toBe(apiSentence('projects', ['mcpOAuthWebUrlMissing', '503']));
+      // The two refusals are different keys: whichever way round they arrive, one message cannot stand for both.
+      expect(noWebUrl.body.message).not.toBe(vaultOff.body.message);
     } finally {
       emailConfig.webPublicUrl = savedUrl;
     }
@@ -331,10 +366,48 @@ describeIntegration('thread-mcp US-007: MCP OAuth Connect (PG)', () => {
     const row = await givenOAuthServer(project.id);
     const warn = vi.spyOn(Logger.prototype, 'warn').mockClear();
     seams.begin.mockImplementationOnce(implementation as never);
-    await connect(slug).expect(502);
+    const res = await connect(slug).expect(502);
+    // B8: an invalid authorization protocol is the same refusal as a failed discovery, and it is that one.
+    expect(res.body.ret).toBe(502);
+    expect(res.body.message).toBe(refusal('projects', 'mcpOAuthBeginFailed', '502'));
     expect(await pendings(row.id)).toHaveLength(0);
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  }, TEST_TIMEOUT_MS);
+
+  /**
+   * Branch review B1: OAuth discovery takes seconds, and a settings PATCH (`project.update`, approval-gated) can
+   * commit inside that window. The pending row would be created after the edit, so its `createdAt` would be newer
+   * than the new `endpointChangedAt` and the callback's fence would pass — connecting the new endpoint with the
+   * old endpoint's token. The begin's write now checks the versions it captured under the server row's lock, so
+   * nothing is stored and Connect answers the begin refusal.
+   */
+  it('B1: an endpoint edit during the begin stores no pending row and answers 502', async () => {
+    const project = await createProject('mcp-oauth-begin-race', 'MOR');
+    const row = await givenOAuthServer(project.id);
+    let releaseBegin!: () => void;
+    const beginHeld = new Promise<void>((resolve) => { releaseBegin = resolve; });
+    let beginEntered!: () => void;
+    const entered = new Promise<void>((resolve) => { beginEntered = resolve; });
+    seams.begin.mockImplementationOnce(async (input: BeginInput) => {
+      beginEntered();
+      await beginHeld;
+      return {
+        authorizationUrl: new URL(AUTHORIZATION_URL),
+        pending: { ...PENDING, state: `state-race-${++begunCount}`, serverUrl: input.serverUrl },
+      };
+    });
+
+    const pending502 = connect('mcp-oauth-begin-race').expect(502).then((res) => res);
+    await entered;
+    // The committed effect of a settings PATCH landing mid-begin: a new endpoint marker (and the PATCH's own
+    // pending purge).
+    await db.projectMcpServer.update({ where: { id: row.id }, data: { endpointChangedAt: new Date() } });
+    releaseBegin();
+    const res = await pending502;
+
+    expect(res.body.message).toBe(refusal('projects', 'mcpOAuthBeginFailed', '502'));
+    expect(await pendings(row.id)).toHaveLength(0);
   }, TEST_TIMEOUT_MS);
 
   it('AC-13: failed reconnect preserves the exact connected session snapshot', async () => {
@@ -370,6 +443,9 @@ describeIntegration('thread-mcp US-007: MCP OAuth Connect (PG)', () => {
 
     await request(server()).delete(`/api/projects/${project.slug}/mcp-servers/docs/oauth`).set(auth('root')).expect(204);
     expect(await db.projectMcpOAuthSession.findUnique({ where: { serverRowId: row.id } })).toBeNull();
+    // Branch review B4: the same transaction advances the sign-in generation, so a callback already exchanging
+    // its code cannot reconnect the server afterwards.
+    expect((await db.projectMcpServer.findUniqueOrThrow({ where: { id: row.id } })).oauthGeneration).toBe(1);
   }, TEST_TIMEOUT_MS);
 
   it('AC-3: disconnect deletes the server pending sign-in row', async () => {

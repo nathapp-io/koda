@@ -216,7 +216,12 @@ export class ProjectMcpOAuthService {
     }
 
     const now = (input.now ?? utcNow)();
-    await bookkeeping('project.mcp-oauth-pending', () =>
+    // Branch review B1: the flow is bound to the endpoint version and the sign-in generation the server had
+    // when this call read it. A PATCH (or a Disconnect) that committed while the begin ran makes that binding
+    // stale, and `createPending` then stores nothing — the browser was sent to authorize an endpoint the project
+    // no longer holds, so there is nothing worth redeeming. The refusal is the begin's own: the sign-in did not
+    // begin for the configuration Connect answered, and the caller can simply press it again.
+    const stored = await bookkeeping('project.mcp-oauth-pending', () =>
       this.repository.createPending({
         state: begun.pending.state,
         serverRowId: server.id,
@@ -224,8 +229,14 @@ export class ProjectMcpOAuthService {
         startedById: input.startedById,
         encryptedPending: this.credentials.sealSecret(JSON.stringify(begun.pending)).encryptedKey,
         expiresAt: new Date(now.getTime() + MCP_OAUTH_PENDING_TTL_MS),
+        endpointChangedAt: server.endpointChangedAt,
+        oauthGeneration: server.oauthGeneration,
       }),
     );
+    if (stored === null) {
+      this.logger.warn(`MCP OAuth sign-in for server row ${server.id} discarded: its configuration changed during the begin`);
+      throw new AppException(HttpStatus.BAD_GATEWAY, {}, 'projects.mcpOAuthBeginFailed', HttpStatus.BAD_GATEWAY);
+    }
 
     return { authorizationUrl: begun.authorizationUrl.href };
   }
@@ -274,11 +285,22 @@ export class ProjectMcpOAuthService {
       projectId: pending.projectId,
     });
     if (!decision.allowed) return refused('not_found');
-    if (server.endpointChangedAt !== null && server.endpointChangedAt.getTime() > pending.createdAt.getTime()) {
+    // Branch reviews B1 and B4: the sign-in is bound to the configuration it began under, and to the sign-in
+    // generation of that moment. Both are compared by value under the server row's lock again below, so a
+    // settings PATCH or a Disconnect that commits between this read and the session write still refuses.
+    if (!sameBinding(server, pending)) return refused('refused');
+
+    // Branch review B3: the vault can be switched off between Connect and the callback, and `openSecret` refuses
+    // with its 503 before it even looks at the ciphertext. A callback that cannot reach its own sealed state is
+    // a refused sign-in, exactly like one that does not decrypt: the pending row is already consumed, and the
+    // browser is sent to the fixed refusal rather than a 503 it cannot act on.
+    let signIn: McpOAuthPendingSignIn | null;
+    try {
+      signIn = this.openedPending(pending);
+    } catch (error) {
+      this.logger.warn(error instanceof Error ? error.message : 'MCP OAuth pending sign-in could not be opened');
       return refused('refused');
     }
-
-    const signIn = this.openedPending(pending);
     if (signIn === null) return refused('refused');
 
     let entry: McpOAuthStoredEntry;
@@ -315,14 +337,10 @@ export class ProjectMcpOAuthService {
     const connected = await this.audit.audited(
       async () => {
         // Match PATCH's server-row lock ordering: whichever transaction gets this row first wins. If PATCH
-        // committed while OAuth was exchanging the code, its newer marker prevents this stale session write.
+        // committed while OAuth was exchanging the code, its newer marker prevents this stale session write —
+        // and if a Disconnect committed, the generation it advanced does the same (branch review B4).
         const current = await this.servers.lockByServerId(pending.projectId, server.serverId);
-        if (
-          current === null ||
-          (current.endpointChangedAt !== null && current.endpointChangedAt.getTime() > pending.createdAt.getTime())
-        ) {
-          return null;
-        }
+        if (current === null || !sameBinding(current, pending)) return null;
         return this.repository.upsertSession(server.id, {
           status: 'connected',
           encryptedEntry: sealedEntry,
@@ -348,8 +366,14 @@ export class ProjectMcpOAuthService {
   }
 
   /**
-   * Removes koda's OAuth state for a project server. The audited transaction makes session deletion, pending
-   * cleanup and its audit entry atomic; when there was no session, pending cleanup is bookkeeping only.
+   * Removes koda's OAuth state for a project server. The audited transaction makes the sign-in generation advance,
+   * session deletion, pending cleanup and its audit entry atomic; when there was no session, pending cleanup is
+   * bookkeeping only.
+   *
+   * Branch review B4: the generation is advanced in every case, first in the transaction. A callback that already
+   * redeemed its pending row and is exchanging the code reads that generation under the server row's lock before
+   * it upserts, so it refuses instead of reconnecting a server this call just disconnected. Taking the server row
+   * first is also the order the callback takes it, so a Disconnect and a finishing callback cannot deadlock.
    */
   async disconnect(projectId: string, serverId: string): Promise<void> {
     const server = await this.servers.findByServerId(projectId, serverId);
@@ -357,6 +381,10 @@ export class ProjectMcpOAuthService {
 
     const deletedSession = await this.audit.audited(
       async () => {
+        // The fence first, so the server row is locked before the session row — the order the callback takes.
+        // Bookkeeping, because a generation counter is not a domain write: the entry below describes the session
+        // this call removed, and a Disconnect of a server with no session removes nothing at all.
+        await bookkeeping('project.mcp-oauth-pending', () => this.servers.bumpOAuthGeneration(server.id));
         const deleted = await this.repository.deleteSession(server.id);
         if (deleted) await this.repository.deletePendingForServer(server.id);
         return deleted;
@@ -429,6 +457,18 @@ export class ProjectMcpOAuthService {
 
 /** The system clock. */
 const utcNow = (): Date => new Date();
+
+/**
+ * Branch reviews B1 and B4: whether a server still holds the configuration and the sign-in generation the
+ * pending row was begun under. Timestamps compare by value, so a marker the settings PATCH rewrote is a
+ * difference — and because the row is read under `FOR UPDATE` at the write, the comparison cannot pass on a
+ * snapshot taken before the edit committed.
+ */
+function sameBinding(server: ProjectMcpServer, pending: ProjectMcpOAuthPending): boolean {
+  const current = server.endpointChangedAt?.getTime() ?? null;
+  const captured = pending.endpointChangedAt?.getTime() ?? null;
+  return current === captured && server.oauthGeneration === pending.oauthGeneration;
+}
 
 /** Whether a parsed pending row holds the flow nax-agent needs to exchange the code. */
 function isPendingSignIn(value: unknown): value is McpOAuthPendingSignIn {

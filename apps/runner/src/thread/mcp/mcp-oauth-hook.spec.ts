@@ -131,4 +131,51 @@ describe('createProjectMcpOAuthHook', () => {
     // The rejected token is gone: the next read asks koda afresh rather than replaying what the server refused.
     expect(await hook.token()).toBe('at-2');
   });
+
+  /**
+   * Branch review B2: `token()` is read before every request, and each read asks koda. A grant that lapsed, a
+   * Disconnect or a replacement sign-in is known to the runner's lease-aware cache first, so caching the bytes in
+   * this closure would keep the session working on a token the project has already let go — and only the MCP
+   * server's own 401 would ever say so.
+   */
+  test('B2: every ordinary read consults the lookup, so a lapsed grant is seen at the next request', async () => {
+    const l = lookup(KEY('at-1', 'f1'), KEY('at-2', 'f2'));
+    const hook = createProjectMcpOAuthHook('docs', l.tokens);
+
+    expect(await hook.token()).toBe('at-1');
+    expect(await hook.token()).toBe('at-2');
+
+    expect(l.calls).toEqual([
+      { serverId: 'docs', refused: false },
+      { serverId: 'docs', refused: false },
+    ]);
+  });
+
+  test('B2: a sign-out between requests rejects the next read with McpAuthRequiredError', async () => {
+    const l = lookup(KEY('at-1', 'f1'), { kind: 'sign_in_required' });
+    const hook = createProjectMcpOAuthHook('docs', l.tokens);
+    expect(await hook.token()).toBe('at-1');
+
+    const error = await rejection(hook.token());
+
+    expect(error).toBeInstanceOf(McpAuthRequiredError);
+    expect((error as Error).message).toBe('sign-in required: connect it in the project settings (MCP servers)');
+  });
+
+  test('B2: the renewed token is consumed by the retried request, and the one after it asks koda again', async () => {
+    const l = lookup(KEY('at-1', 'f1'), KEY('at-2', 'f2'), KEY('at-3', 'f3'));
+    const hook = createProjectMcpOAuthHook('docs', l.tokens);
+    await hook.token();
+
+    await hook.onUnauthorized?.(unauthorized());
+    expect(await hook.token()).toBe('at-2');
+    // The next ordinary request is not served the renewal from memory: it asks koda, which knows the lease.
+    expect(await hook.token()).toBe('at-3');
+
+    expect(l.calls).toEqual([
+      { serverId: 'docs', refused: false },
+      { serverId: 'docs', refused: true },
+      { serverId: 'docs', refused: false },
+    ]);
+  });
 });

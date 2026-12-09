@@ -42,9 +42,15 @@
     "-2": "MCP 工具批准请求无效",
     "400": "MCP 工具批准请求无效"
   },
-  "mcpOAuthNotInteractive": "OAuth 登录必须在浏览器中完成",
-  "mcpOAuthWebUrlMissing": "未配置网站 URL，无法进行 OAuth 登录",
-  "mcpOAuthBeginFailed": "无法开始 MCP OAuth 登录",
+  "mcpOAuthNotInteractive": {
+    "400": "OAuth 登录必须在浏览器中完成"
+  },
+  "mcpOAuthWebUrlMissing": {
+    "503": "未配置网站 URL，无法进行 OAuth 登录"
+  },
+  "mcpOAuthBeginFailed": {
+    "502": "无法开始 MCP OAuth 登录"
+  },
   "404": "未找到项目",
   "409": "项目 {field} 已被使用",
   "-2": "验证错误",
