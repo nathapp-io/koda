@@ -42,6 +42,9 @@
     "-2": "Invalid MCP tool approval request",
     "400": "Invalid MCP tool approval request"
   },
+  "mcpOAuthNotInteractive": "OAuth sign-in must be completed in a browser",
+  "mcpOAuthWebUrlMissing": "OAuth sign-in is unavailable because the web URL is not configured",
+  "mcpOAuthBeginFailed": "Could not begin MCP OAuth sign-in",
   "404": "Project not found",
   "409": "Project {field} is already in use",
   "-2": "Validation error",

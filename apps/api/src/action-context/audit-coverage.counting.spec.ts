@@ -1,4 +1,4 @@
-import { currentAuditScope, openAuditScope } from './audit-coverage';
+import { bookkeeping, currentAuditScope, openAuditScope } from './audit-coverage';
 import { runWithActor } from './action-context';
 import { ContextlessWriteError, contextlessWriteHandler, type GuardedOperationParams } from './contextless-write';
 
@@ -63,6 +63,22 @@ describe('contextlessWriteHandler audit coverage counting', () => {
     await expect(runWithActor(actor, () => openAuditScope('POST /tickets', async () =>
       handler({ model: 'Ticket', operation: 'update', args: {}, query: async () => result }),
     ))).resolves.toBe(result);
+  });
+
+  it('US-003 AC-10: permits pending OAuth bookkeeping writes inside a throw-mode audit scope', async () => {
+    const query = vi.fn(async () => ({ id: 'pending' }));
+    await runWithActor(actor, () => openAuditScope('POST /projects/p/mcp/oauth/connect', async () =>
+      bookkeeping('project.mcp-oauth-pending', () => handler({ model: 'ProjectMcpOAuthPending', operation: 'create', args: {}, query })),
+    ));
+    expect(query).toHaveBeenCalledOnce();
+  });
+
+  it('US-003 AC-11: permits runner OAuth token bookkeeping writes inside a throw-mode audit scope', async () => {
+    const query = vi.fn(async () => ({ id: 'session' }));
+    await runWithActor(actor, () => openAuditScope('POST /fleet/runner/sync', async () =>
+      bookkeeping('runner.mcp-oauth-token', () => handler({ model: 'ProjectMcpOAuthSession', operation: 'update', args: {}, query })),
+    ));
+    expect(query).toHaveBeenCalledOnce();
   });
 
   it('AC-9: preserves the context-less throw path without running the query', async () => {

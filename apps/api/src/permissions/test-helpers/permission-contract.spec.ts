@@ -9,6 +9,7 @@ describe('permission contract checker', () => {
     'fleet.job.shell.escalate',
     'fleet.budget.override',
     'fleet.flow.start',
+    'project.mcp.connect',
     // thread-images US-004 declared the two upload routes, so neither upload key is pending any more.
   ]);
   const requires = (keys: readonly string[], enforcedBy: 'guard' | 'service' = 'guard'): RequiresMetadata => ({

@@ -44,6 +44,8 @@ export const BOOKKEEPING_REASONS = {
   'auth.two-factor-challenge': 'The creation of a password-proved sign-in or enrollment challenge and the mark that spends it when sign-in completes; the session that completion issues is `auth.session-start` bookkeeping.',
   'auth.two-factor-setup': 'The pending TOTP secret a password-confirmed account setup (or public enrollment) writes; the code that completes the enrollment records its own entry.',
   'auth.password-reset-request': 'A password reset token and its email schedule row, written for a public request that records no audit entry so it cannot reveal whether the address has an account.',
+  'project.mcp-oauth-pending': "A begun MCP OAuth sign-in's pending row: created at Connect, purged when expired or over the per-server cap, and removed single-use at the callback or at a Disconnect of a server with no session.",
+  'runner.mcp-oauth-token': "A project MCP server's OAuth session tokens refreshed or minted for a runner's key request, the attempt time, and the session marked sign-in required when the refresh or mint is refused.",
 } as const;
 
 export type BookkeepingReason = keyof typeof BOOKKEEPING_REASONS;

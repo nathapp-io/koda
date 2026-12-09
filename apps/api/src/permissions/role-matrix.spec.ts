@@ -221,7 +221,7 @@ describe('the seeded-role allow/deny matrix', () => {
 
     for (const row of rows) {
       expect(Object.keys(row.cells)).toEqual(PERMISSION_CATALOG.map((entry) => entry.key));
-      expect(Object.keys(row.cells)).toHaveLength(267);
+      expect(Object.keys(row.cells)).toHaveLength(268);
     }
   });
 
@@ -241,6 +241,18 @@ describe('the seeded-role allow/deny matrix', () => {
     expect(PINNED_CELLS.map((cell) => cell.reason)).toEqual([...PINNED_REASONS]);
     expect(readPinned(matrix)).toEqual([...PINNED_REASONS]);
     expect(readPinned(readCommittedMatrix())).toEqual([...PINNED_REASONS]);
+  });
+
+  it('US-003 AC-8/9: project-admin can connect MCP OAuth and developer cannot', async () => {
+    expect(matrix['project-admin']['project.mcp.connect'][1]).toBe('granted');
+    expect(matrix.developer['project.mcp.connect'][1]).toBe('not-granted');
+    const projectAdmin = rows.find(({ roleKey }) => roleKey === 'project-admin');
+    const developer = rows.find(({ roleKey }) => roleKey === 'developer');
+    if (!projectAdmin || !developer) throw new Error('Expected seeded permission roles');
+    await expect(projectAdmin.service.can(projectAdmin.principal, 'project.mcp.connect', { projectId: PROJECT_ID }))
+      .resolves.toMatchObject({ allowed: true });
+    await expect(developer.service.can(developer.principal, 'project.mcp.connect', { projectId: PROJECT_ID }))
+      .resolves.toMatchObject({ allowed: false });
   });
 
   it('US-009 AC-2: the developer system role includes flow answer', () => {

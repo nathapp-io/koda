@@ -53,6 +53,8 @@ const EXPECTED_REASON_IDS = [
   'auth.two-factor-challenge',
   'auth.two-factor-setup',
   'auth.password-reset-request',
+  'project.mcp-oauth-pending',
+  'runner.mcp-oauth-token',
 ] as const;
 
 const EXPECTED_UNAUDITED_SURFACES = [
