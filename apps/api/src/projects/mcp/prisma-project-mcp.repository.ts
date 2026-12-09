@@ -146,6 +146,14 @@ export class PrismaProjectMcpRepository
   }
 
   /**
+   * The row-id read the callback needs (thread-mcp US-009): a redeemed pending row names the server row, and the
+   * redirect it answers needs the project's own name for the server. The generic base supplies the query.
+   */
+  async findByRowId(serverRowId: string): Promise<ProjectMcpServer | null> {
+    return await this.findById(serverRowId);
+  }
+
+  /**
    * Review B2: the row an update compares against is read under `SELECT … FOR UPDATE`, inside the caller's
    * `txManager.run`. Two PATCHes of one server therefore serialise: the second one's "did the endpoint change"
    * decision is taken on the state the first one committed, and no approval can slip between the read and the write.

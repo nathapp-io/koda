@@ -2,13 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
 import { McpOAuthSignInError } from '@nathapp/nax-agent/mcp';
 import { AppException, NotFoundAppException } from '@nathapp/nestjs-common';
+import type { AuditRecorder } from '../../../audit/audit-recorder.service';
+import type { KodaPrincipal } from '../../../auth/principal/koda-principal.types';
 import type { InstanceSecurityService } from '../../../auth/two-factor/instance-security.service';
 import type { ProviderCredentialsService } from '../../../fleet/provider-credentials/provider-credentials.service';
+import type { PermissionService } from '../../../permissions/permission.service';
+import type { ProjectAccessService } from '../../project-access.service';
 import {
   type IProjectMcpOAuthRepository,
   type IProjectMcpServerRepository,
   type NewProjectMcpOAuthPending,
+  type ProjectMcpOAuthPending,
   type ProjectMcpOAuthSession,
+  type ProjectMcpOAuthSessionWrite,
   type ProjectMcpServer,
 } from '../project-mcp.domain';
 import { MCP_OAUTH_CLIENT_NAME, MCP_OAUTH_PENDING_TTL_MS } from './mcp-oauth.constants';
@@ -29,12 +35,14 @@ const seams = vi.hoisted(() => ({
     (privateHosts: readonly string[]) => ({ taggedFetchFor: privateHosts }) as unknown as typeof fetch,
   ),
   begin: vi.fn(),
+  finish: vi.fn(),
 }));
 
 vi.mock('./mcp-oauth-fetch', () => ({ createMcpOAuthFetch: seams.createFetch }));
 vi.mock('@nathapp/nax-agent/mcp', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@nathapp/nax-agent/mcp')>()),
   beginMcpOAuthSignIn: seams.begin,
+  finishMcpOAuthSignIn: seams.finish,
 }));
 
 const SERVER_URL = 'https://mcp.example.com/mcp';
@@ -116,6 +124,9 @@ describe('ProjectMcpOAuthService.connect', () => {
     oauth as unknown as IProjectMcpOAuthRepository,
     instanceSecurity as unknown as InstanceSecurityService,
     credentials as unknown as ProviderCredentialsService,
+    { findSlugById: vi.fn() } as unknown as ProjectAccessService,
+    { can: vi.fn() } as unknown as PermissionService,
+    { audited: vi.fn() } as unknown as AuditRecorder,
   );
 
   /** The input the one begin call of a test received. */
@@ -271,5 +282,114 @@ describe('ProjectMcpOAuthService.connect', () => {
     expect((error as AppException).prefix).toBe('projects.mcpOAuthWebUrlMissing');
     expect((error as AppException).httpStatus).toBe(503);
     expect(seams.begin).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * thread-mcp US-009 — the callback's finish seam, without a database.
+ *
+ * The one thing a DB-backed spec cannot prove is *which* fetch the service handed nax-agent: a real
+ * `createMcpOAuthFetch` is a closure over the instance allowlist, so the spec mocks the factory and compares the
+ * object identity. Everything else here — the repositories, the vault, the project read, the permission check and
+ * the audited transaction — is a plain stub.
+ */
+describe('ProjectMcpOAuthService.finish', () => {
+  const servers = {
+    findByRowId: vi.fn<(serverRowId: string) => Promise<ProjectMcpServer | null>>(),
+  };
+  const oauth = {
+    takePending: vi.fn<(state: string) => Promise<ProjectMcpOAuthPending | null>>(),
+    upsertSession: vi.fn<(serverRowId: string, write: ProjectMcpOAuthSessionWrite) => Promise<unknown>>(),
+  };
+  const instanceSecurity = { mcpPrivateHosts: vi.fn<() => Promise<string[]>>() };
+  /** The vault as the service sees it: a reversible, tagged seal, so a test can open what was stored. */
+  const credentials = {
+    sealSecret: vi.fn((plaintext: string) => ({
+      encryptedKey: `sealed:${plaintext}`,
+      fingerprint: `fp:${plaintext}`,
+    })),
+    openSecret: vi.fn((encryptedKey: string) =>
+      encryptedKey.startsWith('sealed:') ? encryptedKey.slice('sealed:'.length) : null,
+    ),
+    assertEnabled: vi.fn(),
+  };
+  const access = { findSlugById: vi.fn<(projectId: string) => Promise<string | null>>() };
+  const permissions = { can: vi.fn() };
+  /** The audited transaction, as the service uses it: the work runs, then the entries are derived from it. */
+  const audit = {
+    audited: vi.fn(async (fn: () => Promise<unknown>, entriesOf: (result: unknown) => unknown) => {
+      const result = await fn();
+      entriesOf(result);
+      return result;
+    }),
+  };
+
+  const service = new ProjectMcpOAuthService(
+    servers as unknown as IProjectMcpServerRepository,
+    oauth as unknown as IProjectMcpOAuthRepository,
+    instanceSecurity as unknown as InstanceSecurityService,
+    credentials as unknown as ProviderCredentialsService,
+    access as unknown as ProjectAccessService,
+    permissions as unknown as PermissionService,
+    audit as unknown as AuditRecorder,
+  );
+
+  /** The begun sign-in the pending row holds, sealed the way Connect seals it. */
+  const pendingRow: ProjectMcpOAuthPending = {
+    id: 'pending-1',
+    state: PENDING.state,
+    serverRowId: 'server-row-1',
+    projectId: 'project-1',
+    startedById: 'user-1',
+    encryptedPending: `sealed:${JSON.stringify(PENDING)}`,
+    expiresAt: new Date(0),
+    createdAt: new Date(0),
+  };
+
+  /** The entry nax-agent answers for a finished sign-in. */
+  const ENTRY = {
+    url: SERVER_URL,
+    redirectUri: REDIRECT_URI,
+    tokens: { access_token: 'at-1', refresh_token: 'rt-1', expires_in: 3600 },
+    savedAt: new Date(0).toISOString(),
+  };
+
+  const principal = { actorType: 'user', id: 'user-1' } as unknown as KodaPrincipal;
+
+  /** The input the one finish call of a test received. */
+  const finishInput = (): { pending: unknown; callback: unknown; clientName: string; fetch: unknown } =>
+    seams.finish.mock.calls[0]?.[0] as never;
+
+  const finish = (over: Partial<Parameters<ProjectMcpOAuthService['finish']>[0]> = {}) =>
+    service.finish({ principal, callback: { code: 'c', state: PENDING.state }, ...over });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    servers.findByRowId.mockResolvedValue(serverOf());
+    oauth.takePending.mockResolvedValue(pendingRow);
+    oauth.upsertSession.mockResolvedValue(sessionOf());
+    instanceSecurity.mcpPrivateHosts.mockResolvedValue(['mcp.lan']);
+    access.findSlugById.mockResolvedValue('project-one');
+    permissions.can.mockResolvedValue({ allowed: true, reason: 'granted' });
+    seams.finish.mockResolvedValue(ENTRY);
+  });
+
+  it('AC-9: passes the fetch built for the instance MCP private hosts', async () => {
+    await finish();
+
+    expect(instanceSecurity.mcpPrivateHosts).toHaveBeenCalledTimes(1);
+    expect(seams.createFetch).toHaveBeenCalledExactlyOnceWith(['mcp.lan']);
+    expect(finishInput().fetch).toBe(seams.createFetch.mock.results[0]?.value);
+  });
+
+  it('finishes with the opened pending, the callback and the client name', async () => {
+    await finish();
+
+    expect(credentials.openSecret).toHaveBeenCalledWith(pendingRow.encryptedPending);
+    expect(finishInput()).toMatchObject({
+      pending: PENDING,
+      callback: { code: 'c', state: PENDING.state },
+      clientName: MCP_OAUTH_CLIENT_NAME,
+    });
   });
 });

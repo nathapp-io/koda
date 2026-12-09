@@ -11,6 +11,7 @@ import { ProjectMcpRouteCommands } from './project-mcp-route.commands';
 import { ProjectMcpServersController } from './project-mcp-servers.controller';
 import { ProjectMcpService } from './project-mcp.service';
 import { PrismaProjectMcpOAuthRepository } from './oauth/prisma-project-mcp-oauth.repository';
+import { McpOAuthCallbackController } from './oauth/mcp-oauth-callback.controller';
 import { ProjectMcpOAuthController } from './oauth/project-mcp-oauth.controller';
 import { ProjectMcpOAuthService } from './oauth/project-mcp-oauth.service';
 
@@ -29,8 +30,10 @@ import { ProjectMcpOAuthService } from './oauth/project-mcp-oauth.service';
  *
  * thread-mcp US-007 adds the second controller, `ProjectMcpOAuthController`, on the same
  * `projects/:slug/mcp-servers` prefix: Connect begins a sign-in, and the callback and Disconnect that
- * complete or undo it are the later stories' routes on the same controller. `ProjectMcpOAuthService` is
- * provided but not exported — the module's public face stays `ProjectMcpService`.
+ * complete or undo it are the later stories' routes. thread-mcp US-009 adds the third,
+ * `McpOAuthCallbackController`, on its own `mcp-oauth` prefix — the browser's return leg is not project-scoped
+ * in its URL, because the state it redeems is what names the project. `ProjectMcpOAuthService` is provided but
+ * not exported — the module's public face stays `ProjectMcpService`.
  */
 @Module({
   imports: [
@@ -41,7 +44,7 @@ import { ProjectMcpOAuthService } from './oauth/project-mcp-oauth.service';
     ProviderCredentialsModule,
     TwoFactorModule,
   ],
-  controllers: [ProjectMcpServersController, ProjectMcpOAuthController],
+  controllers: [ProjectMcpServersController, ProjectMcpOAuthController, McpOAuthCallbackController],
   providers: [
     PrismaProjectMcpRepository,
     { provide: PROJECT_MCP_REPOSITORY, useExisting: PrismaProjectMcpRepository },

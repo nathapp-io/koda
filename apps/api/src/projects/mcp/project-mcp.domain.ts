@@ -206,6 +206,11 @@ export interface IProjectMcpServerRepository {
   /** One server by its project name, or null. */
   findByServerId(projectId: string, serverId: string): Promise<ProjectMcpServer | null>;
   /**
+   * One server by its row id, or null. The callback's lookup (thread-mcp US-009): the pending row it redeems
+   * names the server row, and the redirect it builds needs the server's project name.
+   */
+  findByRowId(serverRowId: string): Promise<ProjectMcpServer | null>;
+  /**
    * One server by its project name, read under `SELECT … FOR UPDATE` — the row a comparison is taken on,
    * inside the caller's `txManager.run`. Null when the project has no such server.
    */

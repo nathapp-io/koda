@@ -16320,6 +16320,62 @@
         ]
       }
     },
+    "/api/mcp-oauth/callback": {
+      "get": {
+        "operationId": "McpOAuthCallbackController_callback",
+        "parameters": [
+          {
+            "name": "error",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iss",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "The project settings tab, with mcpOAuth=connected, or mcpOAuth=failed and a mcpOAuthError from a fixed set"
+          },
+          "401": {
+            "description": "No signed-in session"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Complete a project MCP server OAuth sign-in (project.mcp.connect)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/fleet/runner/jobs/{jobId}/tools/{name}": {
       "post": {
         "operationId": "RunnerToolController_call",

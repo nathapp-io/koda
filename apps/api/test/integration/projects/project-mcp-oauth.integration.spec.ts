@@ -29,9 +29,15 @@ import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/h
 import { expectGuardActive, fixtureDb } from '../../helpers/action-context';
 
 /** The stubbed nax-agent begin seam: no authorization server is reached by this file. */
-const seams = vi.hoisted(() => ({ begin: vi.fn() }));
+const seams = vi.hoisted(() => ({ begin: vi.fn(), finish: vi.fn() }));
 
-vi.mock('@nathapp/nax-agent/mcp', () => ({ beginMcpOAuthSignIn: seams.begin }));
+// The finish seam is stubbed beside the begin one: the OAuth service binds both when it loads, so a partial
+// mock without it would fail this file at import (thread-mcp US-009 added the second seam).
+vi.mock('@nathapp/nax-agent/mcp', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@nathapp/nax-agent/mcp')>()),
+  beginMcpOAuthSignIn: seams.begin,
+  finishMcpOAuthSignIn: seams.finish,
+}));
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;

@@ -53,6 +53,16 @@ export class ProjectAccessService {
   }
 
   /**
+   * The project's slug, for a redirect built outside a route that carries one (the MCP OAuth callback,
+   * thread-mcp US-009), or null when the project is gone or soft-deleted. Display only: it decides nothing, and
+   * the caller that needs access asks {@link resolveMembership} for it.
+   */
+  async findSlugById(projectId: string): Promise<string | null> {
+    const project = await this.projectRepo.findLiveById(projectId);
+    return project?.slug ?? null;
+  }
+
+  /**
    * Thin wrapper over PrismaProjectRepository.findMembershipRole: a project's raw membership role for a
    * display-only read (the workspace thread stream). It decides no access — that is `resolveMembership`'s
    * 403 on `project.read`.

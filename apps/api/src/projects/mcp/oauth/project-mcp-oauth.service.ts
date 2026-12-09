@@ -1,15 +1,20 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { AppException, NotFoundAppException } from '@nathapp/nestjs-common';
-import { beginMcpOAuthSignIn } from '@nathapp/nax-agent/mcp';
+import { beginMcpOAuthSignIn, finishMcpOAuthSignIn } from '@nathapp/nax-agent/mcp';
 import { bookkeeping } from '../../../action-context/audit-coverage';
+import { AuditRecorder } from '../../../audit/audit-recorder.service';
+import type { KodaPrincipal } from '../../../auth/principal/koda-principal.types';
 import { InstanceSecurityService } from '../../../auth/two-factor/instance-security.service';
 import { ProviderCredentialsService } from '../../../fleet/provider-credentials/provider-credentials.service';
+import { PermissionService } from '../../../permissions/permission.service';
+import { ProjectAccessService } from '../../project-access.service';
 import {
   PROJECT_MCP_OAUTH_REPOSITORY,
   PROJECT_MCP_REPOSITORY,
   type IProjectMcpOAuthRepository,
   type IProjectMcpServerRepository,
   type ProjectMcpOAuthGrant,
+  type ProjectMcpOAuthPending,
   type ProjectMcpServer,
 } from '../project-mcp.domain';
 import { createMcpOAuthFetch } from './mcp-oauth-fetch';
@@ -21,13 +26,13 @@ import {
 } from './mcp-oauth.constants';
 
 /* ---------------------------------------------------------------------------------------------------------
- * The nax-agent begin seam, declared here.
+ * The nax-agent sign-in seam, declared here.
  *
  * These are the shapes nax-agent's `@nathapp/nax-agent/mcp` entry documents (`McpOAuthConfig`,
- * `McpOAuthEntry`, `McpOAuthPendingSignIn`, `McpOAuthBeginInput`, `McpOAuthBegun`). They are restated
- * rather than imported because that package's declaration files re-export through its own `#src/*`
- * import map, which this app's `moduleResolution: node` cannot follow — the symbols would arrive as
- * `any`, and a hand-written `oauth` payload would then be unchecked. The cast below is the one place the
+ * `McpOAuthEntry`, `McpOAuthPendingSignIn`, `McpOAuthBeginInput`, `McpOAuthBegun`, `McpOAuthFinishInput`).
+ * They are restated rather than imported because that package's declaration files re-export through its own
+ * `#src/*` import map, which this app's `moduleResolution: node` cannot follow — the symbols would arrive as
+ * `any`, and a hand-written `oauth` payload would then be unchecked. The casts below are the one place the
  * two meet: everything the API builds is checked against these types first.
  * ------------------------------------------------------------------------------------------------------ */
 
@@ -77,8 +82,29 @@ export interface McpOAuthBegun {
   pending: McpOAuthPendingSignIn;
 }
 
-/** The begin seam, typed as above. nax-agent's own signature is the same one. */
+/** One callback's query, as the browser carried it back from the authorization server. */
+export interface McpOAuthCallbackQuery {
+  code?: string;
+  state?: string;
+  iss?: string;
+  error?: string;
+}
+
+/** Everything one finish needs: the flow the callback redeems, and the query it arrived with. */
+export interface McpOAuthFinishInput {
+  pending: McpOAuthPendingSignIn;
+  oauth?: McpOAuthSignInSettings;
+  clientName: string;
+  callback: McpOAuthCallbackQuery;
+  /** The host's address-guarded fetch, never the global one. */
+  fetch: typeof fetch;
+  signal?: AbortSignal;
+  now?: () => Date;
+}
+
+/** The begin and the finish seams, typed as above. nax-agent's own signatures are the same ones. */
 const beginSignIn = beginMcpOAuthSignIn as (input: McpOAuthBeginInput) => Promise<McpOAuthBegun>;
+const finishSignIn = finishMcpOAuthSignIn as (input: McpOAuthFinishInput) => Promise<McpOAuthStoredEntry>;
 
 /** The connect a route hands over. `webPublicUrl` is read from config by the route, never from the environment. */
 export interface ConnectProjectMcpOAuthInput {
@@ -98,6 +124,25 @@ export interface ProjectMcpOAuthConnectAnswer {
 }
 
 /**
+ * Why a callback did not connect the server, from a fixed set (spec §"The callback redirects"): a state that
+ * cannot be redeemed, a browser signed in as someone else, a sign-in this user may no longer complete, and a
+ * finish the authorization server (or the vault) refused. Never an authorization server's own text.
+ */
+export type ProjectMcpOAuthCallbackError = 'expired' | 'wrong_user' | 'refused' | 'not_found';
+
+/** The callback a route hands over: the signed-in browser, and the query it came back with. */
+export interface FinishProjectMcpOAuthInput {
+  /** The browser's principal. The callback only completes the sign-in its own starting user began. */
+  principal: KodaPrincipal;
+  callback: McpOAuthCallbackQuery;
+}
+
+/** Where the callback sends the browser next: a relative `Location`, which the web app resolves itself. */
+export interface ProjectMcpOAuthCallbackAnswer {
+  location: string;
+}
+
+/**
  * thread-mcp US-007 — the OAuth sign-in of a project MCP server.
  *
  * The module's OAuth face. {@link connect} begins one browser sign-in and stores the flow it must resume:
@@ -106,9 +151,12 @@ export interface ProjectMcpOAuthConnectAnswer {
  * (it carries the PKCE verifier, so it is secret-grade) and expires it after
  * {@link MCP_OAUTH_PENDING_TTL_MS}.
  *
- * The pending row is bookkeeping, not a domain write: beginning a sign-in changes nothing a user can see,
- * the callback and the Disconnect record the entries (`.nax/rules/api-data.md`'s audit-coverage rule), so
- * the insert runs under `bookkeeping('project.mcp-oauth-pending')` and the route records nothing.
+ * {@link finish} redeems that flow (thread-mcp US-009): it takes the pending row, checks the browser and the
+ * key, exchanges the code through nax-agent and stores the session it answers, in one audited transaction.
+ *
+ * The pending row is bookkeeping, not a domain write: beginning or redeeming a sign-in changes nothing a user
+ * can see, the session the callback writes records the entry (`.nax/rules/api-data.md`'s audit-coverage rule),
+ * so the pending writes run under `bookkeeping('project.mcp-oauth-pending')` and only the session is audited.
  */
 @Injectable()
 export class ProjectMcpOAuthService {
@@ -119,6 +167,9 @@ export class ProjectMcpOAuthService {
     @Inject(PROJECT_MCP_OAUTH_REPOSITORY) private readonly repository: IProjectMcpOAuthRepository,
     private readonly instanceSecurity: InstanceSecurityService,
     private readonly credentials: ProviderCredentialsService,
+    private readonly access: ProjectAccessService,
+    private readonly permissions: PermissionService,
+    private readonly audit: AuditRecorder,
   ) {}
 
   /**
@@ -180,6 +231,107 @@ export class ProjectMcpOAuthService {
   }
 
   /**
+   * Redeems one pending browser sign-in into the server's stored session (thread-mcp US-009).
+   *
+   * The order is the spec's: the state is taken first, in one statement, so it is redeemed at most once even
+   * when two callbacks race for it; then the rows it names are read, the browser is checked against the user who
+   * began the sign-in, and the key is asked for again — a person whose `project.mcp.connect` was revoked between
+   * Connect and the callback may not complete it. Only then is the code exchanged, through koda's own
+   * address-guarded fetch and under {@link MCP_OAUTH_REQUEST_DEADLINE_MS}.
+   *
+   * A finish the authorization server refused, and a vault that cannot seal, answer the same `refused` redirect:
+   * neither writes anything, and neither leaks the authorization server's own text into the URL. Every answer is
+   * a relative `Location`; the caller redirects, it never renders.
+   *
+   * The session and its audit entry are one transaction, so a failed audit leaves no half-connected server.
+   */
+  async finish(input: FinishProjectMcpOAuthInput): Promise<ProjectMcpOAuthCallbackAnswer> {
+    const { callback, principal } = input;
+    const state = callback.state;
+    const pending =
+      state === undefined
+        ? null
+        : await bookkeeping('project.mcp-oauth-pending', () => this.repository.takePending(state));
+    // Nothing left to name: the browser's home is the only place a state no row answers can be sent.
+    if (pending === null) return { location: failedLocation('expired') };
+
+    const [server, slug] = await Promise.all([
+      this.servers.findByRowId(pending.serverRowId),
+      this.access.findSlugById(pending.projectId),
+    ]);
+    // The server or the project was removed between Connect and this callback: the pending row cascades away
+    // with either, so this is that race, and there is no settings page left to name.
+    if (server === null || slug === null) return { location: failedLocation('not_found') };
+
+    const refused = (error: ProjectMcpOAuthCallbackError): ProjectMcpOAuthCallbackAnswer => ({
+      location: failedSettingsLocation(slug, server.serverId, error),
+    });
+
+    if (pending.startedById !== principal.id) return refused('wrong_user');
+    const decision = await this.permissions.can(principal, 'project.mcp.connect', {
+      projectId: pending.projectId,
+    });
+    if (!decision.allowed) return refused('not_found');
+
+    const signIn = this.openedPending(pending);
+    if (signIn === null) return refused('refused');
+
+    let entry: McpOAuthStoredEntry;
+    try {
+      entry = await finishSignIn({
+        pending: signIn,
+        oauth: signInSettingsOf(server),
+        clientName: MCP_OAUTH_CLIENT_NAME,
+        callback: callbackOf(callback),
+        fetch: createMcpOAuthFetch(await this.instanceSecurity.mcpPrivateHosts()),
+        signal: AbortSignal.timeout(MCP_OAUTH_REQUEST_DEADLINE_MS),
+      });
+    } catch (error) {
+      // Deliberately no cause in the redirect, and the message is nax-agent's own redacted one.
+      this.logger.warn(error instanceof Error ? error.message : 'MCP OAuth sign-in finish failed');
+      return refused('refused');
+    }
+
+    const accessToken = accessTokenOf(entry);
+    if (accessToken === null) return refused('refused');
+
+    let sealedEntry: string;
+    let sealedToken: { encryptedKey: string; fingerprint: string };
+    try {
+      // The whole entry is stored for the next refresh; the access token alone is what a grant is read from.
+      sealedEntry = this.credentials.sealSecret(JSON.stringify(entry)).encryptedKey;
+      sealedToken = this.credentials.sealSecret(accessToken);
+    } catch (error) {
+      this.logger.warn(error instanceof Error ? error.message : 'MCP OAuth sign-in sealing failed');
+      return refused('refused');
+    }
+
+    const connectedAt = utcNow();
+    await this.audit.audited(
+      async () =>
+        this.repository.upsertSession(server.id, {
+          status: 'connected',
+          encryptedEntry: sealedEntry,
+          encryptedAccessToken: sealedToken.encryptedKey,
+          accessTokenFingerprint: sealedToken.fingerprint,
+          accessTokenExpiresAt: accessTokenExpiryOf(entry),
+          lastError: null,
+          connectedById: principal.id,
+          connectedAt,
+        }),
+      () => ({
+        key: 'project.mcp.connect',
+        resourceType: 'project_mcp_server',
+        resourceId: server.id,
+        projectId: pending.projectId,
+        summary: `connected oauth for mcp server ${server.serverId}`,
+      }),
+    );
+
+    return { location: connectedLocation(slug, server.serverId) };
+  }
+
+  /**
    * The installation's public web URL, without a trailing slash (`EMAIL_CFG`), or a 503 when it is unset:
    * a sign-in returns to a browser at that URL, and there is no usable default for it.
    *
@@ -213,10 +365,89 @@ export class ProjectMcpOAuthService {
       return null;
     }
   }
+
+  /**
+   * The pending sign-in a callback redeemed, opened. It carries the PKCE verifier, so the column is ciphertext;
+   * a row that cannot be opened or no longer holds a flow is a lost sign-in, never a crash.
+   */
+  private openedPending(pending: ProjectMcpOAuthPending): McpOAuthPendingSignIn | null {
+    const opened = this.credentials.openSecret(pending.encryptedPending);
+    if (opened === null) return null;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(opened);
+    } catch {
+      return null;
+    }
+    return isPendingSignIn(parsed) ? parsed : null;
+  }
 }
 
 /** The system clock. */
 const utcNow = (): Date => new Date();
+
+/** Whether a parsed pending row holds the flow nax-agent needs to exchange the code. */
+function isPendingSignIn(value: unknown): value is McpOAuthPendingSignIn {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const flow = value as Record<string, unknown>;
+  return (
+    typeof flow['serverUrl'] === 'string' &&
+    typeof flow['redirectUri'] === 'string' &&
+    typeof flow['state'] === 'string' &&
+    typeof flow['codeVerifier'] === 'string' &&
+    typeof flow['discoveryState'] === 'object' &&
+    flow['discoveryState'] !== null
+  );
+}
+
+/**
+ * The query a finish takes: only the fields the browser actually carried, so an absent `error` is absent rather
+ * than `undefined` (nax-agent reads `callback.error` and `callback.code` directly).
+ */
+function callbackOf(callback: McpOAuthCallbackQuery): McpOAuthCallbackQuery {
+  return {
+    ...(callback.code === undefined ? {} : { code: callback.code }),
+    ...(callback.state === undefined ? {} : { state: callback.state }),
+    ...(callback.iss === undefined ? {} : { iss: callback.iss }),
+    ...(callback.error === undefined ? {} : { error: callback.error }),
+  };
+}
+
+/** The access token of a finished entry, or null when the authorization server issued none this app can use. */
+function accessTokenOf(entry: McpOAuthStoredEntry): string | null {
+  const token = entry.tokens?.['access_token'];
+  return typeof token === 'string' && token.length > 0 ? token : null;
+}
+
+/**
+ * When the stored access token expires: `savedAt` plus the SDK's `expires_in` seconds, or null when the
+ * authorization server named no lifetime — the session then has no expiry, and every read treats it as current.
+ */
+function accessTokenExpiryOf(entry: McpOAuthStoredEntry): Date | null {
+  const expiresIn = entry.tokens?.['expires_in'];
+  const savedAt = Date.parse(entry.savedAt);
+  if (typeof expiresIn !== 'number' || !Number.isFinite(expiresIn) || Number.isNaN(savedAt)) return null;
+  return new Date(savedAt + expiresIn * 1000);
+}
+
+/** `/?mcpOAuth=failed&mcpOAuthError=<error>`: the browser's home, for a sign-in with no project left to name. */
+function failedLocation(error: ProjectMcpOAuthCallbackError): string {
+  return `/?mcpOAuth=failed&mcpOAuthError=${error}`;
+}
+
+/** `/<slug>/settings?tab=project&mcpOAuth=connected&mcpServer=<serverId>`. */
+function connectedLocation(slug: string, serverId: string): string {
+  return `/${encodeURIComponent(slug)}/settings?tab=project&mcpOAuth=connected&mcpServer=${encodeURIComponent(serverId)}`;
+}
+
+/** `/<slug>/settings?tab=project&mcpOAuth=failed&mcpOAuthError=<error>&mcpServer=<serverId>`. */
+function failedSettingsLocation(
+  slug: string,
+  serverId: string,
+  error: ProjectMcpOAuthCallbackError,
+): string {
+  return `/${encodeURIComponent(slug)}/settings?tab=project&mcpOAuth=failed&mcpOAuthError=${error}&mcpServer=${encodeURIComponent(serverId)}`;
+}
 
 /**
  * The OAuth settings of one server, as nax-agent takes them: the grant, and only the fields the server
