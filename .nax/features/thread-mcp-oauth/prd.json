@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T05:42:30.068Z",
+  "updatedAt": "2026-12-09T06:08:27.221Z",
   "userStories": [
     {
       "id": "US-001",
@@ -423,14 +423,17 @@
         "US-005",
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "New authenticated OAuth route integrates external begin, sealed PKCE state, configuration injection and permission/audit contracts."
+        "reasoning": "New authenticated OAuth route integrates external begin, sealed PKCE state, configuration injection and permission/audit contracts.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/config/email.config.ts",
@@ -455,7 +458,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c26d88f312d37f8623a7c60dd395f43ab057f10c"
     },
     {
       "id": "US-008",
