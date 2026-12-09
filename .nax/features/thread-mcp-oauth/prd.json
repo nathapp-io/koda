@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T08:14:16.619Z",
+  "updatedAt": "2026-12-09T08:21:55.637Z",
   "userStories": [
     {
       "id": "US-001",
@@ -956,14 +956,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Standard projection/filter changes still select an authentication path for mixed runner versions and require security-isolated tests."
+        "reasoning": "Standard projection/filter changes still select an authentication path for mixed runner versions and require security-isolated tests.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/jobs/thread-mcp-assign.ts",
@@ -981,7 +984,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "e87656d3b325d8831c19f4e4ec9ad10e6de64b1f"
     },
     {
       "id": "US-017",
