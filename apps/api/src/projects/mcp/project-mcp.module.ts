@@ -14,11 +14,12 @@ import { PrismaProjectMcpOAuthRepository } from './oauth/prisma-project-mcp-oaut
 import { McpOAuthCallbackController } from './oauth/mcp-oauth-callback.controller';
 import { ProjectMcpOAuthController } from './oauth/project-mcp-oauth.controller';
 import { ProjectMcpOAuthService } from './oauth/project-mcp-oauth.service';
+import { ProjectMcpOAuthTokens } from './oauth/project-mcp-oauth-tokens';
 
 /**
  * thread-mcp US-003: a project's HTTP MCP servers.
  *
- * The service is the public face — it is the only export — and both repositories stay module-private behind
+ * The domain and token services are the public face; both repositories stay module-private behind
  * {@link PROJECT_MCP_REPOSITORY} and, from thread-mcp US-002, {@link PROJECT_MCP_OAUTH_REPOSITORY}
  * (`.nax/rules/api-data.md`). `ProjectAccessModule` brings the project gate the routes run,
  * `ApprovalEngineModule` the gate and the registry the three writes register their commands on, and
@@ -33,7 +34,7 @@ import { ProjectMcpOAuthService } from './oauth/project-mcp-oauth.service';
  * complete or undo it are the later stories' routes. thread-mcp US-009 adds the third,
  * `McpOAuthCallbackController`, on its own `mcp-oauth` prefix — the browser's return leg is not project-scoped
  * in its URL, because the state it redeems is what names the project. `ProjectMcpOAuthService` is provided but
- * not exported — the module's public face stays `ProjectMcpService`.
+ * not exported. `ProjectMcpOAuthTokens` is exported for runner sync's on-demand OAuth refresh.
  */
 @Module({
   imports: [
@@ -52,8 +53,9 @@ import { ProjectMcpOAuthService } from './oauth/project-mcp-oauth.service';
     { provide: PROJECT_MCP_OAUTH_REPOSITORY, useExisting: PrismaProjectMcpOAuthRepository },
     ProjectMcpService,
     ProjectMcpOAuthService,
+    ProjectMcpOAuthTokens,
     ProjectMcpRouteCommands,
   ],
-  exports: [ProjectMcpService],
+  exports: [ProjectMcpService, ProjectMcpOAuthTokens],
 })
 export class ProjectMcpModule {}

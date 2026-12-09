@@ -4,6 +4,7 @@ import { ProjectMcpModule } from './project-mcp.module';
 import { PrismaProjectMcpRepository } from './prisma-project-mcp.repository';
 import { PROJECT_MCP_OAUTH_REPOSITORY, PROJECT_MCP_REPOSITORY } from './project-mcp.domain';
 import { ProjectMcpService } from './project-mcp.service';
+import { ProjectMcpOAuthTokens } from './oauth/project-mcp-oauth-tokens';
 import { PrismaProjectMcpOAuthRepository } from './oauth/prisma-project-mcp-oauth.repository';
 
 /**
@@ -63,7 +64,8 @@ describe('ProjectMcpModule', () => {
     module = await compile();
 
     const exported = (Reflect.getMetadata('exports', ProjectMcpModule) ?? []) as unknown[];
-    expect(exported).toEqual([ProjectMcpService]);
+    expect(exported).toEqual([ProjectMcpService, ProjectMcpOAuthTokens]);
+    expect(module.get(ProjectMcpOAuthTokens)).toBeInstanceOf(ProjectMcpOAuthTokens);
     expect(exported).not.toContain(PROJECT_MCP_REPOSITORY);
     expect(exported).not.toContain(PrismaProjectMcpRepository);
     expect(exported).not.toContain(PROJECT_MCP_OAUTH_REPOSITORY);
