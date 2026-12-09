@@ -231,6 +231,7 @@ export class NaxCapabilityProbe implements CapabilityProbe {
         threadImages: true,
         threadMcp: true,
         threadMcpComposer: true,
+        threadMcpOAuth: true,
         threadPublishPr: true,
         threadSteer: true,
         // C10 US-010: this machine's nax asks koda for provider keys, so a job here needs no `nax auth` per provider.
