@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T06:08:27.221Z",
+  "updatedAt": "2026-12-09T06:20:59.902Z",
   "userStories": [
     {
       "id": "US-001",
@@ -489,14 +489,17 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Small service extension, but ordered auth/vault checks and untrusted redirect validation require the security override."
+        "reasoning": "Small service extension, but ordered auth/vault checks and untrusted redirect validation require the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/projects/mcp/oauth/project-mcp-oauth.service.ts",
@@ -507,7 +510,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c39f67e97c8a12d82bb0e10537e7841bd62402e3"
     },
     {
       "id": "US-009",
