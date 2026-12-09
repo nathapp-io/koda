@@ -921,6 +921,7 @@ export class ThreadJobRun {
     const serve = credentials.serveProviderKeys;
     const granted = credentials.providerKeyGranted;
     const providerKey = credentials.providerKey;
+    const providerOAuthKey = credentials.providerOAuthKey;
     if (serve === undefined || granted === undefined) return undefined;
     try {
       const socket = await serve.call(credentials, row);
@@ -931,6 +932,9 @@ export class ThreadJobRun {
         // so an abandoned job's search cannot leave a provider request behind (the receiver is the broker itself).
         ...(providerKey === undefined ? {} : {
           key: (providerId: string) => (this.halted ? Promise.resolve(undefined) : providerKey.call(credentials, row, providerId)),
+        }),
+        ...(providerOAuthKey === undefined ? {} : {
+          oauthKey: (providerId: string, opts: { refused: boolean }) => (this.halted ? Promise.resolve({ kind: 'unavailable' as const }) : providerOAuthKey.call(credentials, row, providerId, opts)),
         }),
       };
     } catch (error) {

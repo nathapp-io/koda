@@ -8,6 +8,7 @@ import type { ProviderKeyGrant } from '@nathapp/fleet-protocol';
 import { isNaxSandboxed } from '../../test/helpers/test-environment';
 import { within } from '../../test/helpers/deadline';
 import { CredentialBroker, type BrokerTiming } from './broker';
+import { TUNING } from '../daemon/tuning';
 import { ProviderKeyCache } from './provider-key-cache';
 import { SocketDirError } from './socket-dir';
 import { TokenCache } from './token-cache';
@@ -28,13 +29,13 @@ afterAll(async () => { await Promise.all(dirs.splice(0).map((dir) => rm(dir, { r
  * A job row, a provider cache and a broker on a clock the test moves. `sleep` yields a microtask first (so a test can
  * queue a grant while a request is in flight) and then jumps the clock by the poll interval, so 55 s costs no time.
  */
-function world(sleep?: (ms: number) => Promise<void>) {
+function world(sleep?: (ms: number) => Promise<void>, timing: BrokerTiming = FAST) {
   const clock = { now: T0 };
   const cache = new ProviderKeyCache({ refreshMarginMs: 60_000 });
   const broker = new CredentialBroker({
     tokens: new TokenCache({ refreshMarginMs: 240_000, cooldownMs: 30_000 }),
     providerKeys: cache, socketDir: join(tmpdir(), 'pk-broker'), runnerId: 'r1', selfCommand: SELF,
-    nowMs: () => clock.now, sleep: sleep ?? (async (ms: number) => { await Promise.resolve(); clock.now += ms; }), timing: FAST, uid,
+    nowMs: () => clock.now, sleep: sleep ?? (async (ms: number) => { await Promise.resolve(); clock.now += ms; }), timing, uid,
   });
   const journal = Journal.open(':memory:');
   const job = (cloneUrl = 'https://github.com/acme/app.git', leaseEpoch = 1): JobRow => {
@@ -47,6 +48,155 @@ function world(sleep?: (ms: number) => Promise<void>) {
   });
   return { clock, cache, broker, journal, job, grant };
 }
+
+describe('OAuth broker keys', () => {
+  test('OAuth AC-7: serves a cached five-minute key and fingerprint without requesting', async () => {
+    const w = world();
+    const row = w.job();
+    w.cache.want('j1', 1, 'mcp-docs');
+    w.cache.apply(w.cache.requests(), [w.grant({ providerId: 'mcp-docs', fingerprint: 'f1', expiresAt: iso(T0 + 300_000) })], []);
+    expect(await w.broker.providerOAuthKey(row, 'mcp-docs', { refused: false })).toEqual({ kind: 'key', key: 'sk-or-1', fingerprint: 'f1' });
+    expect(w.cache.requests()).toEqual([]);
+  });
+
+  test('OAuth AC-8: refuses the cached fingerprint and waits for the shared replacement', async () => {
+    const w = world();
+    const row = w.job();
+    w.cache.want('j1', 1, 'mcp-docs');
+    w.cache.apply(w.cache.requests(), [w.grant({ providerId: 'mcp-docs', fingerprint: 'f1', expiresAt: iso(T0 + 300_000) })], []);
+    let wakes = 0;
+    w.cache.onNeed(() => { wakes += 1; });
+    const pending = w.broker.providerOAuthKey(row, 'mcp-docs', { refused: true });
+    expect(w.cache.requests()).toEqual([{ jobId: 'j1', leaseEpoch: 1, providerId: 'mcp-docs', refusedFingerprint: 'f1' }]);
+    const joined = w.broker.providerOAuthKey(row, 'mcp-docs', { refused: false });
+    expect(wakes).toBe(1);
+    w.cache.apply(w.cache.requests(), [w.grant({ providerId: 'mcp-docs', key: 'new-key', fingerprint: 'f2' })], []);
+    expect(await pending).toEqual({ kind: 'key', key: 'new-key', fingerprint: 'f2' });
+    expect(await joined).toEqual({ kind: 'key', key: 'new-key', fingerprint: 'f2' });
+  });
+
+  for (const [ac, reason, kind] of [[9, 'sign_in_required', 'sign_in_required'], [10, 'none', 'unavailable']] as const) {
+    test(`OAuth AC-${ac}: maps ${reason} to ${kind}`, async () => {
+      const w = world();
+      const pending = w.broker.providerOAuthKey(w.job(), 'mcp-docs', { refused: false });
+      w.cache.apply(w.cache.requests(), [], [{ jobId: 'j1', providerId: 'mcp-docs', reason }]);
+      expect(await pending).toEqual({ kind });
+    });
+  }
+
+  test('OAuth AC-11: times out at the OAuth tuning deadline on the injected clock', async () => {
+    const w = world();
+    const pending = w.broker.providerOAuthKey(w.job(), 'mcp-docs', { refused: false });
+    expect(await pending).toEqual({ kind: 'unavailable' });
+    expect(w.clock.now - T0).toBe(TUNING.providerOAuthKeyWaitMs);
+    expect(w.clock.now - T0).toBe(15_000);
+  });
+
+  test('OAuth AC-12: the socket maps sign_in_required to none even after serving a grant', async () => {
+    const w = world();
+    const row = w.job();
+    const first = w.broker.providerKeyReply(row, 'mcp-docs');
+    w.cache.apply(w.cache.requests(), [w.grant({ providerId: 'mcp-docs' })], []);
+    expect(await first).toMatchObject({ ok: true });
+    w.clock.now = T0 + 600_000;
+    const pending = w.broker.providerKeyReply(row, 'mcp-docs');
+    w.cache.apply(w.cache.requests(), [], [{ jobId: 'j1', providerId: 'mcp-docs', reason: 'sign_in_required' }]);
+    expect(await pending).toEqual({ ok: false, reason: 'none' });
+  });
+
+  test('OAuth AC-15: release during a wait cancels it and later lookups cannot revive the epoch', async () => {
+    const sleepers: Array<() => void> = [];
+    const w = world(() => new Promise<void>((resolve) => sleepers.push(resolve)));
+    const row = w.job();
+    const pending = w.broker.providerOAuthKey(row, 'mcp-docs', { refused: false });
+    const sent = w.cache.requests();
+    await w.broker.releaseProviderKeys(row);
+    w.cache.apply(sent, [w.grant({ providerId: 'mcp-docs' })], []);
+    sleepers.splice(0).forEach((resume) => resume());
+    expect(await within(pending, 'released OAuth wait')).toEqual({ kind: 'unavailable' });
+    expect(await within(w.broker.providerOAuthKey(row, 'mcp-docs', { refused: false }), 'released OAuth lookup')).toEqual({ kind: 'unavailable' });
+    expect(w.cache.requests()).toEqual([]);
+  });
+});
+
+describe('OAuth lookup lifecycle regressions', () => {
+  test('a timing override caps the final poll without changing the static 55-second wait', async () => {
+    const w = world(undefined, { ...FAST, providerOAuthKeyWaitMs: 925 });
+    const row = w.job();
+    expect(await w.broker.providerOAuthKey(row, 'mcp-docs', { refused: false })).toEqual({ kind: 'unavailable' });
+    expect(w.clock.now - T0).toBe(925);
+    const started = w.clock.now;
+    expect(await w.broker.providerKey(row, 'static')).toBeUndefined();
+    expect(w.clock.now - started).toBe(55_000);
+  });
+
+  for (const ending of ['release', 'close', 'deadline'] as const) {
+    test(`${ending} wins over an already-settled grant before the await resumes`, async () => {
+      const w = world(() => new Promise<void>(() => undefined));
+      const row = w.job();
+      const pending = w.broker.providerOAuthKey(row, 'mcp-docs', { refused: false });
+      w.cache.apply(w.cache.requests(), [w.grant({ providerId: 'mcp-docs' })], []);
+      if (ending === 'release') await w.broker.releaseProviderKeys(row);
+      if (ending === 'close') await w.broker.closeAll();
+      if (ending === 'deadline') w.clock.now += TUNING.providerOAuthKeyWaitMs;
+      expect(await within(pending, `${ending} after answer`)).toEqual({ kind: 'unavailable' });
+      expect(w.cache.requests()).toEqual([]);
+      if (ending === 'close') {
+        expect(await w.broker.providerOAuthKey(row, 'mcp-docs', { refused: false })).toEqual({ kind: 'unavailable' });
+      }
+    });
+  }
+
+  test('a request keeps its sign-in denial despite many subsequent grants', async () => {
+    const w = world(() => new Promise<void>(() => undefined));
+    const row = w.job();
+    const pending = w.broker.providerOAuthKey(row, 'mcp-docs', { refused: false });
+    w.cache.apply(w.cache.requests(), [], [{ jobId: 'j1', providerId: 'mcp-docs', reason: 'sign_in_required' }]);
+    for (let i = 0; i < 100; i += 1) {
+      w.cache.want('j1', 1, 'mcp-docs');
+      w.cache.apply(w.cache.requests(), [w.grant({ providerId: 'mcp-docs', fingerprint: `f${i}` })], []);
+    }
+    expect(await within(pending, 'original OAuth generation')).toEqual({ kind: 'sign_in_required' });
+  });
+
+  test('an expiring refused token still supplies its fingerprint; a short answer is renewed', async () => {
+    const w = world(() => new Promise<void>(() => undefined));
+    const row = w.job();
+    w.cache.want('j1', 1, 'mcp-docs');
+    w.cache.apply(w.cache.requests(), [w.grant({ providerId: 'mcp-docs', fingerprint: 'f1', expiresAt: iso(T0 + 60_000) })], []);
+    const pending = w.broker.providerOAuthKey(row, 'mcp-docs', { refused: true });
+    expect(w.cache.requests()[0]?.refusedFingerprint).toBe('f1');
+    const renewed = new Promise<void>((resolve) => { w.cache.onNeed(resolve); });
+    w.cache.apply(w.cache.requests(), [w.grant({ providerId: 'mcp-docs', fingerprint: 'f2', expiresAt: iso(T0 + 60_000) })], []);
+    await within(renewed, 'short grant revalidation');
+    expect(w.cache.requests()).toEqual([{ jobId: 'j1', leaseEpoch: 1, providerId: 'mcp-docs' }]);
+    w.cache.apply(w.cache.requests(), [w.grant({ providerId: 'mcp-docs', fingerprint: 'f3' })], []);
+    expect(await within(pending, 'renewed short OAuth grant')).toEqual({ kind: 'key', key: 'sk-or-1', fingerprint: 'f3' });
+  });
+
+  test('a released epoch cannot affect another epoch of the same job', async () => {
+    const w = world(() => new Promise<void>(() => undefined));
+    const old = w.job(undefined, 1);
+    const current = w.job(undefined, 2);
+    await w.broker.releaseProviderKeys(old);
+    expect(await w.broker.providerOAuthKey(old, 'mcp-docs', { refused: true })).toEqual({ kind: 'unavailable' });
+    const pending = w.broker.providerOAuthKey(current, 'mcp-docs', { refused: false });
+    expect(w.cache.requests()).toEqual([{ jobId: 'j1', leaseEpoch: 2, providerId: 'mcp-docs' }]);
+    w.cache.apply(w.cache.requests(), [w.grant({ providerId: 'mcp-docs' })], []);
+    expect(await within(pending, 'current epoch OAuth grant')).toMatchObject({ kind: 'key' });
+  });
+
+  test('a none after a served OAuth grant is unavailable, not sign-in required', async () => {
+    const w = world();
+    const row = w.job();
+    const first = w.broker.providerOAuthKey(row, 'mcp-docs', { refused: false });
+    w.cache.apply(w.cache.requests(), [w.grant({ providerId: 'mcp-docs' })], []);
+    expect(await first).toMatchObject({ kind: 'key' });
+    const pending = w.broker.providerOAuthKey(row, 'mcp-docs', { refused: true });
+    w.cache.apply(w.cache.requests(), [], [{ jobId: 'j1', providerId: 'mcp-docs', reason: 'none' }]);
+    expect(await pending).toEqual({ kind: 'unavailable' });
+  });
+});
 
 describe('CredentialBroker provider keys (US-008)', () => {
   /** What the cache has queued, for an assertion message: a failure has to name the request, not just a diff. */

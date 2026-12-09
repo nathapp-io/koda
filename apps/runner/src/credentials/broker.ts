@@ -5,7 +5,8 @@ import type { JobRow } from '../journal/types';
 import type { Sleep } from '../time';
 import { CredentialServer, type CredentialReply, type ProviderReply } from './cred-server';
 import { helperValue, writeShims } from './job-files';
-import type { CachedProviderKey, ProviderKeyCache } from './provider-key-cache';
+import type { CachedProviderKey, ProviderKeyCache, ProviderOAuthKeyAnswer } from './provider-key-cache';
+import { TUNING } from '../daemon/tuning';
 import { SocketDirError, ensureSocketDir, socketPathFor } from './socket-dir';
 import type { TokenCache } from './token-cache';
 
@@ -53,6 +54,8 @@ export interface CredentialProvider {
    * revoked mid-session stops being handed out as soon as the cached grant's lease runs into the refresh margin.
    */
   providerKey?(job: JobRow, providerId: string): Promise<string | undefined>;
+  /** OAuth MCP keys have fingerprint refusals and a distinct sign-in-required answer, never socket reasons. */
+  providerOAuthKey?(job: JobRow, providerId: string, opts: { refused: boolean }): Promise<ProviderOAuthKeyAnswer>;
   releaseProviderKeys?(job: JobRow): Promise<void>;
 }
 
@@ -68,6 +71,8 @@ export interface BrokerTiming {
   readonly pollMs: number;
   /** US-008: how long a provider-key request waits for its grant; defaults to `PROVIDER_KEY_WAIT_MS` (55 s). */
   readonly providerKeyWaitMs?: number;
+  /** OAuth-only deadline; defaults to the daemon tuning (15 s), not the static/socket deadline. */
+  readonly providerOAuthKeyWaitMs?: number;
 }
 
 /** US-008: the spec's 55 s — a model call waits this long for a key before it hears `error`. */
@@ -114,6 +119,8 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
   private providerServers: ReadonlyMap<string, Promise<CredentialServer>> = new Map();
   /** Identity tokens invalidate sleeping provider replies when their job epoch is released. */
   private readonly providerEpochs = new Map<string, object>();
+  /** Release is final for OAuth in this broker lifetime: a late session callback must not revive the epoch. */
+  private readonly releasedProviderEpochs = new Set<string>();
   private closing = false;
   private readonly repositories = new Map<string, Set<string>>();
 
@@ -258,6 +265,36 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
     return reply.ok ? reply.key : undefined;
   }
 
+  /** OAuth-only lookup: a refusal drops the named token, and every waiter keeps its own generation's answer. */
+  async providerOAuthKey(job: JobRow, providerId: string, opts: { refused: boolean }): Promise<ProviderOAuthKeyAnswer> {
+    const cache = this.deps.providerKeys;
+    const key = keyOf(job);
+    if (!cache || this.closing || this.releasedProviderEpochs.has(key)) return { kind: 'unavailable' };
+    const { nowMs, sleep, timing } = this.deps;
+    const epoch = this.providerEpochs.get(key) ?? {};
+    this.providerEpochs.set(key, epoch);
+    const deadline = nowMs() + (timing.providerOAuthKeyWaitMs ?? TUNING.providerOAuthKeyWaitMs);
+    const cancelled = (): boolean => this.closing || this.releasedProviderEpochs.has(key) || this.providerEpochs.get(key) !== epoch || nowMs() >= deadline;
+    const serve = (grant: CachedProviderKey): ProviderOAuthKeyAnswer => {
+      cache.markServed(job.jobId, job.leaseEpoch, providerId);
+      return { kind: 'key', key: grant.key, fingerprint: grant.fingerprint };
+    };
+    const cached = cache.state(job.jobId, job.leaseEpoch, providerId, nowMs());
+    if (!opts.refused && cached.kind === 'grant') return serve(cached.grant);
+    const refusedFingerprint = opts.refused ? cache.fingerprint(job.jobId, job.leaseEpoch, providerId) : undefined;
+    let wait = cache.want(job.jobId, job.leaseEpoch, providerId, { refusedFingerprint });
+    for (;;) {
+      if (cancelled()) return { kind: 'unavailable' };
+      // Cap the final poll too: an injected deadline need not be a multiple of the poll interval.
+      const answer = await Promise.race([wait.answered, sleep(Math.min(timing.pollMs, deadline - nowMs())).then((): null => null)]);
+      if (cancelled()) return { kind: 'unavailable' };
+      if (answer === null) continue;
+      if (answer.kind === 'denied') return { kind: answer.reason === 'sign_in_required' ? 'sign_in_required' : 'unavailable' };
+      if (answer.grant.expiresAtMs - nowMs() > cache.refreshMarginMs) return serve(answer.grant);
+      wait = cache.want(job.jobId, job.leaseEpoch, providerId);
+    }
+  }
+
   /**
    * US-008: what the job's provider-key socket answers for one provider. A cached grant is served while more than the
    * refresh margin is left; otherwise the request is queued for the sync loop and this waits up to 55 s. A denial is
@@ -293,7 +330,7 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
       // runs out must neither be served nor re-queued, so the check has to sit between the await and any use of it.
       if (cancelled()) return { ok: false, reason: 'error' };
       if (answer === null) continue;
-      if (answer.kind === 'denied') return { ok: false, reason: answer.reason };
+      if (answer.kind === 'denied') return { ok: false, reason: answer.reason === 'sign_in_required' ? 'none' : answer.reason };
       if (answer.grant.expiresAtMs - nowMs() > cache.refreshMarginMs) return serve(answer.grant);
       wait = cache.want(job.jobId, job.leaseEpoch, providerId);   // too short a lease to hand out: ask for a new key
     }
@@ -303,6 +340,7 @@ export class CredentialBroker implements CredentialProvider, RepoCredentialProvi
   async releaseProviderKeys(job: JobRow): Promise<void> {
     const key = keyOf(job);
     const pending = this.providerServers.get(key);
+    this.releasedProviderEpochs.add(key);
     this.providerEpochs.delete(key);   // invalidate every provider waiter before dropping this epoch's cache
     this.providerServers = new Map([...this.providerServers].filter(([other]) => other !== key));
     this.deps.providerKeys?.drop(job.jobId, job.leaseEpoch);

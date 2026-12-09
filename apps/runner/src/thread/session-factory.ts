@@ -18,6 +18,7 @@ import { buildThreadMcp, type BuiltThreadMcp, type CollectedMcpCatalog, type Thr
 import type { ThreadAssign, ThreadBackend, ThreadFailReason } from '@nathapp/fleet-protocol';
 import type { ToolProvider } from '@nathapp/nax-agent';
 import type { ProcessRecorder } from '../daemon/owned-processes';
+import type { ProviderOAuthKeyAnswer } from '../credentials/provider-key-cache';
 import { errorMessage } from '../errors';
 import { selfCommand as defaultSelfCommand } from '../self-command';
 import { threadTranscriptDir } from './thread-paths';
@@ -67,6 +68,8 @@ export interface ThreadProviderKeys {
   granted(providerId: string): Promise<boolean>;
   /** Resolves the current key only when a search is performed; never retain key bytes at session open. */
   key?(providerId: string): Promise<string | undefined>;
+  /** OAuth-only keys: a refused access token is renewed by fingerprint, not by the static socket lookup. */
+  oauthKey?(providerId: string, opts: { refused: boolean }): Promise<ProviderOAuthKeyAnswer>;
 }
 
 export interface ThreadWebInput {
