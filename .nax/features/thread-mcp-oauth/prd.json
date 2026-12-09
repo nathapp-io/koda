@@ -1,0 +1,1257 @@
+{
+  "project": "koda",
+  "feature": "thread-mcp-oauth",
+  "branchName": "feat/thread-mcp-oauth",
+  "createdAt": "2026-12-09T03:17:25.607Z",
+  "updatedAt": "2026-12-09T03:17:25.607Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Protocol fields and the threadMcpOAuth capability",
+      "description": "**Goal** \u2014 Add the additive OAuth wire fields and strict API parsing.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 In `packages/fleet-protocol/src`:\n- `ProviderKeyRequest.refusedFingerprint?: string`: the runner received a 401 with the token of this fingerprint (12 lowercase hex, the vault fingerprint format).\n- `ProviderKeyErrorReason = 'none' | 'job_not_active' | 'vault_off' | 'sign_in_required'`.\n- `ThreadMcpServerAssign.auth?: 'oauth'`: absent means the static token, exactly as before.\n- `ThreadMcpStatusLine.servers[].signInRequired?: true`.\n- `RunnerCapabilities.threadMcpOAuth?: true`.\n\n`parseCapabilitiesCore` (`fleet/common/capabilities-core.ts`, destructure ~181, strict check ~215, copy ~254). Target: `threadMcpOAuth` is checked and copied like `threadMcpComposer`.\n`sync-request.parser.ts` provider request parse (~74-80). Target: an optional `refusedFingerprint` matching `^[0-9a-f]{12}$` is kept, and any other present value refuses the request with today's 400.\n`parseMcpServerEntry` (`fleet/threads/ingest/thread-line.ts:517`) and `McpStatusThreadServerEntry`. Target: `signInRequired: true` is kept, and any other present value drops the entry.\nThe `mcp_status` server entry OpenAPI DTO in `fleet/threads/dto/thread.dto.ts`. Target: it gains an optional `signInRequired` (`true` only).\n\n**Scope** \u2014 In: protocol declarations, API clean copies and status DTO; run `bun run generate` for root OpenAPI and CLI client. Out: settings, token refresh, runner assignment cleanup (US-017), cache/broker (US-018) and web rendering (US-023). Existing specs assert individual properties; no existing assertion needs replacement.\n\n**Interface** \u2014 `ProviderKeyRequest.refusedFingerprint?: string`; `ProviderKeyErrorReason = 'none' | 'job_not_active' | 'vault_off' | 'sign_in_required'`; `ThreadMcpServerAssign.auth?: 'oauth'`; `ThreadMcpStatusLine.servers[].signInRequired?: true`; `RunnerCapabilities.threadMcpOAuth?: true`.",
+      "acceptanceCriteria": [
+        "[unit] parseCapabilitiesCore with threadMcpOAuth: true returns an object whose threadMcpOAuth is true.",
+        "[unit] parseCapabilitiesCore with threadMcpOAuth absent returns an object without a threadMcpOAuth key.",
+        "[unit] parseCapabilitiesCore with threadMcpOAuth: false is refused the same way threadMcpComposer: false is.",
+        "[unit] Parsing a sync request whose provider request carries refusedFingerprint: 'a1b2c3d4e5f6' yields a parsed provider request whose refusedFingerprint is 'a1b2c3d4e5f6'.",
+        "[unit] Parsing a sync request whose provider request carries refusedFingerprint: 'XYZ' is refused with the same 400 an invalid providerId gets.",
+        "[unit] Parsing a sync request whose provider request has no refusedFingerprint yields a parsed provider request without that key.",
+        "[unit] parseThreadLine on an mcp_status line whose dropped server entry carries signInRequired: true yields that entry with signInRequired: true.",
+        "[unit] parseThreadLine on an mcp_status line with two server entries, one carrying signInRequired: 'yes', yields only the other entry.",
+        "[unit] parseThreadLine on an mcp_status server entry without signInRequired yields an entry without that key."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "protocol",
+        "security"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Optional fields follow existing true-only capability and bounded-entry parser patterns without a new abstraction; credential-wire validation still mandates security-isolated TDD."
+      },
+      "contextFiles": [
+        "packages/fleet-protocol/src/index.ts",
+        "packages/fleet-protocol/src/threads.ts",
+        "apps/api/src/fleet/common/capabilities-core.ts",
+        "apps/api/src/fleet/sync/sync-request.parser.ts",
+        "apps/api/src/fleet/threads/ingest/thread-line.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "OAuth columns, session and pending tables, and repository",
+      "description": "**Goal** \u2014 Persist encrypted OAuth sessions and single-use pending sign-ins behind a private repository.\n\n**Motivation** \u2014 Today a project MCP server can only send a static vault token in a header, so a server that wants OAuth cannot be used from a koda native thread.\n\n**Approach** \u2014 **Flat settings columns.** `ProjectMcpServer` gains `authKind`, `oauthGrant`, `oauthClientId`, `oauthScope`, `oauthIssuer`. The DTOs carry the same flat fields, so PATCH keeps its per-field semantics.\n**Two new tables.**\n- `ProjectMcpOAuthSession` (one per server, cascade delete) holds the sign-in.\n- `ProjectMcpOAuthPending` holds a begun sign-in until its callback.\n- Both carry secrets sealed with the vault's key.\n\nAdd the five settings columns (`authKind` default `static`, the four `oauth*` columns nullable). `ProjectMcpOAuthSession`:\n- `id`, `serverRowId` (unique, FK to `ProjectMcpServer.id`, cascade);\n- `status`, `encryptedEntry?`, `encryptedAccessToken?`, `accessTokenFingerprint?`, `accessTokenExpiresAt?`, `lastError?`;\n- `connectedById?`, `connectedAt?`, `lastRefreshAt?`, `lastAttemptAt?`, `createdAt`, `updatedAt`.\n`ProjectMcpOAuthPending`:\n- `id`, `state` (unique), `serverRowId` (FK, cascade, indexed), `projectId`, `startedById`;\n- `encryptedPending`, `expiresAt`, `createdAt`.\nMigration `20270109090000_project_mcp_oauth`; String columns, no Prisma enums.\n\n**One authoritative access-token column.** `ProjectMcpOAuthSession.encryptedAccessToken` holds the current access token for both grants.\n- The callback, a refresh and a mint all write it, together with `accessTokenFingerprint` and `accessTokenExpiresAt`.\n- `currentGrant` reads only it.\n- `encryptedEntry` (the whole `McpOAuthEntry`, `authorization_code` only) exists for the next refresh.\n\n**The refresh lock.** A refresh or mint runs inside `lockSession`:\n- a `PrismaService.withTransaction(cb, { timeout: MCP_OAUTH_LOCK_TIMEOUT_MS })` (the sanctioned manual-transaction form, `.nax/rules/api-data.md`) holding `FOR UPDATE` on the session row;\n- for a `client_credentials` server with no session row yet, the row is created first (`upsertSession` with `status: 'sign_in_required'`, no token), so there is a row to lock;\n- a second caller waits on the lock, then re-reads and reuses a token the first one stored.\n\n`createPending` stores at most five rows per server: it first deletes expired rows and the oldest rows beyond `MCP_OAUTH_PENDING_PER_SERVER_MAX - 1`. `takePending(state)` removes and returns the row in one statement (`DELETE ... RETURNING`), so a state is redeemed at most once even under concurrency. `resetSession` marks an existing session sign_in_required/endpoint_changed and clears entry, access token, fingerprint and expiry.\n\nConstants in `mcp-oauth.constants.ts`: `MCP_OAUTH_PENDING_TTL_MS = 600_000`; `MCP_OAUTH_PENDING_PER_SERVER_MAX = 5`; `MCP_OAUTH_REFRESH_MARGIN_MS = 120_000`; `MCP_OAUTH_GRANT_MARGIN_MS = 60_000`; `MCP_OAUTH_REQUEST_DEADLINE_MS = 10_000`; `MCP_OAUTH_LOCK_TIMEOUT_MS = 15_000`; `MCP_OAUTH_ATTEMPT_MIN_INTERVAL_MS = 30_000`; `MCP_OAUTH_PREPASS_BUDGET_MS = 12_000`; `MCP_OAUTH_CLIENT_NAME = 'koda'`.\n\n**Scope** \u2014 In: schema/migration, domain/contracts/constants, repository, vault sealing facade and ProviderCredentialsModule import. Extend project-mcp.module.spec.ts with useValue collaborators while preserving service resolution and repository-private assertions. Out: settings validation/status/reset wiring (US-004/005), routes (US-007 onward), and refresh/mint algorithms (US-012/013).\n\n**Interface** \u2014 `ProjectMcpAuthKind = 'static' | 'oauth'` and `ProjectMcpOAuthGrant = 'authorization_code' | 'client_credentials'` in `project-mcp.domain.ts`; `ProjectMcpOAuthSessionStatus = 'connected' | 'sign_in_required'`. `PrismaProjectMcpOAuthRepository` behind `PROJECT_MCP_OAUTH_REPOSITORY` in `ProjectMcpModule`: `findSession`, `upsertSession`, `resetSession`, `deleteSession`, `lockSession`, `createPending`, `takePending`, `deletePendingForServer`. `ProviderCredentialsService` gains `sealSecret(plaintext): { encryptedKey, fingerprint }`, `openSecret(encryptedKey): string | null` and `fingerprint(plaintext): string` over its existing `LocalSecretStore` and `fingerprintOf`. `openSecret` answers `null` when the ciphertext does not decrypt (for example after a vault key change).",
+      "acceptanceCriteria": [
+        "[integration] upsertSession for a server row followed by findSession returns a session whose status, accessTokenFingerprint, accessTokenExpiresAt and connectedById equal the written values.",
+        "[integration] Deleting a ProjectMcpServer row leaves no ProjectMcpOAuthSession row for it.",
+        "[integration] Deleting a ProjectMcpServer row leaves no ProjectMcpOAuthPending row for it.",
+        "[integration] A second takePending(state) after a first one that returned the stored row returns null.",
+        "[integration] Two concurrent takePending(state) calls for one stored row yield exactly one non-null result.",
+        "[integration] createPending for a server holding an expired pending row leaves no expired row for that server.",
+        "[integration] createPending for a server already holding 5 unexpired pending rows leaves that server with 5 rows, the oldest one gone.",
+        "`resetSession(serverRowId)` leaves the session's `{ status, lastError, encryptedEntry, encryptedAccessToken, accessTokenFingerprint, accessTokenExpiresAt }` equal to `{ 'sign_in_required', 'endpoint_changed', null, null, null, null }`.",
+        "[integration] deletePendingForServer(serverRowId) leaves another server's pending row in place.",
+        "[unit] lockSession opens its transaction through PrismaService.withTransaction with { timeout: 15000 }.",
+        "[integration] While one lockSession callback holds a session, a second lockSession for the same session starts its callback only after the first callback resolves.",
+        "[unit] ProviderCredentialsService.openSecret(sealSecret('tok').encryptedKey) returns 'tok'.",
+        "[unit] ProviderCredentialsService.sealSecret('tok').fingerprint equals ProviderCredentialsService.fingerprint('tok').",
+        "[unit] ProviderCredentialsService.sealSecret with the vault off throws the 503 fleet.providerCredentials.vaultOff exception.",
+        "[unit] ProviderCredentialsService.openSecret('not-a-ciphertext') returns null."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "persistence",
+        "security"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A new repository and two tables coordinate single-use redemption and session-row locks using existing Prisma and vault patterns; encrypted credential storage requires strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/projects/mcp/project-mcp.domain.ts",
+        "apps/api/src/projects/mcp/prisma-project-mcp.repository.ts",
+        "apps/api/src/projects/mcp/project-mcp.module.ts",
+        "apps/api/src/fleet/provider-credentials/secret-store.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270109090000_project_mcp_oauth/migration.sql",
+        "apps/api/src/projects/mcp/oauth/prisma-project-mcp-oauth.repository.ts",
+        "apps/api/src/projects/mcp/oauth/mcp-oauth.constants.ts",
+        "apps/api/test/integration/projects/project-mcp-oauth-repository.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/projects/mcp/project-mcp.module.spec.ts",
+          "reason": "the module now imports `ProviderCredentialsModule` and provides the OAuth repository; the compile test gains the providers it needs as `useValue` stubs, and its assertions that `ProjectMcpService` resolves and that no repository token is exported stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "The project.mcp.connect key and bookkeeping reasons",
+      "description": "**Goal** \u2014 Authorize interactive sign-in independently from approval-gated configuration changes and classify non-domain writes.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 **A new project key `project.mcp.connect`, not approvable,** authorizes Connect, the callback and Disconnect.\n- A backfill migration grants it to every stored role whose permissions list `project.update`.\n- Saving OAuth settings stays on the approval-gated create and PATCH routes under `project.update` (2026-12-09).\n\nAdd catalog scope project, membership in `NON_APPROVABLE_KEYS`, and membership in `PENDING_SURFACE_KEYS`, until US-007's route declares it. Migration `20270109091000_project_mcp_connect_key` appends the key to every `Role` whose `permissions` hold `project.update`, unless the role already holds the key or `!project.mcp.connect`.\n\n**Audit coverage.** Every counted write from a request or a sync must record an audit entry or run under `bookkeeping(reason)` (`apps/api/src/action-context/audit-coverage.ts`). Unaudited writes throw `UnauditedWriteError` in dev and test.\nTwo new `BOOKKEEPING_REASONS` (`audit-coverage.reasons.ts`):\n- `project.mcp-oauth-pending`: \"A begun MCP OAuth sign-in's pending row: created at Connect, purged when expired or over the per-server cap, and removed single-use at the callback or at a Disconnect of a server with no session.\"\n- `runner.mcp-oauth-token`: \"A project MCP server's OAuth session tokens refreshed or minted for a runner's key request, the attempt time, and the session marked sign-in required when the refresh or mint is refused.\"\nThe audited writes stay audited: callback success and Disconnect with a session (key `project.mcp.connect`), and the PATCH endpoint reset (inside the existing `project.update` entry).\n\nAdd en and zh i18n in `apps/api/src/i18n/{en,zh}/projects.json` for `projects.mcpOAuthNotInteractive`, `projects.mcpOAuthWebUrlMissing` and `projects.mcpOAuthBeginFailed`. Update NEW_KEY_SCOPES, NON_APPROVABLE_KEYS equality, role-matrix grant cells for owner/admin/project-admin, expectedPending and bookkeeping EXPECTED_REASON_IDS; change the per-row key-count pin from 267 to 268. Every other permission, reason, matrix cell and assertion stays.\n\n**Scope** \u2014 In: permission catalog, migration, matrices, bookkeeping catalog and API translations. Out: Connect route declaration/removing the pending key (US-007), route behavior and new approval flows. The backfill matching roles that hold `project.update` only through a wildcard: such a role already holds `project.mcp.connect` through the same wildcard.\n\n**Interface** \u2014 `PermissionService.can(principal, key, { projectId })`; `bookkeeping(reason, fn)`; key `project.mcp.connect` has project scope and is not approvable; `project.update` stays approvable.",
+      "acceptanceCriteria": [
+        "[unit] The permission catalog entry for project.mcp.connect has scope project.",
+        "[unit] The permission catalog entry for project.mcp.connect is not approvable.",
+        "[unit] The permission catalog entry for project.update stays approvable.",
+        "[integration] Migration 20270109091000_project_mcp_connect_key on a custom role whose permissions are ['project.read', 'project.update'] leaves them as ['project.read', 'project.update', 'project.mcp.connect'].",
+        "[integration] Running migration 20270109091000_project_mcp_connect_key a second time on that role leaves its permissions unchanged.",
+        "[integration] Migration 20270109091000_project_mcp_connect_key on a role holding project.update and !project.mcp.connect leaves its permissions unchanged.",
+        "[integration] Migration 20270109091000_project_mcp_connect_key on a role without project.update leaves its permissions unchanged.",
+        "[unit] PermissionService.can for a user bound to the seeded project-admin role answers a decision whose allowed is true for project.mcp.connect in that project.",
+        "[unit] PermissionService.can for a user bound to the seeded developer role answers a decision whose allowed is false for project.mcp.connect.",
+        "[unit] A counted write wrapped in bookkeeping('project.mcp-oauth-pending', fn) inside an audit-coverage scope in throw mode resolves without UnauditedWriteError.",
+        "[unit] A counted write wrapped in bookkeeping('runner.mcp-oauth-token', fn) inside an audit-coverage scope in throw mode resolves without UnauditedWriteError."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "permissions",
+        "audit",
+        "security"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "One permission key, an idempotent role backfill and two bookkeeping catalog additions mirror existing patterns; role grants and audit exemptions require the security override."
+      },
+      "contextFiles": [
+        "apps/api/src/permissions/catalog.ts",
+        "apps/api/src/action-context/audit-coverage.reasons.ts",
+        "apps/api/prisma/migrations/20261222091000_thread_image_upload_keys/migration.sql",
+        "apps/api/src/permissions/test-helpers/permission-contract.spec.ts",
+        "apps/api/src/permissions/catalog.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270109091000_project_mcp_connect_key/migration.sql",
+        "apps/api/test/integration/permissions/project-mcp-connect-key-migration.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "`NEW_KEY_SCOPES` gains `project.mcp.connect` with scope `project`, and the `NON_APPROVABLE_KEYS` equality (line ~938) gains `project.mcp.connect` beside the two image upload keys; every other entry stays."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "`project.mcp.connect` is granted for every role that holds `project.update` (owner, admin and project-admin through `*`), in the cell shape each row already uses for a granted key, and not granted for every other role; every other entry stays."
+        },
+        {
+          "path": "apps/api/src/permissions/test-helpers/permission-contract.spec.ts",
+          "reason": "the `PENDING_SURFACE_KEYS` equality (`expectedPending`, line ~65) gains `project.mcp.connect`; every other entry stays."
+        },
+        {
+          "path": "apps/api/src/permissions/role-matrix.spec.ts",
+          "reason": "the per-row `Object.keys(row.cells)` length pin (line ~224) goes from 267 to 268 for the new key; every other assertion stays."
+        },
+        {
+          "path": "apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts",
+          "reason": "`EXPECTED_REASON_IDS` gains `project.mcp-oauth-pending` and `runner.mcp-oauth-token`; every other id stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "OAuth settings validation",
+      "description": "**Goal** \u2014 Accept, validate, persist and return flat OAuth settings while preserving sparse PATCH behavior.\n\n**Motivation** \u2014 Today a project MCP server can only send a static vault token in a header, so a server that wants OAuth cannot be used from a koda native thread.\n\n**Approach** \u2014 **Settings validation** (`ProjectMcpService.assertConfiguration`; a refusal is `ValidationAppException` `projects.mcpConfigurationInvalid` naming the field):\n- `authKind` must be `static` or `oauth` (`common.validation.isIn`, as `transport`).\n- With `authKind: 'oauth'`:\n  - `oauthGrant` must be `authorization_code` or `client_credentials`;\n  - `tokenHeader` must be null;\n  - no `headers` entry may be named `authorization` (any case);\n  - `client_credentials` needs both `oauthClientId` and `oauthIssuer`;\n  - `oauthIssuer` with `authorization_code` is refused;\n  - each set value must fit its row in Limits.\n- A create whose `authKind` is `static` (or absent) stores the `oauth*` fields as null.\n- An update writes the `oauth*` fields as null only when it sets `authKind: 'static'`, or carries an `oauth*` field while the effective `authKind` is `static`. An unrelated PATCH of a static server writes no `oauth*` key.\n\nOAuth client id: 1-256 printable ASCII (`0x21`-`0x7e`); OAuth scope: 1-512 characters, printable ASCII and space; OAuth issuer: an `https` URL, at most 2048 characters.\n\nCreate and update DTOs accept the same five flat fields. Extend domain/new/patch types and Prisma mappings and enforce shared service validation so approval replay cannot bypass it. ProjectMcpServerDto answers the five settings; run `bun run generate`. Add `authKind: 'static'` and four null OAuth fields only to the existing typed server fixture and expected read models in project-mcp.service.spec.ts and project-mcp-servers/validation.integration.spec.ts. Every other field, repository.patch expectation and existing refusal stays.\n\n**Scope** \u2014 In: settings DTOs/domain/persistence/validation/read fields. Out: OAuth endpoint invalidation/status (US-005), interactive sign-in routes and web form (US-020).\n\n**Interface** \u2014 `ProjectMcpAuthKind = 'static' | 'oauth'`; `ProjectMcpOAuthGrant = 'authorization_code' | 'client_credentials'`; DTO fields `authKind`, `oauthGrant`, `oauthClientId`, `oauthScope`, `oauthIssuer` remain flat with per-field PATCH semantics.",
+      "acceptanceCriteria": [
+        "[integration] POST /projects/:slug/mcp-servers with authKind: 'oauth', oauthGrant: 'authorization_code' and tokenHeader: null answers 201 with a body whose authKind is 'oauth' and oauthGrant is 'authorization_code'.",
+        "[integration] POST /projects/:slug/mcp-servers with authKind: 'oauth' and no oauthGrant answers 400 projects.mcpConfigurationInvalid naming oauthGrant.",
+        "[integration] POST /projects/:slug/mcp-servers with authKind: 'oauth', oauthGrant: 'authorization_code' and tokenHeader: 'X-Token' answers 400 naming tokenHeader.",
+        "`POST /projects/:slug/mcp-servers` with `authKind: 'oauth'` and a header named `Authorization` answers 400 naming `headers`.",
+        "`POST /projects/:slug/mcp-servers` with `oauthGrant: 'client_credentials'`, `oauthClientId` set and no `oauthIssuer` answers 400 naming `oauthIssuer`.",
+        "`POST /projects/:slug/mcp-servers` with `oauthGrant: 'client_credentials'`, `oauthIssuer` set and no `oauthClientId` answers 400 naming `oauthClientId`.",
+        "`POST /projects/:slug/mcp-servers` with `oauthGrant: 'authorization_code'` and `oauthIssuer` set answers 400 naming `oauthIssuer`.",
+        "`POST /projects/:slug/mcp-servers` with `oauthGrant: 'client_credentials'`, a client id and `oauthIssuer: 'http://auth.example.com'` answers 400 naming `oauthIssuer`.",
+        "`POST /projects/:slug/mcp-servers` with a 257-character `oauthClientId` answers 400 naming `oauthClientId`.",
+        "[integration] POST /projects/:slug/mcp-servers with authKind: 'bearer' answers 400 common.validation.isIn naming authKind.",
+        "[integration] POST /projects/:slug/mcp-servers with authKind: 'static' and oauthScope: 'read' answers 201 with oauthScope: null.",
+        "[integration] PATCH setting authKind: 'static' on an OAuth server answers oauthGrant: null.",
+        "[integration] PATCH with oauthScope: 'tools:read' on an OAuth server answers oauthScope: 'tools:read'.",
+        "`POST /projects/:slug/mcp-servers` with `oauthGrant: 'client_credentials'`, `oauthClientId: 'svc'` and `oauthIssuer: 'https://auth.example.com'` answers 201 with `oauthIssuer: 'https://auth.example.com'`.",
+        "[unit] ProjectMcpService.update with a patch of only timeoutMs on a static server calls repository.patch with a patch that has no oauthGrant, oauthClientId, oauthScope or oauthIssuer key."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "settings",
+        "security"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Five flat settings extend existing DTO, domain, mapping and shared service validation paths; mixed authentication configuration and approval replay require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/projects/mcp/project-mcp.service.ts",
+        "apps/api/src/projects/mcp/dto/project-mcp-server.dto.ts",
+        "apps/api/src/projects/mcp/project-mcp.domain.ts",
+        "apps/api/src/projects/mcp/prisma-project-mcp.repository.ts",
+        "apps/api/src/projects/mcp/project-mcp.service.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/projects/mcp/project-mcp.service.spec.ts",
+          "reason": "the typed `server()` fixture gains `authKind: 'static'` and the four `oauth*` fields as `null`, and a server read model compared with deep equality gains the same five fields; every other field and every `repository.patch` expectation stays."
+        },
+        {
+          "path": "apps/api/test/integration/projects/project-mcp-servers.integration.spec.ts",
+          "reason": "a server read model compared with deep equality gains `authKind: 'static'` and the four `oauth*` fields as `null`; every other field stays."
+        },
+        {
+          "path": "apps/api/test/integration/projects/project-mcp-validation.integration.spec.ts",
+          "reason": "a read model compared with deep equality gains `authKind: 'static'` and the four `oauth*` fields as `null`; every refusal it asserts stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Endpoint changes and OAuth status read",
+      "description": "**Goal** \u2014 Invalidate sign-ins atomically with endpoint edits and expose non-secret OAuth status.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 `ProjectMcpService.update` (`projects/mcp/project-mcp.service.ts:118`). Baseline: `endpointChanged` covers url, headers, tokenHeader, tokenScheme, transport. Target:\n- It also covers `authKind` and the four `oauth*` fields.\n- An endpoint change also calls `resetSession` and `deletePendingForServer` in the same transaction.\n\nThe audited writes stay audited: callback success and Disconnect with a session (key `project.mcp.connect`), and the PATCH endpoint reset (inside the existing `project.update` entry). Endpoint or OAuth setting changed: session `sign_in_required`, `lastError: 'endpoint_changed'`, tokens cleared, pending rows deleted. Changes to timeoutMs alone do not invalidate sign-in. Existing approval, readOnly and pending-tool invalidation is retained.\n\n`ProjectMcpServerDto` answers `oauthStatus`:\n- null for a static server;\n- otherwise the session's state, or `not_connected` with no session;\n- `connectedByName` is the connecting user's name.\n\nAdd the OAuth repository argument to ProjectMcpService test construction with resetSession/deletePendingForServer/findSession stubs. The endpoint-change test additionally expects one resetSession and one deletePendingForServer. Existing static read-model equalities gain oauthStatus:null only, preserving every other expectation. Run `bun run generate`.\n\n**Scope** \u2014 In: endpoint comparison, transactional reset/pending deletion including rollback on audit failure, status/name projection. Out: callback writes (US-009/010), token refresh (US-012), UI status (US-021), and background status rewriting.\n\n**Interface** \u2014 `ProjectMcpOAuthStatusDto = { state: 'connected' | 'sign_in_required' | 'not_connected'; connectedByName: string | null; connectedAt: string | null; lastError: string | null }`; `ProjectMcpServerDto.oauthStatus: ProjectMcpOAuthStatusDto | null`.",
+      "acceptanceCriteria": [
+        "[integration] PATCH changing oauthClientId on an OAuth server answers a read model whose approvedTools is {}.",
+        "[integration] PATCH changing oauthClientId on an OAuth server answers a read model whose endpointChangedAt is not null.",
+        "[integration] PATCH changing authKind from static to oauth answers a read model whose endpointChangedAt is not null.",
+        "[integration] PATCH changing oauthScope on an OAuth server with a connected session leaves that session with status: 'sign_in_required'.",
+        "[integration] PATCH changing oauthScope on an OAuth server with a connected session leaves that session with lastError: 'endpoint_changed'.",
+        "[integration] PATCH changing url on an OAuth server leaves no pending sign-in row for that server.",
+        "[integration] PATCH changing only timeoutMs on an OAuth server with a connected session leaves that session with status: 'connected'.",
+        "[integration] GET /projects/:slug/mcp-servers answers oauthStatus equal to { state: 'connected', connectedByName: <the connecting user's name>, connectedAt: <the session's ISO time>, lastError: null } for an OAuth server with a connected session.",
+        "[integration] GET /projects/:slug/mcp-servers answers oauthStatus equal to { state: 'not_connected', connectedByName: null, connectedAt: null, lastError: null } for an OAuth server with no session.",
+        "[integration] GET /projects/:slug/mcp-servers answers oauthStatus: null for a static server.",
+        "[integration] GET /projects/:slug/mcp-servers answers oauthStatus whose state is 'sign_in_required' and lastError is 'refresh_refused' for a session in that state.",
+        "[integration] When an endpoint-changing PATCH resets a connected session and deletes pending rows but AuditRecorder.record then rejects, the persisted session and pending rows remain equal to their pre-PATCH snapshot."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "settings",
+        "security"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Endpoint comparison and status projection reuse the existing audited update transaction and the new repository facade; credential invalidation and rollback remain security-sensitive."
+      },
+      "contextFiles": [
+        "apps/api/src/projects/mcp/project-mcp.service.ts",
+        "apps/api/src/projects/mcp/dto/project-mcp-server.dto.ts",
+        "apps/api/src/projects/mcp/oauth/prisma-project-mcp-oauth.repository.ts",
+        "apps/api/src/projects/mcp/project-mcp.service.spec.ts",
+        "apps/api/test/integration/projects/project-mcp-servers.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/projects/mcp/project-mcp.service.spec.ts",
+          "reason": "`new ProjectMcpService(...)` gains the OAuth repository argument, stubbed with `resetSession`, `deletePendingForServer` and `findSession`; the endpoint-change test additionally expects one `resetSession` and one `deletePendingForServer` call; a server read model compared with deep equality gains `oauthStatus: null` for a static server; every other expectation stays."
+        },
+        {
+          "path": "apps/api/test/integration/projects/project-mcp-servers.integration.spec.ts",
+          "reason": "a server read model compared with deep equality gains `oauthStatus: null` for a static server; every other field stays."
+        },
+        {
+          "path": "apps/api/test/integration/projects/project-mcp-validation.integration.spec.ts",
+          "reason": "a read model compared with deep equality gains `oauthStatus: null` for a static server; every refusal it asserts stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Address-guarded OAuth fetch",
+      "description": "**Goal** \u2014 Give API OAuth requests the runner's MCP SSRF and connect-time DNS-rebinding protections.\n\n**Motivation** \u2014 koda builds on them and keeps no copy of nax's OAuth rules.\n\n**Approach** \u2014 The API's OAuth fetch is koda's own copy of the runner's MCP address rule (`apps/runner/src/thread/mcp/mcp-fetch.ts` and `blocked-address.ts`). The two apps share no runtime package.\n- It reuses the API's `matchesMcpHost`.\n- It carries a copy of the runner's `isBlockedAddress` table as `apps/api/src/projects/mcp/oauth/mcp-blocked-address.ts`. That table includes `192.0.0.0/24`, `198.18.0.0/15`, `fec0::/10`, `64:ff9b:1::/48`, Teredo, and NAT64, 6to4 and IPv4-compatible IPv6 classified as their embedded IPv4.\n- The API's webhook `classifyAddress` is not used for it and is not changed: it lacks those ranges.\n\nThe rule matches the runner's `mcp-fetch.ts`:\n1. an allowlisted host (`matchesMcpHost`) skips the scheme and address checks;\n2. otherwise `https` only;\n3. an IP literal is classified with `isBlockedAddress`, never resolved;\n4. a name is resolved, and refused when any address is blocked or none is answered;\n5. the connection is built from that checked lookup (`node:https` / `node:http` with their own non-keep-alive agents), so the checked addresses are the addresses connected to;\n6. `redirect: 'manual'`, and a 3xx answer rejects.\n\nThe default `request` is the `node:https` / `node:http` transport. OAuth fetch to a blocked or unresolvable address, or a 3xx answer: the request rejects with `McpOAuthAddressError` before any socket connects to a blocked address. Preserve request/body/abort semantics needed by the public OAuth helpers; do not use Bun global fetch or process default agents. This is address policy only; nax-agent supplies its secret-stripping OAuth guard.\n\n**Scope** \u2014 In: new API fetch, private transport helpers as needed in that file, copied blocked-address table and injected tests. Out: modifying runner behavior, changing webhook classifyAddress, or implementing OAuth discovery/issuer rules (US-007/012/013 consume nax functions). US-006 creates new files only and changes no existing assertion.\n\n**Interface** \u2014 `createMcpOAuthFetch(privateHosts, deps?): typeof fetch` and `McpOAuthAddressError` in `apps/api/src/projects/mcp/oauth/mcp-oauth-fetch.ts`; `deps` is `{ resolve(host): Promise<string[]>; request(url, init, lookup): Promise<Response> }`, injected by tests; `isBlockedAddress(ip)` in `mcp-blocked-address.ts`.",
+      "acceptanceCriteria": [
+        "[unit] A request through createMcpOAuthFetch([]) to http://auth.example.com/token rejects with McpOAuthAddressError.",
+        "[unit] A request through createMcpOAuthFetch([]) to https://10.0.0.5/token rejects with McpOAuthAddressError.",
+        "[unit] A request through createMcpOAuthFetch([]) to https://10.0.0.5/token invokes the injected resolver zero times.",
+        "[unit] A request through createMcpOAuthFetch([]) to a name whose injected resolver answers 93.184.216.34 and 127.0.0.1 rejects with McpOAuthAddressError.",
+        "[unit] A request through createMcpOAuthFetch([]) to a name whose injected resolver answers no address rejects with McpOAuthAddressError.",
+        "[unit] A request through createMcpOAuthFetch(['auth.lan']) to http://auth.lan:8080/token reaches the injected transport with that URL.",
+        "[unit] A request through createMcpOAuthFetch([]) to a public name hands the injected transport a lookup function, and that lookup fails with McpOAuthAddressError when the resolver answers 127.0.0.1 at connect time.",
+        "[unit] A request through createMcpOAuthFetch([]) whose answer is 302 rejects with McpOAuthAddressError.",
+        "[unit] A request through createMcpOAuthFetch([]) whose answer is 302 makes one transport request, not a second one to the Location.",
+        "[unit] A request through createMcpOAuthFetch([]) to a public name answering 200 with body {\"ok\":true} resolves to a Response whose status is 200 and whose JSON body is { ok: true }.",
+        "[unit] A request through createMcpOAuthFetch([]) to https://[64:ff9b::7f00:1]/token rejects with McpOAuthAddressError.",
+        "[unit] A request through createMcpOAuthFetch([]) to a name whose injected resolver answers 2002:7f00:1:: rejects with McpOAuthAddressError.",
+        "[unit] A request through createMcpOAuthFetch([]) to https://198.18.0.1/token rejects with McpOAuthAddressError.",
+        "[unit] A request through createMcpOAuthFetch([]) to https://[::ffff:7f00:1]/token rejects with McpOAuthAddressError.",
+        "[unit] A request through createMcpOAuthFetch([]) to an unresolvable host rejects with McpOAuthAddressError before a socket connects to a blocked address."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "network",
+        "security"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The API adapts the existing runner classifier and Node transport through a new injection seam rather than inventing network policy; SSRF and credential-bearing requests require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/mcp/mcp-fetch.ts",
+        "apps/runner/src/thread/mcp/mcp-node-transport.ts",
+        "apps/runner/src/thread/mcp/blocked-address.ts",
+        "apps/api/src/projects/mcp/mcp-host-rule.ts",
+        "apps/api/src/webhook/outbound/outbound-http-client.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/projects/mcp/oauth/mcp-oauth-fetch.ts",
+        "apps/api/src/projects/mcp/oauth/mcp-oauth-fetch.spec.ts",
+        "apps/api/src/projects/mcp/oauth/mcp-blocked-address.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Connect",
+      "description": "**Goal** \u2014 Begin project-wide interactive MCP OAuth sign-in and store a sealed, expiring pending flow.\n\n**Motivation** \u2014 Today a project MCP server can only send a static vault token in a header, so a server that wants OAuth cannot be used from a koda native thread.\n\n**Approach** \u2014 **Connect** `POST /projects/:slug/mcp-servers/:serverId/oauth/connect`:\n- Guards: `@Requires('project.mcp.connect')` with `ProjectMembershipGuard, RequiresGuard`; not `@ApprovalGated()`.\n- Then `beginMcpOAuthSignIn` runs with:\n  - `serverUrl` = the server url;\n  - `oauth` = `{ grant, clientId?, scope? }`;\n  - `redirectUri` = `<webPublicUrl>/api/mcp-oauth/callback`;\n  - `clientName: MCP_OAUTH_CLIENT_NAME`;\n  - `fetch` = `createMcpOAuthFetch(privateHosts)`;\n  - a `MCP_OAUTH_REQUEST_DEADLINE_MS` signal;\n  - `entry` = the server's opened session entry, when one is stored.\n- Success, under bookkeeping `project.mcp-oauth-pending`:\n  - `createPending` stores one row: `state`, the server row, the project, the starting user, the sealed `pending`, `expiresAt = now + MCP_OAUTH_PENDING_TTL_MS`;\n  - it first deletes that server's expired rows, and the oldest rows beyond `MCP_OAUTH_PENDING_PER_SERVER_MAX - 1`;\n  - the route answers `JsonResponse.Ok({ authorizationUrl })`.\n\nRead `webPublicUrl` through `@Inject(EMAIL_CFG)` / `IEmailConfig.webPublicUrl` (`string | null`, trailing slash stripped), not process.env. Use `ProjectMcpOAuthService.connect` and new `ProjectMcpOAuthController` registered in ProjectMcpModule. Remove project.mcp.connect from PENDING_SURFACE_KEYS and its equality pin as the route declares it. Run `bun run generate`. No audited domain entry is created for a begun sign-in.\n\n**Scope** \u2014 In: successful begin route/service, encryption/bookkeeping, guarded fetch seam and permission declaration. Out: ordered begin refusals/logging (US-008), callback (US-009/010), disconnect (US-011) and UI navigation (US-022). Rate limiting Connect beyond the per-server pending cap: each Connect runs one discovery, and only a holder of `project.mcp.connect` can press it.\n\n**Interface** \u2014 `beginMcpOAuthSignIn(input: McpOAuthBeginInput): Promise<McpOAuthBegun>`. Input: `{ serverUrl, oauth?: McpOAuthConfig, redirectUri, clientName, fetch, signal?, entry? }`. Answer: `{ authorizationUrl: URL, pending: McpOAuthPendingSignIn }`. `pending` is secret-grade (it holds the PKCE verifier). Failures throw `McpOAuthSignInError` with `reason: 'begin_failed'`.",
+      "acceptanceCriteria": [
+        "[integration] POST /projects/:slug/mcp-servers/:serverId/oauth/connect on an authorization_code server, with beginMcpOAuthSignIn stubbed to answer authorizationUrl: https://auth.example.com/authorize?x=1, answers 200 with { authorizationUrl: 'https://auth.example.com/authorize?x=1' }.",
+        "[integration] That call invokes the stubbed beginMcpOAuthSignIn once with redirectUri equal to <WEB_PUBLIC_URL>/api/mcp-oauth/callback, serverUrl equal to the server's url and clientName: 'koda'.",
+        "[unit] ProjectMcpOAuthService.connect passes beginMcpOAuthSignIn the fetch that createMcpOAuthFetch returned for the instance's mcpPrivateHosts() value.",
+        "[unit] ProjectMcpOAuthService.connect on a server with oauthClientId: 'c1' and no scope passes beginMcpOAuthSignIn oauth equal to { grant: 'authorization_code', clientId: 'c1' }.",
+        "[unit] ProjectMcpOAuthService.connect on a server with a stored session entry passes that opened entry to beginMcpOAuthSignIn as entry.",
+        "[integration] A successful connect stores one ProjectMcpOAuthPending row whose state equals the begun pending.state and whose startedById is the caller's user id.",
+        "[integration] The stored pending row's expiresAt is 600 000 ms after the call's clock.",
+        "[integration] The stored pending row's sealed payload opens to the pending object beginMcpOAuthSignIn answered.",
+        "[integration] A successful connect, run with the audit-coverage guard in throw mode, answers 200 and records no audit entry.",
+        "[integration] Connect by a user without project.mcp.connect in the project answers 403.",
+        "[unit] PENDING_SURFACE_KEYS.has('project.mcp.connect') is false.",
+        "[unit] The permission contract over the registered routes reports no violation for the connect route."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "oauth",
+        "security"
+      ],
+      "dependencies": [
+        "US-003",
+        "US-005",
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "New authenticated OAuth route integrates external begin, sealed PKCE state, configuration injection and permission/audit contracts."
+      },
+      "contextFiles": [
+        "apps/api/src/config/email.config.ts",
+        "apps/api/src/projects/mcp/project-mcp-servers.controller.ts",
+        "apps/api/src/action-context/audit-coverage.ts",
+        "apps/api/src/projects/mcp/oauth/mcp-oauth-fetch.ts",
+        "apps/api/src/projects/mcp/oauth/prisma-project-mcp-oauth.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth.service.ts",
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth.controller.ts",
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth.service.spec.ts",
+        "apps/api/test/integration/projects/project-mcp-oauth.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/test-helpers/permission-contract.spec.ts",
+          "reason": "the `PENDING_SURFACE_KEYS` equality (`expectedPending`) loses `project.mcp.connect`, now that the connect route declares it; every other entry stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Connect refusals",
+      "description": "**Goal** \u2014 Refuse invalid Connect attempts in a deterministic order without persisting unusable sign-in state.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 Refusals, in order:\n1. a server the project does not hold: 404 `projects.mcpServerNotFound`;\n2. not `oauth` + `authorization_code`: 400 `projects.mcpOAuthNotInteractive`;\n3. vault off: 503 `fleet.providerCredentials.vaultOff`;\n4. `WEB_PUBLIC_URL` unset: 503 `projects.mcpOAuthWebUrlMissing`.\n\nA begin failure, or an `authorizationUrl` whose protocol is not `https:`, answers 502 `projects.mcpOAuthBeginFailed`, logs one `warn` and stores no pending row.\n\n**The authorization URL must be `https:`.** Connect refuses any other `authorizationUrl` protocol from `beginMcpOAuthSignIn` with 502 `projects.mcpOAuthBeginFailed` and stores no pending row. The web navigates only to an `https:` or `http:` URL.\n\nThis story extends the service and specs created by US-007. Preserve US-007's successful encrypted/bookkeeping flow. A static or client_credentials server makes no begin request, including when the vault is off; missing/foreign server comes first. The single warning must satisfy the explicit discovery-failed assertion without logging secret-grade pending state, codes or tokens.\n\n**Scope** \u2014 In: ordered Connect guards, begin rejection handling, protocol validation and API errors. Out: callback refusal handling (US-010), browser URL validation (US-022), new Connect rate limits and package changes.\n\n**Interface** \u2014 `ProjectMcpOAuthService.connect`; `beginMcpOAuthSignIn(input: McpOAuthBeginInput): Promise<McpOAuthBegun>` throws `McpOAuthSignInError` with `reason: 'begin_failed'`.",
+      "acceptanceCriteria": [
+        "[integration] Connect for a serverId the project does not hold answers 404 projects.mcpServerNotFound.",
+        "[integration] Connect on a client_credentials server answers 400 projects.mcpOAuthNotInteractive.",
+        "[integration] Connect on a client_credentials server invokes beginMcpOAuthSignIn zero times.",
+        "[integration] Connect on a static server answers 400 projects.mcpOAuthNotInteractive.",
+        "[integration] Connect with the vault off answers 503 fleet.providerCredentials.vaultOff.",
+        "[integration] Connect with WEB_PUBLIC_URL unset answers 503 projects.mcpOAuthWebUrlMissing.",
+        "[integration] Connect with beginMcpOAuthSignIn stubbed to throw McpOAuthSignInError answers 502 projects.mcpOAuthBeginFailed.",
+        "[integration] Connect with beginMcpOAuthSignIn stubbed to throw stores no pending row.",
+        "[unit] ProjectMcpOAuthService.connect with beginMcpOAuthSignIn throwing McpOAuthSignInError('discovery failed', 'begin_failed') logs one warn containing discovery failed.",
+        "[integration] Connect on a static server with the vault off answers 400 projects.mcpOAuthNotInteractive, because the grant check precedes the vault check.",
+        "[integration] Connect with beginMcpOAuthSignIn stubbed to answer authorizationUrl: javascript:alert(1) answers 502 projects.mcpOAuthBeginFailed.",
+        "[integration] Connect with beginMcpOAuthSignIn stubbed to answer authorizationUrl: http://auth.example.com/a stores no pending row.",
+        "[integration] When a reconnect attempt on a server with a connected session fails in beginMcpOAuthSignIn, the stored session remains equal to its pre-Connect snapshot."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "oauth",
+        "security"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Small service extension, but ordered auth/vault checks and untrusted redirect validation require the security override."
+      },
+      "contextFiles": [
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth.service.ts",
+        "apps/api/src/config/email.config.ts",
+        "apps/api/src/fleet/provider-credentials/provider-credentials.service.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "OAuth callback success",
+      "description": "**Goal** \u2014 Redeem one pending browser sign-in into an encrypted, audited project server session.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 **Callback** `GET /mcp-oauth/callback?code&state&iss&error` (browser path `/api/mcp-oauth/callback`):\n- Guards: `@Requires('project.mcp.connect', { enforcedBy: 'service' })` and `RequiresGuard`. The route answers 302 in every case below.\n- `takePending(state)` removes and returns the row in one statement (`DELETE ... RETURNING`), so a state is redeemed at most once even under concurrency.\n- Success, in one audited transaction:\n  - the session is upserted: sealed entry, sealed access token, its fingerprint and expiry (`savedAt + expires_in`, else null), `status: 'connected'`, `lastError: null`, `connectedById`, `connectedAt`;\n  - the audit entry is written;\n  - `Location: /<slug>/settings?tab=project&mcpOAuth=connected&mcpServer=<serverId>`.\n\nTake the pending row under bookkeeping `project.mcp-oauth-pending`, check the signed-in starting user and current project.mcp.connect permission in the service, open pending, call finish with guarded fetch and a 10000 ms deadline, then seal both whole entry and access token. Token expiry is entry.savedAt plus tokens.expires_in seconds. `encryptedAccessToken` is authoritative for grants; `encryptedEntry` exists for refresh only.\n\n**Audit entries use the route's permission key**, as every project MCP write does today: `key: 'project.mcp.connect'`, `resourceType: 'project_mcp_server'`, summary `connected oauth for mcp server <id>` / `disconnected oauth for mcp server <id>`.\n**The callback redirects** with a relative `Location`.\n- A query flag `mcpOAuth` (`connected` | `failed`) carries the outcome, plus `mcpOAuthError` from a fixed set on failure.\n- No authorization-server text ever reaches the URL.\n- The callback controller answers with `reply.redirect` instead of `JsonResponse.Ok`; the exception is documented inline, as `.nax/rules/api-controllers.md` allows.\n\nRegister new McpOAuthCallbackController in ProjectMcpModule; extend ProjectMcpOAuthService.finish; run `bun run generate`. Existing cookie authentication remains: the web proxy forwards the browser Cookie, API reads koda_token, and sameSite:lax allows the top-level return GET. Reconnect upserts one session and does not change endpointChangedAt or tool approvals.\n\n**Scope** \u2014 In: successful callback, atomic session/audit with rollback on persistence or audit failure, relative redirect and guarded finish seam. Out: detailed refusal redirects (US-010), Connect begin (US-007), refresh (US-012), frontend callback toast (US-022) and public/unauthenticated callback handling. A callback reached without a signed-in session: the global auth guard answers 401 as for any route.\n\n**Interface** \u2014 `finishMcpOAuthSignIn(input: McpOAuthFinishInput): Promise<McpOAuthEntry>`. Input: `{ pending, oauth?, clientName, callback: { code?, state?, iss?, error? }, fetch, signal?, now? }`. It checks state before any request (`state_mismatch`), then a callback `error` or a missing code (`exchange_refused`). `McpOAuthEntry = { url, issuer?, clientInformation?, redirectUri?, tokens?: Record<string, unknown>, savedAt }`. `tokens.access_token`, `tokens.refresh_token` and `tokens.expires_in` (seconds from `savedAt`) are the SDK's fields. koda's oauth config passes only `grant`, `clientId` and `scope`.",
+      "acceptanceCriteria": [
+        "[integration] GET /mcp-oauth/callback?code=c&state=s by the starting user, with finishMcpOAuthSignIn stubbed to answer an entry whose tokens.access_token is 'at-1' and expires_in is 3600, answers 302 with Location: /<slug>/settings?tab=project&mcpOAuth=connected&mcpServer=<serverId>.",
+        "[integration] After that callback the server's session has status: 'connected'.",
+        "[integration] After that callback the session's connectedById is the starting user's id.",
+        "[integration] After that callback the session's accessTokenFingerprint equals ProviderCredentialsService.fingerprint('at-1').",
+        "[integration] After that callback the session's encryptedAccessToken opens to 'at-1'.",
+        "[integration] After that callback the session's accessTokenExpiresAt is 3 600 000 ms after the entry's savedAt.",
+        "[integration] After that callback the session's encryptedEntry opens to the entry finishMcpOAuthSignIn answered.",
+        "[integration] That callback invokes the stubbed finishMcpOAuthSignIn once with the stored pending, callback containing code: 'c' and state: 's', and clientName: 'koda'.",
+        "[unit] ProjectMcpOAuthService.finish passes finishMcpOAuthSignIn the fetch that createMcpOAuthFetch returned for the instance's mcpPrivateHosts() value.",
+        "[integration] That callback writes one audit entry with key project.mcp.connect, resource type project_mcp_server and summary connected oauth for mcp server <serverId>.",
+        "[integration] After that callback no pending row for state s exists.",
+        "[integration] A second successful callback for the same server leaves one session row, whose accessTokenFingerprint is the second token's.",
+        "[integration] A callback whose entry has no expires_in leaves the session's accessTokenExpiresAt null.",
+        "[integration] When a callback for a server with no session upserts its tokens but AuditRecorder.record rejects in that transaction, no ProjectMcpOAuthSession row is committed for the server."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "oauth",
+        "audit",
+        "security"
+      ],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A new callback integrates the published finish function with existing permission, vault and audited transaction services; authenticated state redemption and token persistence mandate security-isolated TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth.service.ts",
+        "apps/api/src/auth/auth.module.ts",
+        "apps/api/src/audit/audit-recorder.service.ts",
+        "apps/api/src/permissions/permission.service.ts",
+        "apps/api/src/projects/mcp/oauth/mcp-oauth-fetch.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/projects/mcp/oauth/mcp-oauth-callback.controller.ts",
+        "apps/api/test/integration/projects/project-mcp-oauth-callback.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "OAuth callback refusals",
+      "description": "**Goal** \u2014 Consume refused sign-ins once and return only fixed, relative failure redirects without changing sessions.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 Outcomes, in order (1-4 run under bookkeeping `project.mcp-oauth-pending`):\n1. no `state`, no row, or an expired row: `Location: /?mcpOAuth=failed&mcpOAuthError=expired`;\n2. the signed-in user is not the starting user: `/<slug>/settings?tab=project&mcpOAuth=failed&mcpOAuthError=wrong_user&mcpServer=<serverId>`;\n3. the user no longer holds `project.mcp.connect` in the project: same with `mcpOAuthError=not_found`;\n4. `finishMcpOAuthSignIn` throws (including an `error=` callback), sealing fails, or the server's `endpointChangedAt` is later than the pending row's `createdAt`: same with `mcpOAuthError=refused`.\n\nThe `wrong_user` and `not_found` redirects name the project slug and server id. The caller already holds that sign-in's `state`, which only the starting user's browser received. No authorization-server text ever reaches the URL. The callback controller answers with `reply.redirect` instead of `JsonResponse.Ok`; the exception is documented inline, as `.nax/rules/api-controllers.md` allows.\n\n**A stored secret that cannot be opened is a lost sign-in, never a crash.** `openSecret` answers `null` when the ciphertext does not decrypt (for example after a vault key change). The callback answers its `refused` redirect when sealing fails.\n**Settings are re-read inside the lock.** The callback writes no session when the server's `endpointChangedAt` is later than the pending row's `createdAt`, and answers `refused`.\n\nRetain takePending's DELETE RETURNING single-use semantics even for wrong-user, expired and revoked-permission callbacks. Check user/key before calling finish. A refused callback writes no session and no audit entry; it must pass the audit-coverage throw guard via the pending bookkeeping reason. Query error codes such as access_denied never echo into Location. Handle vault-off/sealing failure as refused, not an unhandled 503.\n\n**Scope** \u2014 In: callback outcomes 1-4, stale endpoint and sealing failures, fixed error union and safe redirects. Out: successful session storage (US-009), Connect refusals (US-008), frontend toast (US-022) and a home-page expired toast. A notice on the web home page for the callback outcome `/?mcpOAuth=failed&mcpOAuthError=expired`: the home page ignores the params.\n\n**Interface** \u2014 `ProjectMcpOAuthCallbackError = 'expired' | 'wrong_user' | 'refused' | 'not_found'`; `ProjectMcpOAuthService.finish`; `McpOAuthCallbackController`.",
+      "acceptanceCriteria": [
+        "[integration] GET /mcp-oauth/callback?state=unknown answers 302 with Location: /?mcpOAuth=failed&mcpOAuthError=expired.",
+        "[integration] A callback whose pending row's expiresAt is in the past answers 302 with Location: /?mcpOAuth=failed&mcpOAuthError=expired.",
+        "[integration] A callback whose pending row's expiresAt is in the past leaves no pending row for its state.",
+        "[integration] A callback by a signed-in user other than the starting user answers 302 with Location: /<slug>/settings?tab=project&mcpOAuth=failed&mcpOAuthError=wrong_user&mcpServer=<serverId>.",
+        "[integration] A callback by a different user leaves no pending row for its state.",
+        "[integration] A callback by a different user leaves the server without a session.",
+        "[integration] A callback by the starting user after their project.mcp.connect grant was removed answers 302 with mcpOAuthError=not_found.",
+        "[integration] A callback by the starting user after their grant was removed invokes finishMcpOAuthSignIn zero times.",
+        "[integration] A callback with finishMcpOAuthSignIn stubbed to throw McpOAuthSignInError answers 302 with mcpOAuthError=refused.",
+        "[integration] A callback with finishMcpOAuthSignIn stubbed to throw leaves the server without a session.",
+        "[integration] A callback whose query carries error=access_denied answers a Location whose mcpOAuthError is refused.",
+        "[integration] A callback whose query carries error=access_denied answers a Location without the text access_denied.",
+        "[integration] A refused callback (by a different user), run with the audit-coverage guard in throw mode, answers 302 and records no audit entry.",
+        "[integration] A callback whose server's endpointChangedAt is later than its pending row's createdAt leaves the server without a session.",
+        "[integration] A callback reached after the vault was turned off answers 302 with mcpOAuthError=refused."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "oauth",
+        "security"
+      ],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Ordered failure branches extend the two callback files created upstream using existing permission and sealing boundaries; revoked access and secret-state handling still require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth.service.ts",
+        "apps/api/src/projects/mcp/oauth/mcp-oauth-callback.controller.ts",
+        "apps/api/src/projects/mcp/oauth/prisma-project-mcp-oauth.repository.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-011",
+      "title": "Disconnect",
+      "description": "**Goal** \u2014 Delete a project's stored sign-in and pending flows with audit coverage only when a session existed.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 **Disconnect** `DELETE /projects/:slug/mcp-servers/:serverId/oauth`:\n- Guards: `@Requires('project.mcp.connect')`; not approval-gated. A project that does not hold the server answers 404 `projects.mcpServerNotFound`.\n- With a session: it deletes the session and the server's pending rows, writes the audit entry, and answers 204.\n- With no session: it deletes the server's pending rows under bookkeeping `project.mcp-oauth-pending`, writes no audit entry, and answers 204.\n\n**Audit entries use the route's permission key**, as every project MCP write does today: `key: 'project.mcp.connect'`, `resourceType: 'project_mcp_server'`, summary `connected oauth for mcp server <id>` / `disconnected oauth for mcp server <id>`.\n\nUse ProjectMembershipGuard then RequiresGuard with the project context like Connect. Session deletion, pending deletion and its disconnect audit entry share the mutating transaction. No-session cleanup remains idempotent pending bookkeeping. Extend the existing OAuth controller/service and run `bun run generate`.\n\n**Scope** \u2014 In: ProjectMcpOAuthService.disconnect and DELETE route. Out: Connect/callback, deleting the ProjectMcpServer configuration, frontend confirmation (US-022), and authorization-server revocation. Token revocation or introspection at the authorization server on Disconnect: koda deletes its own copy only.\n\n**Interface** \u2014 `ProjectMcpOAuthService.disconnect`; `DELETE /projects/:slug/mcp-servers/:serverId/oauth`; response 204.",
+      "acceptanceCriteria": [
+        "[integration] DELETE /projects/:slug/mcp-servers/:serverId/oauth on a server with a session answers 204.",
+        "[integration] After that call the server has no session row.",
+        "[integration] After that call the server has no pending sign-in row.",
+        "[integration] That call writes one audit entry with key project.mcp.connect and summary disconnected oauth for mcp server <serverId>.",
+        "[integration] DELETE .../oauth on a server with no session and one pending row answers 204.",
+        "[integration] That call leaves the server with no pending row.",
+        "[integration] That call, run with the audit-coverage guard in throw mode, records no audit entry.",
+        "[integration] DELETE .../oauth by a user without project.mcp.connect answers 403.",
+        "[integration] DELETE .../oauth for a serverId the project does not hold answers 404 projects.mcpServerNotFound."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "oauth",
+        "security"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A bounded existing-service extension, but credential deletion and permission/audit branching require the security override."
+      },
+      "contextFiles": [
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth.service.ts",
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth.controller.ts",
+        "apps/api/src/audit/audit-recorder.service.ts",
+        "apps/api/src/action-context/audit-coverage.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-012",
+      "title": "Token refresh for authorization_code servers",
+      "description": "**Goal** \u2014 Refresh interactive OAuth sessions on demand without concurrent refresh-token reuse or sync crashes.\n\n**Motivation** \u2014 koda builds on them and keeps no copy of nax's OAuth rules.\n\n**Approach** \u2014 **Tokens** (`ProjectMcpOAuthTokens`; every write here runs under bookkeeping `runner.mcp-oauth-token`):\n- `ensureFresh(projectId, serverId, refusedFingerprint?, now?)` brings the stored token up to date and never throws.\n  - Not an OAuth server, or not held by the project: nothing.\n  - **Reuse.** A stored token whose fingerprint differs from `refusedFingerprint` and whose expiry is absent or later than `now + MCP_OAUTH_REFRESH_MARGIN_MS` is reused: nothing to do.\n  - **Throttle.** A forced attempt (a `refusedFingerprint` equal to a token that the reuse rule would otherwise keep) waits for the attempt interval (Calls).\n  - `authorization_code`:\n    - no session, or `sign_in_required` \u2192 nothing;\n    - otherwise refresh under `lockSession`, re-checking after the lock;\n    - success writes the new entry, the access token, its fingerprint and expiry, `status: 'connected'`, `lastError: null`, `lastRefreshAt`.\n  - Every attempt writes `lastAttemptAt`.\n  - The server row is re-read after `lockSession`; a changed `endpointChangedAt` means nothing is written.\n  - Any rejection is caught; an unopenable entry or secret marks the session `sign_in_required`, `lastError: 'unreadable'`.\n\n**A refresh that runs out of time is not a lapse.** nax-agent's `refreshMcpOAuthSession` answers `McpAuthRequiredError` for every failure. koda checks its own deadline signal: when that fired, the session is left as it was and this sync answers `none`. Any other failure marks the session `sign_in_required`. Attempt bookkeeping still records lastAttemptAt; the prior token/status/error are not replaced on deadline.\n**Margin gap, accepted.** A token with less than `MCP_OAUTH_REFRESH_MARGIN_MS` left whose refresh timed out is answered `none`, although it may still work for up to about 60 s more. Handing out a token the runner would immediately renew buys nothing.\n\n**Attempt throttle.** `ProjectMcpOAuthSession.lastAttemptAt` records every refresh or mint attempt. A forced refresh (a `refusedFingerprint` that matches a token which is not yet within the refresh margin) waits until lastAttemptAt is at least `MCP_OAUTH_ATTEMPT_MIN_INTERVAL_MS` old, and until then `ensureFresh` does nothing.\n**The refresh lock.** A refresh or mint runs inside `lockSession`:\n- a `PrismaService.withTransaction(cb, { timeout: MCP_OAUTH_LOCK_TIMEOUT_MS })` (the sanctioned manual-transaction form, `.nax/rules/api-data.md`) holding `FOR UPDATE` on the session row;\n- a second caller waits on the lock, then re-reads and reuses a token the first one stored.\n\nRefresh refused: session `sign_in_required`, `lastError: 'refresh_refused'`, entry and access token cleared, grant error `sign_in_required`. An unopenable entry or access token marks the session sign_in_required/unreadable, never crashes. Refresh/mint reads the server row after lockSession and writes nothing when endpointChangedAt differs from the value read before the lock. Use constants: freshness 120000 ms, request deadline 10000 ms, lock timeout 15000 ms, attempt interval 30000 ms, client name koda.\n\nExport ProjectMcpOAuthTokens by ProjectMcpModule, not its repository; project-mcp.module.spec.ts exports equality becomes [ProjectMcpService, ProjectMcpOAuthTokens] and no-repository-export assertions stay. Use unit fake clocks/injected helper calls for timing and real PG integration for concurrent refresh/lock and audit coverage.\n\n**Scope** \u2014 In: authorization_code ensureFresh, deadline/throttle/readability/error behavior and module export. Out: client_credentials minting (US-013), read-only currentGrant (US-014), sync invocation (US-015), background refresh and cross-process caches. Running two API instances against one database is covered by the session row lock alone; no cross-process cache of tokens is kept.\n\n**Interface** \u2014 `refreshMcpOAuthSession(input: McpOAuthRefreshInput): Promise<McpOAuthEntry>`. Input: `{ serverUrl, oauth?, entry, clientName, signInHint?, fetch, signal?, now? }`. It answers a new entry and never mutates its input. Every failure is `McpAuthRequiredError` (`needs sign-in...`), including a missing refresh token or an entry for another url. `ensureFresh(projectId, serverId, refusedFingerprint?, now?)` never throws; pass `createMcpOAuthFetch(privateHosts)` and only grant/clientId/scope in OAuth config.",
+      "acceptanceCriteria": [
+        "[unit] ensureFresh on an authorization_code session whose token expires 10 minutes after the clock invokes refreshMcpOAuthSession zero times.",
+        "[unit] ensureFresh on an authorization_code session whose token expires 60 s after the clock invokes refreshMcpOAuthSession once with the opened entry, serverUrl equal to the server's url and clientName: 'koda'.",
+        "[unit] That refresh receives the fetch that createMcpOAuthFetch returned for the instance's mcpPrivateHosts() value.",
+        "[unit] ensureFresh with a refusedFingerprint equal to the stored token's fingerprint, a token expiring 10 minutes after the clock and lastAttemptAt 60 s ago, invokes refreshMcpOAuthSession once.",
+        "[unit] ensureFresh with a refusedFingerprint equal to the stored token's fingerprint, a token expiring 10 minutes after the clock and lastAttemptAt 10 s ago, invokes refreshMcpOAuthSession zero times.",
+        "After a refresh answering `tokens.access_token: 'at-2'`, the session's `{ accessTokenFingerprint, status, lastError }` equals `{ fingerprint('at-2'), 'connected', null }`.",
+        "[unit] After a refresh answering tokens.access_token: 'at-2', the session's encryptedAccessToken opens to 'at-2'.",
+        "When `refreshMcpOAuthSession` rejects with `McpAuthRequiredError` before the deadline signal fired, the session's `{ status, lastError, encryptedEntry, encryptedAccessToken }` equals `{ 'sign_in_required', 'refresh_refused', null, null }`.",
+        "[unit] When refreshMcpOAuthSession rejects after the deadline signal fired, the session's status stays connected.",
+        "[unit] A refresh attempt sets the session's lastAttemptAt to the clock's time.",
+        "[integration] Two concurrent ensureFresh calls on one authorization_code session whose token expires 60 s after the clock invoke a stubbed refreshMcpOAuthSession once.",
+        "[unit] ensureFresh on a session with status: 'sign_in_required' invokes refreshMcpOAuthSession zero times.",
+        "[integration] ensureFresh performing a refresh inside an audit-coverage scope in throw mode resolves without UnauditedWriteError.",
+        "[unit] ensureFresh with refreshMcpOAuthSession rejecting with a TypeError resolves without throwing.",
+        "`ensureFresh` on an `authorization_code` session whose `encryptedEntry` cannot be opened leaves the session's `{ status, lastError }` equal to `{ 'sign_in_required', 'unreadable' }`."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "tokens",
+        "concurrency",
+        "security"
+      ],
+      "dependencies": [
+        "US-005",
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "expert",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Refresh-token rotation combines encrypted state, row-lock serialization, endpoint races, refusal throttling and deadline-specific failure semantics."
+      },
+      "contextFiles": [
+        "apps/api/src/projects/mcp/oauth/mcp-oauth-fetch.ts",
+        "apps/api/src/projects/mcp/oauth/prisma-project-mcp-oauth.repository.ts",
+        "apps/api/src/action-context/audit-coverage.ts",
+        "apps/api/src/projects/mcp/project-mcp.module.ts",
+        "apps/api/src/projects/mcp/oauth/mcp-oauth.constants.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth-tokens.ts",
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth-tokens.spec.ts",
+        "apps/api/test/integration/projects/project-mcp-oauth-tokens.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/projects/mcp/project-mcp.module.spec.ts",
+          "reason": "the exports equality `[ProjectMcpService]` becomes `[ProjectMcpService, ProjectMcpOAuthTokens]`; the assertion that no repository token is exported stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-013",
+      "title": "Client-credentials minting",
+      "description": "**Goal** \u2014 Mint and cache project MCP service-account access tokens under the existing locked token-maintenance path.\n\n**Motivation** \u2014 Today a project MCP server can only send a static vault token in a header, so a server that wants OAuth cannot be used from a koda native thread.\n\n**Approach** \u2014 `client_credentials`:\n- the secret is the issued vault key `mcp-<serverId>` (no key \u2192 nothing);\n- a `sign_in_required` session retries only after the attempt interval;\n- otherwise mint under `lockSession`;\n- success writes the access token, its fingerprint and expiry, `status: 'connected'`, `lastError: null`, `lastRefreshAt`.\nEvery attempt writes `lastAttemptAt`. The server row is re-read after `lockSession`; a changed `endpointChangedAt` means nothing is written. Any rejection is caught; an unopenable entry or secret marks the session `sign_in_required`, `lastError: 'unreadable'`. Every write runs under bookkeeping `runner.mcp-oauth-token`.\n\n**The refresh lock.** A refresh or mint runs inside `lockSession`:\n- a `PrismaService.withTransaction(cb, { timeout: MCP_OAUTH_LOCK_TIMEOUT_MS })` (the sanctioned manual-transaction form, `.nax/rules/api-data.md`) holding `FOR UPDATE` on the session row;\n- for a `client_credentials` server with no session row yet, the row is created first (`upsertSession` with `status: 'sign_in_required'`, no token), so there is a row to lock;\n- a second caller waits on the lock, then re-reads and reuses a token the first one stored.\n\n**Attempt throttle.** `ProjectMcpOAuthSession.lastAttemptAt` records every refresh or mint attempt. Two cases wait until `lastAttemptAt` is at least `MCP_OAUTH_ATTEMPT_MIN_INTERVAL_MS` old, and until then `ensureFresh` does nothing:\n- a forced refresh or re-mint (a `refusedFingerprint` that matches a token which is not yet within the refresh margin);\n- a mint retry on a `client_credentials` session in `sign_in_required`.\nSo a runner repeating a fingerprint, or a wrong client secret, costs the authorization server at most one request per interval per server.\n\nReuse a non-refused token with absent expiry or expiry later than now+120000 ms. Mint through createMcpOAuthFetch(privateHosts), a 10000 ms deadline and issuer-pinned nax helper; lock timeout is 15000 ms, attempt interval 30000 ms. A refusal before the deadline marks sign_in_required/client_credentials_refused and clears the access token. A fired local deadline leaves status/token unchanged apart from attempt bookkeeping; ensureFresh never throws. A missing vault credential makes no mint and produces no first-session grant. Secrets stay in API memory and encrypted storage, never the runner, logs, activity or audit payloads.\n\n**Scope** \u2014 In: client_credentials branch of ensureFresh, first-row locking, mint persistence/error/throttle and endpoint recheck. Out: interactive begin/finish, read-only currentGrant (US-014), sync response mapping (US-015), background mint and cross-process caches. Running two API instances against one database is covered by the session row lock alone; no cross-process cache of tokens is kept.\n\n**Interface** \u2014 `mintMcpClientCredentialsToken(input)`. Input: `{ clientId, clientSecret, issuer, scope?, serverUrl, fetch, signal?, now? }`. Answer: `{ accessToken, expiresAt?: Date }`. A refusal is `McpAuthRequiredError('needs sign-in: client credentials were refused')`. `ensureFresh(projectId, serverId, refusedFingerprint?, now?)` brings the stored token up to date and never throws.",
+      "acceptanceCriteria": [
+        "`ensureFresh` on a `client_credentials` server with no session invokes `mintMcpClientCredentialsToken` once with `clientId`, `issuer`, `scope`, `serverUrl` and `clientSecret` equal to the issued vault key of `mcp-<serverId>`.",
+        "[unit] That mint receives the fetch that createMcpOAuthFetch returned for the instance's mcpPrivateHosts() value.",
+        "After a first mint answering `accessToken: 'cc-1'` and an `expiresAt`, a session exists whose `{ accessTokenFingerprint, accessTokenExpiresAt, status, connectedById }` equals `{ fingerprint('cc-1'), <that expiresAt>, 'connected', null }`.",
+        "[unit] After a mint answering accessToken: 'cc-1', the session's encryptedAccessToken opens to 'cc-1'.",
+        "[unit] ensureFresh on a client_credentials session whose cached token expires 10 minutes after the clock invokes mintMcpClientCredentialsToken zero times.",
+        "[unit] ensureFresh on a client_credentials server whose vault key mcp-<serverId> is missing invokes mintMcpClientCredentialsToken zero times.",
+        "When `mintMcpClientCredentialsToken` rejects with `McpAuthRequiredError` before the deadline, the session's `{ status, lastError, encryptedAccessToken }` equals `{ 'sign_in_required', 'client_credentials_refused', null }`.",
+        "[unit] When mintMcpClientCredentialsToken rejects after the deadline signal fired, the session's status and encryptedAccessToken are unchanged.",
+        "[unit] ensureFresh on a client_credentials session in sign_in_required with lastAttemptAt 10 s ago invokes mintMcpClientCredentialsToken zero times.",
+        "[unit] ensureFresh on a client_credentials session in sign_in_required with lastAttemptAt 60 s ago invokes mintMcpClientCredentialsToken once.",
+        "A successful mint on a session in `sign_in_required` leaves its `{ status, lastError }` equal to `{ 'connected', null }`.",
+        "[unit] A mint attempt sets the session's lastAttemptAt to the clock's time.",
+        "[integration] ensureFresh performing a mint inside an audit-coverage scope in throw mode resolves without UnauditedWriteError.",
+        "[unit] ensureFresh on a static server invokes mintMcpClientCredentialsToken and refreshMcpOAuthSession zero times.",
+        "[integration] When the server's oauthIssuer is changed by a PATCH after ensureFresh read the server and before lockSession took the session, the session keeps status: 'sign_in_required'."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "tokens",
+        "concurrency",
+        "security"
+      ],
+      "dependencies": [
+        "US-012"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Client-credentials minting reuses the refresh lock/deadline framework but adds first-session creation, vault-secret lookup and retry throttling; credential exchange requires strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth-tokens.ts",
+        "apps/api/src/fleet/provider-credentials/provider-credentials.service.ts",
+        "apps/api/src/projects/mcp/oauth/prisma-project-mcp-oauth.repository.ts",
+        "apps/api/src/projects/mcp/oauth/mcp-oauth.constants.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-014",
+      "title": "Current OAuth grant",
+      "description": "**Goal** \u2014 Read the current usable access token or a precise OAuth denial without writes or network activity.\n\n**Motivation** \u2014 koda builds on them and keeps no copy of nax's OAuth rules.\n\n**Approach** \u2014 `currentGrant(projectId, serverId, now): Promise<ProjectMcpOAuthGrantOutcome>` reads only:\n1. not held by the project, or a static server \u2192 `not_oauth`;\n2. `authorization_code` with no session, any session with `status: 'sign_in_required'`, or an access token that cannot be opened \u2192 `sign_in_required`;\n3. `client_credentials` with no session \u2192 `none`;\n4. no access token, or its expiry not later than `now + MCP_OAUTH_REFRESH_MARGIN_MS` \u2192 `none`;\n5. otherwise `token`, with the opened `encryptedAccessToken`.\n\n**One authoritative access-token column.** `ProjectMcpOAuthSession.encryptedAccessToken` holds the current access token for both grants.\n- The callback, a refresh and a mint all write it, together with `accessTokenFingerprint` and `accessTokenExpiresAt`.\n- `currentGrant` reads only it.\n- `encryptedEntry` (the whole `McpOAuthEntry`, `authorization_code` only) exists for the next refresh.\n\n**Telling OAuth servers apart.** `currentGrant` answers `{ kind: 'not_oauth' }` for a server id the project does not hold, or for a static server, and `ensureFresh` does nothing for those. The sync's transaction asks `currentGrant` for every `mcp-<id>` request, and answers a `not_oauth` request from the vault exactly as today.\n**A stored secret that cannot be opened is a lost sign-in, never a crash.** `currentGrant` answers `sign_in_required` for a session whose access token cannot be opened. It performs no status write itself; ensureFresh owns marking unreadable.\n\n**Token lifetime.** A grant needs `expiry > now + MCP_OAUTH_REFRESH_MARGIN_MS` (120 s). A missing expiry remains null and usable; do not infer expiry from the encrypted entry. The accepted margin gap means an unrefreshed token inside the margin answers none rather than being handed out.\n\n**Scope** \u2014 In: read-only currentGrant for both grants/static/foreign server and unreadable handling. Out: refresh/mint and status mutation (US-012/013), grant-lease formatting/activity (US-015) and support for tokens with <=180-second lifetimes.\n\n**Interface** \u2014 `ProjectMcpOAuthGrantOutcome = { kind: 'token'; key: string; expiresAt: Date | null; fingerprint: string } | { kind: 'sign_in_required' } | { kind: 'none' } | { kind: 'not_oauth' }`; `currentGrant(projectId, serverId, now): Promise<ProjectMcpOAuthGrantOutcome>`.",
+      "acceptanceCriteria": [
+        "[unit] currentGrant on a connected authorization_code session whose access token 'at-1' expires 10 minutes after now answers { kind: 'token', key: 'at-1', expiresAt: <that expiry>, fingerprint: <its fingerprint> }.",
+        "[unit] currentGrant on a connected client_credentials session whose access token 'cc-1' expires 10 minutes after now answers { kind: 'token', key: 'cc-1', expiresAt: <that expiry>, fingerprint: <its fingerprint> }.",
+        "[unit] currentGrant on a connected session whose access token has no expiry answers kind: 'token' with expiresAt: null.",
+        "[unit] currentGrant on an authorization_code server with no session answers { kind: 'sign_in_required' }.",
+        "[unit] currentGrant on an authorization_code session with status: 'sign_in_required' answers { kind: 'sign_in_required' }.",
+        "[unit] currentGrant on a client_credentials session with status: 'sign_in_required' answers { kind: 'sign_in_required' }.",
+        "[unit] currentGrant on a client_credentials server with no session answers { kind: 'none' }.",
+        "[unit] currentGrant on a connected session whose token expires 60 s after now answers { kind: 'none' }.",
+        "[unit] currentGrant on a static server answers { kind: 'not_oauth' }.",
+        "[unit] currentGrant for a server id the project does not hold answers { kind: 'not_oauth' }.",
+        "[unit] currentGrant performs no write.",
+        "[unit] currentGrant on a connected session whose encryptedAccessToken cannot be opened answers { kind: 'sign_in_required' }."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "tokens",
+        "security"
+      ],
+      "dependencies": [
+        "US-013"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A small read-only decision tree is nevertheless the credential-release boundary and must enforce project, decryption and expiry rules."
+      },
+      "contextFiles": [
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth-tokens.ts",
+        "apps/api/src/projects/mcp/project-mcp.domain.ts",
+        "apps/api/src/projects/mcp/oauth/mcp-oauth.constants.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-015",
+      "title": "OAuth grants in sync",
+      "description": "**Goal** \u2014 Refresh OAuth tokens before job-lock transactions and grant only the stored access token within existing job fences.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 `SyncModule` imports `ProjectMcpModule`, and `SyncService` gains `ProjectMcpOAuthTokens`. `SyncService` gains a `ProjectMcpOAuthTokens` constructor dependency, appended as its last parameter.\n\n`SyncService.grantProviderKeys(runnerId, requests, now, enabled)`: Before that transaction, a pre-pass calls `ProjectMcpOAuthTokens.ensureFresh` for each `mcp-<id>` request that passes the job checks. Inside the transaction each `mcp-<id>` request first asks `currentGrant`. A `not_oauth` answer falls through to today's vault path; any other answer is mapped as in Sync grant.\n\n**The sync pre-pass checks the job first.** Before calling `ensureFresh` for a request, the pre-pass reads the job without a lock and applies the same checks the transaction does:\n- the job exists;\n- `fence.holds(job, runnerId, leaseEpoch)`;\n- `providerRefusalOf(job, enabled)` is null.\nA request failing any of them gets no pre-pass work; the transaction then answers it as today.\n\n**The pre-pass is bounded.**\n- It runs `ensureFresh` for the distinct (project, server, refusedFingerprint) entries concurrently.\n- It waits for all of them or `MCP_OAUTH_PREPASS_BUDGET_MS`, whichever comes first.\n- An entry still running at the budget keeps running, under its own lock and deadline, and this sync answers from what is stored.\n- So a hung authorization server delays a sync by at most the budget, well under the runner's 35 s sync timeout.\n\n**The transaction asks `currentGrant` only for a job with a credential scope.** A THREAD job whose turn is gone (`credentialScopeOf` answers null) answers `none` before `currentGrant`, as it does for vault keys today.\n\n**Sync grant** for an `mcp-<id>` request whose `currentGrant` is not `not_oauth`:\n- `token` \u2192 `ProviderKeyGrant`:\n  - `key` = the access token;\n  - `expiresAt` = min(`now + PROVIDER_KEY_LEASE_MS`, token expiry \u2212 `MCP_OAUTH_GRANT_MARGIN_MS`);\n  - `fingerprint` = the access token's fingerprint;\n  - `account` = `koda:oauth:<serverId>`.\n- `sign_in_required` \u2192 `ProviderKeyError` reason `sign_in_required`.\n- `none` \u2192 reason `none`.\n\nA null token expiry uses the ordinary lease bound. Grant freshness >120 seconds and subtraction of 60000 ms preserve the runner's 60000 ms cache margin. No OAuth network work is done inside job-lock txManager.run; the transaction repeats fence/state/vault checks and preserves sorted job lock ordering and ABANDON behavior. No `credential.issued` row for an OAuth access token. That activity records vault keys; `lastRefreshAt` records OAuth activity.\n\nExisting positional SyncService constructions in sync-provider-credentials.spec.ts, sync-reprobe.spec.ts, sync-token-fence.spec.ts and sync.service.token-purpose.spec.ts gain a final OAuth stub with currentGrant returning {kind:'not_oauth'}; every existing grant/error expectation stays. Add sync-oauth-grants.spec.ts using SyncService.sync, not just isolated helper tests, and fake-clock tests for concurrent budget/deadline behavior.\n\n**Scope** \u2014 In: module/constructor wiring, pre-pass, currentGrant mapping and unchanged vault fallback. Out: OAuth algorithms (US-012/013/014), runner key cache (US-018), new activity records and background refresh.\n\n**Interface** \u2014 `ensureFresh(projectId, serverId, refusedFingerprint?, now?)`; `currentGrant(projectId, serverId, now): Promise<ProjectMcpOAuthGrantOutcome>`; `SyncService.grantProviderKeys(runnerId, requests, now, enabled)`; seam: `SyncService.sync` calls ensureFresh and currentGrant for `mcp-<id>`.",
+      "acceptanceCriteria": [
+        "[unit] SyncService.sync with a provider request mcp-docs and currentGrant stubbed to answer { kind: 'token', key: 'at-1', expiresAt: now + 30 min, fingerprint: 'f1' } answers a ProviderKeyGrant equal to { jobId, providerId: 'mcp-docs', key: 'at-1', expiresAt: <now + PROVIDER_KEY_LEASE_MS, ISO>, account: 'koda:oauth:docs', fingerprint: 'f1' }.",
+        "[unit] With currentGrant answering a token that expires now + 5 min, the grant's expiresAt is now + 4 min.",
+        "[unit] With currentGrant answering a token with expiresAt: null, the grant's expiresAt is now + PROVIDER_KEY_LEASE_MS.",
+        "[unit] SyncService.sync with that request invokes the stubbed ensureFresh once with the job's project id, 'docs' and the request's refusedFingerprint.",
+        "`SyncService.sync` invokes `ensureFresh` before the transaction manager's `run`.",
+        "[unit] With currentGrant answering { kind: 'sign_in_required' }, SyncService.sync answers a ProviderKeyError for mcp-docs with reason sign_in_required.",
+        "[unit] With currentGrant answering { kind: 'none' }, SyncService.sync answers a ProviderKeyError for mcp-docs with reason none.",
+        "[unit] With currentGrant answering { kind: 'not_oauth' }, a provider request mcp-docs is answered with the vault key that resolve and issueKey give.",
+        "[unit] A provider request openrouter invokes ensureFresh and currentGrant zero times.",
+        "[unit] A provider request mcp-docs whose fence check fails invokes ensureFresh zero times.",
+        "[unit] A provider request mcp-docs whose job is not in a runner-held state invokes ensureFresh zero times.",
+        "[unit] With the vault off, a provider request mcp-docs invokes ensureFresh zero times.",
+        "[unit] With the vault off, a provider request mcp-docs answers a ProviderKeyError with reason vault_off.",
+        "With `ensureFresh` stubbed never to resolve, `SyncService.sync` resolves within `MCP_OAUTH_PREPASS_BUDGET_MS` on the injected clock.",
+        "[unit] A provider request mcp-docs for a THREAD job whose credential scope is null invokes currentGrant zero times."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "sync",
+        "tokens",
+        "security"
+      ],
+      "dependencies": [
+        "US-001",
+        "US-014"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "expert",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Cross-module credential release combines lease fencing, scope authorization, bounded concurrent network pre-work and backward-compatible vault handouts."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/sync/sync.service.ts",
+        "apps/api/src/fleet/sync/sync.module.ts",
+        "apps/api/src/fleet/sync/fence.service.ts",
+        "apps/api/src/fleet/sync/sync-provider-credentials.spec.ts",
+        "apps/api/src/projects/mcp/oauth/project-mcp-oauth-tokens.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/sync/sync-oauth-grants.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/sync/sync-provider-credentials.spec.ts",
+          "reason": "the `SyncService` constructed there gains a last `ProjectMcpOAuthTokens` argument whose `currentGrant` answers `{ kind: 'not_oauth' }`; every existing grant and error expectation stays."
+        },
+        {
+          "path": "apps/api/src/fleet/sync/sync-reprobe.spec.ts",
+          "reason": "the positional `new SyncService(...)` gains the same `not_oauth` stub argument; every expectation stays."
+        },
+        {
+          "path": "apps/api/src/fleet/sync/sync-token-fence.spec.ts",
+          "reason": "the positional `new SyncService(...)` gains the same `not_oauth` stub argument; every expectation stays."
+        },
+        {
+          "path": "apps/api/src/fleet/sync/sync.service.token-purpose.spec.ts",
+          "reason": "the positional `new SyncService(...)` gains the same `not_oauth` stub argument; every expectation stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-016",
+      "title": "OAuth servers in ASSIGN",
+      "description": "**Goal** \u2014 Mark OAuth project servers in assignments and omit them safely from runners without OAuth support.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 `findProjectMcp` (`fleet/jobs/prisma-fleet-job.repository.ts:123`). Target: an OAuth server's assign entry carries `auth: 'oauth'` and `tokenHeader: null`; a static server's entry is unchanged.\n`withThreadMcp(thread, projectMcp, capabilities, warn)` (`fleet/jobs/thread-mcp-assign.ts:30`). Target:\n- `warn: (serverId: string, reason: 'sse' | 'oauth') => void`.\n- Default capabilities `{ threadMcpComposer: true, threadMcpOAuth: true }`.\n- It drops an `auth: 'oauth'` server when `capabilities.threadMcpOAuth !== true`.\n\n**Placement warnings carry a reason.**\n- `withThreadMcp`'s sink becomes `warn(serverId, reason: 'sse' | 'oauth')`.\n- A server needing both capabilities on a runner lacking both is warned once, with `sse` (checked first).\n- Placement logs `job <jobId> omitted SSE MCP server <serverId>: runner lacks threadMcpComposer` for `sse` (today's text), and `job <jobId> omitted OAuth MCP server <serverId>: runner lacks threadMcpOAuth` for `oauth`.\n\nRetain native SESSION-only canAttachThreadMcp gates, allowlist-only REPO assignments, ordering and private-host behavior. New assignment auth marker is non-secret; do not add tokens to ASSIGN. Update placement.service.thread-mcp.spec.ts SSE sink assertion from toHaveBeenCalledExactlyOnceWith('sse-docs') to toHaveBeenCalledExactlyOnceWith('sse-docs', 'sse'); the logged SSE warning text and every other expectation stay.\n\n**Scope** \u2014 In: enabled-server projection, pure capability filtering and placement warnings. Out: runner assignment validation (US-017), API capability parse (US-001), token lookup (US-015/018), session hooks (US-019).\n\n**Interface** \u2014 `ThreadMcpServerAssign.auth?: 'oauth'`; `withThreadMcp(thread, projectMcp, capabilities, warn)`; `warn: (serverId: string, reason: 'sse' | 'oauth') => void`.",
+      "acceptanceCriteria": [
+        "[integration] findProjectMcp for a project with an enabled OAuth server answers that server's entry with auth: 'oauth'.",
+        "[integration] findProjectMcp for a project with an enabled OAuth server answers that server's entry with tokenHeader: null.",
+        "[integration] findProjectMcp for a static server answers an entry without an auth key.",
+        "[unit] withThreadMcp with capabilities { threadMcpOAuth: true, threadMcpComposer: true } keeps an auth: 'oauth' server.",
+        "[unit] withThreadMcp with capabilities lacking threadMcpOAuth drops an auth: 'oauth' server.",
+        "[unit] withThreadMcp with capabilities lacking threadMcpOAuth invokes warn once, with the dropped server's id and 'oauth'.",
+        "[unit] withThreadMcp with capabilities lacking both flags, on a server with transport: 'sse' and auth: 'oauth', invokes warn once, with its id and 'sse'.",
+        "[unit] withThreadMcp with capabilities lacking threadMcpOAuth keeps a static server.",
+        "[unit] Placement for a native SESSION thread on a runner lacking threadMcpOAuth logs one warn reading job <jobId> omitted OAuth MCP server <serverId>: runner lacks threadMcpOAuth.",
+        "[unit] Placement for a native SESSION thread whose static SSE MCP server is omitted because the runner lacks threadMcpComposer logs one warn reading job <jobId> omitted SSE MCP server <serverId>: runner lacks threadMcpComposer, preserving today's SSE warning text."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "api",
+        "placement",
+        "security"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard projection/filter changes still select an authentication path for mixed runner versions and require security-isolated tests."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/thread-mcp-assign.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/api/src/fleet/jobs/placement.service.ts",
+        "apps/api/src/fleet/jobs/placement.service.thread-mcp.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/jobs/placement.service.thread-mcp.spec.ts",
+          "reason": "the SSE warning assertion `toHaveBeenCalledExactlyOnceWith('sse-docs')` becomes `toHaveBeenCalledExactlyOnceWith('sse-docs', 'sse')`; the logged SSE warning text and every other expectation stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-017",
+      "title": "Runner capability and assignment parsing",
+      "description": "**Goal** \u2014 Advertise runner OAuth support and strictly retain the OAuth-only assignment marker.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 `NaxCapabilityProbe.probe()` (`capabilities/nax-probe.ts:~233`). Target: it reports `threadMcpOAuth: true`.\n`cleanServer` (`supervisor/assign-mcp.ts:22`). Target: it keeps `auth: 'oauth'`, and drops an entry whose `auth` is any other present value or whose `auth` is `'oauth'` with a non-null `tokenHeader`.\n\n`ThreadMcpServerAssign.auth?: 'oauth'`: absent means the static token, exactly as before. Malformed `auth` on the wire drops the runner assign entry, not every server. Preserve all existing server-id, URL, header, transport, tool-lock and private-host validation and the absent-marker shape for static servers. Update nax-probe.spec.ts deep equality capabilities objects with threadMcpOAuth:true beside threadMcpComposer:true; every other field stays.\n\n**Scope** \u2014 In: capability probe and cleanThreadMcp/cleanServer validation. Out: API placement (US-016), provider key cache/broker (US-018), native hook/config behavior (US-019), package pin changes and nax upgrades (manual prerequisite).\n\n**Interface** \u2014 `RunnerCapabilities.threadMcpOAuth?: true`; `ThreadMcpServerAssign.auth?: 'oauth'`; `cleanThreadMcp(raw)` yields only admitted server entries.",
+      "acceptanceCriteria": [
+        "[unit] NaxCapabilityProbe.probe() reports threadMcpOAuth: true.",
+        "[unit] cleanThreadMcp on a server entry carrying auth: 'oauth' and tokenHeader: null yields an entry with auth: 'oauth'.",
+        "[unit] cleanThreadMcp drops a server entry carrying auth: 'oauth' and tokenHeader: 'X-Token'.",
+        "[unit] cleanThreadMcp drops a server entry carrying auth: 'basic'.",
+        "[unit] cleanThreadMcp on a server entry without auth yields an entry without an auth key."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "runner",
+        "protocol",
+        "security"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Additive capability and parser changes span a few standard files, but they admit an authentication path from untrusted assignment data."
+      },
+      "contextFiles": [
+        "apps/runner/src/capabilities/nax-probe.ts",
+        "apps/runner/src/supervisor/assign-mcp.ts",
+        "apps/runner/src/capabilities/nax-probe.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.spec.ts",
+          "reason": "the probed capabilities object compared with deep equality gains `threadMcpOAuth: true` next to `threadMcpComposer: true`; every other field stays."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-018",
+      "title": "OAuth keys in the key cache and broker",
+      "description": "**Goal** \u2014 Add a bounded OAuth-only credential lookup with fingerprint refusals and a distinct sign-in-required answer.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 **The runner's OAuth key path is separate from the static key path.**\n- The broker gains `providerOAuthKey(job, providerId, { refused })`, answering a key, `sign_in_required`, or `unavailable`.\n- The static `tokens(serverId)` lookup and the provider-key socket are unchanged.\n- A `sign_in_required` denial reaching the socket path (`providerKeyReply`) is answered `none`, so `ProviderReply` gains no reason.\n\n**The OAuth key wait is bounded** by `tuning.providerOAuthKeyWaitMs` (15 s, `apps/runner/src/daemon/tuning.ts`, where timing constants live), not the broker's general 55 s. The key request wakes an immediate sync (`providerKeys.onNeed` \u2192 `loop.wake()`).\n\n**A refused request supersedes a queued one.** `want(..., { refusedFingerprint })` drops the cached grant with that fingerprint at once, so `state()` no longer serves it. On an entry whose request is already queued, it sets `refusedFingerprint` on that queued request, and the waiters share its answer.\n\n`providerOAuthKey(job, providerId, { refused })`:\n- `refused: false` serves a cached grant with more than the refresh margin left, else queues a request.\n- `refused: true` queues a request with the cached grant's fingerprint as `refusedFingerprint`, which drops that grant (Calls).\n- It waits at most `tuning.providerOAuthKeyWaitMs`, and answers `unavailable` on timeout, on a `none` or `revoked` denial, when the broker is closing, or when the job epoch's keys were released.\n\n`ProviderKeyCache` target:\n- `want(jobId, leaseEpoch, providerId, opts?: { refusedFingerprint?: string })`;\n- `apply` maps `sign_in_required` to the denial `sign_in_required` whether or not a grant was served;\n- `requests()` carries `refusedFingerprint` for a request that has one.\n\n`CredentialProvider` interface and `CredentialBroker` class:\n- both gain `providerOAuthKey?(job, providerId, { refused })` (optional on the interface, like `providerKey?`);\n- `providerKeyReply` answers a `sign_in_required` denial as `none`;\n- `providerOAuthKey` answers `unavailable` once the job epoch's keys are released.\n\n`ThreadProviderKeys.oauthKey` is wired to the broker in `ThreadJobRun.providerKeysFor`; a halted run's `oauthKey` asks nothing. `daemon.ts` passes `providerOAuthKeyWaitMs` into the broker's timing. Preserve exact epoch/generation answer binding, shared pending waiters and release/close checks both before and after awaits. A released epoch must not be revived by a later OAuth lookup. Define ProviderOAuthKeyAnswer once and reuse its type across broker/session seams.\n\nCodebase seam discovered during PRD analysis: `apps/runner/src/sync/batch.ts:77` rebuilds providerRequests and currently drops optional fields. Forward refusedFingerprint there in this story, so cache requests actually reach the API unchanged and count toward the existing body/request caps. Existing daemon providerKeys.onNeed already wakes loop.wake; keep the linkage. Extend existing cache equality fixtures with fingerprint only and tuning.spec.ts TUNING equality with providerOAuthKeyWaitMs:15000 only; all other cached fields, denial expectations and timing constants stay.\n\n**Scope** \u2014 In: cached fingerprint, refusal/denial state, OAuth broker wait/release behavior, batch forwarding, timing and thread provider-key wiring. Out: API refresh/grants (US-012 to US-015), MCP auth hook (US-019), new ProviderReply reason and changes to static lookup timing. The static `tokens(serverId)` lookup and the provider-key socket keep their 55 s broker wait; only the OAuth path is bounded by `tuning.providerOAuthKeyWaitMs`.\n\n**Interface** \u2014 `ProviderOAuthKeyAnswer = { kind: 'key'; key: string; fingerprint: string } | { kind: 'sign_in_required' } | { kind: 'unavailable' }`. `CachedProviderKey.fingerprint: string`, from the grant. Cache denial reason `'none' | 'revoked' | 'sign_in_required'`. `ThreadProviderKeys.oauthKey?(providerId, opts: { refused: boolean }): Promise<ProviderOAuthKeyAnswer>`. `want(jobId, leaseEpoch, providerId, opts?: { refusedFingerprint?: string })`. `apps/runner/src/sync/batch.ts` copies `refusedFingerprint` into each provider request it builds (today it rebuilds each one as `{ jobId, leaseEpoch, providerId }`).",
+      "acceptanceCriteria": [
+        "`buildSyncRequest` with a provider request carrying `refusedFingerprint: 'f1'` answers a sync request whose provider request has `refusedFingerprint: 'f1'`.",
+        "[unit] ProviderKeyCache.apply with an error reason sign_in_required settles the waiting request with { kind: 'denied', reason: 'sign_in_required' }.",
+        "[unit] ProviderKeyCache.apply with an error reason sign_in_required for a provider already served a grant settles with reason sign_in_required, not revoked.",
+        "[unit] ProviderKeyCache.want('j1', 1, 'mcp-docs', { refusedFingerprint: 'f1' }) followed by requests() answers a request with refusedFingerprint: 'f1'.",
+        "[unit] After want with refusedFingerprint: 'f1' on an entry whose cached grant has fingerprint 'f1' and 5 minutes left, state() answers pending.",
+        "[unit] want with refusedFingerprint: 'f1' on an entry whose request is already queued without one makes requests() carry refusedFingerprint: 'f1' for it.",
+        "[unit] providerOAuthKey(job, 'mcp-docs', { refused: false }) with a cached grant that has 5 minutes left answers { kind: 'key', key, fingerprint } with that grant's key and fingerprint.",
+        "[unit] providerOAuthKey(job, 'mcp-docs', { refused: true }) with a cached grant of fingerprint 'f1' that has 5 minutes left queues a request with refusedFingerprint: 'f1'.",
+        "[unit] providerOAuthKey answers { kind: 'sign_in_required' } when the sync answers error reason sign_in_required.",
+        "[unit] providerOAuthKey answers { kind: 'unavailable' } when the sync answers error reason none.",
+        "[unit] providerOAuthKey answers { kind: 'unavailable' } when no answer arrives within tuning.providerOAuthKeyWaitMs on the injected clock.",
+        "[unit] providerKeyReply for a provider whose sync answer is sign_in_required answers { ok: false, reason: 'none' }.",
+        "[unit] A thread run started through ThreadJobRun with a credential provider that has providerOAuthKey hands its session factory providerKeys whose oauthKey('mcp-docs', { refused: true }) invokes providerOAuthKey with the job row, 'mcp-docs' and { refused: true }.",
+        "[unit] After the run is halted, providerKeys.oauthKey('mcp-docs', { refused: false }) invokes providerOAuthKey zero times.",
+        "[unit] providerOAuthKey answers { kind: 'unavailable' } when releaseProviderKeys for the job's epoch runs while it waits."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "runner",
+        "credentials",
+        "sync",
+        "security"
+      ],
+      "dependencies": [
+        "US-017"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "expert",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Epoch/generation-safe credential caching, forced refusal coalescing and cancellation-safe waits span broker, daemon, sync and session interfaces."
+      },
+      "contextFiles": [
+        "apps/runner/src/credentials/provider-key-cache.ts",
+        "apps/runner/src/credentials/broker.ts",
+        "apps/runner/src/daemon/tuning.ts",
+        "apps/runner/src/daemon/daemon.ts",
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/src/sync/batch.ts"
+      ],
+      "suggestedCriteria": [
+        "When buildSyncRequest receives a provider request with refusedFingerprint: 'a1b2c3d4e5f6', its returned providerRequests entry retains that same refusedFingerprint."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/credentials/provider-key-cache.spec.ts",
+          "reason": "a cached grant compared with deep equality gains the grant's `fingerprint`; every other field and every denial expectation stays."
+        },
+        {
+          "path": "apps/runner/src/daemon/tuning.spec.ts",
+          "reason": "the `TUNING` equality gains `providerOAuthKeyWaitMs: 15_000`; every other constant stays."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-019",
+      "title": "OAuth auth hook in thread sessions",
+      "description": "**Goal** \u2014 Connect native thread MCP servers with API-issued access tokens and a single bounded 401 renewal.\n\n**Motivation** \u2014 Today a project MCP server can only send a static vault token in a header, so a server that wants OAuth cannot be used from a koda native thread.\n\n**Approach** \u2014 `cleanServer` keeps `auth: 'oauth'`. `buildThreadMcp` builds one hook per OAuth project server:\n- `token()` calls `oauthTokens(serverId, { refused: false })` and answers the key.\n- On `sign_in_required`, `token()` rejects with `McpAuthRequiredError('sign-in required: connect it in the project settings (MCP servers)')`.\n- On `unavailable`, `token()` rejects with `Error('no access token from koda for MCP server <serverId>')`.\n- `onUnauthorized()` calls `oauthTokens(serverId, { refused: true })`. A key is stored for the retry's `token()`; `sign_in_required` and `unavailable` reject exactly as `token()` does.\n\n`projectServerConfig(server, tokens)` (`thread/mcp/session-mcp.ts:162`). Target: for `auth: 'oauth'` it reads no vault token, sets no token header, and never answers `undefined` for a missing key.\n`buildThreadMcp` pool creation (`session-mcp.ts:627-636`). Target: it passes `auth: (serverId) => <the OAuth hook of that project server, else undefined>`.\n`serverStatus` (`session-mcp.ts:252`). Target: a `connect-failed` event with `authRequired: true` adds `signInRequired: true` to the dropped entry.\n\n**The runner's status flag.** The `mcp_status` server entry gains `signInRequired?: true`, set from the nax-agent pool's `authRequired` flag. The web reads the flag, not the reason text. The design's auth-kind marker on the status line is not added: the flag is all the web needs.\n\nCreate `createProjectMcpOAuthHook(serverId, oauthTokens)` in mcp-oauth-hook.ts and wire ThreadMcpInput.oauthTokens through buildJobMcpInput to ThreadProviderKeys.oauthKey with provider id mcp-<serverId>. Missing oauthKey answers unavailable, not a static-token fallback. A replacement obtained by onUnauthorized is used on the retry's token() read. Keep API-only refresh/client-secret ownership and unchanged repository nax-agent OAuth behavior; runner auth hooks carry only an access token in memory. Keep existing address-checked fetch, locks/approvals, read-only filter, parallel prewarm/deadlines, disposal and failure isolation: an auth-required server is dropped and the thread opens with the rest. Sanitize reasons before writing status. Extend thread-mcp-http.integration.spec.ts beside existing HTTP cases with an allowlisted local fixture rejecting at-1 and accepting at-2; every existing expectation stays.\n\n**Scope** \u2014 In: hook factory, OAuth config/pool auth resolver, input wiring and signInRequired status. Out: cache/broker implementation (US-018), API refresh (US-012/013), repository OAuth rewrite, ACP OAuth, and live status rewriting mid-session. A rewrite of a running session's MCP status when a sign-in lapses mid-session: the failing tool call reports it, and the next session's status shows it.\n\n**Interface** \u2014 `ThreadMcpInput.oauthTokens?(serverId, opts: { refused: boolean }): Promise<ProviderOAuthKeyAnswer>`. `McpAuthHook = { token(): Promise<string | undefined>; onUnauthorized?(ctx: McpUnauthorizedContext): Promise<void> }`. `token()` is read before every request and sent as `Authorization: Bearer`. `onUnauthorized` runs on a 401 and the request is retried once. A rejection aborts the connect. `createMcpPool({ ..., auth?: (serverId, server) => McpAuthHook | undefined })`. A connect that fails with `McpAuthRequiredError` anywhere in its cause chain produces a `connect-failed` event with `authRequired: true`. Use the exported McpAuthRequiredError class (code MCP_AUTH_REQUIRED), not an imitation.",
+      "acceptanceCriteria": [
+        "[unit] buildThreadMcp with a project server auth: 'oauth' calls createMcpPool with an auth resolver that answers a hook for that server id.",
+        "[unit] That auth resolver answers undefined for a static project server's id.",
+        "[unit] buildThreadMcp with an OAuth project server invokes tokens(serverId) zero times for it.",
+        "[unit] buildThreadMcp with an OAuth project server passes createMcpPool a servers entry for it whose headers have no Authorization key.",
+        "[unit] The hook's token() answers 'at-1' when oauthTokens('docs', { refused: false }) answers { kind: 'key', key: 'at-1', fingerprint: 'f1' }.",
+        "[unit] The hook's token() rejects with McpAuthRequiredError whose message is sign-in required: connect it in the project settings (MCP servers) when oauthTokens answers { kind: 'sign_in_required' }.",
+        "[unit] The hook's token() rejects with an error that is not an McpAuthRequiredError and whose message is no access token from koda for MCP server docs when oauthTokens answers { kind: 'unavailable' }.",
+        "[unit] The hook's onUnauthorized() invokes oauthTokens('docs', { refused: true }) once.",
+        "[unit] After onUnauthorized() received { kind: 'key', key: 'at-2', fingerprint: 'f2' }, the next token() answers 'at-2'.",
+        "[unit] The hook's onUnauthorized() rejects with McpAuthRequiredError when oauthTokens answers { kind: 'sign_in_required' }.",
+        "[unit] serverStatus for a project server whose latest pool event is connect-failed with authRequired: true and reason R answers an entry equal to { id, source: 'project', transport: 'http', state: 'dropped', reason: <R sanitized>, signInRequired: true }.",
+        "[unit] serverStatus for a connect-failed event without authRequired answers an entry without a signInRequired key.",
+        "[unit] buildJobMcpInput wires oauthTokens('docs', { refused: false }) to ThreadProviderKeys.oauthKey('mcp-docs', { refused: false }).",
+        "[unit] buildJobMcpInput with provider keys lacking oauthKey makes oauthTokens answer { kind: 'unavailable' }.",
+        "A native thread session against a local MCP HTTP fixture on an allowlisted host, which answers 401 to bearer `'at-1'` and serves tools for bearer `'at-2'`, with `oauthTokens` answering `'at-1'` then `'at-2'`, writes an `mcp_status` entry with `state: 'attached'` for that server."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "runner",
+        "mcp",
+        "oauth",
+        "security"
+      ],
+      "dependencies": [
+        "US-018"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Credential hooks span transport retry, session assembly and sanitized status, with real HTTP verification of the security-sensitive 401 seam."
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/mcp/session-mcp.ts",
+        "apps/runner/src/thread/mcp/job-mcp-input.ts",
+        "apps/runner/test/unit/thread-mcp-session.spec.ts",
+        "apps/runner/test/integration/thread-mcp-http.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/mcp/mcp-oauth-hook.ts",
+        "apps/runner/src/thread/mcp/mcp-oauth-hook.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/test/integration/thread-mcp-http.integration.spec.ts",
+          "reason": "gains the OAuth 401-then-retry case beside its existing HTTP cases; every existing expectation stays."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-020",
+      "title": "Settings form Authentication choice",
+      "description": "**Goal** \u2014 Let project admins configure OAuth grants without changing existing static-server payloads.\n\n**Motivation** \u2014 Today a project MCP server can only send a static vault token in a header, so a server that wants OAuth cannot be used from a koda native thread.\n\n**Approach** \u2014 **Form.** An Authentication select (`static` / `oauth`). Under OAuth:\n- a grant select;\n- client id;\n- scope;\n- issuer, shown for `client_credentials` only;\n- the vault token header field is hidden, and for `client_credentials` a hint names the vault key `mcp-<serverId>` as the client secret.\n\nThe request body:\n- a new static server: exactly today's body;\n- an OAuth server: `authKind: 'oauth'`, `oauthGrant`, `tokenHeader: null`, and each non-empty OAuth field (on PATCH an emptied field is sent as `null`);\n- a PATCH that switches an OAuth server back to static: `authKind: 'static'` and the token header field's value (`null` when empty).\n\nSettingsMcpCard.vue gains typed flat read/form state initialized from an existing server, using static as new-server default. Preserve the existing sparse PATCH model for unrelated settings, original header equality, tool names/empty-list distinction, transport defaults, busy/error and pendingApproval behavior. OAuth settings save remains on project.update-gated existing create/PATCH, never the Connect key. Before sending client_credentials, a missing issuer shows projects.settings.mcp.oauth.issuerRequired and sends nothing; missing client id shows projects.settings.mcp.oauth.clientIdRequired. All new visible copy is translated under projects.settings.mcp.oauth.* in both en and zh.\n\nUse test ids mcp-auth-kind, mcp-oauth-grant, mcp-oauth-client-id, mcp-oauth-issuer, and an appropriately labeled scope control. Existing settings-mcp-card.spec.ts request-body assertions remain verbatim; add new OAuth cases without weakening static expectations.\n\n**Scope** \u2014 In: authentication/grant inputs, local required-field validation, read/form mapping, request-body semantics and translations. Out: status/actions UI (US-021), actual Connect/Disconnect and return toast (US-022), server-side validation (US-004) and a generated web client.\n\n**Interface** \u2014 Flat settings fields `authKind`, `oauthGrant`, `oauthClientId`, `oauthScope`, `oauthIssuer`; request auth marker `'oauth'` only for OAuth creates and explicit `'static'` when switching back. Optional OAuth values omitted on create when empty and cleared with null on PATCH.",
+      "acceptanceCriteria": [
+        "[unit] SettingsMcpCard renders an Authentication select (data-testid=\"mcp-auth-kind\") whose selected value is static on a new server.",
+        "[unit] With Authentication oauth, the card renders the grant select (data-testid=\"mcp-oauth-grant\").",
+        "[unit] With Authentication oauth, the card renders the client id input (data-testid=\"mcp-oauth-client-id\").",
+        "[unit] With Authentication oauth, the card renders no vault token header input.",
+        "[unit] With grant client_credentials, the card renders the issuer input (mcp-oauth-issuer).",
+        "[unit] With grant client_credentials, the card renders a hint containing the vault key name mcp-<serverId>.",
+        "[unit] With grant authorization_code, the card renders no issuer input.",
+        "[unit] Saving a new static server posts a body without an authKind key.",
+        "[unit] Saving a new OAuth server with grant authorization_code, client id c1 and an empty scope posts a body containing authKind: 'oauth', oauthGrant: 'authorization_code', oauthClientId: 'c1' and tokenHeader: null.",
+        "[unit] Editing an OAuth server and emptying its scope sends oauthScope: null in the PATCH body.",
+        "[unit] Editing an OAuth server, switching Authentication to static and leaving the token header empty sends a PATCH body containing authKind: 'static' and tokenHeader: null.",
+        "[unit] Saving a client_credentials server with no issuer shows the projects.settings.mcp.oauth.issuerRequired message.",
+        "[unit] Saving a client_credentials server with no issuer sends no request.",
+        "[unit] Saving a client_credentials server with no client id shows the projects.settings.mcp.oauth.clientIdRequired message.",
+        "[unit] Editing an existing OAuth server with oauthClientId: 'c1' fills the client id input with c1."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "web",
+        "settings",
+        "i18n",
+        "security"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard form and locale extension, but it changes authentication configuration payloads and approval-sensitive sparse patch behavior."
+      },
+      "contextFiles": [
+        "apps/web/components/SettingsMcpCard.vue",
+        "apps/web/tests/components/settings-mcp-card.spec.ts",
+        "apps/web/i18n/locales/en.json",
+        "apps/web/i18n/locales/zh.json"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-021",
+      "title": "OAuth status badge and buttons",
+      "description": "**Goal** \u2014 Render project MCP OAuth connection state and permission-gated actions in settings.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 **Row.** For an OAuth server the row shows a badge from `oauthStatus.state`: Connected (by `connectedByName`), Needs sign-in, or Not connected.\n- An `authorization_code` server shows Connect (when not connected) or Reconnect (otherwise), and Disconnect when a session exists.\n- The buttons are gated on `project.mcp.connect`.\n\nStatic servers show no OAuth badge. Client_credentials servers show no Connect or Reconnect. A connected session shows Disconnect, whereas not_connected has no session to disconnect. Use connectedByName for the connectedBy locale message (e.g. Ada), needsSignIn and notConnected message keys under projects.settings.mcp.oauth.*. Session existence is represented by state connected/sign_in_required, not not_connected; keep the authorization_code Reconnect affordance when sign-in is required.\n\nAdd data-testid mcp-oauth-status, mcp-oauth-connect, mcp-oauth-reconnect and mcp-oauth-disconnect. Check project.mcp.connect independently of project.update: a user may be allowed to connect but not edit configuration. Existing project.update edit/remove/form gates remain unchanged. This story renders new UI only and preserves every existing card test assertion.\n\n**Scope** \u2014 In: badges, conditional action buttons, locale copy and permission gating. Out: network/navigation/confirmation handlers and callback toast (US-022), form fields (US-020) and API status computation (US-005).\n\n**Interface** \u2014 `ProjectMcpOAuthStatusDto = { state: 'connected' | 'sign_in_required' | 'not_connected'; connectedByName: string | null; connectedAt: string | null; lastError: string | null }`; `oauthStatus` is null for a static server.",
+      "acceptanceCriteria": [
+        "[unit] An OAuth server with oauthStatus.state: 'connected' and connectedByName: 'Ada' renders a badge (data-testid=\"mcp-oauth-status\") whose text is the projects.settings.mcp.oauth.connectedBy message for Ada.",
+        "[unit] An OAuth server with oauthStatus.state: 'sign_in_required' renders the projects.settings.mcp.oauth.needsSignIn badge text.",
+        "[unit] An OAuth server with oauthStatus.state: 'not_connected' renders the projects.settings.mcp.oauth.notConnected badge text.",
+        "[unit] A static server renders no mcp-oauth-status badge.",
+        "[unit] An authorization_code server in not_connected renders a Connect button (data-testid=\"mcp-oauth-connect\").",
+        "[unit] An authorization_code server in sign_in_required renders a Reconnect button (data-testid=\"mcp-oauth-reconnect\").",
+        "[unit] An authorization_code server in connected renders a Reconnect button.",
+        "[unit] A client_credentials server renders no Connect button and no Reconnect button.",
+        "[unit] A server in connected renders a Disconnect button (data-testid=\"mcp-oauth-disconnect\").",
+        "[unit] A server in not_connected renders no Disconnect button.",
+        "[unit] With project.mcp.connect absent from the project permissions, an authorization_code server in connected renders no Reconnect button.",
+        "[unit] With project.mcp.connect absent from the project permissions, a server in connected renders no Disconnect button."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "web",
+        "settings",
+        "permissions",
+        "security"
+      ],
+      "dependencies": [
+        "US-020",
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Bounded rendering change with access-control gating and authentication state, so security isolation applies."
+      },
+      "contextFiles": [
+        "apps/web/components/SettingsMcpCard.vue",
+        "apps/web/tests/components/settings-mcp-card.spec.ts",
+        "apps/web/composables/usePermissions.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-022",
+      "title": "Connect and Disconnect actions and callback toast",
+      "description": "**Goal** \u2014 Execute OAuth settings actions and acknowledge a browser callback once while preserving unrelated URL state.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 Connect calls the connect route and navigates the window to `authorizationUrl` when its protocol is `https:` or `http:`; any other answer shows the generic connect error.\n**Return.** The settings page reads `mcpOAuth`, `mcpOAuthError` and `mcpServer` once, shows a success or error toast, and calls `router.replace` with the query as it arrived minus those three params.\n\nConnect posts `/projects/<slug>/mcp-servers/<serverId>/oauth/connect`, then uses window.location.assign for the returned http(s) URL. A refusal to connect shows extractApiError and never navigates. Validate protocol with URL parsing, not string prefix/truthiness; javascript or malformed responses use the generic connect error. Reconnect uses the same action.\nDisconnect confirms, deletes and reloads. Use the existing `useConfirm().confirm({ title, body?, confirmLabel?, destructive? })`, not native confirm. Decline sends nothing. Accept deletes `/projects/<slug>/mcp-servers/<serverId>/oauth` and fetches the server list again. OAuth actions are direct, not approval-gated configuration mutations. Preserve existing save/pendingApproval/delete-config behavior.\n\nCallback success uses projects.settings.mcp.oauth.connectedToast with mcpServer. Failure maps only the fixed errors expired/wrong_user/refused/not_found to projects.settings.mcp.oauth.error.<code>, and unknown errors use projects.settings.mcp.oauth.error.generic. Preserve tab and every unrelated query key/value as it arrived (including arrays), remove just mcpOAuth/mcpOAuthError/mcpServer and do not trigger another toast when routing clears them. Without mcpOAuth do not replace the query or show an OAuth toast. Keep Nuxt SSR setup/client effects coherent and add both locales for new visible messages.\n\n**Scope** \u2014 In: SettingsMcpCard handlers, confirmation/navigation, project settings callback consumption and URL tests. Out: status/button visibility (US-021), backend routes (US-007/011), a home-page expired toast, generated web clients and manual deployment/302 passthrough checks.\n\n**Interface** \u2014 `POST /projects/:slug/mcp-servers/:serverId/oauth/connect` answers `JsonResponse.Ok({ authorizationUrl })`; `DELETE /projects/:slug/mcp-servers/:serverId/oauth` answers 204. `ProjectMcpOAuthCallbackError = 'expired' | 'wrong_user' | 'refused' | 'not_found'`; returned query `mcpOAuth` is `connected` or `failed`.",
+      "acceptanceCriteria": [
+        "[unit] Clicking Connect posts to /projects/<slug>/mcp-servers/<serverId>/oauth/connect.",
+        "[unit] After the connect post answers { authorizationUrl: 'https://auth.example.com/a' }, the card calls window.location.assign with 'https://auth.example.com/a'.",
+        "[unit] A connect refusal shows a toast with extractApiError of the error.",
+        "[unit] A connect refusal calls window.location.assign zero times.",
+        "[unit] Clicking Disconnect and accepting the confirm dialog sends DELETE /projects/<slug>/mcp-servers/<serverId>/oauth.",
+        "[unit] After that delete answers, the card fetches /projects/<slug>/mcp-servers again.",
+        "[unit] Clicking Disconnect and declining the confirm dialog sends no request.",
+        "[unit] The settings page opened with ?tab=project&mcpOAuth=connected&mcpServer=docs shows a success toast with the projects.settings.mcp.oauth.connectedToast message for docs.",
+        "[unit] The settings page opened with ?mcpOAuth=failed&mcpOAuthError=wrong_user&mcpServer=docs shows an error toast with the projects.settings.mcp.oauth.error.wrong_user message.",
+        "[unit] The settings page opened with ?mcpOAuth=failed&mcpOAuthError=bogus shows an error toast with the projects.settings.mcp.oauth.error.generic message.",
+        "After showing the toast, the settings page calls `router.replace` with a query equal to `{ tab: 'project' }`.",
+        "[unit] The settings page opened without mcpOAuth shows no toast and calls router.replace zero times for it.",
+        "[unit] After the connect post answers { authorizationUrl: 'javascript:alert(1)' }, the card calls window.location.assign zero times."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "web",
+        "oauth",
+        "security"
+      ],
+      "dependencies": [
+        "US-021",
+        "US-007",
+        "US-011"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "OAuth navigation, destructive sign-out actions and SSR/query lifecycle cross card/page boundaries and require strict URL and permission-safe behavior."
+      },
+      "contextFiles": [
+        "apps/web/components/SettingsMcpCard.vue",
+        "apps/web/pages/[project]/settings.vue",
+        "apps/web/lib/settings-tabs.ts",
+        "apps/web/tests/pages/settings-tabs-url.spec.ts",
+        "apps/web/tests/components/settings-mcp-card.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-023",
+      "title": "Needs sign-in in thread MCP status",
+      "description": "**Goal** \u2014 Show a structured sign-in-required state and a project-settings link only to eligible readers.\n\n**Motivation** \u2014 This closes gap G18 on the koda side, part 3: OAuth for project MCP servers.\n\n**Approach** \u2014 **Thread status.** A server entry with `signInRequired` shows \"Needs sign-in\". When the timeline's `slug` is non-empty and the reader holds `project.update` there, it also links to `/<slug>/settings?tab=project`. Permissions come from `useProjectPermissionsFor(() => slug || null)`, so an empty `slug` asks for none.\n\n**The runner's status flag.** The `mcp_status` server entry gains `signInRequired?: true`, set from the nax-agent pool's `authRequired` flag. The web reads the flag, not the reason text. The design's auth-kind marker on the status line is not added: the flag is all the web needs.\n\nThreadMcpStatus.vue gains an optional slug prop; ThreadTimeline.vue passes its own slug (empty for a thread with no project page). Extend apps/web/lib/thread-types.ts server status with signInRequired?:true. Use the reactive getter with useProjectPermissionsFor, exported from composables/usePermissions.ts, so missing/changing scopes fail closed and an empty slug never requests global permissions. The settings-link gate intentionally uses project.update, not project.mcp.connect. Add data-testid mcp-sign-in-link. Render the needs-sign-in copy from fleet.threads.mcp.needsSignIn in en and zh. A dropped entry without signInRequired retains the ordinary reason text, not a guessed OAuth diagnosis. Keep all status and reason content interpolation-only. Existing thread-mcp-status.spec.ts expectations remain; add flag/link/prop and permission-getter cases.\n\n**Scope** \u2014 In: web status type, localized flag rendering, slug propagation and permission-aware link. Out: pool/status production (US-019), settings Connect action (US-022), per-person OAuth, notifications and rewriting running-session status.\n\n**Interface** \u2014 `ThreadMcpStatus.vue` optional `slug` prop; `ThreadMcpStatus.servers[].signInRequired?: true`; `useProjectPermissionsFor(() => slug || null)`; settings target `/<slug>/settings?tab=project`.",
+      "acceptanceCriteria": [
+        "[unit] ThreadMcpStatus renders a server with state: 'dropped' and signInRequired: true with the fleet.threads.mcp.needsSignIn text.",
+        "[unit] With slug: 'proj' and project.update in that project's permissions, that server row renders a link (data-testid=\"mcp-sign-in-link\") to /proj/settings?tab=project.",
+        "[unit] With slug: 'proj' and no project.update, that row renders no mcp-sign-in-link.",
+        "[unit] With slug empty, that row renders no mcp-sign-in-link.",
+        "[unit] With slug empty, the component passes useProjectPermissionsFor a getter that answers null.",
+        "[unit] ThreadTimeline with slug: 'proj' renders ThreadMcpStatus with slug 'proj'.",
+        "[unit] A dropped server without signInRequired renders its reason and no fleet.threads.mcp.needsSignIn text."
+      ],
+      "tags": [
+        "thread-mcp-oauth",
+        "web",
+        "threads",
+        "permissions",
+        "security"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A small status/prop extension still includes project-scoped access checks and must avoid requesting or showing another scope's permissions."
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/threads/ThreadMcpStatus.vue",
+        "apps/web/components/fleet/threads/ThreadTimeline.vue",
+        "apps/web/lib/thread-types.ts",
+        "apps/web/tests/components/thread-mcp-status.spec.ts",
+        "apps/web/composables/usePermissions.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "Feature intent and completion: close G18 part 3 for v0.5.7 in one feature PR. A project MCP server has one project-wide authorization_code sign-in or client_credentials identity; the API owns OAuth discovery, begin/finish, encrypted state, refresh and minting using only @nathapp/nax-agent/mcp 0.96.4. Native runners receive only access tokens through the existing mcp-<serverId> provider-key sync; a 401 requests a replacement once; a lost sign-in drops that server without preventing thread open. Settings and thread status are the only lapse signals. All 23 binding stories, workdirs, dependency lists and original AC ownership are retained.\n\nExploration: codebase-memory MCP and package-doc MCP tools are unavailable in this session, so discovery used direct file reads and text searches at the supplied execution root. This is an enhancement, not greenfield. The generated stack summary incorrectly calls the web Next.js: .nax/mono/apps/web/context.md:17 and apps/web/pages/[project]/settings.vue:1 establish Nuxt/Vue SSR, with Jest SFC tests. App guidance was read for API, runner and web; implementation must consult .nax/rules/nathapp-packages.md before NestJS changes and the package docs if available. Do not reimplement OAuth with platform authorization-server modules: this integration consumes the specified nax-agent MCP client functions.\n\nPrerequisite, outside stories: apps/runner/package.json:39 currently pins nax-agent, nax-agent-acp and nax-ai to 0.96.2; apps/api/package.json:36 currently has no nax-agent dependency; .nax/mono/apps/runner/context.md:77 still documents 0.96.2. The owner's manual feature-branch commit must pin all three runner packages to 0.96.4, add API nax-agent 0.96.4, run bun install for bun.lock, update the context source and run nax generate before implementation begins. Do not silently include this work in a story. The API's CommonJS compilation must load the ESM-only ./mcp import as the existing MCP server integration does, without importing package internals or nax-agent's root. Never modify generated agent files or CLI client files manually.\n\nPersistence and settings impact: apps/api/prisma/schema.prisma:283 defines ProjectMcpServer with a project/serverId unique key, String transport, headers and tool approval state; it has no OAuth columns or related rows. Add default-static flat settings and the two cascade-owned tables in migration 20270109090000_project_mcp_oauth; keep enums in local domain types. Add migration 20270109091000_project_mcp_connect_key for exact project.update role holders, skipping existing grants and explicit !project.mcp.connect, idempotently. Existing installations remain static, and absent wire auth fields keep their old meaning. apps/api/src/projects/mcp/project-mcp.domain.ts:89 defines server/domain inputs, patches and repository contracts. apps/api/src/projects/mcp/prisma-project-mcp.repository.ts:46 maps every field; :98 preserves undefined-versus-null PATCH semantics; :142 locks the server row FOR UPDATE. Extend these mappings rather than adding direct Prisma access in services. apps/api/src/projects/mcp/project-mcp.service.ts:48 lists DTOs, :68 creates via audited transaction and quota lock, :118 updates against a locked current configuration, :129 compares endpoint fields and clears approvals, :270 validates shared configuration. OAuth validation must also protect replayed approval commands: project-mcp-route.commands.ts:45 and :58 reparse create/update through DTOs and invoke the service. Keep project.update approvable on existing routes (project-mcp-servers.controller.ts:50, :70); new connect/disconnect are separate non-approvable routes. A static timeout-only PATCH must not acquire oauth* keys; null-clearing occurs only for explicit static/auth-field edits. Endpoint edits reset sign-in and pending rows in the existing project.update audited transaction; reconnect is not an endpoint edit. Read models expose status/name/time only, never ciphertext or tokens.\n\nModule, transaction and vault boundaries: project-mcp.module.ts:21 currently imports approval/auth/project access/two-factor/Prisma modules and exports only ProjectMcpService. Add ProviderCredentialsModule and a module-private PROJECT_MCP_OAUTH_REPOSITORY; later export ProjectMcpOAuthTokens as the public sync facade, never repository tokens. project-mcp.module.spec.ts:23 compiles with GlobalStubsModule without a database and :45 pins exports; extend stubs rather than hiding DI tests in integration. ProviderCredentialsService.resolve at fleet/provider-credentials/provider-credentials.service.ts:96 gives mcp providers REPO then PROJECT, never GLOBAL; :137 already treats decryption failure as nullable. Add generic sealSecret/openSecret/fingerprint around LocalSecretStore, without provider-key length validation for serialized OAuth payloads. secret-store.ts:35 fingerprints via keyed HMAC truncated to 12 hex and :63 seals using AES-GCM helpers. Keep pending PKCE, refresh entries and access tokens sealed at rest. A lost vault key must yield unreadable/sign_in_required rather than crash. All counted request/sync writes need audit or one of the two narrow bookkeeping reasons in action-context/audit-coverage.reasons.ts:5. Callback success and disconnect with a session are audited with project.mcp.connect; pending cleanup alone and runner token maintenance are bookkeeping. Audit rows and diagnostics never contain secrets.\n\nOAuth network security: runner thread/mcp/mcp-fetch.ts:78 builds a connect-time checked lookup and :103 enforces host/address/redirect rules. thread/mcp/blocked-address.ts:24 contains the strict superset IPv4/IPv6 table, including benchmarking, protocol-assignment, site-local, Teredo, NAT64 and embedded IPv4; copy it into the API, not the weaker webhook classifier. thread/mcp/mcp-node-transport.ts:83 uses its own non-keep-alive agents: preserve this to prevent reuse of an unchecked global-agent socket. The API fetch has the specified resolve/request injection seam and reuses its existing matchesMcpHost. Check literals without DNS, reject any blocked answer and empty/unresolvable names, repeat checks at connect time, refuse all 3xx without following Location, and propagate cancellation across request/body. Allowlisted hosts intentionally skip address and scheme policy checks, subject to the HTTP(S) transport. API OAuth discovery does not open an MCP session or call tools. nax-agent supplies secret-stripping, issuer and PKCE rules; koda supplies address controls and storage, not a competing OAuth implementation.\n\nBrowser sign-in and permissions: permissions/catalog.ts:69 tracks catalog keys awaiting routes; add project.mcp.connect there in US-003 and remove it when US-007 declares the route. Update the exact NON_APPROVABLE_KEYS/catalog/role matrix/pending-surface and bookkeeping pins without weakening other assertions. config/email.config.ts:4 exposes EMAIL_CFG/IEmailConfig.webPublicUrl and :38 strips a trailing slash; inject it, do not create duplicate config. Connect binds state to project/server/starting user and stores only an HTTPS authorization URL result, capped at five pending rows with a ten-minute TTL. Callback consumes with DELETE RETURNING before checking expiration, user and the current permission, so concurrent callbacks spend a state once. Guard is authenticated and service-enforced for the project key; it is not public or runner-authenticated. Return only relative 302 Locations and fixed outcome codes, documenting reply.redirect's envelope exception. apps/web/server/api/[...].ts:16 strips /api and proxyRequest forwards browser requests; auth/cookie behavior specified by the feature supports the top-level callback. Deployment verification of proxy 302 passthrough remains manual. An endpoint timestamp newer than pending.createdAt refuses the callback even if exchange succeeded. Never expose authorization-server error prose in query strings.\n\nToken state and concurrency: use one authoritative encryptedAccessToken for both grants and encryptedEntry only as authorization_code refresh input. Constants live in projects/mcp/oauth/mcp-oauth.constants.ts: pending TTL 600000, cap 5, refresh margin 120000, grant margin 60000, request deadline 10000, lock timeout 15000, forced/retry throttle 30000, sync pre-pass budget 12000 and client name koda. Reuse fresh non-refused tokens; refresh/mint inside a session-row lock and reread session/settings after acquisition. For first client_credentials mint, create an empty sign_in_required session before locking. Use PrismaService.withTransaction(cb, {timeout:15000}), the explicit-option exception sanctioned by .nax/rules/api-data.md:104, never an ad hoc $transaction or cross-module Prisma dependency. Settings are reread after locking; changed endpointChangedAt means no write from the stale attempt. Rotated refresh tokens must be spent once under concurrent callers, including multiple API processes; no cross-process token cache is introduced. Every attempt records lastAttemptAt. A fired local deadline leaves stored token/status/error unchanged (apart from attempt bookkeeping); any other rejection marks a lapse with bounded fixed error code and clears the refused token/entry as specified. ensureFresh never throws. A token must outlive the 120-second freshness threshold; grants subtract 60 seconds, preserving the runner's 60-second refresh margin. Tokens with <=180-second lifetimes are unsupported; the accepted margin gap must not be bypassed with a near-expiry token.\n\nSync impact: fleet/sync/sync.service.ts:56 has positional constructor dependencies, :221 currently grants all provider keys inside txManager.run, :238 locks jobs in sorted order, :255 fences and checks providerRefusalOf, :264 resolves credential scope and :302 refuses inactive/disabled/vault-off requests. Add ProjectMcpOAuthTokens as the last constructor argument, import ProjectMcpModule into SyncModule and update every positional spec listed in US-015. Before this job-lock transaction, read jobs without locking and skip pre-pass for absent/stale/inactive/disabled/vault-off requests; deduplicate by project/server/refused fingerprint and run concurrently with a 12-second total wait. Unfinished entries continue under their own 10-second deadline/15-second lock timeout, not under job locks, and errors never become unhandled rejections. The transaction repeats authoritative fence/state checks and checks null thread credential scope before currentGrant. currentGrant is read-only, distinguishes not_oauth from OAuth none/sign_in_required/token and reads only encryptedAccessToken. Static and foreign/missing-server not_oauth answers fall through to the unchanged vault path. OAuth grants use koda:oauth:<serverId>, bounded lease/expiry, no credential.issued row; static issue bookkeeping at :316 is unchanged.\n\nPlacement/protocol compatibility: fleet/common/capabilities-core.ts:178 strictly parses optional true-only flags and :254 copies threadMcpComposer; implement threadMcpOAuth likewise. fleet/sync/sync-request.parser.ts:74 validates provider requests; reject any present refusedFingerprint not matching 12 lowercase hex. fleet/threads/ingest/thread-line.ts:517 drops malformed individual MCP status entries; preserve true-only signInRequired without making the whole line fatal. Extend OpenAPI status DTO and run bun run generate for contract changes (US-001/004/005/007/009/011), regenerating root openapi.json and CLI client, never a web client. fleet/jobs/prisma-fleet-job.repository.ts:123 projects enabled servers; add auth:'oauth' with null tokenHeader only for OAuth. fleet/jobs/thread-mcp-assign.ts:30 filters SSE capabilities; add reasoned warning and OAuth gate, checking SSE first so one server warns once. placement.service.ts:325 consumes the sink and must retain exact legacy SSE warning text. Missing capabilities omit OAuth servers from old-runner assignments; static entries remain byte-shape compatible.\n\nRunner integration and discovered extra dependency path: credentials/provider-key-cache.ts:5 currently drops fingerprints from cached grants, :106 want coalesces queued requests, :129 state serves fresh cache, :160 requests serializes, :182 apply binds answers to epochs/generations and collapses denial to none/revoked. Preserve those concurrency/release semantics while adding fingerprint/refusal and distinct sign_in_required. A refusal must immediately drop the matching cached token and upgrade an already queued request for shared waiters. IMPORTANT: sync/batch.ts:77 explicitly reconstructs providerRequests with only jobId/leaseEpoch/providerId, so US-018 must also forward optional refusedFingerprint there or the feature silently loses 401 refresh on the wire; this is existing-code integration within the same story, not a new story/AC. credentials/broker.ts:47 has the optional provider interface, :269 the 55-second socket lookup, :305 releases epoch identity guards. Add a separate OAuth answer/wait path, never change ProviderReply or static waits; remember released epochs so a late request cannot recreate an active identity. daemon/tuning.ts:93 currently has a 60000 refresh margin; add 15000 OAuth wait to tuning and daemon.ts:355 timing. daemon.ts:480 already wakes sync on providerKeys.onNeed; preserve that linkage. ThreadJobRun.providerKeysFor and session-factory.ts carry optional oauthKey, with halted runs refusing without broker work. supervisor/assign-mcp.ts:22 cleans untrusted assignment entries and nax-probe.ts:233 reports composer capability; extend strictly and preserve absent static fields.\n\nSession MCP seams: thread/mcp/job-mcp-input.ts:56 reads static tokens and :99 builds ThreadMcpInput; add a separate oauthTokens delegating to oauthKey('mcp-'+id) with unavailable fallback. thread/mcp/session-mcp.ts:85 defines ThreadMcpInput, :162 currently eagerly reads static token/header, :252 builds sanitized status, and the pool build around :627 lacks auth resolver. Add per-OAuth-server hooks in mcp-oauth-hook.ts; auth token reads are lazy, unauthorized asks refused:true once through the pool's retry, and the obtained replacement is used on retry. OAuth config never reads static tokens or installs Authorization itself. McpAuthRequiredError must remain identifiable through pool failure causes, with the exact fixed user-facing reason and signInRequired:true derived only from authRequired, not reason text. Other unavailability is an ordinary error, not a false sign-in prompt. No token is journaled/logged/assigned. Repository MCP OAuth remains nax-agent's existing handling, unlike the older design document's stale suggestion to drop it.\n\nWeb impact: SettingsMcpCard.vue:15 has a local McpServer interface, :29 form, :109 full create body and :131 sparse diff PATCH, :154 save honors pendingApproval, :165 remove already uses useConfirm. Extend local types/form, preserve new static payloads exactly and preserve untouched filter/tool/header semantics in tests/components/settings-mcp-card.spec.ts:45. OAuth settings remain project.update gated; separate row actions use project.mcp.connect. Use useConfirm rather than native confirm, useAppToast/extractApiError and both locale JSONs. Validate navigation http/https in the browser even though API requires HTTPS. settings.vue:20-29 already keeps tabs/query in router.replace; consume callback params once and remove only those three from the original query, preserving tab and unrelated arrays/values. ThreadMcpStatus.vue:4 currently has only mcp and interpolates reason at :20; ThreadTimeline.vue:80 renders it without slug. Extend thread-types.ts and props, use the true-only flag for localized needs-sign-in and project.update-gated settings link, not the Connect key. useProjectPermissionsFor is actually exported from composables/usePermissions.ts:124 (there is no standalone useProjectPermissionsFor.ts); a null getter makes no project request and permissions fail closed. Keep all runner-authored content interpolation-only.\n\nTest/migration execution and regression anchors: API unit Vitest is database-free (package.json:13); DB specs use canRunDbTests, KODA_DB_TESTS=1 outside NAX_SANDBOXED and host test:scoped. PG tests must actually run, not just skip, and DB reset runs must not overlap. Repository integration covers cascade, capped pending purge, atomic state consumption, locking and round trips. Existing project-mcp-servers/validation.integration.spec.ts deep equality fixtures gain only additive fields and oauthStatus, without dropping old refusals. project-mcp.service.spec.ts retains existing patch expectations, with updated fixture and OAuth repository stubs. Permission tests preserve all unrelated role cells and the 267-to-268 count. Module tests stay co-located and DB-free, with new imports stubbed and no repository exports. Sync-provider-credentials/reprobe/token-fence/token-purpose tests gain final not_oauth dependency stubs without changing old assertions. Runner bun:test coverage extends cache/broker/probe/assign/tuning and real HTTP fixture integration for 401 at-1 -> at-2; use host sockets only outside sandbox. Web Jest uses tests/helpers/mount-sfc.ts and existing settings/status/tab URL specs, preserving existing request-body and reason-rendering assertions. Generated acceptance files stay in .nax, never edited/copied; use app-specific filtered acceptance commands. Typecheck/lint/build are pipeline gates, not ACs. All stories touch authentication/credentials/access control directly or at their boundary and therefore use three-session-tdd with strict test/implementation isolation.\n\nRisk resolution: the approved older design doc contains obsolete project.update Connect gating, custom audit action names, auth:'static' wire marker, a repository-OAuth drop rule and preliminary public export names. The supplied feature spec and its concrete ACs supersede those: project.mcp.connect, route-key audit entries, absent static auth marker, repository behavior unchanged and @nathapp/nax-agent/mcp 0.96.4 functions. Treat ACs as authoritative over contradicting prose. No additional feature arcs, package bumps or post-merge deployment stories are introduced. Secrets, SSRF/DNS rebinding, one-use callback state, endpoint races, refresh rotation, sync tail latency and released-epoch credential leakage are the main security/regression risks; their invariants are assigned to the existing stories below.\n\nRefine-pass audit against .nax/features/thread-mcp-oauth/spec.md: manually enumerated all 284 numbered spec acceptance criteria. For each row below, every numbered criterion in the inclusive range remains in that same story, at the same original ordinal, with its assertion and qualifying clauses preserved: US-001 AC-1..9; US-002 AC-1..15; US-003 AC-1..11; US-004 AC-1..15; US-005 AC-1..11; US-006 AC-1..14; US-007 AC-1..12; US-008 AC-1..12; US-009 AC-1..13; US-010 AC-1..15; US-011 AC-1..9; US-012 AC-1..15; US-013 AC-1..15; US-014 AC-1..12; US-015 AC-1..15; US-016 AC-1..9; US-017 AC-1..5; US-018 AC-1..15; US-019 AC-1..15; US-020 AC-1..15; US-021 AC-1..12; US-022 AC-1..13; US-023 AC-1..7. In particular the same-way parser refusals, unchanged role permissions, post-handout denial qualifier, endpoint-lock timing, omitted fields, audit throw-mode clauses and existing UI reason behavior remain intact. Added criteria follow these original ranges; none displace or transfer a spec criterion. The 22 feature-level out-of-scope items remain verbatim and in order, including the three explicitly story-qualified bullets that the supplied spec itself places in that feature-level section. All 23 binding ids, workdirs and dependency arrays are unchanged.\n\nAudit corrections: US-004 OAuth validation fixtures explicitly include authKind:oauth/tokenHeader:null and otherwise valid fields, so tests cannot accidentally exercise the static branch or an earlier missing-grant error. This clarifies abbreviated preconditions, not a new implicit OAuth mode. US-013 AC-1 now maps clientId/issuer/scope/serverUrl to configuration and only clientSecret to the issued vault key, matching the published mint input. US-015 AC-5 orders ensureFresh before the provider-grant transaction, not unrelated earlier sync transactions (sync.service.ts:128 calls grantTokens before grantProviderKeys); timeout tests isolate other sync work. US-019's HTTP criterion supplies ProviderOAuthKeyAnswer objects rather than raw token strings. US-022's tab-preservation assertion explicitly uses the original tab=project callback fixture rather than inventing a tab for failure queries without one. US-018 contextFiles now includes all five spec-recommended files, including daemon.ts; the required batch.ts forwarding change remains in its description, with a separate suggested behavioral check.\n\nNegative-path review: US-001 malformed wire values; US-002 vault-off/unreadable ciphertext; US-003 denied developer and explicit-deny roles; US-004 invalid configuration; US-005 failed audited endpoint-update rollback; US-006 blocked/unresolvable/redirected fetch; US-007 missing connect permission; US-008 ordered begin refusals; US-009 failed callback audit-write rollback; US-010 refused callback; US-011 unauthorized/foreign disconnect; US-012 refused/unreadable refresh; US-013 refused/missing-secret mint; US-014 unreadable/absent grant; US-015 stale fence/vault-off; US-016 unsupported runner; US-017 malformed assignment; US-018 denied/timed-out/released key; US-019 auth-required/unavailable hook; US-020 missing required fields; US-021 missing action permission; US-022 rejected Connect/unsafe URL; US-023 missing link permission. US-005 and US-009 previously lacked an explicit request-failure criterion; their added rollback assertions are observable database snapshots and remain within their audited-write scopes, not US-010's callback-refusal outcomes. Additional regression anchors protect private repository exports, the unchanged SSE warning, existing-session preservation on failed reconnect and static-key revocation semantics (provider-key-cache.ts:203).\n\nRouting was reduced where the code already supplies the pattern: field/catalog/settings/refusal extensions are medium; new persistence, guarded fetch, callback and mint integration are complex. Expert remains for rotating-refresh orchestration, fenced bounded sync and the epoch/generation credential cache because their concurrency and lifecycle risks span boundaries. Every story keeps three-session-tdd under the explicit authentication/access-control/credential security override, independent of complexity. Validation of this PRD was by direct textual comparison; no executable JSON parser or command runner is exposed in this session.",
+  "outOfScope": [
+    "Per-person OAuth sign-in: one sign-in per project server serves every thread of the project.",
+    "OAuth for repository MCP servers (`oauth` blocks in a repository's `.nax/config.json`): such a server keeps nax-agent's own handling on the runner, with no koda sign-in; add it as a project server to use OAuth.",
+    "OAuth for ACP threads: their agent brings its own MCP setup.",
+    "Notifications (email or in-app) when a sign-in lapses: the settings badge and the thread status are the only signals.",
+    "Token revocation or introspection at the authorization server on Disconnect: koda deletes its own copy only.",
+    "A rewrite of a running session's MCP status when a sign-in lapses mid-session: the failing tool call reports it, and the next session's status shows it.",
+    "An approval step for Connect, the callback or Disconnect: `project.mcp.connect` is not approvable.",
+    "A `credential.issued` activity row for an OAuth access token handed to a runner.",
+    "A notice on the web home page for the callback outcome `/?mcpOAuth=failed&mcpOAuthError=expired`: the home page ignores the params.",
+    "A callback reached without a signed-in session: the global auth guard answers 401 as for any route.",
+    "Telling a transient network failure of a refresh apart from a refusal, beyond koda's own deadline signal: nax-agent reduces every other refresh failure to `McpAuthRequiredError`, so it marks the session `sign_in_required`.",
+    "A refresh or mint started by anything but a runner's key request: no background refresher, and no sweeper for pending rows beyond the purge at each Connect.",
+    "The backfill matching roles that hold `project.update` only through a wildcard: such a role already holds `project.mcp.connect` through the same wildcard.",
+    "A web OpenAPI client: `bun run generate` regenerates the CLI client only.",
+    "MCP servers whose access tokens live 180 s or less: such a token is always within `MCP_OAUTH_REFRESH_MARGIN_MS`, so it is never handed to a runner.",
+    "Rate limiting Connect beyond the per-server pending cap: each Connect runs one discovery, and only a holder of `project.mcp.connect` can press it.",
+    "Changing the API's webhook `classifyAddress` table: the OAuth fetch carries its own copy of the runner's table.",
+    "The package pins, `bun.lock`, the API's `@nathapp/nax-agent` dependency, the runner context pin note and `nax generate`: the manual commit before the run (Design, Before the run).",
+    "Deployment to koda-test and the live check against a real OAuth MCP server, including the web proxy passing the callback's 302 through unchanged: manual, after merge.",
+    "US-012 only: running two API instances against one database is covered by the session row lock alone; no cross-process cache of tokens is kept.",
+    "US-013 only: running two API instances against one database is covered by the session row lock alone; no cross-process cache of tokens is kept.",
+    "US-018 only: the static `tokens(serverId)` lookup and the provider-key socket keep their 55 s broker wait; only the OAuth path is bounded by `tuning.providerOAuthKeyWaitMs`."
+  ],
+  "routingProfile": "native-codex-ds"
+}
