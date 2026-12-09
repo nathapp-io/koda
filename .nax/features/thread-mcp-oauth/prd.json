@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T05:25:08.915Z",
+  "updatedAt": "2026-12-09T05:42:30.068Z",
   "userStories": [
     {
       "id": "US-001",
@@ -363,14 +363,17 @@
         "security"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The API adapts the existing runner classifier and Node transport through a new injection seam rather than inventing network policy; SSRF and credential-bearing requests require strict security TDD."
+        "reasoning": "The API adapts the existing runner classifier and Node transport through a new injection seam rather than inventing network policy; SSRF and credential-bearing requests require strict security TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/thread/mcp/mcp-fetch.ts",
@@ -388,7 +391,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "f0e1ff885892b0c5f65c57e8f4bb749fe337eda3"
     },
     {
       "id": "US-007",
