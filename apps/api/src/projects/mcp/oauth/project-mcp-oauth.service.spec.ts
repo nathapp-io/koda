@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { McpOAuthSignInError } from '@nathapp/nax-agent/mcp';
 import { AppException, NotFoundAppException } from '@nathapp/nestjs-common';
 import type { InstanceSecurityService } from '../../../auth/two-factor/instance-security.service';
 import type { ProviderCredentialsService } from '../../../fleet/provider-credentials/provider-credentials.service';
@@ -30,7 +32,10 @@ const seams = vi.hoisted(() => ({
 }));
 
 vi.mock('./mcp-oauth-fetch', () => ({ createMcpOAuthFetch: seams.createFetch }));
-vi.mock('@nathapp/nax-agent/mcp', () => ({ beginMcpOAuthSignIn: seams.begin }));
+vi.mock('@nathapp/nax-agent/mcp', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@nathapp/nax-agent/mcp')>()),
+  beginMcpOAuthSignIn: seams.begin,
+}));
 
 const SERVER_URL = 'https://mcp.example.com/mcp';
 const WEB_PUBLIC_URL = 'https://app.koda.test';
@@ -103,6 +108,7 @@ describe('ProjectMcpOAuthService.connect', () => {
     openSecret: vi.fn((encryptedKey: string) =>
       encryptedKey.startsWith('sealed:') ? encryptedKey.slice('sealed:'.length) : null,
     ),
+    assertEnabled: vi.fn(),
   };
 
   const service = new ProjectMcpOAuthService(
@@ -208,6 +214,53 @@ describe('ProjectMcpOAuthService.connect', () => {
     expect(error).toBeInstanceOf(NotFoundAppException);
     expect((error as NotFoundAppException).prefix).toBe('projects.mcpServerNotFound');
     expect(seams.begin).not.toHaveBeenCalled();
+    expect(oauth.createPending).not.toHaveBeenCalled();
+  });
+
+  it('refuses non-interactive grants before checking the vault or beginning', async () => {
+    servers.findByServerId.mockResolvedValue(serverOf({ oauthGrant: 'client_credentials' }));
+
+    const error = await connect().catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(AppException);
+    expect((error as AppException).prefix).toBe('projects.mcpOAuthNotInteractive');
+    expect((error as AppException).httpStatus).toBe(400);
+    expect(credentials.assertEnabled).not.toHaveBeenCalled();
+    expect(seams.begin).not.toHaveBeenCalled();
+  });
+
+  it('checks the vault before requiring the web URL', async () => {
+    credentials.assertEnabled.mockImplementationOnce(() => {
+      throw new AppException(503, {}, 'fleet.providerCredentials.vaultOff', 503);
+    });
+
+    const error = await connect({ webPublicUrl: null }).catch((thrown: unknown) => thrown);
+
+    expect((error as AppException).prefix).toBe('fleet.providerCredentials.vaultOff');
+    expect(seams.begin).not.toHaveBeenCalled();
+  });
+
+  it('AC-9: logs one warning when begin fails without persisting pending state', async () => {
+    const loggerWarn = vi.spyOn(Logger.prototype, 'warn').mockClear();
+    seams.begin.mockRejectedValueOnce(new McpOAuthSignInError('discovery failed', 'begin_failed'));
+
+    const error = await connect().catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(AppException);
+    expect((error as AppException).prefix).toBe('projects.mcpOAuthBeginFailed');
+    expect(loggerWarn).toHaveBeenCalledTimes(1);
+    expect(loggerWarn.mock.calls[0]?.[0]).toContain('discovery failed');
+    expect(oauth.createPending).not.toHaveBeenCalled();
+    loggerWarn.mockRestore();
+  });
+
+  it('rejects a non-https authorization URL without storing pending state', async () => {
+    seams.begin.mockResolvedValueOnce({ authorizationUrl: new URL('http://auth.example.com/a'), pending: PENDING });
+
+    const error = await connect().catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(AppException);
+    expect((error as AppException).prefix).toBe('projects.mcpOAuthBeginFailed');
     expect(oauth.createPending).not.toHaveBeenCalled();
   });
 

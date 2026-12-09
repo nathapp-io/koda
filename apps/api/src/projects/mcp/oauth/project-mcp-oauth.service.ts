@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { AppException, NotFoundAppException } from '@nathapp/nestjs-common';
 import { beginMcpOAuthSignIn } from '@nathapp/nax-agent/mcp';
 import { bookkeeping } from '../../../action-context/audit-coverage';
@@ -112,6 +112,8 @@ export interface ProjectMcpOAuthConnectAnswer {
  */
 @Injectable()
 export class ProjectMcpOAuthService {
+  private readonly logger = new Logger(ProjectMcpOAuthService.name);
+
   constructor(
     @Inject(PROJECT_MCP_REPOSITORY) private readonly servers: IProjectMcpServerRepository,
     @Inject(PROJECT_MCP_OAUTH_REPOSITORY) private readonly repository: IProjectMcpOAuthRepository,
@@ -130,6 +132,11 @@ export class ProjectMcpOAuthService {
     const server = await this.servers.findByServerId(input.projectId, input.serverId);
     if (server === null) throw new NotFoundAppException({}, 'projects.mcpServerNotFound');
 
+    const grant = server.oauthGrant ?? 'authorization_code';
+    if (server.authKind !== 'oauth' || grant !== 'authorization_code') {
+      throw new AppException(HttpStatus.BAD_REQUEST, {}, 'projects.mcpOAuthNotInteractive', HttpStatus.BAD_REQUEST);
+    }
+    this.credentials.assertEnabled();
     const redirectUri = `${this.webPublicUrl(input.webPublicUrl)}${MCP_OAUTH_CALLBACK_PATH}`;
     // The allowlist and the stored entry are independent reads: neither is needed to start the other.
     const [privateHosts, session] = await Promise.all([
@@ -138,15 +145,24 @@ export class ProjectMcpOAuthService {
     ]);
     const entry = this.openedEntry(session?.encryptedEntry ?? null);
 
-    const begun = await beginSignIn({
-      serverUrl: server.url,
-      oauth: signInSettingsOf(server),
-      redirectUri,
-      clientName: MCP_OAUTH_CLIENT_NAME,
-      fetch: createMcpOAuthFetch(privateHosts),
-      signal: AbortSignal.timeout(MCP_OAUTH_REQUEST_DEADLINE_MS),
-      ...(entry === null ? {} : { entry }),
-    });
+    let begun: McpOAuthBegun;
+    try {
+      begun = await beginSignIn({
+        serverUrl: server.url,
+        oauth: signInSettingsOf(server),
+        redirectUri,
+        clientName: MCP_OAUTH_CLIENT_NAME,
+        fetch: createMcpOAuthFetch(privateHosts),
+        signal: AbortSignal.timeout(MCP_OAUTH_REQUEST_DEADLINE_MS),
+        ...(entry === null ? {} : { entry }),
+      });
+      if (!(begun.authorizationUrl instanceof URL) || begun.authorizationUrl.protocol !== 'https:') {
+        throw new Error('authorization URL protocol refused');
+      }
+    } catch (error) {
+      this.logger.warn(error instanceof Error ? error.message : 'MCP OAuth sign-in begin failed');
+      throw new AppException(HttpStatus.BAD_GATEWAY, {}, 'projects.mcpOAuthBeginFailed', HttpStatus.BAD_GATEWAY);
+    }
 
     const now = (input.now ?? utcNow)();
     await bookkeeping('project.mcp-oauth-pending', () =>
