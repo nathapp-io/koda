@@ -27866,6 +27866,13 @@
                         "reason": {
                           "type": "string",
                           "description": "Why the server was dropped; absent on one that attached"
+                        },
+                        "signInRequired": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ],
+                          "description": "The project MCP server needs a new OAuth sign-in"
                         }
                       }
                     }
@@ -28462,6 +28469,13 @@
                         "reason": {
                           "type": "string",
                           "description": "Why the server was dropped; absent on one that attached"
+                        },
+                        "signInRequired": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ],
+                          "description": "The project MCP server needs a new OAuth sign-in"
                         }
                       }
                     }
@@ -29281,6 +29295,13 @@
                         "reason": {
                           "type": "string",
                           "description": "Why the server was dropped; absent on one that attached"
+                        },
+                        "signInRequired": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ],
+                          "description": "The project MCP server needs a new OAuth sign-in"
                         }
                       }
                     }
@@ -29737,6 +29758,13 @@
                         "reason": {
                           "type": "string",
                           "description": "Why the server was dropped; absent on one that attached"
+                        },
+                        "signInRequired": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ],
+                          "description": "The project MCP server needs a new OAuth sign-in"
                         }
                       }
                     }

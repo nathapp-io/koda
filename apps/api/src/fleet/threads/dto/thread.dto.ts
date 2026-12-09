@@ -75,6 +75,7 @@ export class ThreadDto {
           transport: { type: 'string', enum: ['stdio', 'http', 'sse'] },
           state: { type: 'string', enum: ['attached', 'dropped'] },
           reason: { type: 'string', description: 'Why the server was dropped; absent on one that attached' },
+          signInRequired: { type: 'boolean', enum: [true], description: 'The project MCP server needs a new OAuth sign-in' },
         } } },
         withheld: { type: 'array', items: { type: 'object', properties: {
           serverId: { type: 'string' },

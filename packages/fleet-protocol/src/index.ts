@@ -96,6 +96,8 @@ export interface RunnerCapabilities {
   threadMcp?: true;
   /** thread-mcp-composer: the runner supports SSE MCP transport, catalog and input expansion. */
   threadMcpComposer?: true;
+  /** thread-mcp-oauth: the runner supports project MCP OAuth access tokens. */
+  threadMcpOAuth?: true;
   /** thread-publish-pr: the runner can push published thread work and open draft PRs. */
   threadPublishPr?: true;
   /** thread-steer: the runner hands a text to the turn that is running. Absent on older runners, whose steers wait. */
@@ -262,7 +264,7 @@ export interface TokenRequest { jobId: string; leaseEpoch: number; repoId?: stri
  * Provider vault: one scoped provider key the runner asks for on behalf of a job it holds
  * (spec §"US-006"). `providerId` is the nax provider id, `^[a-z0-9][a-z0-9._-]{0,47}$`.
  */
-export interface ProviderKeyRequest { jobId: string; leaseEpoch: number; providerId: string }
+export interface ProviderKeyRequest { jobId: string; leaseEpoch: number; providerId: string; refusedFingerprint?: string }
 
 export interface SyncRequest {
   protocolVersion: number;
@@ -421,7 +423,7 @@ export interface ProviderKeyGrant {
 }
 
 /** Why a requested provider key was not granted (fixed reason codes). */
-export type ProviderKeyErrorReason = 'none' | 'job_not_active' | 'vault_off';
+export type ProviderKeyErrorReason = 'none' | 'job_not_active' | 'vault_off' | 'sign_in_required';
 export interface ProviderKeyError { jobId: string; providerId: string; reason: ProviderKeyErrorReason }
 
 export interface SyncResponse {

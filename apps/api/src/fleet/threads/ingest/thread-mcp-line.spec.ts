@@ -33,6 +33,19 @@ const serverEntry = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('parseThreadLine mcp_status lines (US-008)', () => {
+  it('AC-7: keeps signInRequired true on an MCP server entry', () => {
+    const parsed = asMcpStatus(parseThreadLine(JSON.stringify({ type: 'mcp_status', servers: [serverEntry({ state: 'dropped', signInRequired: true })], withheld: [] })));
+    expect(parsed.servers[0]).toMatchObject({ id: 'docs', signInRequired: true });
+  });
+  it("AC-8: drops an entry with malformed signInRequired and keeps other entries", () => {
+    const parsed = asMcpStatus(parseThreadLine(JSON.stringify({ type: 'mcp_status', servers: [serverEntry({ id: 'bad', signInRequired: 'yes' }), serverEntry({ id: 'good' })], withheld: [] })));
+    expect(parsed.servers.map(({ id }) => id)).toEqual(['good']);
+  });
+  it('AC-9: omits signInRequired when absent', () => {
+    const parsed = asMcpStatus(parseThreadLine(JSON.stringify({ type: 'mcp_status', servers: [serverEntry()], withheld: [] })));
+    expect(parsed.servers[0]).not.toHaveProperty('signInRequired');
+  });
+
   it('US-008 AC-1: parses a valid mcp_status line and keeps its servers and withheld entries verbatim', () => {
     const line = validLine();
     const parsed = asMcpStatus(parseThreadLine(JSON.stringify(line)));

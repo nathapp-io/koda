@@ -131,6 +131,8 @@ export interface ThreadMcpServerAssign {
   url: string;
   headers: Record<string, string>;
   tokenHeader: string | null;
+  /** Present only when this server uses the project's OAuth session. */
+  auth?: 'oauth';
   tokenScheme: ThreadMcpTokenScheme;
   /** Absent means the existing streamable HTTP transport. */
   transport?: 'sse';
@@ -233,6 +235,7 @@ export interface ThreadMcpStatusLine {
     transport: 'stdio' | 'http' | 'sse';
     state: 'attached' | 'dropped';
     reason?: string;
+    signInRequired?: true;
   }>;
   withheld: Array<{
     serverId: string;
