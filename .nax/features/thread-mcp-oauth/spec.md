@@ -39,10 +39,10 @@ Design doc: `docs/superpowers/specs/2026-12-08-thread-mcp-oauth-design.md` (appr
 ### Before the run (manual commit, not a story)
 
 One commit on the feature branch, made before `nax run`:
-- `apps/runner/package.json` pins `@nathapp/nax-agent`, `@nathapp/nax-agent-acp` and `@nathapp/nax-ai` to `0.96.4`.
-- `apps/api/package.json` gains `@nathapp/nax-agent` `0.96.4`. The API imports only `@nathapp/nax-agent/mcp`, an ESM-only `import` entry, as it already imports `@modelcontextprotocol/server`.
+- `apps/runner/package.json` pins `@nathapp/nax-agent`, `@nathapp/nax-agent-acp` and `@nathapp/nax-ai` to `0.96.5`.
+- `apps/api/package.json` gains `@nathapp/nax-agent` `0.96.5`. The API imports only `@nathapp/nax-agent/mcp`. 0.96.5 (nax #3159) publishes a `default` condition and `typesVersions`, so the CommonJS API (`moduleResolution: "node"`) can `require` it and `tsc` sees its types; 0.96.4 could not be loaded from the API.
 - `bun install` refreshes `bun.lock`.
-- The runner pin note in `.nax/mono/apps/runner/context.md` says `0.96.4`, and `nax generate` regenerates the agent files.
+- The runner pin note in `.nax/mono/apps/runner/context.md` says `0.96.5`, and `nax generate` regenerates the agent files.
 
 Every story runs against these installed packages.
 
@@ -168,9 +168,9 @@ Every story runs against these installed packages.
 
 ### Integration
 
-Read-only symbols, verified on koda `feat/thread-mcp-oauth` (`70a884981`, main `67a48a0be`) and nax `v0.96.4` (`a592aa627`).
+Read-only symbols, verified on koda `feat/thread-mcp-oauth` (`70a884981`, main `67a48a0be`) and nax `v0.96.5` (`b1a2d4209`; the OAuth API is unchanged since `v0.96.4`).
 
-**nax-agent `@nathapp/nax-agent/mcp` (0.96.4)**
+**nax-agent `@nathapp/nax-agent/mcp` (0.96.5)**
 
 - `beginMcpOAuthSignIn(input: McpOAuthBeginInput): Promise<McpOAuthBegun>`.
   - Input: `{ serverUrl, oauth?: McpOAuthConfig, redirectUri, clientName, fetch, signal?, entry? }`.
