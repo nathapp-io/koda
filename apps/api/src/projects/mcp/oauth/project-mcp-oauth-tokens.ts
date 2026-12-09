@@ -46,7 +46,7 @@ interface McpMintedToken {
 const mintToken = mintMcpClientCredentialsToken as (input: McpClientCredentialsInput) => Promise<McpMintedToken>;
 const utcNow = () => new Date();
 
-/** On-demand, database-serialized refresh. Tokens are never cached across calls or API instances. */
+/** On-demand, database-serialized refresh and mint. Tokens are never cached across calls or API instances. */
 @Injectable()
 export class ProjectMcpOAuthTokens {
   private readonly logger = new Logger(ProjectMcpOAuthTokens.name);
