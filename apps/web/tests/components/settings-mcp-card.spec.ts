@@ -1,6 +1,7 @@
-import { describe, test, expect, jest, afterEach } from '@jest/globals'
+import { describe, test, expect, jest, afterEach, beforeEach } from '@jest/globals'
 import { nextTick } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { toastRecorder } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
 import * as confirmModule from '../../composables/useConfirm'
 
@@ -11,12 +12,15 @@ const patch = jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({})
 const del = jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({}))
 let permissions = new Set(['project.update', 'project.credential.read', 'project.mcp.connect'])
 let confirm = jest.fn(async () => true)
+/** What the card told the person through `useAppToast` (US-022 shows refusals and connect failures there). */
+const toasts = toastRecorder()
 const server = { serverId: 'docs', url: 'https://mcp.example.com/mcp', headers: {}, tokenHeader: 'Authorization', tokenScheme: 'bearer', allowedTools: null as string[] | null, timeoutMs: 30000, enabled: true, instructions: null as string | null, approvedTools: {} as Record<string,string>, readOnlyTools: [] as string[], pendingTools: [], updatedAt: '' }
 function mount() {
   return mountSfc(file, { props: { slug: 'web' }, alias: { '~/composables/useApi': apiModule, '~/composables/useConfirm': confirmModule }, globals: {
     useApi: () => ({ $api: { get, post, patch, delete: del } }), useI18n: () => ({ t: (key: string, params?: Record<string,string>) => key === 'projects.settings.mcp.oauth.connectedBy' ? `${key} ${params?.name}` : ['projects.settings.mcp.tokenMissing','projects.settings.mcp.oauth.clientSecretHint'].includes(key) ? `${key} ${params?.provider}` : key }),
     useProjectPermissions: () => ({ permissions: { value: { has: (key: string) => permissions.has(key) } } }),
     useConfirm: () => ({ confirm }),
+    useAppToast: () => toasts,
   } })
 }
 const tick = async () => { await nextTick(); await Promise.resolve(); await nextTick() }
@@ -38,7 +42,7 @@ const removeTool = async (app: ReturnType<typeof mount>, index: number) => {
   await nextTick()
 }
 const submit = async (app: ReturnType<typeof mount>, id: string) => { const n=app.one(`[data-testid="${id}"]`); await (n?.props.onSubmit as (e:{preventDefault:()=>void})=>Promise<void>)({preventDefault:jest.fn()}); await tick() }
-afterEach(() => { get.mockReset().mockImplementation(async () => []); post.mockReset().mockImplementation(async () => ({})); patch.mockReset().mockImplementation(async () => ({})); del.mockReset().mockImplementation(async () => ({})); permissions = new Set(['project.update','project.credential.read','project.mcp.connect']); confirm = jest.fn(async () => true) })
+afterEach(() => { get.mockReset().mockImplementation(async () => []); post.mockReset().mockImplementation(async () => ({})); patch.mockReset().mockImplementation(async () => ({})); del.mockReset().mockImplementation(async () => ({})); permissions = new Set(['project.update','project.credential.read','project.mcp.connect']); confirm = jest.fn(async () => true); for (const list of [toasts.errors, toasts.successes, toasts.calls]) list.length = 0 })
 
 describe('SettingsMcpCard acceptance', () => {
  test('AC-1: settings page renders MCP card after web card', async () => { const { readFileSync } = await import('node:fs'); const source=readFileSync(webFile('pages','[project]','settings.vue'),'utf8'); expect(source.indexOf('<SettingsMcpCard')).toBeGreaterThan(source.indexOf('<SettingsWebCard')) })
@@ -254,4 +258,178 @@ describe('SettingsMcpCard acceptance', () => {
  test('US-021 AC-10: not-connected server has no Disconnect', async () => { get.mockResolvedValue([oauthServer('not_connected')]); const a=mount(); await tick(); expect(a.one('[data-testid="mcp-oauth-status"]')).toBeDefined(); expect(a.one('[data-testid="mcp-oauth-disconnect"]')).toBeUndefined(); a.unmount() })
  test('US-021 AC-11: missing connect permission hides Reconnect independently of update', async () => { get.mockResolvedValue([oauthServer('connected')]); const allowed=mount(); await tick(); expect(allowed.one('[data-testid="mcp-oauth-reconnect"]')).toBeDefined(); allowed.unmount(); permissions=new Set(['project.update']); const denied=mount(); await tick(); expect(denied.one('[data-testid="mcp-oauth-reconnect"]')).toBeUndefined(); denied.unmount() })
  test('US-021 AC-12: missing connect permission hides Disconnect independently of update', async () => { get.mockResolvedValue([oauthServer('connected')]); const allowed=mount(); await tick(); expect(allowed.one('[data-testid="mcp-oauth-disconnect"]')).toBeDefined(); allowed.unmount(); permissions=new Set(['project.update']); const denied=mount(); await tick(); expect(denied.one('[data-testid="mcp-oauth-disconnect"]')).toBeUndefined(); denied.unmount() })
+})
+
+/**
+ * US-022 — the row's OAuth actions. Connect posts and then navigates the *document* to the authorization
+ * server; Disconnect asks first, deletes and reloads the list. The suite runs without a DOM, so each test
+ * supplies the one browser API the card touches (`window.location.assign`) and records every call to it:
+ * "never navigates" is then an assertion about the navigation itself, not about a message.
+ */
+describe('SettingsMcpCard OAuth actions (US-022)', () => {
+  const assign = jest.fn<(...args: unknown[]) => void>()
+  const scope = globalThis as unknown as Record<string, unknown>
+  let previousWindow: unknown
+
+  beforeEach(() => {
+    assign.mockReset()
+    previousWindow = scope.window
+    scope.window = { location: { assign } }
+  })
+  afterEach(() => {
+    if (previousWindow === undefined) delete scope.window
+    else scope.window = previousWindow
+  })
+
+  /** The visible server in one OAuth state, with no static token header (so no credential-status request). */
+  const oauthServer = (state: 'connected' | 'sign_in_required' | 'not_connected') => ({
+    ...server,
+    tokenHeader: null,
+    authKind: 'oauth',
+    oauthGrant: 'authorization_code',
+    oauthStatus: { state, connectedByName: null, connectedAt: null, lastError: null },
+  })
+  /** The server list, one read per call: how many times the card reloaded it is then countable. */
+  const listReads = () => get.mock.calls.filter(([path]) => path === '/projects/web/mcp-servers').length
+
+  /** Runs a row button's handler and lets the async action settle, so the assertions see its effects. */
+  async function click(app: ReturnType<typeof mount>, id: string): Promise<void> {
+    const handler = app.one(`[data-testid="${id}"]`)?.props.onClick as (() => Promise<void>) | undefined
+    expect(handler).toBeInstanceOf(Function)
+    await handler?.()
+    await tick()
+  }
+
+  test('AC-1: Connect posts to the server\'s oauth/connect route', async () => {
+    get.mockResolvedValue([oauthServer('not_connected')])
+    post.mockResolvedValue({ authorizationUrl: 'https://auth.example.com/a' })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-connect')
+    expect(post).toHaveBeenCalledWith('/projects/web/mcp-servers/docs/oauth/connect')
+    a.unmount()
+  })
+
+  test('AC-2: Connect navigates the document to the answered authorization URL', async () => {
+    get.mockResolvedValue([oauthServer('not_connected')])
+    post.mockResolvedValue({ authorizationUrl: 'https://auth.example.com/a' })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-connect')
+    expect(assign).toHaveBeenCalledWith('https://auth.example.com/a')
+    a.unmount()
+  })
+
+  test('AC-13: a non-http(s) authorization URL is never navigated to', async () => {
+    get.mockResolvedValue([oauthServer('not_connected')])
+    post.mockResolvedValue({ authorizationUrl: 'javascript:alert(1)' })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-connect')
+    expect(assign).not.toHaveBeenCalled()
+    a.unmount()
+  })
+
+  test('AC-13: an authorization URL that is not a URL at all is never navigated to, and says so', async () => {
+    get.mockResolvedValue([oauthServer('not_connected')])
+    post.mockResolvedValue({ authorizationUrl: 'not a url' })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-connect')
+    expect(assign).not.toHaveBeenCalled()
+    // The generic connect error: no `extractApiError` to show, because the request itself succeeded.
+    expect(toasts.errors).toEqual(['projects.settings.mcp.oauth.connectFailed'])
+    a.unmount()
+  })
+
+  test('Reconnect runs the same action as Connect', async () => {
+    get.mockResolvedValue([oauthServer('sign_in_required')])
+    post.mockResolvedValue({ authorizationUrl: 'https://auth.example.com/a' })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-reconnect')
+    expect(post).toHaveBeenCalledWith('/projects/web/mcp-servers/docs/oauth/connect')
+    expect(assign).toHaveBeenCalledWith('https://auth.example.com/a')
+    a.unmount()
+  })
+
+  test('AC-3: a refused Connect shows the API error as a toast', async () => {
+    get.mockResolvedValue([oauthServer('not_connected')])
+    post.mockRejectedValue({ data: { message: 'mcpOAuthBeginFailed' } })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-connect')
+    expect(toasts.errors).toEqual(['mcpOAuthBeginFailed'])
+    a.unmount()
+  })
+
+  test('AC-4: a refused Connect never navigates', async () => {
+    get.mockResolvedValue([oauthServer('not_connected')])
+    post.mockRejectedValue({ data: { message: 'mcpOAuthBeginFailed' } })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-connect')
+    expect(assign).not.toHaveBeenCalled()
+    a.unmount()
+  })
+
+  test('AC-5/AC-6: an accepted Disconnect deletes the server\'s OAuth state and reloads the list', async () => {
+    get.mockResolvedValue([oauthServer('connected')])
+    const a = mount()
+    await tick()
+    expect(listReads()).toBe(1)
+    await click(a, 'mcp-oauth-disconnect')
+    expect(confirm).toHaveBeenCalled()
+    expect(del).toHaveBeenCalledWith('/projects/web/mcp-servers/docs/oauth')
+    expect(listReads()).toBe(2)
+    a.unmount()
+  })
+
+  test('AC-5: the confirm dialog names Disconnect and is destructive', async () => {
+    get.mockResolvedValue([oauthServer('connected')])
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-disconnect')
+    const [options] = (confirm.mock.calls[0] ?? []) as unknown as [Record<string, unknown>]
+    expect(options).toEqual(expect.objectContaining({
+      title: 'projects.settings.mcp.oauth.disconnectConfirm',
+      body: 'projects.settings.mcp.oauth.disconnectConfirmBody',
+      confirmLabel: 'projects.settings.mcp.oauth.disconnect',
+      destructive: true,
+    }))
+    a.unmount()
+  })
+
+  test('AC-7: a declined Disconnect sends no request at all', async () => {
+    get.mockResolvedValue([oauthServer('connected')])
+    confirm = jest.fn(async () => false)
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-disconnect')
+    expect(del).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+    expect(patch).not.toHaveBeenCalled()
+    expect(listReads()).toBe(1)
+    a.unmount()
+  })
+
+  test('a refused Disconnect surfaces the API error and keeps the row', async () => {
+    get.mockResolvedValue([oauthServer('connected')])
+    del.mockRejectedValue({ data: { message: 'projects.mcpServerNotFound' } })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-disconnect')
+    expect(a.text()).toContain('projects.mcpServerNotFound')
+    a.unmount()
+  })
+
+  test('OAuth actions are never approval-gated: a plain answer reloads instead of showing the pending notice', async () => {
+    get.mockResolvedValue([oauthServer('connected')])
+    post.mockResolvedValue({ authorizationUrl: 'https://auth.example.com/a' })
+    const a = mount()
+    await tick()
+    await click(a, 'mcp-oauth-reconnect')
+    expect(a.text()).not.toContain('projects.settings.mcp.pendingApproval')
+    a.unmount()
+  })
 })

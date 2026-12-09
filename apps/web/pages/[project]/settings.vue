@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { ApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import SettingsDangerZoneCard from '~/components/SettingsDangerZoneCard.vue'
 import SettingsWebCard from '~/components/SettingsWebCard.vue'
 import SettingsMcpCard from '~/components/SettingsMcpCard.vue'
 import { settingsTab } from '~/lib/settings-tabs'
+import { mcpOAuthErrorKey, mcpOAuthOutcome, queryWithoutMcpOAuth } from '~/lib/mcp-oauth-callback'
 
 definePageMeta({ layout: 'default' })
 
@@ -30,6 +32,31 @@ function onTabChange(value: string | number): void {
 const { $api } = useApi()
 const { t } = useI18n()
 const toast = useAppToast()
+
+/**
+ * thread-mcp-oauth US-022: the MCP OAuth callback redirects back here with its outcome in the query
+ * (`mcpOAuth`, plus `mcpOAuthError` / `mcpServer`), so the page acknowledges it once — one toast, then
+ * the URL without those three params.
+ *
+ * It runs in `onMounted`, not in setup: a toast is a browser effect, so the server renders the page
+ * from the query announcing nothing and the first client render does the acknowledging exactly once.
+ * `route.query` is read here and never watched, which is what keeps the `replace` below from
+ * re-entering this read and toasting again.
+ *
+ * The rewrite keeps every other query value as it arrived (arrays included) and drops only the
+ * callback's own params: `?tab=` still decides the open tab, and a callback that arrived without one
+ * is left without one.
+ */
+onMounted(() => {
+  const outcome = mcpOAuthOutcome(route.query)
+  if (!outcome) return
+  if (outcome.status === 'connected') {
+    toast.success(t('projects.settings.mcp.oauth.connectedToast', { server: outcome.server ?? '' }))
+  } else {
+    toast.error(t(mcpOAuthErrorKey(outcome)))
+  }
+  void router.replace({ query: queryWithoutMcpOAuth(route.query) })
+})
 
 interface ProjectDetails {
   id: string

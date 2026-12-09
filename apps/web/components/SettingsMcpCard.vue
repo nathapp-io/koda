@@ -9,6 +9,7 @@ import SettingsMcpPendingTools from './SettingsMcpPendingTools.vue'
 const props = defineProps<{ slug: string }>()
 const { $api } = useApi()
 const { t } = useI18n()
+const toast = useAppToast()
 const { permissions } = useProjectPermissions(props.slug)
 const can = (key: string) => permissions.value.has(key)
 const { confirm } = useConfirm()
@@ -197,6 +198,70 @@ async function remove(server: McpServer) {
   catch (err) { error.value = extractApiError(err) }
   finally { busy.value = false }
 }
+
+/**
+ * Where the browser may be sent after Connect: the answered `authorizationUrl`, but only when it is a
+ * real http(s) URL.
+ *
+ * The check parses the answer instead of matching a prefix, so `javascript:alert(1)`, `https:/x`
+ * without a host, and a value that is not a string at all all fail the same way — nothing is
+ * navigated to and the caller shows the generic connect error. The API refuses a non-`https:`
+ * `authorizationUrl` itself (US-008), so this is the second line of the same rule on the client: a
+ * web page is the one place a `javascript:` URL would actually run.
+ */
+function signInTarget(authorizationUrl: unknown): string | null {
+  if (typeof authorizationUrl !== 'string') return null
+  try {
+    const { protocol } = new URL(authorizationUrl)
+    return protocol === 'https:' || protocol === 'http:' ? authorizationUrl : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Connect (and Reconnect, which is the same action): begin a sign-in and follow it.
+ *
+ * A refusal is the API's own message (`extractApiError` — a missing key, an unset `WEB_PUBLIC_URL`,
+ * a discovery failure) shown as a toast, because the row's buttons may be far from the form's error
+ * line. An answer that is not a usable URL is not a refusal of a request, so it gets the generic
+ * connect message instead. Nothing is navigated to in either case.
+ *
+ * This is not approval-gated: `project.mcp.connect` is not approvable (spec, Out of Scope), so the
+ * answer carries an `authorizationUrl` rather than an approval request.
+ */
+async function connect(server: McpServer) {
+  busy.value = true
+  try {
+    const answer = await $api.post<{ authorizationUrl?: unknown }>(apiPath`/projects/${props.slug}/mcp-servers/${server.serverId}/oauth/connect`)
+    const target = signInTarget(answer?.authorizationUrl)
+    if (!target) { toast.error(t('projects.settings.mcp.oauth.connectFailed')); return }
+    window.location.assign(target)
+  } catch (err) { toast.error(extractApiError(err)) }
+  finally { busy.value = false }
+}
+
+/**
+ * Disconnect: confirm, delete koda's own copy of the sign-in and reload the list so the badge and the
+ * buttons follow the new state.
+ *
+ * The confirmation reuses the button's own label, and the copy states the consequence (koda forgets
+ * the tokens; the authorization server keeps its grant — Disconnect does not revoke it). A refusal
+ * lands on the card's error line like the sibling Delete configuration action's does.
+ */
+async function disconnect(server: McpServer) {
+  const ok = await confirm({
+    title: t('projects.settings.mcp.oauth.disconnectConfirm', { serverId: server.serverId }),
+    body: t('projects.settings.mcp.oauth.disconnectConfirmBody'),
+    confirmLabel: t('projects.settings.mcp.oauth.disconnect'),
+    destructive: true,
+  })
+  if (!ok) return
+  error.value = ''; busy.value = true
+  try { await $api.delete(apiPath`/projects/${props.slug}/mcp-servers/${server.serverId}/oauth`); await load() }
+  catch (err) { error.value = extractApiError(err) }
+  finally { busy.value = false }
+}
 </script>
 
 <template>
@@ -212,9 +277,9 @@ async function remove(server: McpServer) {
         {{ server.oauthStatus.state === 'connected' ? t('projects.settings.mcp.oauth.connectedBy', { name: server.oauthStatus.connectedByName ?? '' }) : server.oauthStatus.state === 'sign_in_required' ? t('projects.settings.mcp.oauth.needsSignIn') : t('projects.settings.mcp.oauth.notConnected') }}
       </p>
       <template v-if="server.authKind === 'oauth' && server.oauthGrant === 'authorization_code' && can('project.mcp.connect')">
-        <button v-if="server.oauthStatus?.state === 'not_connected'" type="button" data-testid="mcp-oauth-connect">{{ t('projects.settings.mcp.oauth.connect') }}</button>
-        <button v-else type="button" data-testid="mcp-oauth-reconnect">{{ t('projects.settings.mcp.oauth.reconnect') }}</button>
-        <button v-if="server.oauthStatus?.state === 'connected'" type="button" data-testid="mcp-oauth-disconnect">{{ t('projects.settings.mcp.oauth.disconnect') }}</button>
+        <button v-if="server.oauthStatus?.state === 'not_connected'" type="button" data-testid="mcp-oauth-connect" :disabled="busy" @click="connect(server)">{{ t('projects.settings.mcp.oauth.connect') }}</button>
+        <button v-else type="button" data-testid="mcp-oauth-reconnect" :disabled="busy" @click="connect(server)">{{ t('projects.settings.mcp.oauth.reconnect') }}</button>
+        <button v-if="server.oauthStatus?.state === 'connected'" type="button" data-testid="mcp-oauth-disconnect" :disabled="busy" @click="disconnect(server)">{{ t('projects.settings.mcp.oauth.disconnect') }}</button>
       </template>
       <SettingsMcpPendingTools :slug="slug" :server="server" @saved="load" />
       <p v-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'missing'" role="status">{{ t('projects.settings.mcp.tokenMissing', { provider:`mcp-${server.serverId}` }) }}</p>

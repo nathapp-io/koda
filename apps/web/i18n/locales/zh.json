@@ -506,7 +506,18 @@
           "reconnect": "重新连接",
           "disconnect": "断开连接",
           "issuerRequired": "客户端凭据授权需要填写签发方。",
-          "clientIdRequired": "客户端凭据授权需要填写客户端 ID。"
+          "clientIdRequired": "客户端凭据授权需要填写客户端 ID。",
+          "connectFailed": "无法开始登录：服务器未返回可用的授权地址。",
+          "connectedToast": "已连接到 {server}。",
+          "disconnectConfirm": "断开 {serverId} 的 OAuth 登录？",
+          "disconnectConfirmBody": "koda 将删除已保存的令牌。授权服务器上的授权本身仍然保留。",
+          "error": {
+            "expired": "该登录链接已过期。请点击“连接”重试。",
+            "wrong_user": "该登录由其他用户发起。请点击“连接”重试。",
+            "refused": "登录被拒绝。请点击“连接”重试。",
+            "not_found": "你已无权访问该 MCP 服务器。",
+            "generic": "登录未完成。请点击“连接”重试。"
+          }
         },
         "pendingApproval": "此更改正在等待审批。",
         "pending": { "none": "没有待审批或已批准的工具。" },

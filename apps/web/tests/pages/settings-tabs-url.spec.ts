@@ -1,12 +1,34 @@
 import { describe, expect, jest, test } from '@jest/globals'
+import { readFileSync } from 'fs'
+import { join } from 'path'
+import { createI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
-import { i18nStub, settingsPageCardsStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
+import { enI18n, enLocale, i18nStub, settingsPageCardsStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
 
-/** R3-46: the open settings tab follows `?tab=` and a tab change replaces only that query value. */
-function mountPage(query: Record<string, string>, projectState: { error?: unknown } = {}) {
+/** One translation lookup against the committed en.json, so an assertion reads the copy the browser would. */
+function copyOf(key: string): string {
+  const value = key.split('.').reduce<unknown>(
+    (node, part) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined),
+    enLocale,
+  )
+  expect(typeof value).toBe('string')
+  return value as string
+}
+
+/**
+ * R3-46: the open settings tab follows `?tab=` and a tab change replaces only that query value.
+ * US-022: the page also consumes the MCP OAuth callback's params once on mount, which is why the
+ * query is typed loosely (an array value must survive the rewrite) and the toast recorder is returned.
+ */
+function mountPage(
+  query: Record<string, unknown>,
+  projectState: { error?: unknown } = {},
+  i18n: () => { t: (key: string, params?: Record<string, unknown>) => string } = () => i18nStub(),
+) {
   const replace = jest.fn(async () => undefined)
+  const toasts = toastRecorder()
   let call = 0
   const project = { id: 'p1', name: 'Web', slug: 'web', key: 'WEB' }
   const app = mountSfc(webFile('pages', '[project]', 'settings.vue'), {
@@ -19,7 +41,7 @@ function mountPage(query: Record<string, string>, projectState: { error?: unknow
     alias: { '~/composables/useApi': apiModule, ...settingsPageCardsStub },
     globals: {
       useApi: () => ({ $api: { get: jest.fn(async () => project) } }),
-      useI18n: () => i18nStub(), useAppToast: () => toastRecorder(),
+      useI18n: i18n, useAppToast: () => toasts,
       useRoute: () => ({ params: { project: 'web' }, query }),
       useRouter: () => ({ replace }),
       // First call: the VCS connection; second: the project.
@@ -30,7 +52,7 @@ function mountPage(query: Record<string, string>, projectState: { error?: unknow
       },
     },
   })
-  return { app, replace }
+  return { app, replace, toasts }
 }
 
 const tabs = (app: ReturnType<typeof mountSfc>) => app.one('[data-stub="tabs"]')
@@ -68,5 +90,106 @@ describe('settings tab in the URL (R3-46)', () => {
     expect(members).toBeDefined()
     expect(members && app.find('[data-stub="error-state"]', members)).toHaveLength(1)
     app.unmount()
+  })
+})
+
+/**
+ * US-022 — the OAuth callback's return trip. The API redirects here with `mcpOAuth` (and, on failure,
+ * `mcpOAuthError` and `mcpServer`); the page acknowledges the outcome once with a toast and then rewrites
+ * the URL without those params, leaving every other key — and an array value — exactly as it arrived.
+ */
+describe('MCP OAuth callback on the settings page (US-022)', () => {
+  /** The page mounted against the real en.json copy, so an assertion reads the message a person sees. */
+  const mountWithCopy = (query: Record<string, unknown>) => mountPage(query, {}, () => enI18n())
+
+  test('AC-8: ?mcpOAuth=connected shows the connected toast naming the server', () => {
+    const { app, toasts } = mountWithCopy({ tab: 'project', mcpOAuth: 'connected', mcpServer: 'docs' })
+    const message = copyOf('projects.settings.mcp.oauth.connectedToast').replace('{server}', 'docs')
+    expect(message).not.toBe('projects.settings.mcp.oauth.connectedToast')
+    expect(toasts.successes).toEqual([message])
+    expect(toasts.errors).toEqual([])
+    app.unmount()
+  })
+
+  test('AC-9: ?mcpOAuth=failed&mcpOAuthError=wrong_user shows that error toast', () => {
+    const { app, toasts } = mountWithCopy({ mcpOAuth: 'failed', mcpOAuthError: 'wrong_user', mcpServer: 'docs' })
+    expect(toasts.errors).toEqual([copyOf('projects.settings.mcp.oauth.error.wrong_user')])
+    expect(toasts.successes).toEqual([])
+    app.unmount()
+  })
+
+  test('AC-10: an unknown mcpOAuthError shows the generic error toast', () => {
+    const { app, toasts } = mountWithCopy({ mcpOAuth: 'failed', mcpOAuthError: 'bogus' })
+    expect(toasts.errors).toEqual([copyOf('projects.settings.mcp.oauth.error.generic')])
+    app.unmount()
+  })
+
+  test('every fixed callback error maps to its own message', () => {
+    for (const code of ['expired', 'wrong_user', 'refused', 'not_found'] as const) {
+      const { app, toasts } = mountWithCopy({ mcpOAuth: 'failed', mcpOAuthError: code })
+      expect(toasts.errors).toEqual([copyOf(`projects.settings.mcp.oauth.error.${code}`)])
+      app.unmount()
+    }
+  })
+
+  test('AC-11: after the toast the page rewrites the URL without the callback params', () => {
+    const { app, toasts, replace } = mountWithCopy({ tab: 'project', mcpOAuth: 'connected', mcpServer: 'docs' })
+    expect(toasts.successes).toHaveLength(1)
+    expect(replace).toHaveBeenCalledWith({ query: { tab: 'project' } })
+    expect(replace).toHaveBeenCalledTimes(1)
+    app.unmount()
+  })
+
+  test('AC-11: every unrelated query value survives, arrays included, and no tab is invented', () => {
+    const { app, replace } = mountWithCopy({ x: ['1', '2'], y: 'kept', mcpOAuth: 'failed', mcpOAuthError: 'expired', mcpServer: 'docs' })
+    expect(replace).toHaveBeenCalledWith({ query: { x: ['1', '2'], y: 'kept' } })
+    app.unmount()
+  })
+
+  test('AC-12: without mcpOAuth there is no toast and no rewrite', () => {
+    // The control half proves the harness does observe a toast when there is one, so the absence below is
+    // the page declining to acknowledge an outcome, not the assertion being blind to it.
+    const withOutcome = mountWithCopy({ tab: 'project', mcpOAuth: 'connected', mcpServer: 'docs' })
+    expect(withOutcome.toasts.successes).toHaveLength(1)
+    withOutcome.app.unmount()
+
+    const { app, toasts, replace } = mountWithCopy({ tab: 'members' })
+    expect(toasts.calls).toEqual([])
+    expect(replace).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('an mcpOAuth that is neither connected nor failed is not an outcome', () => {
+    const withOutcome = mountWithCopy({ mcpOAuth: 'connected', mcpServer: 'docs' })
+    expect(withOutcome.toasts.successes).toHaveLength(1)
+    withOutcome.app.unmount()
+
+    const { app, toasts, replace } = mountWithCopy({ mcpOAuth: 'bogus', mcpServer: 'docs' })
+    expect(toasts.calls).toEqual([])
+    expect(replace).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
+  test('the params are consumed once: the rewrite does not toast again', () => {
+    // The page reads the query at mount; the replace it issues must not re-enter that read, which would
+    // toast a second time on a page that keeps the URL in sync with the route.
+    const { app, toasts } = mountWithCopy({ tab: 'project', mcpOAuth: 'connected', mcpServer: 'docs' })
+    expect(toasts.calls).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('every message the callback renders resolves through the real translator in both locales', () => {
+    // `enI18n` above resolves against the JSON tree; this is the installed translator, which also refuses a
+    // message whose syntax it cannot compile (the app-error-page spec's reason for checking the same way).
+    const messages = Object.fromEntries(
+      (['en', 'zh'] as const).map((locale) => [locale, JSON.parse(readFileSync(join(__dirname, '../../i18n/locales', `${locale}.json`), 'utf-8'))]),
+    )
+    for (const locale of ['en', 'zh'] as const) {
+      const i18n = createI18n({ legacy: false, locale, fallbackLocale: 'en', messages, missingWarn: false, fallbackWarn: false })
+      expect(i18n.global.t('projects.settings.mcp.oauth.connectedToast', { server: 'docs' })).toContain('docs')
+      for (const code of ['expired', 'wrong_user', 'refused', 'not_found', 'generic'] as const) {
+        expect(i18n.global.t(`projects.settings.mcp.oauth.error.${code}`)).not.toContain('.oauth.error.')
+      }
+    }
   })
 })
