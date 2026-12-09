@@ -26,7 +26,7 @@ import {
   type ProviderLookupScope,
 } from './provider-credential.domain';
 import type { SecretStore } from './secret-store';
-import { LocalSecretStore } from './secret-store';
+import { fingerprintOf, LocalSecretStore } from './secret-store';
 
 export interface CreateProviderCredentialInput {
   scope: NewProviderCredential['scope'];
@@ -76,6 +76,47 @@ export class ProviderCredentialsService {
 
   isEnabled(): boolean {
     return Boolean(this.config.encryptionKey);
+  }
+
+  /**
+   * thread-mcp US-002: the sealing boundary the OAuth tables are written through. A project MCP server's
+   * sign-in stores ciphertext only, so the OAuth services ask for a sealed value and its fingerprint in one
+   * step and never touch the master key. The vault-off refusal is the same 503 a credential write answers.
+   */
+  sealSecret(plaintext: string): { encryptedKey: string; fingerprint: string } {
+    this.assertEnabled();
+    const sealed = this.secretStore.seal(plaintext);
+    return { encryptedKey: sealed.encryptedKey, fingerprint: sealed.fingerprint };
+  }
+
+  /**
+   * The plaintext of one sealed value, or `null` when it does not decrypt — a vault key change, a truncated
+   * ciphertext, another installation's row. A stored secret that cannot be opened is a lost sign-in, never a
+   * crash (spec §"A stored secret that cannot be opened is a lost sign-in, never a crash").
+   */
+  openSecret(encryptedKey: string): string | null {
+    this.assertEnabled();
+    try {
+      return this.secretStore.open(encryptedKey);
+    } catch {
+      return null;
+    }
+  }
+
+  /** The stable fingerprint of a plaintext, as {@link sealSecret} would store it. */
+  fingerprint(plaintext: string): string {
+    return fingerprintOf(plaintext, this.masterKey());
+  }
+
+  /** The configured master key; the vault-off refusal is the one every secret operation answers. */
+  private masterKey(): string {
+    const key = this.config.encryptionKey;
+    if (!key) throw this.vaultOff();
+    return key;
+  }
+
+  private vaultOff(): AppException {
+    return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {}, 'fleet.providerCredentials.vaultOff', HttpStatus.SERVICE_UNAVAILABLE);
   }
 
   async keyStatus(projectId: string, providerId: string): Promise<'available' | 'missing' | 'vault_off'> {
@@ -412,9 +453,7 @@ export class ProviderCredentialsService {
    * calls this before it opens a request, so an approval cannot be granted for a call that cannot run.
    */
   assertEnabled(): void {
-    if (!this.isEnabled()) {
-      throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {}, 'fleet.providerCredentials.vaultOff', HttpStatus.SERVICE_UNAVAILABLE);
-    }
+    if (!this.isEnabled()) throw this.vaultOff();
   }
 
   private validateKey(key: string): void {
