@@ -99,6 +99,11 @@ export class PrismaProjectMcpOAuthRepository
     return row === null ? null : this.toDomain(row);
   }
 
+  async findConnectedByName(userId: string): Promise<string | null> {
+    const user = await this.db.user.findUnique({ where: { id: userId }, select: { name: true } });
+    return user?.name ?? null;
+  }
+
   /**
    * One upsert, so two callers writing the same server converge on one row instead of racing an insert and
    * a duplicate. Only the columns the write names are written: a token refresh passes the token, its

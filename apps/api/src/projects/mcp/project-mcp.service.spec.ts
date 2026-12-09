@@ -73,13 +73,20 @@ function fixture(current: ProjectMcpServer | null) {
     lockProjectAndCountServers: vi.fn(async () => 0),
   };
   const audit = { audited: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
+  const oauth = {
+    resetSession: vi.fn(async () => null),
+    deletePendingForServer: vi.fn(async () => 0),
+    findSession: vi.fn(async () => null),
+    findConnectedByName: vi.fn(async () => null),
+  };
   const instanceSecurity = { mcpPrivateHosts: vi.fn(async () => [] as string[]) };
   const service = new ProjectMcpService(
     repository as never,
     audit as never,
     instanceSecurity as never,
+    oauth as never,
   );
-  return { service, repository, audit };
+  return { service, repository, audit, oauth };
 }
 
 describe('ProjectMcpService.update — the endpoint decision is taken on the locked row (review B2)', () => {
@@ -188,6 +195,38 @@ describe('ProjectMcpService OAuth settings', () => {
     for (const field of ['oauthGrant', 'oauthClientId', 'oauthScope', 'oauthIssuer']) {
       expect(written).not.toHaveProperty(field);
     }
+  });
+});
+
+describe('ProjectMcpService.update — OAuth invalidation', () => {
+  it('resets the session and removes pending sign-ins transactionally for OAuth setting changes', async () => {
+    const { service, repository, oauth } = fixture(server({
+      authKind: 'oauth', oauthGrant: 'authorization_code', oauthClientId: 'old',
+    }));
+    await service.update('p1', 'docs', { oauthClientId: 'new' });
+    expect(repository.patch).toHaveBeenCalledWith('p1', 'docs', expect.objectContaining({ approvedTools: {}, endpointChangedAt: expect.any(Date) }));
+    expect(oauth.resetSession).toHaveBeenCalledWith('srv-1');
+    expect(oauth.deletePendingForServer).toHaveBeenCalledWith('srv-1');
+  });
+
+  it('does not invalidate OAuth sign-in for a timeout-only patch', async () => {
+    const { service, oauth } = fixture(server({ authKind: 'oauth', oauthGrant: 'authorization_code' }));
+    await service.update('p1', 'docs', { timeoutMs: 30_000 });
+    expect(oauth.resetSession).not.toHaveBeenCalled();
+    expect(oauth.deletePendingForServer).not.toHaveBeenCalled();
+  });
+
+  it('projects OAuth session state while static servers have null status', async () => {
+    const { service, repository, oauth } = fixture(server({ authKind: 'oauth', oauthGrant: 'authorization_code' }));
+    oauth.findSession.mockResolvedValue({
+      id: 'session', serverRowId: 'srv-1', status: 'connected', encryptedEntry: null,
+      encryptedAccessToken: null, accessTokenFingerprint: null, accessTokenExpiresAt: null,
+      lastError: null, connectedById: null, connectedAt: new Date('2026-12-01T00:00:00.000Z'),
+      lastRefreshAt: null, lastAttemptAt: null, createdAt: new Date(), updatedAt: new Date(),
+    });
+    repository.listByProject.mockResolvedValue([server({ authKind: 'oauth', oauthGrant: 'authorization_code' })]);
+    const [dto] = await service.list('p1');
+    expect(dto?.oauthStatus).toEqual({ state: 'connected', connectedByName: null, connectedAt: '2026-12-01T00:00:00.000Z', lastError: null });
   });
 });
 

@@ -233,6 +233,14 @@ export class ApproveProjectMcpToolsDto {
   declare readOnly: string[];
 }
 
+/** Non-secret sign-in status for one OAuth project MCP server. */
+export class ProjectMcpOAuthStatusDto {
+  @ApiProperty({ enum: ['connected', 'sign_in_required', 'not_connected'] }) declare state: 'connected' | 'sign_in_required' | 'not_connected';
+  @ApiProperty({ type: String, nullable: true }) declare connectedByName: string | null;
+  @ApiProperty({ type: String, nullable: true }) declare connectedAt: string | null;
+  @ApiProperty({ type: String, nullable: true }) declare lastError: string | null;
+}
+
 /** One project MCP server (spec §"API: project MCP servers"). */
 export class ProjectMcpServerDto {
   @ApiProperty({ description: 'The project\'s name for the server; the route key' }) declare serverId: string;
@@ -246,6 +254,7 @@ export class ProjectMcpServerDto {
   @ApiPropertyOptional({ type: String, nullable: true }) declare oauthClientId: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) declare oauthScope: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) declare oauthIssuer: string | null;
+  @ApiProperty({ type: ProjectMcpOAuthStatusDto, nullable: true }) declare oauthStatus: ProjectMcpOAuthStatusDto | null;
   @ApiProperty({ enum: PROJECT_MCP_TOKEN_SCHEMES }) declare tokenScheme: ProjectMcpTokenScheme;
   @ApiProperty({ enum: PROJECT_MCP_TRANSPORTS, description: 'How the endpoint is spoken to' })
   declare transport: ProjectMcpTransport;
@@ -275,6 +284,7 @@ export class ProjectMcpServerDto {
       oauthClientId: server.oauthClientId,
       oauthScope: server.oauthScope,
       oauthIssuer: server.oauthIssuer,
+      oauthStatus: server.authKind === 'static' ? null : { state: 'not_connected', connectedByName: null, connectedAt: null, lastError: null },
       tokenScheme: server.tokenScheme,
       transport: server.transport,
       allowedTools: server.allowedTools,

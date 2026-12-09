@@ -8,12 +8,14 @@ import { assertProjectMcpUrl } from './mcp-url-rule';
 import { ApproveProjectMcpToolsDto, ProjectMcpServerDto } from './dto/project-mcp-server.dto';
 import {
   PROJECT_MCP_REPOSITORY,
+  PROJECT_MCP_OAUTH_REPOSITORY,
   PROJECT_MCP_SERVERS_MAX,
   hasProjectMcpToolSeparator,
   isProjectMcpTransport,
   isReservedProjectMcpServerId,
   matchesProjectMcpServerIdPattern,
   type IProjectMcpServerRepository,
+  type IProjectMcpOAuthRepository,
   type NewProjectMcpServer,
   type PendingMcpToolEntry,
   type ProjectMcpServerPatch,
@@ -45,12 +47,27 @@ export class ProjectMcpService {
     @Inject(PROJECT_MCP_REPOSITORY) private readonly repository: IProjectMcpServerRepository,
     private readonly audit: AuditRecorder,
     private readonly instanceSecurity: InstanceSecurityService,
+    @Inject(PROJECT_MCP_OAUTH_REPOSITORY) private readonly oauthRepository: IProjectMcpOAuthRepository,
   ) {}
 
   /** The project's servers, ordered by `serverId` (the read route's answer). */
   async list(projectId: string): Promise<ProjectMcpServerDto[]> {
     const servers = await this.repository.listByProject(projectId);
-    return servers.map((server) => ProjectMcpServerDto.from(server));
+    return Promise.all(servers.map(async (server) => {
+      const dto = ProjectMcpServerDto.from(server);
+      if (server.authKind !== 'oauth') return dto;
+      const session = await this.oauthRepository.findSession(server.id);
+      const connectedByName = session?.connectedById
+        ? await this.oauthRepository.findConnectedByName(session.connectedById)
+        : null;
+      dto.oauthStatus = {
+        state: session?.status ?? 'not_connected',
+        connectedByName,
+        connectedAt: session?.connectedAt?.toISOString() ?? null,
+        lastError: session?.lastError ?? null,
+      };
+      return dto;
+    }));
   }
 
   /**
@@ -133,6 +150,11 @@ export class ProjectMcpService {
           ? { ...patch, oauthGrant: null, oauthClientId: null, oauthScope: null, oauthIssuer: null }
           : patch;
         const endpointChanged = (patch.url !== undefined && patch.url !== current.url) ||
+          (patch.authKind !== undefined && patch.authKind !== current.authKind) ||
+          (patch.oauthGrant !== undefined && patch.oauthGrant !== current.oauthGrant) ||
+          (patch.oauthClientId !== undefined && patch.oauthClientId !== current.oauthClientId) ||
+          (patch.oauthScope !== undefined && patch.oauthScope !== current.oauthScope) ||
+          (patch.oauthIssuer !== undefined && patch.oauthIssuer !== current.oauthIssuer) ||
           (patch.headers !== undefined && !sameHeaders(patch.headers, current.headers)) ||
           (patch.tokenHeader !== undefined && patch.tokenHeader !== current.tokenHeader) ||
           (patch.tokenScheme !== undefined && patch.tokenScheme !== current.tokenScheme) ||
@@ -142,6 +164,10 @@ export class ProjectMcpService {
           : persistedInput;
         const server = await this.repository.patch(projectId, serverId, persistedPatch);
         if (server === null) throw this.notFound();
+        if (endpointChanged) {
+          await this.oauthRepository.resetSession(current.id);
+          await this.oauthRepository.deletePendingForServer(current.id);
+        }
         return server;
       },
       (server) => ({

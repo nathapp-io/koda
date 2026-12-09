@@ -53,6 +53,7 @@ interface ServerBody {
   oauthClientId: string | null;
   oauthScope: string | null;
   oauthIssuer: string | null;
+  oauthStatus: { state: string; connectedByName: string | null; connectedAt: string | null; lastError: string | null } | null;
   tokenScheme: string;
   /** thread-mcp US-002: `http` (streamable HTTP) or `sse`. */
   transport: string;
@@ -180,6 +181,7 @@ describeIntegration('thread-mcp US-003: project MCP servers (PG)', () => {
       oauthClientId: null,
       oauthScope: null,
       oauthIssuer: null,
+      oauthStatus: null,
       tokenScheme: 'bearer',
       transport: 'http',
       allowedTools: null,

@@ -332,6 +332,7 @@ export interface NewProjectMcpOAuthPending {
 export interface IProjectMcpOAuthRepository {
   /** The server's session, or null when it has none. */
   findSession(serverRowId: string): Promise<ProjectMcpOAuthSession | null>;
+  findConnectedByName(userId: string): Promise<string | null>;
   /**
    * Inserts the session, or updates the one the server already has, and answers the stored row. Only the
    * columns `write` names are written, so a token refresh and an attempt stamp cannot overwrite each other.

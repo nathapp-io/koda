@@ -30376,6 +30376,37 @@
           "items"
         ]
       },
+      "ProjectMcpOAuthStatusDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "enum": [
+              "connected",
+              "sign_in_required",
+              "not_connected"
+            ],
+            "type": "string"
+          },
+          "connectedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "connectedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "state",
+          "connectedByName",
+          "connectedAt",
+          "lastError"
+        ]
+      },
       "ProjectMcpServerDto": {
         "type": "object",
         "properties": {
@@ -30425,6 +30456,15 @@
           "oauthIssuer": {
             "type": "string",
             "nullable": true
+          },
+          "oauthStatus": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProjectMcpOAuthStatusDto"
+              }
+            ]
           },
           "tokenScheme": {
             "enum": [
@@ -30495,6 +30535,7 @@
           "url",
           "headers",
           "authKind",
+          "oauthStatus",
           "tokenScheme",
           "transport",
           "timeoutMs",
