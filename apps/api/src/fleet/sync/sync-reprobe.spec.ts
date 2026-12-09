@@ -1,4 +1,5 @@
 import { createMock } from '@golevelup/ts-vitest';
+import type { ProjectMcpOAuthTokens } from '../../projects/mcp/oauth/project-mcp-oauth-tokens';
 import type { IFleetJobRepository } from '../jobs/domain/fleet-job.domain';
 import type { RunnerNotifier } from '../jobs/runner-notifier';
 import type { SyncResponse } from '../common/protocol';
@@ -22,6 +23,7 @@ function harness() {
     repository, createMock(), createMock({ process: async () => ({ live: [] }) }), createMock(), createMock(), notifier,
     { syncWaitMs: 5_000 }, createMock(), createMock(), createMock(), createMock(), createMock(),
     createMock(), createMock({ archivedThreadIds: async () => [] }), createMock(), createMock(),
+    createMock<ProjectMcpOAuthTokens>({ currentGrant: async () => ({ kind: 'not_oauth' }) }),
   );
   return { repository, notifier, sync: () => service.sync('runner-1', { ...base }) as Promise<SyncResponse> };
 }
