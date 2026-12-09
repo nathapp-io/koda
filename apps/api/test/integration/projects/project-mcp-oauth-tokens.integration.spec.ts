@@ -168,6 +168,53 @@ describeIntegration('ProjectMcpOAuthTokens (PG)', () => {
     expect(credentials.openSecret(session?.encryptedAccessToken ?? '')).toBe('cc-1');
   }, 30_000);
 
+  it('AC-1: the tokenless row insert never touches a session that already exists', async () => {
+    const server = await givenClientCredentialsServer({
+      status: 'connected', encryptedAccessToken: credentials.sealSecret('cc-1').encryptedKey,
+      accessTokenFingerprint: credentials.fingerprint('cc-1'), accessTokenExpiresAt: new Date(NOW.getTime() + 3_600_000),
+      lastAttemptAt: NOW,
+    });
+    expect(await asRunner(() => repo.createSessionIfAbsent(server.id))).toBe(false);
+    const session = await repo.findSession(server.id);
+    expect(session).toMatchObject({
+      status: 'connected', accessTokenFingerprint: credentials.fingerprint('cc-1'), lastAttemptAt: NOW,
+    });
+    expect(credentials.openSecret(session?.encryptedAccessToken ?? '')).toBe('cc-1');
+  }, 30_000);
+
+  it('AC-1: two concurrent first mints end with one connected session holding the minted token', async () => {
+    // No session row at all: both callers create it, one mints, and both must leave a connected session.
+    const server = await givenClientCredentialsServer();
+    const enteredMint = deferred();
+    const bothLocksEntered = deferred();
+    const release = deferred();
+    let lockCalls = 0;
+    const lock = repo.lockSession.bind(repo);
+    vi.spyOn(repo, 'lockSession').mockImplementation((id, cb) => {
+      if (++lockCalls === 2) bothLocksEntered.resolve();
+      return lock(id, cb);
+    });
+    seams.mint.mockImplementation(async () => { enteredMint.resolve(); await release.promise; return { accessToken: 'cc-1', expiresAt: new Date(NOW.getTime() + 3_600_000) }; });
+    const pending = Promise.all([
+      asRunner(() => tokens.ensureFresh(projectId, server.serverId, undefined, clock)),
+      asRunner(() => otherTokens.ensureFresh(projectId, server.serverId, undefined, clock)),
+    ]);
+    try {
+      await Promise.race([
+        Promise.all([enteredMint.promise, bothLocksEntered.promise]),
+        pending.then(() => { throw new Error('first mints settled before both lock attempts entered'); }),
+      ]);
+      expect(seams.mint).toHaveBeenCalledTimes(1);
+    } finally { release.resolve(); }
+    await pending;
+    expect(lockCalls).toBe(2);
+    expect(seams.mint).toHaveBeenCalledTimes(1);
+    const session = await db.projectMcpOAuthSession.findUniqueOrThrow({ where: { serverRowId: server.id } });
+    expect(session.status).toBe('connected');
+    expect(session.accessTokenFingerprint).toBe(credentials.fingerprint('cc-1'));
+    expect(credentials.openSecret(session.encryptedAccessToken ?? '')).toBe('cc-1');
+  }, 30_000);
+
   it('AC-15: a PATCH that changed oauthIssuer while the mint waited keeps the session sign_in_required', async () => {
     const server = await givenClientCredentialsServer({ lastAttemptAt: new Date(NOW.getTime() - 60_000) });
     const mcp = app.get(ProjectMcpService);

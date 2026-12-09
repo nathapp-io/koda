@@ -121,6 +121,20 @@ export class PrismaProjectMcpOAuthRepository
     return this.toDomain(row);
   }
 
+  /**
+   * One `createMany({ skipDuplicates })` against the unique `serverRowId`: the tokenless row appears only when the
+   * server has none, and an existing row is not touched at all — not a `status`, not a token. An upsert cannot
+   * express that: it updates whatever it finds, which would put a session another caller just minted back into
+   * `sign_in_required` while keeping its token.
+   */
+  async createSessionIfAbsent(serverRowId: string): Promise<boolean> {
+    const { count } = await this.db.projectMcpOAuthSession.createMany({
+      data: [{ serverRowId, status: 'sign_in_required' }],
+      skipDuplicates: true,
+    });
+    return count > 0;
+  }
+
   async resetSession(serverRowId: string): Promise<ProjectMcpOAuthSession | null> {
     // `updateManyAndReturn` rather than `update`: an endpoint change on a server that never connected has no
     // session to reset, and that is not an error.

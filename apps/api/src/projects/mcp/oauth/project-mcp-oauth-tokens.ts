@@ -175,8 +175,9 @@ export class ProjectMcpOAuthTokens {
     const session = await this.repository.findSession(server.id);
     if (session !== null && this.mintPaused(session, refusedFingerprint, now())) return;
     if (session === null) {
-      await bookkeeping('runner.mcp-oauth-token', () =>
-        this.repository.upsertSession(server.id, { status: 'sign_in_required' }));
+      // Insert-if-absent, never an upsert: a caller racing another caller's first mint must not put the session
+      // that mint just wrote back into `sign_in_required`.
+      await bookkeeping('runner.mcp-oauth-token', () => this.repository.createSessionIfAbsent(server.id));
     }
 
     await bookkeeping('runner.mcp-oauth-token', () => this.repository.lockSession(server.id, async (locked) => {

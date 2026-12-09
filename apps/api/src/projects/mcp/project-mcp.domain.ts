@@ -346,6 +346,13 @@ export interface IProjectMcpOAuthRepository {
    */
   upsertSession(serverRowId: string, write: ProjectMcpOAuthSessionWrite): Promise<ProjectMcpOAuthSession>;
   /**
+   * Inserts the tokenless `sign_in_required` row a first mint takes its lock on, and does nothing at all when the
+   * server already has a session — one statement against the unique `serverRowId`, so a caller racing another
+   * caller's first mint cannot put the session that caller just minted back into `sign_in_required`. Answers true
+   * when a row was inserted.
+   */
+  createSessionIfAbsent(serverRowId: string): Promise<boolean>;
+  /**
    * Marks the session `sign_in_required` with `lastError: endpoint_changed`, clearing the entry, the access
    * token, its fingerprint and its expiry: everything gathered for the endpoint this one replaced. Null when
    * the server has no session, so an endpoint change on a never-connected server writes nothing.

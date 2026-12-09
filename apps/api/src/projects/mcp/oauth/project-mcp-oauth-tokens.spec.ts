@@ -241,6 +241,11 @@ describe('ProjectMcpOAuthTokens.ensureFresh (client_credentials)', () => {
     // The mocks keep one row object per test, so `lockSession` hands back what `upsertSession` wrote.
     session = null;
     oauth.findSession.mockImplementation(async () => session);
+    oauth.createSessionIfAbsent.mockImplementation(async () => {
+      if (session !== null) return false;
+      session = row();
+      return true;
+    });
     oauth.lockSession.mockImplementation(async (_id, run) => run(session));
     oauth.upsertSession.mockImplementation(async (_id, write) => { session = { ...(session ?? row()), ...write }; return session; });
     const { ProjectMcpOAuthTokens } = await import('./project-mcp-oauth-tokens');
@@ -366,9 +371,31 @@ describe('ProjectMcpOAuthTokens.ensureFresh (client_credentials)', () => {
     expect(seams.mint).not.toHaveBeenCalled();
     expect(seams.refresh).not.toHaveBeenCalled();
   });
-  it('creates the tokenless row to lock before a first mint', async () => {
+  it('creates the tokenless row to lock before a first mint, without updating an existing one', async () => {
     await run();
-    expect(oauth.upsertSession.mock.calls[0]).toEqual(['row', { status: 'sign_in_required' }]);
+    expect(oauth.createSessionIfAbsent).toHaveBeenCalledExactlyOnceWith('row');
+    const forcedSignIn = oauth.upsertSession.mock.calls
+      .filter(([, write]) => (write as { status?: string }).status === 'sign_in_required');
+    expect(forcedSignIn).toEqual([]);
+  });
+  it('AC-1: a second first-mint caller leaves the session the first one minted connected', async () => {
+    // This caller read no session; the other caller's first mint commits just before this call creates its row,
+    // so whichever call creates the row finds the minted session already there.
+    oauth.findSession.mockResolvedValueOnce(null);
+    const minted: ProjectMcpOAuthSession = row({
+      status: 'connected', encryptedAccessToken: seal('cc-1'), accessTokenFingerprint: fingerprintOf('cc-1', KEY),
+      accessTokenExpiresAt: CC_EXPIRES, lastRefreshAt: NOW, lastAttemptAt: NOW,
+    });
+    const stateOfCompetitor = () => { if (session === null) session = minted; };
+    oauth.createSessionIfAbsent.mockImplementation(async () => { stateOfCompetitor(); return false; });
+    oauth.upsertSession.mockImplementation(async (_id, write) => {
+      stateOfCompetitor();
+      session = { ...(session ?? row()), ...write };
+      return session;
+    });
+    await run();
+    expect(session).toMatchObject({ status: 'connected', accessTokenFingerprint: fingerprintOf('cc-1', KEY) });
+    expect(seams.mint).not.toHaveBeenCalled();
   });
   it('reuses the token a preceding mint stored while this call waited for the lock', async () => {
     // The pre-lock read found no session; another caller's mint commits before this call's lock is taken.
