@@ -3,7 +3,7 @@
   "feature": "thread-mcp-oauth",
   "branchName": "feat/thread-mcp-oauth",
   "createdAt": "2026-12-09T03:17:25.607Z",
-  "updatedAt": "2026-12-09T05:11:46.368Z",
+  "updatedAt": "2026-12-09T05:25:08.915Z",
   "userStories": [
     {
       "id": "US-001",
@@ -295,14 +295,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Endpoint comparison and status projection reuse the existing audited update transaction and the new repository facade; credential invalidation and rollback remain security-sensitive."
+        "reasoning": "Endpoint comparison and status projection reuse the existing audited update transaction and the new repository facade; credential invalidation and rollback remain security-sensitive.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/projects/mcp/project-mcp.service.ts",
@@ -329,7 +332,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "0d66006c9e0e5bfe5397b030eda5a0cbb0cd5755"
     },
     {
       "id": "US-006",
