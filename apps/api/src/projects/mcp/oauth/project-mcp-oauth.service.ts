@@ -253,7 +253,9 @@ export class ProjectMcpOAuthService {
         ? null
         : await bookkeeping('project.mcp-oauth-pending', () => this.repository.takePending(state));
     // Nothing left to name: the browser's home is the only place a state no row answers can be sent.
-    if (pending === null) return { location: failedLocation('expired') };
+    if (pending === null || pending.expiresAt.getTime() <= utcNow().getTime()) {
+      return { location: failedLocation('expired') };
+    }
 
     const [server, slug] = await Promise.all([
       this.servers.findByRowId(pending.serverRowId),
@@ -272,6 +274,9 @@ export class ProjectMcpOAuthService {
       projectId: pending.projectId,
     });
     if (!decision.allowed) return refused('not_found');
+    if (server.endpointChangedAt !== null && server.endpointChangedAt.getTime() > pending.createdAt.getTime()) {
+      return refused('refused');
+    }
 
     const signIn = this.openedPending(pending);
     if (signIn === null) return refused('refused');

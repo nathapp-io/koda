@@ -342,7 +342,7 @@ describe('ProjectMcpOAuthService.finish', () => {
     projectId: 'project-1',
     startedById: 'user-1',
     encryptedPending: `sealed:${JSON.stringify(PENDING)}`,
-    expiresAt: new Date(0),
+    expiresAt: new Date('2099-01-01T00:00:00.000Z'),
     createdAt: new Date(0),
   };
 
@@ -391,5 +391,90 @@ describe('ProjectMcpOAuthService.finish', () => {
       callback: { code: 'c', state: PENDING.state },
       clientName: MCP_OAUTH_CLIENT_NAME,
     });
+  });
+
+  it('AC-1: an unknown state redirects to the fixed expired location', async () => {
+    oauth.takePending.mockResolvedValueOnce(null);
+
+    const answer = await finish();
+
+    expect(answer.location).toBe('/?mcpOAuth=failed&mcpOAuthError=expired');
+    expect(seams.finish).not.toHaveBeenCalled();
+    expect(oauth.upsertSession).not.toHaveBeenCalled();
+  });
+
+  it('AC-4/5/6: wrong user consumes state and refuses without session or audit', async () => {
+    const other = { actorType: 'user', id: 'user-2' } as unknown as KodaPrincipal;
+
+    const answer = await finish({ principal: other });
+
+    expect(answer.location).toBe('/project-one/settings?tab=project&mcpOAuth=failed&mcpOAuthError=wrong_user&mcpServer=docs');
+    expect(oauth.takePending).toHaveBeenCalledWith(PENDING.state);
+    expect(seams.finish).not.toHaveBeenCalled();
+    expect(oauth.upsertSession).not.toHaveBeenCalled();
+    expect(audit.audited).not.toHaveBeenCalled();
+  });
+
+  it('AC-7/8: revoked permission refuses before finishing', async () => {
+    permissions.can.mockResolvedValueOnce({ allowed: false, reason: 'denied' });
+
+    const answer = await finish();
+
+    expect(answer.location).toContain('mcpOAuthError=not_found');
+    expect(seams.finish).not.toHaveBeenCalled();
+    expect(oauth.upsertSession).not.toHaveBeenCalled();
+  });
+
+  it('AC-2/3: consumes an expired pending row and redirects home without finishing or writing a session', async () => {
+    oauth.takePending.mockResolvedValueOnce({ ...pendingRow, expiresAt: new Date(0) });
+
+    const answer = await finish();
+
+    expect(answer.location).toBe('/?mcpOAuth=failed&mcpOAuthError=expired');
+    expect(oauth.takePending).toHaveBeenCalledWith(PENDING.state);
+    expect(seams.finish).not.toHaveBeenCalled();
+    expect(oauth.upsertSession).not.toHaveBeenCalled();
+    expect(audit.audited).not.toHaveBeenCalled();
+  });
+
+  it('AC-9/10: finish refusal redirects with a fixed error and writes neither session nor audit', async () => {
+    seams.finish.mockRejectedValueOnce(new Error('access_denied: sensitive authorization server response'));
+
+    const answer = await finish();
+
+    expect(answer.location).toBe('/project-one/settings?tab=project&mcpOAuth=failed&mcpOAuthError=refused&mcpServer=docs');
+    expect(answer.location).not.toContain('access_denied');
+    expect(oauth.upsertSession).not.toHaveBeenCalled();
+    expect(audit.audited).not.toHaveBeenCalled();
+  });
+
+  it('AC-11/12: an error callback never exposes the authorization server error text', async () => {
+    seams.finish.mockRejectedValueOnce(new Error('authorization error'));
+
+    const answer = await finish({ callback: { state: PENDING.state, error: 'access_denied' } });
+
+    expect(answer.location).toContain('mcpOAuthError=refused');
+    expect(answer.location).not.toContain('access_denied');
+    expect(oauth.upsertSession).not.toHaveBeenCalled();
+  });
+
+  it('AC-14: refuses a callback after endpoint settings changed', async () => {
+    servers.findByRowId.mockResolvedValueOnce(serverOf({ endpointChangedAt: new Date(1) }));
+
+    const answer = await finish();
+
+    expect(answer.location).toContain('mcpOAuthError=refused');
+    expect(seams.finish).not.toHaveBeenCalled();
+    expect(oauth.upsertSession).not.toHaveBeenCalled();
+  });
+
+  it('AC-15: treats vault sealing failure as a refusal', async () => {
+    credentials.sealSecret.mockImplementationOnce(() => { throw new Error('vault is off'); });
+
+    const answer = await finish();
+
+    expect(answer.location).toContain('mcpOAuthError=refused');
+    expect(oauth.upsertSession).not.toHaveBeenCalled();
+    expect(audit.audited).not.toHaveBeenCalled();
   });
 });
