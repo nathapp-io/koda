@@ -1,4 +1,4 @@
-import { Controller, HttpCode, Inject, Param, Post, UseGuards } from '@nestjs/common';
+import { Controller, Delete, HttpCode, HttpStatus, Inject, Param, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JsonResponse } from '@nathapp/nestjs-common';
 import { Principal } from '@nathapp/nestjs-auth';
@@ -67,5 +67,18 @@ export class ProjectMcpOAuthController {
       webPublicUrl: this.email.webPublicUrl,
     });
     return JsonResponse.Ok(ProjectMcpOAuthConnectDto.from(answer));
+  }
+
+  @Delete(':serverId/oauth')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('project.mcp.connect')
+  @ApiOperation({ summary: 'Disconnect OAuth for a project MCP server (project.mcp.connect)' })
+  @ApiParam({ name: 'serverId', required: true, schema: { type: 'string' } })
+  @ApiResponse({ status: HttpStatus.NO_CONTENT, description: 'OAuth state disconnected' })
+  @ApiResponse({ status: HttpStatus.FORBIDDEN, description: 'project.mcp.connect is missing' })
+  @ApiResponse({ status: HttpStatus.NOT_FOUND, description: 'projects.mcpServerNotFound' })
+  async disconnect(@Param('serverId') serverId: string, @CurrentProject() ctx: ProjectContext): Promise<void> {
+    await this.oauth.disconnect(ctx.project.id, serverId);
   }
 }

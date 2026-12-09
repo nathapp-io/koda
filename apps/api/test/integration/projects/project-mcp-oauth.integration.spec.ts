@@ -355,6 +355,102 @@ describeIntegration('thread-mcp US-007: MCP OAuth Connect (PG)', () => {
     expect(await pendings(row.id)).toHaveLength(0);
   }, TEST_TIMEOUT_MS);
 
+  it('AC-1: DELETE disconnect answers 204 when a session exists', async () => {
+    const project = await createProject('mcp-oauth-disconnect-status', 'MDS');
+    const row = await givenOAuthServer(project.id);
+    await db.projectMcpOAuthSession.create({ data: { serverRowId: row.id, status: 'connected' } });
+
+    await request(server()).delete(`/api/projects/${project.slug}/mcp-servers/docs/oauth`).set(auth('root')).expect(204);
+  }, TEST_TIMEOUT_MS);
+
+  it('AC-2: disconnect deletes the session row', async () => {
+    const project = await createProject('mcp-oauth-disconnect-session', 'MTW');
+    const row = await givenOAuthServer(project.id);
+    await db.projectMcpOAuthSession.create({ data: { serverRowId: row.id, status: 'connected' } });
+
+    await request(server()).delete(`/api/projects/${project.slug}/mcp-servers/docs/oauth`).set(auth('root')).expect(204);
+    expect(await db.projectMcpOAuthSession.findUnique({ where: { serverRowId: row.id } })).toBeNull();
+  }, TEST_TIMEOUT_MS);
+
+  it('AC-3: disconnect deletes the server pending sign-in row', async () => {
+    const project = await createProject('mcp-oauth-disconnect-pending', 'MDP');
+    const row = await givenOAuthServer(project.id);
+    await db.projectMcpOAuthPending.create({ data: {
+      state: `disconnect-${begunCount++}`, serverRowId: row.id, projectId: project.id, startedById: userIds['root'],
+      encryptedPending: 'sealed', expiresAt: new Date(Date.now() + 60_000),
+    } });
+    await db.projectMcpOAuthSession.create({ data: { serverRowId: row.id, status: 'connected' } });
+
+    await request(server()).delete(`/api/projects/${project.slug}/mcp-servers/docs/oauth`).set(auth('root')).expect(204);
+    expect(await pendings(row.id)).toHaveLength(0);
+  }, TEST_TIMEOUT_MS);
+
+  it('AC-4: disconnect audits the session deletion with the route key and summary', async () => {
+    const project = await createProject('mcp-oauth-disconnect-audit', 'MDA');
+    const row = await givenOAuthServer(project.id);
+    await db.projectMcpOAuthSession.create({ data: { serverRowId: row.id, status: 'connected' } });
+
+    await request(server()).delete(`/api/projects/${project.slug}/mcp-servers/docs/oauth`).set(auth('root')).expect(204);
+    const entries = await db.auditEntry.findMany({ where: { resourceId: row.id, resourceType: 'project_mcp_server' } });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      key: 'project.mcp.connect',
+      summary: 'disconnected oauth for mcp server docs',
+    });
+  }, TEST_TIMEOUT_MS);
+
+  it('AC-5: disconnect without a session answers 204 when pending exists', async () => {
+    const project = await createProject('mcp-oauth-disconnect-no-session-status', 'MNS');
+    const row = await givenOAuthServer(project.id);
+    await db.projectMcpOAuthPending.create({ data: {
+      state: `disconnect-${begunCount++}`, serverRowId: row.id, projectId: project.id, startedById: userIds['root'],
+      encryptedPending: 'sealed', expiresAt: new Date(Date.now() + 60_000),
+    } });
+
+    await request(server()).delete(`/api/projects/${project.slug}/mcp-servers/docs/oauth`).set(auth('root')).expect(204);
+  }, TEST_TIMEOUT_MS);
+
+  it('AC-6: disconnect without a session removes pending rows', async () => {
+    const project = await createProject('mcp-oauth-disconnect-no-session-pending', 'MNP');
+    const row = await givenOAuthServer(project.id);
+    await db.projectMcpOAuthPending.create({ data: {
+      state: `disconnect-${begunCount++}`, serverRowId: row.id, projectId: project.id, startedById: userIds['root'],
+      encryptedPending: 'sealed', expiresAt: new Date(Date.now() + 60_000),
+    } });
+
+    await request(server()).delete(`/api/projects/${project.slug}/mcp-servers/docs/oauth`).set(auth('root')).expect(204);
+    expect(await pendings(row.id)).toHaveLength(0);
+  }, TEST_TIMEOUT_MS);
+
+  it('AC-7: no-session cleanup runs under audit-coverage throw mode and records no audit', async () => {
+    const project = await createProject('mcp-oauth-disconnect-bookkeeping', 'MDB');
+    const row = await givenOAuthServer(project.id);
+    await db.projectMcpOAuthPending.create({ data: {
+      state: `disconnect-${begunCount++}`, serverRowId: row.id, projectId: project.id, startedById: userIds['root'],
+      encryptedPending: 'sealed', expiresAt: new Date(Date.now() + 60_000),
+    } });
+    await expectGuardActive(app);
+    const before = await db.auditEntry.count();
+
+    await request(server()).delete(`/api/projects/${project.slug}/mcp-servers/docs/oauth`).set(auth('root')).expect(204);
+    expect(await pendings(row.id)).toHaveLength(0);
+    expect(await db.auditEntry.count()).toBe(before);
+  }, TEST_TIMEOUT_MS);
+
+  it('AC-8: disconnect by a user without project.mcp.connect answers 403', async () => {
+    const project = await createProject('mcp-oauth-disconnect-forbidden', 'MDF');
+    await givenOAuthServer(project.id);
+    await joinProject(project.slug);
+
+    await request(server()).delete(`/api/projects/${project.slug}/mcp-servers/docs/oauth`).set(auth('member')).expect(403);
+  }, TEST_TIMEOUT_MS);
+
+  it('AC-9: disconnect for a server outside the project answers the MCP server 404', async () => {
+    const project = await createProject('mcp-oauth-disconnect-missing', 'MDM');
+
+    await request(server()).delete(`/api/projects/${project.slug}/mcp-servers/foreign/oauth`).set(auth('root')).expect(404);
+  }, TEST_TIMEOUT_MS);
+
   it('AC-10: connect by a member without project.mcp.connect answers 403, and begins nothing', async () => {
     const project = await createProject('mcp-oauth-forbidden', 'MOF');
     const row = await givenOAuthServer(project.id);

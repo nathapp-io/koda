@@ -16320,6 +16320,49 @@
         ]
       }
     },
+    "/api/projects/{slug}/mcp-servers/{serverId}/oauth": {
+      "delete": {
+        "operationId": "ProjectMcpOAuthController_disconnect",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "OAuth state disconnected"
+          },
+          "403": {
+            "description": "project.mcp.connect is missing"
+          },
+          "404": {
+            "description": "projects.mcpServerNotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Disconnect OAuth for a project MCP server (project.mcp.connect)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/mcp-oauth/callback": {
       "get": {
         "operationId": "McpOAuthCallbackController_callback",

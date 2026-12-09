@@ -348,6 +348,34 @@ export class ProjectMcpOAuthService {
   }
 
   /**
+   * Removes koda's OAuth state for a project server. The audited transaction makes session deletion, pending
+   * cleanup and its audit entry atomic; when there was no session, pending cleanup is bookkeeping only.
+   */
+  async disconnect(projectId: string, serverId: string): Promise<void> {
+    const server = await this.servers.findByServerId(projectId, serverId);
+    if (server === null) throw new NotFoundAppException({}, 'projects.mcpServerNotFound');
+
+    const deletedSession = await this.audit.audited(
+      async () => {
+        const deleted = await this.repository.deleteSession(server.id);
+        if (deleted) await this.repository.deletePendingForServer(server.id);
+        return deleted;
+      },
+      (deleted) => deleted ? [{
+        key: 'project.mcp.connect',
+        resourceType: 'project_mcp_server',
+        resourceId: server.id,
+        projectId,
+        summary: `disconnected oauth for mcp server ${server.serverId}`,
+      }] : [],
+    );
+
+    if (!deletedSession) {
+      await bookkeeping('project.mcp-oauth-pending', () => this.repository.deletePendingForServer(server.id));
+    }
+  }
+
+  /**
    * The installation's public web URL, without a trailing slash (`EMAIL_CFG`), or a 503 when it is unset:
    * a sign-in returns to a browser at that URL, and there is no usable default for it.
    *
