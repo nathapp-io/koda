@@ -443,3 +443,84 @@ describe('ProjectMcpOAuthTokens.ensureFresh (client_credentials)', () => {
     expect(oauth.upsertSession).not.toHaveBeenCalled();
   });
 });
+
+describe('ProjectMcpOAuthTokens.currentGrant', () => {
+  let service: import('./project-mcp-oauth-tokens').ProjectMcpOAuthTokens;
+  let servers: ReturnType<typeof createMock<IProjectMcpServerRepository>>;
+  let oauth: ReturnType<typeof createMock<IProjectMcpOAuthRepository>>;
+  let credentials: ReturnType<typeof createMock<ProviderCredentialsService>>;
+  let server: ProjectMcpServer;
+  let current: ProjectMcpOAuthSession;
+
+  beforeEach(async () => {
+    servers = createMock<IProjectMcpServerRepository>();
+    oauth = createMock<IProjectMcpOAuthRepository>();
+    credentials = createMock<ProviderCredentialsService>();
+    credentials.openSecret.mockImplementation((s) => { try { return store.open(s); } catch { return null; } });
+    server = {
+      id: 'row', projectId: 'project', serverId: 'docs', url: URL, authKind: 'oauth', oauthGrant: 'authorization_code',
+      oauthClientId: 'client', oauthScope: null, oauthIssuer: null, endpointChangedAt: null,
+    } as ProjectMcpServer;
+    current = {
+      id: 'session', serverRowId: 'row', status: 'connected', encryptedEntry: seal(JSON.stringify(ENTRY)),
+      encryptedAccessToken: seal('at-1'), accessTokenFingerprint: fingerprintOf('at-1', KEY),
+      accessTokenExpiresAt: new Date(NOW.getTime() + 600_000), lastError: null, lastAttemptAt: null,
+      lastRefreshAt: null, connectedById: 'user', connectedAt: NOW, createdAt: NOW, updatedAt: NOW,
+    };
+    servers.findByServerId.mockResolvedValue(server);
+    oauth.findSession.mockResolvedValue(current);
+    const { ProjectMcpOAuthTokens } = await import('./project-mcp-oauth-tokens');
+    service = new ProjectMcpOAuthTokens(servers, oauth, createMock<InstanceSecurityService>(), credentials);
+  });
+
+  it('AC-1: returns the current authorization_code token and fingerprint', async () => {
+    const expiresAt = current.accessTokenExpiresAt;
+    expect(await service.currentGrant('project', 'docs', NOW)).toEqual({ kind: 'token', key: 'at-1', expiresAt, fingerprint: current.accessTokenFingerprint });
+  });
+  it('AC-2: returns the current client_credentials token and fingerprint', async () => {
+    server.oauthGrant = 'client_credentials';
+    expect(await service.currentGrant('project', 'docs', NOW)).toEqual({ kind: 'token', key: 'at-1', expiresAt: current.accessTokenExpiresAt, fingerprint: current.accessTokenFingerprint });
+  });
+  it('AC-3: returns a token with a null expiry when no expiry is stored', async () => {
+    current.accessTokenExpiresAt = null;
+    expect(await service.currentGrant('project', 'docs', NOW)).toEqual({ kind: 'token', key: 'at-1', expiresAt: null, fingerprint: current.accessTokenFingerprint });
+  });
+  it('AC-4: requires sign-in for authorization_code without a session', async () => {
+    oauth.findSession.mockResolvedValue(null);
+    expect(await service.currentGrant('project', 'docs', NOW)).toEqual({ kind: 'sign_in_required' });
+  });
+  it('AC-5: requires sign-in for authorization_code in sign_in_required status', async () => {
+    current.status = 'sign_in_required';
+    expect(await service.currentGrant('project', 'docs', NOW)).toEqual({ kind: 'sign_in_required' });
+  });
+  it('AC-6: requires sign-in for client_credentials in sign_in_required status', async () => {
+    server.oauthGrant = 'client_credentials'; current.status = 'sign_in_required';
+    expect(await service.currentGrant('project', 'docs', NOW)).toEqual({ kind: 'sign_in_required' });
+  });
+  it('AC-7: returns none for client_credentials without a session', async () => {
+    server.oauthGrant = 'client_credentials'; oauth.findSession.mockResolvedValue(null);
+    expect(await service.currentGrant('project', 'docs', NOW)).toEqual({ kind: 'none' });
+  });
+  it('AC-8: returns none when the token expires inside the refresh margin', async () => {
+    current.accessTokenExpiresAt = new Date(NOW.getTime() + 60_000);
+    expect(await service.currentGrant('project', 'docs', NOW)).toEqual({ kind: 'none' });
+  });
+  it('AC-9: returns not_oauth for a static server', async () => {
+    server.authKind = 'static';
+    expect(await service.currentGrant('project', 'docs', NOW)).toEqual({ kind: 'not_oauth' });
+  });
+  it('AC-10: returns not_oauth when the project does not hold the server', async () => {
+    servers.findByServerId.mockResolvedValue(null);
+    expect(await service.currentGrant('project', 'foreign', NOW)).toEqual({ kind: 'not_oauth' });
+  });
+  it('AC-11: reads grant state without writing', async () => {
+    await service.currentGrant('project', 'docs', NOW);
+    expect(oauth.upsertSession).not.toHaveBeenCalled();
+    expect(oauth.createSessionIfAbsent).not.toHaveBeenCalled();
+    expect(oauth.resetSession).not.toHaveBeenCalled();
+  });
+  it('AC-12: requires sign-in when the stored access token cannot be opened', async () => {
+    current.encryptedAccessToken = 'unopenable';
+    expect(await service.currentGrant('project', 'docs', NOW)).toEqual({ kind: 'sign_in_required' });
+  });
+});

@@ -76,6 +76,13 @@ export type ProjectMcpOAuthGrant = (typeof PROJECT_MCP_OAUTH_GRANTS)[number];
 export const PROJECT_MCP_OAUTH_SESSION_STATUSES = ['connected', 'sign_in_required'] as const;
 export type ProjectMcpOAuthSessionStatus = (typeof PROJECT_MCP_OAUTH_SESSION_STATUSES)[number];
 
+/** Read-only answer to a runner's request for the current project MCP OAuth grant. */
+export type ProjectMcpOAuthGrantOutcome =
+  | { kind: 'token'; key: string; expiresAt: Date | null; fingerprint: string }
+  | { kind: 'sign_in_required' }
+  | { kind: 'none' }
+  | { kind: 'not_oauth' };
+
 /**
  * Hard cap on one project's server list: a quota the create enforces under the project's row lock, so the
  * inventory the settings route answers is the whole inventory — a project never holds a server the list

@@ -5,7 +5,7 @@ import { InstanceSecurityService } from '../../../auth/two-factor/instance-secur
 import { ProviderCredentialsService } from '../../../fleet/provider-credentials/provider-credentials.service';
 import {
   PROJECT_MCP_OAUTH_REPOSITORY, PROJECT_MCP_REPOSITORY,
-  type IProjectMcpOAuthRepository, type IProjectMcpServerRepository, type ProjectMcpOAuthSession,
+  type IProjectMcpOAuthRepository, type IProjectMcpServerRepository, type ProjectMcpOAuthGrantOutcome, type ProjectMcpOAuthSession,
   type ProjectMcpServer,
 } from '../project-mcp.domain';
 import type { McpOAuthSignInSettings, McpOAuthStoredEntry } from './project-mcp-oauth.service';
@@ -57,6 +57,31 @@ export class ProjectMcpOAuthTokens {
     private readonly instanceSecurity: InstanceSecurityService,
     private readonly credentials: ProviderCredentialsService,
   ) {}
+
+  /** Read the current usable grant without refreshing, minting, or changing session state. */
+  async currentGrant(projectId: string, serverId: string, now: Date): Promise<ProjectMcpOAuthGrantOutcome> {
+    const server = await this.servers.findByServerId(projectId, serverId);
+    if (server === null || server.authKind !== 'oauth') return { kind: 'not_oauth' };
+
+    const session = await this.repository.findSession(server.id);
+    if (session === null) {
+      return (server.oauthGrant ?? 'authorization_code') === 'authorization_code'
+        ? { kind: 'sign_in_required' }
+        : { kind: 'none' };
+    }
+    if (session.status === 'sign_in_required') return { kind: 'sign_in_required' };
+    if (session.encryptedAccessToken === null || session.accessTokenFingerprint === null) return { kind: 'none' };
+
+    const key = this.open(session.encryptedAccessToken);
+    if (key === null) return { kind: 'sign_in_required' };
+    if (session.accessTokenExpiresAt !== null
+      && session.accessTokenExpiresAt.getTime() <= now.getTime() + MCP_OAUTH_REFRESH_MARGIN_MS) {
+      return { kind: 'none' };
+    }
+    return {
+      kind: 'token', key, expiresAt: session.accessTokenExpiresAt, fingerprint: session.accessTokenFingerprint,
+    };
+  }
 
   /** Best-effort sync pre-pass: neither OAuth failures nor storage failures may crash a runner's sync. */
   async ensureFresh(projectId: string, serverId: string, refusedFingerprint?: string, now = utcNow): Promise<void> {
