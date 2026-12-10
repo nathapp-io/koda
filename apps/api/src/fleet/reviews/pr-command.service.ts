@@ -2,6 +2,9 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { I18nWrapper } from '@nathapp/nestjs-common';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { runAsSystemWriter } from '../../action-context/action-context';
+import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
+import { BudgetPausedException } from '../budgets/budget.exceptions';
+import { exceptionResponse } from './dispatch-error';
 import type { PrincipalRef } from '../../permissions/permissions.types';
 import { SystemWriter } from '../../permissions/system-writer.decorator';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
@@ -58,8 +61,8 @@ const NOT_ENABLED = 'refused:not_enabled';
  * and the ledger insert of `accept` is bookkeeping under `fleet.pr-command-bookkeeping` because a row a
  * later request settles is not an audited domain write on its own.
  *
- * Its `jobs` collaborator belongs to the dispatch step, which US-018 completes: nothing in this story
- * dispatches, and a command that reaches that step settles `failed:dispatch`.
+ * Its `jobs` collaborator dispatches each accepted comment command for its named PR; the dispatch step runs
+ * as this system writer on behalf of the repo's enabler.
  */
 @Injectable()
 @SystemWriter('system.pr-command.dispatch')
@@ -133,7 +136,7 @@ export class PrCommandService {
     const decision = await this.inspect(repo, accepted);
     // Step 6 runs last, but the reply is written first: a reply that fails must not lose the outcome, so
     // `answer` swallows its own failure and the ledger row is settled either way.
-    if (decision.reply) await this.answer(repo, accepted, decision.outcome);
+    if (decision.reply) await this.answer(repo, accepted, decision.outcome, decision.jobId);
     await this.settle(accepted, decision.outcome, decision.jobId);
   }
 
@@ -174,17 +177,31 @@ export class PrCommandService {
     return this.dispatchCommand(enabler, repo, accepted);
   }
 
-  /**
-   * Step 5 — the dispatch seam. US-018 fills it in: it dispatches on the enabler's behalf inside a nested
-   * `runAsSystemWriter(this, ..., { onBehalfOf: enabler })` through `this.jobs`, and answers each of its
-   * outcomes (`dispatched` with its job, `refused:already_running`, `refused:budget_paused`,
-   * `failed:dispatch`) with a reply of its own.
-   *
-   * Until then a command that gets this far dispatches nothing and settles `failed:dispatch`, so the steps
-   * above it are complete and testable without half a dispatch.
-   */
-  private dispatchCommand(_enabler: PrincipalRef, _repo: FleetRepoRecord, _accepted: AcceptedPrCommand): CommandDecision {
-    return { outcome: 'failed:dispatch', reply: false };
+  /** Step 5: dispatch exactly the PR from the command comment, attributed to its enabler. */
+  private async dispatchCommand(enabler: PrincipalRef, repo: FleetRepoRecord, accepted: AcceptedPrCommand): Promise<CommandDecision> {
+    try {
+      const result = await runAsSystemWriter(this, () => this.jobs.dispatch(
+        enabler.id,
+        repo.projectId,
+        {
+          command: accepted.command.toUpperCase() as 'REVIEW' | 'FIX',
+          repoId: repo.id,
+          prNumber: accepted.delivery.prNumber,
+          profiles: repo.autoReviewProfiles,
+          maxCostUsd: Number(repo.autoReviewMaxCostUsd),
+        },
+        { auditKey: 'system.pr-command.dispatch' },
+      ), { onBehalfOf: enabler });
+      return { outcome: 'dispatched', reply: true, jobId: result.job.id };
+    } catch (error) {
+      if (error instanceof BudgetPausedException) return { outcome: 'refused:budget_paused', reply: true };
+      if (error instanceof ConflictAppException && exceptionResponse(error).prefix === 'fleet.jobs') {
+        this.limiter.release();
+        return { outcome: 'refused:already_running', reply: true };
+      }
+      this.logger.warn(`PR comment command ${accepted.commandId}: dispatch failed (${error instanceof Error ? error.constructor.name : 'UnknownError'})`);
+      return { outcome: 'failed:dispatch', reply: true };
+    }
   }
 
   /**
@@ -192,11 +209,11 @@ export class PrCommandService {
    * comment was written on. A reply that cannot be posted is logged: the outcome is the record, and the
    * person can comment again.
    */
-  private async answer(repo: FleetRepoRecord, accepted: AcceptedPrCommand, outcome: PrCommandOutcome): Promise<void> {
+  private async answer(repo: FleetRepoRecord, accepted: AcceptedPrCommand, outcome: PrCommandOutcome, jobId?: string): Promise<void> {
     try {
       const body = this.i18n.translate(`fleet.prCommands.reply.${outcome}`, {
         lang: REPLY_LANG,
-        args: { command: accepted.command },
+        args: { command: accepted.command, ...(jobId === undefined ? {} : { jobId }) },
       });
       const posted = await this.replier.post(repo, accepted.delivery.prNumber, body);
       if (!posted) this.logger.warn(`PR comment command ${accepted.commandId}: the ${outcome} reply was not accepted`);

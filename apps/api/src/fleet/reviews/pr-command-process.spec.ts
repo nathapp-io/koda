@@ -86,7 +86,7 @@ function make(options: { repo?: FleetRepoRecord | null } = {}) {
   const record = vi.fn((_now: Date) => true);
   const limiter = { record };
 
-  const dispatch = vi.fn(async (..._args: unknown[]) => ({ id: 'job-1' }));
+  const dispatch = vi.fn(async (..._args: unknown[]) => ({ job: { id: 'job-1' } }));
   const jobs = { dispatch };
 
   const post = vi.fn(async (_repo: FleetRepoRecord, _prNumber: number, _body: string) => true);
@@ -275,12 +275,12 @@ describe('PrCommandService.process: the reply and the no-throw boundary', () => 
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('US-006 (beyond the ACs): a command that reaches step 5 settles failed:dispatch until US-018 dispatches', async () => {
+  it('US-018: a command that reaches step 5 dispatches and settles the returned job id', async () => {
     const { service, settle, dispatch } = make();
 
     await service.process(accepted());
 
-    expect(settle).toHaveBeenCalledExactlyOnceWith('cmd-1', { outcome: 'failed:dispatch' });
-    expect(dispatch).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(settle).toHaveBeenCalledExactlyOnceWith('cmd-1', { outcome: 'dispatched', jobId: 'job-1' });
   });
 });

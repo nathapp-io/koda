@@ -131,7 +131,11 @@
       "refused:not_enabled": "koda: {command} not started — comment commands are turned off for this repository.",
       "refused:not_open": "koda: {command} not started — this pull request or merge request is not open.",
       "refused:fork": "koda: {command} not started — koda only works on pull requests opened in this repository, not on forks or other projects.",
-      "refused:busy": "koda: {command} not started — koda is already dispatching as much as the configured limit allows; try again shortly."
+      "refused:busy": "koda: {command} not started — koda is already dispatching as much as the configured limit allows; try again shortly.",
+      "dispatched": "koda: {command} started (job {jobId}).",
+      "refused:already_running": "koda: {command} not started — a job is already running for this pull request or merge request.",
+      "refused:budget_paused": "koda: {command} not started — the budget for this repository or project is paused.",
+      "failed:dispatch": "koda: {command} could not be started due to a dispatch error."
     }
   }
 }
