@@ -3,7 +3,7 @@
   "feature": "pr-commands-and-review-fixes",
   "branchName": "feat/pr-commands-and-review-fixes",
   "createdAt": "2026-12-10T04:19:20.992Z",
-  "updatedAt": "2026-12-10T05:49:32.609Z",
+  "updatedAt": "2026-12-10T06:03:26.979Z",
   "userStories": [
     {
       "id": "US-001",
@@ -423,14 +423,17 @@
       "dependencies": [
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "One controller gains a validated issue_comment branch using existing signature and installation checks; strict TDD protects the public authentication boundary and awaited dedup failure path."
+        "reasoning": "One controller gains a validated issue_comment branch using existing signature and installation checks; strict TDD protects the public authentication boundary and awaited dedup failure path.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/reviews/fleet-github-review-webhook.controller.ts",
@@ -441,7 +444,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "3629fdd1715f2a2e649db146bab234ada126eb51"
     },
     {
       "id": "US-008",
