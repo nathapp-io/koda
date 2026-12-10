@@ -4,6 +4,7 @@ import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import type { ThreadActionResult } from '~/lib/thread-controller'
 import { allowedThreadModes } from '~/lib/thread-mode-access'
+import { moveConfirmCopy } from '~/lib/thread-move'
 import type { ThreadApprovalDecision, ThreadMode } from '~/lib/thread-types'
 import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~/lib/thread-view'
 
@@ -46,6 +47,8 @@ const auth = useAuth()
 // creator control (`isCreator`) is what covers those.
 const { permissions } = useProjectPermissions(slug)
 const toast = useAppToast()
+// pr-commands US-017: the move action asks before it acts (the repo-wide no-native-confirm() rule).
+const { confirm } = useConfirm()
 
 /** thread-images US-014: the project-scoped upload route the composer's attach control POSTs to. */
 const uploadPath = apiPath`/projects/${slug}/thread-images`
@@ -61,6 +64,12 @@ const canManage = computed(() => permissions.value.has('thread.archive'))
 const mayActOnThread = (key: string) => isCreator.value ? permissions.value.hasOwn(key) : permissions.value.has(key)
 const canSend = computed(() => mayActOnThread('thread.message.send'))
 const canStop = computed(() => mayActOnThread('thread.stop'))
+/**
+ * pr-commands US-017: the move action shows while the API says the thread's runner can no longer host it
+ * (`thread.movable`) AND the viewer holds the key the move route takes — the same own-row-or-any-row question End
+ * session asks, because a move ends the session. The API re-checks both; this only decides whether to offer it.
+ */
+const canMove = computed(() => controller.thread.value?.movable === true && mayActOnThread('thread.end-session'))
 /** thread-steer US-007: a running turn drives Stop, the tab title and the composer's hint from the same predicate. */
 const turnRunning = computed(() => isTurnRunning(controller.messages.value))
 
@@ -133,6 +142,22 @@ const onSend = async (text: string, imageIds: string[]): Promise<ThreadActionRes
 }
 const onStop = (): Promise<void> => runAction(() => controller.stopTurn())
 const onEndSession = (): Promise<void> => runAction(() => controller.endSession())
+/**
+ * pr-commands US-017: confirm, then move the thread to a runner that is available now. A REPO thread in `ask` or `full`
+ * mode may hold worktree changes the move cannot carry, so `moveConfirmCopy` words the body that says they stay on the
+ * old runner. A held move answers the approval request instead of moving, and the page names that request.
+ */
+const onMove = async (): Promise<void> => {
+  const thread = controller.thread.value
+  if (thread === null) return
+  if (!(await confirm(moveConfirmCopy(thread, t)))) return
+  const result = await controller.move()
+  if (result.pendingApproval !== undefined) {
+    toast.success(t('fleet.threads.controls.movePendingApproval', { id: result.pendingApproval }))
+    return
+  }
+  if (!result.ok) toast.error(extractApiError(result.error))
+}
 const onAnswer = (requestId: string, text: string): Promise<void> => runAction(() => controller.answer(requestId, text))
 const onChangeMode = (mode: ThreadMode): Promise<ThreadActionResult> => controller.changeMode(mode)
 const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision): Promise<ThreadActionResult> =>
@@ -165,16 +190,26 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
     <template v-if="controller.thread.value">
       <FleetThreadsThreadHeader :thread="controller.thread.value" :runners="options.runners.value" />
       <FleetThreadsThreadPrStatus :slug="slug" :pr-url="controller.thread.value.prUrl" :pr-number="controller.thread.value.prNumber" :pr-error="controller.thread.value.prError" :pr-error-detail="controller.thread.value.lastWrite?.kind === 'published' ? controller.thread.value.lastWrite.pr?.detail : null" :pr-review-job-id="controller.thread.value.prReviewJobId" :pr-review-error="controller.thread.value.prReviewError" />
-      <FleetThreadsThreadControls
-        :is-creator="isCreator"
-        :can-manage="canManage"
-        :session-label="sessionLabel(controller.thread.value)"
-        :archived="controller.thread.value.archivedAt !== null"
-        :max-cost-usd="controller.thread.value.maxCostUsd"
-        @end-session="onEndSession"
-        @raise-cap="onRaiseCap"
-        @archive="onArchive"
-      />
+      <div class="flex flex-wrap items-center gap-2">
+        <FleetThreadsThreadControls
+          :is-creator="isCreator"
+          :can-manage="canManage"
+          :session-label="sessionLabel(controller.thread.value)"
+          :archived="controller.thread.value.archivedAt !== null"
+          :max-cost-usd="controller.thread.value.maxCostUsd"
+          @end-session="onEndSession"
+          @raise-cap="onRaiseCap"
+          @archive="onArchive"
+        />
+        <!-- pr-commands US-017: offered only while the API reports the thread movable and the viewer holds the key. -->
+        <Button
+          v-if="canMove"
+          type="button"
+          variant="outline"
+          data-testid="thread-move"
+          @click="onMove"
+        >{{ t('fleet.threads.controls.move') }}</Button>
+      </div>
       <FleetThreadsThreadStaleBanner
         :thread="controller.thread.value"
         :messages="controller.messages.value"

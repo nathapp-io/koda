@@ -3,7 +3,7 @@
   "feature": "pr-commands-and-review-fixes",
   "branchName": "feat/pr-commands-and-review-fixes",
   "createdAt": "2026-12-10T04:19:20.992Z",
-  "updatedAt": "2026-12-10T09:15:34.156Z",
+  "updatedAt": "2026-12-10T09:15:37.483Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1042,7 +1042,10 @@
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Creator/any-row and workspace home-key access-control gates protect a destructive session action across two page scopes."
+        "reasoning": "Creator/any-row and workspace home-key access-control gates protect a destructive session action across two page scopes.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/lib/thread-controller.ts",
@@ -1068,7 +1071,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "5bee414d7020c08230025726bea4f6e701856ac0"
     },
     {
       "id": "US-018",

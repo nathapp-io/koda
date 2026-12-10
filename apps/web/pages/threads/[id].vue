@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import type { ThreadActionResult } from '~/lib/thread-controller'
+import { moveConfirmCopy } from '~/lib/thread-move'
 import type { ThreadApprovalDecision } from '~/lib/thread-types'
 import { composerState, hasWaitingMessage, isTurnRunning, sessionLabel } from '~/lib/thread-view'
 
@@ -32,6 +33,8 @@ const controller = useWorkspaceThread(threadId)
 const runnerSummaries = useProjectRunnerSummaries()
 const toast = useAppToast()
 const auth = useAuth()
+// pr-commands US-017: the move action asks before it acts (the repo-wide no-native-confirm() rule).
+const { confirm } = useConfirm()
 
 /** The creator is the only possible viewer of a WORKSPACE thread, so a loaded thread is theirs. */
 const isCreator = computed(() => controller.thread.value !== null)
@@ -52,6 +55,13 @@ const pendingApprovals = computed(() => controller.thread.value?.pendingApproval
  */
 const homePermissions = useProjectPermissionsFor(() => controller.thread.value?.homeProject?.slug ?? null)
 const canDecideApprovals = computed(() => isCreator.value && homePermissions.permissions.value.hasOwn('thread.answer'))
+/**
+ * pr-commands US-017: the move action shows while the API reports the thread movable AND the caller holds the
+ * home-project `thread.end-session` key. A WORKSPACE thread's only possible viewer is its creator, so this is the
+ * own-row grant (`hasOwn`); the API also refuses a non-creator's move outright, which this gate never contradicts.
+ */
+const canMove = computed(() =>
+  controller.thread.value?.movable === true && homePermissions.permissions.value.hasOwn('thread.end-session'))
 
 /**
  * thread-images US-014: a WORKSPACE thread's images upload to the top-level `/thread-images` route, which declares the
@@ -113,6 +123,22 @@ const onSend = async (text: string, imageIds: string[]): Promise<ThreadActionRes
 }
 const onStop = (): Promise<void> => runAction(() => controller.stopTurn())
 const onEndSession = (): Promise<void> => runAction(() => controller.endSession())
+/**
+ * pr-commands US-017: confirm, then move the thread off its unavailable runner. A WORKSPACE thread never edits a
+ * worktree, so `moveConfirmCopy` words the plain body (no unpublished-changes warning). A held move answers the
+ * approval request, and the page names it instead of claiming the thread moved.
+ */
+const onMove = async (): Promise<void> => {
+  const thread = controller.thread.value
+  if (thread === null) return
+  if (!(await confirm(moveConfirmCopy(thread, t)))) return
+  const result = await controller.move()
+  if (result.pendingApproval !== undefined) {
+    toast.success(t('fleet.threads.controls.movePendingApproval', { id: result.pendingApproval }))
+    return
+  }
+  if (!result.ok) toast.error(extractApiError(result.error))
+}
 const onAnswer = (requestId: string, text: string): Promise<void> => runAction(() => controller.answer(requestId, text))
 const onDecideApproval = (requestId: string, decision: ThreadApprovalDecision): Promise<ThreadActionResult> =>
   controller.decideApproval(requestId, decision)
@@ -139,16 +165,26 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
   <div class="space-y-5">
     <template v-if="controller.thread.value">
       <FleetThreadsThreadHeader :thread="controller.thread.value" :runners="runnerSummaries.runners.value" />
-      <FleetThreadsThreadControls
-        :is-creator="isCreator"
-        :can-manage="false"
-        :session-label="sessionLabel(controller.thread.value)"
-        :archived="controller.thread.value.archivedAt !== null"
-        :max-cost-usd="controller.thread.value.maxCostUsd"
-        @end-session="onEndSession"
-        @raise-cap="onRaiseCap"
-        @archive="onArchive"
-      />
+      <div class="flex flex-wrap items-center gap-2">
+        <FleetThreadsThreadControls
+          :is-creator="isCreator"
+          :can-manage="false"
+          :session-label="sessionLabel(controller.thread.value)"
+          :archived="controller.thread.value.archivedAt !== null"
+          :max-cost-usd="controller.thread.value.maxCostUsd"
+          @end-session="onEndSession"
+          @raise-cap="onRaiseCap"
+          @archive="onArchive"
+        />
+        <!-- pr-commands US-017: offered only while the API reports the thread movable and the home key is held. -->
+        <Button
+          v-if="canMove"
+          type="button"
+          variant="outline"
+          data-testid="thread-move"
+          @click="onMove"
+        >{{ t('fleet.threads.controls.move') }}</Button>
+      </div>
       <FleetThreadsThreadKodaToolsNotice :thread="controller.thread.value" />
       <FleetThreadsThreadQueuedNotice :thread="controller.thread.value" />
       <!-- R3-58: the detail can arrive before the transcript; without this the thread reads as empty. -->

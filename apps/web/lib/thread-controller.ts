@@ -83,6 +83,12 @@ export interface ThreadController {
   discardMessage: (messageId: string) => Promise<ThreadActionResult>
   stopTurn: () => Promise<ThreadActionResult>
   endSession: () => Promise<ThreadActionResult>
+  /**
+   * pr-commands US-017: move the thread off its unavailable runner, on the same scope-aware path as the other actions
+   * (`/threads/:id/move` for a WORKSPACE thread). The route is approval-gated on `thread.end-session`, so a held move
+   * answers the approval request and moves nothing.
+   */
+  move: () => Promise<ThreadActionResult>
   answer: (requestId: string, text: string) => Promise<ThreadActionResult>
   /**
    * Change the thread's execution profile (thread-agents-modes US-005). REPO threads only: a PROJECT or WORKSPACE
@@ -492,6 +498,24 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
   const endSession = (): Promise<ThreadActionResult> => postAction(`${threadPath}/end-session`)
 
   /**
+   * pr-commands US-017: move the thread off an unavailable runner. The move ends the session, so the route takes the
+   * same `thread.end-session` key as End session and is approval-gated: a held write answers HTTP 202 with the
+   * approval request and moves nothing, which `{ ok: false, pendingApproval }` reports so the page names the request
+   * instead of reloading a thread that did not move. The scope-aware `threadPath` means a WORKSPACE thread moves over
+   * `/threads/:id/move` with no change here.
+   */
+  const move = async (): Promise<ThreadActionResult> => {
+    try {
+      const answer = await deps.api.post<Record<string, never> | ApprovalRequestSummary>(`${threadPath}/move`, {})
+      if (pendingApproval(answer, 'thread.end-session')) return { ok: false, pendingApproval: answer.id }
+      await reloadThread()
+      return { ok: true }
+    } catch (error: unknown) {
+      return { ok: false, error }
+    }
+  }
+
+  /**
    * thread-steer US-007: take back one message that waits for the running turn to end. The route hangs off the messages
    * route, so the same call covers a project thread and a WORKSPACE one (`threadPath` is the whole path then). A
    * success refreshes the transcript: the message is `discarded` now and no longer queued, and the thread's own state
@@ -569,6 +593,7 @@ export function createThreadController(deps: ThreadControllerDeps): ThreadContro
     discardMessage,
     stopTurn,
     endSession,
+    move,
     answer,
     changeMode,
     decideApproval,

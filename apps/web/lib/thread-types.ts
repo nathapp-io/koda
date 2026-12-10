@@ -266,6 +266,18 @@ export interface ThreadDetailDto extends ThreadDto {
   sendRefusal: ThreadSendRefusal | null
   handoff: ThreadHandoff
   /**
+   * pr-commands US-012/US-017: the pinned runner is unavailable and no turn is active (except an unstarted SESSION),
+   * so a person may move the thread to a runner that is available now. The API always sends it; optional here so a
+   * payload written before the feature still type-checks, and an absent flag reads as "not movable".
+   */
+  movable?: boolean
+  /**
+   * pr-commands US-011/US-017: whether the thread's pinned runner can open a draft PR (`threadPublishPr`), and `null`
+   * when no runner is pinned. Optional for the same reason as `movable`; only `true` turns the publish dialog's PR
+   * switch on, so an unknown capability never opens a PR the runner cannot publish.
+   */
+  publishPrSupported?: boolean | null
+  /**
    * Fleet S5b 2aw-D5: the thread's PENDING assistant actions, oldest first. The API always sends it; optional here so
    * a payload written before the feature still type-checks, and a thread with no pending action renders nothing.
    */

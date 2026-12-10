@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
-import { ApiError } from '~/composables/useApi'
+import { ApiError, extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import SettingsDangerZoneCard from '~/components/SettingsDangerZoneCard.vue'
 import SettingsWebCard from '~/components/SettingsWebCard.vue'
@@ -67,6 +67,11 @@ interface ProjectDetails {
   webEnabled: boolean
   webSearchBackend: string | null
   webSearchBaseUrl: string | null
+  /**
+   * pr-commands US-011/US-017 (PUBLISH-ENH-1): whether a thread-opened PR links back to koda. The API always sends it;
+   * optional here for a payload from an older API, which reads as the column's own default (`true`).
+   */
+  threadPrKodaLink?: boolean
 }
 
 // Fetch existing VCS connection
@@ -109,6 +114,30 @@ const { data: projectData, pending: loadingProject, error: projectError, refresh
   `project-${slug}`,
   () => $api.get(apiPath`/projects/${slug}`) as Promise<ProjectDetails>,
 )
+
+/**
+ * pr-commands US-017 (PUBLISH-ENH-1): the project's "Link to koda in thread PRs" switch.
+ *
+ * The value is the loaded project's `threadPrKodaLink`, which is the column's own default (`true`) when an older API
+ * did not send it. Changing the switch saves it straight away through the same project update call the details card
+ * uses, then re-reads the project so the switch shows what was stored: a refused save toasts `extractApiError` and
+ * leaves the switch on the server's answer instead of a value the browser invented.
+ */
+const threadPrKodaLink = computed(() => projectData.value?.threadPrKodaLink ?? true)
+const savingThreadPrLink = ref(false)
+async function onThreadPrKodaLinkChange(value: boolean): Promise<void> {
+  if (savingThreadPrLink.value || projectData.value === null || threadPrKodaLink.value === value) return
+  savingThreadPrLink.value = true
+  try {
+    await $api.patch(apiPath`/projects/${slug}`, { threadPrKodaLink: value })
+    toast.success(t('projects.settings.updated'))
+    await refreshProject()
+  } catch (err) {
+    toast.error(extractApiError(err))
+  } finally {
+    savingThreadPrLink.value = false
+  }
+}
 </script>
 
 <template>
@@ -163,6 +192,23 @@ const { data: projectData, pending: loadingProject, error: projectError, refresh
           :project="projectData"
           @saved="refreshProject()"
         />
+        <!-- pr-commands US-017 (PUBLISH-ENH-1): whether a thread's PR body links back to koda. -->
+        <div v-if="projectData" class="rounded-md border border-border p-6 space-y-4">
+          <div>
+            <h2 class="text-lg font-semibold">{{ t('projects.settings.threadPrTitle') }}</h2>
+            <p class="text-sm text-muted-foreground">{{ t('projects.settings.threadPrHint') }}</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <Switch
+              id="project-thread-pr-koda-link"
+              data-testid="project-thread-pr-koda-link"
+              :checked="threadPrKodaLink"
+              :disabled="savingThreadPrLink"
+              @update:checked="onThreadPrKodaLinkChange"
+            />
+            <Label for="project-thread-pr-koda-link">{{ t('projects.settings.threadPrLabel') }}</Label>
+          </div>
+        </div>
         <SettingsMcpCard v-if="projectData" :slug="slug" />
         <SettingsDangerZoneCard v-if="projectData" :project="projectData" />
       </TabsContent>

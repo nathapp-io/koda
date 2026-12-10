@@ -439,6 +439,9 @@
       "deleteConfirm": "确认删除此项目？",
       "deleteConfirmBody": "此操作不可撤销。",
       "noChanges": "没有可保存的变更",
+      "threadPrTitle": "线程 Pull Request",
+      "threadPrLabel": "在线程 PR 中链接 koda",
+      "threadPrHint": "在线程创建的 Pull Request 正文中加入 koda 链接。",
       "web": {
         "title": "网页访问",
         "description": "网页搜索仅适用于原生线程。",
@@ -1580,6 +1583,12 @@
         "archive": "归档",
         "archiveTitle": "归档该线程？",
         "archiveBody": "该线程已关闭，无法再开启新对话，且无法撤销。",
+        "move": "移动到其他运行器",
+        "moveTitle": "将该线程移到其他运行器？",
+        "moveBody": "线程会被放到当前可用的运行器上；旧运行器上的会话不会恢复。",
+        "moveBodyUnpublished": "尚未发布的更改会留在旧运行器上，不会被移动。",
+        "moveConfirm": "移动线程",
+        "movePendingApproval": "移动正在等待审批请求 {id}。",
         "confirm": "确认"
       },
       "question": {
@@ -1667,7 +1676,7 @@
       "handoff": {
         "actions": { "publish": "发布", "plan": "规划", "run": "运行", "discard": "丢弃", "submit": "提交" },
         "blocked": { "nothingToPublish": "没有可发布的内容", "turnRunning": "有一轮正在运行", "handoffBusy": "交接任务正在运行", "notPublished": "请先发布规格", "sessionActive": "线程任务正在运行", "notPlanned": "请先规划规格", "planNotCompleted": "规划尚未完成" },
-        "publishDialog": { "title": "发布线程更改", "confirm": "发布", "noPaths": "本次发布会提交会话对工作区的所有更改。", "openPr": "推送并创建草稿 PR", "openPrExisting": "推送到草稿 PR" },
+        "publishDialog": { "title": "发布线程更改", "confirm": "发布", "noPaths": "本次发布会提交会话对工作区的所有更改。", "openPr": "推送并创建草稿 PR", "openPrExisting": "推送到草稿 PR", "openPrUnsupported": "该线程的运行器无法创建草稿 PR：运行器版本过旧。发布只会推送提交。" },
         "planDialog": { "title": "规划此线程" },
         "runDialog": { "title": "运行此线程" },
         "discardDialog": { "title": "丢弃未发布的更改？", "body": "丢弃此过期会话中的未发布更改？", "confirm": "丢弃" },
