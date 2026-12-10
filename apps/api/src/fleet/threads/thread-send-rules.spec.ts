@@ -1,6 +1,6 @@
 import { Prisma } from '../../generated/prisma/client';
 import {
-  sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT,
+  cappedSpendUsd, sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT,
   THREAD_QUEUED_INPUT_STATUSES, type ThreadSendState, type ThreadSteerState,
 } from './thread-send-rules';
 
@@ -88,6 +88,16 @@ describe('sendRefusal', () => {
     expect(sendRefusal(withState({ costUsd: '4.9999', maxCostUsd: '5' }))).toBeNull();
   });
 
+  it('counts the estimate of an unpriced agent toward the cap', () => {
+    expect(sendRefusal(withState({ costUsd: '0', estimatedCostUsd: '5', maxCostUsd: '5' }))).toBe('costCap');
+    expect(sendRefusal(withState({ costUsd: '0', estimatedCostUsd: '4.9999', maxCostUsd: '5' }))).toBeNull();
+    expect(sendRefusal(withState({ costUsd: '2', estimatedCostUsd: new Prisma.Decimal('3'), maxCostUsd: '5' }))).toBe('costCap');
+  });
+
+  it('treats a missing estimate as nothing spent', () => {
+    expect(sendRefusal(withState({ costUsd: '4.9999', estimatedCostUsd: null, maxCostUsd: '5' }))).toBeNull();
+  });
+
   it('compares cost as decimals, not floats', () => {
     expect(sendRefusal(withState({ costUsd: new Prisma.Decimal('0.3'), maxCostUsd: new Prisma.Decimal('0.3') }))).toBe('costCap');
   });
@@ -129,5 +139,20 @@ describe('sendRefusal', () => {
     expect(sendRefusal(withState({
       pausedPolicy: { id: 'p' }, runner: { online: false, protocolVersion: 1 }, job: { state: 'UPLOADING', closeRequested: false },
     }))).toBe('budgetPaused');
+  });
+});
+
+describe('cappedSpendUsd', () => {
+  it('adds the estimate to the real cost', () => {
+    expect(cappedSpendUsd('0.25', '0.1').toString()).toBe('0.35');
+  });
+
+  it('is the real cost alone when there is no estimate', () => {
+    expect(cappedSpendUsd(new Prisma.Decimal('1.5'), null).toString()).toBe('1.5');
+    expect(cappedSpendUsd('1.5', undefined).toString()).toBe('1.5');
+  });
+
+  it('adds as decimals, not floats', () => {
+    expect(cappedSpendUsd('0.1', '0.2').equals('0.3')).toBe(true);
   });
 });

@@ -1425,9 +1425,11 @@ export class ThreadJobRun {
 
   private consume(event: SessionEvent, writer: ThreadEventWriter): void {
     if (!this.accepting()) return;
+    let estimatedCostUsd: number | undefined;
     if (typeof event === 'object' && event !== null && event.type === 'usage' && event.costSource === 'unpriced' && this.estimateRates !== null) {
-      const estimatedCostUsd = estimateUsageCost(this.estimateRates, event);
-      writer.event(typeof estimatedCostUsd === 'number' ? { ...event, estimatedCostUsd } : event);
+      const estimate = estimateUsageCost(this.estimateRates, event);
+      estimatedCostUsd = typeof estimate === 'number' ? estimate : undefined;
+      writer.event(estimatedCostUsd !== undefined ? { ...event, estimatedCostUsd } : event);
     } else {
       writer.event(event);
     }
@@ -1436,7 +1438,10 @@ export class ThreadJobRun {
     // the cap for the rest of the job and a negative value would un-count spend.
     const costUsd: unknown = event.costUsd;
     if (typeof costUsd !== 'number' || !Number.isFinite(costUsd) || costUsd < 0) return;
-    this.spent += costUsd;
+    // The API-price estimate of an unpriced agent counts toward the cap like cost (owner ruling 2026-12-10), the
+    // same sum the API checks a send against. It is written on the line only, never as cost.
+    const estimate = estimatedCostUsd !== undefined && Number.isFinite(estimatedCostUsd) && estimatedCostUsd >= 0 ? estimatedCostUsd : 0;
+    this.spent += costUsd + estimate;
     if (this.spent >= this.maxCostUsd) this.requestClose('cost_cap');
   }
 

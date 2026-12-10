@@ -1528,7 +1528,7 @@
         "unmetered": "不计费",
         "unmeteredHint": "此智能体不报告成本，因此成本上限不适用。",
         "estimated": "{amount}（估算）",
-        "estimatedHint": "按此智能体报告的令牌数以 API 价格估算。此智能体不报告自身成本，因此成本上限不适用。",
+        "estimatedHint": "按此智能体报告的令牌数以 API 价格估算。此智能体不报告自身成本，因此估算计入成本上限。",
         "status": {
           "errored": "已出错",
           "cancelled": "已取消",

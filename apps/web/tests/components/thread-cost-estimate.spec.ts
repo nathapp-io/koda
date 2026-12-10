@@ -56,7 +56,7 @@ describe('thread estimate display', () => {
     await settle()
     expect(m.estimate).toBeDefined()
     expect(m.text).toBe('~$0.04 estimated')
-    expect(m.title).toBe('Estimated at API prices from the tokens this agent reported. This agent does not report its own cost, so the cost cap does not apply.')
+    expect(m.title).toBe('Estimated at API prices from the tokens this agent reported. This agent does not report its own cost, so the estimate counts toward the cost cap.')
     m.app.unmount()
   })
 
@@ -78,7 +78,7 @@ describe('thread estimate display', () => {
     const estimate = app.one('[data-testid="thread-cost-estimate"]')
     expect(estimate).toBeDefined()
     if (estimate) expect(app.textOf(estimate)).toBe('~$0.04 estimated')
-    expect(estimate?.props.title).toBe('Estimated at API prices from the tokens this agent reported. This agent does not report its own cost, so the cost cap does not apply.')
+    expect(estimate?.props.title).toBe('Estimated at API prices from the tokens this agent reported. This agent does not report its own cost, so the estimate counts toward the cost cap.')
     app.unmount()
   })
 

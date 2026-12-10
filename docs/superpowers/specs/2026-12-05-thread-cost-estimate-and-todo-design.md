@@ -14,6 +14,10 @@ Status: draft, builder-checked, awaiting approval.
 
 User decisions (2026-12-05):
 - D8 and D11 accepted as recommended (SSOT section 4).
+- **Amended 2026-12-10 (owner ruling, gap SSOT G12):** the estimate now **counts toward the thread's spending
+  cap**: the API's send refusal and a new session's budget use cost + estimate (`cappedSpendUsd`), and the runner's
+  spend meter adds a line's estimate. It still never writes a cost event and never enters analytics or budgets. The
+  bullet below is the original 2026-12-05 call, kept for history.
 - **The estimate is shown only, labelled "estimated". It never counts toward the spending cap**, never writes a
   cost event and never enters analytics. Reason: Codex in koda runs on a ChatGPT subscription, so the estimate is a
   notional API price, not money spent; a cap tripping on it would stop threads that cost nothing extra.
