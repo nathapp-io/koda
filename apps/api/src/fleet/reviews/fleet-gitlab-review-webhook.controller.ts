@@ -12,6 +12,8 @@ import type { FleetRepoRecord } from '../repos/domain/fleet-repo.domain';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import { FleetReviewSettingsService } from '../repos/fleet-review-settings.service';
 import { ReviewRepoScheduler, type ReviewRunHint } from './review-repo-scheduler';
+import { PrCommandService } from './pr-command.service';
+import type { PrCommandDelivery } from './pr-command';
 import { effectiveReviewTiming } from './review-timing';
 import { safeEqualSecret } from './review-webhook-signature';
 
@@ -70,6 +72,23 @@ function leftDraft(source: Record<string, unknown>): boolean {
   return draft?.['previous'] === true && draft['current'] === false;
 }
 
+/** The fields needed to accept a merge-request note command, or null for a malformed delivery. */
+function prCommandDeliveryOf(payload: Record<string, unknown>, repoId: string): PrCommandDelivery | null {
+  const attributes = asRecord(payload['object_attributes']);
+  const mergeRequest = asRecord(payload['merge_request']);
+  const user = asRecord(payload['user']);
+  const iid = mergeRequest?.['iid'];
+  const commentId = attributes?.['id'];
+  const body = attributes?.['note'];
+  const authorLogin = user?.['username'];
+  if (attributes?.['noteable_type'] !== 'MergeRequest') return null;
+  if (typeof iid !== 'number' || !Number.isSafeInteger(iid) || iid < 1) return null;
+  if (typeof commentId !== 'number' || !Number.isSafeInteger(commentId)) return null;
+  if (typeof body !== 'string' || body.length === 0) return null;
+  if (typeof authorLogin !== 'string' || authorLogin.length === 0) return null;
+  return { repoId, prNumber: iid, commentId: String(commentId), body, authorLogin, authorIsBot: false };
+}
+
 /**
  * The merge request the delivery names, or null when it carries nothing to hand off. The hint only
  * makes the pass re-list once for that head, so a delivery without one has nothing to say.
@@ -120,6 +139,7 @@ export class FleetGitlabReviewWebhookController {
     /** The only reader of the stored secret: the ciphertext never leaves the credential store. */
     private readonly credentials: GitLabRepoCredentials,
     private readonly scheduler: ReviewRepoScheduler,
+    private readonly commands: PrCommandService,
   ) {}
 
   @Post('gitlab/:repoId')
@@ -155,7 +175,17 @@ export class FleetGitlabReviewWebhookController {
     if (!this.fleet.prReviewEnabled || !this.fleet.sweepEnabled) return accepted();
 
     const payload = asRecord(request.body);
-    if (payload === null || payload['object_kind'] !== 'merge_request') return accepted();
+    if (payload === null) return accepted();
+
+    if (payload['object_kind'] === 'note') {
+      const delivery = prCommandDeliveryOf(payload, repo.id);
+      if (delivery === null) return accepted();
+      const command = await this.commands.accept(delivery);
+      if (command !== null) void this.commands.process(command);
+      return accepted();
+    }
+
+    if (payload['object_kind'] !== 'merge_request') return accepted();
     if (!isReviewedEvent(payload)) return accepted();
 
     // An auto-review repo on its own timing or the instance default, by the same function the
