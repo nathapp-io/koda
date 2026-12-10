@@ -60,7 +60,10 @@ export function writeLinePatch(state: WriteFoldState, line: WriteLine, ctx: { jo
         ...(!line.pr && state.openPr ? { prError: RUNNER_OUTDATED_PR_ERROR } : {}),
         specPublished: line.specPresent,
         writtenPaths: [],
-        lastWrite: { kind: 'published', jobId, at, sha: line.sha, paths: line.paths, ignored: line.ignored },
+        lastWrite: {
+          kind: 'published', jobId, at, sha: line.sha, paths: line.paths, ignored: line.ignored,
+          ...(line.pr && 'error' in line.pr ? { pr: line.pr } : {}),
+        },
       };
     case 'publish_failed':
       return { lastWrite: { kind: 'publish_failed', jobId, at, reason: line.reason } };

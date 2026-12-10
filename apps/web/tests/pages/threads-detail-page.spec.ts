@@ -362,7 +362,7 @@ describe('US-016 published PR error detail wiring', () => {
   test('passes detail from lastWrite.pr to the status component', () => {
     const page = mountPage({ thread: threadDetail({ lastWrite: {
       kind: 'published', jobId: 'w1', at: '2026-10-14T00:00:00.000Z', sha: 'abc1234', paths: [], ignored: [],
-      pr: { detail: 'runner output https://example.test/error' },
+      pr: { error: 'pr_failed', detail: 'runner output https://example.test/error' },
     } }) })
     expect(page.app.one('[data-testid="page-pr-error-detail"]')?.props['data-detail']).toBe('runner output https://example.test/error')
     page.app.unmount()

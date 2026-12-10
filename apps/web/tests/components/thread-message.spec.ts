@@ -80,10 +80,10 @@ describe('US-016 refusal translations', () => {
     app.unmount()
   })
 
-  test('AC-3: unknown error reason renders generic copy but not the raw key', () => {
-    const app = mountMessage(message({ role: 'user', status: 'errored', errorReason: 'foo.bar' }), () => enI18n())
+  test.each(['foo.bar', 'constructor', 'toString'])('AC-3: unknown error reason %s renders generic copy but not the raw key', (reason) => {
+    const app = mountMessage(message({ role: 'user', status: 'errored', errorReason: reason }), () => enI18n())
     expect(app.text()).toContain('This message could not be sent.')
-    expect(app.text()).not.toContain('foo.bar')
+    expect(app.text()).not.toContain(reason)
     app.unmount()
   })
 })

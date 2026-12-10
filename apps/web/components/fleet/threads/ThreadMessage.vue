@@ -72,7 +72,7 @@ const stateKey = computed(() => STATE_KEYS[props.message.status] ?? null)
 const canDiscard = computed(() => props.message.status === WAITING && props.canDiscard)
 const errorReasonKey = computed(() => {
   const reason = props.message.errorReason?.replace(/^threads\./, '')
-  const refusal = reason ? REFUSAL_KEYS[reason] : undefined
+  const refusal = reason && Object.prototype.hasOwnProperty.call(REFUSAL_KEYS, reason) ? REFUSAL_KEYS[reason] : undefined
   return refusal ? `fleet.threads.refusal.${refusal}` : GENERIC_SEND_ERROR
 })
 

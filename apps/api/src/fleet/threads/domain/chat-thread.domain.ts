@@ -1,7 +1,7 @@
 import type { ThreadSkillSource } from '../../../skills/skill-catalog.domain';
 import type { ThreadCapabilityMisfit } from '../../jobs/placement-rules';
 import type { QueuedVerdict } from '../../jobs/placement.service';
-import type { ChatThreadKind, ThreadMode, ThreadBackend } from '../../common/thread-jobs';
+import type { ChatThreadKind, ThreadMode, ThreadBackend, ThreadPrError } from '../../common/thread-jobs';
 import type { ThreadPendingApproval } from './pending-approvals';
 import type { McpStatusThreadServerEntry, McpStatusThreadWithheldEntry } from '../ingest/thread-line';
 import type { ThreadSendRefusal } from '../thread-send-rules';
@@ -100,7 +100,7 @@ export interface ThreadMcpStatus {
  * `published` or `publish_failed`; Discard writes `discarded` or `discard_failed`.
  */
 export type ThreadWriteResult =
-  | { kind: 'published'; jobId: string; at: string; sha: string; paths: string[]; ignored: string[] }
+  | { kind: 'published'; jobId: string; at: string; sha: string; paths: string[]; ignored: string[]; pr?: { error: ThreadPrError; detail?: string } }
   | { kind: 'publish_failed'; jobId: string; at: string; reason: string }
   | { kind: 'discarded'; jobId: string; at: string; sha: string }
   | { kind: 'discard_failed'; jobId: string; at: string; reason: string };

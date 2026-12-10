@@ -173,7 +173,7 @@ export type ThreadApprovalDecision = 'allow' | 'deny'
  * or `discard_failed`.
  */
 export type ThreadWriteResult =
-  | { kind: 'published'; jobId: string; at: string; sha: string; paths: string[]; ignored: string[]; pr?: { detail?: string | null } | null }
+  | { kind: 'published'; jobId: string; at: string; sha: string; paths: string[]; ignored: string[]; pr?: { error: string; detail?: string } }
   | { kind: 'publish_failed'; jobId: string; at: string; reason: string }
   | { kind: 'discarded'; jobId: string; at: string; sha: string }
   | { kind: 'discard_failed'; jobId: string; at: string; reason: string }

@@ -787,6 +787,25 @@ describe('PrismaThreadIngestRepository.fold write-path lines (US-002)', () => {
     });
   });
 
+  it('US-016: a published PR failure detail survives the ingest fold in the stored lastWrite wire shape', async () => {
+    const { client, thread } = fakeClient({ nextSeq: 2 });
+    await repoWith(client).fold(batch([published({
+      pr: { error: 'pr_failed', detail: 'forge returned https://example.test/failure' },
+    })]));
+    expect(thread.lastWrite).toMatchObject({
+      kind: 'published',
+      pr: { error: 'pr_failed', detail: 'forge returned https://example.test/failure' },
+    });
+    expect(client.chatThread.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        lastWrite: expect.objectContaining({
+          kind: 'published',
+          pr: { error: 'pr_failed', detail: 'forge returned https://example.test/failure' },
+        }),
+      }),
+    }));
+  });
+
   it('US-002 AC-11: a published line without at stamps lastWrite.at with the fold clock', async () => {
     const { client, thread } = fakeClient({ nextSeq: 2 });
     await repoWith(client).fold(batch([published()]));
