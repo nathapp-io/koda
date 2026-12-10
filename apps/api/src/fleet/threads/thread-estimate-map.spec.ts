@@ -1,11 +1,12 @@
 import { ThreadEventBus } from '../../live/thread-event-bus';
+import { mockPermissionService } from '../../common/test-helpers/global-stubs.module';
 import { PrismaChatThreadRepository } from './prisma-chat-thread.repository';
 
 describe('thread cost estimate mapping', () => {
   it('maps a null database estimate to null in the thread record', () => {
     const repo = new PrismaChatThreadRepository(
       {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
-      {} as never, { threadsEnabled: true } as never, {} as never, new ThreadEventBus(),
+      {} as never, { threadsEnabled: true } as never, {} as never, new ThreadEventBus(), mockPermissionService,
     );
     const mapThread = (repo as unknown as { mapThread: (row: object, activeJob: null) => { estimatedCostUsd?: string | null } }).mapThread.bind(repo);
     const row = {

@@ -24,6 +24,13 @@ export interface WaitingBatch<T extends WaitingBatchMessage> {
 /** The text separator between two messages of one batch: a blank line, so the agent reads two turns' worth. */
 const SEPARATOR = '\n\n';
 
+/**
+ * US-010: the statuses a message still joined to a batch can hold — `waiting` (its batch never started) or `pending`
+ * (the batch started and its turn has not consumed it yet). A message in any other status has left the batch, so it is
+ * no candidate to lead the rest when the lead is steered by a turn that never runs it.
+ */
+export const THREAD_BATCH_JOINED_STATUSES: readonly string[] = ['waiting', 'pending'];
+
 /** The author identity a batch must keep: the stored id together with the principal type it names. */
 const authorOf = (message: WaitingBatchMessage): string => `${message.authorType ?? 'USER'}:${message.authorUserId ?? ''}`;
 

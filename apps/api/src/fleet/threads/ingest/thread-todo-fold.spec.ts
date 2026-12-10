@@ -1,4 +1,4 @@
-import { mockAuditRecorder } from '../../../common/test-helpers/global-stubs.module';
+import { mockAuditRecorder, mockPermissionService } from '../../../common/test-helpers/global-stubs.module';
 import { Prisma } from '../../../generated/prisma/client';
 import { ThreadEventBus } from '../../../live/thread-event-bus';
 import { PrismaChatThreadRepository } from '../prisma-chat-thread.repository';
@@ -40,6 +40,7 @@ function repoOfThreadRow(row: Record<string, unknown>): PrismaChatThreadReposito
   return new PrismaChatThreadRepository(
     prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
     mockAuditRecorder, new ThreadEventBus(),
+    mockPermissionService,
   );
 }
 

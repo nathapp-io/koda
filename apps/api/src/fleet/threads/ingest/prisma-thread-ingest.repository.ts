@@ -25,6 +25,7 @@ import { foldMcpStatusLine, mcpStatusOf } from './mcp-status-fold';
 import { ProjectMcpService } from '../../../projects/mcp/project-mcp.service';
 import type { ChatMessageInputExpansion, ThreadMcpCatalogEntry, ThreadMcpStatus, ThreadTodos } from '../domain/chat-thread.domain';
 import { THREAD_MCP_CATALOG_LIMITS } from '../../common/thread-jobs';
+import { THREAD_BATCH_JOINED_STATUSES } from '../thread-waiting-batch';
 import {
   upsertInformationalQuestion, upsertToolSummary, type ToolSummaryEntry,
 } from './tool-summary';
@@ -231,11 +232,12 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
               threadChanged = folded.changed || threadChanged;
               if (folded.changed) changedTurns.add(line.turnId);
             }
-            // thread-steer US-003: the turn's verdict on a steer. `applied: true` completes it as `steered`; `false`
-            // leaves it `waiting` for the next turn, which is what asks for the waiting check below. A message that is
-            // no longer `steering` (a replay, or another thread's) takes no verdict.
+            // thread-steer US-003: the turn's verdict on a steer. `applied: true` completes it as `steered` (also for a
+            // message the turn's own ack already parked `waiting`, US-010); `false` leaves it `waiting` for the next
+            // turn, which is what asks for the waiting check below. A message in neither status (a replay, a
+            // discarded one, or another thread's) takes no verdict.
             else if (line.type === 'steer_result') {
-              const folded = await this.foldSteerResult(threadId, line);
+              const folded = await this.foldSteerResult(threadId, batch.jobId, line);
               if (folded.changed) {
                 messageIds.add(line.messageId);
                 threadChanged = true;
@@ -310,11 +312,15 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
       waitingCheck = null;
     }
     if (waitingCheck) {
-      try {
-        await this.emitter.emitAsync(THREAD_WAITING_CHECK, { threadId: waitingCheck } satisfies ThreadWaitingCheckEvent);
-      } catch (error) {
-        this.logger.error(`thread ${waitingCheck} waiting check listener failed: ${error instanceof Error ? error.message : String(error)}`);
-      }
+      // STEER-PERF-1: fired, never awaited. The listener starts a whole turn — its own transactions, placement and
+      // runner wake — so a fold that waited for it held the ingest worker, and the runner's upload, on work the next
+      // loop turn owns. The rejection is logged here instead of being handed back to the caller that committed.
+      const threadId = waitingCheck;
+      void this.emitter
+        .emitAsync(THREAD_WAITING_CHECK, { threadId } satisfies ThreadWaitingCheckEvent)
+        .catch((error: unknown) => {
+          this.logger.error(`thread ${threadId} waiting check listener failed: ${error instanceof Error ? error.message : String(error)}`);
+        });
     }
     for (const event of publications) {
       try {
@@ -474,16 +480,75 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
   }
 
   /**
-   * thread-steer US-003: folds the running turn's verdict on one steer. Only a `steering` message of this thread takes
-   * it — another thread's message, or a replay of a verdict already applied, changes nothing at all. `applied: false`
+   * thread-steer US-003: folds the running turn's verdict on one steer. A `steering` message of this thread takes it —
+   * another thread's message, or a replay of a verdict already applied, changes nothing at all. `applied: false`
    * leaves the message `waiting`, which is what the batch then asks the waiting check to start.
+   *
+   * US-010 (STEER-BUG-6): a verdict can arrive after the message was already parked `waiting` — the ack and the stream
+   * are two paths to the same fact, and the ack can win. An `applied: true` there is still the turn's answer, so the
+   * message becomes `steered` instead of waiting for a turn that would repeat the text it already took. A message that
+   * led a batch hands the lead to the lowest-`seq` message still joined to it, and a joined message taken alone is
+   * released (`batchLeadId` null), so nothing is left pointing at a turn that never ran.
+   *
+   * US-010 (STEER-BUG-3): an applied steer was taken inside the turn that consumed it, so the message's `turnId`
+   * becomes that turn's — the `turnId` of the assistant message of the same job with the highest `seq`. A false verdict
+   * took no turn, so it never relabels one.
    */
-  private async foldSteerResult(threadId: string, line: SteerResultThreadLine): Promise<{ changed: boolean; waiting: boolean }> {
+  private async foldSteerResult(threadId: string, jobId: string, line: SteerResultThreadLine): Promise<{ changed: boolean; waiting: boolean }> {
     const db = this.prisma.client;
-    const message = await db.chatMessage.findUnique({ where: { id: line.messageId }, select: { id: true, threadId: true, status: true } });
-    if (!message || message.threadId !== threadId || message.status !== 'steering') return { changed: false, waiting: false };
-    await db.chatMessage.update({ where: { id: message.id }, data: { status: line.applied ? 'steered' : 'waiting' } });
+    const message = await db.chatMessage.findUnique({
+      where: { id: line.messageId },
+      select: { id: true, threadId: true, status: true, batchLeadId: true },
+    });
+    if (!message || message.threadId !== threadId) return { changed: false, waiting: false };
+    // A `waiting` message takes the verdict only when the turn applied it: a false verdict says nothing new about one
+    // that is already waiting, and it must not rewind a `steered` or a discarded message either.
+    const takes = message.status === 'steering' || (line.applied && message.status === 'waiting');
+    if (!takes) return { changed: false, waiting: false };
+    const data: { status: string; batchLeadId?: string | null; turnId?: string } = {
+      status: line.applied ? 'steered' : 'waiting',
+    };
+    if (line.applied) {
+      if (message.batchLeadId !== null) data.batchLeadId = null;
+      else await this.handOverBatchLead(threadId, message.id);
+      const turnId = await this.turnOfJob(jobId);
+      if (turnId !== null) data.turnId = turnId;
+    }
+    await db.chatMessage.update({ where: { id: message.id }, data });
     return { changed: true, waiting: !line.applied };
+  }
+
+  /**
+   * US-010 (STEER-BUG-6): a lead that will never run hands its batch on. The lowest-`seq` message still joined to it
+   * becomes the lead of the rest, so the messages behind it are startable by their own next turn instead of following a
+   * lead nothing will start. A message no longer waiting for a turn (`steered`, `complete`, `errored`) is not a
+   * candidate. Caller holds the thread row lock.
+   */
+  private async handOverBatchLead(threadId: string, leadId: string): Promise<void> {
+    const db = this.prisma.client;
+    const joined = await db.chatMessage.findMany({
+      where: { threadId, batchLeadId: leadId, status: { in: [...THREAD_BATCH_JOINED_STATUSES] } },
+      orderBy: { seq: 'asc' },
+      select: { id: true },
+    });
+    const [next, ...rest] = joined;
+    if (!next) return;
+    await db.chatMessage.updateMany({ where: { id: next.id, batchLeadId: leadId }, data: { batchLeadId: null } });
+    if (rest.length === 0) return;
+    await db.chatMessage.updateMany({
+      where: { id: { in: rest.map(({ id }) => id) }, batchLeadId: leadId },
+      data: { batchLeadId: next.id },
+    });
+  }
+
+  /** US-010 (STEER-BUG-3): the turn an applied steer was folded into — the newest assistant message of this job. */
+  private async turnOfJob(jobId: string): Promise<string | null> {
+    const message = await this.prisma.client.chatMessage.findFirst({
+      where: { jobId, role: 'assistant' },
+      orderBy: { seq: 'desc' },
+      select: { turnId: true },
+    });
+    return message?.turnId ?? null;
   }
 
   /** Folds one assistant-side line. Returns 1 when the line is bad (unknown or duplicate turn), else 0. */

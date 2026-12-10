@@ -3,6 +3,7 @@ import { ForbiddenAppException } from '@nathapp/nestjs-common';
 import { Prisma } from '../../generated/prisma/client';
 import { withCommittedEffects } from '../../common/committed-effects';
 import { ThreadEventBus } from '../../live/thread-event-bus';
+import { mockPermissionService } from '../../common/test-helpers/global-stubs.module';
 import { ApprovalPending } from '../../approvals/route/approval-pending';
 import { ApprovalCommandRegistry } from '../../approvals/approval-command.registry';
 import { ThreadsController } from './threads.controller';
@@ -34,7 +35,7 @@ function fixture() {
   const bus = new ThreadEventBus();
   const publish = vi.spyOn(bus, 'publish');
   const tx = { run: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
-  const repo = new PrismaChatThreadRepository(prisma as never, jobs as never, tx as never, {} as never, {} as never, notifier as never, { snapshot: async () => ({ match: () => null }) } as never, { threadsEnabled: true, runnerOfflineSec: 120 } as never, audit as never, bus);
+  const repo = new PrismaChatThreadRepository(prisma as never, jobs as never, tx as never, {} as never, {} as never, notifier as never, { snapshot: async () => ({ match: () => null }) } as never, { threadsEnabled: true, runnerOfflineSec: 120 } as never, audit as never, bus, mockPermissionService);
   const permissions = { can: vi.fn().mockResolvedValue({ allowed: true }) };
   const service = new ThreadsService(repo, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, permissions as never, { queuedVerdict: vi.fn() } as never);
   const change = (mode: ThreadMode = 'ask', who = principal) => service.changeMode('P', 'T', who, mode);

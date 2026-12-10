@@ -43,6 +43,8 @@ import type { ChatThreadKind, ThreadAction, ThreadMode, ThreadBackend, ThreadIma
 import { THREAD_LIMITS } from '../common/thread-jobs';
 import { waitingBatch } from './thread-waiting-batch';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { PermissionService } from '../../permissions/permission.service';
+import type { PrincipalRef } from '../../permissions/permissions.types';
 import { threadAuditKey } from './thread-audit';
 import { readApprovalDecision } from './thread-decision';
 
@@ -158,6 +160,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     @Inject(FLEET_CFG) private readonly config: ConfigType<typeof fleetConfig>,
     private readonly audit: AuditRecorder,
     private readonly threadEvents: ThreadEventBus,
+    private readonly permissions: PermissionService,
     private readonly emitter?: EventEmitter2,
   ) {}
 
@@ -1086,6 +1089,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   ): Promise<{ kind: 'started'; changed: string[]; notifyRunnerId: string | null; placeJobId: string | null }> {
     const [lead, ...joined] = batch.messages;
     if (!lead) return { kind: 'started', changed: [], notifyRunnerId: null, placeJobId: null };
+    // STEER-SEC-1: the turn runs as the lead's author, so their key is re-checked before anything is written. A throw
+    // here rolls this transaction back and the caller's refusal path errors every message of the batch.
+    await this.assertBatchAuthorMaySend(thread, lead);
     await this.prisma.client.chatMessage.updateMany({ where: { id: lead.id, status: 'waiting' }, data: { status: 'pending' } });
     if (joined.length > 0) {
       await this.prisma.client.chatMessage.updateMany({
@@ -1101,6 +1107,40 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       workspace: thread.kind === 'WORKSPACE',
     });
     return { kind: 'started', changed: batch.messages.map((message) => message.id), ...dispatched };
+  }
+
+  /**
+   * STEER-SEC-1: the batch is dispatched as its lead's stored author — the turn's job names them as requester and its
+   * tools check their keys — so the author's own send key is re-checked here, not the key of whoever happened to send
+   * an earlier message. A role revoked, or a project they left, since the message was stored must not keep starting
+   * turns for them.
+   *
+   * A project thread asks for `thread.message.send` in the project (the route's own key). A workspace thread asks for
+   * `thread.workspace.message.send` *and* that the author is still the thread's creator: the workspace scope is the
+   * creator's own thread, so an author who no longer owns it may not run a turn on it. The stored principal type is
+   * part of the identity, exactly as the send rule reads it.
+   *
+   * Both questions are the key's, not a row's: `canHoldKey` answers a holder of `X` or `X.own` (the developer's
+   * `thread.*.own`), which is what the route guard accepts before the service compares the row.
+   */
+  private async assertBatchAuthorMaySend(
+    thread: { projectId: string; kind: string | null; createdById: string; createdByType: string | null },
+    lead: { authorUserId: string | null; authorType?: string | null },
+  ): Promise<void> {
+    const author: PrincipalRef | null = lead.authorUserId === null ? null : { type: authorTypeOf(lead), id: lead.authorUserId };
+    const allowed = author !== null && await this.batchAuthorHoldsSend(thread, author);
+    if (!allowed) throw new ForbiddenAppException({}, 'permissions');
+  }
+
+  private async batchAuthorHoldsSend(
+    thread: { projectId: string; kind: string | null; createdById: string; createdByType: string | null },
+    author: PrincipalRef,
+  ): Promise<boolean> {
+    if (mapThreadKind(thread.kind) !== 'WORKSPACE') {
+      return this.permissions.canHoldKey(author, 'thread.message.send', { projectId: thread.projectId });
+    }
+    if (thread.createdById !== author.id || (thread.createdByType ?? 'USER') !== author.type) return false;
+    return this.permissions.canHoldKey(author, 'thread.workspace.message.send', { projectId: thread.projectId });
   }
 
   /**
