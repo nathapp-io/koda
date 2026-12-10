@@ -3,7 +3,7 @@
   "feature": "pr-commands-and-review-fixes",
   "branchName": "feat/pr-commands-and-review-fixes",
   "createdAt": "2026-12-10T04:19:20.992Z",
-  "updatedAt": "2026-12-10T08:23:45.787Z",
+  "updatedAt": "2026-12-10T08:46:24.120Z",
   "userStories": [
     {
       "id": "US-001",
@@ -848,14 +848,17 @@
         "cancellation"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Per-session steer lifecycle and cancellation through credentialed push/PR paths require strict security-isolated tests."
+        "reasoning": "Per-session steer lifecycle and cancellation through credentialed push/PR paths require strict security-isolated tests.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/runner/src/thread/cost-estimate.ts",
@@ -881,7 +884,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "24cd561614c37aaefbc26a052c43d54ba392f5d3"
     },
     {
       "id": "US-015",
