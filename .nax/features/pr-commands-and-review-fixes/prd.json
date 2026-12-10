@@ -3,7 +3,7 @@
   "feature": "pr-commands-and-review-fixes",
   "branchName": "feat/pr-commands-and-review-fixes",
   "createdAt": "2026-12-10T04:19:20.992Z",
-  "updatedAt": "2026-12-10T07:32:36.376Z",
+  "updatedAt": "2026-12-10T08:02:49.697Z",
   "userStories": [
     {
       "id": "US-001",
@@ -716,14 +716,17 @@
         "approvals"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "expert",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Cross-cutting session/access-control mutation combines approval replay, lock order, cancellation races, DTO eligibility and persistence migration."
+        "reasoning": "Cross-cutting session/access-control mutation combines approval replay, lock order, cancellation races, DTO eligibility and persistence migration.",
+        "initialComplexity": "expert",
+        "modelTier": "powerful",
+        "initialModelTier": "powerful"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/threads.service.ts",
@@ -758,7 +761,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "d5b3be2391432928d0104c643322a66809f0d0db"
     },
     {
       "id": "US-013",
