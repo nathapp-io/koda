@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { ApiError, extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
+import { pendingApproval } from '~/lib/approval-requests'
+import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 import SettingsDangerZoneCard from '~/components/SettingsDangerZoneCard.vue'
 import SettingsWebCard from '~/components/SettingsWebCard.vue'
 import SettingsMcpCard from '~/components/SettingsMcpCard.vue'
@@ -22,6 +24,15 @@ interface VcsConnection {
 const route = useRoute()
 const router = useRouter()
 const slug = route.params.project as string
+
+/**
+ * pr-commands US-017 (PUBLISH-ENH-1), branch fix B4: the project PATCH that saves the switch requires
+ * `project.update`, so the control is gated on that key — read from `useProjectPermissions(slug)`, never from a role
+ * name, so a custom role that grants it works and a read-only member sees the stored value without being able to
+ * change it. The gate only disables the control; an API refusal is still surfaced through `extractApiError`.
+ */
+const { permissions } = useProjectPermissions(slug)
+const canUpdateProject = computed(() => permissions.value.has('project.update'))
 
 // R3-46: the open tab lives in the URL (`?tab=members`), so a tab can be linked and survives a reload.
 const activeTab = computed(() => settingsTab(route.query?.tab))
@@ -122,14 +133,24 @@ const { data: projectData, pending: loadingProject, error: projectError, refresh
  * did not send it. Changing the switch saves it straight away through the same project update call the details card
  * uses, then re-reads the project so the switch shows what was stored: a refused save toasts `extractApiError` and
  * leaves the switch on the server's answer instead of a value the browser invented.
+ *
+ * branch fix B5: that route is approval-gated, so a 202 answers with an `ApprovalRequestSummary` rather than a saved
+ * project. Nothing has changed in that case — the switch stays on the stored value and the page says the change waits
+ * for approval, naming the request, instead of toasting an update that did not happen.
  */
 const threadPrKodaLink = computed(() => projectData.value?.threadPrKodaLink ?? true)
 const savingThreadPrLink = ref(false)
+const threadPrNotice = ref('')
 async function onThreadPrKodaLinkChange(value: boolean): Promise<void> {
-  if (savingThreadPrLink.value || projectData.value === null || threadPrKodaLink.value === value) return
+  if (savingThreadPrLink.value || !canUpdateProject.value || projectData.value === null || threadPrKodaLink.value === value) return
   savingThreadPrLink.value = true
+  threadPrNotice.value = ''
   try {
-    await $api.patch(apiPath`/projects/${slug}`, { threadPrKodaLink: value })
+    const result = await $api.patch<ProjectDetails | ApprovalRequestSummary>(apiPath`/projects/${slug}`, { threadPrKodaLink: value })
+    if (pendingApproval(result, 'project.update')) {
+      threadPrNotice.value = t('projects.settings.threadPrPending', { id: result.id })
+      return
+    }
     toast.success(t('projects.settings.updated'))
     await refreshProject()
   } catch (err) {
@@ -203,11 +224,24 @@ async function onThreadPrKodaLinkChange(value: boolean): Promise<void> {
               id="project-thread-pr-koda-link"
               data-testid="project-thread-pr-koda-link"
               :checked="threadPrKodaLink"
-              :disabled="savingThreadPrLink"
+              :disabled="savingThreadPrLink || !canUpdateProject"
               @update:checked="onThreadPrKodaLinkChange"
             />
             <Label for="project-thread-pr-koda-link">{{ t('projects.settings.threadPrLabel') }}</Label>
           </div>
+          <!-- branch fix B4: the switch needs project.update; a viewer without it still reads the stored value. -->
+          <p v-if="!canUpdateProject" class="text-xs text-muted-foreground" data-testid="project-thread-pr-read-only">
+            {{ t('projects.settings.threadPrReadOnly') }}
+          </p>
+          <!-- branch fix B5: an approval-gated save stored nothing, so the page says so and names the request. -->
+          <p
+            v-if="threadPrNotice"
+            class="text-xs text-muted-foreground"
+            role="status"
+            data-testid="project-thread-pr-pending"
+          >
+            {{ threadPrNotice }}
+          </p>
         </div>
         <SettingsMcpCard v-if="projectData" :slug="slug" />
         <SettingsDangerZoneCard v-if="projectData" :project="projectData" />

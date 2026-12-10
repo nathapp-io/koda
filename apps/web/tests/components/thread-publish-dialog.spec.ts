@@ -121,6 +121,17 @@ describe('US-011 ThreadPublishDialog', () => {
     app.unmount()
   })
 
+  // branch fix B8: `null` is "no runner pinned", not "an outdated runner" — the reason must say which, so the person
+  // is not told a version they cannot update is the problem.
+  test('AC-12: an unpinned thread (null capability) gives its own reason, not the outdated-runner one', () => {
+    const app = mount(thread({ publishPrSupported: null }))
+    const reason = app.one('[data-testid="thread-publish-open-pr-reason"]')
+    expect(reason).toBeDefined()
+    expect(reason ? app.textOf(reason) : '').toContain('fleet.threads.handoff.publishDialog.openPrNoRunner')
+    expect(reason ? app.textOf(reason) : '').not.toContain('fleet.threads.handoff.publishDialog.openPrUnsupported')
+    app.unmount()
+  })
+
   test('AC-12: the switch follows the thread when the capability changes under an open dialog', async () => {
     const app = mount(thread({ publishPrSupported: true }))
     expect(app.one('[data-testid="thread-publish-open-pr"]')?.props.checked).toBe(true)

@@ -442,6 +442,8 @@
       "threadPrTitle": "Thread pull requests",
       "threadPrLabel": "Link to koda in thread PRs",
       "threadPrHint": "Add a koda link to the body of the pull requests a thread opens.",
+      "threadPrReadOnly": "You do not have permission to change this setting.",
+      "threadPrPending": "This change is waiting for approval (request {id}). The setting has not changed until then.",
       "web": {
         "title": "Web access",
         "description": "Web search applies to native threads only.",
@@ -1627,10 +1629,10 @@
         "assistant": "Assistant",
         "discard": "Discard",
         "discardPendingApproval": "Discard pending approval: {id}",
+        "steeredMark": "Steered",
         "state": {
           "steering": "Steering…",
           "steered": "Steered the turn",
-          "steeredMark": "Steered",
           "waiting": "Waiting for this turn to end",
           "discarded": "Discarded"
         }
@@ -1676,7 +1678,7 @@
       "handoff": {
         "actions": { "publish": "Publish", "plan": "Plan", "run": "Run", "discard": "Discard", "submit": "Submit" },
         "blocked": { "nothingToPublish": "Nothing to publish", "turnRunning": "A turn is running", "handoffBusy": "A handoff is already running", "notPublished": "Publish the spec first", "sessionActive": "A thread job is active", "notPlanned": "Plan the spec first", "planNotCompleted": "The plan has not completed" },
-        "publishDialog": { "title": "Publish thread changes", "confirm": "Publish", "noPaths": "The session's own changes to the worktree are committed with this publish.", "openPr": "Push and open a draft PR", "openPrExisting": "Push to the draft PR", "openPrUnsupported": "This thread's runner cannot open a draft PR: it is outdated. Publishing only pushes the commit." },
+        "publishDialog": { "title": "Publish thread changes", "confirm": "Publish", "noPaths": "The session's own changes to the worktree are committed with this publish.", "openPr": "Push and open a draft PR", "openPrExisting": "Push to the draft PR", "openPrUnsupported": "This thread's runner cannot open a draft PR: it is outdated. Publishing only pushes the commit." , "openPrNoRunner": "This thread is not pinned to a runner, so publishing cannot open a draft PR." },
         "planDialog": { "title": "Plan this thread" },
         "runDialog": { "title": "Run this thread" },
         "discardDialog": { "title": "Discard unpublished changes?", "body": "Discard the unpublished changes from this stale session?", "confirm": "Discard" },

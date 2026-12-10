@@ -1,4 +1,4 @@
-import { buildMoveHandoff, THREAD_MOVE_HANDOFF_MAX_CHARS, THREAD_MOVE_HANDOFF_MESSAGE_MAX_CHARS } from './thread-move-handoff';
+import { buildMoveHandoff, moveHandoffFilled, THREAD_MOVE_HANDOFF_MAX_CHARS, THREAD_MOVE_HANDOFF_MESSAGE_MAX_CHARS } from './thread-move-handoff';
 
 type Message = { role: string; status: string; content: string };
 const message = (role: string, content: string, status = 'complete'): Message => ({ role, content, status });
@@ -26,5 +26,26 @@ describe('buildMoveHandoff', () => {
   });
   it('AC-7: emits only the header when no messages are eligible', () => {
     expect(buildMoveHandoff([])).toBe(header);
+  });
+});
+
+/**
+ * branch fix M1: the fresh-session send reads the thread newest first and stops as soon as the handoff is full, so the
+ * pure half has to answer that question without the caller holding the whole transcript.
+ */
+describe('moveHandoffFilled', () => {
+  it('AC-5 (M1): is false while the messages read so far still fit the total bound', () => {
+    expect(moveHandoffFilled([message('user', 'short')])).toBe(false);
+  });
+
+  it('AC-5 (M1): is true once a message would no longer fit, exactly where the scan stops', () => {
+    const messages = Array.from({ length: 10 }, (_, i) => message('user', String(9 - i).repeat(4000)));
+    expect(moveHandoffFilled(messages)).toBe(true);
+    // The same page the scan refuses to extend: everything it kept is what `buildMoveHandoff` renders.
+    expect(buildMoveHandoff(messages)).toContain('[user] ' + '9'.repeat(THREAD_MOVE_HANDOFF_MESSAGE_MAX_CHARS));
+  });
+
+  it('AC-2 (M1): ineligible messages neither fill the budget nor hide it', () => {
+    expect(moveHandoffFilled([message('user', 'x'.repeat(4000), 'errored'), message('system', 'y'.repeat(4000))])).toBe(false);
   });
 });

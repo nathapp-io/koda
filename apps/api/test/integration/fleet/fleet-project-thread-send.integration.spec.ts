@@ -17,6 +17,8 @@ import { enrollRunner, FLEET_CAPS, FleetHttpWorld, seedFleetHttpWorld } from '..
 import { expectBindingOnlyFixtures, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { putThreadLines } from '../../helpers/thread-fixtures';
 import { buildMoveHandoff } from '../../../src/fleet/threads/thread-move-handoff';
+import { buildProjectThreadInstructions, renderBriefBlock } from '../../../src/fleet/threads/thread-instructions';
+import type { ThreadSkillSource } from '../../../src/skills/skill-catalog.domain';
 import { expectGuardActive, fixtureDb } from '../../helpers/action-context';
 
 // The nax sandbox withholds host Postgres/Docker.
@@ -317,13 +319,26 @@ describeIntegration('fleet project thread send (PG, US-004)', () => {
     expect(nextTurn.instructions).toBe(firstTurn.instructions);
   });
 
-  it('US-013 AC-13: a new thread first send has no resume or handoff', async () => {
+  it('US-013 AC-13: a new thread first send carries exactly the base instructions, with no resume or handoff', async () => {
     const project = await seedTwoRepoProject();
     const threadId = await createProjectThread(project.slug, 'First session');
     await send(project.slug, threadId, `first-${++seq}`).expect(201);
     const job = await prisma.fleetJob.findFirstOrThrow({ where: { threadId, command: 'THREAD' } });
     const turn = await prisma.fleetThreadTurn.findUniqueOrThrow({ where: { jobId: job.id } });
+    // The expected value is built from the fixture rows, not read back from the turn: an empty string, or an
+    // instruction the story wrote, would satisfy `not.toContain` checks while breaking the agent's whole prompt.
+    const [thread, projectRow] = await Promise.all([
+      prisma.chatThread.findUniqueOrThrow({ where: { id: threadId }, select: { skills: true } }),
+      prisma.project.findUniqueOrThrow({ where: { id: project.projectId }, select: { slug: true, brief: true } }),
+    ]);
+    const base = buildProjectThreadInstructions({
+      project: projectRow.slug,
+      skills: thread.skills as unknown as ThreadSkillSource[],
+      // The seeded repos carry no GitHub installation, so the repository section is its fixed unavailable line.
+      brief: renderBriefBlock({ brief: projectRow.brief, repoContext: 'Repository context: unavailable (no installation)' }),
+    });
     expect(turn.resume).toBe(false);
+    expect(turn.instructions).toBe(base);
     expect(turn.instructions).not.toContain('This thread continues in a fresh session');
     expect(turn.instructions).not.toContain('[user] Which tickets are blocked?');
   });

@@ -3,6 +3,7 @@ import * as Vue from 'vue'
 import { ref, computed, watch, nextTick } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { uiStubs, enI18n, toastRecorder } from '../helpers/fleet-harness'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 import * as apiModule from '../../composables/useApi'
 
 const settingsPage = webFile('pages', '[project]', 'settings.vue')
@@ -75,6 +76,8 @@ function mountSettings() {
       useApi: () => ({ $api: { get: jest.fn(async () => ({})) } }),
       useI18n: () => enI18n(),
       useAppToast: () => toastRecorder(),
+      // The page gates the thread PR-link switch on `project.update`; this spec asserts other tabs, so it holds no key.
+      useProjectPermissions: () => projectPermissionsStub([]),
       useAsyncData: () => ({ data: ref(null), pending: ref(false), error: ref(null), refresh: jest.fn() }),
     },
   })

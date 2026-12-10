@@ -15,6 +15,15 @@ const supportsPr = computed(() => props.thread.publishPrSupported === true)
 const openPr = ref(supportsPr.value)
 const showOpenPr = computed(() => props.thread.kind === 'REPO' && (props.thread.mode === 'ask' || props.thread.mode === 'full'))
 watch(supportsPr, (supported) => { openPr.value = supported })
+/**
+ * branch fix B8: the switch is locked off for two different reasons, and they are not the same answer. `false` means
+ * the pinned runner reported no `threadPublishPr` capability (it is outdated); `null` means no runner is pinned at all
+ * (`publishPrSupported` is null when the thread carries no runner), so nothing is known about a runner's version and
+ * saying "it is outdated" would be false.
+ */
+const unsupportedReasonKey = computed(() => props.thread.publishPrSupported === false
+  ? 'fleet.threads.handoff.publishDialog.openPrUnsupported'
+  : 'fleet.threads.handoff.publishDialog.openPrNoRunner')
 </script>
 <template>
   <Dialog :open="props.open" @update:open="emit('update:open',$event)">
@@ -27,8 +36,8 @@ watch(supportsPr, (supported) => { openPr.value = supported })
         <Switch id="thread-publish-open-pr" data-testid="thread-publish-open-pr" :checked="openPr" :disabled="!supportsPr" @update:checked="openPr = $event" />
         <label id="thread-publish-open-pr-label" data-testid="thread-publish-open-pr-label" for="thread-publish-open-pr">{{ t(props.thread.prUrl ? 'fleet.threads.handoff.publishDialog.openPrExisting' : 'fleet.threads.handoff.publishDialog.openPr') }}</label>
       </div>
-      <!-- The switch is locked off on an outdated (or unpinned) runner: say why instead of leaving it silently dead. -->
-      <p v-if="showOpenPr && !supportsPr" class="text-xs text-muted-foreground" data-testid="thread-publish-open-pr-reason">{{ t('fleet.threads.handoff.publishDialog.openPrUnsupported') }}</p>
+      <!-- The switch is locked off on a runner that cannot open a PR, or on none at all: say which, instead of leaving it silently dead. -->
+      <p v-if="showOpenPr && !supportsPr" class="text-xs text-muted-foreground" data-testid="thread-publish-open-pr-reason">{{ t(unsupportedReasonKey) }}</p>
       <DialogFooter><Button type="button" data-testid="thread-publish-confirm" @click="emit('confirm', { openPr: showOpenPr && openPr })">{{ t('fleet.threads.handoff.publishDialog.confirm') }}</Button></DialogFooter>
     </DialogContent>
   </Dialog>

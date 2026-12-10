@@ -209,7 +209,13 @@ describe('Fleet locale parity (en and zh)', () => {
   test('the thread refusal keys cover exactly the ThreadSendRefusal values in both locales (US-007)', () => {
     // thread-steer US-007 adds `inputQueueFull`; the other eight stay unchanged and `turnRunning` stays in the set
     // even though the composer no longer derives it (the API still answers it from the send rules).
-    const refusalKeys = ['disabled', 'archived', 'costCap', 'budgetPaused', 'runnerOffline', 'runnerOutdated', 'closing', 'turnRunning', 'inputQueueFull']
+    const wireRefusalKeys = ['disabled', 'archived', 'costCap', 'budgetPaused', 'runnerOffline', 'runnerOutdated', 'closing', 'turnRunning', 'inputQueueFull']
+    // pr-commands US-010/US-016 (STEER-SEC-1, STEER-BUG-4) adds the two keys the transcript renders instead of the
+    // composer: `permissions` is the wire `errorReason` of a refused waiting batch, `couldNotSend` the web-only
+    // fallback for an unknown reason. Both live in the same `fleet.threads.refusal` subtree, so the exact-keys
+    // check pins them beside the send refusals rather than excluding them.
+    const messageRefusalKeys = ['permissions', 'couldNotSend']
+    const refusalKeys = [...wireRefusalKeys, ...messageRefusalKeys]
     for (const locale of [en, zh]) {
       const refusal = at(locale, 'fleet.threads.refusal') as Tree | undefined
       expect(Object.keys(refusal ?? {}).sort()).toEqual([...refusalKeys].sort())

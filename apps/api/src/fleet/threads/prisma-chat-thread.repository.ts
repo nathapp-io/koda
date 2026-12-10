@@ -11,7 +11,7 @@ import { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { FLEET_CFG, fleetConfig } from '../../config/fleet.config';
 import { EMAIL_CFG, type IEmailConfig } from '../../config/email.config';
 import { buildThreadPrBody } from './thread-pr-body';
-import { buildMoveHandoff } from './thread-move-handoff';
+import { buildMoveHandoff, moveHandoffFilled, THREAD_MOVE_HANDOFF_PAGE_SIZE, type MoveHandoffMessage } from './thread-move-handoff';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { ForbiddenAppException, AppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
@@ -51,6 +51,9 @@ import { readApprovalDecision } from './thread-decision';
 
 /** The states a thread's current job is no longer live in (job-state.ts owns these). Prisma's `notIn` wants a mutable list. */
 const TERMINAL_JOB_STATES: string[] = ['COMPLETED', 'FAILED', 'CANCELLED', 'CRASHED', 'ESCALATED'];
+
+/** branch fix M1: how many pages of `THREAD_MOVE_HANDOFF_PAGE_SIZE` one handoff read may walk (1000 messages). */
+const THREAD_MOVE_HANDOFF_MAX_PAGES = 20;
 
 /** A stored `PROJECT` or `WORKSPACE` reads as itself; anything else (missing on old rows, or unknown) is a REPO thread. */
 const mapThreadKind = (kind: string | null | undefined): ChatThreadKind =>
@@ -1465,6 +1468,35 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     });
   }
 
+  /**
+   * branch fix M1: the conversation a fresh session's handoff carries (US-013), read newest first and only as far back
+   * as the handoff can hold. One page at a time, stopping as soon as `moveHandoffFilled` says the budget is spent, so a
+   * long thread costs the handoff's own limit instead of its whole transcript in one query. The page count is capped as
+   * well: a thread whose newest messages are all tiny would otherwise be walked to its start.
+   */
+  private async moveHandoffMessages(threadId: string): Promise<MoveHandoffMessage[]> {
+    const messages: MoveHandoffMessage[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < THREAD_MOVE_HANDOFF_MAX_PAGES; page += 1) {
+      const rows = await this.prisma.client.chatMessage.findMany({
+        where: { threadId, role: { in: ['user', 'assistant'] }, status: { in: ['complete', 'steered'] } },
+        orderBy: { seq: 'desc' },
+        take: THREAD_MOVE_HANDOFF_PAGE_SIZE,
+        select: { id: true, role: true, status: true, content: true },
+        ...(cursor === null ? {} : { cursor: { id: cursor }, skip: 1 }),
+      });
+      messages.push(...rows);
+      if (rows.length < THREAD_MOVE_HANDOFF_PAGE_SIZE || moveHandoffFilled(messages)) return messages;
+      const next = rows[rows.length - 1]?.id;
+      if (next === undefined) return messages;
+      cursor = next;
+      if (page === THREAD_MOVE_HANDOFF_MAX_PAGES - 1) {
+        this.logger.warn(`thread ${threadId} handoff read stopped after ${THREAD_MOVE_HANDOFF_MAX_PAGES} pages`);
+      }
+    }
+    return messages;
+  }
+
   private async createThreadJob(thread: Prisma.ChatThreadGetPayload<object>, action: ThreadAction, message: ChatMessageRecord | undefined, repoContext: string | undefined, requester: { id: string; type: ActorType }, publishPr?: { openPr: true; prBody: string }) {
     const skills = thread.skills as unknown as ThreadSkillSource[];
     const backend = thread.backend as unknown as ThreadBackend;
@@ -1472,9 +1504,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     const previousSession = action === 'SESSION' ? await this.prisma.client.fleetThreadTurn.findFirst({ where: { threadId: thread.id, action: 'SESSION' }, select: { jobId: true } }) : null;
     const fresh = action === 'SESSION' && previousSession !== null && thread.runnerId === null;
     const instructions = fresh
-      ? `${target.instructions}\n\n${buildMoveHandoff(await this.prisma.client.chatMessage.findMany({
-        where: { threadId: thread.id }, orderBy: { seq: 'desc' }, select: { role: true, status: true, content: true },
-      }))}`
+      ? `${target.instructions}\n\n${buildMoveHandoff(await this.moveHandoffMessages(thread.id))}`
       : target.instructions;
     const remaining = new Prisma.Decimal(thread.maxCostUsd).minus(cappedSpendUsd(thread.costUsd, thread.estimatedCostUsd));
     let job;

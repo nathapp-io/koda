@@ -21,7 +21,7 @@ function mountMessage(
   value: ChatMessageDto,
   i18n: () => { t: (key: string, named?: Record<string, unknown>) => string; te?: (key: string) => boolean } = () => i18nStub(),
   /** branch fix B5: what the page resolved about this viewer; absent, the standalone mount shows the control. */
-  authority: { canDiscard?: boolean } = {},
+  authority: { canDiscard?: boolean; steered?: boolean } = {},
 ) {
   return mountSfc(componentFile, {
     props: { message: value, ...authority }, components: uiStubs,
@@ -211,6 +211,29 @@ describe('US-007 thread-steer: message states', () => {
     const app = mountMessage(message({ role: 'user', status: 'complete' }), () => enI18n())
 
     expect(app.one('[data-testid="thread-message-state"]')).toBeUndefined()
+    app.unmount()
+  })
+})
+
+/**
+ * pr-commands US-016 (STEER-BUG-3): the transcript marks a steered message that the timeline placed inside the turn it
+ * changed. The mark's copy comes from the real English bundle — a literal key lookup the used-keys-exist spec sees, so
+ * the assertion here is the rendered text, not just the element.
+ */
+describe('US-016 steered placement mark', () => {
+  test('US-016 AC-6: the mark renders the translated Steered text', () => {
+    const app = mountMessage(message({ role: 'user', status: 'steered' }), () => enI18n(), { steered: true })
+
+    const mark = app.one('[data-testid="thread-steered-mark"]')
+    expect(mark).toBeDefined()
+    expect(mark === undefined ? '<no mark>' : app.textOf(mark)).toBe('Steered')
+    app.unmount()
+  })
+
+  test('US-016 AC-6: a message the timeline did not place in a turn carries no mark', () => {
+    const app = mountMessage(message({ role: 'user', status: 'steered' }), () => enI18n())
+
+    expect(app.one('[data-testid="thread-steered-mark"]')).toBeUndefined()
     app.unmount()
   })
 })

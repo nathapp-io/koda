@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
+import { ConflictAppException } from '../../../src/common/exceptions/conflict-app.exception';
 import messages from '../../../src/i18n/en/threads.json';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { resetDb } from '../../helpers/reset-db';
@@ -15,12 +16,16 @@ import { FleetJobsService } from '../../../src/fleet/jobs/fleet-jobs.service';
 import { ThreadEventBus } from '../../../src/live/thread-event-bus';
 import { ProjectEventBus } from '../../../src/live/project-event-bus';
 import { insertRunner, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
+import { createTestPrismaClient } from '../../helpers/test-prisma';
+import type { PrismaClient } from '../../../src/generated/prisma/client';
 
 const describeDb = canRunDbTests() ? describe : describe.skip;
 
 describeDb('manual thread move (HTTP + Postgres)', () => {
   let app: NathApplication;
   let db: ReturnType<typeof fixtureDb>;
+  /** D-2: a heartbeat or a turn that starts is its own connection and its own transaction, never the move's. */
+  let recoveryDb: PrismaClient;
   let world: FleetHttpWorld;
   let config: IFleetConfig;
   let saved: Pick<IFleetConfig, 'threadsEnabled' | 'runnerOfflineSec'>;
@@ -82,6 +87,7 @@ describeDb('manual thread move (HTTP + Postgres)', () => {
     await resetDb();
     app = await bootHttpApp({ registrationEnabled: false });
     db = fixtureDb(app);
+    recoveryDb = createTestPrismaClient();
     config = app.get<IFleetConfig>(FLEET_CFG);
     saved = { threadsEnabled: config.threadsEnabled, runnerOfflineSec: config.runnerOfflineSec };
     config.threadsEnabled = true;
@@ -91,40 +97,45 @@ describeDb('manual thread move (HTTP + Postgres)', () => {
   beforeEach(() => resetThrottle(app));
   afterAll(async () => {
     try { await app?.close(); }
-    finally { if (config && saved) Object.assign(config, saved); }
+    finally {
+      if (config && saved) Object.assign(config, saved);
+      await recoveryDb?.$disconnect();
+    }
   });
 
   it.each([
-    { surface: 'project', recovery: 'after preflight' },
-    { surface: 'workspace', recovery: 'after preflight' },
-    { surface: 'project', recovery: 'after cancellation' },
-    { surface: 'workspace', recovery: 'after cancellation' },
-  ])('F1: $surface move refused on runner recovery $recovery preserves queued work', async ({ surface, recovery }) => {
+    { surface: 'project', injected: 'a recovery after the preflight' },
+    { surface: 'workspace', injected: 'a recovery after the preflight' },
+    { surface: 'project', injected: 'a refusal after the cancellation ran' },
+    { surface: 'workspace', injected: 'a refusal after the cancellation ran' },
+  ] as const)('F1: $surface move refused when $injected preserves queued work', async ({ surface, injected }) => {
     const { thread, runner, jobId } = await seed({ workspace: surface === 'workspace', state: 'QUEUED' });
     const repository = app.get<ChatThreadRepository>(CHAT_THREAD_REPOSITORY, { strict: false });
     const jobs = app.get(FleetJobsService);
-    const recover = async () => { await db.runner.update({ where: { id: runner.id }, data: { lastSeenAt: new Date(), enabled: true } }); };
     const eligibility = repository.moveEligibility.bind(repository);
     const cancel = jobs.cancelBeforeRunner.bind(jobs);
     const threadPublish = vi.spyOn(app.get(ThreadEventBus), 'publish');
     const projectPublish = vi.spyOn(app.get(ProjectEventBus), 'publish');
     const eligibilitySpy = vi.spyOn(repository, 'moveEligibility');
     const cancelSpy = vi.spyOn(jobs, 'cancelBeforeRunner');
-    if (recovery === 'after preflight') {
+    const recovery = injected === 'a recovery after the preflight';
+    if (recovery) {
       eligibilitySpy.mockImplementationOnce(async (...args) => {
         const result = await eligibility(...args);
-        // A real runner heartbeat lands after the read-only preflight, before mutation begins.
-        await recover();
+        // A real heartbeat during the read-only preflight: its own connection and its own transaction, so it commits
+        // on its own and the move's authoritative check under its runner lock is the one that sees it (D-2).
+        await recoveryDb.runner.update({ where: { id: runner.id }, data: { lastSeenAt: new Date(), enabled: true } });
         return result;
       });
     } else {
       cancelSpy.mockImplementationOnce(async (...args) => {
         const result = await cancel(...args);
         expect(result).toBe(true);
-        // Force the final recheck to refuse after the cancellation's database writes ran.
-        // Those writes must still belong to the move transaction and roll back with it.
-        await recover();
-        return result;
+        // D-2: neither a recovery nor a starting turn can land here — the move holds the runner row and the thread row,
+        // so both wait for its commit instead of joining its transaction. The distinct injected failure is therefore the
+        // one the cancel itself can raise after its writes ran (the shape the post-cancel recheck refuses on): those
+        // writes must belong to the move's transaction and roll back with it.
+        throw new ConflictAppException({}, 'threads.turnRunning');
       });
     }
     try {
@@ -133,7 +144,7 @@ describeDb('manual thread move (HTTP + Postgres)', () => {
         if (surface === 'project') return app.get(ThreadsService).move(world.projectId, thread.id, world.ids.dev);
         const principal = await app.get(ActorPrincipalLoader).forContext();
         return app.get(WorkspaceThreadsService).move(principal, thread.id);
-      })).rejects.toMatchObject({ prefix: 'threads.runnerStillOnline', httpStatus: 409 });
+      })).rejects.toMatchObject({ prefix: recovery ? 'threads.runnerStillOnline' : 'threads.turnRunning', httpStatus: 409 });
       expect(await jobState(jobId)).toBe('QUEUED');
       expect(await stored(thread.id)).toMatchObject({ runnerId: runner.id, movedAt: null, movedAfterSeq: null });
       const rows = await db.chatMessage.findMany({ where: { threadId: thread.id }, take: 10 });
@@ -142,7 +153,9 @@ describeDb('manual thread move (HTTP + Postgres)', () => {
       expect(await db.auditEntry.count({ where: { resourceId: thread.id } })).toBe(0);
       expect(threadPublish).not.toHaveBeenCalled();
       expect(projectPublish).not.toHaveBeenCalled();
-      if (recovery === 'after preflight') expect(cancelSpy).not.toHaveBeenCalled();
+      // The recovery case never reaches the cancel; the rollback case proves the cancellation's own writes (job state,
+      // messages, its audit row) were the move transaction's, because the refusal undid all of them.
+      if (recovery) expect(cancelSpy).not.toHaveBeenCalled();
       else expect(cancelSpy).toHaveBeenCalledTimes(1);
     } finally {
       eligibilitySpy.mockRestore();

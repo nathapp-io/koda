@@ -4,7 +4,7 @@ import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, settingsPageCardsStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import type { ToastRecorder } from '../helpers/fleet-harness'
-import { fakeAsyncData } from '../helpers/permission-nav'
+import { fakeAsyncData, projectPermissionsStub } from '../helpers/permission-nav'
 import { ApiError, extractApiError } from '../../composables/useApi'
 
 /**
@@ -37,6 +37,13 @@ interface MountOptions {
   project?: Record<string, unknown>
   /** A refusal the PATCH answers with, so the failure path can be observed. */
   patchError?: unknown
+  /** What the PATCH answers with (the saved project by default): a 202 summary exercises the pending path. */
+  patchResult?: unknown
+  /**
+   * The project-scope keys `/me/permissions?project=web` answers. The default is the one key the route needs, which is
+   * what a custom role granting `project.update` alone answers; `[]` is a read-only member.
+   */
+  permissions?: readonly string[]
 }
 
 interface SettingsPage {
@@ -61,7 +68,7 @@ function mountPage(over: MountOptions = {}): SettingsPage {
     return {}
   })
   const patch = over.patchError === undefined
-    ? jest.fn(async () => loaded)
+    ? jest.fn(async () => over.patchResult ?? loaded)
     : jest.fn(async () => { throw over.patchError })
   const toasts = toastRecorder()
   const app = mountSfc(pageFile, {
@@ -75,6 +82,8 @@ function mountPage(over: MountOptions = {}): SettingsPage {
       useApi: () => ({ $api: { get, patch } }),
       useI18n: () => enI18n(),
       useAppToast: () => toasts,
+      // branch fix B4: the switch is gated on `project.update`, read through the real key shape (never a role name).
+      useProjectPermissions: () => projectPermissionsStub(over.permissions ?? ['project.update']),
       useRoute: () => ({ params: { project: 'web' }, query: {} }),
       useRouter: () => ({ replace: jest.fn(async () => undefined) }),
       // Two reads: the VCS connection (not under test, answered empty) and the project itself.
@@ -153,6 +162,105 @@ describe('US-017 AC-14: changing the toggle saves through the project update cal
 
     expect(m.patch).toHaveBeenCalledTimes(1)
     expect(m.toasts.errors).toEqual([extractApiError(refusal)])
+    m.app.unmount()
+  })
+})
+
+/**
+ * branch fix B4 (AC-13): the switch saves through `PATCH /projects/:slug`, which requires `project.update`. The gate
+ * reads that key and no role name, so a custom role granting it alone works and a read-only member cannot attempt the
+ * write — while still reading the stored value.
+ */
+describe('US-017 AC-13: the toggle needs project.update', () => {
+  test('AC-13: a viewer without project.update sees the stored value disabled and a read-only note', async () => {
+    const m = mountPage({ project: { threadPrKodaLink: true }, permissions: [] })
+    await m.settle()
+
+    const node = toggle(m.app)
+    expect(node).toBeDefined()
+    expect(node?.props.checked).toBe(true)
+    expect(node?.props.disabled).toBe(true)
+    expect(m.app.text()).toContain('You do not have permission to change this setting.')
+    m.app.unmount()
+  })
+
+  test('AC-13: a flip attempted without project.update sends no PATCH', async () => {
+    const m = mountPage({ project: { threadPrKodaLink: true }, permissions: [] })
+    await m.settle()
+
+    flip(m.app, false)
+    await m.settle()
+
+    expect(m.patch).not.toHaveBeenCalled()
+    expect(m.toasts.successes).toEqual([])
+    expect(toggle(m.app)?.props.checked).toBe(true)
+    m.app.unmount()
+  })
+
+  test('AC-13: a custom role holding project.update alone leaves the toggle usable', async () => {
+    // The keys, not the role: `project.update` is the only key this control asks for, so a role that grants only it
+    // (no developer-editor role behind it) unlocks the switch and its save.
+    const m = mountPage({ project: { threadPrKodaLink: true }, permissions: ['project.update'] })
+    await m.settle()
+
+    expect(toggle(m.app)?.props.disabled).toBe(false)
+    expect(m.app.text()).not.toContain('You do not have permission to change this setting.')
+
+    flip(m.app, false)
+    await m.settle()
+
+    expect(m.patch).toHaveBeenCalledWith('/projects/web', { threadPrKodaLink: false })
+    m.app.unmount()
+  })
+})
+
+/**
+ * branch fix B5 (AC-14): the PATCH is approval-gated, so a 202 answers with an `ApprovalRequestSummary` — no project
+ * saved, nothing changed. The page must say so with the request id instead of toasting an update that did not happen.
+ */
+describe('US-017 AC-14: a pending approval is reported as pending, not as saved', () => {
+  const pendingSummary = { id: 'req-1', permissionKey: 'project.update', status: 'pending' }
+
+  test('AC-14: a 202 pending answer shows the pending notice with its request id and no success toast', async () => {
+    const m = mountPage({ project: { threadPrKodaLink: true }, patchResult: pendingSummary })
+    await m.settle()
+
+    flip(m.app, false)
+    await m.settle()
+
+    expect(m.patch).toHaveBeenCalledTimes(1)
+    expect(m.toasts.successes).toEqual([])
+    const notice = m.app.one('[data-testid="project-thread-pr-pending"]')
+    expect(notice).toBeDefined()
+    expect(notice === undefined ? '' : m.app.textOf(notice)).toBe(
+      'This change is waiting for approval (request req-1). The setting has not changed until then.',
+    )
+    m.app.unmount()
+  })
+
+  test('AC-14: a pending answer leaves the switch on the stored value and re-reads nothing', async () => {
+    const m = mountPage({ project: { threadPrKodaLink: true }, patchResult: pendingSummary })
+    await m.settle()
+    const readsAfterMount = m.get.mock.calls.filter(([path]) => path === '/projects/web').length
+
+    flip(m.app, false)
+    await m.settle()
+
+    expect(toggle(m.app)?.props.checked).toBe(true)
+    // No refresh: nothing was stored, so there is nothing new to read back.
+    expect(m.get.mock.calls.filter(([path]) => path === '/projects/web').length).toBe(readsAfterMount)
+    m.app.unmount()
+  })
+
+  test('AC-14: a saved project still toasts the update and shows no pending notice', async () => {
+    const m = mountPage({ project: { threadPrKodaLink: true } })
+    await m.settle()
+
+    flip(m.app, false)
+    await m.settle()
+
+    expect(m.toasts.successes).toEqual(['Project updated successfully'])
+    expect(m.app.one('[data-testid="project-thread-pr-pending"]')).toBeUndefined()
     m.app.unmount()
   })
 })

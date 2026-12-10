@@ -2,6 +2,7 @@ import { describe, expect, jest, test } from '@jest/globals'
 import { defineComponent, h, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { i18nStub, settingsPageCardsStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 import * as apiModule from '../../composables/useApi'
 
 function mountPage() {
@@ -23,6 +24,7 @@ function mountPage() {
     globals: {
       useApi: () => ({ $api: { get: jest.fn(async () => project) } }),
       useI18n: () => i18nStub(), useAppToast: () => toastRecorder(),
+      useProjectPermissions: () => projectPermissionsStub([]),
       useRoute: () => ({ params: { project: 'web' } }), useRouter: () => ({ replace: async () => undefined }),
       useAsyncData: () => {
         count += 1

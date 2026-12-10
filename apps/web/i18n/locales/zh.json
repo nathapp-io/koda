@@ -442,6 +442,8 @@
       "threadPrTitle": "线程 Pull Request",
       "threadPrLabel": "在线程 PR 中链接 koda",
       "threadPrHint": "在线程创建的 Pull Request 正文中加入 koda 链接。",
+      "threadPrReadOnly": "你无权更改此设置。",
+      "threadPrPending": "此更改正在等待审批（请求 {id}）。在此之前该设置保持不变。",
       "web": {
         "title": "网页访问",
         "description": "网页搜索仅适用于原生线程。",
@@ -1627,10 +1629,10 @@
         "assistant": "助手",
         "discard": "丢弃",
         "discardPendingApproval": "丢弃操作待审批：{id}",
+        "steeredMark": "已引导",
         "state": {
           "steering": "正在引导…",
           "steered": "已引导这一轮",
-          "steeredMark": "已引导",
           "waiting": "等待这一轮结束",
           "discarded": "已丢弃"
         }
@@ -1676,7 +1678,7 @@
       "handoff": {
         "actions": { "publish": "发布", "plan": "规划", "run": "运行", "discard": "丢弃", "submit": "提交" },
         "blocked": { "nothingToPublish": "没有可发布的内容", "turnRunning": "有一轮正在运行", "handoffBusy": "交接任务正在运行", "notPublished": "请先发布规格", "sessionActive": "线程任务正在运行", "notPlanned": "请先规划规格", "planNotCompleted": "规划尚未完成" },
-        "publishDialog": { "title": "发布线程更改", "confirm": "发布", "noPaths": "本次发布会提交会话对工作区的所有更改。", "openPr": "推送并创建草稿 PR", "openPrExisting": "推送到草稿 PR", "openPrUnsupported": "该线程的运行器无法创建草稿 PR：运行器版本过旧。发布只会推送提交。" },
+        "publishDialog": { "title": "发布线程更改", "confirm": "发布", "noPaths": "本次发布会提交会话对工作区的所有更改。", "openPr": "推送并创建草稿 PR", "openPrExisting": "推送到草稿 PR", "openPrUnsupported": "该线程的运行器无法创建草稿 PR：运行器版本过旧。发布只会推送提交。" , "openPrNoRunner": "此线程未绑定运行器，因此发布无法创建草稿 PR。" },
         "planDialog": { "title": "规划此线程" },
         "runDialog": { "title": "运行此线程" },
         "discardDialog": { "title": "丢弃未发布的更改？", "body": "丢弃此过期会话中的未发布更改？", "confirm": "丢弃" },

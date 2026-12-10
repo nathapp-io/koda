@@ -11,6 +11,7 @@ import { nextTick, ref } from 'vue'
 import { h } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, settingsPageCardsStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 import * as apiModule from '../../composables/useApi'
 import type { Mounted } from '../helpers/mount-sfc'
 
@@ -54,6 +55,8 @@ async function mountSettings(project: { loading: boolean; data: unknown }): Prom
       useApi: () => ({ $api: { get: jest.fn(async () => ({})) } }),
       useI18n: () => enI18n(),
       useAppToast: () => toastRecorder(),
+      // The page gates the thread PR-link switch on `project.update`; this spec asserts the members panel.
+      useProjectPermissions: () => projectPermissionsStub([]),
       useAsyncData: () => ({
         data: ref(project.data), pending: ref(project.loading), error: ref(null), refresh: jest.fn(),
       }),

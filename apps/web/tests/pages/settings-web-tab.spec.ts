@@ -5,6 +5,7 @@ import zhLocale from '../../i18n/locales/zh.json'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
 import { uiStubs, i18nStub, toastRecorder, settingsPageCardsStub } from '../helpers/fleet-harness'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 
 describe('US-014 project settings web card', () => {
   const project = {
@@ -33,6 +34,7 @@ describe('US-014 project settings web card', () => {
       globals: {
         useApi: () => ({ $api: { get } }),
         useI18n: () => i18nStub(), useAppToast: () => toastRecorder(),
+        useProjectPermissions: () => projectPermissionsStub([]),
         useRoute: () => ({ params: { project: 'web' }, query: {} }),
         useRouter: () => ({ replace: async () => undefined }),
         useAsyncData: (_key: string, handler: () => Promise<unknown>) => {

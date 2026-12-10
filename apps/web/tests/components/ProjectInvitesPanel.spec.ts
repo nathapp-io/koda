@@ -299,6 +299,7 @@ describe('ProjectInvitesPanel (US-007)', () => {
         useApi: () => ({ $api: { get: jest.fn(async () => ({})) } }),
         useI18n: () => enI18n(),
         useAppToast: () => ({ error: jest.fn(), success: jest.fn() }),
+        useProjectPermissions: () => projectPermissionsStub([]),
         useAsyncData: () => ({ data: ref({ slug: 'my-project' }), pending: ref(false), error: ref(null), refresh: reload }),
         definePageMeta: () => undefined,
       },

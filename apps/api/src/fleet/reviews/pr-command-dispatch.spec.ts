@@ -1,7 +1,7 @@
 import { I18nCoreModule, I18nWrapper } from '@nathapp/nestjs-common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { join } from 'node:path';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { currentContext } from '../../action-context/action-context';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import { BudgetPausedException } from '../budgets/budget.exceptions';
@@ -29,6 +29,12 @@ beforeAll(async () => {
     imports: [I18nCoreModule.forRoot({ fallbackLanguage: 'en', loaderOptions: { path: I18N_RESOURCES_PATH, watch: false } })],
   }).compile();
   i18n = moduleRef.get(I18nWrapper);
+});
+
+// api-testing: a container built in `beforeAll` is closed in the matching `afterAll`, or its DI graph and reflector
+// metadata outlive the file.
+afterAll(async () => {
+  await moduleRef?.close();
 });
 
 function make() {
