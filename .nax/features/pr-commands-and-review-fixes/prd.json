@@ -3,7 +3,7 @@
   "feature": "pr-commands-and-review-fixes",
   "branchName": "feat/pr-commands-and-review-fixes",
   "createdAt": "2026-12-10T04:19:20.992Z",
-  "updatedAt": "2026-12-10T09:34:04.665Z",
+  "updatedAt": "2026-12-10T09:44:01.674Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1104,14 +1104,17 @@
       "dependencies": [
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "This completes one established private dispatch seam using existing dispatch, exception and reply APIs; delegated USER/AGENT identity and privileged dispatch still demand strict security-isolated TDD."
+        "reasoning": "This completes one established private dispatch seam using existing dispatch, exception and reply APIs; delegated USER/AGENT identity and privileged dispatch still demand strict security-isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/reviews/review-head-dispatcher.ts",
@@ -1127,7 +1130,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "3668a2994a4e3a4f4e1f442f36a9f4c7f1d298a7"
     },
     {
       "id": "US-019",
