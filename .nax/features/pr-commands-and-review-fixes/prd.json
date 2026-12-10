@@ -3,7 +3,7 @@
   "feature": "pr-commands-and-review-fixes",
   "branchName": "feat/pr-commands-and-review-fixes",
   "createdAt": "2026-12-10T04:19:20.992Z",
-  "updatedAt": "2026-12-10T07:01:38.640Z",
+  "updatedAt": "2026-12-10T07:32:36.376Z",
   "userStories": [
     {
       "id": "US-001",
@@ -646,14 +646,17 @@
         "openapi"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd-lite",
-        "reasoning": "Cross-module project persistence, bounded PR text and compatibility read/ingest changes, using unchanged existing authorization."
+        "reasoning": "Cross-module project persistence, bounded PR text and compatibility read/ingest changes, using unchanged existing authorization.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/thread-pr-body.ts",
@@ -680,7 +683,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "b05a7aa4eb41a73444532aad1443693337a8b842"
     },
     {
       "id": "US-012",
