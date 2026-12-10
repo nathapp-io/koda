@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { committedEffect } from '../../common/committed-effects';
+import { committedEffect, withCommittedEffects } from '../../common/committed-effects';
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { threadModeKey } from './thread-mode';
 import threadMessages from '../../i18n/en/threads.json';
@@ -592,15 +592,24 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return this.mapThread(await this.moveCandidate(scope, threadId, userId, canOperate), null);
   }
 
-  async moveThread(scope: ThreadScope, threadId: string, userId: string, canOperate = false): Promise<void> {
-    await this.txManager.run(async () => {
+  async moveThread(scope: ThreadScope, threadId: string, userId: string, canOperate = false, cancelUnstarted?: (turn: UnstartedTurn) => Promise<boolean>): Promise<void> {
+    // Direct service calls need the same rollback-safe event boundary as approval execution.
+    await withCommittedEffects(() => this.txManager.run(async () => {
       await this.moveCandidate(scope, threadId, userId, canOperate);
       const current = await this.currentThreadJob(threadId);
       if (current) await this.jobs.lockById(current.id);
       await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
-      const thread = await this.moveCandidate(scope, threadId, userId, canOperate);
-      // A start/send can win before the thread lock. Never move a job that the pre-lock read missed.
+      await this.moveCandidate(scope, threadId, userId, canOperate);
+      // A start/send can win before the thread lock. Never cancel a job we did not lock, nor acquire
+      // another job lock after the thread lock. Let the caller retry instead.
+      const active = await this.currentThreadJob(threadId);
+      if (active && active.id !== current?.id) throw new ConflictAppException({}, 'threads.turnRunning');
+      const unstarted = active && await this.unstartedTurnJob(scope, threadId, userId, canOperate);
+      if (unstarted && cancelUnstarted) await cancelUnstarted(unstarted);
+      // Cancellation joins this transaction: a false cancel, a newly running turn, or any later
+      // eligibility refusal leaves the queued job, its messages and both audits untouched.
       if (await this.currentThreadJob(threadId)) throw new ConflictAppException({}, 'threads.turnRunning');
+      const thread = await this.moveCandidate(scope, threadId, userId, canOperate);
       const latest = await this.prisma.client.chatMessage.findFirst({ where: { threadId }, orderBy: { seq: 'desc' }, select: { seq: true } });
       await this.prisma.client.chatThread.update({ where: { id: threadId }, data: {
         runnerId: null, movedAt: new Date(), movedFromRunnerId: thread.runnerId, movedAfterSeq: latest?.seq ?? 0,
@@ -608,7 +617,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       await this.audit.record({ key: threadAuditKey('end-session', scope.kind === 'workspace'), resourceType: 'thread',
         resourceId: threadId, projectId: thread.projectId, summary: 'moved' });
       this.txManager.afterCommit(() => committedEffect(() => this.threadEvents.publish({ id: randomUUID(), type: 'thread', threadId, at: new Date().toISOString() })));
-    });
+    }));
   }
 
   async archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean): Promise<string | null> {

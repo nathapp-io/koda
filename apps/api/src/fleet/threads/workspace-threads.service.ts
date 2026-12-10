@@ -171,10 +171,9 @@ export class WorkspaceThreadsService {
   async move(principal: UserPrincipal | AgentPrincipal, threadId: string): Promise<void> {
     await this.assertMoveAllowed(principal, threadId);
     const scope = { kind: 'workspace', userId: principal.id } as const;
-    const unstarted = await this.threads.unstartedTurnJob(scope, threadId, principal.id);
-    if (unstarted) await cancelUnstartedTurn(this.fleetJobs, principal.id, unstarted, { id: threadId, workspace: true },
-      { action: 'end-session', summary: 'move cancelled the queued turn' });
-    await this.threads.moveThread(scope, threadId, principal.id);
+    await this.threads.moveThread(scope, threadId, principal.id, false, turn =>
+      cancelUnstartedTurn(this.fleetJobs, principal.id, turn, { id: threadId, workspace: true },
+        { action: 'end-session', summary: 'move cancelled the queued turn' }));
   }
 
   async endSession(principal: UserPrincipal | AgentPrincipal, threadId: string): Promise<void> {

@@ -307,8 +307,10 @@ export interface ChatThreadRepository {
   movable(thread: Pick<ChatThreadRecord, 'id' | 'runnerId' | 'status'>): Promise<boolean>;
   /** Read-only preflight: a refused move must not cancel a queued turn. Workspace ownership is never bypassed. */
   moveEligibility(scope: ThreadScope, threadId: string, userId: string, canOperate?: boolean): Promise<ChatThreadRecord>;
-  /** Job-before-thread locks, full recheck, move metadata and end-session audit in one transaction. */
-  moveThread(scope: ThreadScope, threadId: string, userId: string, canOperate?: boolean): Promise<void>;
+  /** Job-before-thread locks, eligibility, cancellation, metadata and audit share one transaction.
+   * The callback must join that transaction; a refused move rolls back its cancellation too.
+   */
+  moveThread(scope: ThreadScope, threadId: string, userId: string, canOperate?: boolean, cancelUnstarted?: (turn: UnstartedTurn) => Promise<boolean>): Promise<void>;
   handoff(threadId: string): Promise<ChatThreadHandoff>;
   /**
    * 2a-D12: the reader's own preview of the thread's open actions, fenced by `scope` in the query itself — the same

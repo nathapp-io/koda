@@ -188,10 +188,9 @@ export class ThreadsService {
   async move(projectId: string, threadId: string, userId: string, canOperate = false): Promise<void> {
     const scope = { kind: 'project', projectId } as const;
     await this.threads.moveEligibility(scope, threadId, userId, canOperate);
-    const unstarted = await this.threads.unstartedTurnJob(scope, threadId, userId, canOperate);
-    if (unstarted) await cancelUnstartedTurn(this.fleetJobs, userId, unstarted, { id: threadId, workspace: false },
-      { action: 'end-session', summary: 'move cancelled the queued turn' });
-    await this.threads.moveThread(scope, threadId, userId, canOperate);
+    await this.threads.moveThread(scope, threadId, userId, canOperate, turn =>
+      cancelUnstartedTurn(this.fleetJobs, userId, turn, { id: threadId, workspace: false },
+        { action: 'end-session', summary: 'move cancelled the queued turn' }));
   }
 
   endSession(projectId: string, threadId: string, userId: string, canOperate = false): Promise<void> {

@@ -6,7 +6,14 @@ import messages from '../../../src/i18n/en/threads.json';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, resetThrottle } from '../../helpers/http-app';
-import { fixtureDb } from '../../helpers/action-context';
+import { fixtureDb, withTestActor } from '../../helpers/action-context';
+import { ActorPrincipalLoader } from '../../../src/auth/principal/actor-principal.loader';
+import { ThreadsService } from '../../../src/fleet/threads/threads.service';
+import { WorkspaceThreadsService } from '../../../src/fleet/threads/workspace-threads.service';
+import { CHAT_THREAD_REPOSITORY, type ChatThreadRepository } from '../../../src/fleet/threads/domain/chat-thread.domain';
+import { FleetJobsService } from '../../../src/fleet/jobs/fleet-jobs.service';
+import { ThreadEventBus } from '../../../src/live/thread-event-bus';
+import { ProjectEventBus } from '../../../src/live/project-event-bus';
 import { insertRunner, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 
 const describeDb = canRunDbTests() ? describe : describe.skip;
@@ -85,6 +92,64 @@ describeDb('manual thread move (HTTP + Postgres)', () => {
   afterAll(async () => {
     try { await app?.close(); }
     finally { if (config && saved) Object.assign(config, saved); }
+  });
+
+  it.each([
+    { surface: 'project', recovery: 'after preflight' },
+    { surface: 'workspace', recovery: 'after preflight' },
+    { surface: 'project', recovery: 'after cancellation' },
+    { surface: 'workspace', recovery: 'after cancellation' },
+  ])('F1: $surface move refused on runner recovery $recovery preserves queued work', async ({ surface, recovery }) => {
+    const { thread, runner, jobId } = await seed({ workspace: surface === 'workspace', state: 'QUEUED' });
+    const repository = app.get<ChatThreadRepository>(CHAT_THREAD_REPOSITORY, { strict: false });
+    const jobs = app.get(FleetJobsService);
+    const recover = async () => { await db.runner.update({ where: { id: runner.id }, data: { lastSeenAt: new Date(), enabled: true } }); };
+    const eligibility = repository.moveEligibility.bind(repository);
+    const cancel = jobs.cancelBeforeRunner.bind(jobs);
+    const threadPublish = vi.spyOn(app.get(ThreadEventBus), 'publish');
+    const projectPublish = vi.spyOn(app.get(ProjectEventBus), 'publish');
+    const eligibilitySpy = vi.spyOn(repository, 'moveEligibility');
+    const cancelSpy = vi.spyOn(jobs, 'cancelBeforeRunner');
+    if (recovery === 'after preflight') {
+      eligibilitySpy.mockImplementationOnce(async (...args) => {
+        const result = await eligibility(...args);
+        // A real runner heartbeat lands after the read-only preflight, before mutation begins.
+        await recover();
+        return result;
+      });
+    } else {
+      cancelSpy.mockImplementationOnce(async (...args) => {
+        const result = await cancel(...args);
+        expect(result).toBe(true);
+        // Force the final recheck to refuse after the cancellation's database writes ran.
+        // Those writes must still belong to the move transaction and roll back with it.
+        await recover();
+        return result;
+      });
+    }
+    try {
+      // Direct entry deliberately has no approval-owned transaction to hide a service-level partial commit.
+      await expect(withTestActor({ type: 'USER', id: world.ids.dev }, async () => {
+        if (surface === 'project') return app.get(ThreadsService).move(world.projectId, thread.id, world.ids.dev);
+        const principal = await app.get(ActorPrincipalLoader).forContext();
+        return app.get(WorkspaceThreadsService).move(principal, thread.id);
+      })).rejects.toMatchObject({ prefix: 'threads.runnerStillOnline', httpStatus: 409 });
+      expect(await jobState(jobId)).toBe('QUEUED');
+      expect(await stored(thread.id)).toMatchObject({ runnerId: runner.id, movedAt: null, movedAfterSeq: null });
+      const rows = await db.chatMessage.findMany({ where: { threadId: thread.id }, take: 10 });
+      expect(rows).toHaveLength(2);
+      for (const row of rows) expect(row).toMatchObject({ status: 'pending', errorReason: null });
+      expect(await db.auditEntry.count({ where: { resourceId: thread.id } })).toBe(0);
+      expect(threadPublish).not.toHaveBeenCalled();
+      expect(projectPublish).not.toHaveBeenCalled();
+      if (recovery === 'after preflight') expect(cancelSpy).not.toHaveBeenCalled();
+      else expect(cancelSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      eligibilitySpy.mockRestore();
+      cancelSpy.mockRestore();
+      threadPublish.mockRestore();
+      projectPublish.mockRestore();
+    }
   });
 
   it('AC-1: creator moves an offline-runner thread with HTTP 200', async () => {
