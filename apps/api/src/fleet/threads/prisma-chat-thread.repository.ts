@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { committedEffect } from '../../common/committed-effects';
+import { committedEffect, withCommittedEffects } from '../../common/committed-effects';
 import { ThreadEventBus } from '../../live/thread-event-bus';
 import { threadModeKey } from './thread-mode';
 import threadMessages from '../../i18n/en/threads.json';
@@ -9,8 +9,9 @@ import { THREAD_WAITING_CHECK, type ThreadWaitingCheckEvent } from './thread-wai
 import { ConfigType } from '@nestjs/config';
 import { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { FLEET_CFG, fleetConfig } from '../../config/fleet.config';
-import { emailConfig, type IEmailConfig } from '../../config/email.config';
+import { EMAIL_CFG, type IEmailConfig } from '../../config/email.config';
 import { buildThreadPrBody } from './thread-pr-body';
+import { buildMoveHandoff, moveHandoffFilled, THREAD_MOVE_HANDOFF_PAGE_SIZE, type MoveHandoffMessage } from './thread-move-handoff';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { ForbiddenAppException, AppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
@@ -43,11 +44,16 @@ import type { ChatThreadKind, ThreadAction, ThreadMode, ThreadBackend, ThreadIma
 import { THREAD_LIMITS } from '../common/thread-jobs';
 import { waitingBatch } from './thread-waiting-batch';
 import { AuditRecorder } from '../../audit/audit-recorder.service';
+import { PermissionService } from '../../permissions/permission.service';
+import type { PrincipalRef } from '../../permissions/permissions.types';
 import { threadAuditKey } from './thread-audit';
 import { readApprovalDecision } from './thread-decision';
 
 /** The states a thread's current job is no longer live in (job-state.ts owns these). Prisma's `notIn` wants a mutable list. */
 const TERMINAL_JOB_STATES: string[] = ['COMPLETED', 'FAILED', 'CANCELLED', 'CRASHED', 'ESCALATED'];
+
+/** branch fix M1: how many pages of `THREAD_MOVE_HANDOFF_PAGE_SIZE` one handoff read may walk (1000 messages). */
+const THREAD_MOVE_HANDOFF_MAX_PAGES = 20;
 
 /** A stored `PROJECT` or `WORKSPACE` reads as itself; anything else (missing on old rows, or unknown) is a REPO thread. */
 const mapThreadKind = (kind: string | null | undefined): ChatThreadKind =>
@@ -158,6 +164,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     @Inject(FLEET_CFG) private readonly config: ConfigType<typeof fleetConfig>,
     private readonly audit: AuditRecorder,
     private readonly threadEvents: ThreadEventBus,
+    private readonly permissions: PermissionService,
     private readonly emitter?: EventEmitter2,
   ) {}
 
@@ -183,8 +190,14 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     await emit();
   }
 
-  @Inject(emailConfig.KEY)
-  private readonly emailConfig!: IEmailConfig;
+  /**
+   * US-011: the app's one email/public-URL config, read through the global bridge like every other consumer of the
+   * namespace (fleet repos, review settings, the MCP OAuth callback). A module-local `ConfigModule.forFeature`
+   * registration would build a second copy of the namespace, so the PR body could read a different public URL from
+   * the rest of the app.
+   */
+  @Inject(EMAIL_CFG)
+  private readonly emailConfig!: Pick<IEmailConfig, 'webPublicUrl'>;
 
   /**
    * US-001 (#424): the misfit of the runner that got furthest, by placement's own thread rules. Every enabled
@@ -226,6 +239,17 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (furthest === null || THREAD_MISFIT_ORDER[misfit] > THREAD_MISFIT_ORDER[furthest]) furthest = misfit;
     }
     return furthest;
+  }
+
+  /**
+   * pr-commands US-011 (PUBLISH-ENH-3): the detail's `publishPrSupported`. The stored capabilities are the ones
+   * enrollment validated with `parseCapabilities`, so the flag is read as the runner declared it. A pinned runner
+   * whose row is gone supports nothing; a thread with no runner answers `null`, because nothing is pinned to judge.
+   */
+  async publishPrSupported(thread: Pick<ChatThreadRecord, 'runnerId'>): Promise<boolean | null> {
+    if (!thread.runnerId) return null;
+    const runner = await this.prisma.client.runner.findUnique({ where: { id: thread.runnerId }, select: { capabilities: true } });
+    return (runner?.capabilities as unknown as RunnerCapabilities | null)?.threadPublishPr === true;
   }
 
   async create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string }): Promise<ChatThreadRecord> {
@@ -535,6 +559,88 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     // C2-D7: only a SESSION turn is Stop's to end; a queued PUBLISH or DISCARD keeps answering noSession.
     if (!job || job.threadTurn?.action !== 'SESSION' || (job.state !== 'QUEUED' && job.state !== 'ASSIGNED')) return null;
     return { jobId: job.id, projectId: job.projectId };
+  }
+
+  /** Availability is intentionally independent of placement capabilities: disabled OR offline is enough. */
+  private async moveRunnerAvailable(runnerId: string): Promise<boolean> {
+    const runner = await this.prisma.client.runner.findUnique({ where: { id: runnerId }, select: { enabled: true, lastSeenAt: true } });
+    return !!runner?.enabled && isRunnerOnline(runner.lastSeenAt, new Date(), this.config.runnerOfflineSec);
+  }
+
+  async movable(thread: Pick<ChatThreadRecord, 'id' | 'runnerId' | 'status'>): Promise<boolean> {
+    if (thread.status !== 'ACTIVE' || !thread.runnerId || await this.moveRunnerAvailable(thread.runnerId)) return false;
+    // Inspect all active turns, not only the latest; only an unstarted SESSION can be cancelled by Move.
+    const blocking = await this.prisma.client.fleetJob.findFirst({ where: {
+      threadId: thread.id, command: 'THREAD', state: { notIn: TERMINAL_JOB_STATES },
+      NOT: { state: { in: ['QUEUED', 'ASSIGNED'] }, threadTurn: { is: { action: 'SESSION' } } },
+    }, select: { id: true } });
+    return blocking === null;
+  }
+
+  private async moveCandidate(scope: ThreadScope, threadId: string, userId: string, canOperate: boolean) {
+    // Unlike workspace reads (404), Move explicitly refuses a non-creator with 403, even with an any-row grant.
+    const where = scope.kind === 'project' ? scopeWhere(scope) : { kind: 'WORKSPACE' };
+    const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...where } });
+    if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
+    const owns = thread.createdById === userId && thread.createdByType === actorTypeFor(userId);
+    if ((scope.kind === 'workspace' && (scope.userId !== userId || !owns)) || (!canOperate && !owns)) {
+      throw new ForbiddenAppException({}, 'permissions');
+    }
+    if (thread.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
+    if (!thread.runnerId) throw new ConflictAppException({}, 'threads.moveNotNeeded');
+    if (await this.moveRunnerAvailable(thread.runnerId)) throw new ConflictAppException({}, 'threads.runnerStillOnline');
+    return thread;
+  }
+
+  async moveEligibility(scope: ThreadScope, threadId: string, userId: string, canOperate = false): Promise<ChatThreadRecord> {
+    return this.mapThread(await this.moveCandidate(scope, threadId, userId, canOperate), null);
+  }
+
+  /**
+   * US-019 (D-2): the move's authoritative runner-availability read must not race a heartbeat or an enable, so the
+   * move takes this runner-row lock before it cancels anything and keeps it to commit. A recovery (the sync's
+   * `lastSeenAt`, an `enabled` edit) either commits before this transaction takes the lock — and the recheck in
+   * `moveThread` sees it — or waits for the move to commit.
+   *
+   * `FOR NO KEY UPDATE`, not `FOR UPDATE`, for the reason review B4 gives runner edits: it conflicts with placement's
+   * `FOR UPDATE` and with another edit's lock, but not with the `FOR KEY SHARE` lock the queued turn's CANCEL command
+   * insert takes on this row — a lock this move takes itself while holding this one.
+   *
+   * Runner before job before thread: placement (`lockRunners`) and runner management lock the runner row first, so this
+   * adds no inverted pair, and the job-before-thread order stays as the repository has it.
+   */
+  private async lockMoveRunner(runnerId: string): Promise<void> {
+    await this.prisma.client.$queryRaw`SELECT "id" FROM "Runner" WHERE "id" = ${runnerId} FOR NO KEY UPDATE`;
+  }
+
+  async moveThread(scope: ThreadScope, threadId: string, userId: string, canOperate = false, cancelUnstarted?: (turn: UnstartedTurn) => Promise<boolean>): Promise<void> {
+    // Direct service calls need the same rollback-safe event boundary as approval execution.
+    await withCommittedEffects(() => this.txManager.run(async () => {
+      const candidate = await this.moveCandidate(scope, threadId, userId, canOperate);
+      // US-019 (D-2): protection against a recovery that lands between the preflight and the locked recheck below.
+      if (candidate.runnerId) await this.lockMoveRunner(candidate.runnerId);
+      const current = await this.currentThreadJob(threadId);
+      if (current) await this.jobs.lockById(current.id);
+      await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
+      await this.moveCandidate(scope, threadId, userId, canOperate);
+      // A start/send can win before the thread lock. Never cancel a job we did not lock, nor acquire
+      // another job lock after the thread lock. Let the caller retry instead.
+      const active = await this.currentThreadJob(threadId);
+      if (active && active.id !== current?.id) throw new ConflictAppException({}, 'threads.turnRunning');
+      const unstarted = active && await this.unstartedTurnJob(scope, threadId, userId, canOperate);
+      if (unstarted && cancelUnstarted) await cancelUnstarted(unstarted);
+      // Cancellation joins this transaction: a false cancel, a newly running turn, or any later
+      // eligibility refusal leaves the queued job, its messages and both audits untouched.
+      if (await this.currentThreadJob(threadId)) throw new ConflictAppException({}, 'threads.turnRunning');
+      const thread = await this.moveCandidate(scope, threadId, userId, canOperate);
+      const latest = await this.prisma.client.chatMessage.findFirst({ where: { threadId }, orderBy: { seq: 'desc' }, select: { seq: true } });
+      await this.prisma.client.chatThread.update({ where: { id: threadId }, data: {
+        runnerId: null, movedAt: new Date(), movedFromRunnerId: thread.runnerId, movedAfterSeq: latest?.seq ?? 0,
+      } });
+      await this.audit.record({ key: threadAuditKey('end-session', scope.kind === 'workspace'), resourceType: 'thread',
+        resourceId: threadId, projectId: thread.projectId, summary: 'moved' });
+      this.txManager.afterCommit(() => committedEffect(() => this.threadEvents.publish({ id: randomUUID(), type: 'thread', threadId, at: new Date().toISOString() })));
+    }));
   }
 
   async archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean): Promise<string | null> {
@@ -1086,6 +1192,9 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   ): Promise<{ kind: 'started'; changed: string[]; notifyRunnerId: string | null; placeJobId: string | null }> {
     const [lead, ...joined] = batch.messages;
     if (!lead) return { kind: 'started', changed: [], notifyRunnerId: null, placeJobId: null };
+    // STEER-SEC-1: the turn runs as the lead's author, so their key is re-checked before anything is written. A throw
+    // here rolls this transaction back and the caller's refusal path errors every message of the batch.
+    await this.assertBatchAuthorMaySend(thread, lead);
     await this.prisma.client.chatMessage.updateMany({ where: { id: lead.id, status: 'waiting' }, data: { status: 'pending' } });
     if (joined.length > 0) {
       await this.prisma.client.chatMessage.updateMany({
@@ -1101,6 +1210,40 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       workspace: thread.kind === 'WORKSPACE',
     });
     return { kind: 'started', changed: batch.messages.map((message) => message.id), ...dispatched };
+  }
+
+  /**
+   * STEER-SEC-1: the batch is dispatched as its lead's stored author — the turn's job names them as requester and its
+   * tools check their keys — so the author's own send key is re-checked here, not the key of whoever happened to send
+   * an earlier message. A role revoked, or a project they left, since the message was stored must not keep starting
+   * turns for them.
+   *
+   * A project thread asks for `thread.message.send` in the project (the route's own key). A workspace thread asks for
+   * `thread.workspace.message.send` *and* that the author is still the thread's creator: the workspace scope is the
+   * creator's own thread, so an author who no longer owns it may not run a turn on it. The stored principal type is
+   * part of the identity, exactly as the send rule reads it.
+   *
+   * Both questions are the key's, not a row's: `canHoldKey` answers a holder of `X` or `X.own` (the developer's
+   * `thread.*.own`), which is what the route guard accepts before the service compares the row.
+   */
+  private async assertBatchAuthorMaySend(
+    thread: { projectId: string; kind: string | null; createdById: string; createdByType: string | null },
+    lead: { authorUserId: string | null; authorType?: string | null },
+  ): Promise<void> {
+    const author: PrincipalRef | null = lead.authorUserId === null ? null : { type: authorTypeOf(lead), id: lead.authorUserId };
+    const allowed = author !== null && await this.batchAuthorHoldsSend(thread, author);
+    if (!allowed) throw new ForbiddenAppException({}, 'permissions');
+  }
+
+  private async batchAuthorHoldsSend(
+    thread: { projectId: string; kind: string | null; createdById: string; createdByType: string | null },
+    author: PrincipalRef,
+  ): Promise<boolean> {
+    if (mapThreadKind(thread.kind) !== 'WORKSPACE') {
+      return this.permissions.canHoldKey(author, 'thread.message.send', { projectId: thread.projectId });
+    }
+    if (thread.createdById !== author.id || (thread.createdByType ?? 'USER') !== author.type) return false;
+    return this.permissions.canHoldKey(author, 'thread.workspace.message.send', { projectId: thread.projectId });
   }
 
   /**
@@ -1308,7 +1451,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    */
   private async threadPrBody(thread: Prisma.ChatThreadGetPayload<object>, publisherId: string): Promise<string> {
     const [project, user] = await Promise.all([
-      this.prisma.client.project.findUnique({ where: { id: thread.projectId }, select: { slug: true } }),
+      // US-011 (PUBLISH-ENH-1): the koda link is the project's switch, read with the slug it renders from.
+      this.prisma.client.project.findUnique({ where: { id: thread.projectId }, select: { slug: true, threadPrKodaLink: true } }),
       actorTypeFor(publisherId) === 'USER'
         ? this.prisma.client.user.findUnique({ where: { id: publisherId }, select: { name: true } })
         : Promise.resolve(null),
@@ -1319,7 +1463,38 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       slug: project?.slug ?? '',
       threadId: thread.id,
       webPublicUrl: this.emailConfig.webPublicUrl,
+      // A project row that is gone keeps the default: the link is what every body carried before the switch.
+      linkKoda: project?.threadPrKodaLink ?? true,
     });
+  }
+
+  /**
+   * branch fix M1: the conversation a fresh session's handoff carries (US-013), read newest first and only as far back
+   * as the handoff can hold. One page at a time, stopping as soon as `moveHandoffFilled` says the budget is spent, so a
+   * long thread costs the handoff's own limit instead of its whole transcript in one query. The page count is capped as
+   * well: a thread whose newest messages are all tiny would otherwise be walked to its start.
+   */
+  private async moveHandoffMessages(threadId: string): Promise<MoveHandoffMessage[]> {
+    const messages: MoveHandoffMessage[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < THREAD_MOVE_HANDOFF_MAX_PAGES; page += 1) {
+      const rows = await this.prisma.client.chatMessage.findMany({
+        where: { threadId, role: { in: ['user', 'assistant'] }, status: { in: ['complete', 'steered'] } },
+        orderBy: { seq: 'desc' },
+        take: THREAD_MOVE_HANDOFF_PAGE_SIZE,
+        select: { id: true, role: true, status: true, content: true },
+        ...(cursor === null ? {} : { cursor: { id: cursor }, skip: 1 }),
+      });
+      messages.push(...rows);
+      if (rows.length < THREAD_MOVE_HANDOFF_PAGE_SIZE || moveHandoffFilled(messages)) return messages;
+      const next = rows[rows.length - 1]?.id;
+      if (next === undefined) return messages;
+      cursor = next;
+      if (page === THREAD_MOVE_HANDOFF_MAX_PAGES - 1) {
+        this.logger.warn(`thread ${threadId} handoff read stopped after ${THREAD_MOVE_HANDOFF_MAX_PAGES} pages`);
+      }
+    }
+    return messages;
   }
 
   private async createThreadJob(thread: Prisma.ChatThreadGetPayload<object>, action: ThreadAction, message: ChatMessageRecord | undefined, repoContext: string | undefined, requester: { id: string; type: ActorType }, publishPr?: { openPr: true; prBody: string }) {
@@ -1327,6 +1502,10 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     const backend = thread.backend as unknown as ThreadBackend;
     const target = await this.jobTargetFor(thread, repoContext);
     const previousSession = action === 'SESSION' ? await this.prisma.client.fleetThreadTurn.findFirst({ where: { threadId: thread.id, action: 'SESSION' }, select: { jobId: true } }) : null;
+    const fresh = action === 'SESSION' && previousSession !== null && thread.runnerId === null;
+    const instructions = fresh
+      ? `${target.instructions}\n\n${buildMoveHandoff(await this.moveHandoffMessages(thread.id))}`
+      : target.instructions;
     const remaining = new Prisma.Decimal(thread.maxCostUsd).minus(cappedSpendUsd(thread.costUsd, thread.estimatedCostUsd));
     let job;
     try {
@@ -1341,10 +1520,10 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       throw error;
     }
     await this.prisma.client.fleetThreadTurn.create({ data: {
-      jobId: job.id, threadId: thread.id, action, initialMessageId: message?.id ?? null, instructions: target.instructions,
+      jobId: job.id, threadId: thread.id, action, initialMessageId: message?.id ?? null, instructions,
       backend: backend as Prisma.InputJsonValue, skills: skills as unknown as Prisma.InputJsonValue,
       mode: thread.mode,
-      resume: action === 'SESSION' && previousSession !== null,
+      resume: action === 'SESSION' && previousSession !== null && !fresh,
       ...(action === 'PUBLISH' && publishPr ? { openPr: true, prBody: publishPr.prBody } : {}),
     } });
     return job;
@@ -1466,6 +1645,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       repoId: row.repoId, baseRef: row.baseRef, feature: row.feature,
       title: row.title, createdById: row.createdById, createdByType: row.createdByType as 'USER' | 'AGENT', runnerId: row.runnerId,
       backend: row.backend as unknown as ThreadBackend, status: row.status, archivedAt: row.archivedAt,
+      movedAt: row.movedAt ?? null, movedAfterSeq: row.movedAfterSeq ?? null,
       skills: row.skills as unknown as ThreadSkillSource[], maxCostUsd: row.maxCostUsd.toString(),
       costUsd: row.costUsd.toString(), estimatedCostUsd: row.estimatedCostUsd?.toString() ?? null, tokens: row.tokens, specPath: row.specPath,
       pendingQuestion: row.pendingQuestion, session,

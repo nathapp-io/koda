@@ -73,10 +73,12 @@ describeIntegration('permission contract over the booted API (US-011)', () => {
   // host allowlist (thread-mcp US-002); 156 after the three project MCP server writes (thread-mcp US-003);
   // 157 after the project MCP tool approval route (thread-mcp US-005); 158 after the instance review
   // setting write (auto-review-trigger US-002); 159 after the GitLab webhook secret write (US-006);
-  // 161 after the two thread message discard routes, project and workspace (thread-steer US-005).
+  // 161 after the two thread message discard routes, project and workspace (thread-steer US-005);
+  // 164 after the repo comment-commands switch (pr-commands US-002) and the two thread move routes,
+  // project and workspace (pr-commands US-012).
   // The OpenAPI contract pins the same operations.
-  it('AC-12 (US-007): collects exactly 161 gated routes over the booted app', () => {
-    expect(declarations.routes.filter((route) => route.gated).length).toBe(161);
+  it('AC-12 (US-007): collects exactly 164 gated routes over the booted app', () => {
+    expect(declarations.routes.filter((route) => route.gated).length).toBe(164);
   });
 
   it('AC-2: reports no permission contract violations over the booted app', () => {

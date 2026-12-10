@@ -175,6 +175,8 @@ function mountPage(over: {
         send,
         stopTurn: jest.fn(async () => ({ ok: true })),
         endSession,
+        // pr-commands US-017: the move action posts the thread's move route through the same controller.
+        move: jest.fn(async () => ({ ok: true })),
         answer: jest.fn(async () => ({ ok: true })),
         raiseCap: jest.fn(async () => ({ ok: true })),
         archive: jest.fn(async () => ({ ok: true })),

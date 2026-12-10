@@ -376,10 +376,11 @@ describe('US-006 AC1-AC13: components/fleet/threads transcript components', () =
     expect(innerHtmlOf(app)).toEqual([])
   })
 
-  test('AC4: an errored message whose errorReason is <i>crashed</i> renders the literal text <i>crashed</i> and no i element', () => {
+  test('AC4: an unknown errored-message reason renders generic text and never markup or the raw reason', () => {
     const app = mountMessage(message({ status: 'errored', errorReason: '<i>crashed</i>' }))
 
-    expect(app.text()).toContain('<i>crashed</i>')
+    expect(app.text()).toContain('fleet.threads.refusal.couldNotSend')
+    expect(app.text()).not.toContain('<i>crashed</i>')
     expect(tagsIn(app, 'i')).toEqual([])
   })
 
@@ -491,6 +492,17 @@ describe('US-007 AC14-AC15: ThreadHeader scope label', () => {
 
     expect(app.text()).toContain('Project chat')
     expect(app.text()).not.toContain('feat/')
+  })
+})
+
+describe('US-016 steered placement marker', () => {
+  test('AC-6: a steered message placed in its turn renders the Steered mark', () => {
+    const app = mountTimeline(threadDetail(), [
+      message({ id: 'reply', seq: 2, role: 'assistant', turnId: 't1', content: 'reply' }),
+      message({ id: 'steer', seq: 3, role: 'user', status: 'steered', turnId: 't1', content: 'change direction' }),
+    ])
+    expect(app.one('[data-testid="thread-steered-mark"]')).toBeDefined()
+    app.unmount()
   })
 })
 

@@ -32,6 +32,11 @@ export interface ProjectDomain {
   webEnabled?: boolean;
   webSearchBackend?: string | null;
   webSearchBaseUrl?: string | null;
+  /**
+   * pr-commands US-011 (PUBLISH-ENH-1): whether a thread-published PR body links back to the koda thread. Optional so
+   * existing project literals in tests stay valid; absent reads as the column default, `true`.
+   */
+  threadPrKodaLink?: boolean;
   deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;

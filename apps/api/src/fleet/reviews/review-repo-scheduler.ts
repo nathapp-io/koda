@@ -20,6 +20,8 @@ export type ReviewRepoRunner = (repoId: string, hint: ReviewHint) => Promise<voi
 interface ActiveRun {
   /** Settles when the run and every follow-up run it owed have finished. */
   pending: Promise<void>;
+  /** Resolves {@link pending}; the code that retires the entry calls it, and only that code. */
+  settle: () => void;
   /** True from the moment a request arrived during this run until its follow-up run takes the mark. */
   dirty: boolean;
   /** The hint of the latest request, which is the one the follow-up run carries. */
@@ -65,28 +67,13 @@ export class ReviewRepoScheduler {
    */
   async tryRun<T>(repoId: string, fn: () => Promise<T>): Promise<T | false> {
     if (this.active.has(repoId)) return false;
-    // A request that lands during this run answers with a promise that settles once the run (and the
-    // follow-up it then owes) has ended, so "the work you asked for is done" is true when it answers.
-    let settle: () => void = () => undefined;
-    const pending = new Promise<void>((resolve) => {
-      settle = resolve;
-    });
-    const entry: ActiveRun = { pending, dirty: false, hint: null };
-    this.active.set(repoId, entry);
+    const entry = this.claim(repoId);
     try {
       return await fn();
     } finally {
-      // The caller (the poller) gets its own result as soon as `fn` settles. Follow-ups a request asked for
-      // drain in the background; the entry stays active, and `pending` stays open, until the last one ends.
-      if (entry.dirty) {
-        void this.followUps(repoId, entry).finally(() => {
-          this.active.delete(repoId);
-          settle();
-        });
-      } else {
-        this.active.delete(repoId);
-        settle();
-      }
+      // The caller (the poller) gets its own result as soon as `fn` settles. `fn` was the entry's first pass,
+      // so only the marks a request left behind still drain, in the background.
+      this.drainInBackground(repoId, entry);
     }
   }
 
@@ -102,32 +89,55 @@ export class ReviewRepoScheduler {
       running.hint = hint;
       return running.pending;
     }
-    const entry: ActiveRun = { pending: Promise.resolve(), dirty: false, hint };
-    this.active.set(repoId, entry);
-    entry.pending = this.drive(repoId, entry, hint);
+    const entry = this.claim(repoId, hint);
+    entry.dirty = true;
+    void this.drain(repoId, entry);
     return entry.pending;
   }
 
-  /** The requested run and whatever it owes; the entry stays until the last of them ends. */
-  private async drive(repoId: string, entry: ActiveRun, hint: ReviewHint): Promise<void> {
-    try {
-      await this.run(repoId, hint);
-      await this.followUps(repoId, entry);
-    } finally {
-      this.active.delete(repoId);
-    }
+  /** The entry of a repo now running: no follow-up owed, its answer pending until it is retired. */
+  private claim(repoId: string, hint: ReviewHint = null): ActiveRun {
+    let settle: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const entry: ActiveRun = { pending, settle: () => settle(), dirty: false, hint };
+    this.active.set(repoId, entry);
+    return entry;
   }
 
   /**
-   * Drains the marks the run collected: one follow-up run per claim of the flag, each with the latest hint.
-   * The loop re-checks the flag after every follow-up, so a request that arrives during the follow-up is not
-   * lost either.
+   * US-009 (REVIEW-BUG-5): drains the marks the entry collected and then retires it, in one synchronous step:
+   * once the last read of the flag answers false, the delete and the answer happen before any other code
+   * (a webhook's microtask included) runs. A request can therefore only land in one of two states — folded
+   * into a repo that is still draining, or after its retirement, where it starts a run of its own. A request
+   * that arrived in the window between the two would otherwise be folded into an entry nothing drains.
    */
-  private async followUps(repoId: string, entry: ActiveRun): Promise<void> {
-    while (entry.dirty) {
-      entry.dirty = false;
-      await this.run(repoId, entry.hint);
+  private async drain(repoId: string, entry: ActiveRun): Promise<void> {
+    try {
+      while (entry.dirty) {
+        entry.dirty = false;
+        // A request that lands during this run re-marks the entry, and the loop takes it once more.
+        await this.run(repoId, entry.hint);
+      }
+    } finally {
+      this.retire(repoId, entry);
     }
+  }
+
+  /** Starts the draining of what a request left behind, or retires the entry now when there is nothing owed. */
+  private drainInBackground(repoId: string, entry: ActiveRun): void {
+    if (entry.dirty) {
+      void this.drain(repoId, entry);
+      return;
+    }
+    this.retire(repoId, entry);
+  }
+
+  /** Drops the entry and answers the requests folded into it; called from where the flag's last read is. */
+  private retire(repoId: string, entry: ActiveRun): void {
+    this.active.delete(repoId);
+    entry.settle();
   }
 
   /**

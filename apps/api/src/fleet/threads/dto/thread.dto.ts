@@ -48,6 +48,8 @@ export class ThreadDto {
   @ApiProperty() title: string;
   @ApiProperty() createdById: string;
   @ApiProperty({ nullable: true }) runnerId: string | null;
+  @ApiProperty({ nullable: true, type: Date }) movedAt: Date | null;
+  @ApiProperty({ nullable: true, type: Number }) movedAfterSeq: number | null;
   @ApiProperty() backend: ThreadBackend;
   @ApiProperty() status: string;
   @ApiProperty({ nullable: true }) archivedAt: Date | null;
@@ -155,10 +157,16 @@ export class QueuedTurnDto {
 }
 
 export class ThreadDetailDto extends ThreadDto {
+  @ApiProperty({ description: 'The pinned runner is unavailable and no turn is active except an unstarted SESSION' }) movable: boolean;
   @ApiProperty({ enum: ['disabled', 'archived', 'costCap', 'budgetPaused', 'runnerOffline', 'runnerOutdated', 'closing', 'turnRunning', 'inputQueueFull'], nullable: true }) sendRefusal: ThreadSendRefusal | null;
   @ApiProperty({ type: 'object', properties: { plan: { type: 'object', nullable: true, additionalProperties: true }, run: { type: 'object', nullable: true, additionalProperties: true } } }) handoff: ChatThreadHandoff;
   @ApiProperty({ type: [PendingActionDto], description: 'The thread\'s PENDING actions, oldest first (2a-D12)' }) pendingActions: PendingActionDto[];
   @ApiProperty({ type: QueuedTurnDto, nullable: true }) queuedTurn: QueuedTurnDto | null;
+  @ApiProperty({
+    nullable: true,
+    type: Boolean,
+    description: 'Whether the thread\'s pinned runner can open a draft PR (threadPublishPr); null when no runner is pinned (US-011)',
+  }) publishPrSupported: boolean | null;
 }
 
 export class ThreadListDto {

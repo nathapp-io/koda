@@ -647,6 +647,8 @@ function mountThreadDetail(project: readonly string[]): Mounted {
         send: jest.fn(async () => ({ ok: true })),
         stopTurn: jest.fn(async () => ({ ok: true })),
         endSession: jest.fn(async () => ({ ok: true })),
+        // pr-commands US-017: the page's move action posts through this controller method.
+        move: jest.fn(async () => ({ ok: true })),
         answer: jest.fn(async () => ({ ok: true })),
         raiseCap: jest.fn(async () => ({ ok: true })),
         archive: jest.fn(async () => ({ ok: true })),

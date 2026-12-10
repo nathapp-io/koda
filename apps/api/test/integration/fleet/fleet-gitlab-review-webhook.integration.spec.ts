@@ -2,6 +2,8 @@ import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
+import { PrCommandService } from '../../../src/fleet/reviews/pr-command.service';
+import type { AcceptedPrCommand } from '../../../src/fleet/reviews/pr-command';
 import { ReviewRepoScheduler } from '../../../src/fleet/reviews/review-repo-scheduler';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -39,6 +41,9 @@ describeIntegration('GitLab review webhook (PG)', () => {
   let seq = 0;
   let scheduler: ReviewRepoScheduler;
   let requestSpy: ReturnType<typeof vi.spyOn>;
+  let commands: PrCommandService;
+  let acceptSpy: ReturnType<typeof vi.spyOn>;
+  let processSpy: ReturnType<typeof vi.spyOn>;
   let savedEnv: string | undefined;
   const server = () => app.getHttpServer();
   const fleetConfig = (): IFleetConfig => app.get<IFleetConfig>(FLEET_CFG, { strict: false });
@@ -54,6 +59,20 @@ describeIntegration('GitLab review webhook (PG)', () => {
         object_kind: 'merge_request',
         object_attributes: { iid: 7, action: 'open', last_commit: { id: 'abc' } },
         ...over,
+      }));
+
+  /** A GitLab note delivery, authenticated with the repo's stored token. */
+  const noteDelivery = (repoId: string, token: string, attributes: Record<string, unknown> = {}) =>
+    request(server())
+      .post(deliveryPath(repoId))
+      .set('Content-Type', 'application/json')
+      .set('X-Gitlab-Token', token)
+      .send(JSON.stringify({
+        object_kind: 'note',
+        object_attributes: { noteable_type: 'MergeRequest', id: 81, note: '/koda review' },
+        merge_request: { iid: 7 },
+        user: { username: 'reviewer' },
+        ...attributes,
       }));
 
   /** A raw body, so a case can send something that is not a merge-request object at all. */
@@ -109,6 +128,9 @@ describeIntegration('GitLab review webhook (PG)', () => {
     db = fixtureDb(app) as unknown as PrismaClient;
     scheduler = app.get(ReviewRepoScheduler, { strict: false });
     requestSpy = vi.spyOn(scheduler, 'request').mockResolvedValue(undefined);
+    commands = app.get(PrCommandService, { strict: false });
+    acceptSpy = vi.spyOn(commands, 'accept').mockResolvedValue(null);
+    processSpy = vi.spyOn(commands, 'process').mockResolvedValue(undefined);
     const project = await db.project.create({ data: { name: 'Webhook', slug: 'webhook-gl', key: 'WHL' } });
     projectId = project.id;
     acceptDeliveries();
@@ -116,6 +138,8 @@ describeIntegration('GitLab review webhook (PG)', () => {
 
   beforeEach(() => {
     requestSpy.mockClear();
+    acceptSpy.mockReset().mockResolvedValue(null);
+    processSpy.mockReset().mockResolvedValue(undefined);
     acceptDeliveries();
   });
 
@@ -126,7 +150,78 @@ describeIntegration('GitLab review webhook (PG)', () => {
     else process.env['VCS_ENCRYPTION_KEY'] = savedEnv;
   });
 
-  it('AC-5: a valid merge_request open delivery for an instant repo schedules that merge request once', async () => {
+  it('AC-1/2/3: an authenticated merge-request note accepts a command, processes it and answers 202', async () => {
+    const repo = await gitlabRepo();
+    const accepted: AcceptedPrCommand = {
+      delivery: { repoId: repo.id, prNumber: 7, commentId: '81', body: '/koda review', authorLogin: 'reviewer', authorIsBot: false },
+      command: 'review',
+      commandId: 'command-1',
+    };
+    acceptSpy.mockResolvedValue(accepted);
+
+    const response = await noteDelivery(repo.id, repo.secret);
+
+    expect(response.status).toBe(202);
+    expect(data<{ received: boolean }>(response)).toEqual({ received: true });
+    expect(acceptSpy).toHaveBeenCalledExactlyOnceWith({
+      repoId: repo.id, prNumber: 7, commentId: '81', body: '/koda review', authorLogin: 'reviewer', authorIsBot: false,
+    });
+    expect(processSpy).toHaveBeenCalledExactlyOnceWith(accepted);
+  });
+
+  it('AC-4: an acceptance database failure answers 5xx and does not process', async () => {
+    const repo = await gitlabRepo();
+    acceptSpy.mockRejectedValue(new Error('database unavailable'));
+
+    const response = await noteDelivery(repo.id, repo.secret);
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(processSpy).not.toHaveBeenCalled();
+  });
+
+  it('AC-5: a GitLab Issue note is accepted without accepting a command', async () => {
+    const repo = await gitlabRepo();
+    const response = await noteDelivery(repo.id, repo.secret, {
+      object_attributes: { noteable_type: 'Issue', id: 81, note: '/koda review' },
+    });
+    expect(response.status).toBe(202);
+    expect(acceptSpy).not.toHaveBeenCalled();
+  });
+
+  it('AC-6: a GitLab note with a wrong token answers 401 without accepting a command', async () => {
+    const repo = await gitlabRepo();
+    expect((await noteDelivery(repo.id, 'wrong-token')).status).toBe(401);
+    expect(acceptSpy).not.toHaveBeenCalled();
+  });
+
+  it('AC-7: either disabled kill switch accepts a note without command acceptance', async () => {
+    const repo = await gitlabRepo();
+    fleetConfig().sweepEnabled = false;
+    const noSweep = await noteDelivery(repo.id, repo.secret);
+    expect(noSweep.status).toBe(202);
+
+    acceptDeliveries();
+    fleetConfig().prReviewEnabled = false;
+    const noReview = await noteDelivery(repo.id, repo.secret);
+    expect(noReview.status).toBe(202);
+    expect(acceptSpy).not.toHaveBeenCalled();
+  });
+
+  it('AC-8: a note with a merge-request IID above the Prisma Int range is accepted without command acceptance', async () => {
+    const repo = await gitlabRepo();
+    const response = await noteDelivery(repo.id, repo.secret, { merge_request: { iid: 2_147_483_648 } });
+    expect(response.status).toBe(202);
+    expect(acceptSpy).not.toHaveBeenCalled();
+  });
+
+  it('AC-8: a note without merge_request.iid is accepted without command acceptance', async () => {
+    const repo = await gitlabRepo();
+    const response = await noteDelivery(repo.id, repo.secret, { merge_request: {} });
+    expect(response.status).toBe(202);
+    expect(acceptSpy).not.toHaveBeenCalled();
+  });
+
+  it('AC-9: a valid merge_request open delivery for an instant repo schedules that merge request once', async () => {
     const repo = await instantRepo();
 
     const response = await deliver(repo.id, repo.secret);

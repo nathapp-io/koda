@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { bookkeeping } from '../../action-context/audit-coverage';
 import { runAsSystem, runAsSystemWriter } from '../../action-context/action-context';
 import { FLEET_CFG, IFleetConfig } from '../../config/fleet.config';
@@ -43,11 +43,16 @@ function storedEnabler(repo: FleetRepoRecord): PrincipalRef | null {
  */
 @Injectable()
 @SystemWriter('system.pr-review.dispatch')
-export class FleetPrReviewPass implements OnModuleInit {
+export class FleetPrReviewPass implements OnModuleInit, OnModuleDestroy {
   /** Spec §"The pass and the poller" call 1: one page of at most 50 due repos, longest-waiting first. */
   static readonly REPO_PAGE = 50;
 
   private readonly logger = new Logger(FleetPrReviewPass.name);
+  /**
+   * US-009 (REVIEW-MEM-1): the pass's own lifetime, handed to the re-list wait. Shutting the module down aborts
+   * it, so a wait a delivery started ends now instead of after its 10 s.
+   */
+  private readonly abort = new AbortController();
 
   constructor(
     private readonly repos: FleetReposService,
@@ -74,6 +79,15 @@ export class FleetPrReviewPass implements OnModuleInit {
    */
   onModuleInit(): void {
     this.scheduler.bind((repoId, hint) => this.runRepo(repoId, hint));
+  }
+
+  /**
+   * US-009 (REVIEW-MEM-1): the pass is going away, so a re-list it is waiting on has nothing left to do. The
+   * signal ends that wait at once; a delivery already queued behind it finishes on its own, and a shutdown
+   * never waits out a 10 s sleep.
+   */
+  onModuleDestroy(): void {
+    this.abort.abort();
   }
 
   /**
@@ -215,12 +229,13 @@ export class FleetPrReviewPass implements OnModuleInit {
    * US-004: the repo's open PRs. A run that carries a hint waits 10 s and lists once more when the first
    * listing has no PR with that number and head SHA: a delivery can arrive before the forge lists the head
    * it names. Two listings at most — a head still missing is the poller's backup to find, and the second
-   * listing is dispatched from either way.
+   * listing is dispatched from either way. US-009: the wait carries the pass's own signal, so a shutdown ends
+   * it rather than waiting it out.
    */
   private async listPrs(repo: FleetRepoRecord, hint: ReviewHint): Promise<readonly OpenPullRequest[]> {
     const first = await this.listOnce(repo);
     if (hint === null || hasHead(first, hint)) return first;
-    await this.sleep(REVIEW_SLEEP_MS);
+    await this.sleep(REVIEW_SLEEP_MS, this.abort.signal);
     return this.listOnce(repo);
   }
 

@@ -1,8 +1,6 @@
-import { join } from 'path';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
-import { I18nCoreModule } from '@nathapp/nestjs-common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { CacheModule, CacheStrategy } from '@nathapp/nestjs-cache';
@@ -56,6 +54,7 @@ import { DATABASE_CFG, IDatabaseConfig } from './config/database.config';
 import { AppConfigModule } from './config/app-config.module';
 import { globalThrottleLimit } from './config/throttle-limit';
 import { ConfigBridgeModule } from './config/config-bridge.module';
+import { KodaI18nModule } from './common/koda-i18n.module';
 
 @Module({
   imports: [
@@ -66,13 +65,9 @@ import { ConfigBridgeModule } from './config/config-bridge.module';
     // NotifyModule (via EmailModule) registers its own forRoot(): that is a second emitter, and the @OnEvent
     // listeners are subscribed on both, so keep this explicit registration rather than relying on notify's.
     EventEmitterModule.forRoot(),
-    I18nCoreModule.forRoot({
-      fallbackLanguage: 'en',
-      loaderOptions: {
-        path: join(__dirname, 'i18n'),
-        watch: false,
-      },
-    }),
+    // US-006 (pr commands): the app's one i18n instance, global — a background writer (a comment command's
+    // reply) has no request language and lives in a feature module.
+    KodaI18nModule,
     LoggingModule.register({}),
     PrismaModule.forRootAsync({
       isGlobal: true,

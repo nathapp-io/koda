@@ -97,7 +97,7 @@ function build(options: BuildOptions = {}) {
     }),
   };
   const scheduler = { bind: vi.fn(), tryRun: vi.fn(async (_repoId: string, fn: () => Promise<unknown>) => fn()) };
-  const sleep = vi.fn(async () => undefined);
+  const sleep = vi.fn(async (_ms: number, _signal?: AbortSignal) => undefined);
   const pass = new FleetPrReviewPass(
     repos as never,
     gate as never,
@@ -148,8 +148,26 @@ describe('FleetPrReviewPass.runRepo', () => {
     await h.pass.runRepo('r1', HINT);
 
     expect(h.sleep).toHaveBeenCalledTimes(1);
-    expect(h.sleep).toHaveBeenCalledWith(REVIEW_SLEEP_MS);
+    expect(h.sleep).toHaveBeenCalledWith(REVIEW_SLEEP_MS, expect.any(AbortSignal));
     expect(REVIEW_SLEEP_MS).toBe(10_000);
+  });
+
+  /**
+   * US-009 (REVIEW-MEM-1) AC-12: the wait is bounded by the pass's own lifetime. The signal handed to the sleep is
+   * the pass's, so shutting the module down ends a re-list still in flight instead of leaving it to time out.
+   */
+  it('AC-12: onModuleDestroy aborts the signal the injected sleep was given', async () => {
+    const h = build({ listings: [STALE, MATCHING] });
+
+    await h.pass.runRepo('r1', HINT);
+
+    const signal = h.sleep.mock.calls[0][1] as AbortSignal;
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal.aborted).toBe(false);
+
+    h.pass.onModuleDestroy();
+
+    expect(signal.aborted).toBe(true);
   });
 
   it('AC-11: makes exactly two list calls when the second listing lacks the head too, and leaves the rest to the poller', async () => {

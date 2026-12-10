@@ -55,6 +55,8 @@ const gatedOperations = [
   ['patch', '/api/fleet/repos/{id}/auto-review'],
   ['patch', '/api/fleet/repos/{id}/fix-checks'],
   ['patch', '/api/fleet/repos/{id}/fix-unprotected'],
+  // US-002 (pr-commands): the per-repo comment-command switch is a gated write of the same shape.
+  ['patch', '/api/fleet/repos/{id}/comment-commands'],
   ['patch', '/api/fleet/repos/{id}/gitlab-credentials'],
   // US-006 (auto-review-trigger): the redeemable GitLab webhook secret.
   ['post', '/api/fleet/repos/{id}/gitlab-webhook-secret'],
@@ -149,6 +151,7 @@ const gatedOperations = [
   ['post', '/api/projects/{slug}/threads/{id}/stop'],
   ['post', '/api/projects/{slug}/threads/{id}/flows'],
   ['post', '/api/projects/{slug}/threads/{id}/end-session'],
+  ['post', '/api/projects/{slug}/threads/{id}/move'],
   ['post', '/api/projects/{slug}/threads/{id}/answer'],
   ['post', '/api/projects/{slug}/threads/{id}/approvals/{requestId}'],
   ['put', '/api/projects/{slug}/threads/{id}/preapproval'],
@@ -166,6 +169,7 @@ const gatedOperations = [
   ['post', '/api/threads/{id}/archive'],
   ['post', '/api/threads/{id}/stop'],
   ['post', '/api/threads/{id}/end-session'],
+  ['post', '/api/threads/{id}/move'],
   ['post', '/api/threads/{id}/answer'],
   ['post', '/api/threads/{id}/approvals/{requestId}'],
   ['post', '/api/fleet/enrollments'],
@@ -216,7 +220,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 161 gated operations', () => {
+describe('OpenAPI contract for 164 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -310,17 +314,22 @@ describe('OpenAPI contract for 161 gated operations', () => {
     expect(openapi.paths['/api/projects/{slug}/flows/{flowId}/answers']?.post?.responses).toHaveProperty('202');
   });
 
+  it('thread move detail exposes movable and move metadata', () => {
+    const properties = openapi.components.schemas.ThreadDetailDto.properties;
+    expect(properties).toHaveProperty('movable');
+    expect(properties).toHaveProperty('movedAt');
+    expect(properties).toHaveProperty('movedAfterSeq');
+  });
+
   /**
-   * AC-5 — a 202 in this API means one thing: the write is waiting for an approval. The GitHub review
-   * webhook is the one operation that answers 202 for a different reason — every accepted delivery is
-   * acknowledged with it (auto-review-trigger US-005) — and it is public rather than gated, so it is
-   * named here instead of joining the approval list.
+   * AC-5 — a 202 in this API means one thing: the write is waiting for an approval. The review webhooks
+   * acknowledge accepted deliveries with it instead; they are public, so stay outside the gated list.
    */
   const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 161 gated operations, plus the accepted deliveries', () => {
+  it('AC-5: 202 responses exist on exactly the 164 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(161);
+    expect(expected).toHaveLength(164);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });

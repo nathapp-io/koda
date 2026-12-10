@@ -20,6 +20,7 @@ type Msg = {
 interface MsgWhere {
   threadId?: string;
   turnId?: string;
+  jobId?: string;
   role?: string;
   id?: string | { in: string[] };
   batchLeadId?: string;
@@ -34,6 +35,7 @@ const statusMatches = (status: MsgWhere['status'], value: string): boolean =>
 const matchesWhere = (m: Msg, where: MsgWhere): boolean =>
   (where.threadId === undefined || m.threadId === where.threadId)
   && (where.turnId === undefined || m.turnId === where.turnId)
+  && (where.jobId === undefined || m.jobId === where.jobId)
   && (where.role === undefined || m.role === where.role)
   && (where.batchLeadId === undefined || m.batchLeadId === where.batchLeadId)
   && statusMatches(where.status, m.status)
@@ -95,7 +97,13 @@ function fakeClient(opts: { command?: string; threadId?: string | null; nextSeq?
         return null;
       }),
       findFirst: vi.fn(async ({ where }: { where: MsgWhere }) => matching(messages, where)[0] ?? null),
-      findMany: vi.fn(async ({ where }: { where: MsgWhere }) => messages.filter((m) => matchesWhere(m, where))),
+      findMany: vi.fn(async ({ where, orderBy }: { where: MsgWhere; orderBy?: { seq?: 'asc' | 'desc' } }) => {
+        const rows = messages.filter((m) => matchesWhere(m, where));
+        // US-010: the batch hand-over names the lowest-`seq` joined message, so an ordered read honours `orderBy`.
+        if (orderBy?.seq === 'asc') rows.sort((a, b) => a.seq - b.seq);
+        if (orderBy?.seq === 'desc') rows.sort((a, b) => b.seq - a.seq);
+        return rows;
+      }),
       create: vi.fn(async ({ data }: { data: Partial<Msg> & { threadId: string } }) => {
         const row: Msg = {
           id: `m${messages.length + 1}`, jobId: null, turnId: null, role: 'user', content: '', status: 'pending',
@@ -779,6 +787,25 @@ describe('PrismaThreadIngestRepository.fold write-path lines (US-002)', () => {
     });
   });
 
+  it('US-016: a published PR failure detail survives the ingest fold in the stored lastWrite wire shape', async () => {
+    const { client, thread } = fakeClient({ nextSeq: 2 });
+    await repoWith(client).fold(batch([published({
+      pr: { error: 'pr_failed', detail: 'forge returned https://example.test/failure' },
+    })]));
+    expect(thread.lastWrite).toMatchObject({
+      kind: 'published',
+      pr: { error: 'pr_failed', detail: 'forge returned https://example.test/failure' },
+    });
+    expect(client.chatThread.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        lastWrite: expect.objectContaining({
+          kind: 'published',
+          pr: { error: 'pr_failed', detail: 'forge returned https://example.test/failure' },
+        }),
+      }),
+    }));
+  });
+
   it('US-002 AC-11: a published line without at stamps lastWrite.at with the fold clock', async () => {
     const { client, thread } = fakeClient({ nextSeq: 2 });
     await repoWith(client).fold(batch([published()]));
@@ -1087,13 +1114,13 @@ describe('PrismaThreadIngestRepository steer results and the waiting check (thre
     expect(messages[0]?.status).toBe('waiting');
   });
 
-  it('AC-3: applied true leaves a message already waiting waiting (a replay is a no-op)', async () => {
+  it('AC-6: a late applied true sets its waiting message steered (STEER-BUG-6)', async () => {
     const { client, messages } = fakeClient({ messages: [messageRow({ id: 'm1', threadId: 'T', status: 'waiting' })] });
 
     const result = await repoWith(client).fold(batch([steer('m1', true)]));
 
-    expect(messages[0]?.status).toBe('waiting');
-    expect(result.events).toEqual([]);
+    expect(messages[0]?.status).toBe('steered');
+    expect(result.events).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'message', messageId: 'm1' })]));
   });
 
   it("AC-4: a steer_result naming another thread's message changes no message", async () => {
@@ -1185,6 +1212,67 @@ describe('PrismaThreadIngestRepository steer results and the waiting check (thre
     await repoWith(client, undefined, emitter).fold(batch([start('t1'), delta('hello')]));
 
     expect(listener).not.toHaveBeenCalled();
+  });
+
+  /**
+   * STEER-PERF-1: the check is fired, never awaited. The listener starts a whole turn — its own transactions, placement
+   * and runner wake — so a fold that waited for it held the ingest worker (and the runner's bundle upload) on work that
+   * belongs to the next loop turn.
+   */
+  it('AC-12: the fold returns before a waiting-check handler settles', async () => {
+    const { client } = fakeClient({ messages: [messageRow({ id: 'a1', threadId: 'T', role: 'assistant', turnId: 't1', status: 'streaming' })] });
+    const emitter = new EventEmitter2();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let entered = false;
+    let settled = false;
+    emitter.on(THREAD_WAITING_CHECK, async () => {
+      entered = true;
+      await gate;
+      settled = true;
+    });
+
+    const result = await repoWith(client, undefined, emitter).fold(batch([start('t1'), end()]));
+
+    // The fold finished with the handler still inside its own work.
+    expect(result.events).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'thread', threadId: 'T' })]));
+    expect(entered).toBe(true);
+    expect(settled).toBe(false);
+
+    // The control: the emission really was fired, so the assertion above is not a check nobody made.
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(true);
+  });
+
+  it('AC-13: a rejecting waiting-check handler is logged and does not reject the fold', async () => {
+    const { client, messages } = fakeClient({ messages: [messageRow({ id: 'a1', threadId: 'T', role: 'assistant', turnId: 't1', status: 'streaming' })] });
+    const emitter = new EventEmitter2();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let threw = false;
+    emitter.on(THREAD_WAITING_CHECK, async () => {
+      await gate;
+      threw = true;
+      throw new Error('waiting check exploded');
+    });
+    const log = vi.spyOn(Logger.prototype, 'error');
+    log.mockClear();
+
+    const result = await repoWith(client, undefined, emitter).fold(batch([start('t1'), end()]));
+
+    // The fold's own work committed: the turn ended and the cursor advanced.
+    expect(messages[0]?.status).toBe('complete');
+    expect(result.events).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'thread', threadId: 'T' })]));
+    expect(client.threadIngestCursor.upsert).toHaveBeenCalled();
+    // Nothing awaited the handler, so its rejection cannot have happened yet — and cannot have reached the fold.
+    expect(threw).toBe(false);
+    expect(log).not.toHaveBeenCalled();
+    // The rejection is logged where it happens, by the fire-and-forget emission's own catch.
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(threw).toBe(true);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('waiting check exploded'));
   });
 
   it('a closing line alone emits no check: the job still runs, and its own terminal transition asks for one', async () => {

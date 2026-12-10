@@ -21,8 +21,10 @@ integration('role bindings migration (PG)', () => {
     await applyMigration(scratch.db, MIGRATION);
     // The generated client selects every Project scalar, so this chain also needs the columns later
     // migrations add to Project (`webEnabled`, `webSearchBackend`, `webSearchBaseUrl` from the
-    // thread-web-tools project_web_settings migration). None of the assertions below read them.
+    // thread-web-tools project_web_settings migration, and `threadPrKodaLink` from the pr-commands
+    // thread_pr_koda_link one). None of the assertions below read them.
     await applyMigration(scratch.db, '20261221120000_project_web_settings');
+    await applyMigration(scratch.db, '20261210000200_thread_pr_koda_link');
     const project = await scratch.db.project.create({ data: { name: 'P', slug: 'p', key: 'P' } });
     projectId = project.id;
   }, 300_000);

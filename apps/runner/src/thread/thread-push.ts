@@ -12,6 +12,12 @@ export interface ThreadPushInput {
   readonly credentialHelper: string | null;
   readonly timeoutMs: () => number;
   readonly sleep: (ms: number) => Promise<void>;
+  /**
+   * US-014 (PUBLISH-BUG-2): whether the run this push belongs to was cancelled. Read before every attempt, so a
+   * halt or a cancel stops the retries instead of pushing for a run nobody is waiting on. A single attempt is never
+   * interrupted: the push is checked between attempts, and `timeoutMs` bounds the one in flight.
+   */
+  readonly isCancelled: () => boolean;
 }
 
 export type ThreadPushOutcome =
@@ -23,7 +29,9 @@ export type ThreadPushOutcome =
    * `detail` at all: the `published` line's contract is non-empty text, so an empty string would make the line
    * unfittable and turn a successful local commit into `publish_failed`.
    */
-  | { kind: 'failed'; detail?: string };
+  | { kind: 'failed'; detail?: string }
+  /** US-014 (PUBLISH-BUG-2): the run was cancelled, so the retries stopped before the next attempt. */
+  | { kind: 'stopped' };
 
 /**
  * US-006: the transport and URL settings a `full`-mode agent can write into the worktree's own `.git/config` and
@@ -98,6 +106,8 @@ export async function pushThreadBranch(input: ThreadPushInput): Promise<ThreadPu
   const branch = `feat/${input.feature}`;
   let lastStderr = '';
   for (let attempt = 0; attempt < 3; attempt += 1) {
+    // US-014: before every attempt, which also reads a cancel that landed during the previous attempt's backoff.
+    if (input.isCancelled()) return { kind: 'stopped' };
     // Every attempt, not just the first: a retry is a new chance for the worktree's config to have changed.
     const unsafe = await unsafeConfigKey(input);
     if (unsafe !== null) return refusal(unsafe);

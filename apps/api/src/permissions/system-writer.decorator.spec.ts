@@ -52,6 +52,7 @@ import { TicketPrLinkRetrySubscriber } from '../tickets/ticket-pr-link-retry.sub
 import { ThreadPrReviewListener } from '../fleet/threads/thread-pr-review.listener';
 import { ThreadWaitingListener } from '../fleet/threads/thread-waiting.listener';
 import { ThreadWaitingSweeper } from '../fleet/threads/thread-waiting.sweeper';
+import { PrCommandService } from '../fleet/reviews/pr-command.service';
 
 const writers = new Map<Function, string>([
   [EmailDispatcher, 'system.email.dispatch'],
@@ -116,6 +117,9 @@ const writers = new Map<Function, string>([
   [ThreadWaitingListener, 'system.thread-waiting.start'],
   // pre-release-fixes US-002: the bounded sweep that starts the turns a lost check left stranded.
   [ThreadWaitingSweeper, 'system.thread-waiting.start'],
+  // pr-commands-and-review-fixes US-004: the awaited acceptance seam a PR comment delivery reaches. Its
+  // ledger insert commits inside the webhook request, so it declares its own system key.
+  [PrCommandService, 'system.pr-command.dispatch'],
 ]);
 
 const reflector = new Reflector();
@@ -140,7 +144,7 @@ describe('@SystemWriter', () => {
   it('AC-4: reads the complete class-to-key declaration map', () => {
     const actual = new Map([...writers].map(([writer]) => [writer.name, reflector.get<string>(SYSTEM_WRITER_METADATA, writer)]));
     const expected = new Map([...writers].map(([writer, key]) => [writer.name, key]));
-    expect(writers).toHaveLength(51);
+    expect(writers).toHaveLength(52);
     expect(actual).toEqual(expected);
   });
 

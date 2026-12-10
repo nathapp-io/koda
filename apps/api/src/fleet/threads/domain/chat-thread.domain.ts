@@ -1,7 +1,7 @@
 import type { ThreadSkillSource } from '../../../skills/skill-catalog.domain';
 import type { ThreadCapabilityMisfit } from '../../jobs/placement-rules';
 import type { QueuedVerdict } from '../../jobs/placement.service';
-import type { ChatThreadKind, ThreadMode, ThreadBackend } from '../../common/thread-jobs';
+import type { ChatThreadKind, ThreadMode, ThreadBackend, ThreadPrError } from '../../common/thread-jobs';
 import type { ThreadPendingApproval } from './pending-approvals';
 import type { McpStatusThreadServerEntry, McpStatusThreadWithheldEntry } from '../ingest/thread-line';
 import type { ThreadSendRefusal } from '../thread-send-rules';
@@ -100,7 +100,7 @@ export interface ThreadMcpStatus {
  * `published` or `publish_failed`; Discard writes `discarded` or `discard_failed`.
  */
 export type ThreadWriteResult =
-  | { kind: 'published'; jobId: string; at: string; sha: string; paths: string[]; ignored: string[] }
+  | { kind: 'published'; jobId: string; at: string; sha: string; paths: string[]; ignored: string[]; pr?: { error: ThreadPrError; detail?: string } }
   | { kind: 'publish_failed'; jobId: string; at: string; reason: string }
   | { kind: 'discarded'; jobId: string; at: string; sha: string }
   | { kind: 'discard_failed'; jobId: string; at: string; reason: string };
@@ -144,6 +144,8 @@ export interface ChatThreadRecord {
    */
   createdByType?: 'USER' | 'AGENT';
   runnerId: string | null; backend: ThreadBackend; status: string; archivedAt: Date | null;
+  movedAt?: Date | null;
+  movedAfterSeq?: number | null;
   skills: ThreadSkillSource[]; maxCostUsd: string; costUsd: string; estimatedCostUsd?: string | null; tokens: unknown; specPath: string | null;
   pendingQuestion: unknown;
   /**
@@ -232,11 +234,17 @@ export interface ChatThreadPendingAction {
 }
 
 export type ChatThreadDetail = ChatThreadRecord & {
+  movable: boolean;
   sendRefusal: ThreadSendRefusal | null;
   handoff: ChatThreadHandoff;
   /** Oldest first, at most `MAX_PENDING_ACTIONS`; empty for a thread whose actions are all decided (2a-D12). */
   pendingActions: ChatThreadPendingAction[];
   queuedTurn: QueuedVerdict | null;
+  /**
+   * pr-commands US-011 (PUBLISH-ENH-3): whether the thread's pinned runner advertises `threadPublishPr`, so a client
+   * offers the draft-PR option from what the runner can do instead of guessing. `null` when no runner is pinned.
+   */
+  publishPrSupported: boolean | null;
 };
 
 /**
@@ -290,6 +298,19 @@ export interface ChatThreadRepository {
   create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string }): Promise<ChatThreadRecord>;
   list(scope: ThreadScope, status: ThreadListStatus | undefined, skip: number, take: number): Promise<ChatThreadRecord[]>;
   get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null>;
+  /**
+   * pr-commands US-011 (PUBLISH-ENH-3): can the thread's pinned runner open a draft PR? `true` when its stored
+   * capabilities carry `threadPublishPr`, `false` when the pinned runner lacks it (or its row is gone), and `null`
+   * when the thread has no runner at all — a thread that never ran has nothing to judge.
+   */
+  publishPrSupported(thread: Pick<ChatThreadRecord, 'runnerId'>): Promise<boolean | null>;
+  movable(thread: Pick<ChatThreadRecord, 'id' | 'runnerId' | 'status'>): Promise<boolean>;
+  /** Read-only preflight: a refused move must not cancel a queued turn. Workspace ownership is never bypassed. */
+  moveEligibility(scope: ThreadScope, threadId: string, userId: string, canOperate?: boolean): Promise<ChatThreadRecord>;
+  /** Job-before-thread locks, eligibility, cancellation, metadata and audit share one transaction.
+   * The callback must join that transaction; a refused move rolls back its cancellation too.
+   */
+  moveThread(scope: ThreadScope, threadId: string, userId: string, canOperate?: boolean, cancelUnstarted?: (turn: UnstartedTurn) => Promise<boolean>): Promise<void>;
   handoff(threadId: string): Promise<ChatThreadHandoff>;
   /**
    * 2a-D12: the reader's own preview of the thread's open actions, fenced by `scope` in the query itself — the same

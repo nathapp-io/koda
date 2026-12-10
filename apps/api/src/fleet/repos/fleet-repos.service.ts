@@ -7,7 +7,7 @@ import { RESERVED_PROFILE_PREFIX } from '../jobs/dispatch-input';
 import { AutoReviewException } from './auto-review.exception';
 import { FixChecksException } from './fix-checks.exception';
 import { FixUnprotectedException } from './fix-unprotected.exception';
-import type { AutoReviewPatch } from './domain/fleet-repo.domain';
+import type { AutoReviewPatch, CommentCommandPatch } from './domain/fleet-repo.domain';
 import { PermissionService } from '../../permissions/permission.service';
 import { ConflictAppException } from '../../common/exceptions/conflict-app.exception';
 import type { IPageOption } from '@nathapp/nestjs-common';
@@ -36,6 +36,7 @@ import { ruleOverrideSha256, validateRuleOverride } from './rule-override';
 import { UpdateAutoReviewDto } from './dto/update-auto-review.dto';
 import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import type { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
+import { UpdateCommentCommandsDto } from './dto/update-comment-commands.dto';
 import { assertRotationGiven, type UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
 import { RepoCheckResultDto } from './dto/repo-check-result.dto';
 import { GitlabWebhookSecretDto } from './dto/gitlab-webhook-secret.dto';
@@ -277,7 +278,10 @@ export class FleetReposService {
       }
 
       const updated = await this.repo.updateAutoReview(id, patch);
-      await this.audit.record({ key: 'fleet.repo.review.configure', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId, summary: dto.enabled ? 'enabled' : 'disabled' });
+      await this.audit.record({
+        key: 'fleet.repo.review.configure', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId,
+        summary: dto.enabled ? enabledAutoReviewSummary(patch) : 'disabled',
+      });
       return FleetRepoDto.from(updated);
     });
   }
@@ -334,6 +338,49 @@ export class FleetReposService {
       await this.audit.record({
         key: 'fleet.repo.fix.unprotected', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId,
         summary: dto.allowUnprotected ? 'fix on unprotected default branch allowed' : 'fix on unprotected default branch disallowed',
+      });
+      return FleetRepoDto.from(updated);
+    });
+  }
+
+  /**
+   * US-002 (PR comment commands): the repo's own comment-command switch — the opt-in that lets a PR
+   * comment ask for a review or a fix. It is off by default and independent of `autoReview`, its
+   * trigger, its profiles and its cost cap: turning one on never moves the other.
+   *
+   * Enabling stores the calling principal as the enabler, with its real type — a command runs on
+   * behalf of that principal (identity option B, no forge-account linking), so the row has to say
+   * who it was, and the approval engine re-enters this write as the requesting agent, which is then
+   * the enabler. A re-enable of a row that is already on keeps the original moment: the timestamp
+   * answers "when comment commands were switched on for this repo", not "when this call arrived".
+   * Disabling clears the switch and all three attribution columns in one write, because a row with
+   * the switch off but an enabler still on it would read as a switch that is on.
+   *
+   * The write and its audit share one transaction, under the key the other repo review settings ask
+   * for; the locking read is what makes the timestamp rule above safe against a concurrent write.
+   */
+  async configureCommentCommands(principal: UserPrincipal | AgentPrincipal, id: string, dto: UpdateCommentCommandsDto): Promise<FleetRepoDto> {
+    return this.txManager.run(async () => {
+      const row = await this.repo.lockById(id);
+      if (!row) throw new NotFoundAppException({}, 'fleet.repos');
+      const patch: CommentCommandPatch = dto.enabled
+        ? {
+            commentCommands: true,
+            commentCommandsEnabledById: principal.id,
+            commentCommandsEnabledByType: principal.actorType === 'user' ? 'USER' : 'AGENT',
+            commentCommandsEnabledAt: row.commentCommands === true ? (row.commentCommandsEnabledAt ?? new Date()) : new Date(),
+          }
+        : {
+            commentCommands: false,
+            commentCommandsEnabledById: null,
+            commentCommandsEnabledByType: null,
+            commentCommandsEnabledAt: null,
+          };
+
+      const updated = await this.repo.updateCommentCommands(id, patch);
+      await this.audit.record({
+        key: 'fleet.repo.review.configure', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId,
+        summary: dto.enabled ? 'comment commands enabled' : 'comment commands disabled',
       });
       return FleetRepoDto.from(updated);
     });
@@ -729,9 +776,28 @@ export class FleetReposService {
    * event carries, which resolves to one), and the per-repo step needs the whole row — provider, installation,
    * the stored enabler and the review profiles — so the read is the same full record a listing answers. Null
    * when no such repo exists.
+   *
+   * US-009 (REVIEW-BUG-4): the read is the live-project one, so a repo whose project was soft-deleted answers
+   * null — nothing dispatches into a deleted project, and a delivery that names one authenticates against
+   * nothing. It is the same rule the comment-command path takes through `findCommentCommandRepo`.
    */
   async findAutoReviewRepo(id: string): Promise<FleetRepoRecord | null> {
-    return this.repo.findById(id);
+    return this.repo.findByIdWithLiveProject(id);
+  }
+
+  /**
+   * US-002: the repo a PR comment command may run for, with the record the command needs — the
+   * enabler it runs on behalf of, the provider and installation a forge lookup mints a token from, and
+   * the profiles and cost cap the dispatch inherits.
+   *
+   * Null is the whole "ignore this comment" answer, and it covers all three of its reasons at once:
+   * the repo is gone, its project was soft-deleted (nothing dispatches into a deleted project), or the
+   * repo has not switched comment commands on. A comment on a repo that never opted in is therefore
+   * as quiet as one on a repo that does not exist — no row, no reply.
+   */
+  async findCommentCommandRepo(repoId: string): Promise<FleetRepoRecord | null> {
+    const row = await this.repo.findByIdWithLiveProject(repoId);
+    return row !== null && row.commentCommands === true ? row : null;
   }
 
   /** US-003: marks a repo as polled at `at`, so the due rule waits its backup interval before taking it again. */
@@ -754,6 +820,19 @@ export class FleetReposService {
       await this.audit.record({
         key: 'system.pr-review.dispatch', resourceType: 'fleet-repo', resourceId: id,
         projectId: row?.projectId ?? null, summary: `auto-review disabled: ${reason}`,
+      });
+      return true;
+    });
+  }
+
+  /** Compare-and-set disable of comment commands and its system audit, in one transaction. */
+  async disableCommentCommands(id: string, reason: string, expectedEnablerId: string): Promise<boolean> {
+    return this.txManager.run(async () => {
+      if (!(await this.repo.disableCommentCommandsIf(id, expectedEnablerId))) return false;
+      const row = await this.repo.findById(id);
+      await this.audit.record({
+        key: 'system.pr-command.dispatch', resourceType: 'fleet-repo', resourceId: id,
+        projectId: row?.projectId ?? null, summary: `comment commands disabled: ${reason}`,
       });
       return true;
     });
@@ -893,6 +972,18 @@ export class FleetReposService {
 /** A repo row without its credential summary: the summary is not part of the row's identity. */
 function withoutCredential(row: FleetRepoRecord | null): FleetRepoRecord | null {
   return row === null ? null : { ...row, gitlabCredential: undefined };
+}
+
+/**
+ * US-009 (REVIEW-ENH-2): the audit summary of an auto-review enablement, naming the timing the write asked
+ * for — the trigger and the interval it named, `default` for either it left to the instance setting. It is
+ * read from the patch, which is the write's own decision: a body that names no trigger keeps whatever the repo
+ * stores, so the summary says nothing it did not choose. `disabled` is the whole summary of a turn-off.
+ */
+function enabledAutoReviewSummary(patch: AutoReviewPatch): string {
+  const trigger = patch.autoReviewTrigger ?? 'default';
+  const intervalMinutes = patch.autoReviewIntervalMinutes ?? 'default';
+  return `enabled; trigger=${trigger}; intervalMinutes=${intervalMinutes}`;
 }
 
 /**

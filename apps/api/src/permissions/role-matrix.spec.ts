@@ -221,7 +221,7 @@ describe('the seeded-role allow/deny matrix', () => {
 
     for (const row of rows) {
       expect(Object.keys(row.cells)).toEqual(PERMISSION_CATALOG.map((entry) => entry.key));
-      expect(Object.keys(row.cells)).toHaveLength(268);
+      expect(Object.keys(row.cells)).toHaveLength(269);
     }
   });
 
@@ -368,6 +368,21 @@ describe('the seeded-role allow/deny matrix', () => {
       expect([row.roleKey, row.cells['system.thread-image.retention']]).toEqual([
         row.roleKey,
         row.cells['system.approval.retention'],
+      ]);
+    }
+  });
+
+  /**
+   * pr-commands-and-review-fixes US-004: the comment-command dispatch key is a system key, so every
+   * seeded human and agent role is denied it in both scopes — no grant exists that could reach it.
+   */
+  it('US-004 AC-10: system.pr-command.dispatch is non-role-key in every row', () => {
+    expect(rows.length).toBeGreaterThan(0);
+
+    for (const row of rows) {
+      expect([row.roleKey, row.cells['system.pr-command.dispatch']]).toEqual([
+        row.roleKey,
+        ['non-role-key', 'non-role-key'],
       ]);
     }
   });

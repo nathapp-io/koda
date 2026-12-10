@@ -17,9 +17,10 @@ export function cancelUnstartedTurn(
   actorId: string,
   turn: UnstartedTurn,
   thread: { id: string; workspace: boolean },
+  options: { action: 'stop' | 'end-session'; summary: string } = { action: 'stop', summary: 'stop cancelled the queued turn' },
 ): Promise<boolean> {
   return jobs.cancelBeforeRunner(actorId, turn.projectId, turn.jobId, {
-    key: threadAuditKey('stop', thread.workspace), resourceType: 'thread', resourceId: thread.id,
-    projectId: turn.projectId, summary: 'stop cancelled the queued turn',
+    key: threadAuditKey(options.action, thread.workspace), resourceType: 'thread', resourceId: thread.id,
+    projectId: turn.projectId, summary: options.summary,
   });
 }

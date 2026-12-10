@@ -7,6 +7,7 @@ import { FleetReposModule } from '../repos/fleet-repos.module';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import { FLEET_REPO_REPOSITORY } from '../repos/domain/fleet-repo.domain';
 import { EnablerGate } from './enabler-gate';
+import { CommentCommandEnablerGate } from './comment-command-enabler-gate';
 import { FLEET_PR_REVIEW_REPOSITORY, type IFleetPrReviewRepository } from './domain/fleet-pr-review.domain';
 import { FleetPrReviewPass } from './fleet-pr-review.pass';
 import { FleetPrReviewPoller } from './fleet-pr-review.poller';
@@ -20,6 +21,9 @@ import { FLEET_REVIEW_EVENT_REPOSITORY } from './domain/fleet-review-event.domai
 import { ReviewDecisionWriter } from '../../memory/review-decision.writer';
 import { REVIEW_SLEEP, ReviewDispatchLimiter, type ReviewSleep } from './review-dispatch-limiter';
 import { ReviewRepoScheduler } from './review-repo-scheduler';
+import { PrCommandService } from './pr-command.service';
+import { PrCommandAuthorizer } from './pr-command-authorizer';
+import { FLEET_PR_COMMAND_REPOSITORY, type IFleetPrCommandRepository } from './domain/fleet-pr-command.domain';
 import { FleetGithubReviewWebhookController } from './fleet-github-review-webhook.controller';
 import { FleetGitlabReviewWebhookController } from './fleet-gitlab-review-webhook.controller';
 
@@ -74,6 +78,16 @@ describe('FleetReviewsModule', () => {
     expect(module.get(FleetPrReviewPoller)).toBeInstanceOf(FleetPrReviewPoller);
   });
 
+  it('US-005 AC-9: compiles with CommentCommandEnablerGate resolvable', async () => {
+    module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
+
+    expect(module.get(CommentCommandEnablerGate)).toBeInstanceOf(CommentCommandEnablerGate);
+    expect(module.get(EnablerGate)).toBeInstanceOf(EnablerGate);
+    expect(module.get(FleetPrReviewPass)).toBeInstanceOf(FleetPrReviewPass);
+    expect(module.get(ReviewHeadDispatcher)).toBeInstanceOf(ReviewHeadDispatcher);
+    expect(module.get<IFleetPrReviewRepository>(FLEET_PR_REVIEW_REPOSITORY)).toBeDefined();
+  });
+
   it('AC-13: compiles with the pass, the gate, the dispatcher and the review repository resolvable', async () => {
     module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
 
@@ -123,6 +137,17 @@ describe('FleetReviewsModule', () => {
     module.get(FleetPrReviewPass).onModuleInit();
 
     expect(bind).toHaveBeenCalledTimes(1);
+  });
+
+  it('US-004 AC-11: resolves the command service, its authorizer and the command ledger repository', async () => {
+    module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
+
+    // The acceptance seam the comment webhooks (US-007/US-008) call. An unregistered service would not
+    // fail anywhere else until a delivery arrived, and the ledger repository behind its own token is what
+    // the dedup insert needs, so both are pinned here.
+    expect(module.get(PrCommandService)).toBeInstanceOf(PrCommandService);
+    expect(module.get(PrCommandAuthorizer)).toBeInstanceOf(PrCommandAuthorizer);
+    expect(module.get<IFleetPrCommandRepository>(FLEET_PR_COMMAND_REPOSITORY)).toBeDefined();
   });
 
   it('AC-14: FleetModule imports FleetReviewsModule', () => {

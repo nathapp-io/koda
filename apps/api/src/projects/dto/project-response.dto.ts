@@ -93,6 +93,12 @@ export class ProjectResponseDto {
   })
   webEnabled!: boolean;
 
+  @ApiProperty({
+    description: 'Thread-published PR bodies link back to the koda thread',
+    example: true,
+  })
+  threadPrKodaLink!: boolean;
+
   @ApiPropertyOptional({
     description: 'Search backend for web tools: tavily, brave, exa or searxng (null when unset)',
     example: 'searxng',
@@ -127,6 +133,7 @@ export class ProjectResponseDto {
       webEnabled: project.webEnabled ?? false,
       webSearchBackend: project.webSearchBackend ?? null,
       webSearchBaseUrl: project.webSearchBaseUrl ?? null,
+      threadPrKodaLink: project.threadPrKodaLink ?? true,
     };
   }
 

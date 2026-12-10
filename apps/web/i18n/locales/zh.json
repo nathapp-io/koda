@@ -439,6 +439,11 @@
       "deleteConfirm": "确认删除此项目？",
       "deleteConfirmBody": "此操作不可撤销。",
       "noChanges": "没有可保存的变更",
+      "threadPrTitle": "线程 Pull Request",
+      "threadPrLabel": "在线程 PR 中链接 koda",
+      "threadPrHint": "在线程创建的 Pull Request 正文中加入 koda 链接。",
+      "threadPrReadOnly": "你无权更改此设置。",
+      "threadPrPending": "此更改正在等待审批（请求 {id}）。在此之前该设置保持不变。",
       "web": {
         "title": "网页访问",
         "description": "网页搜索仅适用于原生线程。",
@@ -1523,6 +1528,7 @@
         "title": "线程",
         "unavailable": "此线程不可用，或你无权访问。",
         "contextReset": "上下文已重置",
+        "moved": "已移至新的运行器；此前的工具结果未保留。",
         "streaming": "流式生成中…",
         "tokens": "个 token",
         "unmetered": "不计费",
@@ -1579,6 +1585,12 @@
         "archive": "归档",
         "archiveTitle": "归档该线程？",
         "archiveBody": "该线程已关闭，无法再开启新对话，且无法撤销。",
+        "move": "移动到其他运行器",
+        "moveTitle": "将该线程移到其他运行器？",
+        "moveBody": "线程会被放到当前可用的运行器上；旧运行器上的会话不会恢复。",
+        "moveBodyUnpublished": "尚未发布的更改会留在旧运行器上，不会被移动。",
+        "moveConfirm": "移动线程",
+        "movePendingApproval": "移动正在等待审批请求 {id}。",
         "confirm": "确认"
       },
       "question": {
@@ -1617,6 +1629,7 @@
         "assistant": "助手",
         "discard": "丢弃",
         "discardPendingApproval": "丢弃操作待审批：{id}",
+        "steeredMark": "已引导",
         "state": {
           "steering": "正在引导…",
           "steered": "已引导这一轮",
@@ -1641,7 +1654,9 @@
         "runnerOutdated": "执行机版本过旧。",
         "closing": "正在关闭会话，正在重试。",
         "turnRunning": "对话正在进行，请先停止再发送新消息。",
-        "inputQueueFull": "该线程排队的消息过多，请等待其中一条运行。"
+        "inputQueueFull": "该线程排队的消息过多，请等待其中一条运行。",
+        "permissions": "你没有权限发送此消息。",
+        "couldNotSend": "无法发送此消息。"
       },
       "pr": {
         "link": "草稿 PR #{number}",
@@ -1650,7 +1665,8 @@
           "no_credentials": "无法获取代码托管凭据。",
           "push_rejected": "远程分支已变更，未更新 PR。",
           "push_failed": "无法推送线程分支。",
-          "pr_failed": "无法创建草稿 PR。"
+          "pr_failed": "无法创建草稿 PR。",
+          "runner_outdated": "创建此线程的 PR 的运行器版本已过旧。"
         },
         "reviewErrors": {
           "not_allowed": "发布者无权派发审查。",
@@ -1662,7 +1678,7 @@
       "handoff": {
         "actions": { "publish": "发布", "plan": "规划", "run": "运行", "discard": "丢弃", "submit": "提交" },
         "blocked": { "nothingToPublish": "没有可发布的内容", "turnRunning": "有一轮正在运行", "handoffBusy": "交接任务正在运行", "notPublished": "请先发布规格", "sessionActive": "线程任务正在运行", "notPlanned": "请先规划规格", "planNotCompleted": "规划尚未完成" },
-        "publishDialog": { "title": "发布线程更改", "confirm": "发布", "noPaths": "本次发布会提交会话对工作区的所有更改。", "openPr": "推送并创建草稿 PR", "openPrExisting": "推送到草稿 PR" },
+        "publishDialog": { "title": "发布线程更改", "confirm": "发布", "noPaths": "本次发布会提交会话对工作区的所有更改。", "openPr": "推送并创建草稿 PR", "openPrExisting": "推送到草稿 PR", "openPrUnsupported": "该线程的运行器无法创建草稿 PR：运行器版本过旧。发布只会推送提交。" , "openPrNoRunner": "此线程未绑定运行器，因此发布无法创建草稿 PR。" },
         "planDialog": { "title": "规划此线程" },
         "runDialog": { "title": "运行此线程" },
         "discardDialog": { "title": "丢弃未发布的更改？", "body": "丢弃此过期会话中的未发布更改？", "confirm": "丢弃" },
@@ -2430,7 +2446,7 @@
         "reachability": "可达性"
       },
       "reviewTiming": {
-        "title": "审查频率", "every": "每隔", "instant": "即时", "minutes": "分钟", "backup": "仓库仍会每 {minutes} 分钟检查一次，作为备用。", "githubUrl": "GitHub webhook URL", "githubEvents": "内容类型：application/json；事件：Pull requests", "githubSecret": "设置 GITHUB_APP_WEBHOOK_SECRET 以接收 GitHub 事件", "publicUrl": "即时触发需要公开的 webhook URL（FLEET_WEBHOOK_PUBLIC_URL，包含 /api）", "label": "触发频率", "followDefault": "沿用默认设置（{trigger}）", "everyMinutes": "每 {minutes} 分钟", "instantLabel": "即时", "intervalMinutes": "间隔分钟数", "intervalInvalid": "请输入 1 至 1440 的整数。", "publicUrlUnavailable": "请在实例审查频率设置中配置公开 webhook URL。", "createSecret": "创建密钥", "regenerateSecret": "重新生成密钥", "copySecret": "复制密钥", "secretInstructions": "粘贴到 GitLab > Settings > Webhooks > Secret token；选择 Merge request events。", "pendingSecret": "密钥设置正在等待审批，尚未创建密钥。", "save": "保存", "saving": "正在保存…", "saved": "审查频率已保存。", "pending": "审批待处理；已保存的默认值尚未更改。", "validation": "请输入 1 至 1440 的整数。"
+        "title": "审查频率", "every": "每隔", "instant": "即时", "minutes": "分钟", "backup": "仓库仍会每 {minutes} 分钟检查一次，作为备用。", "githubUrl": "GitHub webhook URL", "copyUrl": "复制 URL", "urlCopied": "Webhook URL 已复制。", "githubEvents": "内容类型：application/json；事件：Pull requests", "githubSecret": "设置 GITHUB_APP_WEBHOOK_SECRET 以接收 GitHub 事件", "publicUrl": "即时触发需要公开的 webhook URL（FLEET_WEBHOOK_PUBLIC_URL，包含 /api）", "label": "触发频率", "followDefault": "沿用默认设置（{trigger}）", "everyMinutes": "每 {minutes} 分钟", "instantLabel": "即时", "intervalMinutes": "间隔分钟数", "intervalInvalid": "请输入 1 至 1440 的整数。", "publicUrlUnavailable": "请在实例审查频率设置中配置公开 webhook URL。", "createSecret": "创建密钥", "regenerateSecret": "重新生成密钥", "copySecret": "复制密钥", "secretInstructions": "粘贴到 GitLab > Settings > Webhooks > Secret token；选择 Merge request events。", "pendingSecret": "密钥设置正在等待审批，尚未创建密钥。", "save": "保存", "saving": "正在保存…", "saved": "审查频率已保存。", "pending": "审批待处理；已保存的默认值尚未更改。", "validation": "请输入 1 至 1440 的整数。"
       },
       "autoReview": {
         "timing": { "label": "频率", "followDefault": "沿用默认值（{trigger}，{minutes} 分钟）", "interval": "每 {minutes} 分钟", "instant": "即时", "effective": "实际触发方式：{trigger}" },
@@ -2442,6 +2458,12 @@
         "pending": "审批待处理；已保存的设置尚未更改。",
         "hint": "覆盖：即使默认分支没有保护规则，FIX 任务也可以推送。除非仓库无法设置保护，否则请保持关闭。",
         "hintGitlab": "覆盖：即使机器人账号可以推送到默认分支（默认分支没有保护规则，或保护规则允许机器人推送），FIX 任务也可以推送。除非仓库无法设置保护，否则请保持关闭。"
+      },
+      "commentCommands": {
+        "label": "评论命令",
+        "enabledAt": "启用于 {date}",
+        "setup": "GitHub 需要启用 App 的 Issue comments 事件；GitLab 需要启用 webhook 的 Comments 触发器。",
+        "pending": "审批待处理；已保存的设置尚未更改。"
       },
       "fixChecks": {
         "label": "信任检测到的检查",

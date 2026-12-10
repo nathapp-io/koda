@@ -9,6 +9,7 @@ import type { FleetReviewSettingValue } from '../reviews/review-timing';
 import type { RuleOverrideInput } from './rule-override';
 import type {
   AutoReviewPatch,
+  CommentCommandPatch,
   FleetRepoRecord,
   FleetRepoRuleOverrideRecord,
   GitLabCredentialView,
@@ -167,6 +168,12 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
     return { ...row, autoReviewTrigger: row.autoReviewTrigger ?? null, autoReviewIntervalMinutes: row.autoReviewIntervalMinutes ?? null,
       autoReviewLastPolledAt: row.autoReviewLastPolledAt ?? null, autoReviewMaxCostUsd: row.autoReviewMaxCostUsd.toFixed(4),
       autoReviewEnabledByType: row.autoReviewEnabledByType === 'USER' || row.autoReviewEnabledByType === 'AGENT' ? row.autoReviewEnabledByType : null,
+      // US-002: the switch is a boolean and its attribution is either a real principal type or nothing,
+      // so a row written by hand cannot leak a third value into the answer.
+      commentCommands: row.commentCommands === true,
+      commentCommandsEnabledById: row.commentCommandsEnabledById ?? null,
+      commentCommandsEnabledByType: row.commentCommandsEnabledByType === 'USER' || row.commentCommandsEnabledByType === 'AGENT' ? row.commentCommandsEnabledByType : null,
+      commentCommandsEnabledAt: row.commentCommandsEnabledAt ?? null,
       ruleOverride: toSummary(row.ruleOverride),
       gitlabCredential: row.gitlabCredential === undefined || row.gitlabCredential === null ? null : toCredentialView(row.gitlabCredential),
       project: row.project ?? null };
@@ -197,8 +204,30 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
     return this.toDomain(await this.db.fleetRepo.update({ where: { id }, data: { fixAllowUnprotected: value }, include: REPO_WRITE_INCLUDE }));
   }
 
+  /**
+   * US-002: the comment-command switch and its attribution in one write. The include is the repo
+   * write's, so the answer carries the connection summary the admin repos page keeps in place of
+   * the row it replaces.
+   */
+  async updateCommentCommands(id: string, patch: CommentCommandPatch): Promise<FleetRepoRecord> {
+    return this.toDomain(await this.db.fleetRepo.update({ where: { id }, data: patch, include: REPO_WRITE_INCLUDE }));
+  }
+
   async findById(id: string): Promise<FleetRepoRecord | null> {
     const row = await this.db.fleetRepo.findUnique({ where: { id }, include: REPO_WRITE_INCLUDE });
+    return row ? this.toDomain(row) : null;
+  }
+
+  /**
+   * US-002: the repo joined to its project, so a repo whose project was soft-deleted is not found.
+   * One statement (the project's `deletedAt` is a predicate, not a post-filter) with the include every
+   * repo read carries, so the caller gets the whole record — and the connection health — as well.
+   */
+  async findByIdWithLiveProject(id: string): Promise<FleetRepoRecord | null> {
+    const row = await this.db.fleetRepo.findFirst({
+      where: { id, project: { deletedAt: null } },
+      include: REPO_WRITE_INCLUDE,
+    });
     return row ? this.toDomain(row) : null;
   }
 
@@ -444,6 +473,18 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
     const changed = await this.db.fleetRepo.updateMany({
       where: { id, autoReview: true, autoReviewEnabledById: expectedEnablerId },
       data: { autoReview: false, autoReviewEnabledById: null, autoReviewEnabledByType: null, autoReviewEnabledAt: null },
+    });
+    return changed.count === 1;
+  }
+
+  /** Clears comment-command enablement only while the expected principal is still the enabler. */
+  async disableCommentCommandsIf(id: string, expectedEnablerId: string): Promise<boolean> {
+    const changed = await this.db.fleetRepo.updateMany({
+      where: { id, commentCommands: true, commentCommandsEnabledById: expectedEnablerId },
+      data: {
+        commentCommands: false, commentCommandsEnabledById: null,
+        commentCommandsEnabledByType: null, commentCommandsEnabledAt: null,
+      },
     });
     return changed.count === 1;
   }

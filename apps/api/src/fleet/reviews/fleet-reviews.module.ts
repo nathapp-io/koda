@@ -7,6 +7,7 @@ import { FleetJobsModule } from '../jobs/fleet-jobs.module';
 import { GitBrokerModule } from '../git-broker/git-broker.module';
 import { FleetReposModule } from '../repos/fleet-repos.module';
 import { EnablerGate } from './enabler-gate';
+import { CommentCommandEnablerGate } from './comment-command-enabler-gate';
 import { FLEET_PR_REVIEW_REPOSITORY } from './domain/fleet-pr-review.domain';
 import { FleetPrReviewPass } from './fleet-pr-review.pass';
 import { FleetPrReviewPoller } from './fleet-pr-review.poller';
@@ -22,6 +23,11 @@ import { ReviewDispatchLimiter, REVIEW_SLEEP, reviewSleep } from './review-dispa
 import { ReviewRepoScheduler } from './review-repo-scheduler';
 import { FleetGithubReviewWebhookController } from './fleet-github-review-webhook.controller';
 import { FleetGitlabReviewWebhookController } from './fleet-gitlab-review-webhook.controller';
+import { PrCommandService } from './pr-command.service';
+import { PrCommandAuthorizer } from './pr-command-authorizer';
+import { PrCommandReplier } from './pr-command-replier';
+import { FLEET_PR_COMMAND_REPOSITORY } from './domain/fleet-pr-command.domain';
+import { PrismaFleetPrCommandRepository } from './prisma-fleet-pr-command.repository';
 
 /**
  * Fleet auto-review (spec §"The pass and the poller"): the polling pass, the enabler gate, the
@@ -48,6 +54,7 @@ import { FleetGitlabReviewWebhookController } from './fleet-gitlab-review-webhoo
     PrismaFleetPrReviewRepository,
     { provide: FLEET_PR_REVIEW_REPOSITORY, useExisting: PrismaFleetPrReviewRepository },
     EnablerGate,
+    CommentCommandEnablerGate,
     ReviewHeadDispatcher,
     FleetPrReviewPass,
     FleetPrReviewPoller,
@@ -63,6 +70,16 @@ import { FleetGitlabReviewWebhookController } from './fleet-gitlab-review-webhoo
     FleetReviewClaimService,
     // thread-publish-pr US-005: the access check the thread PR review listener asks before it dispatches.
     PrDispatchAccessService,
+    // pr-commands-and-review-fixes US-004: PR comment commands. The acceptance seam, the forge checks the
+    // command runs after it, and the ledger behind its own token (the dedup insert is the redelivery
+    // guard). The ledger stays module-private: the webhooks and the process path are both here.
+    PrismaFleetPrCommandRepository,
+    { provide: FLEET_PR_COMMAND_REPOSITORY, useExisting: PrismaFleetPrCommandRepository },
+    PrCommandAuthorizer,
+    // US-006: where a comment command's reply goes — the App's installation token on GitHub, the repo's own
+    // write credential on GitLab. The sentence itself is rendered by the service from API i18n.
+    PrCommandReplier,
+    PrCommandService,
   ],
   exports: [FleetReviewEventsService, FleetReviewClaimService, PrDispatchAccessService],
 })

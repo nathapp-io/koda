@@ -1,0 +1,1217 @@
+{
+  "project": "koda",
+  "feature": "pr-commands-and-review-fixes",
+  "branchName": "feat/pr-commands-and-review-fixes",
+  "createdAt": "2026-12-10T04:19:20.992Z",
+  "updatedAt": "2026-12-10T10:02:03.535Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Comment-command columns and the command ledger",
+      "description": "**Goal** — Persist repo opt-in attribution and deduplicate accepted PR command comments.\n\n**Motivation** — koda's bot reacts only to `pull_request`, `issues.opened` and `push`.\n\n**Approach** — Adds `FleetRepo.commentCommands Boolean @default(false)`, `commentCommandsEnabledById String?`, `commentCommandsEnabledByType String?` and `commentCommandsEnabledAt DateTime?`. Adds the model `FleetPrCommand { id cuid, repoId (relation to FleetRepo, onDelete Cascade), prNumber Int, commentId String, command String, authorLogin String, outcome String?, jobId String?, createdAt DateTime @default(now()), @@unique([repoId, commentId]), @@index([repoId, createdAt]) }` with one migration. Adds `IFleetPrCommandRepository` (`insertCommand` returning the row, or null on the `(repoId, commentId)` unique violation; `settle(id, { outcome, jobId? })`), its token `FLEET_PR_COMMAND_REPOSITORY`, its Prisma implementation, and the bookkeeping reason `fleet.pr-command-bookkeeping`.\n\nRedelivery guard: one `FleetPrCommand` row per `(repoId, commentId)`. A second delivery of the same comment, a GitHub retry or a GitLab note edit (same note id), does nothing. The insert is the dedup pre-check, so it is awaited inside the webhook request and a database error answers 5xx (`.nax/rules/api-webhooks.md`); only the work after it runs in the background.\n\n**Interface** — ```ts\nexport const FLEET_PR_COMMAND_REPOSITORY = Symbol('FLEET_PR_COMMAND_REPOSITORY');\nexport type PrCommandOutcome =\n  | 'dispatched'\n  | 'refused:not_enabled' | 'refused:not_allowed' | 'refused:not_open' | 'refused:fork'\n  | 'refused:busy' | 'refused:already_running' | 'refused:budget_paused'\n  | 'failed:forge_lookup' | 'failed:dispatch';\n```\nDefine the interface and row mapping in domain/fleet-pr-command.domain.ts and mirror the existing transaction-scoped repository pattern. Match only the named unique fields through isUniqueViolation, not raw error.meta or every P2002. Update audit-coverage.bookkeeping.spec.ts EXPECTED_REASON_IDS and keep its exact equality with Object.keys(BOOKKEEPING_REASONS).\n\n**Scope** — In: schema, additive migration, domain/token, Prisma repository and bookkeeping reason. Out: switch endpoint (US-002), parser/authorizer (US-003), service acceptance (US-004), processing (US-006/018). Retention or pruning of `FleetPrCommand` rows, and a per-commenter rate limit; the ledger grows by one row per accepted command comment on an opted-in repo, and only the shared review dispatch window limits dispatches.",
+      "acceptanceCriteria": [
+        "[integration] insertCommand({ repoId, prNumber: 7, commentId: '991', command: 'review', authorLogin: 'alice' }) returns a row whose outcome is null.",
+        "[integration] A second insertCommand with the same repoId and commentId: '991' returns null.",
+        "[integration] After that second call, the repo has one FleetPrCommand row for commentId: '991'.",
+        "[integration] insertCommand with commentId: '991' on a different repo returns a new row.",
+        "[integration] settle(id, { outcome: 'dispatched', jobId: 'j1' }) stores outcome dispatched and jobId j1 on the row.",
+        "[integration] Deleting the repo deletes its FleetPrCommand rows.",
+        "[integration] A new FleetRepo row reads commentCommands false.",
+        "[unit] bookkeeping('fleet.pr-command-bookkeeping', fn) runs fn without an UnauditedWriteError in test mode."
+      ],
+      "tags": [
+        "api",
+        "prisma",
+        "pr-commands",
+        "idempotency"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "An additive ledger mirrors the existing Prisma repository and bookkeeping patterns; database uniqueness supplies deduplication without new authorization or scheduling logic.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/fleet/repos/domain/fleet-repo.domain.ts",
+        "apps/api/src/action-context/audit-coverage.reasons.ts",
+        "apps/api/src/fleet/reviews/prisma-fleet-pr-review.repository.ts",
+        "apps/api/src/fleet/reviews/domain/fleet-pr-review.domain.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/reviews/domain/fleet-pr-command.domain.ts",
+        "apps/api/src/fleet/reviews/prisma-fleet-pr-command.repository.ts",
+        "apps/api/prisma/migrations/20261210000100_pr_comment_commands/migration.sql",
+        "apps/api/test/integration/fleet/pr-command-ledger.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/action-context/audit-coverage.bookkeeping.spec.ts",
+          "reason": "`BOOKKEEPING_REASONS` gains `fleet.pr-command-bookkeeping`; `EXPECTED_REASON_IDS` gains that id, and the equality with `Object.keys(BOOKKEEPING_REASONS)` stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "cc5656ddb7320a3dfd19319c7d8cc9761703ba05"
+    },
+    {
+      "id": "US-002",
+      "title": "The comment-command switch",
+      "description": "**Goal** — Expose independent per-repo comment-command opt-in with principal attribution.\n\n**Motivation** — Nobody can ask it for a review or a fix from a PR.\n\n**Approach** — `PATCH fleet/repos/:id/comment-commands` with body `{ enabled: boolean }`, key `fleet.repo.review.configure`, `@ApprovalGated()`, variant `FLEET_REPO_ROUTE_VARIANTS.commentCommands = 'rest:fleet-repos.comment-commands'`, served by `FleetReposService.configureCommentCommands`. `commentCommands` and `commentCommandsEnabledAt` on `FleetRepoDto`. `FleetReposService.findCommentCommandRepo(repoId)`. Regenerates `openapi.json` with `bun run api:export-spec` from the repo root.\n\nComment commands have their own per-repo switch, off by default, separate from `autoReview`. Identity: option B. A command runs on behalf of the principal who switched comment commands on for the repo, re-validated like the auto-review enabler. The commenter must have write access on the forge (GitHub role admin, maintain or write; GitLab access level 30 or more). The commenter's login is recorded. No link between forge accounts and koda users is built.\n\n`FleetReposService.findCommentCommandRepo(repoId)` returns null when the repo is gone, its project is soft-deleted, or `commentCommands` is false. Store the calling principal's real type and enabled-at time on enable; disable clears enable-attribution fields. Keep the switch independent of autoReview, its trigger and existing profiles/cost settings. Use the existing configureAutoReview transaction, permission and provider-readiness conventions.\n\n**Interface** — `PATCH fleet/repos/:id/comment-commands` with body `{ enabled: boolean }`; `FleetReposService.configureCommentCommands`; `FleetReposService.findCommentCommandRepo(repoId)`. Add update-comment-commands.dto.ts using existing DTO validation and envelope conventions. Update route-command specs from 11 to 12 variants without dropping prior assertions. Update approval-openapi.contract.spec.ts with the new path and 202 approval response (161 to 162 operations at this stage; 164 after US-012), and regenerate the committed root spec.\n\n**Scope** — In: controller/approval command, service and repository configuration and live-project lookup, DTO mapping and contract. Out: commenter authorization (US-003), automatic enabler revocation (US-005), admin UI (US-015).",
+      "acceptanceCriteria": [
+        "[integration] PATCH fleet/repos/:id/comment-commands with { enabled: true } by a principal holding fleet.repo.review.configure stores commentCommands true.",
+        "[integration] That enable stores the calling principal's id and type as commentCommandsEnabledById and commentCommandsEnabledByType.",
+        "[integration] The same route with { enabled: false } stores commentCommands false and nulls commentCommandsEnabledById.",
+        "[integration] The route without fleet.repo.review.configure answers 403.",
+        "[integration] The route for an unknown repo id answers 404.",
+        "[integration] Enabling records an audit entry with key fleet.repo.review.configure and summary comment commands enabled.",
+        "[integration] The route's answer has commentCommands true and a commentCommandsEnabledAt timestamp.",
+        "[integration] findCommentCommandRepo returns the repo when commentCommands is true and its project is live.",
+        "[integration] findCommentCommandRepo returns null when the repo's project has deletedAt set.",
+        "[integration] findCommentCommandRepo returns null when commentCommands is false."
+      ],
+      "tags": [
+        "api",
+        "permissions",
+        "approvals",
+        "pr-commands",
+        "openapi"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Approval-gated access-control endpoint and principal attribution cross controller, registry, repository and DTO boundaries.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/repos/fleet-repos.controller.ts",
+        "apps/api/src/fleet/repos/fleet-repos.service.ts",
+        "apps/api/src/fleet/repos/fleet-repo-route.commands.ts",
+        "apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts",
+        "apps/api/src/fleet/repos/dto/fleet-repo.dto.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/repos/dto/update-comment-commands.dto.ts",
+        "apps/api/test/integration/fleet/repo-comment-commands.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repo-route.commands.spec.ts",
+          "reason": "`FLEET_REPO_ROUTE_VARIANTS` gains `commentCommands`; the assertion that it has 11 values becomes 12, and every existing variant assertion stays."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "the comment-commands PATCH route is a new approval-gated operation; the expected gated-operation count 161 becomes 162 and the new path joins the expected list."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run api:export-spec`: the comment-commands PATCH route with its 202 approval response, and `commentCommands`/`commentCommandsEnabledAt` on the fleet repo schema."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "7128f12dd7cc9d18bb753fa7f87a9481545f31be"
+    },
+    {
+      "id": "US-003",
+      "title": "Parse commands and authorize the commenter and PR",
+      "description": "**Goal** — Parse the two exact command forms and check forge writer access and the single target PR.\n\n**Motivation** — Review and fix already exist as jobs (`nax bot review` / `nax bot fix` on a runner, `apps/runner/src/executor/nax-process.ts:37,72`); only the trigger is missing.\n\n**Approach** — `parsePrCommand(body)`: take the first line that is not blank. Trim it. If it is longer than `PR_COMMAND_FIRST_LINE_MAX`, the answer is null. Compare it case-insensitively with exactly `/koda review` or `/koda fix` (one or more spaces between the words). Anything else, including trailing text, is null.\n\n`PR_COMMAND_FIRST_LINE_MAX` is 200 in apps/api/src/fleet/reviews/pr-command.ts. `WRITER_ROLES` (`apps/api/src/fleet/reviews/review-event.minter.ts`): unchanged value, now exported. Reuse admin, maintain, write and the existing `GITLAB_DEVELOPER_ACCESS` 30, not duplicated role logic. On GitHub, `isWriter` reads the role with a token from `mintInstallationToken(repo.githubInstallationId, repo.name)`. GitLab lookups always go through `GitLabRepoCredentials.call(repo, 'read', ...)`. `openPr` uses existing first-page listings and case-insensitive headRepoFullName comparison to the registered repo. A command on a fork PR is refused, because auto-review skips forks and a FIX cannot push to a fork. Draft PRs are accepted: a person asked explicitly. A comment command reviews or fixes only the PR it was typed on, never the repo's other open PRs.\n\n**Interface** — ```ts\nexport type PrCommand = 'review' | 'fix';\nexport function parsePrCommand(body: string): PrCommand | null;\n\nexport interface PrCommandDelivery {\n  repoId: string;\n  prNumber: number;\n  commentId: string;      // GitHub comment.id or GitLab object_attributes.id, as a decimal string\n  body: string;\n  authorLogin: string;    // GitHub comment.user.login or GitLab user.username\n  authorIsBot: boolean;   // GitHub sender.type === 'Bot'; always false for GitLab\n}\n\n/** What `accept` hands to `process`: the delivery, its parsed command and its ledger row. */\nexport interface AcceptedPrCommand { delivery: PrCommandDelivery; command: PrCommand; commandId: string }\n```\n`PrCommandAuthorizer` with `isWriter(repo, login)` and `openPr(repo, prNumber)`. `openPr` returns `{ kind: 'open', pr } | { kind: 'not_open' } | { kind: 'fork' }`, for GitHub and GitLab.\n\n**Scope** — In: parser/types/constants and forge authorizer. Out: command ledger acceptance (US-004), orchestration/replies (US-006/018); Linking GitHub or GitLab accounts to koda users; comment commands always run on behalf of the repo's comment-command enabler. A per-repo allowlist of forge logins for comment commands. PRs beyond the first 100 open PRs (GitHub) or open merge requests without a head sha (GitLab): `openPr` reads the existing first-page listing, so such a PR answers `refused:not_open`. Comment commands other than `/koda review` and `/koda fix`, commands on issues, and commands in PR review (diff) comments (`pull_request_review_comment`) or review bodies.",
+      "acceptanceCriteria": [
+        "[unit] parsePrCommand('/koda review') returns 'review'.",
+        "[unit] parsePrCommand('  /KODA   Fix  \\nmore text') returns 'fix'.",
+        "[unit] parsePrCommand('\\n\\n/koda review') returns 'review'.",
+        "[unit] parsePrCommand('/koda review now') returns null.",
+        "[unit] parsePrCommand('please /koda review') returns null.",
+        "[unit] parsePrCommand('koda: review started (job j1).') returns null.",
+        "[unit] parsePrCommand on a first line of 201 characters returns null.",
+        "[unit] isWriter on a GitHub repo returns true when getRepoRole answers write.",
+        "[unit] isWriter on a GitHub repo returns false when getRepoRole answers triage.",
+        "[unit] isWriter on a GitLab repo returns true when getMemberAccessLevel, called through credentials.call(repo, 'read', ...), answers 30.",
+        "[unit] isWriter on a GitLab repo returns false when getMemberAccessLevel answers 20.",
+        "[unit] openPr(repo, 7) returns { kind: 'open', pr } when the open PR list has number 7 whose headRepoFullName is owner/name in another letter case.",
+        "[unit] openPr(repo, 7) returns { kind: 'fork' } when PR 7's headRepoFullName is someone/name.",
+        "[unit] openPr(repo, 7) returns { kind: 'not_open' } when no open PR has number 7.",
+        "[unit] openPr on a GitHub repo lists with the token from mintInstallationToken(repo.githubInstallationId, repo.name)."
+      ],
+      "tags": [
+        "api",
+        "pr-commands",
+        "forge",
+        "security"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A pure parser and small authorizer reuse existing GitHub/GitLab clients and role constants; strict TDD remains mandatory for credentialed writer-role checks.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/reviews/review-event.minter.ts",
+        "apps/api/src/fleet/git-broker/github-app-client.ts",
+        "apps/api/src/fleet/git-broker/gitlab-access-checker.ts",
+        "apps/api/src/fleet/git-broker/gitlab-repo-credentials.ts",
+        "apps/api/src/fleet/reviews/fleet-pr-review.pass.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/reviews/pr-command.ts",
+        "apps/api/src/fleet/reviews/pr-command-authorizer.ts",
+        "apps/api/src/fleet/reviews/pr-command.spec.ts",
+        "apps/api/src/fleet/reviews/pr-command-authorizer.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "dc5625900397848ac984388333be57eca07d8ddc"
+    },
+    {
+      "id": "US-004",
+      "title": "Accept and deduplicate comment commands",
+      "description": "**Goal** — Add the system-writer service and its awaited command-acceptance seam.\n\n**Motivation** — Nobody can ask it for a review or a fix from a PR.\n\n**Approach** — `PrCommandService.accept(delivery): Promise<AcceptedPrCommand | null>` is awaited by the webhook:\n\n1. `parsePrCommand(body)` is null, or `authorIsBot` -> null. Nothing is written.\n2. `FleetReposService.findCommentCommandRepo(repoId)` returns null when the repo is gone, its project is soft-deleted, or `commentCommands` is false -> null.\n3. `insertCommand(...)` inside `bookkeeping('fleet.pr-command-bookkeeping', ...)`. A unique violation on `(repoId, commentId)` is a redelivery -> null. Any other error propagates, and the webhook answers 5xx.\n4. Otherwise it returns the `AcceptedPrCommand`.\n\nA repo with the switch off ignores commands silently. A reply on a repo that never opted in would be noise. Loop guard: every koda reply starts with `koda:`, so a reply can never parse as a command. GitHub comments whose `sender.type` is `Bot` are ignored as well.\n\n**Interface** — `PrCommandService` with `@SystemWriter('system.pr-command.dispatch')`, the catalog key `'system.pr-command.dispatch': ['system']`, and `accept` (steps 1-4 of \"API behaviour: comment commands\"). `FleetReviewsModule` provides `PrCommandService`, `PrCommandAuthorizer` and the command repository. Use US-003's `AcceptedPrCommand` and US-001's `IFleetPrCommandRepository` rather than redefining either.\n\nUpdate permissions/catalog.spec.ts NEW_KEY_SCOPES using system.pr-review.dispatch's system-only scope and retain all exact-set checks. Add the denied system.pr-command.dispatch column for every human and agent role in permissions/__snapshots__/role-matrix.json. Add PrCommandService to system-writer.decorator.spec.ts writers, 51 to 52, preserving the every-non-pending-system-key declarer assertion. Extend fleet-reviews.module.spec.ts with DB-free compilation/resolution of service, authorizer and repository, retaining all old resolutions.\n\n**Scope** — In: service declaration, acceptance/bookkeeping, system catalog/writer registration and DI. Out: enabler gate (US-005), process implementation (US-006), actual dispatch (US-018), webhook branches (US-007/008).",
+      "acceptanceCriteria": [
+        "[unit] accept with a body that parsePrCommand maps to null returns null and calls no insertCommand.",
+        "[unit] accept with authorIsBot: true returns null and calls no insertCommand.",
+        "[unit] accept when findCommentCommandRepo returns null returns null and calls no insertCommand.",
+        "[unit] accept for /koda fix on an enabled repo calls insertCommand with { repoId, prNumber, commentId, command: 'fix', authorLogin }.",
+        "[unit] accept returns { delivery, command: 'fix', commandId } carrying the inserted row's id.",
+        "[unit] accept when insertCommand returns null returns null.",
+        "[unit] accept when insertCommand throws a database error rejects with that error.",
+        "[unit] accept runs insertCommand inside bookkeeping with reason fleet.pr-command-bookkeeping.",
+        "[unit] PrCommandService carries @SystemWriter metadata system.pr-command.dispatch.",
+        "[unit] The permission catalog maps system.pr-command.dispatch to the system scope only.",
+        "[unit] Compiling FleetReviewsModule resolves PrCommandService."
+      ],
+      "tags": [
+        "api",
+        "pr-commands",
+        "permissions",
+        "audit",
+        "idempotency"
+      ],
+      "dependencies": [
+        "US-002",
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "System-only permission declaration and trusted writer registration accompany durable webhook acceptance.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/permissions/catalog.ts",
+        "apps/api/src/permissions/system-writer.decorator.ts",
+        "apps/api/src/fleet/reviews/fleet-pr-review.pass.ts",
+        "apps/api/src/fleet/reviews/fleet-reviews.module.ts",
+        "apps/api/src/action-context/audit-coverage.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/reviews/pr-command.service.ts",
+        "apps/api/src/fleet/reviews/pr-command.service.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/permissions/catalog.spec.ts",
+          "reason": "`NEW_KEY_SCOPES` gains `'system.pr-command.dispatch'` with the scope the catalog gives `system.pr-review.dispatch`; the exact-set checks over the catalog stay."
+        },
+        {
+          "path": "apps/api/src/permissions/__snapshots__/role-matrix.json",
+          "reason": "the snapshot gains the `system.pr-command.dispatch` column for every role, denied to every human and agent role as `system.pr-review.dispatch` is."
+        },
+        {
+          "path": "apps/api/src/permissions/system-writer.decorator.spec.ts",
+          "reason": "the `writers` map gains `PrCommandService` with `system.pr-command.dispatch`; its length 51 becomes 52, and AC-5 (every non-pending system key has a declarer) stays."
+        },
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-reviews.module.spec.ts",
+          "reason": "the module now provides `PrCommandService`, `PrCommandAuthorizer` and the command repository; the compile test gains them, and its existing resolution assertions stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "4e0f8b5e784e86f84c82e3dc33108190362bb27a"
+    },
+    {
+      "id": "US-005",
+      "title": "Revalidate the comment-command enabler",
+      "description": "**Goal** — Disable comment commands safely when the stored enabler loses dispatch access.\n\n**Motivation** — Nobody can ask it for a review or a fix from a PR.\n\n**Approach** — `CommentCommandEnablerGate.check(repo)` in `apps/api/src/fleet/reviews/`, provided by `FleetReviewsModule`, mirroring `EnablerGate` over the `commentCommandsEnabledBy*` columns. `FleetReposService.disableCommentCommands(id, reason, expectedEnablerId)` audits key `system.pr-command.dispatch`, resource `fleet-repo`, summary `comment commands disabled: <reason>`.\n\nIdentity: option B. A command runs on behalf of the principal who switched comment commands on for the repo, re-validated like the auto-review enabler. The commenter must have write access on the forge (GitHub role admin, maintain or write; GitLab access level 30 or more). The commenter's login is recorded. No link between forge accounts and koda users is built.\n\nMirror EnablerGate.check: no stored id/type returns null without reading permissions; otherwise preserve PrincipalRef type, find principal access and effective project keys, and call mayDispatch(access, keys). On failure call disableCommentCommands(repo.id, 'enabler_lost_access', id). Reuse the existing compare-and-set disable pattern in one transaction with its audit so a stale enabler cannot disable a newer opt-in.\n\n**Interface** — `CommentCommandEnablerGate.check(repo)` returns `PrincipalRef | null`; `FleetReposService.disableCommentCommands(id, reason, expectedEnablerId)` returns whether the guarded disable changed the row. Extend fleet-reviews.module.spec.ts resolution assertions with CommentCommandEnablerGate, preserving the other providers and no-DB compilation.\n\n**Scope** — In: enabler gate, CAS repository disable, audit and DI. Out: initial configuration (US-002), commenter check (US-003), ordering and replies (US-006), dispatch (US-018).",
+      "acceptanceCriteria": [
+        "[unit] CommentCommandEnablerGate.check returns the stored enabler as a PrincipalRef when mayDispatch allows it.",
+        "[unit] CommentCommandEnablerGate.check on a repo with no stored enabler returns null.",
+        "[unit] CommentCommandEnablerGate.check on a repo with no stored enabler calls no permission read.",
+        "[unit] CommentCommandEnablerGate.check whose enabler fails mayDispatch returns null.",
+        "[unit] That failing check calls disableCommentCommands(repo.id, 'enabler_lost_access', enablerId).",
+        "[integration] disableCommentCommands with a stale expectedEnablerId returns false and leaves commentCommands true.",
+        "[integration] disableCommentCommands with the current enabler sets commentCommands false.",
+        "[integration] That disable records an audit entry with key system.pr-command.dispatch and summary comment commands disabled: enabler_lost_access.",
+        "[unit] Compiling FleetReviewsModule resolves CommentCommandEnablerGate."
+      ],
+      "tags": [
+        "api",
+        "pr-commands",
+        "permissions",
+        "audit"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The gate and guarded disable mirror EnablerGate and disableAutoReviewIf rather than introducing a new policy mechanism; permission revocation and principal typing still require strict TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/reviews/enabler-gate.ts",
+        "apps/api/src/fleet/repos/fleet-repos.service.ts",
+        "apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts",
+        "apps/api/src/fleet/schedules/schedule-access.ts",
+        "apps/api/src/fleet/reviews/fleet-reviews.module.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/reviews/comment-command-enabler-gate.ts",
+        "apps/api/src/fleet/reviews/comment-command-enabler-gate.spec.ts",
+        "apps/api/test/integration/fleet/comment-command-enabler.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/reviews/fleet-reviews.module.spec.ts",
+          "reason": "the module now provides `CommentCommandEnablerGate`; the compile test gains it, and its existing resolution assertions stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "ab59065332dd42108a2b1e786875c32a6e470036"
+    },
+    {
+      "id": "US-006",
+      "title": "Process commands in order and settle refusals with replies",
+      "description": "**Goal** — Orchestrate accepted command checks, refusal replies and durable outcome bookkeeping.\n\n**Motivation** — Nobody can ask it for a review or a fix from a PR.\n\n**Approach** — `PrCommandService.process(accepted): Promise<void>` runs in the background inside `runAsSystemWriter(this, ...)` and never throws. It runs these steps in order; the first step that ends the command decides the outcome:\n\n1. The commenter is not a writer -> `refused:not_allowed`, no reply. A lookup that throws -> `failed:forge_lookup`, no reply. On GitHub, `isWriter` reads the role with a token from `mintInstallationToken(repo.githubInstallationId, repo.name)`.\n2. `CommentCommandEnablerGate.check(repo)` is null -> `refused:not_enabled`, reply.\n3. `openPr` answers `not_open` -> `refused:not_open`, reply. It answers `fork` -> `refused:fork`, reply. A listing that throws -> `failed:forge_lookup`, no reply.\n4. `limiter.record(now)` is false -> `refused:busy`, reply.\n6. The outcome is written with `settle(...)` inside `bookkeeping('fleet.pr-command-bookkeeping', ...)`.\n\nReplies come from API i18n `fleet.prCommands.reply.<outcome-key>`; the keys exist in both `en` and `zh`, and replies are always rendered in `en` (a webhook has no request language). Every reply begins with `koda:` and names the command, for example `koda: review started (job <jobId>).` A reply that fails is logged, and the outcome stands.\n\nThe work after acceptance runs as a system writer: `@SystemWriter('system.pr-command.dispatch')` on `PrCommandService`. The whole of `process` runs inside `runAsSystemWriter(this, fn)`, so every write it makes (the gate's turn-off audit, the settle bookkeeping) carries component `pr-command`. The dispatch call inside it runs in a nested `runAsSystemWriter(this, fn, { onBehalfOf: enabler })`, so the job's requester is the enabler with its real principal type. The writer check runs before the enabler gate, so a commenter without write access never gets any reply, whatever the switch's state.\n\n**Interface** — `PrCommandService.process(accepted): Promise<void>`; step 5 is a private `dispatchCommand` that US-018 completes; here it settles `failed:dispatch` until then. Provide the seam without prematurely dispatching, and preserve the outer no-throw boundary even on a reply or bookkeeping failure. Replies use GitHub commentOnPullRequest or credentials.call(repo, 'write', ...) and commentOnMergeRequest. US-018 adds the dispatch-specific reply outcomes.\n\n**Scope** — In: steps 1-4 and 6, refusal translations, reply transport and action context. Out: actual job dispatch/conflict/budget mapping (US-018), acceptance (US-004), webhook intake (US-007/008). Do not add retry queues or redelivery recovery for a settled/accepted comment.",
+      "acceptanceCriteria": [
+        "[unit] process when isWriter is false settles refused:not_allowed.",
+        "[unit] process when isWriter is false posts no reply.",
+        "[unit] process when isWriter is false does not call the enabler gate.",
+        "[unit] process when isWriter throws settles failed:forge_lookup.",
+        "[unit] process when isWriter throws posts no reply.",
+        "[unit] process for a writer when the gate returns null settles refused:not_enabled.",
+        "[unit] process for a writer when the gate returns null posts a reply starting koda:.",
+        "[unit] process when openPr answers fork settles refused:fork.",
+        "[unit] process when openPr answers not_open settles refused:not_open.",
+        "[unit] process when limiter.record returns false settles refused:busy.",
+        "[unit] process when limiter.record returns false calls no jobs.dispatch.",
+        "[unit] process runs settle inside bookkeeping with reason fleet.pr-command-bookkeeping.",
+        "[unit] While process calls the enabler gate, the action context's component is pr-command.",
+        "[unit] process when the reply throws resolves without throwing.",
+        "[unit] When openPr throws during its forge listing, process settles failed:forge_lookup and posts no reply."
+      ],
+      "tags": [
+        "api",
+        "pr-commands",
+        "audit",
+        "i18n",
+        "security"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Security-sensitive ordering and system identity wrap credentialed forge operations and failure settlement.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/reviews/review-head-dispatcher.ts",
+        "apps/api/src/fleet/reviews/review-dispatch-limiter.ts",
+        "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+        "apps/api/src/fleet/sync/pr-attribution.service.ts",
+        "apps/api/src/action-context/action-context.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/reviews/pr-command-process.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "054e5e7532e4d9cb079a6d0a9c2085a133f41b85"
+    },
+    {
+      "id": "US-007",
+      "title": "Accept GitHub PR comment deliveries",
+      "description": "**Goal** — Connect authenticated GitHub issue_comment events on PRs to awaited acceptance and background processing.\n\n**Motivation** — koda's bot reacts only to `pull_request`, `issues.opened` and `push`.\n\n**Approach** — GitHub: `acceptDelivery` acts on event `issue_comment` with `action === 'created'`. The payload must have an `issue.pull_request` object, `issue.number`, a `comment.id`, `comment.body` and `comment.user.login`. The repo is found by `findGithubRepoByFullName`, and the delivery must come from the stored installation (`fromStoredInstallation`). Then `const accepted = await this.commands.accept(delivery)`; when it is not null, `void this.commands.process(accepted)`; then `accepted()`. The `pull_request` path is unchanged.\n\nBoth: each field is type-checked as `reviewHintOf` does (a safe-integer number, non-empty strings); a delivery with any field missing or of the wrong type, or for a repo koda has not registered, answers `accepted()` without calling `accept`. Both: the kill switches (`prReviewEnabled`, `sweepEnabled`) off -> `accepted()` with nothing done. Comment deliveries are not gated by `autoReview` or the review trigger.\n\nLoop guard: every koda reply starts with `koda:`, so a reply can never parse as a command. GitHub comments whose `sender.type` is `Bot` are ignored as well. Pass `authorIsBot: true` to accept for that sender; accept owns the ignore. The insert is the dedup pre-check, so it is awaited inside the webhook request and a database error answers 5xx (`.nax/rules/api-webhooks.md`); only the work after it runs in the background. Preserve verifyHubSignature over signedBytesOf, missing-event handling and runAsSystem('pr-review', ...).\n\n**Interface** — Build US-003's `PrCommandDelivery` with repoId, issue.number as prNumber, String(comment.id), comment.body, comment.user.login and sender.type === 'Bot'; consume US-004's `accept` and US-006's `process` without duplicating their checks. Keep the endpoint's existing 202 envelope.\n\n**Scope** — In: GitHub branch and booted-app integration behavior. Out: GitLab branch (US-008), command processing (US-006/018), GitHub App subscriptions and project-level /projects/:slug/vcs-webhook behavior; issues, diff comments and review bodies remain ignored.",
+      "acceptanceCriteria": [
+        "[integration] A signed GitHub issue_comment created delivery on a PR of a registered repo from its stored installation calls PrCommandService.accept with { repoId, prNumber: issue.number, commentId: String(comment.id), body: comment.body, authorLogin: comment.user.login, authorIsBot: false }.",
+        "[integration] When accept returns a command, the route calls process with it.",
+        "[integration] When accept returns a command, the route answers 202.",
+        "[integration] When accept returns null, the route does not call process.",
+        "[integration] When accept rejects, the route answers a 5xx status.",
+        "[integration] The delivery with sender.type: 'Bot' calls accept with authorIsBot: true.",
+        "[integration] A GitHub issue_comment on an issue without issue.pull_request does not call accept.",
+        "[integration] A GitHub issue_comment with action edited does not call accept.",
+        "[integration] A GitHub issue_comment from another installation does not call accept.",
+        "[integration] A GitHub issue_comment with a bad signature answers 401.",
+        "[integration] A GitHub issue_comment while prReviewEnabled is false does not call accept.",
+        "[integration] A GitHub issue_comment whose issue.number is the string '7' answers 202 and does not call accept.",
+        "[integration] A GitHub issue_comment for a repo full name koda has not registered answers 202 and does not call accept.",
+        "[integration] A GitHub pull_request synchronize delivery on an instant auto-review repo still calls ReviewRepoScheduler.request."
+      ],
+      "tags": [
+        "api",
+        "github",
+        "webhooks",
+        "pr-commands",
+        "security"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "One controller gains a validated issue_comment branch using existing signature and installation checks; strict TDD protects the public authentication boundary and awaited dedup failure path.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/reviews/fleet-github-review-webhook.controller.ts",
+        "apps/api/test/integration/fleet/fleet-github-review-webhook.integration.spec.ts",
+        "apps/api/src/fleet/reviews/pr-command.service.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "3629fdd1715f2a2e649db146bab234ada126eb51"
+    },
+    {
+      "id": "US-008",
+      "title": "Accept GitLab merge request note deliveries",
+      "description": "**Goal** — Connect authenticated GitLab MR notes to awaited command acceptance and background processing.\n\n**Motivation** — koda's bot reacts only to `pull_request`, `issues.opened` and `push`.\n\n**Approach** — GitLab: `acceptDelivery` acts on `object_kind === 'note'` with `object_attributes.noteable_type === 'MergeRequest'`. The payload must have `merge_request.iid`, `object_attributes.id`, `object_attributes.note` and `user.username`. Then it does the same `accept` and `process` as GitHub. The `merge_request` path is unchanged.\n\nBoth: each field is type-checked as `reviewHintOf` does (a safe-integer number, non-empty strings); a delivery with any field missing or of the wrong type, or for a repo koda has not registered, answers `accepted()` without calling `accept`. Both: the kill switches (`prReviewEnabled`, `sweepEnabled`) off -> `accepted()` with nothing done. Comment deliveries are not gated by `autoReview` or the review trigger. Preserve authenticatedRepo(repoId, token) and 401 authentication behavior before acting; malformed authenticated notes are accepted and dropped.\n\nRedelivery guard: one `FleetPrCommand` row per `(repoId, commentId)`. A second delivery of the same comment, a GitHub retry or a GitLab note edit (same note id), does nothing. The insert is the dedup pre-check, so it is awaited inside the webhook request and a database error answers 5xx (`.nax/rules/api-webhooks.md`); only the work after it runs in the background.\n\n**Interface** — Build `PrCommandDelivery` with repoId, merge_request.iid as prNumber, String(object_attributes.id), object_attributes.note, user.username and authorIsBot false. `const accepted = await this.commands.accept(delivery)`; when it is not null, `void this.commands.process(accepted)`; then `accepted()`. Reuse US-004/006, not local command logic. US-009 independently hardens authenticatedRepo's constant-time unknown-id path and soft-delete lookup; preserve those changes when merging.\n\n**Scope** — In: GitLab note branch and booted-app integration behavior. Out: GitHub branch (US-007), processing (US-006/018), automatic hook provisioning, issues, MR review bodies and diff comments.",
+      "acceptanceCriteria": [
+        "[integration] An authenticated GitLab note delivery with noteable_type: 'MergeRequest' calls accept with { repoId, prNumber: merge_request.iid, commentId: String(object_attributes.id), body: object_attributes.note, authorLogin: user.username, authorIsBot: false }.",
+        "[integration] When accept returns a command, the route calls process with it.",
+        "[integration] When accept returns a command, the route answers 202.",
+        "[integration] When accept rejects, the route answers a 5xx status.",
+        "[integration] A GitLab note with noteable_type: 'Issue' does not call accept.",
+        "[integration] A GitLab note with a wrong X-Gitlab-Token answers 401.",
+        "[integration] A GitLab note while sweepEnabled is false does not call accept.",
+        "[integration] A GitLab note without merge_request.iid answers 202 and does not call accept.",
+        "[integration] A GitLab merge_request open delivery on an instant auto-review repo still calls ReviewRepoScheduler.request."
+      ],
+      "tags": [
+        "api",
+        "gitlab",
+        "webhooks",
+        "pr-commands",
+        "security"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A note/MergeRequest branch extends one existing token-authenticated controller and its HTTP spec; strict TDD preserves authentication and non-2xx behavior when dedup fails.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/reviews/fleet-gitlab-review-webhook.controller.ts",
+        "apps/api/test/integration/fleet/fleet-gitlab-review-webhook.integration.spec.ts",
+        "apps/api/src/fleet/reviews/pr-command.service.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "61709d80865b25790f92d9f168c988b7f5668587"
+    },
+    {
+      "id": "US-009",
+      "title": "Harden review triggers, scheduling and shutdown",
+      "description": "**Goal** — Close review soft-delete, scheduler race, token-timing, audit-detail and shutdown findings.\n\n**Motivation** — All nineteen review findings were re-checked against `main` at v0.5.9: every one is still present.\n\n**Approach** — REVIEW-BUG-4: `FleetReposService.findAutoReviewRepo` answers null for a repo whose project is soft-deleted.\nREVIEW-BUG-5: in `ReviewRepoScheduler`, the last read of `entry.dirty` and the `active.delete` run in one synchronous step, on both the `tryRun` and the `drive`/`followUps` paths.\nREVIEW-SEC-1: `authenticatedRepo` compares the token with a fixed dummy secret through `safeEqualSecret` before throwing 401 for an unknown or non-GitLab id.\nREVIEW-ENH-2: the `fleet.repo.review.configure` audit summary for auto-review reads `enabled; trigger=<instant|interval|default>; intervalMinutes=<n|default>` when enabled. It reads `disabled` when not.\nREVIEW-MEM-1: `FleetPrReviewPass` owns an `AbortController`, aborted in `onModuleDestroy`, and passes its signal to the injected sleep.\n\n**Interface** — `type ReviewSleep = (ms: number, signal?: AbortSignal) => Promise<void>`. `reviewSleep(ms, signal?)` has its timer `unref`'d, and an aborted signal resolves it at once. Keep its DI token and existing injected tests compatible; remove abort listeners when the wait settles. Add the pass shutdown lifecycle without changing scheduler binding at module init.\n\nUpdate fleet-repos.service.spec.ts: the auto-review enabled summary is no longer bare enabled; assert the detailed trigger/interval values. The existing findAutoReviewRepo case should pin the live-project lookup instead of findById('fr1'), preserving known-record/unknown-null behavior. Preserve current scheduler coalescing and non-rejecting request semantics while eliminating the final microtask retirement gap.\n\n**Scope** — In: five named review findings and their regressions. Out: comment parsing/processing/intake (US-003 through US-008/018), thread changes (US-010 onward), new review permissions or distributed scheduling.",
+      "acceptanceCriteria": [
+        "[integration] findAutoReviewRepo for a repo whose project has deletedAt set returns null.",
+        "[integration] An authenticated GitLab merge_request delivery for a repo whose project is soft-deleted answers 401.",
+        "[unit] In ReviewRepoScheduler, a request(repoId) issued from a microtask queued when the last follow-up pass resolves (after followUps read dirty as false) starts one more pass for the repo.",
+        "[unit] In ReviewRepoScheduler, a request(repoId) issued from a microtask queued when the first pass of tryRun resolves starts one more pass for the repo.",
+        "[unit] In ReviewRepoScheduler, a request(repoId) made while a pass is running leads to exactly one follow-up pass.",
+        "[unit] authenticatedRepo for an unknown repo id calls safeEqualSecret once before answering 401.",
+        "[unit] authenticatedRepo for a GitHub repo id calls safeEqualSecret once before answering 401.",
+        "[integration] Enabling auto-review with trigger instant and no interval records the summary enabled; trigger=instant; intervalMinutes=default.",
+        "[integration] Enabling auto-review with no trigger and interval 30 records the summary enabled; trigger=default; intervalMinutes=30.",
+        "[unit] reviewSleep(10_000, signal) resolves within one tick after signal aborts.",
+        "[unit] reviewSleep(10_000) creates a timer whose hasRef() is false.",
+        "[unit] FleetPrReviewPass.onModuleDestroy aborts the signal it passes to the injected sleep."
+      ],
+      "tags": [
+        "api",
+        "review-fixes",
+        "security",
+        "concurrency",
+        "lifecycle"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Constant-time webhook token handling and soft-delete access isolation combine with asynchronous single-flight lifecycle fixes.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/repos/fleet-repos.service.ts",
+        "apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts",
+        "apps/api/src/fleet/repos/domain/fleet-repo.domain.ts",
+        "apps/api/src/fleet/reviews/review-repo-scheduler.ts",
+        "apps/api/src/fleet/reviews/fleet-pr-review.pass.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/review-trigger-follow-ups.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/repos/fleet-repos.service.spec.ts",
+          "reason": "two changes: the auto-review audit summary is no longer the bare `enabled`, so an assertion on that string now expects `enabled; trigger=<...>; intervalMinutes=<...>` (`disabled` stays); and `findAutoReviewRepo` is no longer a bare `repo.findById` delegation, so the US-004 case that pins `findById` called with `'fr1'` now pins the live-project lookup the story adds, while \"a known repo answers its record, an unknown one null\" stays."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "6cc712777384f60b184b18d6a0f10e58873854b0"
+    },
+    {
+      "id": "US-010",
+      "title": "Recheck waiting authors and fold late steering verdicts",
+      "description": "**Goal** — Correct waiting-batch authorization, late-steer state/turn attribution and asynchronous waiting-check ingestion.\n\n**Motivation** — All nineteen review findings were re-checked against `main` at v0.5.9: every one is still present.\n\n**Approach** — STEER-SEC-1: `startWaitingBatch` re-checks the lead author before dispatch. A project thread needs `thread.message.send` on the project; a workspace thread needs `thread.workspace.message.send` and the author must be the thread creator. On refusal, every message of the batch becomes `errored` with `errorReason` `permissions`.\nSTEER-BUG-6: a late `steer_result` with `applied: true` on a `waiting` message sets it `steered`. If it was a batch lead, the joined message with the lowest `seq` becomes the lead of the rest. If it was joined, its `batchLeadId` is cleared.\nSTEER-BUG-3: on `applied: true`, the message's `turnId` becomes the `turnId` of the assistant message of the same `jobId` with the highest `seq`.\nSTEER-PERF-1: the ingest does not await the waiting-check emission. It fires it, and a rejection is logged.\n\n**Interface** — `foldSteerResult(threadId, jobId, line)`. On `applied: true` it also takes a `waiting` message (late verdict, STEER-BUG-6). On every `applied: true` it writes the message's `turnId` (STEER-BUG-3). Update the ingest caller to pass jobId and preserve thread/message ownership checks. Recheck the lead's stored principal id and type; do not run the batch as an unrelated system user. Preserve existing batching limits, session-end suppression of waiting checks and after-commit events. A false verdict does not relabel the turn.\n\nUpdate ingest/prisma-thread-ingest.repository.spec.ts: replace only the assertion that a late true verdict on waiting changes nothing; it now becomes steered, while a verdict on another thread's message still changes nothing.\n\n**Scope** — In: four named API steer findings, permission revalidation, batch repair and event rejection logging. Out: web ordering/refusal rendering (US-016), runner unresolved steer reporting (US-014), thread moves and handoff (US-012/013).",
+      "acceptanceCriteria": [
+        "[integration] Starting a waiting batch whose lead author no longer holds thread.message.send on the project errors every message of the batch with errorReason permissions.",
+        "[integration] That refused batch creates no turn job.",
+        "[integration] Starting a waiting batch on a workspace thread whose lead author lacks thread.workspace.message.send errors the batch with errorReason permissions.",
+        "[integration] Starting a waiting batch on a workspace thread whose lead author is not the thread creator errors the batch with errorReason permissions.",
+        "[integration] Starting a waiting batch whose lead author holds the key creates the turn job.",
+        "[integration] A steer_result applied: true for a waiting message with no batch sets it steered.",
+        "[integration] A late steer_result applied: true for a waiting batch lead with two joined messages sets the lead steered.",
+        "[integration] After that, the joined message with the lower seq has batchLeadId null and the other joined message's batchLeadId is its id.",
+        "[integration] A late steer_result applied: true for a joined waiting message sets it steered with batchLeadId null.",
+        "[integration] A steer_result applied: true for a steering message sets its turnId to the turnId of the highest-seq assistant message of the same job.",
+        "[integration] A steer_result applied: false leaves turnId unchanged.",
+        "[unit] The ingest call that folds a line triggering the waiting check returns before the waiting-check handler settles.",
+        "[unit] A waiting-check handler that rejects is logged and does not reject the ingest call."
+      ],
+      "tags": [
+        "api",
+        "threads",
+        "steering",
+        "permissions",
+        "ingest"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Revalidates access before session dispatch and repairs concurrent ingest/batch state without losing thread isolation.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+        "apps/api/src/fleet/threads/thread-waiting-batch.ts",
+        "apps/api/src/fleet/threads/thread-job-effects.ts",
+        "apps/api/src/fleet/threads/thread-route.commands.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/thread-steer-follow-ups.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.spec.ts",
+          "reason": "a `steer_result applied: true` on a `waiting` message now changes it to `steered`; an assertion that such a late verdict changes nothing is replaced by that outcome, and a verdict on another thread's message still changes nothing."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "96dec17d564d67bf59f1efd1a19b80485fcd6ea9"
+    },
+    {
+      "id": "US-011",
+      "title": "Honor thread PR linking preferences and runner support",
+      "description": "**Goal** — Make thread PR bodies safer and configurable, and expose old-runner publish compatibility.\n\n**Motivation** — All nineteen review findings were re-checked against `main` at v0.5.9: every one is still present.\n\n**Approach** — PUBLISH-ENH-1: a new column `Project.threadPrKodaLink Boolean @default(true)`, on `UpdateProjectDto` and the project response DTO (`project-response.dto.ts` maps it). `threadPrBody` passes it as `linkKoda`.\nPUBLISH-ENH-2: when a `published` line folds for a turn whose `FleetThreadTurn.openPr` is true and the line has no `pr`, the thread's `prError` becomes `runner_outdated`.\nPUBLISH-ENH-3: `ThreadDetailDto.publishPrSupported` is `true` when the pinned runner's stored capabilities have `threadPublishPr: true`, `false` when the pinned runner lacks it, and `null` when no runner is pinned.\n\nPUBLISH-ENH-1: koda stores no repo visibility, so the koda link in a thread PR body gets a per-project switch. Do not infer public/private status. Keep the existing behavior by default, wire update and read mapping end-to-end, and keep published-line handling of ordinary non-openPr turns unchanged.\n\n**Interface** — `buildThreadPrBody({ title, publisherName, slug, threadId, webPublicUrl, linkKoda })`, where `linkKoda: boolean`. A URL after a closing keyword is wrapped in backticks. Preserve existing mention/issue-reference neutralization, body-size limits and ordinary non-closing URLs. `threadPrBody` reads Project.threadPrKodaLink along with slug; expose publishPrSupported through the domain/detail mapper, not a client guess. Add one additive migration for the project column. Regenerates `openapi.json`.\n\n\nUpdate thread-pr-body.spec.ts existing cases to pass linkKoda:true and keep their expected bodies. Regenerate root OpenAPI with threadPrKodaLink on project schemas and publishPrSupported on thread detail, preserving concurrent US-002/012 contract changes.\n\n**Scope** — In: project setting schema/update/read, PR body generation, the published-line fallback, plus runner-support DTO. Out: setting and publish dialog UI (US-017), runner_outdated UI (US-016), runner push/cancellation fixes (US-014), storing repo visibility.",
+      "acceptanceCriteria": [
+        "[unit] buildThreadPrBody with title Fixes https://github.com/o/r/issues/12 renders that URL wrapped in backticks.",
+        "[unit] buildThreadPrBody with title resolves: https://gitlab.example/g/p/-/issues/3 renders that URL wrapped in backticks.",
+        "[unit] buildThreadPrBody with title see https://example.com/doc renders that URL without backticks.",
+        "[unit] buildThreadPrBody with linkKoda: false and a webPublicUrl renders no link to the koda thread.",
+        "[unit] buildThreadPrBody with linkKoda: true and a webPublicUrl renders the koda thread link.",
+        "[integration] A thread publish with a PR in a project with threadPrKodaLink false stores a prBody without the koda thread link.",
+        "[integration] PATCH on the project with { threadPrKodaLink: false } stores false, and the project read returns threadPrKodaLink false.",
+        "[integration] A new project reads threadPrKodaLink true.",
+        "[integration] Folding a published line without pr for a turn whose FleetThreadTurn.openPr is true sets the thread's prError to runner_outdated.",
+        "[integration] Folding a published line without pr for a turn without openPr leaves prError unchanged.",
+        "[integration] The thread detail of a thread pinned to a runner whose capabilities have threadPublishPr: true has publishPrSupported true.",
+        "[integration] The thread detail of a thread pinned to a runner without threadPublishPr has publishPrSupported false.",
+        "[integration] The thread detail of a thread with no runner has publishPrSupported null."
+      ],
+      "tags": [
+        "api",
+        "threads",
+        "publish",
+        "prisma",
+        "openapi"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd-lite",
+        "reasoning": "Cross-module project persistence, bounded PR text and compatibility read/ingest changes, using unchanged existing authorization.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/thread-pr-body.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts",
+        "apps/api/src/fleet/threads/dto/thread.dto.ts",
+        "apps/api/src/projects/dto/project-response.dto.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20261210000200_thread_pr_koda_link/migration.sql",
+        "apps/api/test/integration/fleet/thread-pr-follow-ups.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/thread-pr-body.spec.ts",
+          "reason": "`buildThreadPrBody` now takes `linkKoda`; existing cases pass `linkKoda: true`, and their expected bodies stay."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run api:export-spec`: `threadPrKodaLink` on the project schemas and `publishPrSupported` on the thread detail schema."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "b05a7aa4eb41a73444532aad1443693337a8b842"
+    },
+    {
+      "id": "US-012",
+      "title": "Move an unavailable-runner thread by hand",
+      "description": "**Goal** — Add permission-gated manual thread move endpoints with race-safe cancellation and move metadata.\n\n**Motivation** — When that runner dies the thread cannot be used again (gap G24, found live on 2026-12-04).\n\n**Approach** — Thread move: option A. A manual Move action; a fresh session plus the visible conversation; a warning that unpublished changes stay on the old runner. Thread move uses `thread.end-session`, because a move also ends the session. On the project route the creator needs the applicable own-row grant and a non-creator needs the any-row grant. On the workspace route ownership remains mandatory and the creator needs the home-project own-row key; an any-row grant does not authorize a non-creator.\n\n`POST projects/:slug/threads/:id/move` and `POST threads/:id/move` (workspace) carry `@ApprovalGated()` and are registered as route commands (`THREAD_ROUTE_VARIANTS.move = 'rest:threads.move'`, `WORKSPACE_THREAD_ROUTE_VARIANTS.move = 'rest:workspace-threads.move'`). The key is `thread.end-session`, with the project creator-or-any-row rule and the workspace creator-private restriction just stated. `ThreadsService.move` and `WorkspaceThreadsService.move` do this:\n\n1. `PrismaChatThreadRepository.moveEligibility(scope, threadId, userId, canOperate)`, read-only: not found -> 404, not the creator without `canOperate` -> 403, then the archived, no-runner and runner-still-available checks below. A refusal here cancels nothing.\n2. `unstartedTurnJob(scope, threadId, userId, canOperate)`. When it returns a turn, `cancelUnstartedTurn(..., { action: 'end-session', summary: 'move cancelled the queued turn' })` cancels it.\n3. `PrismaChatThreadRepository.moveThread(scope, threadId, userId, canOperate)` locks the current thread job (when there is one), then the thread row, then re-checks:\n   1. the thread is ARCHIVED -> 409 `threads.archived`;\n   2. `runnerId` is null -> 409 `threads.moveNotNeeded`;\n   3. the pinned runner is online and enabled -> 409 `threads.runnerStillOnline`. The runner counts as unavailable when it is not `enabled` or `isRunnerOnline` is false;\n   4. any turn job of the thread is still active -> 409 `threads.turnRunning`;\n   5. otherwise it writes `runnerId = null`, `movedAt = now`, `movedFromRunnerId = <old id>`, `movedAfterSeq = <highest message seq, or 0>`, and audits `thread.end-session` with summary `moved`.\n\n`ThreadDetailDto.movable` is true when the thread is ACTIVE, `runnerId` is set, that runner is unavailable, and no turn job is active other than an unstarted SESSION turn. `movedAt` and `movedAfterSeq` are on the DTO too.\n\nThe move checks first and cancels second: the read-only eligibility checks (archived, no runner, runner still available) run before anything is cancelled, so a refused move never destroys a queued turn. Only then does it reuse Stop's cancel for an unstarted SESSION turn (QUEUED or ASSIGNED): `unstartedTurnJob` + `cancelUnstartedTurn`, whose messages end `errored` with `cancelled`, as a Stop leaves them. `cancelUnstartedTurn` gains an optional `{ action, summary }` so the move audits the cancel as `threadAuditKey('end-session', workspace)` with summary `move cancelled the queued turn`; Stop keeps its own. The move itself then locks job before thread (the repository's lock order), re-checks everything, and refuses while any turn job is still active.\n\nA thread whose runner died while its session job was RUNNING stays unmovable until the server ends that job: the sweeper crashes a held job after `FLEET_JOB_CRASH_SEC` (default 300 s), later than the 90 s offline mark. Until then `movable` is false and the move answers `threads.turnRunning`. Publish and Discard need the old worktree, so they keep refusing while `runnerId` is null (`threads.nothingToPublish`, `threads.nothingToDiscard`, existing behaviour).\n\n**Interface** — Add `ChatThread.movedAt DateTime?`, `movedFromRunnerId String?` and `movedAfterSeq Int?` with a migration. Implement both services/routes and repository methods above, domain/DTO mapping, optional cancelUnstartedTurn audit options and API en/zh `threads.moveNotNeeded` and `threads.runnerStillOnline`. Reuse `isRunnerOnline(lastSeenAt, now, runnerOfflineSec)` with FLEET_RUNNER_OFFLINE_SEC default 90. Workspace still enforces creator ownership plus the home-project own end-session key; its any-row grant never makes someone else's private workspace thread accessible.\n\nAdd move rows to both controller key tables: project keys ['thread.end-session'] with endSession's guards, workspace keys ['thread.end-session'] with enforcedBy:'service'. Add both approval-gated paths to approval-openapi.contract.spec.ts, preserving old operations (final total 164 after US-002). Regenerates `openapi.json` with both 202 approval responses and movable/movedAt/movedAfterSeq.\n\n**Scope** — In: complete move implementation and core behavior. Out: fresh-session handoff (US-013), UI (US-016/017), permission/concurrency/audit boundary ACs (US-019); no automatic moves, transcript copying, worktree copying or early crashing of held jobs.",
+      "acceptanceCriteria": [
+        "[integration] POST projects/:slug/threads/:id/move by the creator on a thread whose runner's lastSeenAt is older than FLEET_RUNNER_OFFLINE_SEC answers 200.",
+        "[integration] That move stores runnerId null.",
+        "[integration] That move stores movedFromRunnerId as the old runner id.",
+        "[integration] That move stores movedAfterSeq as the thread's highest message seq.",
+        "[integration] The move on a thread whose runner is online and enabled answers 409 threads.runnerStillOnline.",
+        "[integration] The move on a thread whose runner is online but not enabled answers 200.",
+        "[integration] The move on a thread with no runner answers 409 threads.moveNotNeeded.",
+        "[integration] The move on an ARCHIVED thread answers 409 threads.archived.",
+        "[integration] The move on a thread whose offline runner still holds its RUNNING session job answers 409 threads.turnRunning.",
+        "[integration] The move on an offline-runner thread with a QUEUED SESSION turn job answers 200.",
+        "[integration] After that move, the QUEUED job's state is CANCELLED.",
+        "[integration] The thread detail has movable true for an ACTIVE thread whose runner is offline and which has no active turn job.",
+        "[integration] The thread detail has movable false for a thread whose runner is online and enabled.",
+        "[integration] The thread detail has movable false for a thread whose offline runner still holds a RUNNING turn job."
+      ],
+      "tags": [
+        "api",
+        "threads",
+        "move",
+        "security",
+        "concurrency",
+        "prisma",
+        "approvals"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "expert",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Cross-cutting session/access-control mutation combines approval replay, lock order, cancellation races, DTO eligibility and persistence migration.",
+        "initialComplexity": "expert",
+        "modelTier": "powerful",
+        "initialModelTier": "powerful"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/threads.service.ts",
+        "apps/api/src/fleet/threads/workspace-threads.service.ts",
+        "apps/api/src/fleet/threads/thread-route.commands.ts",
+        "apps/api/src/fleet/threads/thread-stop.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20261210000300_thread_move/migration.sql",
+        "apps/api/test/integration/fleet/thread-move.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/threads/threads.controller.keys.spec.ts",
+          "reason": "the controller gains a `move` handler; its \"covers every handler of the controller\" TABLE gains `{ handler: 'move', keys: ['thread.end-session'] }` with the same guard expectations as `endSession`, and every existing row stays."
+        },
+        {
+          "path": "apps/api/src/fleet/threads/workspace-threads.controller.keys.spec.ts",
+          "reason": "the controller gains a `move` handler; its TABLE gains `{ handler: 'move', keys: ['thread.end-session'], enforcedBy: 'service' }` like `endSession`, and every existing row stays."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "the project and workspace thread move POST routes are new approval-gated operations; the expected gated-operation count rises by 2 (to 164 after US-002) and both paths join the expected list."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run api:export-spec`: both move routes with their 202 approval responses, and `movable`, `movedAt`, `movedAfterSeq` on the thread detail schema."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "d5b3be2391432928d0104c643322a66809f0d0db"
+    },
+    {
+      "id": "US-013",
+      "title": "Hand visible conversation to a fresh unpinned session",
+      "description": "**Goal** — Start fresh instead of resuming absent transcripts when a prior-session thread has no pinned runner.\n\n**Motivation** — `ChatThread.runnerId` is `onDelete: SetNull`, so a deleted runner already leaves a thread unpinned, and its next turn today asks a new runner to resume a session that runner never had.\n\n**Approach** — The fresh-session rule needs no new flag: a SESSION turn created while `runnerId` is null and an earlier SESSION turn exists starts with `resume: false` and the handoff. The pin is written when a runner takes the job (`pinThreadRunner`), so every later turn resumes on that runner as before. The handoff rides in the turn's `instructions` (`FleetThreadTurn.instructions` -> `ThreadAssign.instructions`). No protocol or runner change is needed: with `resume: false` the runner creates a fresh session with those instructions (`ThreadSessionFactory.start`).\n\n`buildMoveHandoff(messages)` walks the thread's messages newest first. It keeps those with role `user` or `assistant` and status `complete` or `steered`, and cuts each text at `THREAD_MOVE_HANDOFF_MESSAGE_MAX_CHARS`. It stops before the total passes `THREAD_MOVE_HANDOFF_MAX_CHARS`, then emits the kept messages oldest first under this header:\n\n```text\nThis thread continues in a fresh session. The earlier conversation is below; tool calls and their results were not kept.\n\n[user] <text>\n[assistant] <text>\n```\n\nWhen there are no messages to keep, it returns the header line alone.\n\n**Interface** — `buildMoveHandoff(messages)` in apps/api/src/fleet/threads/thread-move-handoff.ts; `THREAD_MOVE_HANDOFF_MAX_CHARS` is 24000 total handoff text; `THREAD_MOVE_HANDOFF_MESSAGE_MAX_CHARS` is 4000 for one message's text before it is cut. `PrismaChatThreadRepository.createThreadJob`: with `fresh = action === 'SESSION' && previousSession !== null && thread.runnerId === null`, `resume: action === 'SESSION' && previousSession !== null && !fresh`. When `fresh`, `instructions` is `target.instructions`, a blank line, and `buildMoveHandoff(...)`. Include formatting/header in the total bound, read eligible history for that thread, and keep the new job unpinned until normal placement. First sessions and pinned resumes keep base instructions only.\n\n**Scope** — In: bounded handoff helper and API createThreadJob/send integration for moved and deleted-runner threads. Out: move route/metadata (US-012), UI marker (US-016), runner changes (US-014); no transcript/session-file migration, stale-file deletion or unpublished worktree transfer.",
+      "acceptanceCriteria": [
+        "[unit] buildMoveHandoff on messages [user 'a', assistant 'b'] returns the header, a blank line, then [user] a and [assistant] b in that order.",
+        "[unit] buildMoveHandoff skips messages whose status is errored, waiting or discarded.",
+        "[unit] buildMoveHandoff keeps a steered user message.",
+        "[unit] buildMoveHandoff cuts a 5000-character message to THREAD_MOVE_HANDOFF_MESSAGE_MAX_CHARS characters.",
+        "[unit] buildMoveHandoff on 10 messages of 4000 characters keeps only the newest messages that fit in THREAD_MOVE_HANDOFF_MAX_CHARS.",
+        "[unit] buildMoveHandoff emits the kept messages oldest first.",
+        "[unit] buildMoveHandoff on no messages returns the header line alone.",
+        "[integration] A send to a moved thread (runnerId null, an earlier SESSION turn) creates a SESSION turn whose FleetThreadTurn.resume is false.",
+        "[integration] That turn's instructions equal the base instructions, a blank line, and the handoff text.",
+        "[integration] That turn's job has pinnedRunnerId null.",
+        "[integration] A send to a thread whose runner row was deleted (runnerId null by SetNull, an earlier SESSION turn) creates a SESSION turn with resume false and the handoff.",
+        "[integration] A send to a thread with runnerId set and an earlier SESSION turn creates a turn with resume true and the base instructions only.",
+        "[integration] The first send to a new thread creates a turn with resume false and the base instructions only."
+      ],
+      "tags": [
+        "api",
+        "threads",
+        "move",
+        "sessions",
+        "handoff"
+      ],
+      "dependencies": [
+        "US-012"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A bounded pure handoff formatter and one createThreadJob branch reuse existing instructions and assignment plumbing; the session-resumption change retains the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/jobs/prisma-fleet-job.repository.ts",
+        "apps/runner/src/thread/session-factory.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/threads/thread-move-handoff.ts",
+        "apps/api/src/fleet/threads/thread-move-handoff.spec.ts",
+        "apps/api/test/integration/fleet/thread-move-handoff.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "1f05487742f8fc5ca8c92c6aa7448b16b1279d1e"
+    },
+    {
+      "id": "US-014",
+      "title": "Fix runner cost loading, steer completion and publish cancellation",
+      "description": "**Goal** — Retry failed catalog loads, pin disjoint token pricing, settle unresolved steers and stop retrying cancelled publishes.\n\n**Motivation** — COST-BUG-1 evidence: koda-test has an ACP Codex thread with `tokens.input = 52274` and `tokens.cacheRead = 168064`.\n\n**Approach** — COST-BUG-5: when `defaultProviders()` rejects, `loadBundledCatalog` clears its cached promise, so the next call retries.\nCOST-BUG-1: `estimateUsageCost` prices `inputTokens` and `cacheRead` as disjoint counts. A test pins this, and the code does not change (that AC passes on first run by design).\nSTEER-ENH-1: when `runTurn` ends (its `finally`), every steer handed to that turn whose `applied` promise has not settled is reported `steer_result applied: false`, once.\nPUBLISH-BUG-2: `pushThreadBranch` checks `isCancelled()` before each attempt and after each backoff sleep, and returns `{ kind: 'stopped' }`. `pushAndOpenPr` passes `input.isCancelled`, and on `stopped` throws the same `StoppedError` the credential wait throws.\nPUBLISH-BUG-3: a failed `openPullRequest` always reports `prFailure('pr_failed', pr.output)`. The output still goes through `prFailure`'s own sanitising. There is no URL-shaped \"unexpected PR URL\" branch.\n\n**Interface** — `ThreadPushInput.isCancelled: () => boolean`, and a new outcome `{ kind: 'stopped' }`. `loadBundledCatalog`: same signature; a rejected load is not cached. Track per-turn unresolved accepted steers with a once-only report guard so a later promise settlement cannot duplicate a false verdict emitted by finally. Keep successful cached catalog loads shared. Preserve credential release, diagnostics sanitization, unsafe-config and origin checks on every push attempt, and successful PR URL validation; only the failed-openPullRequest branch loses its URL-shaped replacement. The disjoint pricing regression with rates 2/8/0.5 USD per million returns 0.0065 for inputTokens 1000, outputTokens 0, cacheRead 9000; never subtract cached tokens.\n\nThe existing pushAndOpenPr helper is private; exercise its stopped/error outcomes through exported publishThreadPullRequest rather than exporting it solely for tests.\n\nUpdate src/thread/thread-push.spec.ts input builder and both test/unit/thread-push-guard.spec.ts builders to pass isCancelled:()=>false, preserving every existing outcome and guard assertion.\n\n**Scope** — In: five named runner findings in cost-estimate, thread-job-run, thread-push and thread-publish-pr. Out: API steer ingestion (US-010), publish DTO/error fallback (US-011), web rendering (US-016/017), pricing-model changes or interrupting an in-flight push mid-transfer.",
+      "acceptanceCriteria": [
+        "[unit] When defaultProviders rejects once and then resolves, a second loadBundledCatalog() call resolves to the catalog.",
+        "[unit] Two loadBundledCatalog() calls after a successful load call defaultProviders once.",
+        "[unit] estimateUsageCost with inputTokens: 1000, outputTokens: 0, cacheRead: 9000 and rates of 2 (input), 8 (output) and 0.5 (cache read) USD per million tokens returns a value close to 0.0065.",
+        "[unit] When a turn ends with one steer whose applied promise never settles, the event writer records exactly one steer_result line with that message id and applied: false.",
+        "[unit] When a turn ends after a steer's applied resolved true, no second steer_result line is written for that message.",
+        "[unit] pushThreadBranch with isCancelled returning true before the first attempt returns { kind: 'stopped' } and runs no git push.",
+        "[unit] pushThreadBranch whose first attempt fails transiently and whose isCancelled turns true during the backoff returns { kind: 'stopped' } after one push.",
+        "[unit] pushAndOpenPr on a stopped push throws the same StoppedError type the credential wait throws.",
+        "[unit] pushAndOpenPr on a stopped push calls no PR tool.",
+        "[unit] A failed PR step whose output is glab: 403 Forbidden for https://gitlab.example/api/v4/projects/1/merge_requests reports pr_failed with a detail containing 403 Forbidden.",
+        "[unit] A failed PR step whose output holds no URL reports pr_failed with that output as detail."
+      ],
+      "tags": [
+        "runner",
+        "threads",
+        "cost",
+        "steering",
+        "publish",
+        "cancellation"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Per-session steer lifecycle and cancellation through credentialed push/PR paths require strict security-isolated tests.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/runner/src/thread/cost-estimate.ts",
+        "apps/runner/src/thread/thread-job-run.ts",
+        "apps/runner/src/thread/thread-push.ts",
+        "apps/runner/src/thread/thread-publish-pr.ts",
+        "apps/runner/src/thread/thread-event-writer.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/thread/thread-review-follow-ups.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/thread/thread-push.spec.ts",
+          "reason": "`ThreadPushInput` gains the required `isCancelled`; the existing input builder passes `isCancelled: () => false`, and every existing outcome assertion stays."
+        },
+        {
+          "path": "apps/runner/test/unit/thread-push-guard.spec.ts",
+          "reason": "`ThreadPushInput` gains the required `isCancelled`; both input builders pass `isCancelled: () => false`, and every existing guard assertion stays."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "24cd561614c37aaefbc26a052c43d54ba392f5d3"
+    },
+    {
+      "id": "US-015",
+      "title": "Expose comment-command settings and fix review timing controls",
+      "description": "**Goal** — Add the repo opt-in UI and correct review webhook/timing controls.\n\n**Motivation** — Nobody can ask it for a review or a fix from a PR.\n\n**Approach** — Fleet repos admin page (`pages/admin/fleet/repos.vue`): a new `RepoCommentCommands.vue` beside `RepoAutoReview.vue`. It has a switch labelled \"Comment commands\", the enabled-at text, and a note that GitHub needs the App's \"Issue comments\" event and GitLab the hook's \"Comments\" trigger. Saving calls `PATCH /api/fleet/repos/:id/comment-commands`. The switch is disabled without `fleet.repo.review.configure`.\n\nREVIEW-ENH-3: after `createSecret()` succeeds, the GitLab button reads as rotate (the component updates its local `gitlabWebhookSecretSet`). The GitHub webhook URL renders as copyable text, not an `<a>`. The timing inputs are `:disabled=\"!allowed\"`.\n\nEvery new web string is added to both `apps/web/i18n/locales/en.json` and `zh.json`. Use the existing useFleetRepos API/approval result pattern and saved-row update mechanism; update FleetRepo's hand-written type with commentCommands and commentCommandsEnabledAt. Distinguish a pending secret approval from actual creation; do not expose secrets beyond the existing transient display. Preserve the separate credential permission for secret creation and review-configure permission for the switch/timing settings.\n\n**Interface** — `RepoCommentCommands.vue` consumes US-002's repo DTO and `PATCH /api/fleet/repos/<id>/comment-commands` with `{ enabled: boolean }`. Keep the existing Vue prop/emits conventions used by RepoAutoReview and RepoFixUnprotected. Update tests/pages/admin-fleet-repos.spec.ts from 3 to 4 switches per connected row; add Comment commands after Fix on unprotected branch and RepoCommentCommands to fleetComponents stubs, keeping all old assertions.\n\n**Scope** — In: RepoCommentCommands, admin row wiring, composable/types, REVIEW-ENH-3 and locales. Out: API switch implementation (US-002), webhook branches (US-007/008), command replies (US-006/018), automatic GitHub App/hook event provisioning.",
+      "acceptanceCriteria": [
+        "[unit] RepoCommentCommands with repo.commentCommands false renders the switch off.",
+        "[unit] Turning the switch on and saving calls PATCH /api/fleet/repos/<id>/comment-commands with { enabled: true }.",
+        "[unit] RepoCommentCommands with commentCommands true renders the enabled-at date.",
+        "[unit] RepoCommentCommands renders the setup note naming the GitHub Issue comments event and the GitLab Comments trigger.",
+        "[unit] RepoCommentCommands without fleet.repo.review.configure renders the switch disabled.",
+        "[unit] The fleet repos admin page renders RepoCommentCommands in each connected repo row.",
+        "[unit] RepoAutoReview after a successful createSecret() renders the rotate label without a reload.",
+        "[unit] ReviewTimingCard renders the GitHub webhook URL as text with a copy control and no href.",
+        "[unit] ReviewTimingCard with allowed false renders the trigger and interval inputs disabled."
+      ],
+      "tags": [
+        "web",
+        "pr-commands",
+        "settings",
+        "permissions",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The switch follows existing repo-setting components and the timing fixes are local Vue state/attribute changes; permission and secret-approval handling keep strict TDD mandatory.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/admin/fleet/repos.vue",
+        "apps/web/components/fleet/RepoAutoReview.vue",
+        "apps/web/components/fleet/ReviewTimingCard.vue",
+        "apps/web/components/fleet/RepoFixUnprotected.vue",
+        "apps/web/i18n/locales/zh.json"
+      ],
+      "expectedFiles": [
+        "apps/web/components/fleet/RepoCommentCommands.vue",
+        "apps/web/tests/components/repo-comment-commands.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/admin-fleet-repos.spec.ts",
+          "reason": "a connected row gains the comment-commands switch; the assertions of 3 switches per connected row become 4, the label list gains `Comment commands` after `Fix on unprotected branch`, and `RepoCommentCommands` joins the `fleetComponents` stub list."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "d6e27c39a5ee2939dbbfd0168eaeb03b9390fb37"
+    },
+    {
+      "id": "US-016",
+      "title": "Place steered messages and render safe thread status markers",
+      "description": "**Goal** — Show steering within its affected turn, translated refusals, a move marker and safe publish-error feedback.\n\n**Motivation** — All nineteen review findings were re-checked against `main` at v0.5.9: every one is still present.\n\n**Approach** — STEER-BUG-4: `ThreadMessage.vue` shows `errorReason` through a translation lookup. Known keys map to `fleet.threads.refusal.*` (and the new `permissions`); an unknown key falls back to a generic \"could not be sent\" text, never the raw key.\nSTEER-BUG-3: `buildThreadTimeline` places a `steered` message whose `turnId` matches an assistant message's `turnId` directly before that assistant message, marked \"Steered\".\nMove marker: when `thread.movedAt` is set, the timeline shows \"Moved to a new runner; earlier tool results were not kept\" after the message whose `seq` equals `movedAfterSeq`.\n`prError` `runner_outdated` has its own text in `ThreadPrStatus.vue`, and a PR error `detail` renders as plain text, never as a link.\nEvery new web string is added to both `apps/web/i18n/locales/en.json` and `zh.json`.\n\n**Interface** — Extend the existing `buildThreadTimeline(messages, thread, jobs)` entry union and ThreadTimeline renderer for the move marker. Consume US-010's turnId, US-011's runner_outdated and US-012's movedAt/movedAfterSeq via the hand-written thread types. A steered message without a matching turn remains in seq order; do not renumber persisted seq or change existing write/PLAN/RUN ordering assertions. Render all refusal/status/error details with interpolation and explicit translation mappings; runner-authored URLs in error detail never become anchors. ThreadPrStatus currently has no detail prop and its real project-page caller passes only the error code: add an optional plain-text detail prop, extend the web ThreadWriteResult published variant for US-011's retained lastWrite.pr, and pass the latest published PR error detail from pages/[project]/threads/[id].vue to the component. Do not fabricate a top-level API prErrorDetail field or rely solely on a synthetic mount prop; the value must originate from the existing published line's pr.detail through lastWrite. Keep successful PR URLs on their existing safe-link path.\n\n**Scope** — In: ThreadMessage, ThreadTimeline, thread-timeline helper/types, ThreadPrStatus, project-page PR-status prop wiring and locales. Out: API steer attribution (US-010), publish ingestion/capability DTO (US-011), move mutation (US-012), action/confirm and publish-dialog UI (US-017).",
+      "acceptanceCriteria": [
+        "[unit] ThreadMessage with errorReason threads.costCap renders the fleet.threads.refusal.costCap text.",
+        "[unit] ThreadMessage with errorReason permissions renders the fleet.threads.refusal.permissions text.",
+        "[unit] ThreadMessage with an unknown errorReason foo.bar renders the generic could-not-send text and not foo.bar.",
+        "[unit] buildThreadTimeline places a steered message whose turnId is t1 directly before the assistant message with turnId t1, although its seq is higher.",
+        "[unit] buildThreadTimeline leaves a steered message without turnId in seq order.",
+        "[unit] ThreadTimeline renders a Steered mark on a steered message placed in its turn.",
+        "[unit] buildThreadTimeline with movedAt set and movedAfterSeq 4 places a move marker directly after the message with seq 4.",
+        "[unit] buildThreadTimeline without movedAt produces no move marker.",
+        "[unit] ThreadPrStatus with prError runner_outdated renders the runner-outdated text."
+      ],
+      "tags": [
+        "web",
+        "threads",
+        "steering",
+        "move",
+        "i18n",
+        "safe-rendering"
+      ],
+      "dependencies": [
+        "US-010",
+        "US-011",
+        "US-012"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "The pure timeline helper and existing Vue components need deterministic ordering, locale lookups and a detail prop, not new infrastructure or authorization; existing interpolation remains the rendering boundary.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/thread-timeline.ts",
+        "apps/web/components/fleet/threads/ThreadTimeline.vue",
+        "apps/web/components/fleet/threads/ThreadMessage.vue",
+        "apps/web/components/fleet/threads/ThreadPrStatus.vue",
+        "apps/web/i18n/locales/zh.json"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "fe4f5ffa9bfeb620a398fdcb40f780cbf1d3b568"
+    },
+    {
+      "id": "US-017",
+      "title": "Add move actions and configurable thread PR publishing",
+      "description": "**Goal** — Let authorized users confirm a move, respect runner PR capability and save the project PR-link preference.\n\n**Motivation** — When that runner dies the thread cannot be used again (gap G24, found live on 2026-12-04).\n\n**Approach** — Move action: when `thread.movable` is true and the viewer may move it, the thread page shows \"Move to another runner\". On the project page the viewer may move it when `mayActOnThread('thread.end-session')` is true (the creator with the own-row key, anyone else with the any-row key); on the workspace page when the home permissions `hasOwn('thread.end-session')`. The route call is `move()` on the thread controller (`lib/thread-controller.ts`, beside `endSession`, posting to `${threadPath}/move`). It confirms through `useConfirm().confirm({ title, body })`; for a REPO thread in `ask` or `full` mode the body warns that changes not published stay on the old runner. It calls the move route, then reloads the thread.\nPUBLISH-ENH-3: `ThreadPublishDialog.vue` starts the PR switch on only when `publishPrSupported` is true. When it is false, the switch is off and disabled, with the reason shown.\nPUBLISH-ENH-1: the project settings page (`pages/[project]/settings.vue`) gets a \"Link to koda in thread PRs\" toggle bound to `threadPrKodaLink`.\nEvery new web string is added to both `apps/web/i18n/locales/en.json` and `zh.json`.\n\n**Interface** — `move()` on the thread controller (`lib/thread-controller.ts`, beside `endSession`, posting to `${threadPath}/move`). Preserve the shared ThreadActionResult/approval-pending convention and existing error handling when adding the action. Consume the API's movable/publishPrSupported/setting fields through hand-written web types; UI permission gating is not a replacement for server checks. No native confirm(). For PROJECT/WORKSPACE and REPO read mode, do not add the unpublished-change warning. For null publishPrSupported, do not default the PR switch on. Save threadPrKodaLink through the existing project update call.\n\nUpdate tests/pages/project-permission-gates.spec.ts controller stub with move:jest.fn(async()=>({ok:true})) beside endSession; update tests/pages/threads-detail-actions-page.spec.ts with its move mock. Preserve every existing gate and action assertion.\n\n**Scope** — In: scope-aware controller move, both detail pages' authorization/confirm/reload UI, capability-aware publish dialog, project setting toggle/types/locales. Out: backend move/handoff (US-012/013), transcript marker/refusal status (US-016), backend project setting/PR body (US-011); no automatic moves or unpublished worktree transfer.",
+      "acceptanceCriteria": [
+        "[unit] The thread controller's move() posts to <threadPath>/move.",
+        "[unit] The project thread page with thread.movable true, viewed by the creator holding the own-row thread.end-session key, renders the Move to another runner action.",
+        "[unit] The project thread page with thread.movable true, viewed by a non-creator holding the any-row thread.end-session key, renders the move action.",
+        "[unit] The project thread page with thread.movable true, viewed by a non-creator without the any-row key, renders no move action.",
+        "[unit] The project thread page with thread.movable false renders no move action.",
+        "[unit] Clicking the move action on a REPO thread in full mode calls useConfirm().confirm with a body warning that unpublished changes stay on the old runner.",
+        "[unit] Clicking the move action on a PROJECT thread calls useConfirm().confirm with a body without that warning.",
+        "[unit] When the confirm resolves true, the page calls the controller's move().",
+        "[unit] When the confirm resolves false, the page does not call move().",
+        "[unit] The workspace thread page with thread.movable true and the own-row thread.end-session key renders the move action.",
+        "[unit] ThreadPublishDialog with publishPrSupported true starts with the PR switch on.",
+        "[unit] ThreadPublishDialog with publishPrSupported false renders the PR switch off and disabled, with the outdated-runner reason.",
+        "[unit] The project settings page renders the Link to koda in thread PRs toggle from threadPrKodaLink.",
+        "[unit] Changing that toggle saves { threadPrKodaLink: false } through the project update call."
+      ],
+      "tags": [
+        "web",
+        "threads",
+        "move",
+        "permissions",
+        "publish",
+        "settings",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-011",
+        "US-012"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Creator/any-row and workspace home-key access-control gates protect a destructive session action across two page scopes.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/web/lib/thread-controller.ts",
+        "apps/web/pages/[project]/threads/[id].vue",
+        "apps/web/pages/threads/[id].vue",
+        "apps/web/components/fleet/threads/ThreadPublishDialog.vue",
+        "apps/web/composables/useConfirm.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/thread-move-actions.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/project-permission-gates.spec.ts",
+          "reason": "the thread controller gains `move`; its controller stub gains `move: jest.fn(async () => ({ ok: true }))` beside `endSession`, and every existing gate assertion stays."
+        },
+        {
+          "path": "apps/web/tests/pages/threads-detail-actions-page.spec.ts",
+          "reason": "the thread controller gains `move`; its controller stub gains a `move` mock, and every existing action assertion stays."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "5bee414d7020c08230025726bea4f6e701856ac0"
+    },
+    {
+      "id": "US-018",
+      "title": "Dispatch accepted PR commands as their enabler",
+      "description": "**Goal** — Complete dispatchCommand with single-PR REVIEW/FIX jobs and attributed outcomes/replies.\n\n**Motivation** — Review and fix already exist as jobs (`nax bot review` / `nax bot fix` on a runner, `apps/runner/src/executor/nax-process.ts:37,72`); only the trigger is missing.\n\n**Approach** — Inside a nested `runAsSystemWriter(this, ..., { onBehalfOf: enabler })`: `jobs.dispatch(enabler.id, repo.projectId, { command: 'REVIEW' | 'FIX', repoId, prNumber, profiles: repo.autoReviewProfiles, maxCostUsd: Number(repo.autoReviewMaxCostUsd) }, { auditKey: 'system.pr-command.dispatch' })`:\n- success -> `dispatched` with `jobId`, reply;\n- `ConflictAppException` with prefix `fleet.jobs` -> `limiter.release()`, `refused:already_running`, reply;\n- `BudgetPausedException` -> `refused:budget_paused`, reply;\n- any other error -> `failed:dispatch`, log the error class name, reply.\n\nA comment command reviews or fixes only the PR it was typed on, never the repo's other open PRs. A comment `REVIEW` neither reads nor writes `FleetPrReview` claims. A person asking for a review gets one, even for a head auto-review already reviewed. The active-job index (409 `fleet.jobs`) still refuses a second `REVIEW` while one runs for the PR. A comment `FIX` that pushes gets the existing automatic follow-up `REVIEW` (`FixFollowUpSubscriber`), as any FIX does. Comment commands spend slots of the shared `ReviewDispatchLimiter` window, like auto-review, and use the repo's `autoReviewProfiles` and `autoReviewMaxCostUsd`.\n\nThe work after acceptance runs as a system writer: `@SystemWriter('system.pr-command.dispatch')` on `PrCommandService`. The whole of `process` runs inside `runAsSystemWriter(this, fn)`, so every write it makes (the gate's turn-off audit, the settle bookkeeping) carries component `pr-command`. The dispatch call inside it runs in a nested `runAsSystemWriter(this, fn, { onBehalfOf: enabler })`, so the job's requester is the enabler with its real principal type.\n\nReplies come from API i18n `fleet.prCommands.reply.<outcome-key>`; the keys exist in both `en` and `zh`, and replies are always rendered in `en` (a webhook has no request language). Every reply begins with `koda:` and names the command, for example `koda: review started (job <jobId>).` A reply that fails is logged, and the outcome stands.\n\n**Interface** — Complete US-006's private `dispatchCommand`, driving its tests through `process`; add `'system.pr-command.dispatch'` to FleetJobsService.dispatch's auditKey union. GitHub replies use `commentOnPullRequest(installationId, owner, name, number, body, opts?)`; GitLab replies use `credentials.call(repo, 'write', ...)` and `commentOnMergeRequest(access, iid, body)`. Settle with outcome/jobId through the existing bookkeeping path. Do not release the limiter slot on a budget pause or unknown error; release once only for the fleet.jobs conflict. Do not import or mutate FleetPrReview claims to implement explicit reviews.\n\n**Scope** — In: actual dispatch seam, outcome/error mapping, dispatched/conflict/budget/failure translations and replies. Out: acceptance (US-004), prior check ordering (US-006), intake (US-007/008), changes to auto-review claims or FIX follow-up behavior.",
+      "acceptanceCriteria": [
+        "[unit] process for /koda fix by a writer calls jobs.dispatch(enablerId, projectId, { command: 'FIX', repoId, prNumber, profiles: repo.autoReviewProfiles, maxCostUsd: Number(repo.autoReviewMaxCostUsd) }, { auditKey: 'system.pr-command.dispatch' }).",
+        "[unit] process for /koda review by a writer calls jobs.dispatch with command: 'REVIEW'.",
+        "[unit] During the jobs.dispatch call, the action context's onBehalfOf is the enabler PrincipalRef.",
+        "[unit] During the jobs.dispatch call, the action context's component is pr-command.",
+        "[unit] process after a successful dispatch settles dispatched with the returned job id.",
+        "[unit] process on a GitHub repo replies through commentOnPullRequest(repo.githubInstallationId, owner, name, prNumber, body).",
+        "[unit] process on a GitLab repo replies through credentials.call(repo, 'write', ...) with commentOnMergeRequest(access, prNumber, body).",
+        "[unit] process when jobs.dispatch throws ConflictAppException with prefix fleet.jobs calls limiter.release() once.",
+        "[unit] That conflict settles refused:already_running.",
+        "[unit] process when jobs.dispatch throws BudgetPausedException settles refused:budget_paused.",
+        "[unit] That budget pause does not call limiter.release().",
+        "[unit] process when jobs.dispatch throws an unknown error settles failed:dispatch.",
+        "[unit] process when the reply after a dispatch throws leaves the settled outcome dispatched."
+      ],
+      "tags": [
+        "api",
+        "pr-commands",
+        "dispatch",
+        "permissions",
+        "audit",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "This completes one established private dispatch seam using existing dispatch, exception and reply APIs; delegated USER/AGENT identity and privileged dispatch still demand strict security-isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/reviews/review-head-dispatcher.ts",
+        "apps/api/src/fleet/jobs/fleet-jobs.service.ts",
+        "apps/api/src/fleet/sync/pr-attribution.service.ts",
+        "apps/api/src/fleet/reviews/pr-command.service.ts",
+        "apps/api/src/action-context/action-context.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/reviews/pr-command-dispatch.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "3668a2994a4e3a4f4e1f442f36a9f4c7f1d298a7"
+    },
+    {
+      "id": "US-019",
+      "title": "Enforce move permissions, concurrency and audit contracts",
+      "description": "**Goal** — Pin the move routes' permission, concurrent-update and audit behavior at the HTTP/database boundary.\n\n**Motivation** — When that runner dies the thread cannot be used again (gap G24, found live on 2026-12-04).\n\n**Approach** — ACs for the move's permission rule on both routes, two concurrent moves, the refused move that keeps the queued turn, and the audit entries.\n\nThread move reuses `thread.end-session` because it ends the session: project threads admit the creator with the applicable own-row key or a non-creator with the any-row key, while workspace threads require the creator and the home-project own-row key. The move checks first and cancels second: the read-only eligibility checks (archived, no runner, runner still available) run before anything is cancelled, so a refused move never destroys a queued turn. Only then does it reuse Stop's cancel for an unstarted SESSION turn (QUEUED or ASSIGNED): `unstartedTurnJob` + `cancelUnstartedTurn`, whose messages end `errored` with `cancelled`, as a Stop leaves them. `cancelUnstartedTurn` gains an optional `{ action, summary }` so the move audits the cancel as `threadAuditKey('end-session', workspace)` with summary `move cancelled the queued turn`; Stop keeps its own. The move itself then locks job before thread (the repository's lock order), re-checks everything, and refuses while any turn job is still active.\n\nWorkspace threads remain creator-private: a non-creator answers 403 regardless of broader project permissions; the creator needs the home thread.end-session own key. For concurrent moves serialize on the stored thread state: one success, the other threads.moveNotNeeded, not a second success or an audit overwrite. Preserve the queued job on read-only eligibility refusal.\n\n**Interface** — Exercise `POST projects/:slug/threads/:id/move` and `POST threads/:id/move`, US-012's `moveEligibility`/`moveThread` and `cancelUnstartedTurn(..., { action: 'end-session', summary: 'move cancelled the queued turn' })`. Move audit summary is `moved`; Stop's default remains key `thread.stop` and summary `stop cancelled the queued turn`. Use booted HTTP app, real DB transactions and recorded audit entries rather than asserting controller metadata alone. Implement any necessary boundary corrections in US-012's existing paths without new endpoints, permission keys or alternate lock orders.\n\n**Scope** — In: the binding story's dedicated integration ACs over US-012 and any corrections needed to enforce those contracts. Out: new move design/schema/routes (US-012), fresh-session handoff (US-013), web controls (US-017). This remains its own story despite its integration-focused scope, as explicitly required by the binding structure.",
+      "acceptanceCriteria": [
+        "[integration] The project move by a member who is not the creator and lacks the any-row thread.end-session key answers 403.",
+        "[integration] The project move by a member who is not the creator but holds the any-row thread.end-session key answers 200.",
+        "[integration] POST threads/:id/move by the creator of a workspace thread on an offline runner answers 200.",
+        "[integration] POST threads/:id/move by a principal who is not the workspace thread's creator answers 403.",
+        "[integration] Of two moves of the same thread started together, exactly one answers 200.",
+        "[integration] The other of those two moves answers 409 threads.moveNotNeeded.",
+        "[integration] A move refused with threads.runnerStillOnline on a thread with a QUEUED SESSION turn job leaves that job QUEUED.",
+        "[integration] A move refused with threads.moveNotNeeded on a thread with a QUEUED SESSION turn job leaves that job QUEUED.",
+        "[integration] A successful move records an audit entry with key thread.end-session and summary moved.",
+        "[integration] A move that cancels a QUEUED turn records the cancel with key thread.end-session and summary move cancelled the queued turn.",
+        "[integration] A Stop that cancels a QUEUED turn still records key thread.stop and summary stop cancelled the queued turn."
+      ],
+      "tags": [
+        "api",
+        "threads",
+        "move",
+        "permissions",
+        "concurrency",
+        "audit",
+        "integration"
+      ],
+      "dependencies": [
+        "US-012"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Explicit binding integration story validates authorization, session mutation races and audit integrity against real transactional behavior.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/threads/threads.controller.ts",
+        "apps/api/src/fleet/threads/workspace-threads.service.ts",
+        "apps/api/src/fleet/threads/thread-stop.ts",
+        "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
+        "apps/api/src/fleet/threads/workspace-threads.controller.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/fleet/thread-move-permissions-audit.integration.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "584d9245cb2ce030549f2fb84b83792411a9c4f6"
+    }
+  ],
+  "analysis": "Architecture and discovery: This is an enhancement to the existing Bun/Turborepo application, not greenfield. The codebase-memory MCP and Nathapp documentation MCP tools are unavailable in this session; discovery used direct Read/Grep/Glob instead. Read the app contexts under .nax/mono/apps/{api,runner,web}/context.md before implementation. The detected Next.js label is incorrect: apps/web is Nuxt 4/Vue with hand-written composables, Jest and Playwright (.nax/mono/apps/web/context.md:1, :20, :55). apps/api is NestJS/Fastify with Prisma 7 and Vitest; apps/runner is Bun-only ESM. Keep persistence, permissions and transitions API-owned, use existing Nathapp repository/transaction/envelope conventions, and consult .nax/rules/nathapp-packages.md:11 before introducing platform code. No new runtime dependencies, runner protocol changes, account-linking system or generated web client are required.\n\nComment intake and dispatch: apps/api/src/fleet/reviews/fleet-github-review-webhook.controller.ts:145 verifies captured raw-body signatures before event classification; :154 gates both kill switches; :155 currently rejects all but pull_request; :165 gates autoReview before stored-installation and timing checks. Add a separate issue_comment/created branch before the autoReview/timing gates, retaining signature/header/install checks and the old pull_request branch. apps/api/src/fleet/reviews/fleet-gitlab-review-webhook.controller.ts:145 authenticates before kill switches and :149 currently accepts only merge_request; add note/MergeRequest without requiring autoReview. :180 authenticatedRepo calls findAutoReviewRepo and currently exits early for an unknown/non-GitLab repo; US-009 adds the dummy constant-time comparison. Maintain safe-integer/non-empty-string validation; signed or token-authenticated bodies remain untrusted. .nax/rules/api-webhooks.md:13 requires the awaited ledger insert to propagate DB errors to non-2xx, never fall through to dispatch. US-001 supplies a new ledger repository rather than FleetPrReview claims: apps/api/src/fleet/reviews/prisma-fleet-pr-review.repository.ts:13 shows the AbstractPrismaRepository and transaction-scoped PrismaService pattern; its :49 broad P2002 catch is not the target behavior for the new ledger. Use the existing isUniqueViolation helper to swallow only (repoId, commentId) conflicts; other DB errors propagate. The durable insert deduplicates simultaneous deliveries, retries and note edits. Post-accept work is explicitly best-effort and not a durable queue: a crash or failed forge lookup requires a new comment.\n\nRepo configuration and enabler authorization: apps/api/src/fleet/repos/fleet-repos.service.ts:249 shows configureAutoReview's locking transaction, principal typing, provider readiness, dispatch-key check and enabled-at handling; :285 currently audits only enabled/disabled. Mirror the relevant existing switch pattern for commentCommands without coupling it to autoReview. :733 findAutoReviewRepo currently delegates to findById without filtering soft-deleted projects; introduce the live-project lookup for US-009 while findCommentCommandRepo additionally requires its own switch. :750 disableAutoReview uses a compare-and-set and an audit in the same transaction; mirror that for disableCommentCommands with expectedEnablerId. apps/api/src/fleet/reviews/enabler-gate.ts:18 checks stored principal existence/disabled state and effective keys with mayDispatch; reuse the permission semantics, including AGENT principal types, for the new gate. apps/api/src/fleet/reviews/fleet-reviews.module.ts:45 owns a singleton ReviewDispatchLimiter plus the existing pass/scheduler/controllers; register the new repository/token, authorizer, PrCommandService and gate here so comments share the existing dispatch budget. Compile DI tests without a DB. The new system key must be system-only, with no new human/agent grants. apps/api/src/action-context/action-context.ts:149 runAsSystemWriter derives the component from @SystemWriter and :188 actorTypeFor reads onBehalfOf. Run all process work as pr-command and nest only dispatch with the enabler PrincipalRef, otherwise agent enablers would silently become USER requesters or bookkeeping would run under the webhook's pr-review component. Writer authorization MUST precede the enabler gate, so outsiders cannot elicit any reply. GitHub role checks mint a repo-scoped installation token; GitLab lookups/replies go through credentials.call(read/write). Never log tokens or commenter-controlled error contents.\n\nReview regressions: apps/api/src/fleet/reviews/review-dispatch-limiter.ts:8 defines the non-cancellable sleep; :15 currently retains a referenced timer. Add an optional abort signal, unref, and listener cleanup. :66 record is an atomic reservation and :79 release returns one slot; release only the active-job fleet.jobs conflict, not budget or generic dispatch failures. apps/api/src/fleet/reviews/review-repo-scheduler.ts:61 tryRun, :109 drive and :122 followUps currently leave a microtask gap between the final dirty observation and map deletion. Make retirement and the last dirty read synchronous without dropping coalesced follow-ups or deleting a replacement entry. apps/api/src/fleet/reviews/fleet-pr-review.pass.ts:46 implements OnModuleInit and binds the scheduler at :78; add OnModuleDestroy with an owned AbortController and pass its signal to sleep. Commands must bypass per-head FleetPrReview claim reads/writes, not bypass the existing active-job index. FIX follow-up review remains FixFollowUpSubscriber's existing responsibility. No dispatch can ship using US-006's temporary failed:dispatch seam; complete US-018 before feature release.\n\nThread move and handoff: apps/api/prisma/schema.prisma:1619 defines ChatThread and :1662 uses onDelete SetNull for its runner. apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:476 command shows the established lock order: current job before thread; :530 unstartedTurnJob identifies only QUEUED/ASSIGNED SESSION jobs. apps/api/src/fleet/threads/thread-stop.ts:15 delegates cancellation to FleetJobsService.cancelBeforeRunner, preserving terminal transition, message errors and audit; add an optional audit action/summary without changing Stop defaults. Both services need read-only moveEligibility before any cancellation, then normal cancellation, then moveThread with job-before-thread locks and all rechecks. Permission checks must remain creator-or-any-row on project threads and creator plus home own-key on workspace threads, across REST commands and approval replay. Do not clear a live job or shortcut the crash sweeper. Offline means existing isRunnerOnline returns false at configured runnerOfflineSec (default 90); enabled=false also permits move, but a RUNNING held job still blocks until swept after default 300 seconds. DTO movable is advisory, not authorization or concurrency protection. Concurrency success is serialized by row locks: one move succeeds and the next sees runnerId=null. Store only the latest move metadata; movedFromRunnerId is historical text, not a new relation.\n\napps/api/src/fleet/threads/prisma-chat-thread.repository.ts:1325 createThreadJob reads a previous SESSION at :1329, pins jobs from thread.runnerId at :1335 and currently sets resume solely from previousSession at :1347. This is the deleted-runner bug as well as the move seam. Append the bounded visible-conversation handoff only for an unpinned SESSION with prior SESSION history; leave first sessions and pinned resumes unchanged. The history is background, not migrated tools/transcripts/worktree state. Count formatted output and header within 24000 total characters and cap each text at 4000; take the newest eligible messages and emit them oldest first. Existing runner ThreadSessionFactory receives ThreadAssign.instructions and resume; apps/runner/src/thread/session-factory.ts:98 describes the session input, so no runner/protocol change belongs to US-013. Publish/Discard remain unavailable while unpinned.\n\nSteer and publish ingestion: apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:1081 startWaitingBatch currently changes waiting messages and dispatches without rechecking the lead author's current send permission. Recheck inside the dispatch path and error the whole batch on loss of authority, including workspace creator identity. :1147 dispatchTurn creates SESSION jobs and associates initial messages with job/turn ids; maintain live-event publication after commit. apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts:238 calls foldSteerResult without jobId; :481 only accepts steering messages; :314 awaits waiting-check listeners. Pass jobId, accept late true verdicts on waiting messages, reparent a batch lead to the lowest-seq remaining joined row, clear joined links, and set the steered message's turnId to the highest-seq assistant of that job. Fire-and-log waiting checks instead of awaiting them, preserving session-ended suppression. Published-line folding near :820 also needs turn.openPr to identify an old runner missing the PR result, without falsely flagging ordinary local publishes. apps/api/src/fleet/threads/thread-pr-body.ts:3 is the input interface and :13 interpolates title and koda URL. Add linkKoda, neutralize URLs following closing keywords without altering ordinary URLs, and honor Project.threadPrKodaLink. apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:1309 currently selects only project.slug for PR body construction; include the new setting. Thread detail/domain mapping and project update/read DTO mapping must carry the new fields, not just Prisma columns. Stored runner capabilities are the source of publishPrSupported: true/false when pinned, null without a pin.\n\nRunner follow-ups: apps/runner/src/thread/cost-estimate.ts:35 already feeds disjoint inputTokens and cacheReadTokens to priceCall; do not subtract cache reads or change pricing. :49 caches the first defaultProviders promise permanently even if it rejects; clear only rejected loads and retain successful single-flight caching. apps/runner/src/thread/thread-job-run.ts:1213 runTurn's finally at :1340 only releases the turn; :1701 applySteer reports an accepted steer's promise eventual result with no unresolved-steer cleanup. Track per-turn pending steers with a once guard, flush false in finally, and prevent late callbacks from duplicating or leaking into a subsequent turn. apps/runner/src/thread/thread-push.ts:6 defines the input and :94 performs three guarded push attempts but has no stop check; add required isCancelled and stopped outcome while preserving every unsafe-config/origin check. apps/runner/src/thread/thread-publish-pr.ts:99 pushAndOpenPr must pass cancellation and throw the existing StoppedError before calling any PR tool when stopped. :121 currently replaces URL-shaped failure output with unexpected PR URL; failed openPullRequest should always preserve sanitized pr.output via prFailure. Keep successful URL validation and credential release finally unchanged. The required ThreadPushInput field changes both source and test call sites; search all callers rather than loosening the type.\n\nWeb impacts and consumers: apps/web/lib/thread-timeline.ts:17 has a discriminated entry union and :121 builds messages plus timestamp markers. Add the move marker and steered relocation without mutating message seq or breaking write/PLAN/RUN marker ordering. Consumers include ThreadTimeline.vue and its unit tests. apps/web/components/fleet/threads/ThreadMessage.vue:157 currently exposes raw errorReason; map known keys to translated refusal text with a generic fallback, never raw unknown text. apps/web/lib/thread-controller.ts:77 defines the injectable ThreadController consumed by useThread and both detail pages; add move beside endSession and update controller mocks. Preserve pending-approval handling on the new action, use the shared useConfirm instead of native confirm, reload after the move, and keep API DTOs authoritative for movable. apps/web/components/fleet/threads/ThreadPublishDialog.vue:8 currently defaults openPr=true; initialize from publishPrSupported instead. apps/web/components/fleet/threads/ThreadPrStatus.vue:17 has a fixed PR error-code list; add runner_outdated and render any error detail only as interpolated text. apps/web/components/fleet/RepoAutoReview.vue:112 createSecret keeps secretValue but never updates the local secret-set indicator; update local state only on a real successful creation, not a pending approval. apps/web/components/fleet/ReviewTimingCard.vue:55 timing inputs lack disabled bindings and :70 renders the GitHub webhook as an anchor; use text plus copy and disable controls without allowed. RepoCommentCommands belongs in each connected row of pages/admin/fleet/repos.vue; extend useFleetRepos and FleetRepo types as needed. Project settings use the existing update flow, not a new endpoint. All new API and web copy must be in separate en/zh locale systems; webhook replies are explicitly English. Untrusted PR error details stay text, never HTML or clickable links.\n\nRegression-test contracts to update without weakening existing assertions: US-001 adds fleet.pr-command-bookkeeping to audit-coverage.bookkeeping.spec.ts EXPECTED_REASON_IDS while retaining its exact-set equality. US-002 adds a route variant to fleet-repo-route.commands.spec.ts (11 to 12) and an approval-gated OpenAPI operation (baseline 161 to 162); US-012 adds two more operations (final 164) and move handlers to threads.controller.keys.spec.ts and workspace-threads.controller.keys.spec.ts with existing guard expectations. Do not make independent stories accidentally require one another's unlanded routes: reconcile exact counts against the accumulated contract, with 164 the final total. US-004 updates catalog.spec.ts NEW_KEY_SCOPES, permissions/__snapshots__/role-matrix.json (denied to every human/agent role), system-writer.decorator.spec.ts writers (51 to 52), and fleet-reviews.module.spec.ts resolution assertions; US-005 extends that same DB-free compile test for its gate. US-009 updates fleet-repos.service.spec.ts for timing summaries and the live-project lookup instead of bare findById. US-010 replaces only the late-true waiting verdict expectation in ingest/prisma-thread-ingest.repository.spec.ts and preserves the other-thread isolation assertion. US-011 passes linkKoda:true in existing thread-pr-body.spec.ts cases while preserving bodies. US-014 updates src/thread/thread-push.spec.ts and test/unit/thread-push-guard.spec.ts builders with isCancelled:()=>false, preserving all guard outcomes. US-015 updates tests/pages/admin-fleet-repos.spec.ts to four switches per connected row, the Comment commands label after Fix on unprotected branch and the component stub. US-017 extends tests/pages/project-permission-gates.spec.ts and threads-detail-actions-page.spec.ts controller mocks with move while keeping their current assertions. Existing review tests include enabler-gate.spec.ts, review-dispatch-limiter.spec.ts, review-repo-scheduler.spec.ts, review-repo-scheduler.follow-up.spec.ts, fleet-pr-review.pass.spec.ts, fleet-pr-review.run-repo.spec.ts and fleet-reviews.module.spec.ts. Existing integration HTTP fixtures are fleet-github-review-webhook.integration.spec.ts and fleet-gitlab-review-webhook.integration.spec.ts. Thread tests include permissions-project-threads.integration.spec.ts, permissions-workspace-threads.integration.spec.ts, thread-stop.spec.ts and the ingest specs. Web tests include tests/lib/thread-timeline.spec.ts, tests/lib/thread-controller*.spec.ts and tests/components/{thread-message,thread-pr-status,thread-publish-dialog,thread-timeline}.spec.ts.\n\nMigration and rollout: US-001, US-011 and US-012 each own an additive Prisma migration with distinct paths. Existing repos stay opted out, existing projects keep the old koda-link behavior via default true, and existing threads have nullable move metadata with no backfill. Add FleetRepo's relation back to FleetPrCommand, unique(repoId,commentId), index(repoId,createdAt) and Cascade delete; jobId is bookkeeping text, not a new job relation. Never use Prisma enums. Regenerate the Prisma client after schema changes; imports stay from src/generated/prisma/client. Tests use schema push, so migration correctness must also be reviewed separately. Regenerate committed openapi.json from the root after each relevant contract change in US-002/011/012; API workdirs stay apps/api per the binding structure despite this root artifact. Follow repository CLI-generation rules if its contract is affected; never hand-edit generated clients. No new web generation. Rollout is backward compatible by default-off commands, true-by-default link preference, null move metadata, and runner capability awareness/runner_outdated feedback. Operators manually enable Issue comments/Comments delivery before using the switch. Independent stories share schema, repository, ingest, locales, OpenAPI and test fixtures; coordinate merges and preserve all prior stories' changes rather than overwriting them.\n\nVerification and risk: All nineteen binding stories remain separate, including US-019's explicit integration-only boundary. Security/permission/credential/session stories use strict three-session-tdd. Use Vitest vi mocks in API, bun:test in runner and Jest/component fixtures in web. API unit DI tests must run without Postgres. DB behavioral suites must run with KODA_DB_TESTS=1 outside NAX_SANDBOXED=1 using the established test DB helpers; skipped DB tests are not verification. Never run two DB-reset suites against the same database concurrently. Generated nax acceptance files are not to be modified/copied; use each app's documented acceptance command. Principal attribution, dedup error propagation, read-only move prechecks, job-before-thread locking, unresolved steer cleanup and asynchronous scheduler retirement are the highest-risk seams. Do not trade correctness for broad catch-and-ignore behavior or weaker tests. Completion means all specified behaviors and failure-table rows, both locales, additive migrations and regenerated API contracts land together, with no placeholder dispatch remaining.\n\nRefine-pass audit: Re-enumerated all 223 numbered spec ACs against the ordered acceptanceCriteria arrays: US-001 1-8; US-002 1-10; US-003 1-15; US-004 1-11; US-005 1-9; US-006 1-14; US-007 1-14; US-008 1-9; US-009 1-12; US-010 1-13; US-011 1-13; US-012 1-14; US-013 1-13; US-014 1-11; US-015 1-9; US-016 1-10; US-017 1-14; US-018 1-13; US-019 1-11. Each story retains these assertions in that order before appended failure-table or regression criteria; no original AC was removed, moved to another story or demoted to suggestedCriteria. The scheduler microtask parenthetical, credentials.call(read) qualifier, same-job/highest-seq attribution, unchanged turnId/prError clauses, SetNull/prior-SESSION and base-instructions-only qualifiers, no-second-steer verdict, no-reload label and Stop still-audits clause were checked explicitly. All stories already have observable negative paths (including duplicate insertion in US-001 and excluded/empty history in US-013). All 18 feature-level exclusions remain verbatim in outOfScope, and all binding dependencies/workdirs remain unchanged. Additional regression checks protect independent repo switches, the unchanged exported role set, existing DI resolutions, Stop's runner-won-race result and pending-secret approval labeling. Routing was reduced for standard additive repositories, authorizers, controller branches, the handoff helper, UI components and dispatch completion; security-sensitive stories retain strict three-session-tdd regardless of complexity. US-006 and US-009 contextFiles were restored to the spec's five recommended files.\n\nNewly verified data-flow gap: apps/web/components/fleet/threads/ThreadPrStatus.vue:5 currently accepts no diagnostic-detail prop and pages/[project]/threads/[id].vue:167 passes none. apps/api/src/fleet/threads/ingest/thread-write-fold.ts:43-44 stores only PR URL/number/error, while lastWrite's published variant in apps/api/src/fleet/threads/domain/chat-thread.domain.ts:102 and apps/web/lib/thread-types.ts:175 omits the parsed PR detail. The line parser already accepts pr.detail, so retaining that existing wire value in the published lastWrite JSON in US-011 and wiring it through the project page to ThreadPrStatus in US-016 is necessary for the specified plain-text detail AC to be reachable; no new database column, protocol or forge lookup is needed. US-016 must not merely mount a component with fabricated data that the real API discards. The corresponding domain/fold/web-type/page edits are explicit in those stories.\n\nPermission wording correction: the broad creator-or-any-row phrase cannot override US-019 AC-4. WorkspaceThreadsService.endSession at apps/api/src/fleet/threads/workspace-threads.service.ts:163 first requires ownership and then the home-project key; workspace move follows that creator-private flow. Project move admits the creator with its applicable own-row grant or another member with the any-row grant. Current action context has actor.type/id, not a component property (apps/api/src/action-context/action-context.ts:149); component assertions now name the observable SYSTEM/pr-command actor. Private pushAndOpenPr remains testable through publishThreadPullRequest; it need not be exported just to satisfy its ACs. This is a manual specification/code audit, not an execution of runtime tests.",
+  "outOfScope": [
+    "Linking GitHub or GitLab accounts to koda users; comment commands always run on behalf of the repo's comment-command enabler.",
+    "Comment commands other than `/koda review` and `/koda fix`, commands on issues, and commands in PR review (diff) comments (`pull_request_review_comment`) or review bodies.",
+    "Subscribing the GitHub App to the `issue_comment` event and ticking \"Comments\" on each GitLab hook: the operator does this by hand.",
+    "The project-level GitHub route `POST /projects/:slug/vcs-webhook` keeps ignoring `issue_comment`.",
+    "Reviewing or fixing fork PRs from a comment.",
+    "A per-repo allowlist of forge logins for comment commands.",
+    "PRs beyond the first 100 open PRs (GitHub) or open merge requests without a head sha (GitLab): `openPr` reads the existing first-page listing, so such a PR answers `refused:not_open`.",
+    "Retention or pruning of `FleetPrCommand` rows, and a per-commenter rate limit; the ledger grows by one row per accepted command comment on an opted-in repo, and only the shared review dispatch window limits dispatches.",
+    "A command whose API process stops between `accept` and `settle`, or whose forge lookup fails: its ledger row stays (outcome null or `failed:forge_lookup`) and a redelivery of the same comment is ignored; the person comments again.",
+    "Ending a dead runner's RUNNING session job before the sweeper's `FLEET_JOB_CRASH_SEC`; the move waits for it.",
+    "Uploading or moving the agent's transcript between runners; a moved thread never resumes its old session.",
+    "Moving a thread automatically; the move is always a person's action.",
+    "A thread moved back to its original runner may find that runner's old session file; this spec does not delete stale runner-side sessions.",
+    "Carrying unpublished worktree changes from the old runner to the new one.",
+    "Storing or reading a repository's public/private visibility.",
+    "Aborting an in-flight `git push` mid-transfer; cancellation is checked between attempts, and a single attempt stays bounded by `timeoutMs`.",
+    "Changing how cached tokens are priced; COST-BUG-1 is pinned as already correct.",
+    "New permission keys for comment commands or thread move; the existing `fleet.repo.review.configure` and `thread.end-session` govern them, and `system.pr-command.dispatch` is a system key."
+  ],
+  "routingProfile": "native-codex-ds"
+}

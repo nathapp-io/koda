@@ -13,8 +13,10 @@ describeDb('thread modes migration over the preceding schema', () => {
     scratch = await scratchSchemaBefore(url, `thread_modes_${randomUUID().replaceAll('-', '')}`, MIGRATION);
     // `seedFleetBase` writes its Project row through the generated client, which selects every Project
     // scalar, so this chain also needs the three web columns the later project_web_settings migration
-    // adds. The assertions below only cover what the thread_modes migration writes.
+    // adds, and `threadPrKodaLink`, which the even later thread_pr_koda_link migration adds. The
+    // assertions below only cover what the thread_modes migration writes.
     await applyMigration(scratch.db, '20261221120000_project_web_settings');
+    await applyMigration(scratch.db, '20261210000200_thread_pr_koda_link');
   }, 120_000);
   afterAll(async () => { await scratch?.drop(); });
   it('AC-6: applies the full migration, defaults old threads/turns to read and backfills developer once', async () => {
@@ -41,6 +43,8 @@ describeDb('thread modes migration over the preceding schema', () => {
     await applyMigration(db, '20261230090000_thread_todos');
     // And once more for `estimatedCostUsd`, which only the thread_cost_estimate migration adds.
     await applyMigration(db, '20261231090000_thread_cost_estimate');
+    // And for the three move columns, which only the pr-commands thread_move migration adds.
+    await applyMigration(db, '20261210000300_thread_move');
     expect(await db.chatThread.findUniqueOrThrow({ where: { id: 'old-thread' } })).toMatchObject({ mode: 'read', pendingApprovals: null });
     expect(await db.fleetThreadTurn.findUniqueOrThrow({ where: { jobId } })).toMatchObject({ mode: 'read' });
     const backfill = migrationStatements(MIGRATION).find((s) => s.startsWith('UPDATE "Role"'));

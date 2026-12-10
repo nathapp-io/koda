@@ -1,5 +1,5 @@
 import { ThreadEventBus } from '../../live/thread-event-bus';
-import { mockAuditRecorder } from '../../common/test-helpers/global-stubs.module';
+import { mockAuditRecorder, mockPermissionService } from '../../common/test-helpers/global-stubs.module';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaChatThreadRepository } from './prisma-chat-thread.repository';
 
@@ -74,6 +74,7 @@ function publishRepo(opts: Opts = {}) {
     prisma as never, jobs as never, txManager as never, activity as never, placement as never, notifier as never, budgets as never,
     { threadsEnabled: opts.threadsEnabled ?? true, runnerOfflineSec: 90 } as never,
     mockAuditRecorder, new ThreadEventBus(),
+    mockPermissionService,
   );
   Object.defineProperty(repo, 'emailConfig', { value: { webPublicUrl: 'https://koda.example' } });
   return { repo, prisma, jobs, created, commands, placement, notifier };

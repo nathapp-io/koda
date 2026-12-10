@@ -107,13 +107,14 @@ export class ThreadsService {
     const scope = { kind: 'project', projectId } as const;
     const result = await this.threads.get(scope, id);
     if (!result) throw new NotFoundAppException({}, 'threads.notFound');
-    const [sendRefusal, handoff, pendingActions, queuedTurn] = await Promise.all([
+    const [sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable] = await Promise.all([
       this.threads.sendRefusalOf(projectId, result), this.threads.handoff(result.id), this.threads.pendingActions(scope, result.id),
       result.activeJob?.state === 'QUEUED'
         ? this.placement.queuedVerdict(result.activeJob.id, new Date(), this.config.jobQueuedWarnSec)
         : Promise.resolve(null),
+      this.threads.publishPrSupported(result), this.threads.movable(result),
     ]);
-    return { ...result, sendRefusal, handoff, pendingActions, queuedTurn };
+    return { ...result, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable };
   }
   async messages(projectId: string, id: string, afterSeq: number, limit: number): Promise<{ items: ChatMessageRecord[] }> {
     const thread = await this.threads.get({ kind: 'project', projectId }, id);
@@ -182,6 +183,14 @@ export class ThreadsService {
     const unstarted = await this.threads.unstartedTurnJob(scope, threadId, userId, canOperate);
     if (unstarted && await cancelUnstartedTurn(this.fleetJobs, userId, unstarted, { id: threadId, workspace: false })) return;
     return this.threads.command(scope, threadId, userId, FleetCommandType.THREAD_STOP_TURN, {}, canOperate);
+  }
+
+  async move(projectId: string, threadId: string, userId: string, canOperate = false): Promise<void> {
+    const scope = { kind: 'project', projectId } as const;
+    await this.threads.moveEligibility(scope, threadId, userId, canOperate);
+    await this.threads.moveThread(scope, threadId, userId, canOperate, turn =>
+      cancelUnstartedTurn(this.fleetJobs, userId, turn, { id: threadId, workspace: false },
+        { action: 'end-session', summary: 'move cancelled the queued turn' }));
   }
 
   endSession(projectId: string, threadId: string, userId: string, canOperate = false): Promise<void> {

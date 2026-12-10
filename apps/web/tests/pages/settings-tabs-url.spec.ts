@@ -5,6 +5,7 @@ import { createI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n, enLocale, i18nStub, settingsPageCardsStub, toastRecorder, uiStubs } from '../helpers/fleet-harness'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 import * as apiModule from '../../composables/useApi'
 
 /** One translation lookup against the committed en.json, so an assertion reads the copy the browser would. */
@@ -42,6 +43,7 @@ function mountPage(
     globals: {
       useApi: () => ({ $api: { get: jest.fn(async () => project) } }),
       useI18n: i18n, useAppToast: () => toasts,
+      useProjectPermissions: () => projectPermissionsStub([]),
       useRoute: () => ({ params: { project: 'web' }, query }),
       useRouter: () => ({ replace }),
       // First call: the VCS connection; second: the project.

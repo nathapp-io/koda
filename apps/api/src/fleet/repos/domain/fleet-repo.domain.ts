@@ -93,6 +93,21 @@ export interface FleetRepoRecord {
    */
   fixAllowUnprotected?: boolean;
   /**
+   * US-002 (PR comment commands): whether this repo accepts `/koda review` and `/koda fix` in its PR
+   * comments. Optional so a fixture written before the column stays valid; absent means `false` (the
+   * migration default). It is its own switch — never derived from `autoReview`.
+   */
+  commentCommands?: boolean;
+  /**
+   * US-002: the principal a comment command runs on behalf of, stored when the switch is turned on and
+   * cleared when it is turned off. `type` is the principal's real type, so an agent's enablement is
+   * distinguishable from a human's.
+   */
+  commentCommandsEnabledById?: string | null;
+  commentCommandsEnabledByType?: 'USER' | 'AGENT' | null;
+  /** US-002: when the switch was turned on; null while it is off. */
+  commentCommandsEnabledAt?: Date | null;
+  /**
    * The repo's rule override summary (#370), when it has one. Optional so a fixture written before
    * the relation stays valid; absent means none.
    */
@@ -131,11 +146,25 @@ export type AutoReviewPatch = Partial<Pick<FleetRepoRecord,
   | 'autoReviewTrigger' | 'autoReviewIntervalMinutes'
 >>;
 
+/**
+ * US-002: the comment-command columns one write changes together — the switch and, in the same
+ * statement, who turned it on and when (all four on enable, the switch alone plus three nulls on
+ * disable), so a reader never sees an enabled row without its enabler.
+ */
+export type CommentCommandPatch = Partial<Pick<FleetRepoRecord,
+  'commentCommands' | 'commentCommandsEnabledById' | 'commentCommandsEnabledByType' | 'commentCommandsEnabledAt'
+>>;
+
 export interface IFleetRepoRepository {
   findProject(slug: string): Promise<{ id: string; slug: string } | null>;
   /** Throws ConflictAppException(fleet.repos) on a duplicate (provider, owner, name). */
-  create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord>;
+  create(data: Omit<FleetRepoRecord, 'id' | 'createdAt' | 'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt' | 'fixTrustDetectedChecks' | 'fixAllowUnprotected' | 'commentCommands' | 'commentCommandsEnabledById' | 'commentCommandsEnabledByType' | 'commentCommandsEnabledAt' | 'ruleOverride' | 'gitlabCredential' | 'project'>): Promise<FleetRepoRecord>;
   findById(id: string): Promise<FleetRepoRecord | null>;
+  /**
+   * US-002: the repo, only while its owning project is live. A repo whose project was soft-deleted
+   * answers null — its rows may still exist (the delete is soft) but nothing may dispatch into it.
+   */
+  findByIdWithLiveProject(id: string): Promise<FleetRepoRecord | null>;
   /**
    * The nax flow entry resolves a remote URL to its repo: the owner and name compare
    * case-insensitively, because a forge's URLs and a registered row do not agree on case.
@@ -166,6 +195,12 @@ export interface IFleetRepoRepository {
   /** The FIX unprotected-branch override: one boolean column, answered as the updated record. */
   updateFixUnprotected(id: string, value: boolean): Promise<FleetRepoRecord>;
   /**
+   * US-002: writes the comment-command columns in one statement — the switch together with the
+   * enabler's id, type and time on enable, and the switch alone with three nulls on disable — and
+   * answers the hydrated row, the way every other repo write does.
+   */
+  updateCommentCommands(id: string, patch: CommentCommandPatch): Promise<FleetRepoRecord>;
+  /**
    * The project's anchor repo (fleet S5b-R13): the smallest `createdAt`, ties broken by the smallest `id`; null when
    * the project has no fleet repo. A PROJECT thread uses it as bookkeeping only — no checkout, no git token.
    */
@@ -185,6 +220,8 @@ export interface IFleetRepoRepository {
    * False when the row was already off or someone else re-enabled it, so a stale pass turns nothing off.
    */
   disableAutoReviewIf(id: string, expectedEnablerId: string): Promise<boolean>;
+  /** Conditionally disables comment commands while they are enabled by `expectedEnablerId`. */
+  disableCommentCommandsIf(id: string, expectedEnablerId: string): Promise<boolean>;
   delete(id: string): Promise<void>;
   /**
    * US-009 (finding 5): copies the stored-file targets of the repo's terminal jobs — job id, highest lease

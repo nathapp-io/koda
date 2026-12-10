@@ -155,6 +155,12 @@ export class FleetRepoDto {
   declare fixTrustDetectedChecks: boolean;
   @ApiProperty({ description: 'Allow FIX to push although the default branch is unprotected (override, default off)' })
   declare fixAllowUnprotected: boolean;
+  @ApiProperty({
+    description: 'Whether this repo accepts `/koda review` and `/koda fix` in its pull request comments (its own switch, default off)',
+  })
+  declare commentCommands: boolean;
+  @ApiPropertyOptional({ nullable: true, description: 'When comment commands were switched on for this repo; null while the switch is off (ISO 8601)' })
+  declare commentCommandsEnabledAt: string | null;
   @ApiPropertyOptional({ type: () => RuleOverrideSummaryDto, nullable: true, description: 'The repo rule override summary, when the repo has one' })
   declare ruleOverride: RuleOverrideSummaryDto | null;
   @ApiPropertyOptional({ type: () => GitLabCredentialDto, nullable: true, description: 'The GitLab connection of the repo, when it has one' })
@@ -179,6 +185,10 @@ export class FleetRepoDto {
       gitlabWebhookSecretSet: r.gitlabCredential?.webhookSecretSet === true,
       fixTrustDetectedChecks: r.fixTrustDetectedChecks === true,
       fixAllowUnprotected: r.fixAllowUnprotected === true,
+      // PR comment commands US-002: its own switch, never derived from autoReview, and the moment it was
+      // switched on — the answer the admin page renders beside the toggle.
+      commentCommands: r.commentCommands === true,
+      commentCommandsEnabledAt: r.commentCommandsEnabledAt?.toISOString() ?? null,
       ruleOverride: r.ruleOverride === undefined || r.ruleOverride === null ? null : Object.assign(new RuleOverrideSummaryDto(), {
         sha256: r.ruleOverride.sha256,
         ruleFiles: r.ruleOverride.ruleFiles,

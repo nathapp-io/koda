@@ -313,6 +313,36 @@ describe('writeMarkerView for every write kind', () => {
   })
 })
 
+describe('US-016 steered messages and move marker', () => {
+  test('AC-4: steered message is directly before assistant message with matching turnId regardless of seq', () => {
+    const steered = { ...message('steer', at('10:02')), seq: 8, role: 'user', status: 'steered', turnId: 't1' }
+    const assistant = { ...message('reply', at('10:01')), seq: 5, role: 'assistant', turnId: 't1' }
+    const entries = buildThreadTimeline([assistant, steered], thread(), NO_JOBS)
+    expect(entries.map(entry => entry.key)).toEqual(['steer', 'reply'])
+  })
+
+  test('AC-5: steered message without turnId remains in seq order', () => {
+    const entries = buildThreadTimeline([
+      { ...message('steer', at('10:01')), seq: 3, status: 'steered', turnId: null },
+      { ...message('later', at('10:02')), seq: 2, status: 'complete' },
+    ], thread(), NO_JOBS)
+    expect(entries.map(entry => entry.key)).toEqual(['later', 'steer'])
+  })
+
+  test('AC-7: move marker follows the message with movedAfterSeq', () => {
+    const entries = buildThreadTimeline([
+      { ...message('m4', at('10:00')), seq: 4 },
+      { ...message('m5', at('10:01')), seq: 5 },
+    ], thread({ movedAt: at('10:02'), movedAfterSeq: 4 }), NO_JOBS)
+    expect(entries.map(entry => entry.key)).toEqual(['m4', 'move', 'm5'])
+  })
+
+  test('AC-8: no movedAt produces no move marker', () => {
+    const entries = buildThreadTimeline([message('m1', at('10:00'))], thread(), NO_JOBS)
+    expect(entries.some(entry => entry.kind === 'move')).toBe(false)
+  })
+})
+
 describe('workflowOutcomeKey and safePrHref', () => {
   test('the wire outcome local-only maps to the localOnly locale key; the others pass through', () => {
     expect(workflowOutcomeKey('ready')).toBe('ready')

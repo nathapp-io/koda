@@ -3,6 +3,7 @@ import { defineComponent, h, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
 import { uiStubs, i18nStub, settingsPageCardsStub, toastRecorder } from '../helpers/fleet-harness'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 import * as apiModule from '../../composables/useApi'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
@@ -301,6 +302,7 @@ describe('US-013 settings integration', () => {
       globals: {
         useApi: () => ({ $api: { get: async () => null } }),
         useI18n: () => i18nStub(), useAppToast: () => toastRecorder(),
+        useProjectPermissions: () => projectPermissionsStub([]),
         useRoute: () => ({ params: { project: 'web' } }), useRouter: () => ({ replace: async () => undefined }),
         useAsyncData: () => {
           asyncIndex += 1

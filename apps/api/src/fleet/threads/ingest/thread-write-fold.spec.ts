@@ -57,6 +57,15 @@ describe('writeLinePatch (US-002)', () => {
     expect(patch).toMatchObject({ prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, prError: null });
   });
 
+  it('US-016: a published PR error preserves its detail in lastWrite for the thread response', () => {
+    const patch = writeLinePatch(EMPTY, { type: 'published', sha: SHA, paths: [], ignored: [], specPresent: true,
+      pr: { error: 'pr_failed', detail: 'forge returned https://example.test/failure' } }, CTX);
+    expect(patch.lastWrite).toEqual({
+      kind: 'published', jobId: 'J', at: CTX.at, sha: SHA, paths: [], ignored: [],
+      pr: { error: 'pr_failed', detail: 'forge returned https://example.test/failure' },
+    });
+  });
+
   it('US-002 AC-2: published PR errors set only prError', () => {
     const patch = writeLinePatch(EMPTY, { type: 'published', sha: SHA, paths: [], ignored: [], specPresent: true,
       pr: { error: 'push_rejected' } }, CTX);

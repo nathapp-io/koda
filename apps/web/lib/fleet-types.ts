@@ -190,6 +190,9 @@ export interface FleetRepo {
   autoReviewEnabledById: string | null
   autoReviewEnabledByType: 'USER' | 'AGENT' | null
   autoReviewEnabledAt: string | null
+  /** PR comment commands opt-in and the time it was enabled. */
+  commentCommands: boolean
+  commentCommandsEnabledAt: string | null
   /** Null follows the instance timing default; optional for older fixtures. */
   autoReviewTrigger?: FleetReviewTrigger | null
   autoReviewIntervalMinutes?: number | null

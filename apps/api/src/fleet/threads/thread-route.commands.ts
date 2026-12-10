@@ -22,6 +22,7 @@ export const THREAD_ROUTE_VARIANTS = {
   run: 'rest:threads.run',
   stop: 'rest:threads.stop',
   endSession: 'rest:threads.end-session',
+  move: 'rest:threads.move',
   answer: 'rest:threads.answer',
   approve: 'rest:threads.approve',
   publish: 'rest:threads.publish',
@@ -172,6 +173,24 @@ export class ThreadRouteCommands implements OnModuleInit {
       run: async (principal, input) => {
         const canOperate = (await this.permissions.can(principal, 'thread.end-session', { projectId: input.projectId })).allowed;
         await this.threads.endSession(input.projectId, input.id, principal.id, canOperate);
+        return {};
+      },
+      toResult: (result) => result,
+    }, this.loader));
+
+    this.commands.register(routeCommand<{ slug: string; projectId: string; id: string }, Record<string, never>>({
+      key: 'thread.end-session', variant: THREAD_ROUTE_VARIANTS.move,
+      parse: (input) => parseRouteInput(input, ['slug', 'projectId', 'id']),
+      run: async (principal, input) => {
+        const thread = await this.threads.get(input.projectId, input.id);
+        const scope = { projectId: input.projectId };
+        const [row, anyRow] = await Promise.all([
+          this.permissions.can(principal, 'thread.end-session', { ...scope,
+            resource: { createdBy: { id: thread.createdById, type: thread.createdByType ?? 'USER' } } }),
+          this.permissions.can(principal, 'thread.end-session', scope),
+        ]);
+        if (!row.allowed) throw new ForbiddenAppException({}, 'permissions');
+        await this.threads.move(input.projectId, input.id, principal.id, anyRow.allowed);
         return {};
       },
       toResult: (result) => result,

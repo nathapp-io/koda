@@ -439,6 +439,11 @@
       "deleteConfirm": "Delete this project?",
       "deleteConfirmBody": "This action cannot be undone.",
       "noChanges": "No changes to save",
+      "threadPrTitle": "Thread pull requests",
+      "threadPrLabel": "Link to koda in thread PRs",
+      "threadPrHint": "Add a koda link to the body of the pull requests a thread opens.",
+      "threadPrReadOnly": "You do not have permission to change this setting.",
+      "threadPrPending": "This change is waiting for approval (request {id}). The setting has not changed until then.",
       "web": {
         "title": "Web access",
         "description": "Web search applies to native threads only.",
@@ -1523,6 +1528,7 @@
         "title": "Thread",
         "unavailable": "This thread is unavailable or you do not have access to it.",
         "contextReset": "Context reset",
+        "moved": "Moved to a new runner; earlier tool results were not kept.",
         "streaming": "Streaming…",
         "tokens": "tokens",
         "unmetered": "Not metered",
@@ -1579,6 +1585,12 @@
         "archive": "Archive",
         "archiveTitle": "Archive this thread?",
         "archiveBody": "The thread is closed to new turns. You cannot undo this.",
+        "move": "Move to another runner",
+        "moveTitle": "Move this thread to another runner?",
+        "moveBody": "The thread is placed on a runner that is available now; its session on the old runner does not come back.",
+        "moveBodyUnpublished": "Changes you have not published stay on the old runner and are not moved.",
+        "moveConfirm": "Move thread",
+        "movePendingApproval": "The move waits for approval request {id}.",
         "confirm": "Confirm"
       },
       "question": {
@@ -1617,6 +1629,7 @@
         "assistant": "Assistant",
         "discard": "Discard",
         "discardPendingApproval": "Discard pending approval: {id}",
+        "steeredMark": "Steered",
         "state": {
           "steering": "Steering…",
           "steered": "Steered the turn",
@@ -1641,7 +1654,9 @@
         "runnerOutdated": "The runner is outdated.",
         "closing": "Sending is closing the session - retrying.",
         "turnRunning": "A turn is running. Stop it to send a new message.",
-        "inputQueueFull": "Too many messages are queued for this thread. Wait for one to run."
+        "inputQueueFull": "Too many messages are queued for this thread. Wait for one to run.",
+        "permissions": "You do not have permission to send this message.",
+        "couldNotSend": "This message could not be sent."
       },
       "pr": {
         "link": "Draft PR #{number}",
@@ -1650,7 +1665,8 @@
           "no_credentials": "Could not obtain forge credentials.",
           "push_rejected": "The remote branch moved; the PR was not updated.",
           "push_failed": "Could not push the thread branch.",
-          "pr_failed": "Could not open the draft PR."
+          "pr_failed": "Could not open the draft PR.",
+          "runner_outdated": "The runner that published this thread is outdated."
         },
         "reviewErrors": {
           "not_allowed": "The publisher is not allowed to dispatch a review.",
@@ -1662,7 +1678,7 @@
       "handoff": {
         "actions": { "publish": "Publish", "plan": "Plan", "run": "Run", "discard": "Discard", "submit": "Submit" },
         "blocked": { "nothingToPublish": "Nothing to publish", "turnRunning": "A turn is running", "handoffBusy": "A handoff is already running", "notPublished": "Publish the spec first", "sessionActive": "A thread job is active", "notPlanned": "Plan the spec first", "planNotCompleted": "The plan has not completed" },
-        "publishDialog": { "title": "Publish thread changes", "confirm": "Publish", "noPaths": "The session's own changes to the worktree are committed with this publish.", "openPr": "Push and open a draft PR", "openPrExisting": "Push to the draft PR" },
+        "publishDialog": { "title": "Publish thread changes", "confirm": "Publish", "noPaths": "The session's own changes to the worktree are committed with this publish.", "openPr": "Push and open a draft PR", "openPrExisting": "Push to the draft PR", "openPrUnsupported": "This thread's runner cannot open a draft PR: it is outdated. Publishing only pushes the commit." , "openPrNoRunner": "This thread is not pinned to a runner, so publishing cannot open a draft PR." },
         "planDialog": { "title": "Plan this thread" },
         "runDialog": { "title": "Run this thread" },
         "discardDialog": { "title": "Discard unpublished changes?", "body": "Discard the unpublished changes from this stale session?", "confirm": "Discard" },
@@ -2430,7 +2446,7 @@
         "reachability": "Reachability"
       },
       "reviewTiming": {
-        "title": "Review timing", "every": "Every", "instant": "Instant", "minutes": "minutes", "backup": "Repos still check every {minutes} minutes as a backup.", "githubUrl": "GitHub webhook URL", "githubEvents": "Content type: application/json; events: Pull requests", "githubSecret": "Set GITHUB_APP_WEBHOOK_SECRET to receive GitHub events", "publicUrl": "Instant needs a public webhook URL (FLEET_WEBHOOK_PUBLIC_URL, including /api)", "label": "Timing", "followDefault": "Follow default ({trigger})", "everyMinutes": "Every {minutes} minutes", "instantLabel": "Instant", "intervalMinutes": "Interval in minutes", "intervalInvalid": "Enter a whole number from 1 to 1440.", "publicUrlUnavailable": "Set the public webhook URL in the instance review timing settings.", "createSecret": "Create secret", "regenerateSecret": "Regenerate secret", "copySecret": "Copy secret", "secretInstructions": "Paste into GitLab > Settings > Webhooks > Secret token; select Merge request events.", "pendingSecret": "Secret setup is waiting for approval. No secret has been created yet.", "save": "Save", "saving": "Saving…", "saved": "Review timing saved.", "pending": "Approval is pending; the saved default has not changed.", "validation": "Enter a whole number from 1 to 1440."
+        "title": "Review timing", "every": "Every", "instant": "Instant", "minutes": "minutes", "backup": "Repos still check every {minutes} minutes as a backup.", "githubUrl": "GitHub webhook URL", "copyUrl": "Copy URL", "urlCopied": "Webhook URL copied.", "githubEvents": "Content type: application/json; events: Pull requests", "githubSecret": "Set GITHUB_APP_WEBHOOK_SECRET to receive GitHub events", "publicUrl": "Instant needs a public webhook URL (FLEET_WEBHOOK_PUBLIC_URL, including /api)", "label": "Timing", "followDefault": "Follow default ({trigger})", "everyMinutes": "Every {minutes} minutes", "instantLabel": "Instant", "intervalMinutes": "Interval in minutes", "intervalInvalid": "Enter a whole number from 1 to 1440.", "publicUrlUnavailable": "Set the public webhook URL in the instance review timing settings.", "createSecret": "Create secret", "regenerateSecret": "Regenerate secret", "copySecret": "Copy secret", "secretInstructions": "Paste into GitLab > Settings > Webhooks > Secret token; select Merge request events.", "pendingSecret": "Secret setup is waiting for approval. No secret has been created yet.", "save": "Save", "saving": "Saving…", "saved": "Review timing saved.", "pending": "Approval is pending; the saved default has not changed.", "validation": "Enter a whole number from 1 to 1440."
       },
       "autoReview": {
         "timing": { "label": "Timing", "followDefault": "Follow default ({trigger}, {minutes} minutes)", "interval": "Every {minutes} minutes", "instant": "Instant", "effective": "Effective trigger: {trigger}" },
@@ -2442,6 +2458,12 @@
         "pending": "Approval is pending; the saved setting has not changed.",
         "hint": "Override: FIX jobs may push even though the default branch has no protection rule. Leave off unless the repository cannot be protected.",
         "hintGitlab": "Override: FIX jobs may push even when the bot account can push to the default branch (it has no protection rule, or the rule lets the bot push). Leave off unless the repository cannot be protected."
+      },
+      "commentCommands": {
+        "label": "Comment commands",
+        "enabledAt": "Enabled {date}",
+        "setup": "GitHub needs the App's Issue comments event; GitLab needs the hook's Comments trigger.",
+        "pending": "Approval is pending; the saved setting has not changed."
       },
       "fixChecks": {
         "label": "Trust detected checks",

@@ -191,6 +191,10 @@ const NEW_KEY_SCOPES: Readonly<Record<string, KeyScope>> = {
   // publisher's behalf. Its own key, so a grant or policy for the repo-wide auto-review dispatch
   // (`system.pr-review.dispatch`) never reaches the thread path.
   'system.thread-pr-review.dispatch': 'any',
+  // pr-commands-and-review-fixes US-004: the awaited acceptance seam of a PR comment command. Its own
+  // key, beside the auto-review dispatch's, because a comment a person typed is not a poll of the repo;
+  // the inventory predates the key, so it is declared here like the other `system.*` additions.
+  'system.pr-command.dispatch': 'any',
   // thread-steer US-004: the listener that starts a thread's waiting turn. Its own key, so the writes it
   // owns (the messages it makes `pending`, the turn it dispatches) are recorded as the system component
   // that made them — never as the runner whose sync request emitted the check.

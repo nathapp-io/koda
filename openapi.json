@@ -10074,6 +10074,79 @@
         ]
       }
     },
+    "/api/fleet/repos/{id}/comment-commands": {
+      "patch": {
+        "operationId": "FleetReposController_configureCommentCommands",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCommentCommandsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetRepoDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid: { enabled } is required and must be a boolean"
+          },
+          "403": {
+            "description": "fleet.repo.review.configure is missing globally"
+          },
+          "404": {
+            "description": "No such repo"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Configure PR comment commands for a registered repo (fleet.repo.review.configure, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/fleet/repos/{id}/fix-checks": {
       "patch": {
         "operationId": "FleetReposController_configureFixChecks",
@@ -11343,6 +11416,492 @@
         "summary": "Runner sync: events, command acks, token requests; long-polls when idle",
         "tags": [
           "fleet-runner"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mcp-servers": {
+      "get": {
+        "operationId": "ProjectMcpServersController_list",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectMcpServerDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "project.read is missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the project's MCP servers, ordered by serverId (project.read)",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "ProjectMcpServersController_create",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProjectMcpServerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMcpServerDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "projects.mcpServerIdInvalid or projects.mcpServerIdReserved"
+          },
+          "403": {
+            "description": "project.update is missing"
+          },
+          "409": {
+            "description": "projects.mcpServerDuplicate: the project already has that serverId"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Connect an MCP server to the project (project.update)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mcp-servers/{serverId}": {
+      "patch": {
+        "operationId": "ProjectMcpServersController_update",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProjectMcpServerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMcpServerDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field the patch may not carry (serverId), or an invalid value"
+          },
+          "403": {
+            "description": "project.update is missing"
+          },
+          "404": {
+            "description": "projects.mcpServerNotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change an MCP server's configuration (project.update)",
+        "tags": [
+          "projects"
+        ]
+      },
+      "delete": {
+        "operationId": "ProjectMcpServersController_remove",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "description": "project.update is missing"
+          },
+          "404": {
+            "description": "projects.mcpServerNotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove an MCP server from the project (project.update)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mcp-servers/{serverId}/approve": {
+      "post": {
+        "operationId": "ProjectMcpServersController_approve",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveProjectMcpToolsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMcpServerDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid tool hash, tool count or readOnly name"
+          },
+          "403": {
+            "description": "project.update is missing"
+          },
+          "404": {
+            "description": "projects.mcpServerNotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve MCP tools by their input-schema hash (project.update)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mcp-servers/{serverId}/oauth/connect": {
+      "post": {
+        "operationId": "ProjectMcpOAuthController_connect",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectMcpOAuthConnectDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "project.mcp.connect is missing"
+          },
+          "404": {
+            "description": "projects.mcpServerNotFound"
+          },
+          "503": {
+            "description": "projects.mcpOAuthWebUrlMissing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Begin an OAuth sign-in for a project MCP server (project.mcp.connect)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{slug}/mcp-servers/{serverId}/oauth": {
+      "delete": {
+        "operationId": "ProjectMcpOAuthController_disconnect",
+        "parameters": [
+          {
+            "name": "serverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "OAuth state disconnected"
+          },
+          "403": {
+            "description": "project.mcp.connect is missing"
+          },
+          "404": {
+            "description": "projects.mcpServerNotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Disconnect OAuth for a project MCP server (project.mcp.connect)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/mcp-oauth/callback": {
+      "get": {
+        "operationId": "McpOAuthCallbackController_callback",
+        "parameters": [
+          {
+            "name": "error",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iss",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "The project settings tab, with mcpOAuth=connected, or mcpOAuth=failed and a mcpOAuthError from a fixed set"
+          },
+          "401": {
+            "description": "No signed-in session"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Complete a project MCP server OAuth sign-in (project.mcp.connect)",
+        "tags": [
+          "projects"
         ]
       }
     },
@@ -13812,6 +14371,59 @@
         ]
       }
     },
+    "/api/threads/{id}/move": {
+      "post": {
+        "operationId": "WorkspaceThreadsController_move",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires creator ownership and the home-project thread.end-session key"
+          },
+          "409": {
+            "description": "threads.archived, threads.moveNotNeeded, threads.runnerStillOnline, or threads.turnRunning"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move your workspace thread off an unavailable runner; unpublished changes stay on the old runner",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
     "/api/threads/{id}/end-session": {
       "post": {
         "operationId": "WorkspaceThreadsController_endSession",
@@ -14510,6 +15122,67 @@
           }
         ],
         "summary": "Stop the live turn of a chat thread (thread.stop: the creator, or the any-row key)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
+    "/api/projects/{slug}/threads/{id}/move": {
+      "post": {
+        "operationId": "ThreadsController_move",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "thread.end-session requires the creator own-row grant or the any-row grant"
+          },
+          "409": {
+            "description": "threads.archived, threads.moveNotNeeded, threads.runnerStillOnline, or threads.turnRunning"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move a thread off an unavailable runner; unpublished changes stay on the old runner",
         "tags": [
           "fleet threads"
         ]
@@ -15930,492 +16603,6 @@
         "summary": "Disable a catalog skill for this project",
         "tags": [
           "skills"
-        ]
-      }
-    },
-    "/api/projects/{slug}/mcp-servers": {
-      "get": {
-        "operationId": "ProjectMcpServersController_list",
-        "parameters": [
-          {
-            "name": "slug",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ProjectMcpServerDto"
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "project.read is missing"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "List the project's MCP servers, ordered by serverId (project.read)",
-        "tags": [
-          "projects"
-        ]
-      },
-      "post": {
-        "operationId": "ProjectMcpServersController_create",
-        "parameters": [
-          {
-            "name": "slug",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateProjectMcpServerDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectMcpServerDto"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "The write waits for approval",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ret": {
-                      "type": "number"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "projects.mcpServerIdInvalid or projects.mcpServerIdReserved"
-          },
-          "403": {
-            "description": "project.update is missing"
-          },
-          "409": {
-            "description": "projects.mcpServerDuplicate: the project already has that serverId"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Connect an MCP server to the project (project.update)",
-        "tags": [
-          "projects"
-        ]
-      }
-    },
-    "/api/projects/{slug}/mcp-servers/{serverId}": {
-      "patch": {
-        "operationId": "ProjectMcpServersController_update",
-        "parameters": [
-          {
-            "name": "serverId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "slug",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateProjectMcpServerDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectMcpServerDto"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "The write waits for approval",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ret": {
-                      "type": "number"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A field the patch may not carry (serverId), or an invalid value"
-          },
-          "403": {
-            "description": "project.update is missing"
-          },
-          "404": {
-            "description": "projects.mcpServerNotFound"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Change an MCP server's configuration (project.update)",
-        "tags": [
-          "projects"
-        ]
-      },
-      "delete": {
-        "operationId": "ProjectMcpServersController_remove",
-        "parameters": [
-          {
-            "name": "serverId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "slug",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "The write waits for approval",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ret": {
-                      "type": "number"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "204": {
-            "description": "Removed"
-          },
-          "403": {
-            "description": "project.update is missing"
-          },
-          "404": {
-            "description": "projects.mcpServerNotFound"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Remove an MCP server from the project (project.update)",
-        "tags": [
-          "projects"
-        ]
-      }
-    },
-    "/api/projects/{slug}/mcp-servers/{serverId}/approve": {
-      "post": {
-        "operationId": "ProjectMcpServersController_approve",
-        "parameters": [
-          {
-            "name": "serverId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "slug",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApproveProjectMcpToolsDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectMcpServerDto"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "The write waits for approval",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ret": {
-                      "type": "number"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid tool hash, tool count or readOnly name"
-          },
-          "403": {
-            "description": "project.update is missing"
-          },
-          "404": {
-            "description": "projects.mcpServerNotFound"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Approve MCP tools by their input-schema hash (project.update)",
-        "tags": [
-          "projects"
-        ]
-      }
-    },
-    "/api/projects/{slug}/mcp-servers/{serverId}/oauth/connect": {
-      "post": {
-        "operationId": "ProjectMcpOAuthController_connect",
-        "parameters": [
-          {
-            "name": "serverId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "slug",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectMcpOAuthConnectDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "project.mcp.connect is missing"
-          },
-          "404": {
-            "description": "projects.mcpServerNotFound"
-          },
-          "503": {
-            "description": "projects.mcpOAuthWebUrlMissing"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Begin an OAuth sign-in for a project MCP server (project.mcp.connect)",
-        "tags": [
-          "projects"
-        ]
-      }
-    },
-    "/api/projects/{slug}/mcp-servers/{serverId}/oauth": {
-      "delete": {
-        "operationId": "ProjectMcpOAuthController_disconnect",
-        "parameters": [
-          {
-            "name": "serverId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "slug",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "OAuth state disconnected"
-          },
-          "403": {
-            "description": "project.mcp.connect is missing"
-          },
-          "404": {
-            "description": "projects.mcpServerNotFound"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Disconnect OAuth for a project MCP server (project.mcp.connect)",
-        "tags": [
-          "projects"
-        ]
-      }
-    },
-    "/api/mcp-oauth/callback": {
-      "get": {
-        "operationId": "McpOAuthCallbackController_callback",
-        "parameters": [
-          {
-            "name": "error",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "iss",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "state",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "code",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "302": {
-            "description": "The project settings tab, with mcpOAuth=connected, or mcpOAuth=failed and a mcpOAuthError from a fixed set"
-          },
-          "401": {
-            "description": "No signed-in session"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Complete a project MCP server OAuth sign-in (project.mcp.connect)",
-        "tags": [
-          "projects"
         ]
       }
     },
@@ -21325,6 +21512,11 @@
             "format": "uri",
             "description": "Base URL of the project’s searxng instance (http or https, at most 2048 characters); null clears it",
             "example": "http://searx.lan:8080"
+          },
+          "threadPrKodaLink": {
+            "type": "boolean",
+            "description": "Thread-published PR bodies link back to the koda thread (default on)",
+            "example": false
           }
         }
       },
@@ -25026,6 +25218,15 @@
             "type": "boolean",
             "description": "Allow FIX to push although the default branch is unprotected (override, default off)"
           },
+          "commentCommands": {
+            "type": "boolean",
+            "description": "Whether this repo accepts `/koda review` and `/koda fix` in its pull request comments (its own switch, default off)"
+          },
+          "commentCommandsEnabledAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When comment commands were switched on for this repo; null while the switch is off (ISO 8601)"
+          },
           "ruleOverride": {
             "nullable": true,
             "description": "The repo rule override summary, when the repo has one",
@@ -25071,7 +25272,8 @@
           "autoReviewMaxCostUsd",
           "gitlabWebhookSecretSet",
           "fixTrustDetectedChecks",
-          "fixAllowUnprotected"
+          "fixAllowUnprotected",
+          "commentCommands"
         ]
       },
       "RepoCheckResultDto": {
@@ -25155,6 +25357,18 @@
             "minimum": 1,
             "maximum": 1440,
             "description": "Minutes between backup passes; null follows the instance default"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "UpdateCommentCommandsDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether this repo accepts `/koda review` and `/koda fix` in its pull request comments, run as the principal who switches it on"
           }
         },
         "required": [
@@ -25540,6 +25754,414 @@
           "mode",
           "edits",
           "baseSha"
+        ]
+      },
+      "ProjectMcpOAuthStatusDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "enum": [
+              "connected",
+              "sign_in_required",
+              "not_connected"
+            ],
+            "type": "string"
+          },
+          "connectedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "connectedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "state",
+          "connectedByName",
+          "connectedAt",
+          "lastError"
+        ]
+      },
+      "ProjectMcpServerDto": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string",
+            "description": "The project's name for the server; the route key"
+          },
+          "url": {
+            "type": "string",
+            "description": "Absolute URL of the MCP endpoint"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra request headers; never carries a token"
+          },
+          "tokenHeader": {
+            "type": "string",
+            "nullable": true,
+            "description": "The header the vault token is sent in"
+          },
+          "authKind": {
+            "enum": [
+              "static",
+              "oauth"
+            ],
+            "type": "string"
+          },
+          "oauthGrant": {
+            "nullable": true,
+            "enum": [
+              "authorization_code",
+              "client_credentials"
+            ],
+            "type": "string"
+          },
+          "oauthClientId": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthScope": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthIssuer": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthStatus": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProjectMcpOAuthStatusDto"
+              }
+            ]
+          },
+          "tokenScheme": {
+            "enum": [
+              "bearer",
+              "raw"
+            ],
+            "type": "string"
+          },
+          "transport": {
+            "enum": [
+              "http",
+              "sse"
+            ],
+            "type": "string",
+            "description": "How the endpoint is spoken to"
+          },
+          "allowedTools": {
+            "nullable": true,
+            "description": "null offers every tool the server lists",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timeoutMs": {
+            "type": "number"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "instructions": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvedTools": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Tool name → the schema hash a human approved"
+          },
+          "readOnlyTools": {
+            "description": "Approved names a read-only thread may use",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pendingTools": {
+            "description": "Withheld discoveries the ingest recorded: `{ name, reason, schemaHash, description, at }[]`",
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "endpointChangedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601: when the endpoint last changed; null when never"
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "ISO 8601"
+          }
+        },
+        "required": [
+          "serverId",
+          "url",
+          "headers",
+          "authKind",
+          "oauthStatus",
+          "tokenScheme",
+          "transport",
+          "timeoutMs",
+          "enabled",
+          "approvedTools",
+          "readOnlyTools",
+          "pendingTools",
+          "updatedAt"
+        ]
+      },
+      "CreateProjectMcpServerDto": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string",
+            "description": "The project's name for the server: lowercase, dashes/underscores, no `__`, not `web` or `koda`"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Absolute URL of the MCP endpoint (HTTP transport only)"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra request headers, never secret: a token belongs in the vault"
+          },
+          "tokenHeader": {
+            "type": "string",
+            "nullable": true,
+            "description": "The header the vault token is sent in; null sends no token"
+          },
+          "authKind": {
+            "enum": [
+              "static",
+              "oauth"
+            ],
+            "type": "string"
+          },
+          "oauthGrant": {
+            "nullable": true,
+            "enum": [
+              "authorization_code",
+              "client_credentials"
+            ],
+            "type": "string"
+          },
+          "oauthClientId": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthScope": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthIssuer": {
+            "type": "string",
+            "nullable": true
+          },
+          "tokenScheme": {
+            "enum": [
+              "bearer",
+              "raw"
+            ],
+            "type": "string",
+            "description": "How the token is written into that header"
+          },
+          "transport": {
+            "enum": [
+              "http",
+              "sse"
+            ],
+            "type": "string",
+            "description": "How the endpoint is spoken to; absent means http"
+          },
+          "allowedTools": {
+            "nullable": true,
+            "description": "Tool names the server may offer; null offers every tool",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timeoutMs": {
+            "type": "number",
+            "description": "Connect timeout in milliseconds; its range is validated by the MCP server validation story"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the server is offered to the project's native threads"
+          },
+          "instructions": {
+            "type": "string",
+            "nullable": true,
+            "description": "Notes a thread's agent reads about this server"
+          }
+        },
+        "required": [
+          "serverId",
+          "url"
+        ]
+      },
+      "UpdateProjectMcpServerDto": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string",
+            "description": "Refused: a server id is fixed when the server is created",
+            "deprecated": true
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Absolute URL of the MCP endpoint"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra request headers, never secret"
+          },
+          "tokenHeader": {
+            "type": "string",
+            "nullable": true,
+            "description": "The header the vault token is sent in; null sends no token"
+          },
+          "authKind": {
+            "enum": [
+              "static",
+              "oauth"
+            ],
+            "type": "string"
+          },
+          "oauthGrant": {
+            "nullable": true,
+            "enum": [
+              "authorization_code",
+              "client_credentials"
+            ],
+            "type": "string"
+          },
+          "oauthClientId": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthScope": {
+            "type": "string",
+            "nullable": true
+          },
+          "oauthIssuer": {
+            "type": "string",
+            "nullable": true
+          },
+          "tokenScheme": {
+            "enum": [
+              "bearer",
+              "raw"
+            ],
+            "type": "string"
+          },
+          "transport": {
+            "enum": [
+              "http",
+              "sse"
+            ],
+            "type": "string",
+            "description": "How the endpoint is spoken to; a change is an endpoint change"
+          },
+          "allowedTools": {
+            "nullable": true,
+            "description": "Tool names the server may offer; null offers every tool",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "timeoutMs": {
+            "type": "number",
+            "description": "Connect timeout in milliseconds; its range is validated by the MCP server validation story"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the server is offered to the project's native threads"
+          },
+          "instructions": {
+            "type": "string",
+            "nullable": true,
+            "description": "Notes a thread's agent reads about this server"
+          }
+        }
+      },
+      "ApproveProjectMcpToolDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Discovered MCP tool name"
+          },
+          "schemaHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$",
+            "description": "16-character lowercase hexadecimal input-schema hash"
+          }
+        },
+        "required": [
+          "name",
+          "schemaHash"
+        ]
+      },
+      "ApproveProjectMcpToolsDto": {
+        "type": "object",
+        "properties": {
+          "tools": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApproveProjectMcpToolDto"
+            }
+          },
+          "readOnly": {
+            "description": "Approved tool names that read-mode threads may use",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "tools",
+          "readOnly"
+        ]
+      },
+      "ProjectMcpOAuthConnectDto": {
+        "type": "object",
+        "properties": {
+          "authorizationUrl": {
+            "type": "string",
+            "description": "The authorization server URL the browser navigates to next",
+            "example": "https://auth.example.com/authorize?response_type=code&client_id=koda&state=xyz"
+          }
+        },
+        "required": [
+          "authorizationUrl"
         ]
       },
       "CreateEnrollmentDto": {
@@ -27895,6 +28517,15 @@
             "type": "string",
             "nullable": true
           },
+          "movedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "movedAfterSeq": {
+            "type": "number",
+            "nullable": true
+          },
           "backend": {
             "type": "object"
           },
@@ -28279,6 +28910,8 @@
           "title",
           "createdById",
           "runnerId",
+          "movedAt",
+          "movedAfterSeq",
           "backend",
           "status",
           "archivedAt",
@@ -28498,6 +29131,15 @@
             "type": "string",
             "nullable": true
           },
+          "movedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "movedAfterSeq": {
+            "type": "number",
+            "nullable": true
+          },
           "backend": {
             "type": "object"
           },
@@ -28855,6 +29497,10 @@
             "type": "string",
             "nullable": true
           },
+          "movable": {
+            "type": "boolean",
+            "description": "The pinned runner is unavailable and no turn is active except an unstarted SESSION"
+          },
           "sendRefusal": {
             "nullable": true,
             "enum": [
@@ -28901,6 +29547,11 @@
               }
             ]
           },
+          "publishPrSupported": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Whether the thread's pinned runner can open a draft PR (threadPublishPr); null when no runner is pinned (US-011)"
+          },
           "homeProject": {
             "required": [
               "slug",
@@ -28928,6 +29579,8 @@
           "title",
           "createdById",
           "runnerId",
+          "movedAt",
+          "movedAfterSeq",
           "backend",
           "status",
           "archivedAt",
@@ -28954,10 +29607,12 @@
           "prError",
           "prReviewJobId",
           "prReviewError",
+          "movable",
           "sendRefusal",
           "handoff",
           "pendingActions",
-          "queuedTurn"
+          "queuedTurn",
+          "publishPrSupported"
         ]
       },
       "ChatMessageImageDto": {
@@ -29324,6 +29979,15 @@
             "type": "string",
             "nullable": true
           },
+          "movedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "movedAfterSeq": {
+            "type": "number",
+            "nullable": true
+          },
           "backend": {
             "type": "object"
           },
@@ -29693,6 +30357,8 @@
           "title",
           "createdById",
           "runnerId",
+          "movedAt",
+          "movedAfterSeq",
           "backend",
           "status",
           "archivedAt",
@@ -29787,6 +30453,15 @@
             "type": "string",
             "nullable": true
           },
+          "movedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "movedAfterSeq": {
+            "type": "number",
+            "nullable": true
+          },
           "backend": {
             "type": "object"
           },
@@ -30144,6 +30819,10 @@
             "type": "string",
             "nullable": true
           },
+          "movable": {
+            "type": "boolean",
+            "description": "The pinned runner is unavailable and no turn is active except an unstarted SESSION"
+          },
           "sendRefusal": {
             "nullable": true,
             "enum": [
@@ -30189,6 +30868,11 @@
                 "$ref": "#/components/schemas/QueuedTurnDto"
               }
             ]
+          },
+          "publishPrSupported": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Whether the thread's pinned runner can open a draft PR (threadPublishPr); null when no runner is pinned (US-011)"
           }
         },
         "required": [
@@ -30202,6 +30886,8 @@
           "title",
           "createdById",
           "runnerId",
+          "movedAt",
+          "movedAfterSeq",
           "backend",
           "status",
           "archivedAt",
@@ -30228,10 +30914,12 @@
           "prError",
           "prReviewJobId",
           "prReviewError",
+          "movable",
           "sendRefusal",
           "handoff",
           "pendingActions",
-          "queuedTurn"
+          "queuedTurn",
+          "publishPrSupported"
         ]
       },
       "ChangeThreadModeDto": {
@@ -30526,414 +31214,6 @@
         },
         "required": [
           "items"
-        ]
-      },
-      "ProjectMcpOAuthStatusDto": {
-        "type": "object",
-        "properties": {
-          "state": {
-            "enum": [
-              "connected",
-              "sign_in_required",
-              "not_connected"
-            ],
-            "type": "string"
-          },
-          "connectedByName": {
-            "type": "string",
-            "nullable": true
-          },
-          "connectedAt": {
-            "type": "string",
-            "nullable": true
-          },
-          "lastError": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "state",
-          "connectedByName",
-          "connectedAt",
-          "lastError"
-        ]
-      },
-      "ProjectMcpServerDto": {
-        "type": "object",
-        "properties": {
-          "serverId": {
-            "type": "string",
-            "description": "The project's name for the server; the route key"
-          },
-          "url": {
-            "type": "string",
-            "description": "Absolute URL of the MCP endpoint"
-          },
-          "headers": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Extra request headers; never carries a token"
-          },
-          "tokenHeader": {
-            "type": "string",
-            "nullable": true,
-            "description": "The header the vault token is sent in"
-          },
-          "authKind": {
-            "enum": [
-              "static",
-              "oauth"
-            ],
-            "type": "string"
-          },
-          "oauthGrant": {
-            "nullable": true,
-            "enum": [
-              "authorization_code",
-              "client_credentials"
-            ],
-            "type": "string"
-          },
-          "oauthClientId": {
-            "type": "string",
-            "nullable": true
-          },
-          "oauthScope": {
-            "type": "string",
-            "nullable": true
-          },
-          "oauthIssuer": {
-            "type": "string",
-            "nullable": true
-          },
-          "oauthStatus": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ProjectMcpOAuthStatusDto"
-              }
-            ]
-          },
-          "tokenScheme": {
-            "enum": [
-              "bearer",
-              "raw"
-            ],
-            "type": "string"
-          },
-          "transport": {
-            "enum": [
-              "http",
-              "sse"
-            ],
-            "type": "string",
-            "description": "How the endpoint is spoken to"
-          },
-          "allowedTools": {
-            "nullable": true,
-            "description": "null offers every tool the server lists",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "timeoutMs": {
-            "type": "number"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "instructions": {
-            "type": "string",
-            "nullable": true
-          },
-          "approvedTools": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Tool name → the schema hash a human approved"
-          },
-          "readOnlyTools": {
-            "description": "Approved names a read-only thread may use",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "pendingTools": {
-            "description": "Withheld discoveries the ingest recorded: `{ name, reason, schemaHash, description, at }[]`",
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "endpointChangedAt": {
-            "type": "string",
-            "nullable": true,
-            "description": "ISO 8601: when the endpoint last changed; null when never"
-          },
-          "updatedAt": {
-            "type": "string",
-            "description": "ISO 8601"
-          }
-        },
-        "required": [
-          "serverId",
-          "url",
-          "headers",
-          "authKind",
-          "oauthStatus",
-          "tokenScheme",
-          "transport",
-          "timeoutMs",
-          "enabled",
-          "approvedTools",
-          "readOnlyTools",
-          "pendingTools",
-          "updatedAt"
-        ]
-      },
-      "CreateProjectMcpServerDto": {
-        "type": "object",
-        "properties": {
-          "serverId": {
-            "type": "string",
-            "description": "The project's name for the server: lowercase, dashes/underscores, no `__`, not `web` or `koda`"
-          },
-          "url": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Absolute URL of the MCP endpoint (HTTP transport only)"
-          },
-          "headers": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Extra request headers, never secret: a token belongs in the vault"
-          },
-          "tokenHeader": {
-            "type": "string",
-            "nullable": true,
-            "description": "The header the vault token is sent in; null sends no token"
-          },
-          "authKind": {
-            "enum": [
-              "static",
-              "oauth"
-            ],
-            "type": "string"
-          },
-          "oauthGrant": {
-            "nullable": true,
-            "enum": [
-              "authorization_code",
-              "client_credentials"
-            ],
-            "type": "string"
-          },
-          "oauthClientId": {
-            "type": "string",
-            "nullable": true
-          },
-          "oauthScope": {
-            "type": "string",
-            "nullable": true
-          },
-          "oauthIssuer": {
-            "type": "string",
-            "nullable": true
-          },
-          "tokenScheme": {
-            "enum": [
-              "bearer",
-              "raw"
-            ],
-            "type": "string",
-            "description": "How the token is written into that header"
-          },
-          "transport": {
-            "enum": [
-              "http",
-              "sse"
-            ],
-            "type": "string",
-            "description": "How the endpoint is spoken to; absent means http"
-          },
-          "allowedTools": {
-            "nullable": true,
-            "description": "Tool names the server may offer; null offers every tool",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "timeoutMs": {
-            "type": "number",
-            "description": "Connect timeout in milliseconds; its range is validated by the MCP server validation story"
-          },
-          "enabled": {
-            "type": "boolean",
-            "description": "Whether the server is offered to the project's native threads"
-          },
-          "instructions": {
-            "type": "string",
-            "nullable": true,
-            "description": "Notes a thread's agent reads about this server"
-          }
-        },
-        "required": [
-          "serverId",
-          "url"
-        ]
-      },
-      "UpdateProjectMcpServerDto": {
-        "type": "object",
-        "properties": {
-          "serverId": {
-            "type": "string",
-            "description": "Refused: a server id is fixed when the server is created",
-            "deprecated": true
-          },
-          "url": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Absolute URL of the MCP endpoint"
-          },
-          "headers": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Extra request headers, never secret"
-          },
-          "tokenHeader": {
-            "type": "string",
-            "nullable": true,
-            "description": "The header the vault token is sent in; null sends no token"
-          },
-          "authKind": {
-            "enum": [
-              "static",
-              "oauth"
-            ],
-            "type": "string"
-          },
-          "oauthGrant": {
-            "nullable": true,
-            "enum": [
-              "authorization_code",
-              "client_credentials"
-            ],
-            "type": "string"
-          },
-          "oauthClientId": {
-            "type": "string",
-            "nullable": true
-          },
-          "oauthScope": {
-            "type": "string",
-            "nullable": true
-          },
-          "oauthIssuer": {
-            "type": "string",
-            "nullable": true
-          },
-          "tokenScheme": {
-            "enum": [
-              "bearer",
-              "raw"
-            ],
-            "type": "string"
-          },
-          "transport": {
-            "enum": [
-              "http",
-              "sse"
-            ],
-            "type": "string",
-            "description": "How the endpoint is spoken to; a change is an endpoint change"
-          },
-          "allowedTools": {
-            "nullable": true,
-            "description": "Tool names the server may offer; null offers every tool",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "timeoutMs": {
-            "type": "number",
-            "description": "Connect timeout in milliseconds; its range is validated by the MCP server validation story"
-          },
-          "enabled": {
-            "type": "boolean",
-            "description": "Whether the server is offered to the project's native threads"
-          },
-          "instructions": {
-            "type": "string",
-            "nullable": true,
-            "description": "Notes a thread's agent reads about this server"
-          }
-        }
-      },
-      "ApproveProjectMcpToolDto": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "description": "Discovered MCP tool name"
-          },
-          "schemaHash": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{16}$",
-            "description": "16-character lowercase hexadecimal input-schema hash"
-          }
-        },
-        "required": [
-          "name",
-          "schemaHash"
-        ]
-      },
-      "ApproveProjectMcpToolsDto": {
-        "type": "object",
-        "properties": {
-          "tools": {
-            "maxItems": 200,
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ApproveProjectMcpToolDto"
-            }
-          },
-          "readOnly": {
-            "description": "Approved tool names that read-mode threads may use",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "tools",
-          "readOnly"
-        ]
-      },
-      "ProjectMcpOAuthConnectDto": {
-        "type": "object",
-        "properties": {
-          "authorizationUrl": {
-            "type": "string",
-            "description": "The authorization server URL the browser navigates to next",
-            "example": "https://auth.example.com/authorize?response_type=code&client_id=koda&state=xyz"
-          }
-        },
-        "required": [
-          "authorizationUrl"
         ]
       },
       "KnowledgeRepoStateDto": {

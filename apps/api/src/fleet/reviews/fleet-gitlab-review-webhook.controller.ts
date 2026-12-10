@@ -12,14 +12,27 @@ import type { FleetRepoRecord } from '../repos/domain/fleet-repo.domain';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import { FleetReviewSettingsService } from '../repos/fleet-review-settings.service';
 import { ReviewRepoScheduler, type ReviewRunHint } from './review-repo-scheduler';
+import { PrCommandService } from './pr-command.service';
+import type { PrCommandDelivery } from './pr-command';
 import { effectiveReviewTiming } from './review-timing';
 import { safeEqualSecret } from './review-webhook-signature';
+
+/** FleetPrCommand.prNumber is stored as a PostgreSQL/Prisma Int. */
+const MAX_PR_NUMBER = 2_147_483_647;
 
 /** The `merge_request` actions that mean "there may be a new head to review". */
 const REVIEWED_ACTIONS: ReadonlySet<string> = new Set(['open', 'reopen']);
 
 /** The system component id: the second segment of `system.pr-review.dispatch` (action-context rule). */
 const COMPONENT = 'pr-review';
+
+/**
+ * The fixed secret an unauthenticated delivery is compared against (US-009, REVIEW-SEC-1). A repo that does not
+ * exist, or is not a GitLab row, cannot offer the secret the delivery claims to carry, so the comparison would
+ * otherwise be skipped entirely — and a caller who times the answer could tell "no such repo" from "wrong
+ * token". No repo stores this value, so the comparison always refuses; only its cost matters.
+ */
+const DUMMY_WEBHOOK_SECRET = 'koda-fleet-gitlab-webhook-no-such-secret';
 
 /** The ack of an accepted delivery. */
 interface WebhookAck {
@@ -68,6 +81,23 @@ function isReviewedEvent(payload: Record<string, unknown>): boolean {
 function leftDraft(source: Record<string, unknown>): boolean {
   const draft = asRecord(asRecord(source['changes'])?.['draft']);
   return draft?.['previous'] === true && draft['current'] === false;
+}
+
+/** The fields needed to accept a merge-request note command, or null for a malformed delivery. */
+function prCommandDeliveryOf(payload: Record<string, unknown>, repoId: string): PrCommandDelivery | null {
+  const attributes = asRecord(payload['object_attributes']);
+  const mergeRequest = asRecord(payload['merge_request']);
+  const user = asRecord(payload['user']);
+  const iid = mergeRequest?.['iid'];
+  const commentId = attributes?.['id'];
+  const body = attributes?.['note'];
+  const authorLogin = user?.['username'];
+  if (attributes?.['noteable_type'] !== 'MergeRequest') return null;
+  if (typeof iid !== 'number' || !Number.isSafeInteger(iid) || iid < 1 || iid > MAX_PR_NUMBER) return null;
+  if (typeof commentId !== 'number' || !Number.isSafeInteger(commentId)) return null;
+  if (typeof body !== 'string' || body.length === 0) return null;
+  if (typeof authorLogin !== 'string' || authorLogin.length === 0) return null;
+  return { repoId, prNumber: iid, commentId: String(commentId), body, authorLogin, authorIsBot: false };
 }
 
 /**
@@ -120,6 +150,7 @@ export class FleetGitlabReviewWebhookController {
     /** The only reader of the stored secret: the ciphertext never leaves the credential store. */
     private readonly credentials: GitLabRepoCredentials,
     private readonly scheduler: ReviewRepoScheduler,
+    private readonly commands: PrCommandService,
   ) {}
 
   @Post('gitlab/:repoId')
@@ -155,7 +186,17 @@ export class FleetGitlabReviewWebhookController {
     if (!this.fleet.prReviewEnabled || !this.fleet.sweepEnabled) return accepted();
 
     const payload = asRecord(request.body);
-    if (payload === null || payload['object_kind'] !== 'merge_request') return accepted();
+    if (payload === null) return accepted();
+
+    if (payload['object_kind'] === 'note') {
+      const delivery = prCommandDeliveryOf(payload, repo.id);
+      if (delivery === null) return accepted();
+      const command = await this.commands.accept(delivery);
+      if (command !== null) void this.commands.process(command);
+      return accepted();
+    }
+
+    if (payload['object_kind'] !== 'merge_request') return accepted();
     if (!isReviewedEvent(payload)) return accepted();
 
     // An auto-review repo on its own timing or the instance default, by the same function the
@@ -173,16 +214,29 @@ export class FleetGitlabReviewWebhookController {
   }
 
   /**
-   * The repo this delivery belongs to, or a 401. Every way of failing to authenticate is the same
-   * answer, in the same order: the row has to be a GitLab one, its stored secret has to decrypt, and
-   * the header has to be that secret.
+   * The repo this delivery belongs to, or a 401. Every way of failing to authenticate is the same answer, in
+   * the same order: the row has to be a GitLab one, its stored secret has to decrypt, and the header has to be
+   * that secret.
+   *
+   * US-009 (REVIEW-SEC-1): every refusal also makes one constant-time comparison, against the repo's secret when
+   * there is one and against a fixed dummy secret when there is not, so no refusal is measurably cheaper than
+   * another. A caller cannot learn which repo ids exist, or which of them are GitLab rows, by timing the 401.
    */
   private async authenticatedRepo(repoId: string, token: string | undefined): Promise<FleetRepoRecord> {
     const repo = await this.repos.findAutoReviewRepo(repoId);
-    if (repo === null || repo.provider !== 'gitlab') throw new AuthException({}, 'fleet.gitlabWebhook');
+    if (repo === null || repo.provider !== 'gitlab') throw this.refuse(token);
     const secret = await this.credentials.readWebhookSecret(repo.id);
-    if (secret === null) throw new AuthException({}, 'fleet.gitlabWebhook');
-    if (token === undefined || !safeEqualSecret(secret, token)) throw new AuthException({}, 'fleet.gitlabWebhook');
+    if (secret === null) throw this.refuse(token);
+    // The comparison is made whatever the header holds — an absent one is compared as the empty string — so
+    // "no header" and "wrong header" cost the same.
+    const matches = safeEqualSecret(secret, token ?? '');
+    if (!matches || token === undefined) throw new AuthException({}, 'fleet.gitlabWebhook');
     return repo;
+  }
+
+  /** The one 401 of a delivery that does not authenticate, after the comparison every such refusal makes. */
+  private refuse(token: string | undefined): AuthException {
+    safeEqualSecret(DUMMY_WEBHOOK_SECRET, token ?? '');
+    return new AuthException({}, 'fleet.gitlabWebhook');
   }
 }

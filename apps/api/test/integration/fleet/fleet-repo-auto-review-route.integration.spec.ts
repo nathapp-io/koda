@@ -119,7 +119,34 @@ describeIntegration('fleet repo auto-review route (PG)', () => {
     });
     // The settings change is an audited repo write, with its own key.
     expect(await db.auditEntry.findFirst({ where: { key: KEY, resourceId: target.id } }))
-      .toMatchObject({ resourceType: 'fleet-repo', projectId: world.projectId, summary: 'enabled' });
+      .toMatchObject({ resourceType: 'fleet-repo', projectId: world.projectId, summary: 'enabled; trigger=default; intervalMinutes=default' });
+  });
+
+  /**
+   * US-009 (REVIEW-ENH-2): the summary used to be the bare `enabled`, which says nothing about what the repo
+   * reviews on. It now names the timing the write asked for, with `default` for the half the write left alone.
+   */
+  it('AC-8: enabling with trigger instant and no interval records the timing in the summary', async () => {
+    const target = await repo();
+
+    await patch(target.id, { enabled: true, trigger: 'instant' }).expect(200);
+
+    expect(await db.auditEntry.findFirst({ where: { key: KEY, resourceId: target.id } }))
+      .toMatchObject({ summary: 'enabled; trigger=instant; intervalMinutes=default' });
+  });
+
+  /**
+   * AC-9: minutes are only storable beside an `interval` trigger, so the repo already carries one and the body
+   * keeps it (`no trigger`). The summary names what the body named: the default trigger, and the 30 minutes.
+   */
+  it('AC-9: enabling with no trigger and interval 30 records the timing in the summary', async () => {
+    const target = await repo({ autoReviewTrigger: 'interval' });
+
+    const body = data<RepoBody>(await patch(target.id, { enabled: true, intervalMinutes: 30 }).expect(200));
+    expect(body).toMatchObject({ autoReview: true, autoReviewTrigger: 'interval', autoReviewIntervalMinutes: 30 });
+
+    expect(await db.auditEntry.findFirst({ where: { key: KEY, resourceId: target.id } }))
+      .toMatchObject({ summary: 'enabled; trigger=default; intervalMinutes=30' });
   });
 
   it('AC-3: disabling answers autoReview false and clears the enabled timestamp', async () => {

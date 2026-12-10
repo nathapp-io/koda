@@ -11,9 +11,10 @@ const isGuardRead = (args: readonly string[]): boolean => args[0] === 'config';
 
 /**
  * `results` answers the pushes in order. The guard's two config reads are answered clean per attempt, so a test
- * about the push itself never has to queue them.
+ * about the push itself never has to queue them. `cancelled` is what the run's own cancel says; `onSleep` runs when
+ * the retry backoff is awaited, so a test can turn the cancel on at exactly that point.
  */
-function setup(results: GitResult[]) {
+function setup(results: GitResult[], control: { cancelled?: () => boolean; onSleep?: () => void } = {}) {
   const calls: Array<{ args: readonly string[]; options: Parameters<Git['run']>[1] }> = [];
   const delays: number[] = [];
   const git: Git = {
@@ -26,7 +27,8 @@ function setup(results: GitResult[]) {
   };
   const push = (feature = 'my-feature') => pushThreadBranch({
     git, worktree: '/work/tree', feature, cloneUrl: CLONE_URL, credentialHelper: '/tmp/helper', timeoutMs: () => 1234,
-    sleep: async (ms) => { delays.push(ms); },
+    isCancelled: control.cancelled ?? (() => false),
+    sleep: async (ms) => { delays.push(ms); control.onSleep?.(); },
   });
   const pushes = () => calls.filter((call) => !isGuardRead(call.args));
   const guardReads = () => calls.filter((call) => isGuardRead(call.args));
@@ -94,5 +96,23 @@ describe('pushThreadBranch', () => {
       if (original === undefined) delete process.env.TEST_TOKEN;
       else process.env.TEST_TOKEN = original;
     }
+  });
+  test('US-014 AC-6: a cancelled run pushes nothing', async () => {
+    const t = setup([result(0)], { cancelled: () => true });
+    expect(await t.push()).toEqual({ kind: 'stopped' });
+    expect(t.pushes()).toEqual([]);
+    // The cancel is read before the attempt: not even the guard's config reads run.
+    expect(t.calls).toEqual([]);
+  });
+  test('US-014 AC-7: a cancel during the backoff stops the retries after one push', async () => {
+    let cancelled = false;
+    const t = setup([result(1, 'temporary failure'), result(0)], {
+      cancelled: () => cancelled,
+      onSleep: () => { cancelled = true; },
+    });
+    expect(await t.push()).toEqual({ kind: 'stopped' });
+    expect(t.pushes()).toHaveLength(1);
+    // The one attempt failed transiently, so it backed off before the cancel was read again.
+    expect(t.delays).toEqual([2000]);
   });
 });

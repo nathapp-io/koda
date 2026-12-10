@@ -23,7 +23,7 @@ let worktree: string;
 
 const pushWith = (overrides: Partial<ThreadPushInput> = {}) => pushThreadBranch({
   git: createGit(), worktree, feature, cloneUrl: origin.url,
-  credentialHelper: null, timeoutMs: () => 20_000, sleep: async () => {}, ...overrides,
+  credentialHelper: null, timeoutMs: () => 20_000, sleep: async () => {}, isCancelled: () => false, ...overrides,
 });
 
 const setLocal = (key: string, value: string): Promise<string> => git(worktree, 'config', '--local', key, value);
@@ -151,7 +151,7 @@ function stubGit(answer: (args: readonly string[]) => GitResult | undefined = ()
   };
   const push = (overrides: Partial<ThreadPushInput> = {}) => pushThreadBranch({
     git: gitStub, worktree: '/work/tree', feature: 'my-feature', cloneUrl: stubCloneUrl,
-    credentialHelper: '/tmp/helper', timeoutMs: () => 1234, sleep: async () => {}, ...overrides,
+    credentialHelper: '/tmp/helper', timeoutMs: () => 1234, sleep: async () => {}, isCancelled: () => false, ...overrides,
   });
   const guardReads = () => calls.filter((call) => call.args[0] === 'config');
   const pushes = () => calls.filter((call) => call.args[0] !== 'config');

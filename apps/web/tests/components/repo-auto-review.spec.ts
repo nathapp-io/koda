@@ -157,6 +157,16 @@ describe('FleetRepoAutoReview', () => {
     expect(app.text()).toContain('fleet.repos.reviewTiming.copySecret')
     app.unmount()
   })
+  test('AC-7: creating the GitLab secret changes the button to rotate without reloading', async () => {
+    const { app } = mounted({ current: repo({ provider: 'gitlab', autoReview: true, autoReviewTrigger: 'instant', gitlabWebhookSecretSet: false }) })
+    ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
+    const create = app.find('[data-stub="button"]').find((button) => app.textOf(button).includes('fleet.repos.reviewTiming.createSecret'))
+    await (create?.props.onClick as () => Promise<void>)()
+    expect(app.text()).toContain('fleet.repos.reviewTiming.regenerateSecret')
+    expect(app.text()).not.toContain('fleet.repos.reviewTiming.createSecret')
+    app.unmount()
+  })
+
   test('AC-7: an existing GitLab hook secret offers regeneration', async () => {
     const { app } = mounted({ current: repo({ provider: 'gitlab', autoReview: true, autoReviewTrigger: 'instant', gitlabWebhookSecretSet: true }) })
     ;(app.find('[data-stub="button"]')[0].props.onClick as () => void)(); await Vue.nextTick()
@@ -169,6 +179,7 @@ describe('FleetRepoAutoReview', () => {
     const create = app.find('[data-stub="button"]').find((button) => app.textOf(button).includes('fleet.repos.reviewTiming.createSecret'))
     await (create?.props.onClick as () => Promise<void>)()
     expect(app.text()).toContain('fleet.repos.reviewTiming.pendingSecret')
+    expect(app.text()).toContain('fleet.repos.reviewTiming.createSecret')
     expect(app.text()).not.toContain('secret-once')
     app.unmount()
   })

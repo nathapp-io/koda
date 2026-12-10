@@ -15,8 +15,9 @@ export interface HandoffJobs {
 }
 
 export type ThreadTimelineEntry =
-  | { kind: 'message'; key: string; message: ChatMessageDto }
+  | { kind: 'message'; key: string; message: ChatMessageDto; steered: boolean }
   | { kind: 'write'; key: string; write: ThreadWriteResult }
+  | { kind: 'move'; key: 'move' }
   | { kind: 'job'; key: string; command: 'PLAN' | 'RUN'; handoff: ThreadHandoffJob; job: FleetJobDto | null }
 
 /** What `ThreadWriteMarker` renders: a locale key, its params, and the (collapsible) path lists. */
@@ -115,8 +116,9 @@ function jobMarker(handoff: ThreadHandoffJob | null, command: 'PLAN' | 'RUN', de
 }
 
 /**
- * The transcript: the messages in their given order, with the latest write and the latest PLAN and
- * RUN placed among them by their timestamps (see `markerPosition` and `compareMarkers`).
+ * The transcript: messages in seq order, with steered messages moved immediately before the latest
+ * assistant message of their turn. The latest write and PLAN/RUN stay placed by timestamp; a move
+ * marker follows its seq anchor.
  */
 export function buildThreadTimeline(
   messages: readonly ChatMessageDto[],
@@ -136,22 +138,46 @@ export function buildThreadTimeline(
   const run = jobMarker(thread.handoff.run, 'RUN', jobs.run)
   if (run !== null) markers.push(run)
 
+  const orderedMessages = [...messages].sort((a, b) => a.seq - b.seq)
+  const assistantByTurn = new Map<string, ChatMessageDto>()
+  for (const message of orderedMessages) {
+    if (message.role === 'assistant' && message.turnId !== null) assistantByTurn.set(message.turnId, message)
+  }
+  const steeredByTurn = new Map<string, ChatMessageDto[]>()
+  for (const message of orderedMessages) {
+    if (message.status !== 'steered' || message.turnId === null || !assistantByTurn.has(message.turnId)) continue
+    const matches = steeredByTurn.get(message.turnId) ?? []
+    matches.push(message)
+    steeredByTurn.set(message.turnId, matches)
+  }
+  const placedSteered = new Set([...steeredByTurn.values()].flat())
+  const transcriptMessages: Array<{ message: ChatMessageDto; steered: boolean }> = []
+  for (const message of orderedMessages) {
+    if (placedSteered.has(message)) continue
+    if (message.role === 'assistant' && message.turnId !== null && assistantByTurn.get(message.turnId)?.id === message.id) {
+      for (const steered of steeredByTurn.get(message.turnId) ?? []) transcriptMessages.push({ message: steered, steered: true })
+    }
+    transcriptMessages.push({ message, steered: false })
+  }
+
   const placed = markers
-    .map(marker => ({ position: markerPosition(messages, marker.anchor), marker }))
+    .map(marker => ({ position: markerPosition(transcriptMessages.map(item => item.message), marker.anchor), marker }))
     .sort(compareMarkers)
 
   const timeline: ThreadTimelineEntry[] = []
   let next = 0
-  messages.forEach((message, index) => {
+  transcriptMessages.forEach(({ message, steered }, index) => {
     while (next < placed.length && placed[next].position <= index) {
       timeline.push(placed[next].marker.entry)
       next += 1
     }
-    timeline.push({ kind: 'message', key: message.id, message })
+    timeline.push({ kind: 'message', key: message.id, message, steered })
+    if (thread.movedAt && thread.movedAfterSeq === message.seq) timeline.push({ kind: 'move', key: 'move' })
   })
   while (next < placed.length) {
     timeline.push(placed[next].marker.entry)
     next += 1
   }
+  if (thread.movedAt && !timeline.some(entry => entry.kind === 'move')) timeline.push({ kind: 'move', key: 'move' })
   return timeline
 }

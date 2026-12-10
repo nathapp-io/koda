@@ -1,5 +1,5 @@
 import { ThreadEventBus } from '../../live/thread-event-bus';
-import { mockAuditRecorder } from '../../common/test-helpers/global-stubs.module';
+import { mockAuditRecorder, mockPermissionService } from '../../common/test-helpers/global-stubs.module';
 import { Prisma } from '../../generated/prisma/client';
 import { MAX_PENDING_ACTIONS } from '../assistant/requests/assistant-action-request.domain';
 import { DELIVERABLE_STATUSES, DELIVERY_HEADER, deliveryText } from '../assistant/actions/outcome-delivery';
@@ -44,6 +44,7 @@ function commandRepo(opts: { action: 'SESSION' | 'PUBLISH' | 'DISCARD'; pendingQ
     prisma as never, jobs as never, txManager as never, {} as never, {} as never, notifier as never, {} as never,
     { threadsEnabled: true } as never,
     mockAuditRecorder, new ThreadEventBus(),
+    mockPermissionService,
   );
   return { repo, jobs, notifier };
 }
@@ -71,6 +72,7 @@ describe('PrismaChatThreadRepository send refusal and queued input (thread-steer
       prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never,
       { snapshot: vi.fn(async () => ({ match: () => null })) } as never,
       { threadsEnabled: true, runnerOfflineSec: 120 } as never, mockAuditRecorder, new ThreadEventBus(),
+ mockPermissionService,
     );
     const sendRefusalFor = (repo as unknown as {
       sendRefusalFor: (
@@ -122,6 +124,7 @@ describe('PrismaChatThreadRepository rejected close retries (US-005)', () => {
       const repo = new PrismaChatThreadRepository(
         prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, budgets as never,
         { threadsEnabled: true, runnerOfflineSec: 120 } as never, mockAuditRecorder, new ThreadEventBus(),
+ mockPermissionService,
       );
 
       await expect(repo.sendRefusalOf('P', {
@@ -318,6 +321,7 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
     return new PrismaChatThreadRepository(
       prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
       mockAuditRecorder, new ThreadEventBus(),
+      mockPermissionService,
     );
   }
 
@@ -329,7 +333,7 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
         fleetJob: { findFirst: vi.fn(async () => job) },
       },
     } as never;
-    return new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus());
+    return new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
   }
 
   const threadRow = (over: Record<string, unknown> = {}) => ({
@@ -375,7 +379,7 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
         fleetJob: { findFirst: vi.fn(async () => null) },
       },
     } as never;
-    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus());
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
     const thread = await repo.get({ kind: 'project', projectId: 'P' }, 'T');
     expect(thread?.session).toEqual(session);
   });
@@ -413,7 +417,7 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
         fleetJob: { findFirst: vi.fn(async () => null) },
       },
     } as never;
-    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus());
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
     const thread = await repo.get({ kind: 'project', projectId: 'P' }, 'T');
     expect(thread).toMatchObject({ writtenPaths: ['docs/a.md'], publishedSha: 'a'.repeat(40), specPublished: true, lastWrite });
   });
@@ -427,7 +431,7 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
       lastActivityAt: new Date(0), createdAt: new Date(0),
     };
     const prisma = { client: { chatThread: { create: vi.fn(async () => createdRow) } } } as never;
-    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus());
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
     const thread = await repo.create({ kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'f', title: 'x', createdById: 'U', backend: { kind: 'native' }, skills: [], maxCostUsd: '5' });
     expect(thread).toMatchObject({ writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null });
   });
@@ -442,7 +446,7 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
     };
     const create = vi.fn(async () => createdRow);
     const prisma = { client: { chatThread: { create } } } as never;
-    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus());
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
 
     await repo.create({ kind: 'PROJECT', projectId: 'P', repoId: null, baseRef: null, feature: null, title: 'x', createdById: 'U', backend: { kind: 'native' }, skills: [], maxCostUsd: '5' });
     expect(create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null, specPath: null }) });
@@ -483,7 +487,7 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
   it('US-003 AC13: messages() passes the after-seq filter and limit to the query', async () => {
     const findMany = vi.fn(async () => []);
     const prisma = { client: { chatMessage: { findMany } } } as never;
-    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus());
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
     await repo.messages('T', 4, 25);
     // thread-images US-005: every message read carries its images, in position order.
     expect(findMany).toHaveBeenCalledWith({
@@ -511,7 +515,7 @@ describe('PrismaChatThreadRepository.pendingActions (S5b US-004)', () => {
     const linkedFindMany = vi.fn(async () => rows);
     const projectFindMany = vi.fn(async () => projects);
     const prisma = { client: { assistantActionRequest: { findMany: linkedFindMany }, project: { findMany: projectFindMany } } } as never;
-    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus());
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
     return { repo, linkedFindMany, projectFindMany };
   }
 
@@ -546,7 +550,7 @@ describe('PrismaChatThreadRepository.pendingActions (S5b US-004)', () => {
     const linkedFindMany = vi.fn(async ({ where }: { where: { thread: { projectId?: string } } }) =>
       where.thread.projectId === 'P-other' ? [actionRow()] : []);
     const prisma = { client: { assistantActionRequest: { findMany: linkedFindMany } } } as never;
-    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus());
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
 
     expect(await repo.pendingActions({ kind: 'project', projectId: 'P-mine' }, 'T')).toEqual([]);
   });
@@ -600,7 +604,7 @@ describe('PrismaChatThreadRepository.create on a WORKSPACE row (US-001)', () => 
 
   function repoOfCreatedRow(row: Record<string, unknown>): PrismaChatThreadRepository {
     const prisma = { client: { chatThread: { create: vi.fn(async () => row) } } } as never;
-    return new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus());
+    return new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
   }
 
   const createWorkspace = (repo: PrismaChatThreadRepository) => repo.create({
@@ -659,6 +663,7 @@ describe('PrismaChatThreadRepository SESSION turn instructions (S5b US-003)', ()
       prisma as never, jobs as never, txManager as never, { record: vi.fn(async () => ({})) } as never, { placeJob: vi.fn(async () => undefined) } as never,
       { notify: vi.fn() } as never, { snapshot: vi.fn(async () => ({ match: () => null })) } as never, { threadsEnabled: true } as never,
       mockAuditRecorder, new ThreadEventBus(),
+      mockPermissionService,
     );
     return { repo, turnCreate, projectFindUnique, repoFindUnique, anchorFindFirst, jobs };
   }
@@ -883,6 +888,7 @@ describe('PrismaChatThreadRepository.sendMessage outcome hand-off (2aw US-002)',
       { record: vi.fn(async () => ({})) } as never, { placeJob: vi.fn(async () => undefined) } as never,
       { notify: vi.fn() } as never, { snapshot: vi.fn(async () => ({ match: () => null })) } as never, { threadsEnabled: opts.threads ?? true, runnerOfflineSec: 90 } as never,
       mockAuditRecorder, new ThreadEventBus(),
+      mockPermissionService,
     );
     return { repo, store, jobs, messageCreate, commandCreate, jobCreate };
   }
@@ -1116,6 +1122,7 @@ describe('PrismaChatThreadRepository.threadServeMisfit pinned runner (#436)', ()
     const repo = new PrismaChatThreadRepository(
       { client: { runner: { findMany } } } as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
       { threadsEnabled: true } as never, mockAuditRecorder, new ThreadEventBus(),
+ mockPermissionService,
     );
     return repo;
   };
@@ -1168,6 +1175,7 @@ describe('PrismaChatThreadRepository PR review context and bookkeeping (thread-p
     const repository = new PrismaChatThreadRepository(
       prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
       { threadsEnabled: true } as never, mockAuditRecorder, new ThreadEventBus(),
+ mockPermissionService,
     );
     return { repository, chatThread, fleetRepo };
   }

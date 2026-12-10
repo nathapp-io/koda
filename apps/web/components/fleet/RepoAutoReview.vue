@@ -24,7 +24,7 @@
             <p v-if="webhookUrl" class="break-all text-sm text-muted-foreground">{{ webhookUrl }}</p>
             <p v-else class="text-sm text-muted-foreground">{{ t('fleet.repos.reviewTiming.publicUrlUnavailable') }}</p>
             <Button v-if="credentialAllowed" type="button" variant="outline" :disabled="secretBusy" @click="createSecret">
-              {{ repo.gitlabWebhookSecretSet ? t('fleet.repos.reviewTiming.regenerateSecret') : t('fleet.repos.reviewTiming.createSecret') }}
+              {{ gitlabWebhookSecretSet ? t('fleet.repos.reviewTiming.regenerateSecret') : t('fleet.repos.reviewTiming.createSecret') }}
             </Button>
             <p v-if="secretValue" class="break-all font-mono text-sm" data-testid="gitlab-webhook-secret">{{ secretValue }}</p>
             <Button v-if="secretValue" type="button" variant="outline" @click="copySecret">{{ t('fleet.repos.reviewTiming.copySecret') }}</Button>
@@ -60,6 +60,7 @@ const timingChoice = ref<'default' | 'interval' | 'instant'>('default')
 const minutesDraft = ref('')
 const timingChanged = ref(false), timingError = ref('')
 const secretValue = ref(''), secretPending = ref(false), secretBusy = ref(false), secretError = ref('')
+const gitlabWebhookSecretSet = ref(props.repo.gitlabWebhookSecretSet ?? false)
 let secretSession = 0
 const effectiveTrigger = computed(() => props.repo.autoReviewTrigger ?? props.reviewSettings?.trigger ?? 'interval')
 const effectiveInterval = computed(() => props.repo.autoReviewTrigger === 'interval' && props.repo.autoReviewIntervalMinutes != null
@@ -105,7 +106,10 @@ async function createSecret() {
     const result = await createGitlabWebhookSecret(props.repo.id)
     if (!dialogOpen.value || requestSession !== secretSession) return
     if ('permissionKey' in result) secretPending.value = true
-    else secretValue.value = result.secret
+    else {
+      secretValue.value = result.secret
+      gitlabWebhookSecretSet.value = true
+    }
   } catch (err: unknown) {
     if (dialogOpen.value && requestSession === secretSession) secretError.value = extractApiError(err)
   } finally {

@@ -11,12 +11,14 @@ const thread = (over: Record<string, unknown> = {}): ThreadDetailDto => ({
   backend: { kind: 'native', model: 'x' }, status: 'ACTIVE', archivedAt: null, skills: [],
   maxCostUsd: '5', costUsd: '0', tokens: null, specPath: 'spec.md', pendingQuestion: null,
   session: null, lastActivityAt: '', createdAt: '', activeJob: null, sendRefusal: null,
-  publishedSha: null, specPublished: true, lastWrite: null, handoff: { plan: null, run: null }, ...over,
+  publishedSha: null, specPublished: true, lastWrite: null, handoff: { plan: null, run: null },
+  // pr-commands US-011/US-017: the detail always carries the pinned runner's PR capability.
+  publishPrSupported: true, ...over,
 })
 const Switch = defineComponent({
-  props: ['checked', 'id'],
+  props: ['checked', 'id', 'disabled'],
   emits: ['update:checked'],
-  setup(props, { attrs, emit }) { return () => h('button', { ...attrs, id: props.id, checked: props.checked, 'onUpdate:checked': (value: boolean) => emit('update:checked', value) }) },
+  setup(props, { attrs, emit }) { return () => h('button', { ...attrs, id: props.id, checked: props.checked, disabled: props.disabled, 'onUpdate:checked': (value: boolean) => emit('update:checked', value) }) },
 })
 const mount = (value: ThreadDetailDto) => mountSfc(webFile('components', 'fleet', 'threads', 'ThreadPublishDialog.vue'), {
   props: { open: true, paths: value.writtenPaths, thread: value },
@@ -77,6 +79,66 @@ describe('US-011 ThreadPublishDialog', () => {
     const app = mount(thread({ mode: 'read' }))
     click(app.one('[data-testid="thread-publish-confirm"]'))
     expect(app.emitted('confirm')).toEqual([[{ openPr: false }]])
+    app.unmount()
+  })
+
+  // pr-commands US-017 (PUBLISH-ENH-3): the switch follows the pinned runner's `publishPrSupported`, so a thread on a
+  // runner that cannot open a draft PR does not start on it — and the dialog says why instead of silently differing.
+  test('AC-11: a runner that supports PR publishing starts the switch on', () => {
+    const app = mount(thread({ publishPrSupported: true }))
+    const toggle = app.one('[data-testid="thread-publish-open-pr"]')
+    expect(toggle).toBeDefined()
+    expect(toggle?.props.checked).toBe(true)
+    expect(toggle?.props.disabled).toBe(false)
+    expect(app.one('[data-testid="thread-publish-open-pr-reason"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-12: an outdated runner renders the switch off, disabled and with the reason', () => {
+    const app = mount(thread({ publishPrSupported: false }))
+    const toggle = app.one('[data-testid="thread-publish-open-pr"]')
+    expect(toggle).toBeDefined()
+    expect(toggle?.props.checked).toBe(false)
+    expect(toggle?.props.disabled).toBe(true)
+    const reason = app.one('[data-testid="thread-publish-open-pr-reason"]')
+    expect(reason).toBeDefined()
+    expect(reason ? app.textOf(reason) : '').toContain('fleet.threads.handoff.publishDialog.openPrUnsupported')
+    app.unmount()
+  })
+
+  test('AC-12: an unsupported runner confirms with openPr false even though the mode allows one', () => {
+    const app = mount(thread({ publishPrSupported: false }))
+    click(app.one('[data-testid="thread-publish-confirm"]'))
+    expect(app.emitted('confirm')).toEqual([[{ openPr: false }]])
+    app.unmount()
+  })
+
+  test('AC-12: a thread with no pinned runner (null capability) does not default the switch on', () => {
+    const app = mount(thread({ publishPrSupported: null }))
+    const toggle = app.one('[data-testid="thread-publish-open-pr"]')
+    expect(toggle?.props.checked).toBe(false)
+    expect(toggle?.props.disabled).toBe(true)
+    app.unmount()
+  })
+
+  // branch fix B8: `null` is "no runner pinned", not "an outdated runner" — the reason must say which, so the person
+  // is not told a version they cannot update is the problem.
+  test('AC-12: an unpinned thread (null capability) gives its own reason, not the outdated-runner one', () => {
+    const app = mount(thread({ publishPrSupported: null }))
+    const reason = app.one('[data-testid="thread-publish-open-pr-reason"]')
+    expect(reason).toBeDefined()
+    expect(reason ? app.textOf(reason) : '').toContain('fleet.threads.handoff.publishDialog.openPrNoRunner')
+    expect(reason ? app.textOf(reason) : '').not.toContain('fleet.threads.handoff.publishDialog.openPrUnsupported')
+    app.unmount()
+  })
+
+  test('AC-12: the switch follows the thread when the capability changes under an open dialog', async () => {
+    const app = mount(thread({ publishPrSupported: true }))
+    expect(app.one('[data-testid="thread-publish-open-pr"]')?.props.checked).toBe(true)
+    app.setProps({ thread: thread({ publishPrSupported: false }) })
+    await nextTick()
+    expect(app.one('[data-testid="thread-publish-open-pr"]')?.props.checked).toBe(false)
+    expect(app.one('[data-testid="thread-publish-open-pr"]')?.props.disabled).toBe(true)
     app.unmount()
   })
 })

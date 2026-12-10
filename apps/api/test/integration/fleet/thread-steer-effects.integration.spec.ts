@@ -177,19 +177,24 @@ describeIntegration('thread steer effects (PG, thread-steer US-003)', () => {
 
     // The verdict is `waiting`, never `steered`; thread-steer US-004's listener is what starts it, from the check the
     // same commit emits, so the message a rejected steer recovered is the next turn's lead rather than left queued.
-    await expect(message(id)).resolves.toMatchObject({ status: 'pending', batchLeadId: null });
+    // STEER-PERF-1: the fold fires that check without awaiting it, so the started turn lands after `put` returns.
+    await vi.waitFor(async () => {
+      await expect(message(id)).resolves.toMatchObject({ status: 'pending', batchLeadId: null });
+    }, { timeout: 5000 });
     const inputs = await inputsOf(seed.jobId);
     expect(inputs).toHaveLength(1);
     expect(inputs[0].payload).toMatchObject({ messageId: id });
   });
 
-  it('AC-3: a steer_result with applied true leaves an already waiting message waiting', async () => {
+  it('AC-3: a late steer_result with applied true makes an already waiting message steered', async () => {
     const seed = await fresh('ac3');
     const id = await userMessage(seed.threadId, { status: 'waiting' });
 
     await put(seed, [steerResult(id, true)]);
 
-    await expect(message(id)).resolves.toMatchObject({ status: 'waiting' });
+    // STEER-BUG-6: the turn took the steer the ack had already parked `waiting`, so the message belongs to that turn
+    // rather than to the next one — it is `steered`, and it leads no batch.
+    await expect(message(id)).resolves.toMatchObject({ status: 'steered', batchLeadId: null });
   });
 
   it('AC-4: a steer_result naming another thread\'s message changes no message', async () => {

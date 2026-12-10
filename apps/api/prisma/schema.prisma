@@ -230,6 +230,10 @@ model Project {
   webEnabled             Boolean   @default(false)
   webSearchBackend       String?
   webSearchBaseUrl       String?
+  /// pr-commands US-011: whether a thread-published PR body carries the koda thread link. koda stores no
+  /// repository visibility, so the project decides; on by default, which is how every body read before this
+  /// column existed.
+  threadPrKodaLink       Boolean   @default(true)
   deletedAt              DateTime?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
@@ -1081,6 +1085,10 @@ model FleetRepo {
   autoReviewEnabledById String?
   autoReviewEnabledByType String?
   autoReviewEnabledAt DateTime?
+  commentCommands Boolean @default(false)
+  commentCommandsEnabledById String?
+  commentCommandsEnabledByType String?
+  commentCommandsEnabledAt DateTime?
   /// Fleet FIX (fix detected checks): allow `nax bot fix` to run the checks it detects in a repo
   /// whose base branch has no nax check commands. Off by default.
   fixTrustDetectedChecks Boolean @default(false)
@@ -1095,6 +1103,7 @@ model FleetRepo {
   knowledgeIndex KnowledgeRepoIndex?
   knowledgeFiles KnowledgeRepoFile[]
   prReviews      FleetPrReview[]
+  prCommands     FleetPrCommand[]
   providerCredentials ProviderCredential[]
   fleetFlows          FleetFlow[]
   ruleOverride       FleetRepoRuleOverride?
@@ -1104,6 +1113,23 @@ model FleetRepo {
   @@index([projectId])
   @@index([autoReview])
   @@index([autoReview, autoReviewLastPolledAt])
+}
+
+model FleetPrCommand {
+  id          String    @id @default(cuid())
+  repoId      String
+  prNumber    Int
+  commentId   String
+  command     String
+  authorLogin String
+  outcome     String?
+  jobId       String?
+  createdAt   DateTime  @default(now())
+
+  repo FleetRepo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@unique([repoId, commentId])
+  @@index([repoId, createdAt])
 }
 
 /// GitLab parity F1: the connection of one GitLab fleet repo — its numeric project id and its two
@@ -1627,6 +1653,9 @@ model ChatThread {
   createdById     String // a User or an Agent id (permissions P1 US-001: no foreign key, createdByType says which)
   createdByType   String    @default("USER") // USER | AGENT
   runnerId        String?
+  movedAt         DateTime?
+  movedFromRunnerId String? // historical id, retained if the old runner is deleted
+  movedAfterSeq   Int?
   backend         Json // ThreadBackend; immutable
   status          String    @default("ACTIVE") // ACTIVE | ARCHIVED
   archivedAt      DateTime?

@@ -125,5 +125,17 @@
   "assistantTool": { "404": "未知的 koda 工具" },
   "assistantAction": { "404": "未知的 koda 操作" },
   "notThreadJob": { "409": "此任务不是带有会话的线程任务" },
-  "toolCall": { "-2": "无效的 koda 工具调用：{reason}" }
+  "toolCall": { "-2": "无效的 koda 工具调用：{reason}" },
+  "prCommands": {
+    "reply": {
+      "refused:not_enabled": "koda: 未启动 {command} —— 该仓库未开启评论命令。",
+      "refused:not_open": "koda: 未启动 {command} —— 该拉取请求或合并请求不是打开状态。",
+      "refused:fork": "koda: 未启动 {command} —— koda 只处理在本仓库中发起的拉取请求，不支持 fork 或其他项目。",
+      "refused:busy": "koda: 未启动 {command} —— koda 已达到配置的派发上限，请稍后再试。",
+      "dispatched": "koda: {command} 已启动（任务 {jobId}）。",
+      "refused:already_running": "koda: 未启动 {command} —— 此拉取请求或合并请求已有正在运行的任务。",
+      "refused:budget_paused": "koda: 未启动 {command} —— 此仓库或项目的预算已暂停。",
+      "failed:dispatch": "koda: {command} 因派发错误而无法启动。"
+    }
+  }
 }
