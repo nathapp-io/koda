@@ -3,7 +3,7 @@
   "feature": "pr-commands-and-review-fixes",
   "branchName": "feat/pr-commands-and-review-fixes",
   "createdAt": "2026-12-10T04:19:20.992Z",
-  "updatedAt": "2026-12-10T05:14:30.796Z",
+  "updatedAt": "2026-12-10T05:23:24.835Z",
   "userStories": [
     {
       "id": "US-001",
@@ -296,14 +296,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The gate and guarded disable mirror EnablerGate and disableAutoReviewIf rather than introducing a new policy mechanism; permission revocation and principal typing still require strict TDD."
+        "reasoning": "The gate and guarded disable mirror EnablerGate and disableAutoReviewIf rather than introducing a new policy mechanism; permission revocation and principal typing still require strict TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/reviews/enabler-gate.ts",
@@ -327,7 +330,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "ab59065332dd42108a2b1e786875c32a6e470036"
     },
     {
       "id": "US-006",
