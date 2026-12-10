@@ -18,6 +18,8 @@ describe('fleet admin handler gates', () => {
     { key: 'fleet.repo.delete', variant: 'rest:fleet-repos.delete', input: { id: 'r1' }, noBody: true, call: (repos: FleetReposController) => repos.remove('r1') },
     { key: 'fleet.repo.check', variant: 'rest:fleet-repos.check', input: { id: 'r1' }, noBody: false, call: (repos: FleetReposController) => repos.check('r1') },
     { key: 'fleet.repo.review.configure', variant: 'rest:fleet-repos.auto-review', input: { id: 'r1', patch: { enabled: false } }, noBody: false, call: (repos: FleetReposController) => repos.configureAutoReview('r1', { enabled: false }) },
+    // PR comment commands US-002: the per-repo switch is its own variant under the same review key.
+    { key: 'fleet.repo.review.configure', variant: 'rest:fleet-repos.comment-commands', input: { id: 'r1', patch: { enabled: true } }, noBody: false, call: (repos: FleetReposController) => repos.configureCommentCommands('r1', { enabled: true }) },
     {
       key: 'fleet.repo.rules.configure', variant: 'rest:fleet-repos.rule-override.set',
       input: { id: 'r1', body: { rules: [{ path: 'api.md', content: 'answer with the summary' }] } },
@@ -30,7 +32,7 @@ describe('fleet admin handler gates', () => {
   ];
   for (const c of cases) {
     it(`${c.key}: global gate, pending exception and executed response`, async () => {
-      const service = { create: vi.fn(), remove: vi.fn(), check: vi.fn(), configureAutoReview: vi.fn() };
+      const service = { create: vi.fn(), remove: vi.fn(), check: vi.fn(), configureAutoReview: vi.fn(), configureCommentCommands: vi.fn() };
       // The repo lookup the rule-override writes make before the gate: a repo that does not exist
       // is a 404, so the handler answers it before it can open an approval request.
       const lookup = { assertRepoExists: vi.fn() };

@@ -10074,6 +10074,79 @@
         ]
       }
     },
+    "/api/fleet/repos/{id}/comment-commands": {
+      "patch": {
+        "operationId": "FleetReposController_configureCommentCommands",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCommentCommandsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetRepoDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid: { enabled } is required and must be a boolean"
+          },
+          "403": {
+            "description": "fleet.repo.review.configure is missing globally"
+          },
+          "404": {
+            "description": "No such repo"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Configure PR comment commands for a registered repo (fleet.repo.review.configure, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/fleet/repos/{id}/fix-checks": {
       "patch": {
         "operationId": "FleetReposController_configureFixChecks",
@@ -25026,6 +25099,15 @@
             "type": "boolean",
             "description": "Allow FIX to push although the default branch is unprotected (override, default off)"
           },
+          "commentCommands": {
+            "type": "boolean",
+            "description": "Whether this repo accepts `/koda review` and `/koda fix` in its pull request comments (its own switch, default off)"
+          },
+          "commentCommandsEnabledAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When comment commands were switched on for this repo; null while the switch is off (ISO 8601)"
+          },
           "ruleOverride": {
             "nullable": true,
             "description": "The repo rule override summary, when the repo has one",
@@ -25071,7 +25153,8 @@
           "autoReviewMaxCostUsd",
           "gitlabWebhookSecretSet",
           "fixTrustDetectedChecks",
-          "fixAllowUnprotected"
+          "fixAllowUnprotected",
+          "commentCommands"
         ]
       },
       "RepoCheckResultDto": {
@@ -25155,6 +25238,18 @@
             "minimum": 1,
             "maximum": 1440,
             "description": "Minutes between backup passes; null follows the instance default"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "UpdateCommentCommandsDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether this repo accepts `/koda review` and `/koda fix` in its pull request comments, run as the principal who switches it on"
           }
         },
         "required": [

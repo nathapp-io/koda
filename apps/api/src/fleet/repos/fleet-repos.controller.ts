@@ -15,6 +15,7 @@ import { FleetRepoDto, RuleOverrideDto } from './dto/fleet-repo.dto';
 import { ListFleetReposQuery } from './dto/list-fleet-repos.query';
 import { RepoCheckResultDto } from './dto/repo-check-result.dto';
 import { UpdateAutoReviewDto } from './dto/update-auto-review.dto';
+import { UpdateCommentCommandsDto } from './dto/update-comment-commands.dto';
 import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
 import { assertRotationGiven, UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
@@ -132,6 +133,34 @@ export class FleetReposController {
     const outcome = await this.routeGate.run<FleetRepoDto>({
       key: 'fleet.repo.review.configure',
       variant: FLEET_REPO_ROUTE_VARIANTS.autoReview,
+      projectId: null,
+      input: { id, patch: dto },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
+  }
+
+  /**
+   * PR comment commands US-002: the repo's own comment-command switch — whether `/koda review` and
+   * `/koda fix` in a pull request comment are accepted here. Off by default, and its own switch: it
+   * never moves `autoReview`. It holds the same key as the auto-review write, because the permission
+   * that configures review for a repo configures its comment commands too, and enabling records the
+   * caller as the principal the commands will run on behalf of.
+   */
+  @Patch(':id/comment-commands')
+  @HttpCode(200)
+  @UseGuards(RequiresGuard)
+  @Requires('fleet.repo.review.configure')
+  @ApprovalGated()
+  @ApiOperation({ summary: 'Configure PR comment commands for a registered repo (fleet.repo.review.configure, global)' })
+  @ApiResponse({ status: 200, type: FleetRepoDto })
+  @ApiResponse({ status: 400, description: 'The body is not valid: { enabled } is required and must be a boolean' })
+  @ApiResponse({ status: 403, description: 'fleet.repo.review.configure is missing globally' })
+  @ApiResponse({ status: 404, description: 'No such repo' })
+  async configureCommentCommands(@Param('id') id: string, @Body() dto: UpdateCommentCommandsDto) {
+    const outcome = await this.routeGate.run<FleetRepoDto>({
+      key: 'fleet.repo.review.configure',
+      variant: FLEET_REPO_ROUTE_VARIANTS.commentCommands,
       projectId: null,
       input: { id, patch: dto },
     });

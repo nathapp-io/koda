@@ -14,6 +14,8 @@ describe('FleetRepoRouteCommands', () => {
   const fixPatch = { trustDetectedChecks: true };
   /** The fix-unprotected route's `{ id, patch }` frozen input. */
   const unprotectedPatch = { allowUnprotected: true };
+  /** The comment-commands route's `{ id, patch }` frozen input (US-002). */
+  const commentCommandsPatch = { enabled: true };
   /** The rule-override set route's `{ id, body }` frozen input (US-007). */
   const ruleBody = { rules: [{ path: 'api.md', content: 'answer with the summary' }], rulesMode: 'merge' };
   /** The GitLab credential rotation route's `{ id, patch }` frozen input (US-005). */
@@ -32,6 +34,8 @@ describe('FleetRepoRouteCommands', () => {
       configureAutoReview: vi.fn().mockResolvedValue(result),
       configureFixChecks: vi.fn().mockResolvedValue(result),
       configureFixUnprotected: vi.fn().mockResolvedValue(result),
+      // US-002: the per-repo comment-command switch.
+      configureCommentCommands: vi.fn().mockResolvedValue(result),
       setRuleOverride: vi.fn().mockResolvedValue(result),
       clearRuleOverride: vi.fn().mockResolvedValue(result),
       rotateGitlabCredentials: vi.fn().mockResolvedValue(result),
@@ -68,6 +72,11 @@ describe('FleetRepoRouteCommands', () => {
       action: 'fixUnprotected', key: 'fleet.repo.fix.unprotected', variant: 'rest:fleet-repos.fix-unprotected',
       raw: { id: 'r1', patch: { ...unprotectedPatch, extra: 1 } }, parsed: { id: 'r1', patch: unprotectedPatch },
     },
+    // US-002: the per-repo comment-command switch, its own variant of the review key.
+    {
+      action: 'commentCommands', key: 'fleet.repo.review.configure', variant: 'rest:fleet-repos.comment-commands',
+      raw: { id: 'r1', patch: { ...commentCommandsPatch, extra: 1 } }, parsed: { id: 'r1', patch: commentCommandsPatch },
+    },
     {
       action: 'ruleOverrideSet', key: 'fleet.repo.rules.configure', variant: 'rest:fleet-repos.rule-override.set',
       raw: { id: 'r1', body: ruleBody }, parsed: { id: 'r1', body: ruleBody },
@@ -97,6 +106,7 @@ describe('FleetRepoRouteCommands', () => {
     ...(action === 'autoReview' ? [{ id: 'r1' }, { id: 'r1', patch: { enabled: 'yes' } }] : []),
     ...(action === 'fixChecks' ? [{ id: 'r1' }, { id: 'r1', patch: { trustDetectedChecks: 'yes' } }] : []),
     ...(action === 'fixUnprotected' ? [{ id: 'r1' }, { id: 'r1', patch: { allowUnprotected: 'yes' } }] : []),
+    ...(action === 'commentCommands' ? [{ id: 'r1' }, { id: 'r1', patch: { enabled: 'yes' } }] : []),
     ...(action === 'ruleOverrideSet' ? [{ id: 'r1' }, { id: 'r1', body: { rules: 'nope' } }] : []),
     ...(action === 'gitlabCredentials' ? [{ id: 'r1', patch: { writeToken: 5 } }, { id: 'r1', patch: { confirmBotAccount: 'yes' } }] : []),
     ...(action === 'reviewSettings'
@@ -104,9 +114,9 @@ describe('FleetRepoRouteCommands', () => {
       : []),
   ];
 
-  it('AC-12: registers the eleven matching variants', () => {
+  it('AC-12: registers the twelve matching variants', () => {
     const { registry } = build();
-    expect(Object.values(FLEET_REPO_ROUTE_VARIANTS)).toHaveLength(11);
+    expect(Object.values(FLEET_REPO_ROUTE_VARIANTS)).toHaveLength(12);
     for (const { action, key, variant } of cases) {
       expect(registry.get(key, FLEET_REPO_ROUTE_VARIANTS[action])).toMatchObject({ key, variant });
     }
@@ -211,6 +221,7 @@ describe('FleetRepoRouteCommands', () => {
       if (action === 'autoReview') expect(repos.configureAutoReview).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', patch);
       if (action === 'fixChecks') expect(repos.configureFixChecks).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', fixPatch);
       if (action === 'fixUnprotected') expect(repos.configureFixUnprotected).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', unprotectedPatch);
+      if (action === 'commentCommands') expect(repos.configureCommentCommands).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', commentCommandsPatch);
       if (action === 'ruleOverrideSet') expect(repos.setRuleOverride).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1', ruleBody);
       if (action === 'ruleOverrideClear') expect(repos.clearRuleOverride).toHaveBeenCalledExactlyOnceWith({ id: 'a1' }, 'r1');
       if (action === 'gitlabCredentials') expect(repos.rotateGitlabCredentials).toHaveBeenCalledExactlyOnceWith('r1', credentialsPatch);

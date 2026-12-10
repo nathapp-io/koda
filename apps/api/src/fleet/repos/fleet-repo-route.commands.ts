@@ -12,6 +12,7 @@ import { FleetRepoDto } from './dto/fleet-repo.dto';
 import { FleetReviewSettingsDto, UpdateReviewSettingsDto } from './dto/review-settings.dto';
 import { RepoCheckResultDto } from './dto/repo-check-result.dto';
 import { UpdateAutoReviewDto } from './dto/update-auto-review.dto';
+import { UpdateCommentCommandsDto } from './dto/update-comment-commands.dto';
 import { UpdateFixChecksDto } from './dto/update-fix-checks.dto';
 import { UpdateFixUnprotectedDto } from './dto/update-fix-unprotected.dto';
 import { UpdateGitlabCredentialsDto } from './dto/update-gitlab-credentials.dto';
@@ -23,6 +24,8 @@ export const FLEET_REPO_ROUTE_VARIANTS = {
   delete: 'rest:fleet-repos.delete',
   check: 'rest:fleet-repos.check',
   autoReview: 'rest:fleet-repos.auto-review',
+  /** US-002 (PR comment commands): the repo's own comment-command switch. */
+  commentCommands: 'rest:fleet-repos.comment-commands',
   fixChecks: 'rest:fleet-repos.fix-checks',
   fixUnprotected: 'rest:fleet-repos.fix-unprotected',
   gitlabCredentials: 'rest:fleet-repos.gitlab-credentials',
@@ -47,6 +50,12 @@ interface ReviewSettingsInput {
 interface AutoReviewInput {
   id: string;
   patch: UpdateAutoReviewDto;
+}
+
+/** The same `{ id, patch }` shape for the comment-command switch (PR comment commands US-002). */
+interface CommentCommandsInput {
+  id: string;
+  patch: UpdateCommentCommandsDto;
 }
 
 /** The same `{ id, patch }` shape for the fix-checks route (fleet FIX US-001). */
@@ -123,6 +132,18 @@ export class FleetRepoRouteCommands implements OnModuleInit {
         return { id, patch: parseBody(UpdateAutoReviewDto, (input as { patch?: unknown }).patch) };
       },
       run: (principal, input) => this.repos.configureAutoReview(principal, input.id, input.patch),
+      toResult: (result) => result,
+    }, this.loader));
+    // PR comment commands US-002: the repo's own comment-command switch. It holds the same key as the
+    // auto-review write — the permission that configures review for a repo configures its comment
+    // commands too — under its own variant, so an approval frozen for one never runs the other.
+    this.commands.register(routeCommand<CommentCommandsInput, FleetRepoDto>({
+      key: 'fleet.repo.review.configure', variant: FLEET_REPO_ROUTE_VARIANTS.commentCommands,
+      parse: (input) => {
+        const { id } = parseRouteInput(input, ['id']);
+        return { id, patch: parseBody(UpdateCommentCommandsDto, (input as { patch?: unknown }).patch) };
+      },
+      run: (principal, input) => this.repos.configureCommentCommands(principal, input.id, input.patch),
       toResult: (result) => result,
     }, this.loader));
     this.commands.register(routeCommand<FixChecksInput, FleetRepoDto>({
