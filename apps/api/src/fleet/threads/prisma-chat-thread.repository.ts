@@ -11,6 +11,7 @@ import { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { FLEET_CFG, fleetConfig } from '../../config/fleet.config';
 import { EMAIL_CFG, type IEmailConfig } from '../../config/email.config';
 import { buildThreadPrBody } from './thread-pr-body';
+import { buildMoveHandoff } from './thread-move-handoff';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { ForbiddenAppException, AppException, NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
@@ -1450,6 +1451,12 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     const backend = thread.backend as unknown as ThreadBackend;
     const target = await this.jobTargetFor(thread, repoContext);
     const previousSession = action === 'SESSION' ? await this.prisma.client.fleetThreadTurn.findFirst({ where: { threadId: thread.id, action: 'SESSION' }, select: { jobId: true } }) : null;
+    const fresh = action === 'SESSION' && previousSession !== null && thread.runnerId === null;
+    const instructions = fresh
+      ? `${target.instructions}\n\n${buildMoveHandoff(await this.prisma.client.chatMessage.findMany({
+        where: { threadId: thread.id }, orderBy: { seq: 'desc' }, select: { role: true, status: true, content: true },
+      }))}`
+      : target.instructions;
     const remaining = new Prisma.Decimal(thread.maxCostUsd).minus(cappedSpendUsd(thread.costUsd, thread.estimatedCostUsd));
     let job;
     try {
@@ -1464,10 +1471,10 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       throw error;
     }
     await this.prisma.client.fleetThreadTurn.create({ data: {
-      jobId: job.id, threadId: thread.id, action, initialMessageId: message?.id ?? null, instructions: target.instructions,
+      jobId: job.id, threadId: thread.id, action, initialMessageId: message?.id ?? null, instructions,
       backend: backend as Prisma.InputJsonValue, skills: skills as unknown as Prisma.InputJsonValue,
       mode: thread.mode,
-      resume: action === 'SESSION' && previousSession !== null,
+      resume: action === 'SESSION' && previousSession !== null && !fresh,
       ...(action === 'PUBLISH' && publishPr ? { openPr: true, prBody: publishPr.prBody } : {}),
     } });
     return job;

@@ -16,6 +16,7 @@ import { bootHttpApp, data } from '../../helpers/http-app';
 import { enrollRunner, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { expectBindingOnlyFixtures, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { putThreadLines } from '../../helpers/thread-fixtures';
+import { buildMoveHandoff } from '../../../src/fleet/threads/thread-move-handoff';
 import { expectGuardActive, fixtureDb } from '../../helpers/action-context';
 
 // The nax sandbox withholds host Postgres/Docker.
@@ -251,6 +252,25 @@ describeIntegration('fleet project thread send (PG, US-004)', () => {
       .post(`/api/projects/${project.slug}/threads/${threadId}/end-session`).set(asDev()).send()));
     expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
     expect(await prisma.fleetCommand.count({ where: { jobId: job.id, leaseEpoch: 1, type: 'THREAD_CLOSE' } })).toBe(2);
+  });
+
+  it('US-013 AC-8/AC-9/AC-10: an unpinned thread with session history starts fresh with a bounded handoff', async () => {
+    const project = await seedTwoRepoProject();
+    const threadId = await createProjectThread(project.slug, 'Moved thread');
+    await send(project.slug, threadId, `move-first-${++seq}`).expect(201);
+    const firstJob = await prisma.fleetJob.findFirstOrThrow({ where: { threadId, command: 'THREAD' } });
+    const firstTurn = await prisma.fleetThreadTurn.findUniqueOrThrow({ where: { jobId: firstJob.id } });
+    await prisma.chatMessage.updateMany({ where: { threadId, status: 'pending' }, data: { status: 'complete' } });
+    await prisma.fleetJob.update({ where: { id: firstJob.id }, data: { state: 'COMPLETED', finishedAt: new Date() } });
+    await prisma.chatThread.update({ where: { id: threadId }, data: { runnerId: null } });
+
+    await send(project.slug, threadId, `move-second-${++seq}`).expect(201);
+    const nextJob = await prisma.fleetJob.findFirstOrThrow({ where: { threadId, command: 'THREAD', id: { not: firstJob.id } } });
+    const nextTurn = await prisma.fleetThreadTurn.findUniqueOrThrow({ where: { jobId: nextJob.id } });
+    const messages = await prisma.chatMessage.findMany({ where: { threadId }, orderBy: { seq: 'desc' }, select: { role: true, status: true, content: true } });
+    expect(nextTurn.resume).toBe(false);
+    expect(nextTurn.instructions).toBe(`${firstTurn.instructions}\n\n${buildMoveHandoff(messages)}`);
+    expect(nextJob.pinnedRunnerId).toBeNull();
   });
 
   it('AC-14: a REPO send still creates a THREAD job on the thread repo', async () => {
