@@ -17,6 +17,9 @@ import type { PrCommandDelivery } from './pr-command';
 import { effectiveReviewTiming } from './review-timing';
 import { safeEqualSecret } from './review-webhook-signature';
 
+/** FleetPrCommand.prNumber is stored as a PostgreSQL/Prisma Int. */
+const MAX_PR_NUMBER = 2_147_483_647;
+
 /** The `merge_request` actions that mean "there may be a new head to review". */
 const REVIEWED_ACTIONS: ReadonlySet<string> = new Set(['open', 'reopen']);
 
@@ -82,7 +85,7 @@ function prCommandDeliveryOf(payload: Record<string, unknown>, repoId: string): 
   const body = attributes?.['note'];
   const authorLogin = user?.['username'];
   if (attributes?.['noteable_type'] !== 'MergeRequest') return null;
-  if (typeof iid !== 'number' || !Number.isSafeInteger(iid) || iid < 1) return null;
+  if (typeof iid !== 'number' || !Number.isSafeInteger(iid) || iid < 1 || iid > MAX_PR_NUMBER) return null;
   if (typeof commentId !== 'number' || !Number.isSafeInteger(commentId)) return null;
   if (typeof body !== 'string' || body.length === 0) return null;
   if (typeof authorLogin !== 'string' || authorLogin.length === 0) return null;

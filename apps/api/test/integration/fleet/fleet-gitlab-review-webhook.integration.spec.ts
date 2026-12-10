@@ -207,6 +207,13 @@ describeIntegration('GitLab review webhook (PG)', () => {
     expect(acceptSpy).not.toHaveBeenCalled();
   });
 
+  it('AC-8: a note with a merge-request IID above the Prisma Int range is accepted without command acceptance', async () => {
+    const repo = await gitlabRepo();
+    const response = await noteDelivery(repo.id, repo.secret, { merge_request: { iid: 2_147_483_648 } });
+    expect(response.status).toBe(202);
+    expect(acceptSpy).not.toHaveBeenCalled();
+  });
+
   it('AC-8: a note without merge_request.iid is accepted without command acceptance', async () => {
     const repo = await gitlabRepo();
     const response = await noteDelivery(repo.id, repo.secret, { merge_request: {} });
