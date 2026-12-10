@@ -10,6 +10,7 @@ export type AutoReviewBody = ({ enabled: false } | { enabled: true; profiles?: s
 export type GitlabWebhookSecretResult = { url: string; secret: string } | ApprovalRequestSummary
 export type AutoReviewResult = { kind: 'saved'; repo: FleetRepo } | { kind: 'pending'; request: ApprovalRequestSummary }
 export type RuleOverrideResult = AutoReviewResult
+export type CommentCommandsResult = AutoReviewResult
 export type ReviewSettingsResult = { kind: 'saved'; settings: FleetReviewSettings } | { kind: 'pending'; request: ApprovalRequestSummary }
 
 export type RepoCheckState =
@@ -120,6 +121,13 @@ export function useFleetRepos() {
     return { kind: 'saved', repo: data }
   }
 
+  async function setCommentCommands(id: string, body: { enabled: boolean }): Promise<CommentCommandsResult> {
+    const data = await $api.patch<FleetRepo | ApprovalRequestSummary>(apiPath`/fleet/repos/${id}/comment-commands`, body)
+    if ('permissionKey' in data) return { kind: 'pending', request: data }
+    repos.value = repos.value.map((repo) => repo.id === id ? data : repo)
+    return { kind: 'saved', repo: data }
+  }
+
   async function setFixUnprotected(id: string, body: { allowUnprotected: boolean }): Promise<AutoReviewResult> {
     const data = await $api.patch<FleetRepo | ApprovalRequestSummary>(apiPath`/fleet/repos/${id}/fix-unprotected`, body)
     if ('permissionKey' in data) return { kind: 'pending', request: data }
@@ -152,5 +160,5 @@ export function useFleetRepos() {
     checks.value = Object.fromEntries(Object.entries(checks.value).filter(([key]) => key !== id))
   }
 
-  return { repos, hasMore, pending, checks, projects, load, loadProjects, check, checkAll, create, rotateGitlabCredentials, createGitlabWebhookSecret, getReviewSettings, setReviewSettings, setAutoReview, setFixChecks, setFixUnprotected, getRuleOverride, setRuleOverride, clearRuleOverride, remove }
+  return { repos, hasMore, pending, checks, projects, load, loadProjects, check, checkAll, create, rotateGitlabCredentials, createGitlabWebhookSecret, getReviewSettings, setReviewSettings, setAutoReview, setFixChecks, setFixUnprotected, setCommentCommands, getRuleOverride, setRuleOverride, clearRuleOverride, remove }
 }

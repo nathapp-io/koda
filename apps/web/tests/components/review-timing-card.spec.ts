@@ -32,6 +32,22 @@ describe('ReviewTimingCard', () => {
     app.unmount()
   })
 
+  test('AC-8: GitHub webhook URL is copyable text, not a link', () => {
+    const url = 'https://hooks.example/api/fleet/webhooks/github'
+    const { app } = mount({ value: { ...settings, githubWebhookUrl: url } })
+    expect(app.find('a[href]')).toHaveLength(0)
+    expect(app.text()).toContain(url)
+    expect(app.find('[data-testid="copy-github-webhook-url"]')).toHaveLength(1)
+    app.unmount()
+  })
+
+  test('AC-9: review timing controls are disabled without permission', () => {
+    const { app } = mount({ permitted: false })
+    expect(app.find('input').filter((node) => node.props.type === 'radio').every((node) => node.props.disabled === true)).toBe(true)
+    expect(app.find('input').find((node) => node.props.type === 'number')?.props.disabled).toBe(true)
+    app.unmount()
+  })
+
   test('AC-3: displays the configured GitHub webhook URL', () => {
     const { app } = mount({ value: { ...settings, githubWebhookUrl: 'https://hooks.example/api/fleet/webhooks/github' } })
     expect(app.text()).toContain('https://hooks.example/api/fleet/webhooks/github')

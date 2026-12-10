@@ -21,6 +21,17 @@ watch(() => props.reviewSettings, (settings) => {
   minutes.value = String(settings.intervalMinutes)
 })
 
+async function copyGithubWebhookUrl(): Promise<void> {
+  if (!props.reviewSettings.githubWebhookUrl) return
+  try {
+    await navigator.clipboard.writeText(props.reviewSettings.githubWebhookUrl)
+    notice.value = t('fleet.repos.reviewTiming.urlCopied')
+    error.value = ''
+  } catch (err: unknown) {
+    error.value = extractApiError(err)
+  }
+}
+
 async function save(): Promise<void> {
   error.value = ''
   notice.value = ''
@@ -51,13 +62,13 @@ async function save(): Promise<void> {
     <fieldset class="space-y-3">
       <legend class="sr-only">{{ t('fleet.repos.reviewTiming.title') }}</legend>
       <label class="flex items-center gap-2 text-sm">
-        <input type="radio" value="interval" name="review-trigger" :checked="trigger === 'interval'" class="accent-primary" @change="trigger = 'interval'">
+        <input type="radio" value="interval" name="review-trigger" :checked="trigger === 'interval'" :disabled="!allowed || saving" class="accent-primary" @change="trigger = 'interval'">
         <span>{{ t('fleet.repos.reviewTiming.every') }}</span>
-        <input :value="minutes" type="number" min="1" max="1440" step="1" :aria-label="t('fleet.repos.reviewTiming.minutes')" class="h-9 w-24 rounded-md border border-input bg-background px-3 text-sm" @input="minutes = ($event.target as HTMLInputElement).value">
+        <input :value="minutes" type="number" min="1" max="1440" step="1" :disabled="!allowed || saving" :aria-label="t('fleet.repos.reviewTiming.minutes')" class="h-9 w-24 rounded-md border border-input bg-background px-3 text-sm" @input="minutes = ($event.target as HTMLInputElement).value">
         <span>{{ t('fleet.repos.reviewTiming.minutes') }}</span>
       </label>
       <label class="flex items-center gap-2 text-sm">
-        <input type="radio" value="instant" name="review-trigger" :checked="trigger === 'instant'" class="accent-primary" @change="trigger = 'instant'">
+        <input type="radio" value="instant" name="review-trigger" :checked="trigger === 'instant'" :disabled="!allowed || saving" class="accent-primary" @change="trigger = 'instant'">
         <span>{{ t('fleet.repos.reviewTiming.instant') }}</span>
       </label>
       <p v-if="trigger === 'instant'" class="pl-6 text-sm text-muted-foreground">{{ t('fleet.repos.reviewTiming.backup', { minutes: reviewSettings.intervalMinutes }) }}</p>
@@ -66,7 +77,7 @@ async function save(): Promise<void> {
     <p v-if="notice" role="status" class="text-sm text-muted-foreground">{{ notice }}</p>
     <div class="space-y-2 text-sm text-muted-foreground">
       <div v-if="reviewSettings.githubWebhookUrl">
-        <p><span class="font-medium text-foreground">{{ t('fleet.repos.reviewTiming.githubUrl') }}:</span> <a :href="reviewSettings.githubWebhookUrl" class="break-all underline">{{ reviewSettings.githubWebhookUrl }}</a></p>
+        <p class="flex flex-wrap items-center gap-2"><span class="font-medium text-foreground">{{ t('fleet.repos.reviewTiming.githubUrl') }}:</span> <span class="break-all" data-testid="github-webhook-url">{{ reviewSettings.githubWebhookUrl }}</span><Button type="button" size="sm" variant="outline" data-testid="copy-github-webhook-url" @click="copyGithubWebhookUrl">{{ t('fleet.repos.reviewTiming.copyUrl') }}</Button></p>
         <p>{{ t('fleet.repos.reviewTiming.githubEvents') }}</p>
       </div>
       <p v-if="!reviewSettings.githubWebhookConfigured">{{ t('fleet.repos.reviewTiming.githubSecret') }}</p>

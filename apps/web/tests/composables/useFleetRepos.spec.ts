@@ -129,6 +129,23 @@ describe('useFleetRepos', () => {
     expect(fleet.repos.value[0]).toEqual(saved)
   })
 
+  test('setCommentCommands PATCHes the opt-in endpoint and handles pending and saved replies', async () => {
+    const original = { ...repo('a'), commentCommands: false }
+    const saved = { ...original, commentCommands: true, commentCommandsEnabledAt: '2026-12-10T12:30:00.000Z' }
+    const approval = { id: 'ap-comment', permissionKey: 'fleet.repo.review.configure' }
+    const patch = jest.fn().mockResolvedValueOnce(approval).mockResolvedValueOnce(saved)
+    withApi({ get: jest.fn(async () => pageOf([original])), patch })
+    const { useFleetRepos } = await import(composablePath)
+    const fleet = useFleetRepos()
+    await fleet.load()
+
+    expect(await fleet.setCommentCommands('a', { enabled: true })).toEqual({ kind: 'pending', request: approval })
+    expect(fleet.repos.value[0]).toEqual(original)
+    expect(await fleet.setCommentCommands('a', { enabled: true })).toEqual({ kind: 'saved', repo: saved })
+    expect(patch).toHaveBeenNthCalledWith(1, '/fleet/repos/a/comment-commands', { enabled: true })
+    expect(fleet.repos.value[0]).toEqual(saved)
+  })
+
   test('setFixChecks returns a pending request without changing repos, then saves and replaces the repo', async () => {
     const original = { ...repo('a'), fixTrustDetectedChecks: false }
     const approval = { id: 'ap2', permissionKey: 'fleet.repo.review.configure' }
