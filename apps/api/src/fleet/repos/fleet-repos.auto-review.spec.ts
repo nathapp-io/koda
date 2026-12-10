@@ -188,6 +188,40 @@ describe('FleetReposService.configureAutoReview', () => {
     expect(events).toEqual(['begin', 'update', 'audit', 'end']);
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ key: 'fleet.repo.review.configure', resourceId: 'r1' }));
   });
+
+  /**
+   * US-009 (REVIEW-ENH-2): a bare `enabled` says nothing an auditor can use. The summary names the timing the
+   * write asked for — the trigger and the interval it named — and `default` for either it left alone, so the
+   * entry answers "reviewed instantly" or "every 30 minutes" without a second read.
+   */
+  describe('US-009 AC-8/AC-9: the enabled audit summary carries the timing', () => {
+    const summary = () => audit.record.mock.calls[0][0].summary as string;
+
+    it('AC-8: names the instant trigger and the default interval', async () => {
+      await configure(true, { trigger: 'instant' });
+      expect(summary()).toBe('enabled; trigger=instant; intervalMinutes=default');
+    });
+
+    it('AC-9: names the default trigger and the interval it stored', async () => {
+      repo.lockById.mockResolvedValue(row({ autoReviewTrigger: 'interval' }));
+      await configure(true, { intervalMinutes: 30 });
+      expect(summary()).toBe('enabled; trigger=default; intervalMinutes=30');
+    });
+
+    it('names an interval trigger and its minutes', async () => {
+      await configure(true, { trigger: 'interval', intervalMinutes: 15 });
+      expect(summary()).toBe('enabled; trigger=interval; intervalMinutes=15');
+    });
+
+    it('answers the bare default timing when the write names none, and disabled stays disabled', async () => {
+      await configure(true);
+      expect(summary()).toBe('enabled; trigger=default; intervalMinutes=default');
+
+      audit.record.mockClear();
+      await configure(false);
+      expect(summary()).toBe('disabled');
+    });
+  });
 });
 
 describe('UpdateAutoReviewDto validation', () => {

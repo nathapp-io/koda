@@ -278,7 +278,10 @@ export class FleetReposService {
       }
 
       const updated = await this.repo.updateAutoReview(id, patch);
-      await this.audit.record({ key: 'fleet.repo.review.configure', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId, summary: dto.enabled ? 'enabled' : 'disabled' });
+      await this.audit.record({
+        key: 'fleet.repo.review.configure', resourceType: 'fleet-repo', resourceId: id, projectId: row.projectId,
+        summary: dto.enabled ? enabledAutoReviewSummary(patch) : 'disabled',
+      });
       return FleetRepoDto.from(updated);
     });
   }
@@ -773,9 +776,13 @@ export class FleetReposService {
    * event carries, which resolves to one), and the per-repo step needs the whole row — provider, installation,
    * the stored enabler and the review profiles — so the read is the same full record a listing answers. Null
    * when no such repo exists.
+   *
+   * US-009 (REVIEW-BUG-4): the read is the live-project one, so a repo whose project was soft-deleted answers
+   * null — nothing dispatches into a deleted project, and a delivery that names one authenticates against
+   * nothing. It is the same rule the comment-command path takes through `findCommentCommandRepo`.
    */
   async findAutoReviewRepo(id: string): Promise<FleetRepoRecord | null> {
-    return this.repo.findById(id);
+    return this.repo.findByIdWithLiveProject(id);
   }
 
   /**
@@ -965,6 +972,18 @@ export class FleetReposService {
 /** A repo row without its credential summary: the summary is not part of the row's identity. */
 function withoutCredential(row: FleetRepoRecord | null): FleetRepoRecord | null {
   return row === null ? null : { ...row, gitlabCredential: undefined };
+}
+
+/**
+ * US-009 (REVIEW-ENH-2): the audit summary of an auto-review enablement, naming the timing the write asked
+ * for — the trigger and the interval it named, `default` for either it left to the instance setting. It is
+ * read from the patch, which is the write's own decision: a body that names no trigger keeps whatever the repo
+ * stores, so the summary says nothing it did not choose. `disabled` is the whole summary of a turn-off.
+ */
+function enabledAutoReviewSummary(patch: AutoReviewPatch): string {
+  const trigger = patch.autoReviewTrigger ?? 'default';
+  const intervalMinutes = patch.autoReviewIntervalMinutes ?? 'default';
+  return `enabled; trigger=${trigger}; intervalMinutes=${intervalMinutes}`;
 }
 
 /**

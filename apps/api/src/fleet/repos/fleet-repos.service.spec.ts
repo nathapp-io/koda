@@ -18,7 +18,7 @@ vi.mock('node:dns', async (importOriginal) => {
 });
 
 describe('FleetReposService', () => {
-  const repo = { findProject: vi.fn(), create: vi.fn(), findById: vi.fn(), findPage: vi.fn(), findDueAutoReviewPage: vi.fn(), markAutoReviewPolled: vi.fn(), delete: vi.fn(), lockForDelete: vi.fn(), countUnfinishedJobs: vi.fn(), findGitLabByRemote: vi.fn(), captureCleanupTargets: vi.fn() };
+  const repo = { findProject: vi.fn(), create: vi.fn(), findById: vi.fn(), findByIdWithLiveProject: vi.fn(), findPage: vi.fn(), findDueAutoReviewPage: vi.fn(), markAutoReviewPolled: vi.fn(), delete: vi.fn(), lockForDelete: vi.fn(), countUnfinishedJobs: vi.fn(), findGitLabByRemote: vi.fn(), captureCleanupTargets: vi.fn() };
   const github = { verifyRepo: vi.fn() };
   const gitlab = { getTokenSelf: vi.fn(), getCurrentUser: vi.fn(), findProject: vi.fn() };
   /** US-004: the per-repo credential store replaces the old project-wide token source. */
@@ -117,13 +117,18 @@ describe('FleetReposService', () => {
     expect(repo.markAutoReviewPolled).toHaveBeenCalledWith('fr1', at);
   });
 
-  it('US-004: answers the repo’s full record, or null for an unknown repo, for the instant path', async () => {
+  /**
+   * US-002 modelled the live-project read for the comment-command path; US-009 (REVIEW-BUG-4) makes the
+   * instant review path use it too, so a repo whose project was soft-deleted answers null and nothing
+   * dispatches into a deleted project.
+   */
+  it('US-009 AC-1: answers the repo’s full record only while its project is live, or null otherwise', async () => {
     const row = created();
-    repo.findById.mockResolvedValue(row);
+    repo.findByIdWithLiveProject.mockResolvedValue(row);
     await expect(make().findAutoReviewRepo('fr1')).resolves.toBe(row);
-    expect(repo.findById).toHaveBeenCalledWith('fr1');
+    expect(repo.findByIdWithLiveProject).toHaveBeenCalledWith('fr1');
 
-    repo.findById.mockResolvedValue(null);
+    repo.findByIdWithLiveProject.mockResolvedValue(null);
     await expect(make().findAutoReviewRepo('nope')).resolves.toBeNull();
   });
 

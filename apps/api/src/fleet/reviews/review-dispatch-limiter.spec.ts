@@ -89,6 +89,7 @@ describe('ReviewDispatchLimiter', () => {
 describe('reviewSleep', () => {
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('resolves after the given delay', async () => {
@@ -103,5 +104,68 @@ describe('reviewSleep', () => {
 
     await vi.advanceTimersByTimeAsync(1);
     await expect(slept).resolves.toBeUndefined();
+  });
+
+  /**
+   * US-009 (REVIEW-MEM-1) AC-10: the wait is what the pass is doing when the application shuts down, so it has to
+   * end on the signal instead of running out its 10 s.
+   */
+  it('AC-10: an aborted signal resolves the wait within one tick, and clears the timer', async () => {
+    const controller = new AbortController();
+    const clear = vi.spyOn(globalThis, 'clearTimeout');
+    const slept = reviewSleep(10_000, controller.signal);
+    let resolved = false;
+    void slept.then(() => { resolved = true; });
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+
+    controller.abort();
+    await Promise.resolve();
+
+    expect(resolved).toBe(true);
+    await expect(slept).resolves.toBeUndefined();
+    expect(clear).toHaveBeenCalledWith(expect.anything());
+  });
+
+  it('AC-10: a signal that is already aborted answers at once', async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(reviewSleep(10_000, controller.signal)).resolves.toBeUndefined();
+  });
+
+  /** AC-10: the listener is taken off however the wait settles, so a reused signal does not collect them. */
+  it('AC-10: removes its abort listener when the wait settles, and when the signal ends it', async () => {
+    const aborted = new AbortController();
+    const abortedListener = vi.spyOn(aborted.signal, 'removeEventListener');
+    const abortedSleep = reviewSleep(10_000, aborted.signal);
+    aborted.abort();
+    await abortedSleep;
+    expect(abortedListener).toHaveBeenCalledWith('abort', expect.any(Function));
+
+    vi.useFakeTimers();
+    const elapsed = new AbortController();
+    const elapsedListener = vi.spyOn(elapsed.signal, 'removeEventListener');
+    const elapsedSleep = reviewSleep(10_000, elapsed.signal);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await elapsedSleep;
+    expect(elapsedListener).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
+
+  /**
+   * US-009 AC-11: the timer a re-list waits on must not be a reason the process stays alive — an unref'd timer
+   * lets a shutting-down API exit instead of waiting out a re-list nobody wants any more.
+   */
+  it('AC-11: the timer it creates does not hold the process open', () => {
+    const setTimer = vi.spyOn(globalThis, 'setTimeout');
+    const slept = reviewSleep(10_000);
+
+    const timer = setTimer.mock.results[0]?.value as { hasRef: () => boolean };
+    expect(typeof timer.hasRef).toBe('function');
+    expect(timer.hasRef()).toBe(false);
+
+    // Nothing waits for this sleep: clear the timer rather than leave it for the rest of the file.
+    clearTimeout(timer as unknown as ReturnType<typeof setTimeout>);
+    void slept;
   });
 });

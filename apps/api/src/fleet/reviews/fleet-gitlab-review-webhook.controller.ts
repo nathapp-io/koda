@@ -26,6 +26,14 @@ const REVIEWED_ACTIONS: ReadonlySet<string> = new Set(['open', 'reopen']);
 /** The system component id: the second segment of `system.pr-review.dispatch` (action-context rule). */
 const COMPONENT = 'pr-review';
 
+/**
+ * The fixed secret an unauthenticated delivery is compared against (US-009, REVIEW-SEC-1). A repo that does not
+ * exist, or is not a GitLab row, cannot offer the secret the delivery claims to carry, so the comparison would
+ * otherwise be skipped entirely — and a caller who times the answer could tell "no such repo" from "wrong
+ * token". No repo stores this value, so the comparison always refuses; only its cost matters.
+ */
+const DUMMY_WEBHOOK_SECRET = 'koda-fleet-gitlab-webhook-no-such-secret';
+
 /** The ack of an accepted delivery. */
 interface WebhookAck {
   received: boolean;
@@ -206,16 +214,29 @@ export class FleetGitlabReviewWebhookController {
   }
 
   /**
-   * The repo this delivery belongs to, or a 401. Every way of failing to authenticate is the same
-   * answer, in the same order: the row has to be a GitLab one, its stored secret has to decrypt, and
-   * the header has to be that secret.
+   * The repo this delivery belongs to, or a 401. Every way of failing to authenticate is the same answer, in
+   * the same order: the row has to be a GitLab one, its stored secret has to decrypt, and the header has to be
+   * that secret.
+   *
+   * US-009 (REVIEW-SEC-1): every refusal also makes one constant-time comparison, against the repo's secret when
+   * there is one and against a fixed dummy secret when there is not, so no refusal is measurably cheaper than
+   * another. A caller cannot learn which repo ids exist, or which of them are GitLab rows, by timing the 401.
    */
   private async authenticatedRepo(repoId: string, token: string | undefined): Promise<FleetRepoRecord> {
     const repo = await this.repos.findAutoReviewRepo(repoId);
-    if (repo === null || repo.provider !== 'gitlab') throw new AuthException({}, 'fleet.gitlabWebhook');
+    if (repo === null || repo.provider !== 'gitlab') throw this.refuse(token);
     const secret = await this.credentials.readWebhookSecret(repo.id);
-    if (secret === null) throw new AuthException({}, 'fleet.gitlabWebhook');
-    if (token === undefined || !safeEqualSecret(secret, token)) throw new AuthException({}, 'fleet.gitlabWebhook');
+    if (secret === null) throw this.refuse(token);
+    // The comparison is made whatever the header holds — an absent one is compared as the empty string — so
+    // "no header" and "wrong header" cost the same.
+    const matches = safeEqualSecret(secret, token ?? '');
+    if (!matches || token === undefined) throw new AuthException({}, 'fleet.gitlabWebhook');
     return repo;
+  }
+
+  /** The one 401 of a delivery that does not authenticate, after the comparison every such refusal makes. */
+  private refuse(token: string | undefined): AuthException {
+    safeEqualSecret(DUMMY_WEBHOOK_SECRET, token ?? '');
+    return new AuthException({}, 'fleet.gitlabWebhook');
   }
 }

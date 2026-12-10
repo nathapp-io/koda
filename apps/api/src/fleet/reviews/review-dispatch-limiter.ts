@@ -5,15 +5,39 @@ import { FLEET_CFG, type IFleetConfig } from '../../config/fleet.config';
 export const REVIEW_SLEEP_MS = 10_000;
 
 /** The sleep a re-list awaits: injected so a spec can answer at once (a real 10 s wait is a test hazard). */
-export type ReviewSleep = (ms: number) => Promise<void>;
+export type ReviewSleep = (ms: number, signal?: AbortSignal) => Promise<void>;
 
 /** The DI token of {@link ReviewSleep}. */
 export const REVIEW_SLEEP = Symbol('REVIEW_SLEEP');
 
-/** The production sleep: a promise that settles after `ms` milliseconds. */
-export const reviewSleep: ReviewSleep = (ms) =>
+/**
+ * The production sleep: a promise that settles after `ms` milliseconds.
+ *
+ * US-009 (REVIEW-MEM-1): two details make it safe for a wait the process may not want any more. The timer is
+ * unref'd, so a re-list in flight is never a reason the event loop stays alive. And a given signal ends the
+ * wait at once — an already-aborted one without creating a timer at all — which is how the pass's shutdown
+ * stops a 10 s re-list instead of waiting it out. The abort listener is removed however the wait settles, so a
+ * long-lived signal does not collect one listener per re-list.
+ */
+export const reviewSleep: ReviewSleep = (ms, signal) =>
   new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
+    if (signal?.aborted === true) {
+      resolve();
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (): void => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    const onAbort = (): void => {
+      if (timer !== undefined) clearTimeout(timer);
+      finish();
+    };
+    timer = setTimeout(finish, ms);
+    // A Node timer holds the event loop open; a wait nobody is waiting on must not.
+    (timer as { unref?: () => void }).unref?.();
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
 
 /**
