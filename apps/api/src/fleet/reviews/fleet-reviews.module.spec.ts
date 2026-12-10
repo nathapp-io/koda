@@ -7,6 +7,7 @@ import { FleetReposModule } from '../repos/fleet-repos.module';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import { FLEET_REPO_REPOSITORY } from '../repos/domain/fleet-repo.domain';
 import { EnablerGate } from './enabler-gate';
+import { CommentCommandEnablerGate } from './comment-command-enabler-gate';
 import { FLEET_PR_REVIEW_REPOSITORY, type IFleetPrReviewRepository } from './domain/fleet-pr-review.domain';
 import { FleetPrReviewPass } from './fleet-pr-review.pass';
 import { FleetPrReviewPoller } from './fleet-pr-review.poller';
@@ -75,6 +76,16 @@ describe('FleetReviewsModule', () => {
     module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
 
     expect(module.get(FleetPrReviewPoller)).toBeInstanceOf(FleetPrReviewPoller);
+  });
+
+  it('US-005 AC-9: compiles with CommentCommandEnablerGate resolvable', async () => {
+    module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
+
+    expect(module.get(CommentCommandEnablerGate)).toBeInstanceOf(CommentCommandEnablerGate);
+    expect(module.get(EnablerGate)).toBeInstanceOf(EnablerGate);
+    expect(module.get(FleetPrReviewPass)).toBeInstanceOf(FleetPrReviewPass);
+    expect(module.get(ReviewHeadDispatcher)).toBeInstanceOf(ReviewHeadDispatcher);
+    expect(module.get<IFleetPrReviewRepository>(FLEET_PR_REVIEW_REPOSITORY)).toBeDefined();
   });
 
   it('AC-13: compiles with the pass, the gate, the dispatcher and the review repository resolvable', async () => {

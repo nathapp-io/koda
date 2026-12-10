@@ -818,6 +818,19 @@ export class FleetReposService {
     });
   }
 
+  /** Compare-and-set disable of comment commands and its system audit, in one transaction. */
+  async disableCommentCommands(id: string, reason: string, expectedEnablerId: string): Promise<boolean> {
+    return this.txManager.run(async () => {
+      if (!(await this.repo.disableCommentCommandsIf(id, expectedEnablerId))) return false;
+      const row = await this.repo.findById(id);
+      await this.audit.record({
+        key: 'system.pr-command.dispatch', resourceType: 'fleet-repo', resourceId: id,
+        projectId: row?.projectId ?? null, summary: `comment commands disabled: ${reason}`,
+      });
+      return true;
+    });
+  }
+
   async list(filters: { projectId?: string }, page: IPageOption): Promise<IPageResult<FleetRepoDto>> {
     return remapPage(await this.repo.findPage(filters, page), FleetRepoDto.from);
   }

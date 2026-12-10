@@ -477,6 +477,18 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
     return changed.count === 1;
   }
 
+  /** Clears comment-command enablement only while the expected principal is still the enabler. */
+  async disableCommentCommandsIf(id: string, expectedEnablerId: string): Promise<boolean> {
+    const changed = await this.db.fleetRepo.updateMany({
+      where: { id, commentCommands: true, commentCommandsEnabledById: expectedEnablerId },
+      data: {
+        commentCommands: false, commentCommandsEnabledById: null,
+        commentCommandsEnabledByType: null, commentCommandsEnabledAt: null,
+      },
+    });
+    return changed.count === 1;
+  }
+
   countUnfinishedJobs(repoId: string): Promise<number> {
     return this.db.fleetJob.count({ where: { repoId, state: { in: [...ACTIVE_STATES] } } });
   }

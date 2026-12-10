@@ -7,6 +7,7 @@ import { FleetJobsModule } from '../jobs/fleet-jobs.module';
 import { GitBrokerModule } from '../git-broker/git-broker.module';
 import { FleetReposModule } from '../repos/fleet-repos.module';
 import { EnablerGate } from './enabler-gate';
+import { CommentCommandEnablerGate } from './comment-command-enabler-gate';
 import { FLEET_PR_REVIEW_REPOSITORY } from './domain/fleet-pr-review.domain';
 import { FleetPrReviewPass } from './fleet-pr-review.pass';
 import { FleetPrReviewPoller } from './fleet-pr-review.poller';
@@ -52,6 +53,7 @@ import { PrismaFleetPrCommandRepository } from './prisma-fleet-pr-command.reposi
     PrismaFleetPrReviewRepository,
     { provide: FLEET_PR_REVIEW_REPOSITORY, useExisting: PrismaFleetPrReviewRepository },
     EnablerGate,
+    CommentCommandEnablerGate,
     ReviewHeadDispatcher,
     FleetPrReviewPass,
     FleetPrReviewPoller,

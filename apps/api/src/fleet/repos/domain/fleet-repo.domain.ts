@@ -220,6 +220,8 @@ export interface IFleetRepoRepository {
    * False when the row was already off or someone else re-enabled it, so a stale pass turns nothing off.
    */
   disableAutoReviewIf(id: string, expectedEnablerId: string): Promise<boolean>;
+  /** Conditionally disables comment commands while they are enabled by `expectedEnablerId`. */
+  disableCommentCommandsIf(id: string, expectedEnablerId: string): Promise<boolean>;
   delete(id: string): Promise<void>;
   /**
    * US-009 (finding 5): copies the stored-file targets of the repo's terminal jobs — job id, highest lease
