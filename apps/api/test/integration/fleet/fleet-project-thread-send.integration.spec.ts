@@ -13,7 +13,7 @@ import { NathApplication } from '@nathapp/nestjs-app';
 import { Prisma, PrismaClient } from '../../../src/generated/prisma/client';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data } from '../../helpers/http-app';
-import { enrollRunner, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
+import { enrollRunner, FLEET_CAPS, FleetHttpWorld, seedFleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { expectBindingOnlyFixtures, grantRole } from '../../../src/permissions/test-helpers/permission-fixtures';
 import { putThreadLines } from '../../helpers/thread-fixtures';
 import { buildMoveHandoff } from '../../../src/fleet/threads/thread-move-handoff';
@@ -271,6 +271,61 @@ describeIntegration('fleet project thread send (PG, US-004)', () => {
     expect(nextTurn.resume).toBe(false);
     expect(nextTurn.instructions).toBe(`${firstTurn.instructions}\n\n${buildMoveHandoff(messages)}`);
     expect(nextJob.pinnedRunnerId).toBeNull();
+  });
+
+  it('US-013 AC-11: deleting the pinned runner makes the next send start fresh with handoff', async () => {
+    const project = await seedTwoRepoProject();
+    const threadId = await createProjectThread(project.slug, 'Deleted runner');
+    await send(project.slug, threadId, `delete-first-${++seq}`).expect(201);
+    const firstJob = await prisma.fleetJob.findFirstOrThrow({ where: { threadId, command: 'THREAD' } });
+    const firstTurn = await prisma.fleetThreadTurn.findUniqueOrThrow({ where: { jobId: firstJob.id } });
+    const runner = await enrollRunner(server, world.tokens.root, `deleted-thread-runner-${++seq}`);
+    await prisma.chatThread.update({ where: { id: threadId }, data: { runnerId: runner.runnerId } });
+    await prisma.fleetJob.update({ where: { id: firstJob.id }, data: { state: 'COMPLETED', pinnedRunnerId: runner.runnerId, finishedAt: new Date() } });
+    await prisma.chatMessage.updateMany({ where: { threadId, status: 'pending' }, data: { status: 'complete' } });
+    await prisma.runner.delete({ where: { id: runner.runnerId } });
+    expect((await prisma.chatThread.findUniqueOrThrow({ where: { id: threadId } })).runnerId).toBeNull();
+
+    await send(project.slug, threadId, `delete-second-${++seq}`).expect(201);
+    const nextJob = await prisma.fleetJob.findFirstOrThrow({ where: { threadId, id: { not: firstJob.id } } });
+    const nextTurn = await prisma.fleetThreadTurn.findUniqueOrThrow({ where: { jobId: nextJob.id } });
+    expect(nextTurn.resume).toBe(false);
+    expect(nextTurn.instructions).toContain(firstTurn.instructions);
+    expect(nextTurn.instructions).toContain('[user] Which tickets are blocked?');
+  });
+
+  it('US-013 AC-12: a pinned thread with session history resumes with base instructions only', async () => {
+    const project = await seedTwoRepoProject();
+    const threadId = await createProjectThread(project.slug, 'Pinned resume');
+    await send(project.slug, threadId, `pinned-first-${++seq}`).expect(201);
+    const firstJob = await prisma.fleetJob.findFirstOrThrow({ where: { threadId, command: 'THREAD' } });
+    const firstTurn = await prisma.fleetThreadTurn.findUniqueOrThrow({ where: { jobId: firstJob.id } });
+    const runner = await enrollRunner(server, world.tokens.root, `pinned-thread-runner-${++seq}`, { capabilities: {
+      ...FLEET_CAPS,
+      threadBackends: { native: ['m1'], acp: [] }, threadWrite: true, projectThreads: true,
+    } });
+    await prisma.runner.update({ where: { id: runner.runnerId }, data: { lastSeenAt: new Date(), protocolVersion: 4 } });
+    await prisma.chatThread.update({ where: { id: threadId }, data: { runnerId: runner.runnerId } });
+    await prisma.fleetJob.update({ where: { id: firstJob.id }, data: { state: 'COMPLETED', pinnedRunnerId: runner.runnerId, finishedAt: new Date() } });
+    await prisma.chatMessage.updateMany({ where: { threadId, status: 'pending' }, data: { status: 'complete' } });
+
+    const pinnedSend = await send(project.slug, threadId, `pinned-second-${++seq}`);
+    expect(pinnedSend.status, pinnedSend.text).toBe(201);
+    const nextJob = await prisma.fleetJob.findFirstOrThrow({ where: { threadId, id: { not: firstJob.id } } });
+    const nextTurn = await prisma.fleetThreadTurn.findUniqueOrThrow({ where: { jobId: nextJob.id } });
+    expect(nextTurn.resume).toBe(true);
+    expect(nextTurn.instructions).toBe(firstTurn.instructions);
+  });
+
+  it('US-013 AC-13: a new thread first send has no resume or handoff', async () => {
+    const project = await seedTwoRepoProject();
+    const threadId = await createProjectThread(project.slug, 'First session');
+    await send(project.slug, threadId, `first-${++seq}`).expect(201);
+    const job = await prisma.fleetJob.findFirstOrThrow({ where: { threadId, command: 'THREAD' } });
+    const turn = await prisma.fleetThreadTurn.findUniqueOrThrow({ where: { jobId: job.id } });
+    expect(turn.resume).toBe(false);
+    expect(turn.instructions).not.toContain('This thread continues in a fresh session');
+    expect(turn.instructions).not.toContain('[user] Which tickets are blocked?');
   });
 
   it('AC-14: a REPO send still creates a THREAD job on the thread repo', async () => {
