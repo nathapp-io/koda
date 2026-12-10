@@ -430,6 +430,13 @@ describeIntegration('GitHub review webhook (PG)', () => {
     expect(spies.accept).not.toHaveBeenCalled();
   });
 
+  it('F1: a PR number outside the positive PostgreSQL Int range is acknowledged without acceptance', async () => {
+    const target = await repo();
+    const response = await deliverComment(target, { issue: { number: 2_147_483_648, pull_request: {} } });
+    expect(response.status).toBe(202);
+    expect(spies.accept).not.toHaveBeenCalled();
+  });
+
   it('AC-13: an unregistered repository is acknowledged without acceptance', async () => {
     await post(JSON.stringify({ ...issueComment({ id: 'unused', owner: 'acme', name: 'unknown' }),
       repository: { full_name: `acme/unregistered-${++seq}` } }), { event: 'issue_comment' });

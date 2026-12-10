@@ -22,6 +22,9 @@ const REVIEWED_ACTIONS: ReadonlySet<string> = new Set(['opened', 'reopened', 'sy
 /** The system component id: the second segment of `system.pr-review.dispatch` (action-context rule). */
 const COMPONENT = 'pr-review';
 
+/** GitHub PR numbers are positive and FleetPrCommand.prNumber is a PostgreSQL/Prisma Int. */
+const MAX_PR_NUMBER = 2_147_483_647;
+
 /** The ack of an accepted delivery. */
 interface WebhookAck {
   received: boolean;
@@ -61,7 +64,7 @@ function prCommandDeliveryOf(payload: Record<string, unknown>, repoId: string): 
   const body = comment?.['body'];
   const authorLogin = user?.['login'];
   if (asRecord(issue?.['pull_request']) === null) return null;
-  if (typeof number !== 'number' || !Number.isSafeInteger(number)) return null;
+  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || number > MAX_PR_NUMBER) return null;
   if (typeof commentId !== 'number' || !Number.isSafeInteger(commentId)) return null;
   if (typeof body !== 'string' || body.length === 0) return null;
   if (typeof authorLogin !== 'string' || authorLogin.length === 0) return null;
