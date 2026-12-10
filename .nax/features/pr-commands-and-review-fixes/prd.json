@@ -3,7 +3,7 @@
   "feature": "pr-commands-and-review-fixes",
   "branchName": "feat/pr-commands-and-review-fixes",
   "createdAt": "2026-12-10T04:19:20.992Z",
-  "updatedAt": "2026-12-10T04:19:20.992Z",
+  "updatedAt": "2026-12-10T04:36:38.044Z",
   "userStories": [
     {
       "id": "US-001",
@@ -26,14 +26,17 @@
         "idempotency"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "An additive ledger mirrors the existing Prisma repository and bookkeeping patterns; database uniqueness supplies deduplication without new authorization or scheduling logic."
+        "reasoning": "An additive ledger mirrors the existing Prisma repository and bookkeeping patterns; database uniqueness supplies deduplication without new authorization or scheduling logic.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/prisma/schema.prisma",
@@ -55,7 +58,11 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "cc5656ddb7320a3dfd19319c7d8cc9761703ba05"
     },
     {
       "id": "US-002",
@@ -118,7 +125,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-003",
@@ -173,7 +183,10 @@
         "apps/api/src/fleet/reviews/pr-command-authorizer.spec.ts"
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-004",
@@ -242,7 +255,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-005",
@@ -296,7 +312,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-006",
@@ -349,7 +368,10 @@
         "apps/api/src/fleet/reviews/pr-command-process.spec.ts"
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-007",
@@ -396,7 +418,10 @@
         "apps/api/src/fleet/reviews/pr-command.service.ts"
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-008",
@@ -438,7 +463,10 @@
         "apps/api/src/fleet/reviews/pr-command.service.ts"
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-009",
@@ -492,7 +520,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-010",
@@ -547,7 +578,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-011",
@@ -596,7 +630,6 @@
         "apps/api/prisma/migrations/20261210000200_thread_pr_koda_link/migration.sql",
         "apps/api/test/integration/fleet/thread-pr-follow-ups.integration.spec.ts"
       ],
-      "suggestedCriteria": [],
       "modifiedFiles": [
         {
           "path": "apps/api/src/fleet/threads/thread-pr-body.spec.ts",
@@ -608,7 +641,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-012",
@@ -679,7 +715,10 @@
         }
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-013",
@@ -730,7 +769,10 @@
         "apps/api/test/integration/fleet/thread-move-handoff.integration.spec.ts"
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-014",
@@ -788,7 +830,10 @@
         }
       ],
       "workdir": "apps/runner",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-015",
@@ -842,7 +887,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-016",
@@ -889,7 +937,10 @@
         "apps/web/i18n/locales/zh.json"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-017",
@@ -954,7 +1005,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-018",
@@ -1006,7 +1060,10 @@
         "apps/api/src/fleet/reviews/pr-command-dispatch.spec.ts"
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-019",
@@ -1057,7 +1114,10 @@
         "apps/api/test/integration/fleet/thread-move-permissions-audit.integration.spec.ts"
       ],
       "workdir": "apps/api",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     }
   ],
   "analysis": "Architecture and discovery: This is an enhancement to the existing Bun/Turborepo application, not greenfield. The codebase-memory MCP and Nathapp documentation MCP tools are unavailable in this session; discovery used direct Read/Grep/Glob instead. Read the app contexts under .nax/mono/apps/{api,runner,web}/context.md before implementation. The detected Next.js label is incorrect: apps/web is Nuxt 4/Vue with hand-written composables, Jest and Playwright (.nax/mono/apps/web/context.md:1, :20, :55). apps/api is NestJS/Fastify with Prisma 7 and Vitest; apps/runner is Bun-only ESM. Keep persistence, permissions and transitions API-owned, use existing Nathapp repository/transaction/envelope conventions, and consult .nax/rules/nathapp-packages.md:11 before introducing platform code. No new runtime dependencies, runner protocol changes, account-linking system or generated web client are required.\n\nComment intake and dispatch: apps/api/src/fleet/reviews/fleet-github-review-webhook.controller.ts:145 verifies captured raw-body signatures before event classification; :154 gates both kill switches; :155 currently rejects all but pull_request; :165 gates autoReview before stored-installation and timing checks. Add a separate issue_comment/created branch before the autoReview/timing gates, retaining signature/header/install checks and the old pull_request branch. apps/api/src/fleet/reviews/fleet-gitlab-review-webhook.controller.ts:145 authenticates before kill switches and :149 currently accepts only merge_request; add note/MergeRequest without requiring autoReview. :180 authenticatedRepo calls findAutoReviewRepo and currently exits early for an unknown/non-GitLab repo; US-009 adds the dummy constant-time comparison. Maintain safe-integer/non-empty-string validation; signed or token-authenticated bodies remain untrusted. .nax/rules/api-webhooks.md:13 requires the awaited ledger insert to propagate DB errors to non-2xx, never fall through to dispatch. US-001 supplies a new ledger repository rather than FleetPrReview claims: apps/api/src/fleet/reviews/prisma-fleet-pr-review.repository.ts:13 shows the AbstractPrismaRepository and transaction-scoped PrismaService pattern; its :49 broad P2002 catch is not the target behavior for the new ledger. Use the existing isUniqueViolation helper to swallow only (repoId, commentId) conflicts; other DB errors propagate. The durable insert deduplicates simultaneous deliveries, retries and note edits. Post-accept work is explicitly best-effort and not a durable queue: a crash or failed forge lookup requires a new comment.\n\nRepo configuration and enabler authorization: apps/api/src/fleet/repos/fleet-repos.service.ts:249 shows configureAutoReview's locking transaction, principal typing, provider readiness, dispatch-key check and enabled-at handling; :285 currently audits only enabled/disabled. Mirror the relevant existing switch pattern for commentCommands without coupling it to autoReview. :733 findAutoReviewRepo currently delegates to findById without filtering soft-deleted projects; introduce the live-project lookup for US-009 while findCommentCommandRepo additionally requires its own switch. :750 disableAutoReview uses a compare-and-set and an audit in the same transaction; mirror that for disableCommentCommands with expectedEnablerId. apps/api/src/fleet/reviews/enabler-gate.ts:18 checks stored principal existence/disabled state and effective keys with mayDispatch; reuse the permission semantics, including AGENT principal types, for the new gate. apps/api/src/fleet/reviews/fleet-reviews.module.ts:45 owns a singleton ReviewDispatchLimiter plus the existing pass/scheduler/controllers; register the new repository/token, authorizer, PrCommandService and gate here so comments share the existing dispatch budget. Compile DI tests without a DB. The new system key must be system-only, with no new human/agent grants. apps/api/src/action-context/action-context.ts:149 runAsSystemWriter derives the component from @SystemWriter and :188 actorTypeFor reads onBehalfOf. Run all process work as pr-command and nest only dispatch with the enabler PrincipalRef, otherwise agent enablers would silently become USER requesters or bookkeeping would run under the webhook's pr-review component. Writer authorization MUST precede the enabler gate, so outsiders cannot elicit any reply. GitHub role checks mint a repo-scoped installation token; GitLab lookups/replies go through credentials.call(read/write). Never log tokens or commenter-controlled error contents.\n\nReview regressions: apps/api/src/fleet/reviews/review-dispatch-limiter.ts:8 defines the non-cancellable sleep; :15 currently retains a referenced timer. Add an optional abort signal, unref, and listener cleanup. :66 record is an atomic reservation and :79 release returns one slot; release only the active-job fleet.jobs conflict, not budget or generic dispatch failures. apps/api/src/fleet/reviews/review-repo-scheduler.ts:61 tryRun, :109 drive and :122 followUps currently leave a microtask gap between the final dirty observation and map deletion. Make retirement and the last dirty read synchronous without dropping coalesced follow-ups or deleting a replacement entry. apps/api/src/fleet/reviews/fleet-pr-review.pass.ts:46 implements OnModuleInit and binds the scheduler at :78; add OnModuleDestroy with an owned AbortController and pass its signal to sleep. Commands must bypass per-head FleetPrReview claim reads/writes, not bypass the existing active-job index. FIX follow-up review remains FixFollowUpSubscriber's existing responsibility. No dispatch can ship using US-006's temporary failed:dispatch seam; complete US-018 before feature release.\n\nThread move and handoff: apps/api/prisma/schema.prisma:1619 defines ChatThread and :1662 uses onDelete SetNull for its runner. apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:476 command shows the established lock order: current job before thread; :530 unstartedTurnJob identifies only QUEUED/ASSIGNED SESSION jobs. apps/api/src/fleet/threads/thread-stop.ts:15 delegates cancellation to FleetJobsService.cancelBeforeRunner, preserving terminal transition, message errors and audit; add an optional audit action/summary without changing Stop defaults. Both services need read-only moveEligibility before any cancellation, then normal cancellation, then moveThread with job-before-thread locks and all rechecks. Permission checks must remain creator-or-any-row on project threads and creator plus home own-key on workspace threads, across REST commands and approval replay. Do not clear a live job or shortcut the crash sweeper. Offline means existing isRunnerOnline returns false at configured runnerOfflineSec (default 90); enabled=false also permits move, but a RUNNING held job still blocks until swept after default 300 seconds. DTO movable is advisory, not authorization or concurrency protection. Concurrency success is serialized by row locks: one move succeeds and the next sees runnerId=null. Store only the latest move metadata; movedFromRunnerId is historical text, not a new relation.\n\napps/api/src/fleet/threads/prisma-chat-thread.repository.ts:1325 createThreadJob reads a previous SESSION at :1329, pins jobs from thread.runnerId at :1335 and currently sets resume solely from previousSession at :1347. This is the deleted-runner bug as well as the move seam. Append the bounded visible-conversation handoff only for an unpinned SESSION with prior SESSION history; leave first sessions and pinned resumes unchanged. The history is background, not migrated tools/transcripts/worktree state. Count formatted output and header within 24000 total characters and cap each text at 4000; take the newest eligible messages and emit them oldest first. Existing runner ThreadSessionFactory receives ThreadAssign.instructions and resume; apps/runner/src/thread/session-factory.ts:98 describes the session input, so no runner/protocol change belongs to US-013. Publish/Discard remain unavailable while unpinned.\n\nSteer and publish ingestion: apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:1081 startWaitingBatch currently changes waiting messages and dispatches without rechecking the lead author's current send permission. Recheck inside the dispatch path and error the whole batch on loss of authority, including workspace creator identity. :1147 dispatchTurn creates SESSION jobs and associates initial messages with job/turn ids; maintain live-event publication after commit. apps/api/src/fleet/threads/ingest/prisma-thread-ingest.repository.ts:238 calls foldSteerResult without jobId; :481 only accepts steering messages; :314 awaits waiting-check listeners. Pass jobId, accept late true verdicts on waiting messages, reparent a batch lead to the lowest-seq remaining joined row, clear joined links, and set the steered message's turnId to the highest-seq assistant of that job. Fire-and-log waiting checks instead of awaiting them, preserving session-ended suppression. Published-line folding near :820 also needs turn.openPr to identify an old runner missing the PR result, without falsely flagging ordinary local publishes. apps/api/src/fleet/threads/thread-pr-body.ts:3 is the input interface and :13 interpolates title and koda URL. Add linkKoda, neutralize URLs following closing keywords without altering ordinary URLs, and honor Project.threadPrKodaLink. apps/api/src/fleet/threads/prisma-chat-thread.repository.ts:1309 currently selects only project.slug for PR body construction; include the new setting. Thread detail/domain mapping and project update/read DTO mapping must carry the new fields, not just Prisma columns. Stored runner capabilities are the source of publishPrSupported: true/false when pinned, null without a pin.\n\nRunner follow-ups: apps/runner/src/thread/cost-estimate.ts:35 already feeds disjoint inputTokens and cacheReadTokens to priceCall; do not subtract cache reads or change pricing. :49 caches the first defaultProviders promise permanently even if it rejects; clear only rejected loads and retain successful single-flight caching. apps/runner/src/thread/thread-job-run.ts:1213 runTurn's finally at :1340 only releases the turn; :1701 applySteer reports an accepted steer's promise eventual result with no unresolved-steer cleanup. Track per-turn pending steers with a once guard, flush false in finally, and prevent late callbacks from duplicating or leaking into a subsequent turn. apps/runner/src/thread/thread-push.ts:6 defines the input and :94 performs three guarded push attempts but has no stop check; add required isCancelled and stopped outcome while preserving every unsafe-config/origin check. apps/runner/src/thread/thread-publish-pr.ts:99 pushAndOpenPr must pass cancellation and throw the existing StoppedError before calling any PR tool when stopped. :121 currently replaces URL-shaped failure output with unexpected PR URL; failed openPullRequest should always preserve sanitized pr.output via prFailure. Keep successful URL validation and credential release finally unchanged. The required ThreadPushInput field changes both source and test call sites; search all callers rather than loosening the type.\n\nWeb impacts and consumers: apps/web/lib/thread-timeline.ts:17 has a discriminated entry union and :121 builds messages plus timestamp markers. Add the move marker and steered relocation without mutating message seq or breaking write/PLAN/RUN marker ordering. Consumers include ThreadTimeline.vue and its unit tests. apps/web/components/fleet/threads/ThreadMessage.vue:157 currently exposes raw errorReason; map known keys to translated refusal text with a generic fallback, never raw unknown text. apps/web/lib/thread-controller.ts:77 defines the injectable ThreadController consumed by useThread and both detail pages; add move beside endSession and update controller mocks. Preserve pending-approval handling on the new action, use the shared useConfirm instead of native confirm, reload after the move, and keep API DTOs authoritative for movable. apps/web/components/fleet/threads/ThreadPublishDialog.vue:8 currently defaults openPr=true; initialize from publishPrSupported instead. apps/web/components/fleet/threads/ThreadPrStatus.vue:17 has a fixed PR error-code list; add runner_outdated and render any error detail only as interpolated text. apps/web/components/fleet/RepoAutoReview.vue:112 createSecret keeps secretValue but never updates the local secret-set indicator; update local state only on a real successful creation, not a pending approval. apps/web/components/fleet/ReviewTimingCard.vue:55 timing inputs lack disabled bindings and :70 renders the GitHub webhook as an anchor; use text plus copy and disable controls without allowed. RepoCommentCommands belongs in each connected row of pages/admin/fleet/repos.vue; extend useFleetRepos and FleetRepo types as needed. Project settings use the existing update flow, not a new endpoint. All new API and web copy must be in separate en/zh locale systems; webhook replies are explicitly English. Untrusted PR error details stay text, never HTML or clickable links.\n\nRegression-test contracts to update without weakening existing assertions: US-001 adds fleet.pr-command-bookkeeping to audit-coverage.bookkeeping.spec.ts EXPECTED_REASON_IDS while retaining its exact-set equality. US-002 adds a route variant to fleet-repo-route.commands.spec.ts (11 to 12) and an approval-gated OpenAPI operation (baseline 161 to 162); US-012 adds two more operations (final 164) and move handlers to threads.controller.keys.spec.ts and workspace-threads.controller.keys.spec.ts with existing guard expectations. Do not make independent stories accidentally require one another's unlanded routes: reconcile exact counts against the accumulated contract, with 164 the final total. US-004 updates catalog.spec.ts NEW_KEY_SCOPES, permissions/__snapshots__/role-matrix.json (denied to every human/agent role), system-writer.decorator.spec.ts writers (51 to 52), and fleet-reviews.module.spec.ts resolution assertions; US-005 extends that same DB-free compile test for its gate. US-009 updates fleet-repos.service.spec.ts for timing summaries and the live-project lookup instead of bare findById. US-010 replaces only the late-true waiting verdict expectation in ingest/prisma-thread-ingest.repository.spec.ts and preserves the other-thread isolation assertion. US-011 passes linkKoda:true in existing thread-pr-body.spec.ts cases while preserving bodies. US-014 updates src/thread/thread-push.spec.ts and test/unit/thread-push-guard.spec.ts builders with isCancelled:()=>false, preserving all guard outcomes. US-015 updates tests/pages/admin-fleet-repos.spec.ts to four switches per connected row, the Comment commands label after Fix on unprotected branch and the component stub. US-017 extends tests/pages/project-permission-gates.spec.ts and threads-detail-actions-page.spec.ts controller mocks with move while keeping their current assertions. Existing review tests include enabler-gate.spec.ts, review-dispatch-limiter.spec.ts, review-repo-scheduler.spec.ts, review-repo-scheduler.follow-up.spec.ts, fleet-pr-review.pass.spec.ts, fleet-pr-review.run-repo.spec.ts and fleet-reviews.module.spec.ts. Existing integration HTTP fixtures are fleet-github-review-webhook.integration.spec.ts and fleet-gitlab-review-webhook.integration.spec.ts. Thread tests include permissions-project-threads.integration.spec.ts, permissions-workspace-threads.integration.spec.ts, thread-stop.spec.ts and the ingest specs. Web tests include tests/lib/thread-timeline.spec.ts, tests/lib/thread-controller*.spec.ts and tests/components/{thread-message,thread-pr-status,thread-publish-dialog,thread-timeline}.spec.ts.\n\nMigration and rollout: US-001, US-011 and US-012 each own an additive Prisma migration with distinct paths. Existing repos stay opted out, existing projects keep the old koda-link behavior via default true, and existing threads have nullable move metadata with no backfill. Add FleetRepo's relation back to FleetPrCommand, unique(repoId,commentId), index(repoId,createdAt) and Cascade delete; jobId is bookkeeping text, not a new job relation. Never use Prisma enums. Regenerate the Prisma client after schema changes; imports stay from src/generated/prisma/client. Tests use schema push, so migration correctness must also be reviewed separately. Regenerate committed openapi.json from the root after each relevant contract change in US-002/011/012; API workdirs stay apps/api per the binding structure despite this root artifact. Follow repository CLI-generation rules if its contract is affected; never hand-edit generated clients. No new web generation. Rollout is backward compatible by default-off commands, true-by-default link preference, null move metadata, and runner capability awareness/runner_outdated feedback. Operators manually enable Issue comments/Comments delivery before using the switch. Independent stories share schema, repository, ingest, locales, OpenAPI and test fixtures; coordinate merges and preserve all prior stories' changes rather than overwriting them.\n\nVerification and risk: All nineteen binding stories remain separate, including US-019's explicit integration-only boundary. Security/permission/credential/session stories use strict three-session-tdd. Use Vitest vi mocks in API, bun:test in runner and Jest/component fixtures in web. API unit DI tests must run without Postgres. DB behavioral suites must run with KODA_DB_TESTS=1 outside NAX_SANDBOXED=1 using the established test DB helpers; skipped DB tests are not verification. Never run two DB-reset suites against the same database concurrently. Generated nax acceptance files are not to be modified/copied; use each app's documented acceptance command. Principal attribution, dedup error propagation, read-only move prechecks, job-before-thread locking, unresolved steer cleanup and asynchronous scheduler retirement are the highest-risk seams. Do not trade correctness for broad catch-and-ignore behavior or weaker tests. Completion means all specified behaviors and failure-table rows, both locales, additive migrations and regenerated API contracts land together, with no placeholder dispatch remaining.\n\nRefine-pass audit: Re-enumerated all 223 numbered spec ACs against the ordered acceptanceCriteria arrays: US-001 1-8; US-002 1-10; US-003 1-15; US-004 1-11; US-005 1-9; US-006 1-14; US-007 1-14; US-008 1-9; US-009 1-12; US-010 1-13; US-011 1-13; US-012 1-14; US-013 1-13; US-014 1-11; US-015 1-9; US-016 1-10; US-017 1-14; US-018 1-13; US-019 1-11. Each story retains these assertions in that order before appended failure-table or regression criteria; no original AC was removed, moved to another story or demoted to suggestedCriteria. The scheduler microtask parenthetical, credentials.call(read) qualifier, same-job/highest-seq attribution, unchanged turnId/prError clauses, SetNull/prior-SESSION and base-instructions-only qualifiers, no-second-steer verdict, no-reload label and Stop still-audits clause were checked explicitly. All stories already have observable negative paths (including duplicate insertion in US-001 and excluded/empty history in US-013). All 18 feature-level exclusions remain verbatim in outOfScope, and all binding dependencies/workdirs remain unchanged. Additional regression checks protect independent repo switches, the unchanged exported role set, existing DI resolutions, Stop's runner-won-race result and pending-secret approval labeling. Routing was reduced for standard additive repositories, authorizers, controller branches, the handoff helper, UI components and dispatch completion; security-sensitive stories retain strict three-session-tdd regardless of complexity. US-006 and US-009 contextFiles were restored to the spec's five recommended files.\n\nNewly verified data-flow gap: apps/web/components/fleet/threads/ThreadPrStatus.vue:5 currently accepts no diagnostic-detail prop and pages/[project]/threads/[id].vue:167 passes none. apps/api/src/fleet/threads/ingest/thread-write-fold.ts:43-44 stores only PR URL/number/error, while lastWrite's published variant in apps/api/src/fleet/threads/domain/chat-thread.domain.ts:102 and apps/web/lib/thread-types.ts:175 omits the parsed PR detail. The line parser already accepts pr.detail, so retaining that existing wire value in the published lastWrite JSON in US-011 and wiring it through the project page to ThreadPrStatus in US-016 is necessary for the specified plain-text detail AC to be reachable; no new database column, protocol or forge lookup is needed. US-016 must not merely mount a component with fabricated data that the real API discards. The corresponding domain/fold/web-type/page edits are explicit in those stories.\n\nPermission wording correction: the broad creator-or-any-row phrase cannot override US-019 AC-4. WorkspaceThreadsService.endSession at apps/api/src/fleet/threads/workspace-threads.service.ts:163 first requires ownership and then the home-project key; workspace move follows that creator-private flow. Project move admits the creator with its applicable own-row grant or another member with the any-row grant. Current action context has actor.type/id, not a component property (apps/api/src/action-context/action-context.ts:149); component assertions now name the observable SYSTEM/pr-command actor. Private pushAndOpenPr remains testable through publishThreadPullRequest; it need not be exported just to satisfy its ACs. This is a manual specification/code audit, not an execution of runtime tests.",
