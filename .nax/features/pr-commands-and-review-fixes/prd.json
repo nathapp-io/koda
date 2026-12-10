@@ -3,7 +3,7 @@
   "feature": "pr-commands-and-review-fixes",
   "branchName": "feat/pr-commands-and-review-fixes",
   "createdAt": "2026-12-10T04:19:20.992Z",
-  "updatedAt": "2026-12-10T04:36:38.044Z",
+  "updatedAt": "2026-12-10T04:56:23.240Z",
   "userStories": [
     {
       "id": "US-001",
@@ -90,14 +90,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Approval-gated access-control endpoint and principal attribution cross controller, registry, repository and DTO boundaries."
+        "reasoning": "Approval-gated access-control endpoint and principal attribution cross controller, registry, repository and DTO boundaries.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/repos/fleet-repos.controller.ts",
@@ -128,7 +131,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "7128f12dd7cc9d18bb753fa7f87a9481545f31be"
     },
     {
       "id": "US-003",
