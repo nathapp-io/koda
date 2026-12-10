@@ -3,7 +3,7 @@
   "feature": "pr-commands-and-review-fixes",
   "branchName": "feat/pr-commands-and-review-fixes",
   "createdAt": "2026-12-10T04:19:20.992Z",
-  "updatedAt": "2026-12-10T05:03:08.636Z",
+  "updatedAt": "2026-12-10T05:14:30.796Z",
   "userStories": [
     {
       "id": "US-001",
@@ -224,14 +224,17 @@
         "US-002",
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "System-only permission declaration and trusted writer registration accompany durable webhook acceptance."
+        "reasoning": "System-only permission declaration and trusted writer registration accompany durable webhook acceptance.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/permissions/catalog.ts",
@@ -266,7 +269,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "4e0f8b5e784e86f84c82e3dc33108190362bb27a"
     },
     {
       "id": "US-005",
