@@ -132,10 +132,19 @@ test('REPO and PROJECT starts prepare and apply the estimate', async () => {
   }
 });
 
-test('AC-4: an estimate does not spend the real-cost cap', async () => {
-  const h = await runHarness({ maxCostUsd: 0.01, costCatalog: async () => catalog });
+test('an estimate counts toward the cap and closes the session when it reaches it', async () => {
+  // The cap closes the session at the usage line, before the turn ends, so the harness must not wait for turn_end.
+  const h = await runHarness({ maxCostUsd: 0.01, costCatalog: async () => catalog, waitForRunning: false });
   expect(estimateUsageCost(rates, usage)).toBeGreaterThan(0.01);
-  expect((await lines()).find((line) => line.type === 'usage')?.estimatedCostUsd).toBeGreaterThan(0.01);
+  await waitFor(() => h.journal.getJob(jobId, epoch)?.state === 'COMPLETED');
+  const states = h.journal.pendingEvents(jobId, epoch, 100).filter((event) => event.type === 'state').map((event) => event.payload);
+  expect(states.at(-1)).toEqual({ to: 'COMPLETED', reason: 'cost_cap' });
+  await h.finish();
+});
+
+test('an estimate below the cap leaves the session running', async () => {
+  const h = await runHarness({ maxCostUsd: 100, costCatalog: async () => catalog });
+  expect((await lines()).find((line) => line.type === 'usage')?.estimatedCostUsd).toBeGreaterThan(0);
   expect(h.journal.getJob(jobId, epoch)?.state).toBe('RUNNING');
   expect((await lines()).some((line) => line.type === 'session_closed' && line.reason === 'cost_cap')).toBe(false);
   await h.finish();

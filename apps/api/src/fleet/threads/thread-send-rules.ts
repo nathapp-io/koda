@@ -29,6 +29,8 @@ export interface ThreadSendState {
   threadsEnabled?: boolean;
   status: string;
   costUsd: Prisma.Decimal | string | number;
+  /** The API-price estimate of an agent that reports tokens but no cost; it counts toward the cap like cost. */
+  estimatedCostUsd?: Prisma.Decimal | string | number | null;
   maxCostUsd: Prisma.Decimal | string | number;
   /** The policy that pauses a job scope of this thread (S1b §2.3), or null. */
   pausedPolicy?: Pick<BudgetPolicyRecord, 'id'> | null;
@@ -40,11 +42,24 @@ export interface ThreadSendState {
   turnInFlight?: boolean;
 }
 
+/**
+ * What a thread has spent against its cap: the cost its agent reported plus, for an agent that reports tokens but
+ * no cost, the API-price estimate. The owner ruled (2026-12-10) that the estimate counts toward the cap, so an
+ * unpriced agent cannot run past it. Analytics, budgets and cost events still count real cost only.
+ */
+export function cappedSpendUsd(
+  costUsd: Prisma.Decimal | string | number,
+  estimatedCostUsd: Prisma.Decimal | string | number | null | undefined,
+): Prisma.Decimal {
+  const cost = new Prisma.Decimal(costUsd);
+  return estimatedCostUsd === null || estimatedCostUsd === undefined ? cost : cost.plus(estimatedCostUsd);
+}
+
 /** The first send refusal that applies, or null when the send may proceed. Pure: writes nothing. */
 export function sendRefusal(state: ThreadSendState): ThreadSendRefusal | null {
   if (state.threadsEnabled === false) return 'disabled';
   if (state.status === 'ARCHIVED') return 'archived';
-  if (new Prisma.Decimal(state.costUsd).gte(state.maxCostUsd)) return 'costCap';
+  if (cappedSpendUsd(state.costUsd, state.estimatedCostUsd).gte(state.maxCostUsd)) return 'costCap';
   if (state.pausedPolicy) return 'budgetPaused';
   if (state.runner && !state.runner.online) return 'runnerOffline';
   if (state.runner && state.runner.protocolVersion < THREAD_MIN_PROTOCOL_VERSION) return 'runnerOutdated';

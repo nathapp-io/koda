@@ -31,7 +31,7 @@ import { jobGateKeys } from '../budgets/budget-rules';
 import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
-import { sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
+import { cappedSpendUsd, sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
 import { allocateThreadSeq, readThreadTodos, repoThreadFields, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
@@ -331,6 +331,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     const result = await this.sendRefusalFor({
       id: thread.id, kind: thread.kind, status: thread.status, runnerId: thread.runnerId, repoId: thread.repoId, projectId,
       costUsd: new Prisma.Decimal(thread.costUsd), maxCostUsd: new Prisma.Decimal(thread.maxCostUsd),
+      estimatedCostUsd: thread.estimatedCostUsd ? new Prisma.Decimal(thread.estimatedCostUsd) : null,
     }, job);
     // thread-steer US-002: a send is no longer refused while a turn runs (it steers or waits), so `turnRunning` is
     // reported as null here. A thread at the queued-input cap answers `inputQueueFull`, which no send path returns.
@@ -1229,7 +1230,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    * them queued input is not a refusal, and `sendMessage` applies the steer rule on the facts returned here.
    */
   private async sendRefusalFor(
-    thread: { id: string; kind?: string; status: string; costUsd: Prisma.Decimal; maxCostUsd: Prisma.Decimal; runnerId: string | null; projectId: string; repoId: string | null },
+    thread: { id: string; kind?: string; status: string; costUsd: Prisma.Decimal; estimatedCostUsd: Prisma.Decimal | null; maxCostUsd: Prisma.Decimal; runnerId: string | null; projectId: string; repoId: string | null },
     job: { id: string; state: string; leaseEpoch: number } | null,
     options: { countQueued?: boolean } = {},
   ): Promise<SendRefusalResult> {
@@ -1248,7 +1249,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     ]);
     const refusal = sendRefusal({
       threadsEnabled: this.config.threadsEnabled,
-      status: thread.status, costUsd: thread.costUsd, maxCostUsd: thread.maxCostUsd,
+      status: thread.status, costUsd: thread.costUsd, estimatedCostUsd: thread.estimatedCostUsd, maxCostUsd: thread.maxCostUsd,
       pausedPolicy,
       runner: runnerRow ? { online: isRunnerOnline(runnerRow.lastSeenAt, new Date(), this.config.runnerOfflineSec), protocolVersion: runnerRow.protocolVersion } : null,
       job: job ? { state: job.state, closeRequested: closeCommand !== null } : null,
@@ -1326,7 +1327,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     const backend = thread.backend as unknown as ThreadBackend;
     const target = await this.jobTargetFor(thread, repoContext);
     const previousSession = action === 'SESSION' ? await this.prisma.client.fleetThreadTurn.findFirst({ where: { threadId: thread.id, action: 'SESSION' }, select: { jobId: true } }) : null;
-    const remaining = new Prisma.Decimal(thread.maxCostUsd).minus(thread.costUsd);
+    const remaining = new Prisma.Decimal(thread.maxCostUsd).minus(cappedSpendUsd(thread.costUsd, thread.estimatedCostUsd));
     let job;
     try {
       job = await this.jobs.createJob({
