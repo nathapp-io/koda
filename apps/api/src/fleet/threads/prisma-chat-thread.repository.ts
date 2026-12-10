@@ -593,10 +593,29 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return this.mapThread(await this.moveCandidate(scope, threadId, userId, canOperate), null);
   }
 
+  /**
+   * US-019 (D-2): the move's authoritative runner-availability read must not race a heartbeat or an enable, so the
+   * move takes this runner-row lock before it cancels anything and keeps it to commit. A recovery (the sync's
+   * `lastSeenAt`, an `enabled` edit) either commits before this transaction takes the lock — and the recheck in
+   * `moveThread` sees it — or waits for the move to commit.
+   *
+   * `FOR NO KEY UPDATE`, not `FOR UPDATE`, for the reason review B4 gives runner edits: it conflicts with placement's
+   * `FOR UPDATE` and with another edit's lock, but not with the `FOR KEY SHARE` lock the queued turn's CANCEL command
+   * insert takes on this row — a lock this move takes itself while holding this one.
+   *
+   * Runner before job before thread: placement (`lockRunners`) and runner management lock the runner row first, so this
+   * adds no inverted pair, and the job-before-thread order stays as the repository has it.
+   */
+  private async lockMoveRunner(runnerId: string): Promise<void> {
+    await this.prisma.client.$queryRaw`SELECT "id" FROM "Runner" WHERE "id" = ${runnerId} FOR NO KEY UPDATE`;
+  }
+
   async moveThread(scope: ThreadScope, threadId: string, userId: string, canOperate = false, cancelUnstarted?: (turn: UnstartedTurn) => Promise<boolean>): Promise<void> {
     // Direct service calls need the same rollback-safe event boundary as approval execution.
     await withCommittedEffects(() => this.txManager.run(async () => {
-      await this.moveCandidate(scope, threadId, userId, canOperate);
+      const candidate = await this.moveCandidate(scope, threadId, userId, canOperate);
+      // US-019 (D-2): protection against a recovery that lands between the preflight and the locked recheck below.
+      if (candidate.runnerId) await this.lockMoveRunner(candidate.runnerId);
       const current = await this.currentThreadJob(threadId);
       if (current) await this.jobs.lockById(current.id);
       await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
