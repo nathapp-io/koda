@@ -30,6 +30,7 @@ const EXPECTED_REASON_IDS = [
   'fleet.ingest-queue',
   'fleet.schedule-bookkeeping',
   'fleet.pr-review-bookkeeping',
+  'fleet.pr-command-bookkeeping',
   'fleet.pr-review-poll-stamp',
   'fleet.thread-pr-bookkeeping',
   'fleet.flow-bookkeeping',
@@ -139,6 +140,12 @@ describe('audit coverage bookkeeping', () => {
 
   it('AC-9: contains exactly the 26 initial, two progress, two approval and one provider-key reason ids', () => {
     expect(Object.keys(BOOKKEEPING_REASONS).sort()).toEqual([...EXPECTED_REASON_IDS].sort());
+  });
+
+  it('US-001 AC-8: permits command-ledger bookkeeping in test mode', async () => {
+    await bookkeeping('fleet.pr-command-bookkeeping', () => {
+      expect(currentBookkeepingReason()).toBe('fleet.pr-command-bookkeeping');
+    });
   });
 
   it('AC-10: gives every catalogue id a non-empty sentence', () => {

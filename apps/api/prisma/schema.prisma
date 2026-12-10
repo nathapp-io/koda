@@ -1081,6 +1081,10 @@ model FleetRepo {
   autoReviewEnabledById String?
   autoReviewEnabledByType String?
   autoReviewEnabledAt DateTime?
+  commentCommands Boolean @default(false)
+  commentCommandsEnabledById String?
+  commentCommandsEnabledByType String?
+  commentCommandsEnabledAt DateTime?
   /// Fleet FIX (fix detected checks): allow `nax bot fix` to run the checks it detects in a repo
   /// whose base branch has no nax check commands. Off by default.
   fixTrustDetectedChecks Boolean @default(false)
@@ -1095,6 +1099,7 @@ model FleetRepo {
   knowledgeIndex KnowledgeRepoIndex?
   knowledgeFiles KnowledgeRepoFile[]
   prReviews      FleetPrReview[]
+  prCommands     FleetPrCommand[]
   providerCredentials ProviderCredential[]
   fleetFlows          FleetFlow[]
   ruleOverride       FleetRepoRuleOverride?
@@ -1104,6 +1109,23 @@ model FleetRepo {
   @@index([projectId])
   @@index([autoReview])
   @@index([autoReview, autoReviewLastPolledAt])
+}
+
+model FleetPrCommand {
+  id          String    @id @default(cuid())
+  repoId      String
+  prNumber    Int
+  commentId   String
+  command     String
+  authorLogin String
+  outcome     String?
+  jobId       String?
+  createdAt   DateTime  @default(now())
+
+  repo FleetRepo @relation(fields: [repoId], references: [id], onDelete: Cascade)
+
+  @@unique([repoId, commentId])
+  @@index([repoId, createdAt])
 }
 
 /// GitLab parity F1: the connection of one GitLab fleet repo — its numeric project id and its two

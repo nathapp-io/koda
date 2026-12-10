@@ -23,6 +23,7 @@ export const BOOKKEEPING_REASONS = {
   'fleet.analytics-progress': 'The activity row reporting analytics deletion counts, including a deletion that found no rows.',
   'fleet.schedule-bookkeeping': "A schedule's fire claim, a skip or coalesce activity row, and the last dispatched job link.",
   'fleet.pr-review-bookkeeping': "A PR review head's claim, dispatched link, failure mark or stale-claim removal; the dispatch it follows records `system.pr-review.dispatch`.",
+  'fleet.pr-command-bookkeeping': 'An accepted PR comment command ledger row and the outcome/job fields it settles; dispatch records its own system audit entry.',
   'fleet.pr-review-poll-stamp': "An auto-review repo's last-polled stamp, which only starts its next backup interval; a dispatch the pass made records `system.pr-review.dispatch` itself, and a quiet pass writes nothing else.",
   'fleet.thread-pr-bookkeeping': "A thread's PR review result: the job id the first-PR dispatch created, or the reason there is none; the dispatch itself records `system.thread-pr-review.dispatch`.",
   'fleet.flow-bookkeeping': "A flow's recomputed spend total, written only when it differs from the sum of the flow's job costs, or its null-only ticket link (`setTicket`); a stop or completion records `system.flow.advance`, and ticket creation and the stop comment record their own audit entries.",
