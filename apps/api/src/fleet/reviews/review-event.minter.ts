@@ -16,7 +16,7 @@ import { FleetReviewEventsService } from './fleet-review-events.service';
 import type { VcsPrStatus } from '../../vcs/types';
 
 /** A repository role that may author a review: the same set `getRepoRole` reports as write-capable. */
-const WRITER_ROLES: ReadonlySet<string> = new Set(['admin', 'maintain', 'write']);
+export const WRITER_ROLES: ReadonlySet<string> = new Set(['admin', 'maintain', 'write']);
 
 /** Forge logins are case-insensitive; two spellings of one login are one author. */
 const normalizeLogin = (login: string): string => login.toLowerCase();
