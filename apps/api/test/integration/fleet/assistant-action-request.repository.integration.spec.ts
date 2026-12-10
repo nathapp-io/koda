@@ -31,6 +31,8 @@ describeDb('AssistantActionRequest committed migration (PG)', () => {
     // Same reason for Project: its three web columns only arrive with the later
     // project_web_settings migration, and the client selects them too.
     await applyMigration(scratch.db, '20261221120000_project_web_settings');
+    // And the `threadPrKodaLink` column, which only the later thread_pr_koda_link migration adds.
+    await applyMigration(scratch.db, '20261210000200_thread_pr_koda_link');
     // Same reason for ChatThread again: its PR publication columns only arrive with the later
     // thread_publish_pr migration, and the client selects them too.
     await applyMigration(scratch.db, '20261225090000_thread_publish_pr');
@@ -39,6 +41,8 @@ describeDb('AssistantActionRequest committed migration (PG)', () => {
     await applyMigration(scratch.db, '20261230090000_thread_todos');
     // And the `estimatedCostUsd` column, which only the even later thread_cost_estimate migration adds.
     await applyMigration(scratch.db, '20261231090000_thread_cost_estimate');
+    // And the move columns, which only the pr-commands thread_move migration adds.
+    await applyMigration(scratch.db, '20261210000300_thread_move');
   }, 120_000);
   afterAll(async () => { await scratch?.drop(); });
 
