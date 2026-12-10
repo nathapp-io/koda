@@ -3,7 +3,7 @@
   "feature": "pr-commands-and-review-fixes",
   "branchName": "feat/pr-commands-and-review-fixes",
   "createdAt": "2026-12-10T04:19:20.992Z",
-  "updatedAt": "2026-12-10T06:03:26.979Z",
+  "updatedAt": "2026-12-10T06:14:34.425Z",
   "userStories": [
     {
       "id": "US-001",
@@ -472,14 +472,17 @@
       "dependencies": [
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "A note/MergeRequest branch extends one existing token-authenticated controller and its HTTP spec; strict TDD preserves authentication and non-2xx behavior when dedup fails."
+        "reasoning": "A note/MergeRequest branch extends one existing token-authenticated controller and its HTTP spec; strict TDD preserves authentication and non-2xx behavior when dedup fails.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/reviews/fleet-gitlab-review-webhook.controller.ts",
@@ -490,7 +493,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "61709d80865b25790f92d9f168c988b7f5668587"
     },
     {
       "id": "US-009",
