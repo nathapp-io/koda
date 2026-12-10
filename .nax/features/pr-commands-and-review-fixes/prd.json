@@ -3,7 +3,7 @@
   "feature": "pr-commands-and-review-fixes",
   "branchName": "feat/pr-commands-and-review-fixes",
   "createdAt": "2026-12-10T04:19:20.992Z",
-  "updatedAt": "2026-12-10T08:02:49.697Z",
+  "updatedAt": "2026-12-10T08:23:45.787Z",
   "userStories": [
     {
       "id": "US-001",
@@ -793,14 +793,17 @@
       "dependencies": [
         "US-012"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "A bounded pure handoff formatter and one createThreadJob branch reuse existing instructions and assignment plumbing; the session-resumption change retains the security override."
+        "reasoning": "A bounded pure handoff formatter and one createThreadJob branch reuse existing instructions and assignment plumbing; the session-resumption change retains the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/prisma-chat-thread.repository.ts",
@@ -816,7 +819,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "1f05487742f8fc5ca8c92c6aa7448b16b1279d1e"
     },
     {
       "id": "US-014",
