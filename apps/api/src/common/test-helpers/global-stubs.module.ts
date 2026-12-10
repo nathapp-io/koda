@@ -6,6 +6,7 @@ import { PrismaService } from '@nathapp/nestjs-prisma';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { OutboxService } from '@nathapp/nestjs-outbox';
 import { CacheManager } from '@nathapp/nestjs-cache';
+import { I18nWrapper } from '@nathapp/nestjs-common';
 import { INotifyService, NOTIFY_SERVICE, PREFERENCE_SERVICE } from '@nathapp/nestjs-notify';
 import { AfterCommitService } from '../../permissions/after-commit.service';
 import { MembershipService } from '../../permissions/membership.service';
@@ -136,6 +137,15 @@ export const mockRoleAdminService = {
   listProjectRoles: vi.fn(async () => []),
 } as unknown as RoleAdminService;
 
+/**
+ * US-006 (pr commands): `I18nWrapper` is provided by the global `KodaI18nModule` in the running app, and a
+ * module spec does not load the real translation resources. A feature provider that renders a message from
+ * a key (`PrCommandService`) therefore resolves this stub here, beside the other global providers.
+ */
+export const mockI18nWrapper = {
+  translate: vi.fn((key: string) => key),
+} as unknown as I18nWrapper;
+
 /** Permissions P1a US-003: the approval engine's execution opens this scope; the real queue is dependency-free. */
 export const mockAfterCommitService = new AfterCommitService();
 
@@ -231,6 +241,7 @@ export const mockTwoFactorConfig: ITwoFactorConfig = { encryptionKey: undefined 
     { provide: PermissionService, useValue: mockPermissionService },
     { provide: MembershipService, useValue: mockMembershipService },
     { provide: RoleAdminService, useValue: mockRoleAdminService },
+    { provide: I18nWrapper, useValue: mockI18nWrapper },
     { provide: AfterCommitService, useValue: mockAfterCommitService },
     { provide: AUTH_CFG, useValue: mockAuthConfig },
     { provide: RAG_CFG, useValue: mockRagConfig },
@@ -242,6 +253,6 @@ export const mockTwoFactorConfig: ITwoFactorConfig = { encryptionKey: undefined 
     { provide: PROVIDER_CREDENTIALS_CFG, useValue: mockProviderCredentialsConfig },
     { provide: TWO_FACTOR_CFG, useValue: mockTwoFactorConfig },
   ],
-  exports: [AuditRecorder, PrismaService, TRANSACTION_MANAGER, ConfigModule, AgentsService, CacheManager, OutboxService, PREFERENCE_SERVICE, NOTIFY_SERVICE, EmailAvailability, EmailScheduleService, PermissionService, MembershipService, RoleAdminService, AfterCommitService, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, EMAIL_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG],
+  exports: [AuditRecorder, PrismaService, TRANSACTION_MANAGER, ConfigModule, AgentsService, CacheManager, OutboxService, PREFERENCE_SERVICE, NOTIFY_SERVICE, EmailAvailability, EmailScheduleService, PermissionService, MembershipService, RoleAdminService, I18nWrapper, AfterCommitService, AUTH_CFG, RAG_CFG, VCS_CFG, LIVE_CFG, WEBHOOK_CFG, FLEET_CFG, EMAIL_CFG, PROVIDER_CREDENTIALS_CFG, TWO_FACTOR_CFG],
 })
 export class GlobalStubsModule {}

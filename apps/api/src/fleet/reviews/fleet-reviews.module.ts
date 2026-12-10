@@ -25,6 +25,7 @@ import { FleetGithubReviewWebhookController } from './fleet-github-review-webhoo
 import { FleetGitlabReviewWebhookController } from './fleet-gitlab-review-webhook.controller';
 import { PrCommandService } from './pr-command.service';
 import { PrCommandAuthorizer } from './pr-command-authorizer';
+import { PrCommandReplier } from './pr-command-replier';
 import { FLEET_PR_COMMAND_REPOSITORY } from './domain/fleet-pr-command.domain';
 import { PrismaFleetPrCommandRepository } from './prisma-fleet-pr-command.repository';
 
@@ -75,6 +76,9 @@ import { PrismaFleetPrCommandRepository } from './prisma-fleet-pr-command.reposi
     PrismaFleetPrCommandRepository,
     { provide: FLEET_PR_COMMAND_REPOSITORY, useExisting: PrismaFleetPrCommandRepository },
     PrCommandAuthorizer,
+    // US-006: where a comment command's reply goes — the App's installation token on GitHub, the repo's own
+    // write credential on GitLab. The sentence itself is rendered by the service from API i18n.
+    PrCommandReplier,
     PrCommandService,
   ],
   exports: [FleetReviewEventsService, FleetReviewClaimService, PrDispatchAccessService],

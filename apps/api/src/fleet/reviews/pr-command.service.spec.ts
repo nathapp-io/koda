@@ -41,6 +41,14 @@ function make(options: { repo?: FleetRepoRecord | null } = {}) {
   const service = new PrCommandService(
     { insertCommand, settle: vi.fn() } as never,
     { findCommentCommandRepo } as never,
+    // US-006: the ordered checks `process` runs. `accept` never touches them, so they stay bare stubs here
+    // and their behaviour is `pr-command-process.spec.ts`'s subject.
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
   );
   return { service, insertCommand, findCommentCommandRepo, reasons };
 }
