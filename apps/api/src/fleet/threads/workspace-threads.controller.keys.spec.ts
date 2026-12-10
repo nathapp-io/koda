@@ -36,6 +36,7 @@ describe('WorkspaceThreadsController route keys (US-003)', () => {
     { handler: 'update', keys: ['thread.cap.update'], enforcedBy: 'service' },
     { handler: 'stop', keys: ['thread.stop'], enforcedBy: 'service' },
     { handler: 'endSession', keys: ['thread.end-session'], enforcedBy: 'service' },
+    { handler: 'move', keys: ['thread.end-session'], enforcedBy: 'service' },
     { handler: 'answer', keys: ['thread.answer'], enforcedBy: 'service' },
     { handler: 'decideApproval', keys: ['thread.answer'], enforcedBy: 'service' },
     // thread-steer US-005: the workspace discard is a workspace send-key write, fenced by the scope itself.

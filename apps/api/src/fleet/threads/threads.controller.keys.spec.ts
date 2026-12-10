@@ -35,6 +35,7 @@ describe('ThreadsController route keys (US-002)', () => {
     { handler: 'run', keys: ['thread.run', 'fleet.job.dispatch'] },
     { handler: 'stop', keys: ['thread.stop'] },
     { handler: 'endSession', keys: ['thread.end-session'] },
+    { handler: 'move', keys: ['thread.end-session'] },
     { handler: 'answer', keys: ['thread.answer'] },
     { handler: 'decideApproval', keys: ['thread.answer'] },
     { handler: 'archive', keys: ['thread.archive'] },

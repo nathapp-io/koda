@@ -193,6 +193,24 @@ export class WorkspaceThreadsController {
     return JsonResponse.Ok({});
   }
 
+  @Post(':id/move')
+  @HttpCode(200)
+  @UseGuards(RequiresGuard)
+  @Requires('thread.end-session', { enforcedBy: 'service' })
+  @ApiOperation({ summary: 'Move your workspace thread off an unavailable runner; unpublished changes stay on the old runner' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 403, description: 'Requires creator ownership and the home-project thread.end-session key' })
+  @ApiResponse({ status: 409, description: 'threads.archived, threads.moveNotNeeded, threads.runnerStillOnline, or threads.turnRunning' })
+  @ApprovalGated()
+  async move(@Param('id') id: string, @Principal() principal: UserPrincipal | AgentPrincipal) {
+    const thread = await this.threads.assertMoveAllowed(principal, id);
+    const outcome = await this.routeGate.run<Record<string, never>>({
+      key: 'thread.end-session', variant: WORKSPACE_THREAD_ROUTE_VARIANTS.move, projectId: thread.projectId, input: { id },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok({});
+  }
+
   @Post(':id/end-session')
   @HttpCode(200)
   @UseGuards(RequiresGuard)

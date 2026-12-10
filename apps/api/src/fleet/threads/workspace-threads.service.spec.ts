@@ -23,6 +23,7 @@ describe('WorkspaceThreadsService.get queued turn', () => {
     const threads = {
       get: vi.fn().mockResolvedValue(thread), sendRefusalOf: vi.fn().mockResolvedValue(null),
       handoff: vi.fn().mockResolvedValue({ plan: null, run: null }), pendingActions: vi.fn().mockResolvedValue([]),
+      movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(null),
     };
     const placement = { queuedVerdict: vi.fn().mockResolvedValue(verdict) };
@@ -183,7 +184,7 @@ describe('workspace read, cap and command scope', () => {
     id: 't1', kind: 'WORKSPACE' as const, projectId: 'p1', createdById: 'u',
     homeProject: { slug: 'web', name: 'Web' }, maxCostUsd: '5',
   };
-  let repository: Record<'list' | 'get' | 'sendRefusalOf' | 'handoff' | 'pendingActions' | 'publishPrSupported' | 'messages' | 'updateCap' | 'command' | 'unstartedTurnJob', ReturnType<typeof vi.fn>>;
+  let repository: Record<'list' | 'get' | 'sendRefusalOf' | 'handoff' | 'pendingActions' | 'publishPrSupported' | 'movable' | 'messages' | 'updateCap' | 'command' | 'unstartedTurnJob', ReturnType<typeof vi.fn>>;
   let can: ReturnType<typeof vi.fn>;
   let config: { threadsEnabled: boolean };
   let principal: UserPrincipal;
@@ -193,6 +194,7 @@ describe('workspace read, cap and command scope', () => {
     repository = {
       list: vi.fn(async () => [record]), get: vi.fn(async () => record), sendRefusalOf: vi.fn(async () => null),
       handoff: vi.fn(async () => ({ plan: null, run: null })), pendingActions: vi.fn(async () => []),
+      movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn(async () => false),
       messages: vi.fn(async () => [{ id: 'm1', seq: 1 }]),
       updateCap: vi.fn(async () => record), command: vi.fn(async () => undefined), unstartedTurnJob: vi.fn(async () => null),
@@ -213,7 +215,7 @@ describe('workspace read, cap and command scope', () => {
   });
 
   it('AC-5: reads the owned thread with its send refusal and handoff', async () => {
-    await expect(service.get('u', 't1')).resolves.toEqual({ ...record, sendRefusal: null, handoff: { plan: null, run: null }, pendingActions: [], queuedTurn: null, publishPrSupported: false });
+    await expect(service.get('u', 't1')).resolves.toEqual({ ...record, sendRefusal: null, handoff: { plan: null, run: null }, pendingActions: [], queuedTurn: null, publishPrSupported: false, movable: false });
     expect(repository.get).toHaveBeenCalledWith({ kind: 'workspace', userId: 'u' }, 't1');
     // The send refusal is judged against the thread's home project.
     expect(repository.sendRefusalOf).toHaveBeenCalledWith('p1', record);

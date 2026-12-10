@@ -557,6 +557,60 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return { jobId: job.id, projectId: job.projectId };
   }
 
+  /** Availability is intentionally independent of placement capabilities: disabled OR offline is enough. */
+  private async moveRunnerAvailable(runnerId: string): Promise<boolean> {
+    const runner = await this.prisma.client.runner.findUnique({ where: { id: runnerId }, select: { enabled: true, lastSeenAt: true } });
+    return !!runner?.enabled && isRunnerOnline(runner.lastSeenAt, new Date(), this.config.runnerOfflineSec);
+  }
+
+  async movable(thread: Pick<ChatThreadRecord, 'id' | 'runnerId' | 'status'>): Promise<boolean> {
+    if (thread.status !== 'ACTIVE' || !thread.runnerId || await this.moveRunnerAvailable(thread.runnerId)) return false;
+    // Inspect all active turns, not only the latest; only an unstarted SESSION can be cancelled by Move.
+    const blocking = await this.prisma.client.fleetJob.findFirst({ where: {
+      threadId: thread.id, command: 'THREAD', state: { notIn: TERMINAL_JOB_STATES },
+      NOT: { state: { in: ['QUEUED', 'ASSIGNED'] }, threadTurn: { is: { action: 'SESSION' } } },
+    }, select: { id: true } });
+    return blocking === null;
+  }
+
+  private async moveCandidate(scope: ThreadScope, threadId: string, userId: string, canOperate: boolean) {
+    // Unlike workspace reads (404), Move explicitly refuses a non-creator with 403, even with an any-row grant.
+    const where = scope.kind === 'project' ? scopeWhere(scope) : { kind: 'WORKSPACE' };
+    const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...where } });
+    if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
+    const owns = thread.createdById === userId && thread.createdByType === actorTypeFor(userId);
+    if ((scope.kind === 'workspace' && (scope.userId !== userId || !owns)) || (!canOperate && !owns)) {
+      throw new ForbiddenAppException({}, 'permissions');
+    }
+    if (thread.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
+    if (!thread.runnerId) throw new ConflictAppException({}, 'threads.moveNotNeeded');
+    if (await this.moveRunnerAvailable(thread.runnerId)) throw new ConflictAppException({}, 'threads.runnerStillOnline');
+    return thread;
+  }
+
+  async moveEligibility(scope: ThreadScope, threadId: string, userId: string, canOperate = false): Promise<ChatThreadRecord> {
+    return this.mapThread(await this.moveCandidate(scope, threadId, userId, canOperate), null);
+  }
+
+  async moveThread(scope: ThreadScope, threadId: string, userId: string, canOperate = false): Promise<void> {
+    await this.txManager.run(async () => {
+      await this.moveCandidate(scope, threadId, userId, canOperate);
+      const current = await this.currentThreadJob(threadId);
+      if (current) await this.jobs.lockById(current.id);
+      await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
+      const thread = await this.moveCandidate(scope, threadId, userId, canOperate);
+      // A start/send can win before the thread lock. Never move a job that the pre-lock read missed.
+      if (await this.currentThreadJob(threadId)) throw new ConflictAppException({}, 'threads.turnRunning');
+      const latest = await this.prisma.client.chatMessage.findFirst({ where: { threadId }, orderBy: { seq: 'desc' }, select: { seq: true } });
+      await this.prisma.client.chatThread.update({ where: { id: threadId }, data: {
+        runnerId: null, movedAt: new Date(), movedFromRunnerId: thread.runnerId, movedAfterSeq: latest?.seq ?? 0,
+      } });
+      await this.audit.record({ key: threadAuditKey('end-session', scope.kind === 'workspace'), resourceType: 'thread',
+        resourceId: threadId, projectId: thread.projectId, summary: 'moved' });
+      this.txManager.afterCommit(() => committedEffect(() => this.threadEvents.publish({ id: randomUUID(), type: 'thread', threadId, at: new Date().toISOString() })));
+    });
+  }
+
   async archive(scope: ThreadScope, threadId: string, userId: string, canArchive: boolean): Promise<string | null> {
     return this.txManager.run(async () => {
       const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...scopeWhere(scope) } });
@@ -1526,6 +1580,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       repoId: row.repoId, baseRef: row.baseRef, feature: row.feature,
       title: row.title, createdById: row.createdById, createdByType: row.createdByType as 'USER' | 'AGENT', runnerId: row.runnerId,
       backend: row.backend as unknown as ThreadBackend, status: row.status, archivedAt: row.archivedAt,
+      movedAt: row.movedAt ?? null, movedAfterSeq: row.movedAfterSeq ?? null,
       skills: row.skills as unknown as ThreadSkillSource[], maxCostUsd: row.maxCostUsd.toString(),
       costUsd: row.costUsd.toString(), estimatedCostUsd: row.estimatedCostUsd?.toString() ?? null, tokens: row.tokens, specPath: row.specPath,
       pendingQuestion: row.pendingQuestion, session,

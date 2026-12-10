@@ -90,6 +90,7 @@ describe('ThreadsService.get (US-003 AC-12)', () => {
       sendRefusalOf: vi.fn().mockResolvedValue(null),
       handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
       pendingActions: vi.fn().mockResolvedValue([]),
+      movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(true),
     } as unknown as ChatThreadRepository;
     const service = new ThreadsService(
@@ -120,6 +121,7 @@ describe('ThreadsService.get queued turn', () => {
       get: vi.fn().mockResolvedValue({ ...record, activeJob }),
       sendRefusalOf: vi.fn().mockResolvedValue(null), handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
       pendingActions: vi.fn().mockResolvedValue([]),
+      movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(null),
     } as unknown as ChatThreadRepository;
     const placement = { queuedVerdict: vi.fn().mockResolvedValue(verdict) };
@@ -154,6 +156,7 @@ describe('ThreadsService.get pending actions (S5b US-004)', () => {
     const threads = {
       get: vi.fn().mockResolvedValue(record), sendRefusalOf: vi.fn().mockResolvedValue(null),
       handoff: vi.fn().mockResolvedValue({ plan: null, run: null }), pendingActions,
+      movable: vi.fn().mockResolvedValue(false),
       publishPrSupported: vi.fn().mockResolvedValue(false),
     } as unknown as ChatThreadRepository;
     const service = new ThreadsService(

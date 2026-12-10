@@ -5432,6 +5432,26 @@ describeIntegration('API Integration Tests', () => {
       await sendMessage(thread.id).expect(403);
     });
 
+    it.each(['project', 'workspace'] as const)('manual thread move: %s route moves an offline runner and refuses a second move', async (surface) => {
+      const thread = surface === 'project'
+        ? await newThread(`move-${randomUUID()}`)
+        : await db().chatThread.create({ data: {
+          projectId: world.projectId, kind: 'WORKSPACE', title: 'Move workspace', createdById: world.ids.dev,
+          backend: { kind: 'native', model: 'm1' }, skills: [],
+        } });
+      const runner = await attachThreadRunner(thread.id);
+      await db().runner.update({ where: { id: runner.id }, data: {
+        lastSeenAt: new Date(Date.now() - (config().runnerOfflineSec + 60) * 1000),
+      } });
+      const route = surface === 'project' ? `/api/projects/${projectSlug}/threads/${thread.id}/move` : `/api/threads/${thread.id}/move`;
+      await request(httpServer).post(route).set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(200);
+      expect(await db().chatThread.findUniqueOrThrow({ where: { id: thread.id } })).toMatchObject({
+        runnerId: null, movedFromRunnerId: runner.id, movedAfterSeq: 0, movedAt: expect.any(Date),
+      });
+      const refused = await request(httpServer).post(route).set('Authorization', `Bearer ${world.tokens.dev}`).send({}).expect(409);
+      threadMessage(refused, 'threads.moveNotNeeded.409');
+    });
+
     it('US-007 AC2: stop returns the no-session conflict', async () => {
       const thread = await newThread('stop-no-session');
       const res = await request(httpServer).post(`/api/projects/${projectSlug}/threads/${thread.id}/stop`)

@@ -122,14 +122,14 @@ export class WorkspaceThreadsService {
   async get(userId: string, id: string): Promise<ChatThreadDetail> {
     const scope = { kind: 'workspace', userId } as const;
     const thread = await this.requireOwnedThread(userId, id);
-    const [sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported] = await Promise.all([
+    const [sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable] = await Promise.all([
       this.threads.sendRefusalOf(thread.projectId, thread), this.threads.handoff(thread.id), this.threads.pendingActions(scope, thread.id),
       thread.activeJob?.state === 'QUEUED'
         ? this.placement.queuedVerdict(thread.activeJob.id, new Date(), this.config.jobQueuedWarnSec)
         : Promise.resolve(null),
-      this.threads.publishPrSupported(thread),
+      this.threads.publishPrSupported(thread), this.threads.movable(thread),
     ]);
-    return { ...thread, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported };
+    return { ...thread, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable };
   }
 
   async messages(userId: string, id: string, afterSeq: number, limit: number): Promise<{ items: ChatMessageRecord[] }> {
@@ -159,6 +159,22 @@ export class WorkspaceThreadsService {
     const unstarted = await this.threads.unstartedTurnJob(scope, threadId, principal.id);
     if (unstarted && await cancelUnstartedTurn(this.fleetJobs, principal.id, unstarted, { id: threadId, workspace: true })) return;
     return this.threads.command(scope, threadId, principal.id, FleetCommandType.THREAD_STOP_TURN, {});
+  }
+
+  /** Used before opening approval and again during execution/replay. Any-row authority never bypasses ownership. */
+  async assertMoveAllowed(principal: UserPrincipal | AgentPrincipal, threadId: string): Promise<ChatThreadRecord> {
+    const thread = await this.threads.moveEligibility({ kind: 'workspace', userId: principal.id }, threadId, principal.id);
+    await this.assertThreadKey(principal, 'thread.end-session', thread);
+    return thread;
+  }
+
+  async move(principal: UserPrincipal | AgentPrincipal, threadId: string): Promise<void> {
+    await this.assertMoveAllowed(principal, threadId);
+    const scope = { kind: 'workspace', userId: principal.id } as const;
+    const unstarted = await this.threads.unstartedTurnJob(scope, threadId, principal.id);
+    if (unstarted) await cancelUnstartedTurn(this.fleetJobs, principal.id, unstarted, { id: threadId, workspace: true },
+      { action: 'end-session', summary: 'move cancelled the queued turn' });
+    await this.threads.moveThread(scope, threadId, principal.id);
   }
 
   async endSession(principal: UserPrincipal | AgentPrincipal, threadId: string): Promise<void> {

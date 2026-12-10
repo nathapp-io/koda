@@ -190,6 +190,24 @@ export class ThreadsController {
     return JsonResponse.Ok(outcome.result);
   }
 
+  @Post(':id/move')
+  @HttpCode(200)
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('thread.end-session')
+  @ApiOperation({ summary: 'Move a thread off an unavailable runner; unpublished changes stay on the old runner' })
+  @ApiResponse({ status: 200 })
+  @ApiResponse({ status: 403, description: 'thread.end-session requires the creator own-row grant or the any-row grant' })
+  @ApiResponse({ status: 409, description: 'threads.archived, threads.moveNotNeeded, threads.runnerStillOnline, or threads.turnRunning' })
+  @ApprovalGated()
+  async move(@Param('id') id: string, @CurrentProject() ctx: ProjectContext) {
+    const outcome = await this.routeGate.run<Record<string, never>>({
+      key: 'thread.end-session', variant: THREAD_ROUTE_VARIANTS.move, projectId: ctx.project.id,
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, id },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok({});
+  }
+
   @Post(':id/end-session')
   @HttpCode(200)
   @UseGuards(ProjectMembershipGuard, RequiresGuard)

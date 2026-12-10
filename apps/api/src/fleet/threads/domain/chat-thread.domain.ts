@@ -144,6 +144,8 @@ export interface ChatThreadRecord {
    */
   createdByType?: 'USER' | 'AGENT';
   runnerId: string | null; backend: ThreadBackend; status: string; archivedAt: Date | null;
+  movedAt?: Date | null;
+  movedAfterSeq?: number | null;
   skills: ThreadSkillSource[]; maxCostUsd: string; costUsd: string; estimatedCostUsd?: string | null; tokens: unknown; specPath: string | null;
   pendingQuestion: unknown;
   /**
@@ -232,6 +234,7 @@ export interface ChatThreadPendingAction {
 }
 
 export type ChatThreadDetail = ChatThreadRecord & {
+  movable: boolean;
   sendRefusal: ThreadSendRefusal | null;
   handoff: ChatThreadHandoff;
   /** Oldest first, at most `MAX_PENDING_ACTIONS`; empty for a thread whose actions are all decided (2a-D12). */
@@ -301,6 +304,11 @@ export interface ChatThreadRepository {
    * when the thread has no runner at all — a thread that never ran has nothing to judge.
    */
   publishPrSupported(thread: Pick<ChatThreadRecord, 'runnerId'>): Promise<boolean | null>;
+  movable(thread: Pick<ChatThreadRecord, 'id' | 'runnerId' | 'status'>): Promise<boolean>;
+  /** Read-only preflight: a refused move must not cancel a queued turn. Workspace ownership is never bypassed. */
+  moveEligibility(scope: ThreadScope, threadId: string, userId: string, canOperate?: boolean): Promise<ChatThreadRecord>;
+  /** Job-before-thread locks, full recheck, move metadata and end-session audit in one transaction. */
+  moveThread(scope: ThreadScope, threadId: string, userId: string, canOperate?: boolean): Promise<void>;
   handoff(threadId: string): Promise<ChatThreadHandoff>;
   /**
    * 2a-D12: the reader's own preview of the thread's open actions, fenced by `scope` in the query itself — the same

@@ -14,6 +14,7 @@ export const WORKSPACE_THREAD_ROUTE_VARIANTS = {
   update: 'rest:workspace-threads.update',
   stop: 'rest:workspace-threads.stop',
   endSession: 'rest:workspace-threads.end-session',
+  move: 'rest:workspace-threads.move',
   answer: 'rest:workspace-threads.answer',
   approve: 'rest:workspace-threads.approve',
   message: 'rest:workspace-threads.message',
@@ -62,6 +63,14 @@ export class WorkspaceThreadRouteCommands implements OnModuleInit {
       key: 'thread.end-session', variant: WORKSPACE_THREAD_ROUTE_VARIANTS.endSession,
       parse: (input) => parseRouteInput(input, ['id']),
       run: async (principal, input) => { await this.workspace.endSession(principal, input.id); return {}; },
+      toResult: (result) => result,
+      skipKeyRecheck: true,
+    }, this.loader));
+
+    this.commands.register(routeCommand<{ id: string }, Record<string, never>>({
+      key: 'thread.end-session', variant: WORKSPACE_THREAD_ROUTE_VARIANTS.move,
+      parse: (input) => parseRouteInput(input, ['id']),
+      run: async (principal, input) => { await this.workspace.move(principal, input.id); return {}; },
       toResult: (result) => result,
       skipKeyRecheck: true,
     }, this.loader));

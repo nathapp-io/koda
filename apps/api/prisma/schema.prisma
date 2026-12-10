@@ -1653,6 +1653,9 @@ model ChatThread {
   createdById     String // a User or an Agent id (permissions P1 US-001: no foreign key, createdByType says which)
   createdByType   String    @default("USER") // USER | AGENT
   runnerId        String?
+  movedAt         DateTime?
+  movedFromRunnerId String? // historical id, retained if the old runner is deleted
+  movedAfterSeq   Int?
   backend         Json // ThreadBackend; immutable
   status          String    @default("ACTIVE") // ACTIVE | ARCHIVED
   archivedAt      DateTime?

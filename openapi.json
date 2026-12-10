@@ -14371,6 +14371,59 @@
         ]
       }
     },
+    "/api/threads/{id}/move": {
+      "post": {
+        "operationId": "WorkspaceThreadsController_move",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Requires creator ownership and the home-project thread.end-session key"
+          },
+          "409": {
+            "description": "threads.archived, threads.moveNotNeeded, threads.runnerStillOnline, or threads.turnRunning"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move your workspace thread off an unavailable runner; unpublished changes stay on the old runner",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
     "/api/threads/{id}/end-session": {
       "post": {
         "operationId": "WorkspaceThreadsController_endSession",
@@ -15069,6 +15122,67 @@
           }
         ],
         "summary": "Stop the live turn of a chat thread (thread.stop: the creator, or the any-row key)",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
+    "/api/projects/{slug}/threads/{id}/move": {
+      "post": {
+        "operationId": "ThreadsController_move",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "thread.end-session requires the creator own-row grant or the any-row grant"
+          },
+          "409": {
+            "description": "threads.archived, threads.moveNotNeeded, threads.runnerStillOnline, or threads.turnRunning"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move a thread off an unavailable runner; unpublished changes stay on the old runner",
         "tags": [
           "fleet threads"
         ]
@@ -28403,6 +28517,15 @@
             "type": "string",
             "nullable": true
           },
+          "movedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "movedAfterSeq": {
+            "type": "number",
+            "nullable": true
+          },
           "backend": {
             "type": "object"
           },
@@ -28787,6 +28910,8 @@
           "title",
           "createdById",
           "runnerId",
+          "movedAt",
+          "movedAfterSeq",
           "backend",
           "status",
           "archivedAt",
@@ -29006,6 +29131,15 @@
             "type": "string",
             "nullable": true
           },
+          "movedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "movedAfterSeq": {
+            "type": "number",
+            "nullable": true
+          },
           "backend": {
             "type": "object"
           },
@@ -29363,6 +29497,10 @@
             "type": "string",
             "nullable": true
           },
+          "movable": {
+            "type": "boolean",
+            "description": "The pinned runner is unavailable and no turn is active except an unstarted SESSION"
+          },
           "sendRefusal": {
             "nullable": true,
             "enum": [
@@ -29441,6 +29579,8 @@
           "title",
           "createdById",
           "runnerId",
+          "movedAt",
+          "movedAfterSeq",
           "backend",
           "status",
           "archivedAt",
@@ -29467,6 +29607,7 @@
           "prError",
           "prReviewJobId",
           "prReviewError",
+          "movable",
           "sendRefusal",
           "handoff",
           "pendingActions",
@@ -29838,6 +29979,15 @@
             "type": "string",
             "nullable": true
           },
+          "movedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "movedAfterSeq": {
+            "type": "number",
+            "nullable": true
+          },
           "backend": {
             "type": "object"
           },
@@ -30207,6 +30357,8 @@
           "title",
           "createdById",
           "runnerId",
+          "movedAt",
+          "movedAfterSeq",
           "backend",
           "status",
           "archivedAt",
@@ -30301,6 +30453,15 @@
             "type": "string",
             "nullable": true
           },
+          "movedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "movedAfterSeq": {
+            "type": "number",
+            "nullable": true
+          },
           "backend": {
             "type": "object"
           },
@@ -30658,6 +30819,10 @@
             "type": "string",
             "nullable": true
           },
+          "movable": {
+            "type": "boolean",
+            "description": "The pinned runner is unavailable and no turn is active except an unstarted SESSION"
+          },
           "sendRefusal": {
             "nullable": true,
             "enum": [
@@ -30721,6 +30886,8 @@
           "title",
           "createdById",
           "runnerId",
+          "movedAt",
+          "movedAfterSeq",
           "backend",
           "status",
           "archivedAt",
@@ -30747,6 +30914,7 @@
           "prError",
           "prReviewJobId",
           "prReviewError",
+          "movable",
           "sendRefusal",
           "handoff",
           "pendingActions",
