@@ -99,7 +99,9 @@ async function pushAndOpenPr(input: ThreadPullRequestInput, credentials: JobCred
     git: input.git, worktree: input.worktree, feature: input.feature,
     cloneUrl: input.row.assign.repo.cloneUrl,
     credentialHelper: credentials.helper, timeoutMs: input.timeoutMs, sleep: input.sleep,
+    isCancelled: input.isCancelled,
   });
+  if (pushed.kind === 'stopped') throw new StoppedError();
   if (pushed.kind === 'rejected') return { error: 'push_rejected' };
   if (pushed.kind === 'no_credentials') return { error: 'no_credentials' };
   if (pushed.kind === 'failed') return pushed.detail === undefined ? { error: 'push_failed' } : { error: 'push_failed', detail: pushed.detail };
@@ -122,10 +124,10 @@ async function pushAndOpenPr(input: ThreadPullRequestInput, credentials: JobCred
     draft: true,
   });
   if (!pr.ok) {
-    // openPullRequest only returns a URL it can parse; preserve the stricter contract for an invalid scheme too.
-    return /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/i.test(pr.output) || /\b(?:javascript|data|file):/i.test(pr.output)
-      ? prFailure('pr_failed', 'unexpected PR URL')
-      : prFailure('pr_failed', pr.output);
+    // US-014 (PUBLISH-BUG-3): a failed step reports what the forge said. A URL in that text is not a proxy for a bad
+    // URL — `glab` prints the API endpoint of the request it refused — so the output goes through `prFailure` as it
+    // is, sanitised and bounded like any other detail.
+    return prFailure('pr_failed', pr.output);
   }
   const number = validPrNumber(pr.url);
   return number === null ? prFailure('pr_failed', 'unexpected PR URL') : { url: pr.url, number, created: pr.created };

@@ -277,6 +277,12 @@ export class ThreadJobRun {
   private turnAbort: AbortController | null = null;
   private turnSettled: Promise<void> = Promise.resolve();
   private turnDone: (() => void) | null = null;
+  /**
+   * STEER-ENH-1: the steers this turn accepted whose `applied` has not settled yet, by message id. The turn's ending
+   * reports the ones still here, and each entry records that its verdict is written so a settlement that arrives
+   * afterwards — or the ending after a settlement — never writes a second line.
+   */
+  private readonly pendingSteers = new Map<string, { reported: boolean }>();
   /** The one-shot idle timer's abort, while it is armed. */
   private idleAbort: AbortController | null = null;
   /** The heartbeat's abort, while it is armed. */
@@ -1446,6 +1452,8 @@ export class ThreadJobRun {
   }
 
   private releaseTurn(): void {
+    // STEER-ENH-1: the turn owns its still-pending steers until it ends, and its ending is their verdict.
+    this.releasePendingSteers();
     this.turnRunning = false;
     // The turn's own lifetime ends with it: nothing of this turn is left to stop, and the next turn gets its own.
     this.turnAbort = null;
@@ -1708,11 +1716,44 @@ export class ThreadJobRun {
       const result = this.session?.steer?.(message.text);
       if (result === undefined || result.status !== 'accepted') { report(false); return { result: 'ok' }; }
       this.trackedWeb?.recordMessage(message.text);
-      void result.applied.then(report, () => report(false));
+      // STEER-ENH-1: an accepted steer is this turn's until it settles — or until the turn ends first, which the
+      // turn's own release reports. Whichever comes first writes the one verdict for it.
+      const entry = { reported: false };
+      this.pendingSteers.set(message.messageId, entry);
+      void result.applied.then(
+        (applied) => this.settleSteer(message.messageId, entry, applied),
+        () => this.settleSteer(message.messageId, entry, false),
+      );
     } catch {
       report(false);
     }
     return { result: 'ok' };
+  }
+
+  /**
+   * One accepted steer's answer arrived. A steer the turn's ending already reported is dropped: it was still pending
+   * when the turn finished, and that unapplied verdict stands.
+   */
+  private settleSteer(messageId: string, entry: { reported: boolean }, applied: boolean): void {
+    if (entry.reported) return;
+    entry.reported = true;
+    if (this.pendingSteers.get(messageId) === entry) this.pendingSteers.delete(messageId);
+    this.writer?.steerResult(messageId, applied);
+  }
+
+  /**
+   * STEER-ENH-1: a turn that ends with a steer still pending reports it unapplied, once. A session may drop an
+   * accepted steer's `applied` promise (a cancelled, stopped or failed turn), and the API waits on a line per steer:
+   * without this the message stays in flight forever.
+   */
+  private releasePendingSteers(): void {
+    const pending = [...this.pendingSteers.entries()];
+    this.pendingSteers.clear();
+    for (const [messageId, entry] of pending) {
+      if (entry.reported) continue;
+      entry.reported = true;
+      this.writer?.steerResult(messageId, false);
+    }
   }
 
   /** The turn starts in the background; the ack does not wait for it. */

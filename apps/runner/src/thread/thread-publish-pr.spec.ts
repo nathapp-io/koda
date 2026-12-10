@@ -25,6 +25,8 @@ function setup(options: {
   runError?: Error;
   releaseError?: Error;
   pushResult?: { code: number; stdout: string; stderr: string };
+  /** The run's own cancel, as the publisher reads it before each push attempt. */
+  cancelled?: () => boolean;
 } = {}) {
   const calls: string[] = [];
   const events: string[] = [];
@@ -41,7 +43,7 @@ function setup(options: {
   const input: ThreadPullRequestInput = {
     git, credentials, row, worktree: '/work/tree', feature: 'feature-1', title: 'A title', prBody: 'A body',
     runTool: async (argv, env) => { events.push('tool'); toolCalls.push({ argv, env }); if (options.runError) throw options.runError; if (options.pr && !options.pr.ok) return { code: 1, stdout: '', stderr: options.pr.output, timedOut: false, stopped: false }; if (options.pr?.ok && !options.pr.created && argv.includes('view')) return { code: 0, stdout: options.pr.url, stderr: '', timedOut: false, stopped: false }; if (options.pr?.ok && !options.pr.created) return { code: 1, stdout: '', stderr: 'already exists', timedOut: false, stopped: false }; return { code: 0, stdout: options.pr?.ok ? options.pr.url : 'https://github.com/o/r/pull/12', stderr: '', timedOut: false, stopped: false }; },
-    baseEnv: { PATH: '/usr/bin', TOKEN: 'do-not-pass' }, isCancelled: () => false, sleep: async () => {}, timeoutMs: () => 1000, log,
+    baseEnv: { PATH: '/usr/bin', TOKEN: 'do-not-pass' }, isCancelled: options.cancelled ?? (() => false), sleep: async () => {}, timeoutMs: () => 1000, log,
   };
   return { input, calls, events, gitCalls, gitOptions, toolCalls, warnings, credentials, git };
 }
@@ -86,11 +88,19 @@ describe('publishThreadPullRequest', () => {
     expect(await publishThreadPullRequest(t.input)).toEqual({ url, number, created });
   });
   test.each([
-    'https://github.com/o/r/compare/x', 'javascript:alert(1)', `https://github.com/o/r/pull/${2147483648}`,
+    'https://github.com/o/r/compare/x',
+    `https://github.com/o/r/pull/${2147483648}`,
     `https://github.com/${'x'.repeat(520)}/pull/1`,
   ])('rejects invalid PR URL %s', async (url) => {
     const t = setup({ pr: { ok: true, url, created: true } });
     expect(await publishThreadPullRequest(t.input)).toEqual({ error: 'pr_failed', detail: 'unexpected PR URL' });
+  });
+  test('a non-http URL the tool printed is a failed step, reported as it came', async () => {
+    // US-014 (PUBLISH-BUG-3): no URL-shaped replacement on the failure branch, so this output is the detail.
+    const t = setup({ pr: { ok: true, url: 'javascript:alert(1)', created: true } });
+    const pr = await publishThreadPullRequest(t.input);
+    expect(pr).toMatchObject({ error: 'pr_failed' });
+    expect((pr as { detail?: string }).detail).toContain('javascript:alert(1)');
   });
   test('refused or timed-out credentials map to no_credentials without git or tools', async () => {
     for (const acquire of [{ ok: false as const, reason: 'refused' }, { ok: false as const, reason: 'git token: timeout' }]) {
@@ -138,6 +148,31 @@ describe('publishThreadPullRequest', () => {
     const t = setup({ releaseError: new Error('release failed') });
     expect(await publishThreadPullRequest(t.input)).toEqual({ url: 'https://github.com/o/r/pull/12', number: 12, created: true });
     expect(t.warnings).toHaveLength(1);
+  });
+  test('US-014 AC-8: a cancelled push throws the stop signal the credential wait throws', async () => {
+    const t = setup({ cancelled: () => true });
+    // The same StoppedError the credential wait throws, so both publish paths end the same way.
+    await expect(publishThreadPullRequest(t.input)).rejects.toBeInstanceOf(StoppedError);
+    expect(t.gitCalls).not.toContain(PUSH_ARGV);
+    expect(t.calls).toEqual(['acquire', 'release']);
+  });
+  test('US-014 AC-9: a cancelled push runs no PR tool', async () => {
+    const t = setup({ cancelled: () => true });
+    await publishThreadPullRequest(t.input).catch(() => undefined);
+    expect(t.toolCalls).toEqual([]);
+  });
+  test('US-014 AC-10: a forge failure that prints a URL keeps its own message', async () => {
+    const output = 'glab: 403 Forbidden for https://gitlab.example/api/v4/projects/1/merge_requests';
+    const t = setup({ pr: { ok: false, output } });
+    const pr = await publishThreadPullRequest(t.input);
+    expect(pr).toMatchObject({ error: 'pr_failed' });
+    expect((pr as { detail?: string }).detail).toContain('403 Forbidden');
+  });
+  test('US-014 AC-11: a forge failure with no URL reports its output as the detail', async () => {
+    const t = setup({ pr: { ok: false, output: 'fatal: network unreachable' } });
+    const pr = await publishThreadPullRequest(t.input);
+    expect(pr).toMatchObject({ error: 'pr_failed' });
+    expect((pr as { detail?: string }).detail).toContain('fatal: network unreachable');
   });
   test('B3: a silent push failure carries the error code alone, whose line still fits', async () => {
     const t = setup({ pushResult: { code: 1, stdout: '', stderr: '' } });
