@@ -10,6 +10,8 @@ import { InboundWebhookRequest, signedBytesOf } from '../../webhook-security/inb
 import type { FleetRepoRecord } from '../repos/domain/fleet-repo.domain';
 import { FleetReposService } from '../repos/fleet-repos.service';
 import { FleetReviewSettingsService } from '../repos/fleet-review-settings.service';
+import { PrCommandService } from './pr-command.service';
+import type { PrCommandDelivery } from './pr-command';
 import { ReviewRepoScheduler, type ReviewRunHint } from './review-repo-scheduler';
 import { effectiveReviewTiming } from './review-timing';
 import { verifyHubSignature } from './review-webhook-signature';
@@ -48,9 +50,32 @@ function fullNameOf(payload: Record<string, unknown>): string | null {
 }
 
 /**
- * The PR and head the delivery names, or null when it carries neither. The hint only makes the pass
- * re-list once for that head; a delivery without one has nothing to say, so it is accepted and dropped.
+ * The fields needed to accept a comment command, or null when the signed payload is malformed.
  */
+function prCommandDeliveryOf(payload: Record<string, unknown>, repoId: string): PrCommandDelivery | null {
+  const issue = asRecord(payload['issue']);
+  const comment = asRecord(payload['comment']);
+  const user = asRecord(comment?.['user']);
+  const number = issue?.['number'];
+  const commentId = comment?.['id'];
+  const body = comment?.['body'];
+  const authorLogin = user?.['login'];
+  if (asRecord(issue?.['pull_request']) === null) return null;
+  if (typeof number !== 'number' || !Number.isSafeInteger(number)) return null;
+  if (typeof commentId !== 'number' || !Number.isSafeInteger(commentId)) return null;
+  if (typeof body !== 'string' || body.length === 0) return null;
+  if (typeof authorLogin !== 'string' || authorLogin.length === 0) return null;
+  return {
+    repoId,
+    prNumber: number,
+    commentId: String(commentId),
+    body,
+    authorLogin,
+    authorIsBot: asRecord(payload['sender'])?.['type'] === 'Bot',
+  };
+}
+
+/** The PR/head the delivery names, or null when either hint field has an invalid type. */
 function reviewHintOf(payload: Record<string, unknown>): ReviewRunHint | null {
   const pullRequest = asRecord(payload.pull_request);
   const number = pullRequest?.['number'];
@@ -98,6 +123,7 @@ export class FleetGithubReviewWebhookController {
     private readonly repos: FleetReposService,
     private readonly settings: FleetReviewSettingsService,
     private readonly scheduler: ReviewRepoScheduler,
+    private readonly commands: PrCommandService,
   ) {}
 
   @Post('github')
@@ -145,9 +171,23 @@ export class FleetGithubReviewWebhookController {
     if (event === undefined || event.trim() === '') throw new ValidationAppException({ header: 'x-github-event' }, 'fleet.webhook');
 
     if (!this.fleet.prReviewEnabled || !this.fleet.sweepEnabled) return accepted();
-    if (event !== 'pull_request') return accepted();
     const payload = asRecord(request.body);
     if (payload === null) return accepted();
+
+    if (event === 'issue_comment') {
+      if (payload['action'] !== 'created') return accepted();
+      const fullName = fullNameOf(payload);
+      if (fullName === null) return accepted();
+      const repo = await this.repos.findGithubRepoByFullName(fullName);
+      if (repo === null || !fromStoredInstallation(payload, repo)) return accepted();
+      const delivery = prCommandDeliveryOf(payload, repo.id);
+      if (delivery === null) return accepted();
+      const command = await this.commands.accept(delivery);
+      if (command !== null) void this.commands.process(command);
+      return accepted();
+    }
+
+    if (event !== 'pull_request') return accepted();
     const action = payload['action'];
     if (typeof action !== 'string' || !REVIEWED_ACTIONS.has(action)) return accepted();
 

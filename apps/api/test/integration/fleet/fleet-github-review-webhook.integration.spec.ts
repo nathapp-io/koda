@@ -2,6 +2,8 @@ import { createHmac } from 'node:crypto';
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { FLEET_CFG, type IFleetConfig } from '../../../src/config/fleet.config';
+import { PrCommandService } from '../../../src/fleet/reviews/pr-command.service';
+import type { AcceptedPrCommand } from '../../../src/fleet/reviews/pr-command';
 import { ReviewRepoScheduler } from '../../../src/fleet/reviews/review-repo-scheduler';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { canRunDbTests } from '../../helpers/test-environment';
@@ -38,8 +40,13 @@ describeIntegration('GitHub review webhook (PG)', () => {
   let db: PrismaClient;
   let projectId: string;
   let scheduler: ReviewRepoScheduler;
+  let commands: PrCommandService;
   let seq = 0;
-  let spies: { request: ReturnType<typeof vi.spyOn> };
+  let spies: {
+    request: ReturnType<typeof vi.spyOn>;
+    accept: ReturnType<typeof vi.spyOn>;
+    process: ReturnType<typeof vi.spyOn>;
+  };
   let savedConfig: Pick<IFleetConfig, 'githubAppWebhookSecret' | 'prReviewEnabled' | 'sweepEnabled'>;
 
   const server = () => app.getHttpServer();
@@ -80,6 +87,24 @@ describeIntegration('GitHub review webhook (PG)', () => {
     options: { event?: string | null; signature?: string } = {},
   ) => post(JSON.stringify(pullRequest(repo, over)), options);
 
+  const issueComment = (repo: RepoRow, over: Record<string, unknown> = {}) => ({
+    action: 'created',
+    installation: { id: INSTALLATION_ID },
+    repository: { full_name: `${repo.owner}/${repo.name}` },
+    issue: { number: 7, pull_request: { url: 'https://api.github.com/repos/acme/repo/pulls/7' } },
+    comment: { id: 123, body: '/koda review', user: { login: 'octocat' } },
+    sender: { type: 'User' },
+    ...over,
+  });
+
+  const deliverComment = (repo: RepoRow, over: Record<string, unknown> = {}) =>
+    post(JSON.stringify(issueComment(repo, over)), { event: 'issue_comment' });
+
+  const acceptedCommand: AcceptedPrCommand = {
+    delivery: { repoId: 'accepted-repo', prNumber: 7, commentId: '123', body: '/koda review', authorLogin: 'octocat', authorIsBot: false },
+    command: 'review', commandId: 'command-1',
+  };
+
   /** A fresh repo every case reads and no case shares. */
   const repo = (over: Record<string, unknown> = {}) => db.fleetRepo.create({
     data: {
@@ -111,6 +136,7 @@ describeIntegration('GitHub review webhook (PG)', () => {
     app = await bootHttpApp({ registrationEnabled: false, ownerEmail: null });
     db = fixtureDb(app) as unknown as PrismaClient;
     scheduler = app.get(ReviewRepoScheduler, { strict: false });
+    commands = app.get(PrCommandService, { strict: false });
     // The whole config is restored once, after the last case: the fleet config object is shared with
     // every other module of this boot.
     const cfg = fleetConfig();
@@ -122,13 +148,19 @@ describeIntegration('GitHub review webhook (PG)', () => {
     acceptDeliveries();
     // A delivery that reaches the scheduler never starts a real pass: the route's whole job is the
     // hand-off, and `ReviewRepoScheduler.request` is what this suite asserts on.
-    spies = { request: vi.spyOn(scheduler, 'request').mockResolvedValue(undefined) };
+    spies = {
+      request: vi.spyOn(scheduler, 'request').mockResolvedValue(undefined),
+      accept: vi.spyOn(commands, 'accept').mockResolvedValue(acceptedCommand),
+      process: vi.spyOn(commands, 'process').mockResolvedValue(undefined),
+    };
     const project = await db.project.create({ data: { name: 'Webhook', slug: 'webhook-gh', key: 'WHG' } });
     projectId = project.id;
   }, 90_000);
 
   beforeEach(() => {
     spies.request.mockClear();
+    spies.accept.mockReset().mockResolvedValue(acceptedCommand);
+    spies.process.mockReset().mockResolvedValue(undefined);
     acceptDeliveries();
   });
 
@@ -327,6 +359,90 @@ describeIntegration('GitHub review webhook (PG)', () => {
    * missing a field the route reads — or carries one of another type — is accepted and dropped. None of
    * these may become a 4xx, because GitHub would retry a delivery that can never be read.
    */
+  it('AC-1: a registered PR comment passes the typed delivery to accept', async () => {
+    const target = await repo();
+    const response = await deliverComment(target);
+    expect(response.status).toBe(202);
+    expect(spies.accept).toHaveBeenCalledExactlyOnceWith({
+      repoId: target.id, prNumber: 7, commentId: '123', body: '/koda review', authorLogin: 'octocat', authorIsBot: false,
+    });
+  });
+
+  it('AC-2: a non-null accepted command is handed to background processing', async () => {
+    await deliverComment(await repo());
+    expect(spies.process).toHaveBeenCalledExactlyOnceWith(acceptedCommand);
+  });
+
+  it('AC-3: a command delivery answers 202', async () => {
+    expect((await deliverComment(await repo())).status).toBe(202);
+    expect(spies.accept).toHaveBeenCalledOnce();
+  });
+
+  it('AC-4: a null acceptance does not start processing', async () => {
+    spies.accept.mockResolvedValue(null);
+    await deliverComment(await repo());
+    expect(spies.accept).toHaveBeenCalledOnce();
+    expect(spies.process).not.toHaveBeenCalled();
+  });
+
+  it('AC-5: an acceptance database error answers 5xx', async () => {
+    spies.accept.mockRejectedValue(new Error('database unavailable'));
+    expect((await deliverComment(await repo())).status).toBeGreaterThanOrEqual(500);
+  });
+
+  it('AC-6: a GitHub Bot sender is passed to accept as a bot author', async () => {
+    await deliverComment(await repo(), { sender: { type: 'Bot' } });
+    expect(spies.accept).toHaveBeenCalledWith(expect.objectContaining({ authorIsBot: true }));
+  });
+
+  it('AC-7: issue comments not attached to PRs are ignored', async () => {
+    await deliverComment(await repo(), { issue: { number: 7 } });
+    expect(spies.accept).not.toHaveBeenCalled();
+  });
+
+  it('AC-8: edited issue comments are ignored', async () => {
+    await deliverComment(await repo(), { action: 'edited' });
+    expect(spies.accept).not.toHaveBeenCalled();
+  });
+
+  it('AC-9: comments from a different installation are ignored', async () => {
+    await deliverComment(await repo(), { installation: { id: INSTALLATION_ID + 1 } });
+    expect(spies.accept).not.toHaveBeenCalled();
+  });
+
+  it('AC-10: a bad issue-comment signature answers 401', async () => {
+    const target = await repo();
+    const body = JSON.stringify(issueComment(target));
+    expect((await post(body, { event: 'issue_comment', signature: sign(`${body} `) })).status).toBe(401);
+    expect(spies.accept).not.toHaveBeenCalled();
+  });
+
+  it('AC-11: issue comments are ignored when PR review is disabled', async () => {
+    fleetConfig().prReviewEnabled = false;
+    await deliverComment(await repo());
+    expect(spies.accept).not.toHaveBeenCalled();
+  });
+
+  it('AC-12: a string PR number is rejected but acknowledged', async () => {
+    const target = await repo();
+    const response = await deliverComment(target, { issue: { number: '7', pull_request: {} } });
+    expect(response.status).toBe(202);
+    expect(spies.accept).not.toHaveBeenCalled();
+  });
+
+  it('AC-13: an unregistered repository is acknowledged without acceptance', async () => {
+    await post(JSON.stringify({ ...issueComment({ id: 'unused', owner: 'acme', name: 'unknown' }),
+      repository: { full_name: `acme/unregistered-${++seq}` } }), { event: 'issue_comment' });
+    expect(spies.accept).not.toHaveBeenCalled();
+  });
+
+  it('AC-14: pull-request synchronize still requests an instant review', async () => {
+    const target = await instantRepo();
+    const response = await deliver(target, { action: 'synchronize' });
+    expect(response.status).toBe(202);
+    expect(spies.request).toHaveBeenCalledExactlyOnceWith(target.id, { prNumber: 7, headSha: 'abc' });
+  });
+
   it('wire requirement: a signed delivery missing the fields the route reads answers 202 and does nothing', async () => {
     const target = await instantRepo();
     const deliveries = [
