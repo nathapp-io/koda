@@ -20,6 +20,9 @@ import { FLEET_REVIEW_EVENT_REPOSITORY } from './domain/fleet-review-event.domai
 import { ReviewDecisionWriter } from '../../memory/review-decision.writer';
 import { REVIEW_SLEEP, ReviewDispatchLimiter, type ReviewSleep } from './review-dispatch-limiter';
 import { ReviewRepoScheduler } from './review-repo-scheduler';
+import { PrCommandService } from './pr-command.service';
+import { PrCommandAuthorizer } from './pr-command-authorizer';
+import { FLEET_PR_COMMAND_REPOSITORY, type IFleetPrCommandRepository } from './domain/fleet-pr-command.domain';
 import { FleetGithubReviewWebhookController } from './fleet-github-review-webhook.controller';
 import { FleetGitlabReviewWebhookController } from './fleet-gitlab-review-webhook.controller';
 
@@ -123,6 +126,17 @@ describe('FleetReviewsModule', () => {
     module.get(FleetPrReviewPass).onModuleInit();
 
     expect(bind).toHaveBeenCalledTimes(1);
+  });
+
+  it('US-004 AC-11: resolves the command service, its authorizer and the command ledger repository', async () => {
+    module = await Test.createTestingModule({ imports: [GlobalStubsModule, FleetReviewsModule] }).compile();
+
+    // The acceptance seam the comment webhooks (US-007/US-008) call. An unregistered service would not
+    // fail anywhere else until a delivery arrived, and the ledger repository behind its own token is what
+    // the dedup insert needs, so both are pinned here.
+    expect(module.get(PrCommandService)).toBeInstanceOf(PrCommandService);
+    expect(module.get(PrCommandAuthorizer)).toBeInstanceOf(PrCommandAuthorizer);
+    expect(module.get<IFleetPrCommandRepository>(FLEET_PR_COMMAND_REPOSITORY)).toBeDefined();
   });
 
   it('AC-14: FleetModule imports FleetReviewsModule', () => {

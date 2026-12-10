@@ -174,6 +174,8 @@ const NEW_KEY_SCOPES: Readonly<Record<string, CatalogScope>> = {
   'system.flow.advance': 'any',
   'system.flow.ticket': 'any',
   'system.thread-pr-review.dispatch': 'any',
+  // pr-commands-and-review-fixes US-004: the comment-command acceptance seam's system key.
+  'system.pr-command.dispatch': 'any',
   'system.thread-waiting.start': 'any',
   // review-1119 US-002: the nightly webhook-delivery and audit purges.
   'system.webhook-delivery.retention': 'any',
@@ -494,6 +496,21 @@ describe('PERMISSION_CATALOG', () => {
   it('system.flow.advance is a live system key declared by the flow ticker', () => {
     expect(findCatalogEntry('system.flow.advance')).toMatchObject({ access: 'system', scope: 'any' });
     expect(PENDING_SURFACE_KEYS.has('system.flow.advance')).toBe(false);
+  });
+
+  /**
+   * pr-commands-and-review-fixes US-004: the comment-command acceptance seam's key. Like the auto-review
+   * dispatch's key it belongs to the system only — no role can hold it, so no project or global grant
+   * reaches it — and the inventory predates the key, so it is declared in `NEW_KEY_SCOPES` beside the
+   * other keys the design adds (a system key's derived scope is always `any`).
+   */
+  it('US-004 AC-10: system.pr-command.dispatch is a system-scoped key, shaped like system.pr-review.dispatch', () => {
+    expect(NEW_KEY_SCOPES['system.pr-command.dispatch']).toBe('any');
+    expect(findCatalogEntry('system.pr-command.dispatch')).toEqual({
+      ...findCatalogEntry('system.pr-review.dispatch'),
+      key: 'system.pr-command.dispatch',
+    });
+    expect(PENDING_SURFACE_KEYS.has('system.pr-command.dispatch')).toBe(false);
   });
 
   /**
