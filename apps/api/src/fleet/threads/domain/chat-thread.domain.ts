@@ -237,6 +237,11 @@ export type ChatThreadDetail = ChatThreadRecord & {
   /** Oldest first, at most `MAX_PENDING_ACTIONS`; empty for a thread whose actions are all decided (2a-D12). */
   pendingActions: ChatThreadPendingAction[];
   queuedTurn: QueuedVerdict | null;
+  /**
+   * pr-commands US-011 (PUBLISH-ENH-3): whether the thread's pinned runner advertises `threadPublishPr`, so a client
+   * offers the draft-PR option from what the runner can do instead of guessing. `null` when no runner is pinned.
+   */
+  publishPrSupported: boolean | null;
 };
 
 /**
@@ -290,6 +295,12 @@ export interface ChatThreadRepository {
   create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string }): Promise<ChatThreadRecord>;
   list(scope: ThreadScope, status: ThreadListStatus | undefined, skip: number, take: number): Promise<ChatThreadRecord[]>;
   get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null>;
+  /**
+   * pr-commands US-011 (PUBLISH-ENH-3): can the thread's pinned runner open a draft PR? `true` when its stored
+   * capabilities carry `threadPublishPr`, `false` when the pinned runner lacks it (or its row is gone), and `null`
+   * when the thread has no runner at all — a thread that never ran has nothing to judge.
+   */
+  publishPrSupported(thread: Pick<ChatThreadRecord, 'runnerId'>): Promise<boolean | null>;
   handoff(threadId: string): Promise<ChatThreadHandoff>;
   /**
    * 2a-D12: the reader's own preview of the thread's open actions, fenced by `scope` in the query itself — the same

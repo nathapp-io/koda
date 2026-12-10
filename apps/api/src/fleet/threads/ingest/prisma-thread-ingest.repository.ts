@@ -886,10 +886,16 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     if (!thread) throw new Error(`write-path line for missing thread ${threadId}`);
     const previousSha = thread.publishedSha;
     const previousPrNumber = thread.prNumber;
+    // US-011 (PUBLISH-ENH-2): whether this turn asked for a draft PR is the turn's own input, read only for the one
+    // line that can report a PR. A turn row that is gone asks for nothing.
+    const turn = line.type === 'published'
+      ? await db.fleetThreadTurn.findUnique({ where: { jobId: batch.jobId }, select: { openPr: true } })
+      : null;
     const patch: WriteFoldPatch = writeLinePatch(
       {
         writtenPaths: thread.writtenPaths,
         session: (thread.session as unknown as StoredSession | null) ?? null,
+        openPr: turn?.openPr === true,
       },
       line,
       { jobId: batch.jobId, at: new Date().toISOString() },

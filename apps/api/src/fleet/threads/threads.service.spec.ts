@@ -90,6 +90,7 @@ describe('ThreadsService.get (US-003 AC-12)', () => {
       sendRefusalOf: vi.fn().mockResolvedValue(null),
       handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
       pendingActions: vi.fn().mockResolvedValue([]),
+      publishPrSupported: vi.fn().mockResolvedValue(true),
     } as unknown as ChatThreadRepository;
     const service = new ThreadsService(
       threads,
@@ -108,6 +109,8 @@ describe('ThreadsService.get (US-003 AC-12)', () => {
     expect(thread.sendRefusal).toBeNull();
     expect(thread.handoff).toEqual({ plan: null, run: null });
     expect(thread.pendingActions).toEqual([]);
+    // pr-commands US-011 (PUBLISH-ENH-3): the detail carries what the repository judged about the pinned runner.
+    expect(thread.publishPrSupported).toBe(true);
   });
 });
 
@@ -117,6 +120,7 @@ describe('ThreadsService.get queued turn', () => {
       get: vi.fn().mockResolvedValue({ ...record, activeJob }),
       sendRefusalOf: vi.fn().mockResolvedValue(null), handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
       pendingActions: vi.fn().mockResolvedValue([]),
+      publishPrSupported: vi.fn().mockResolvedValue(null),
     } as unknown as ChatThreadRepository;
     const placement = { queuedVerdict: vi.fn().mockResolvedValue(verdict) };
     const service = new ThreadsService(threads, {} as never, {} as never, { threadsEnabled: true, jobQueuedWarnSec: 60 } as never, {} as never,
@@ -150,6 +154,7 @@ describe('ThreadsService.get pending actions (S5b US-004)', () => {
     const threads = {
       get: vi.fn().mockResolvedValue(record), sendRefusalOf: vi.fn().mockResolvedValue(null),
       handoff: vi.fn().mockResolvedValue({ plan: null, run: null }), pendingActions,
+      publishPrSupported: vi.fn().mockResolvedValue(false),
     } as unknown as ChatThreadRepository;
     const service = new ThreadsService(
       threads,

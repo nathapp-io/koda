@@ -9,7 +9,7 @@ import { THREAD_WAITING_CHECK, type ThreadWaitingCheckEvent } from './thread-wai
 import { ConfigType } from '@nestjs/config';
 import { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { FLEET_CFG, fleetConfig } from '../../config/fleet.config';
-import { emailConfig, type IEmailConfig } from '../../config/email.config';
+import { EMAIL_CFG, type IEmailConfig } from '../../config/email.config';
 import { buildThreadPrBody } from './thread-pr-body';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
@@ -186,8 +186,14 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     await emit();
   }
 
-  @Inject(emailConfig.KEY)
-  private readonly emailConfig!: IEmailConfig;
+  /**
+   * US-011: the app's one email/public-URL config, read through the global bridge like every other consumer of the
+   * namespace (fleet repos, review settings, the MCP OAuth callback). A module-local `ConfigModule.forFeature`
+   * registration would build a second copy of the namespace, so the PR body could read a different public URL from
+   * the rest of the app.
+   */
+  @Inject(EMAIL_CFG)
+  private readonly emailConfig!: Pick<IEmailConfig, 'webPublicUrl'>;
 
   /**
    * US-001 (#424): the misfit of the runner that got furthest, by placement's own thread rules. Every enabled
@@ -229,6 +235,17 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       if (furthest === null || THREAD_MISFIT_ORDER[misfit] > THREAD_MISFIT_ORDER[furthest]) furthest = misfit;
     }
     return furthest;
+  }
+
+  /**
+   * pr-commands US-011 (PUBLISH-ENH-3): the detail's `publishPrSupported`. The stored capabilities are the ones
+   * enrollment validated with `parseCapabilities`, so the flag is read as the runner declared it. A pinned runner
+   * whose row is gone supports nothing; a thread with no runner answers `null`, because nothing is pinned to judge.
+   */
+  async publishPrSupported(thread: Pick<ChatThreadRecord, 'runnerId'>): Promise<boolean | null> {
+    if (!thread.runnerId) return null;
+    const runner = await this.prisma.client.runner.findUnique({ where: { id: thread.runnerId }, select: { capabilities: true } });
+    return (runner?.capabilities as unknown as RunnerCapabilities | null)?.threadPublishPr === true;
   }
 
   async create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string }): Promise<ChatThreadRecord> {
@@ -1348,7 +1365,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
    */
   private async threadPrBody(thread: Prisma.ChatThreadGetPayload<object>, publisherId: string): Promise<string> {
     const [project, user] = await Promise.all([
-      this.prisma.client.project.findUnique({ where: { id: thread.projectId }, select: { slug: true } }),
+      // US-011 (PUBLISH-ENH-1): the koda link is the project's switch, read with the slug it renders from.
+      this.prisma.client.project.findUnique({ where: { id: thread.projectId }, select: { slug: true, threadPrKodaLink: true } }),
       actorTypeFor(publisherId) === 'USER'
         ? this.prisma.client.user.findUnique({ where: { id: publisherId }, select: { name: true } })
         : Promise.resolve(null),
@@ -1359,6 +1377,8 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       slug: project?.slug ?? '',
       threadId: thread.id,
       webPublicUrl: this.emailConfig.webPublicUrl,
+      // A project row that is gone keeps the default: the link is what every body carried before the switch.
+      linkKoda: project?.threadPrKodaLink ?? true,
     });
   }
 

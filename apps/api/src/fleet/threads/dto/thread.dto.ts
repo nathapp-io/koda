@@ -159,6 +159,11 @@ export class ThreadDetailDto extends ThreadDto {
   @ApiProperty({ type: 'object', properties: { plan: { type: 'object', nullable: true, additionalProperties: true }, run: { type: 'object', nullable: true, additionalProperties: true } } }) handoff: ChatThreadHandoff;
   @ApiProperty({ type: [PendingActionDto], description: 'The thread\'s PENDING actions, oldest first (2a-D12)' }) pendingActions: PendingActionDto[];
   @ApiProperty({ type: QueuedTurnDto, nullable: true }) queuedTurn: QueuedTurnDto | null;
+  @ApiProperty({
+    nullable: true,
+    type: Boolean,
+    description: 'Whether the thread\'s pinned runner can open a draft PR (threadPublishPr); null when no runner is pinned (US-011)',
+  }) publishPrSupported: boolean | null;
 }
 
 export class ThreadListDto {

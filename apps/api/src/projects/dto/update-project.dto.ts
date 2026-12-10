@@ -145,4 +145,17 @@ export class UpdateProjectDto {
     { message: 'common.validation.isUrl' },
   )
   webSearchBaseUrl?: string | null;
+
+  /**
+   * pr-commands US-011 (PUBLISH-ENH-1): whether a thread-published PR body links back to the koda thread. Omission
+   * leaves the setting unchanged; an explicit `null` is not a boolean and is refused.
+   */
+  @ApiPropertyOptional({
+    description: 'Thread-published PR bodies link back to the koda thread (default on)',
+    example: false,
+    required: false,
+  })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsBoolean({ message: 'common.validation.isBoolean' })
+  threadPrKodaLink?: boolean;
 }

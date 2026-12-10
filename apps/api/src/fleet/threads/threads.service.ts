@@ -107,13 +107,14 @@ export class ThreadsService {
     const scope = { kind: 'project', projectId } as const;
     const result = await this.threads.get(scope, id);
     if (!result) throw new NotFoundAppException({}, 'threads.notFound');
-    const [sendRefusal, handoff, pendingActions, queuedTurn] = await Promise.all([
+    const [sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported] = await Promise.all([
       this.threads.sendRefusalOf(projectId, result), this.threads.handoff(result.id), this.threads.pendingActions(scope, result.id),
       result.activeJob?.state === 'QUEUED'
         ? this.placement.queuedVerdict(result.activeJob.id, new Date(), this.config.jobQueuedWarnSec)
         : Promise.resolve(null),
+      this.threads.publishPrSupported(result),
     ]);
-    return { ...result, sendRefusal, handoff, pendingActions, queuedTurn };
+    return { ...result, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported };
   }
   async messages(projectId: string, id: string, afterSeq: number, limit: number): Promise<{ items: ChatMessageRecord[] }> {
     const thread = await this.threads.get({ kind: 'project', projectId }, id);

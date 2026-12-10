@@ -11,7 +11,21 @@ export type WriteLine = Extract<ThreadLine, { type: 'write_doc' | 'published' | 
 export interface WriteFoldState {
   writtenPaths: string[];
   session: ThreadSession | null;
+  /**
+   * pr-commands US-011 (PUBLISH-ENH-2): the turn asked for a draft PR (`FleetThreadTurn.openPr`). A `published` line
+   * with no `pr` on such a turn came from a runner that cannot open one, so the thread reports it. Absent means the
+   * turn asked for nothing, which leaves `prError` alone.
+   */
+  openPr?: boolean;
 }
+
+/**
+ * pr-commands US-011 (PUBLISH-ENH-2): what a thread's `prError` says when the turn asked for a draft PR and the
+ * runner's `published` line carried none. A runner that knows `openPr` always reports `pr` (a PR or an error), so no
+ * `pr` at all means the runner predates thread publish; the API never rejects the publish up front because a runner's
+ * capabilities are advisory and can go stale between the publish and the turn.
+ */
+export const RUNNER_OUTDATED_PR_ERROR = 'runner_outdated';
 
 /** The `ChatThread` fields one write-path line changes; keys it does not change are absent. */
 export interface WriteFoldPatch {
@@ -42,6 +56,8 @@ export function writeLinePatch(state: WriteFoldState, line: WriteLine, ctx: { jo
         publishedSha: line.sha,
         ...(line.pr && 'url' in line.pr ? { prUrl: line.pr.url, prNumber: line.pr.number, prError: null } : {}),
         ...(line.pr && 'error' in line.pr ? { prError: line.pr.error } : {}),
+        // US-011 (PUBLISH-ENH-2): no `pr` at all on a turn that asked for one, so the runner could not try.
+        ...(!line.pr && state.openPr ? { prError: RUNNER_OUTDATED_PR_ERROR } : {}),
         specPublished: line.specPresent,
         writtenPaths: [],
         lastWrite: { kind: 'published', jobId, at, sha: line.sha, paths: line.paths, ignored: line.ignored },

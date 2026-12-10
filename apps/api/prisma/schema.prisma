@@ -230,6 +230,10 @@ model Project {
   webEnabled             Boolean   @default(false)
   webSearchBackend       String?
   webSearchBaseUrl       String?
+  /// pr-commands US-011: whether a thread-published PR body carries the koda thread link. koda stores no
+  /// repository visibility, so the project decides; on by default, which is how every body read before this
+  /// column existed.
+  threadPrKodaLink       Boolean   @default(true)
   deletedAt              DateTime?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
