@@ -6,7 +6,7 @@ import { i18nStub } from '../helpers/fleet-harness'
 const componentFile = webFile('components', 'fleet', 'threads', 'ThreadPrStatus.vue')
 const mount = (props: Record<string, unknown>) => mountSfc(componentFile, {
   props,
-  globals: { useI18n: () => ({ ...i18nStub(), t: (key: string, params?: Record<string, unknown>) => key === 'fleet.threads.pr.link' ? `Draft PR #${String(params?.number ?? '')}` : key }) },
+  globals: { useI18n: () => ({ ...i18nStub(), t: (key: string, params?: Record<string, unknown>) => key === 'fleet.threads.pr.link' ? `Draft PR #${String(params?.number ?? '')}` : key === 'fleet.threads.pr.errors.runner_outdated' ? 'The runner that published this thread is outdated.' : key }) },
   components: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },
 })
 
@@ -37,9 +37,23 @@ describe('ThreadPrStatus', () => {
     view.unmount()
   })
 
+  test('AC-9: runner_outdated renders its dedicated translated text', () => {
+    const view = mount({ slug: 'web', prError: 'runner_outdated' })
+    expect(view.text()).toContain('The runner that published this thread is outdated.')
+    view.unmount()
+  })
+
   test('AC-5: review errors render their localized error key', () => {
     const view = mount({ slug: 'web', prReviewError: 'not_allowed' })
     expect(view.text()).toContain('fleet.threads.pr.reviewErrors.not_allowed')
+    view.unmount()
+  })
+
+  test('publish error detail is plain text, not a link', () => {
+    const view = mount({ slug: 'web', prError: 'pr_failed', prErrorDetail: 'failed at https://example.test/pr' })
+    expect(view.text()).toContain('failed at https://example.test/pr')
+    expect(view.one('[data-testid="thread-pr-error-detail"]')).toBeDefined()
+    expect(view.find('a')).toHaveLength(0)
     view.unmount()
   })
 

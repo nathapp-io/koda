@@ -280,6 +280,7 @@ function mountPage(over: {
       FleetThreadsThreadApprovalCard: approvalCard,
       ThreadHeader: header,
       FleetThreadsThreadHeader: header,
+      FleetThreadsThreadPrStatus: { props: ['prErrorDetail'], template: '<div data-testid="page-pr-error-detail" :data-detail="prErrorDetail" />' },
       FleetThreadsThreadFlowsPanel: { props: ['slug', 'threadId'], template: '<aside data-testid="thread-flows-panel" :data-slug="slug" :data-thread-id="threadId" />' },
       FleetThreadsThreadStartFlow: { props: ['slug', 'thread'], template: '<aside data-testid="thread-start-flow" :data-slug="slug" :data-thread-id="thread.id" />' },
       FleetThreadsThreadPreApprovalCard: { props: ['slug', 'thread'], emits: ['changed'], template: '<button data-testid="thread-preapproval-card" :data-slug="slug" :data-thread-id="thread.id" @click="$emit(\'changed\')" />' },
@@ -356,6 +357,17 @@ function mountPage(over: {
 function headTitle(head: CapturedHead): unknown {
   return typeof head.title === 'function' ? (head.title as () => unknown)() : head.title
 }
+
+describe('US-016 published PR error detail wiring', () => {
+  test('passes detail from lastWrite.pr to the status component', () => {
+    const page = mountPage({ thread: threadDetail({ lastWrite: {
+      kind: 'published', jobId: 'w1', at: '2026-10-14T00:00:00.000Z', sha: 'abc1234', paths: [], ignored: [],
+      pr: { detail: 'runner output https://example.test/error' },
+    } }) })
+    expect(page.app.one('[data-testid="page-pr-error-detail"]')?.props['data-detail']).toBe('runner output https://example.test/error')
+    page.app.unmount()
+  })
+})
 
 describe('US-005 project composer effective send grants', () => {
   const composerStateFrom = (m: ReturnType<typeof mountPage>) => {

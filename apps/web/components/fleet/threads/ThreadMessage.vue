@@ -34,6 +34,12 @@ const STATE_KEYS: Record<string, string> = {
 
 /** A message the author may still take back: the turn that will run it has not started. */
 const WAITING = 'waiting'
+const REFUSAL_KEYS: Record<string, string> = {
+  disabled: 'disabled', archived: 'archived', costCap: 'costCap', budgetPaused: 'budgetPaused',
+  runnerOffline: 'runnerOffline', runnerOutdated: 'runnerOutdated', closing: 'closing',
+  turnRunning: 'turnRunning', inputQueueFull: 'inputQueueFull', permissions: 'permissions',
+}
+const GENERIC_SEND_ERROR = 'fleet.threads.refusal.couldNotSend'
 
 const props = withDefaults(defineProps<{
   message: ChatMessageDto
@@ -46,7 +52,9 @@ const props = withDefaults(defineProps<{
    * while the caller's keys are unknown.
    */
   canDiscard?: boolean
-}>(), { canDiscard: true })
+  /** True only when the timeline positioned this steered message inside its assistant turn. */
+  steered?: boolean
+}>(), { canDiscard: true, steered: false })
 const emit = defineEmits<{
   /** thread-steer US-007: take back this waiting message (the page runs the discard route). */
   (event: 'discard', messageId: string): void
@@ -62,6 +70,11 @@ const selectedImage = ref<string | null>(null)
 /** The i18n key of this message's queued/steered/discarded state, or null for a settled message. */
 const stateKey = computed(() => STATE_KEYS[props.message.status] ?? null)
 const canDiscard = computed(() => props.message.status === WAITING && props.canDiscard)
+const errorReasonKey = computed(() => {
+  const reason = props.message.errorReason?.replace(/^threads\./, '')
+  const refusal = reason ? REFUSAL_KEYS[reason] : undefined
+  return refusal ? `fleet.threads.refusal.${refusal}` : GENERIC_SEND_ERROR
+})
 
 function discard(): void {
   emit('discard', props.message.id)
@@ -133,6 +146,8 @@ function imageSrc(image: ChatMessageImage): string | null {
       <span>{{ t('fleet.threads.detail.streaming') }}</span>
     </div>
 
+    <span v-if="props.steered" class="inline-flex rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground" data-testid="thread-steered-mark">{{ t('fleet.threads.message.steeredMark') }}</span>
+
     <div
       v-if="stateKey !== null"
       class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
@@ -154,7 +169,7 @@ function imageSrc(image: ChatMessageImage): string | null {
       class="mt-1 text-xs text-muted-foreground"
       data-testid="thread-terminal"
     >
-      {{ t(`fleet.threads.detail.status.${props.message.status}`) }}<span v-if="props.message.errorReason"> — {{ props.message.errorReason }}</span>
+      {{ t(`fleet.threads.detail.status.${props.message.status}`) }}<span v-if="props.message.errorReason"> — {{ t(errorReasonKey) }}</span>
     </div>
 
     <div v-if="props.message.toolSummary && props.message.toolSummary.length > 0" class="mt-1 flex flex-wrap gap-1.5">

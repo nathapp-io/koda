@@ -164,7 +164,7 @@ const onDiscardMessage = async (messageId: string): Promise<void> => {
   <div class="space-y-5">
     <template v-if="controller.thread.value">
       <FleetThreadsThreadHeader :thread="controller.thread.value" :runners="options.runners.value" />
-      <FleetThreadsThreadPrStatus :slug="slug" :pr-url="controller.thread.value.prUrl" :pr-number="controller.thread.value.prNumber" :pr-error="controller.thread.value.prError" :pr-review-job-id="controller.thread.value.prReviewJobId" :pr-review-error="controller.thread.value.prReviewError" />
+      <FleetThreadsThreadPrStatus :slug="slug" :pr-url="controller.thread.value.prUrl" :pr-number="controller.thread.value.prNumber" :pr-error="controller.thread.value.prError" :pr-error-detail="controller.thread.value.lastWrite?.kind === 'published' ? controller.thread.value.lastWrite.pr?.detail : null" :pr-review-job-id="controller.thread.value.prReviewJobId" :pr-review-error="controller.thread.value.prReviewError" />
       <FleetThreadsThreadControls
         :is-creator="isCreator"
         :can-manage="canManage"

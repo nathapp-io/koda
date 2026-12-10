@@ -1523,6 +1523,7 @@
         "title": "线程",
         "unavailable": "此线程不可用，或你无权访问。",
         "contextReset": "上下文已重置",
+        "moved": "已移至新的运行器；此前的工具结果未保留。",
         "streaming": "流式生成中…",
         "tokens": "个 token",
         "unmetered": "不计费",
@@ -1620,6 +1621,7 @@
         "state": {
           "steering": "正在引导…",
           "steered": "已引导这一轮",
+          "steeredMark": "已引导",
           "waiting": "等待这一轮结束",
           "discarded": "已丢弃"
         }
@@ -1641,7 +1643,9 @@
         "runnerOutdated": "执行机版本过旧。",
         "closing": "正在关闭会话，正在重试。",
         "turnRunning": "对话正在进行，请先停止再发送新消息。",
-        "inputQueueFull": "该线程排队的消息过多，请等待其中一条运行。"
+        "inputQueueFull": "该线程排队的消息过多，请等待其中一条运行。",
+        "permissions": "你没有权限发送此消息。",
+        "couldNotSend": "无法发送此消息。"
       },
       "pr": {
         "link": "草稿 PR #{number}",
@@ -1650,7 +1654,8 @@
           "no_credentials": "无法获取代码托管凭据。",
           "push_rejected": "远程分支已变更，未更新 PR。",
           "push_failed": "无法推送线程分支。",
-          "pr_failed": "无法创建草稿 PR。"
+          "pr_failed": "无法创建草稿 PR。",
+          "runner_outdated": "创建此线程的 PR 的运行器版本已过旧。"
         },
         "reviewErrors": {
           "not_allowed": "发布者无权派发审查。",

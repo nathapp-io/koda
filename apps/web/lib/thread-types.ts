@@ -173,7 +173,7 @@ export type ThreadApprovalDecision = 'allow' | 'deny'
  * or `discard_failed`.
  */
 export type ThreadWriteResult =
-  | { kind: 'published'; jobId: string; at: string; sha: string; paths: string[]; ignored: string[] }
+  | { kind: 'published'; jobId: string; at: string; sha: string; paths: string[]; ignored: string[]; pr?: { detail?: string | null } | null }
   | { kind: 'publish_failed'; jobId: string; at: string; reason: string }
   | { kind: 'discarded'; jobId: string; at: string; sha: string }
   | { kind: 'discard_failed'; jobId: string; at: string; reason: string }
@@ -242,6 +242,9 @@ export interface ThreadDto {
   specPublished: boolean
   lastWrite: ThreadWriteResult | null
   preApproval: ThreadPreApproval | null
+  /** Set after moving a thread to a different runner; the timeline marker follows this message sequence. */
+  movedAt?: string | null
+  movedAfterSeq?: number | null
 }
 
 export interface ThreadQueuedTurn {

@@ -67,6 +67,27 @@ describe('US-020 expansion notes', () => {
   })
 })
 
+describe('US-016 refusal translations', () => {
+  test('AC-1: cost-cap error reason renders refusal copy', () => {
+    const app = mountMessage(message({ role: 'user', status: 'errored', errorReason: 'threads.costCap' }), () => enI18n())
+    expect(app.text()).toContain('The cost cap has been reached.')
+    app.unmount()
+  })
+
+  test('AC-2: permissions error reason renders refusal copy', () => {
+    const app = mountMessage(message({ role: 'user', status: 'errored', errorReason: 'permissions' }), () => enI18n())
+    expect(app.text()).toContain('You do not have permission to send this message.')
+    app.unmount()
+  })
+
+  test('AC-3: unknown error reason renders generic copy but not the raw key', () => {
+    const app = mountMessage(message({ role: 'user', status: 'errored', errorReason: 'foo.bar' }), () => enI18n())
+    expect(app.text()).toContain('This message could not be sent.')
+    expect(app.text()).not.toContain('foo.bar')
+    app.unmount()
+  })
+})
+
 describe('US-003 ThreadMessage overflow and interpolation', () => {
   test('AC-1: assistant code block scrolls inside a constrained message root', () => {
     const line = 'x'.repeat(300)

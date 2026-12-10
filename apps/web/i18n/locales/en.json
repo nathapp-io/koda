@@ -1523,6 +1523,7 @@
         "title": "Thread",
         "unavailable": "This thread is unavailable or you do not have access to it.",
         "contextReset": "Context reset",
+        "moved": "Moved to a new runner; earlier tool results were not kept.",
         "streaming": "Streaming…",
         "tokens": "tokens",
         "unmetered": "Not metered",
@@ -1620,6 +1621,7 @@
         "state": {
           "steering": "Steering…",
           "steered": "Steered the turn",
+          "steeredMark": "Steered",
           "waiting": "Waiting for this turn to end",
           "discarded": "Discarded"
         }
@@ -1641,7 +1643,9 @@
         "runnerOutdated": "The runner is outdated.",
         "closing": "Sending is closing the session - retrying.",
         "turnRunning": "A turn is running. Stop it to send a new message.",
-        "inputQueueFull": "Too many messages are queued for this thread. Wait for one to run."
+        "inputQueueFull": "Too many messages are queued for this thread. Wait for one to run.",
+        "permissions": "You do not have permission to send this message.",
+        "couldNotSend": "This message could not be sent."
       },
       "pr": {
         "link": "Draft PR #{number}",
@@ -1650,7 +1654,8 @@
           "no_credentials": "Could not obtain forge credentials.",
           "push_rejected": "The remote branch moved; the PR was not updated.",
           "push_failed": "Could not push the thread branch.",
-          "pr_failed": "Could not open the draft PR."
+          "pr_failed": "Could not open the draft PR.",
+          "runner_outdated": "The runner that published this thread is outdated."
         },
         "reviewErrors": {
           "not_allowed": "The publisher is not allowed to dispatch a review.",

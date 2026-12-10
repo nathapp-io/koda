@@ -82,12 +82,16 @@ function onDiscard(messageId: string): void {
       <FleetThreadsThreadMessage
         v-if="entry.kind === 'message'"
         :message="entry.message"
+        :steered="entry.steered"
         :slug="props.slug"
         :image-base-path="props.imageBasePath"
         :can-discard="canDiscardMessage(entry.message, props.discardAuthority)"
         @discard="onDiscard"
       />
       <FleetThreadsThreadWriteMarker v-else-if="entry.kind === 'write'" :write="entry.write" />
+      <div v-else-if="entry.kind === 'move'" class="rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground" data-testid="thread-move-marker">
+        {{ t('fleet.threads.detail.moved') }}
+      </div>
       <FleetThreadsThreadJobCard
         v-else
         :command="entry.command"
