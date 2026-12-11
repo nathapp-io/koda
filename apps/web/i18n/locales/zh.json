@@ -408,6 +408,7 @@
     },
     "validation": {
       "nameRequired": "请输入项目名称",
+      "nameMin": "项目名称至少需要 2 个字符",
       "slugRequired": "请输入标识符",
       "slugFormat": "标识符必须是由小写字母、数字和连字符组成的字符串",
       "keyRequired": "请输入代码",
