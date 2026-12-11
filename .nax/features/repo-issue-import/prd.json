@@ -3,7 +3,7 @@
   "feature": "repo-issue-import",
   "branchName": "feat/repo-issue-import",
   "createdAt": "2026-12-11T15:02:43.455Z",
-  "updatedAt": "2026-12-11T17:10:50.983Z",
+  "updatedAt": "2026-12-11T17:34:53.000Z",
   "userStories": [
     {
       "id": "US-001",
@@ -640,14 +640,17 @@
       "dependencies": [
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Approval record pinning, scoped mutation and post-commit scheduling cross transaction and access-control boundaries."
+        "reasoning": "Approval record pinning, scoped mutation and post-commit scheduling cross transaction and access-control boundaries.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/vcs/vcs-polling.service.ts",
@@ -678,7 +681,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "ca32aa2563c35b1304517c3d1fa5ebb8dcfc3f5a"
     },
     {
       "id": "US-008",
