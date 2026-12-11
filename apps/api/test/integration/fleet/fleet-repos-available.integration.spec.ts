@@ -15,6 +15,7 @@ import { RepoCheckException } from '../../../src/fleet/git-broker/repo-check.exc
 import type { AvailableRepoListing } from '../../../src/fleet/git-broker/github-available-repos';
 import { FLEET_REPO_REPOSITORY } from '../../../src/fleet/repos/domain/fleet-repo.domain';
 import type { IFleetRepoRepository } from '../../../src/fleet/repos/domain/fleet-repo.domain';
+import { GITHUB_COM_IDENTITY_PAGE } from '../../../src/fleet/repos/prisma-fleet-repo.repository';
 import { FleetAvailableReposService } from '../../../src/fleet/repos/fleet-available-repos.service';
 
 // The nax sandbox withholds host Postgres/Docker.
@@ -189,5 +190,32 @@ describeIntegration('fleet available repos (PG)', () => {
       name: 'legacy',
       registered: { repoId: legacy.id, projectSlug: 'old', projectName: 'Old', projectDeleted: true },
     });
+  });
+
+  it('F1: the identity projection is complete past one page of rows', async () => {
+    // A row past the projection's page must still be marked, or the route offers an already-registered
+    // repo as free and registering it answers 409. The rows carry distinct registration times, so the
+    // answer's order is asserted too: oldest first.
+    const bulk = await prisma.project.create({ data: { name: 'Bulk', slug: 'bulk', key: 'BULK' } });
+    const total = GITHUB_COM_IDENTITY_PAGE + 1;
+    const base = Date.UTC(2026, 0, 1);
+    await prisma.fleetRepo.createMany({
+      data: Array.from({ length: total }, (_, index) => ({
+        projectId: bulk.id,
+        provider: 'github',
+        owner: 'acme',
+        name: `bulk-${String(index + 1).padStart(4, '0')}`,
+        defaultBranch: 'main',
+        createdById: 'seed',
+        createdAt: new Date(base + index * 1000),
+      })),
+    });
+
+    const identities = (await repo().listGithubComIdentities())
+      .filter((identity) => identity.project.slug === 'bulk');
+
+    expect(identities).toHaveLength(total);
+    expect(identities[0].name).toBe('bulk-0001');
+    expect(identities[total - 1].name).toBe(`bulk-${total}`);
   });
 });
