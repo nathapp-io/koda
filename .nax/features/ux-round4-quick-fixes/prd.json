@@ -3,7 +3,7 @@
   "feature": "ux-round4-quick-fixes",
   "branchName": "feat/ux-round4-quick-fixes",
   "createdAt": "2026-12-11T03:45:47.407Z",
-  "updatedAt": "2026-12-11T04:08:39.588Z",
+  "updatedAt": "2026-12-11T04:19:24.758Z",
   "userStories": [
     {
       "id": "US-001",
@@ -95,14 +95,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Five existing page/component/composable/type files gain standard local filter, debounce and URL state while reusing existing generation guards; fake-timer and mocked-router TDD covers this bounded UI change without introducing authentication or authorization logic."
+        "reasoning": "Five existing page/component/composable/type files gain standard local filter, debounce and URL state while reusing existing generation guards; fake-timer and mocked-router TDD covers this bounded UI change without introducing authentication or authorization logic.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/threads/ThreadListTable.vue",
@@ -129,7 +132,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "0730546791c45854b616a4c926c57081e8856f4f"
     },
     {
       "id": "US-003",
