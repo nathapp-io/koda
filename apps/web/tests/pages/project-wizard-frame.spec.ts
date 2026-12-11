@@ -60,7 +60,10 @@ describe('Project wizard frame', () => {
   test('AC-1 resolved project name is passed to PageHeader', async () => {
     const { mounted } = harness()
     await nextTick()
-    expect(mounted.textOf(mounted.one('[data-stub="page-header"]')!)).toBe('Pulse')
+    const header = mounted.one('[data-stub="page-header"]')
+    expect(header).toBeDefined()
+    if (!header) throw new Error('Expected PageHeader')
+    expect(mounted.textOf(header)).toBe('Pulse')
   })
 
   test('AC-2 people is current', () => {
