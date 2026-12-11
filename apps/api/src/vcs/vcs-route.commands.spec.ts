@@ -26,7 +26,12 @@ describe('VcsRouteCommands', () => {
     const config: IVcsConfig = { encryptionKey: 'k1', defaultPollingIntervalMs: 300000, githubApiUrl: '', gitlabApiUrl: '' };
     const loader = { forContext: vi.fn().mockResolvedValue({ id: 'a1' }) };
     const apply = vi.fn().mockResolvedValue({ issuesSynced: 1 });
-    const manual = { startPrExtractions: vi.fn(), syncPr: vi.fn(), prepareSyncPr: vi.fn(), syncIssue: vi.fn().mockResolvedValue({ issuesSynced: 1 }), syncAll: vi.fn().mockResolvedValue({ issuesSynced: 1 }), prepareSyncIssue: vi.fn().mockResolvedValue(apply), prepareSyncAll: vi.fn().mockResolvedValue(apply) };
+    const manual = {
+      startPrExtractions: vi.fn(), syncPr: vi.fn(), prepareSyncPr: vi.fn(),
+      syncIssue: vi.fn().mockResolvedValue({ issuesSynced: 1 }), syncAll: vi.fn().mockResolvedValue({ issuesSynced: 1 }),
+      prepareSyncIssue: vi.fn().mockResolvedValue(apply), prepareSyncAll: vi.fn().mockResolvedValue(apply),
+      syncAllForRepo: vi.fn().mockResolvedValue({ issuesSynced: 1 }), prepareSyncAllForRepo: vi.fn().mockResolvedValue(apply),
+    };
     new VcsRouteCommands(
       registry,
       service as unknown as VcsConnectionService,
@@ -364,5 +369,53 @@ describe('VcsRouteCommands', () => {
       })).toThrow(ValidationAppException);
     }
     expect(repoImports.update).not.toHaveBeenCalled();
+  });
+
+  it('US-008: registers the per-repo sync variant beside the legacy sync-all, without a redeem', () => {
+    const { registry } = build();
+
+    const sync = registry.get('vcs.sync.all', VCS_ROUTE_VARIANTS.repoImportSync);
+
+    expect(VCS_ROUTE_VARIANTS.repoImportSync).toBe('rest:vcs.repo-import.sync');
+    expect(sync).toMatchObject({ key: 'vcs.sync.all', variant: 'rest:vcs.repo-import.sync', prepare: expect.any(Function) });
+    // The command carries no secret, so an approved request executes it instead of releasing it.
+    expect(sync?.redeem).toBeUndefined();
+    // The legacy project-scoped sync keeps its own command.
+    expect(registry.get('vcs.sync.all', VCS_ROUTE_VARIANTS.syncAll)).toBeDefined();
+  });
+
+  it('US-008: the per-repo sync runs with the pinned record, and prepares the deferred import with it', async () => {
+    const { registry, manual, apply, loader } = build();
+    const command = registry.get('vcs.sync.all', VCS_ROUTE_VARIANTS.repoImportSync);
+    if (!command?.prepare) throw new Error('Missing repo-import sync command');
+
+    const input = command.parse({
+      slug: 's', projectId: 'p1', repoId: 'repo1', connectionId: 'ri1', body: 'ignored',
+    });
+    expect(input).toEqual({ slug: 's', projectId: 'p1', repoId: 'repo1', connectionId: 'ri1' });
+
+    const result = await command.execute(input);
+    expect(manual.syncAllForRepo).toHaveBeenCalledExactlyOnceWith('s', 'repo1', 'ri1');
+    expect(command.toResult?.(result)).toBe(result);
+
+    const mutate = await command.prepare(input);
+    expect(manual.prepareSyncAllForRepo).toHaveBeenCalledExactlyOnceWith('s', 'repo1', 'ri1');
+    expect(apply).not.toHaveBeenCalled();
+    expect(await mutate()).toEqual({ issuesSynced: 1 });
+    expect(apply).toHaveBeenCalledOnce();
+    expect(loader.forContext).toHaveBeenCalledTimes(3);
+  });
+
+  it('US-008: the per-repo sync refuses an input without a pinned record or repo', () => {
+    const { registry } = build();
+    const command = registry.get('vcs.sync.all', VCS_ROUTE_VARIANTS.repoImportSync);
+    if (!command) throw new Error('Missing repo-import sync command');
+
+    for (const value of [
+      null, [], {}, { slug: 's', projectId: 'p1' }, { slug: 's', projectId: 'p1', repoId: 'repo1' },
+      { slug: 's', projectId: 'p1', repoId: 'repo1', connectionId: '' },
+    ]) {
+      expect(() => command.parse(value)).toThrow(ValidationAppException);
+    }
   });
 });

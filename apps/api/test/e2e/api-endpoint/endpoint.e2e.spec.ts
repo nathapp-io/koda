@@ -1,4 +1,6 @@
 import { GitHubProvider } from '../../../src/vcs/providers/github.provider';
+import { VcsCredentialResolver } from '../../../src/vcs/vcs-credential.resolver';
+import type { IVcsProvider } from '../../../src/vcs/vcs-provider';
 import { canRunDbTests } from '../../helpers/test-environment';
 /**
  * API E2E Tests — Full lifecycle via supertest + real Postgres DB
@@ -7534,6 +7536,68 @@ describeIntegration('per-repo issue import update and delete routes (US-007)', (
     await request(server()).patch(`${base}/${world.repoId}`).set(auth(world.tokens.viewer))
       .send({ syncMode: 'off' }).expect(403);
     await request(server()).delete(`${base}/${world.repoId}`).set(auth(world.tokens.viewer)).expect(403);
+  });
+});
+
+/**
+ * US-008: Sync now for one repository's import, as a client sees it. The forge is stubbed at the
+ * resolver, so the route, the gate, the command, the sync pass and the repository are all real.
+ */
+describeIntegration('per-repo issue import sync route (US-008)', () => {
+  let app: NathApplication;
+  let db: PrismaClient;
+  let world: FleetHttpWorld;
+  const server = () => app.getHttpServer();
+  const root = () => ({ Authorization: `Bearer ${world.tokens.root}` });
+  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+  const base = '/api/projects/web/vcs/repo-imports';
+  const sync = (repoId = world.repoId) => request(server()).post(`${base}/${repoId}/sync`).set(root());
+  const issue = (number: number) => ({
+    number, title: `Issue ${number}`, body: null, authorLogin: 'alice',
+    url: `https://github.com/acme/app/issues/${number}`, labels: [], createdAt: new Date(),
+  });
+  const forgeAnswering = (...issues: ReturnType<typeof issue>[]) => vi
+    .spyOn(VcsCredentialResolver.prototype, 'providerFor')
+    .mockResolvedValue({
+      fetchIssues: vi.fn(async () => ({ issues, cursor: null, capped: false })),
+    } as unknown as IVcsProvider);
+
+  beforeAll(async () => {
+    await resetDb();
+    app = await bootHttpApp({ registrationEnabled: true, ownerEmail: null });
+    db = fixtureDb(app);
+    world = await seedFleetHttpWorld(server(), db);
+  }, 60_000);
+  afterAll(async () => { await app?.close(); });
+  beforeEach(() => { resetThrottle(app); });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('syncs a repo import and records the sync log the Repositories page reads', async () => {
+    const created = data<{ id: string }>(
+      await request(server()).post(`${base}/${world.repoId}`).set(root()).send({}).expect(201),
+    );
+    forgeAnswering(issue(5));
+
+    const answer = data<{ syncType: string; issuesSynced: number }>(await sync().expect(200));
+
+    expect(answer).toMatchObject({ syncType: 'manual', issuesSynced: 1 });
+    expect(await db.ticket.findFirst({ where: { projectId: world.projectId, externalVcsId: { not: null } } }))
+      .toMatchObject({ externalVcsId: 'acme/app#5' });
+    expect(await db.vcsSyncLog.findMany({ where: { vcsConnectionId: created.id } }))
+      .toMatchObject([{ syncType: 'manual', issuesSynced: 1 }]);
+  });
+
+  it('answers 404 for a foreign and an unknown repo, and 403 without vcs.sync.all', async () => {
+    const imported = await db.ticket.count({ where: { projectId: world.projectId, externalVcsId: { not: null } } });
+    forgeAnswering(issue(5));
+
+    await sync(world.foreignRepoId).expect(404);
+    await sync('00000000-0000-0000-0000-000000000000').expect(404);
+    await request(server()).post(`${base}/${world.repoId}/sync`).set(auth(world.tokens.viewer)).expect(403);
+
+    // No refusal imported anything.
+    expect(await db.ticket.count({ where: { projectId: world.projectId, externalVcsId: { not: null } } }))
+      .toBe(imported);
   });
 });
 

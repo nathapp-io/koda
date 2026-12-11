@@ -22,7 +22,7 @@ import { TestConnectionResultDto } from './dto/test-connection-result.dto';
 import { RepoImportSettingsDto, type RepoImportDto } from './dto/repo-import.dto';
 import { VcsRepoImportService } from './vcs-repo-import.service';
 
-export const VCS_ROUTE_VARIANTS = { create: 'rest:vcs.create', update: 'rest:vcs.update', delete: 'rest:vcs.delete', test: 'rest:vcs.test', rotateWebhookSecret: 'rest:vcs.rotate-webhook-secret', syncIssue: 'rest:vcs.sync-issue', syncAll: 'rest:vcs.sync-all', syncPr: 'rest:vcs.sync-pr', repoImportCreate: 'rest:vcs.repo-import.create', repoImportUpdate: 'rest:vcs.repo-import.update', repoImportDelete: 'rest:vcs.repo-import.delete' } as const;
+export const VCS_ROUTE_VARIANTS = { create: 'rest:vcs.create', update: 'rest:vcs.update', delete: 'rest:vcs.delete', test: 'rest:vcs.test', rotateWebhookSecret: 'rest:vcs.rotate-webhook-secret', syncIssue: 'rest:vcs.sync-issue', syncAll: 'rest:vcs.sync-all', syncPr: 'rest:vcs.sync-pr', repoImportCreate: 'rest:vcs.repo-import.create', repoImportUpdate: 'rest:vcs.repo-import.update', repoImportDelete: 'rest:vcs.repo-import.delete', repoImportSync: 'rest:vcs.repo-import.sync' } as const;
 
 /** What a gated update/rotate call pins: the connection the handler read before the gate. */
 interface ConnectionPinned { slug: string; projectId: string; connectionId: string }
@@ -173,6 +173,17 @@ export class VcsRouteCommands implements OnModuleInit {
         await this.repoImports.delete(input.projectId, input.repoId, input.connectionId);
         return null;
       },
+    }, this.loader));
+    // US-008: Sync now for one repository's import. No secret either, so no `redeem`: an approved request
+    // executes this command, which re-reads the pinned record through the manual sync's target lookup and
+    // answers 404 when that record is gone or was replaced.
+    this.commands.register(routeCommand<RepoImportPinned, SyncResultDto>({
+      key: 'vcs.sync.all', variant: VCS_ROUTE_VARIANTS.repoImportSync,
+      parse: (input) => parseRouteInput(input, ['slug', 'projectId', 'repoId', 'connectionId']),
+      run: (_principal, input) => this.manualSync.syncAllForRepo(input.slug, input.repoId, input.connectionId),
+      prepare: (_principal, input) =>
+        this.manualSync.prepareSyncAllForRepo(input.slug, input.repoId, input.connectionId),
+      toResult: (result) => result,
     }, this.loader));
     this.commands.register(routeCommand<{ projectId: string }, TestConnectionResultDto>({
       key: 'vcs.connection.test', variant: VCS_ROUTE_VARIANTS.test,

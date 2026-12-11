@@ -75,10 +75,11 @@ describeIntegration('permission contract over the booted API (US-011)', () => {
   // setting write (auto-review-trigger US-002); 159 after the GitLab webhook secret write (US-006);
   // 161 after the two thread message discard routes, project and workspace (thread-steer US-005);
   // 164 after the repo comment-commands switch (pr-commands US-002) and the two thread move routes,
-  // project and workspace (pr-commands US-012).
+  // project and workspace (pr-commands US-012); 168 after the four per-repo issue-import writes
+  // (repo-issue-import US-006..US-008: create, update, delete and sync).
   // The OpenAPI contract pins the same operations.
-  it('AC-12 (US-007): collects exactly 164 gated routes over the booted app', () => {
-    expect(declarations.routes.filter((route) => route.gated).length).toBe(164);
+  it('AC-12 (US-007): collects exactly 168 gated routes over the booted app', () => {
+    expect(declarations.routes.filter((route) => route.gated).length).toBe(168);
   });
 
   it('AC-2: reports no permission contract violations over the booted app', () => {

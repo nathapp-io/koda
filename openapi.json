@@ -6235,6 +6235,350 @@
         ]
       }
     },
+    "/api/projects/{slug}/vcs/repo-imports": {
+      "get": {
+        "operationId": "VcsRepoImportController_list",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The repo-bound records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RepoImportDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden - project access and vcs.connection.read required"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the project's per-repository issue imports",
+        "tags": [
+          "vcs"
+        ]
+      }
+    },
+    "/api/projects/{slug}/vcs/repo-imports/{repoId}": {
+      "post": {
+        "operationId": "VcsRepoImportController_create",
+        "parameters": [
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepoImportSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created repo-bound record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoImportDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden - project access and vcs.connection.create required"
+          },
+          "404": {
+            "description": "Project or repository not found"
+          },
+          "409": {
+            "description": "The repository already has an import record"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create the issue import of one of the project's repositories",
+        "tags": [
+          "vcs"
+        ]
+      },
+      "patch": {
+        "operationId": "VcsRepoImportController_update",
+        "parameters": [
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepoImportSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated repo-bound record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoImportDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid settings"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden - project access and vcs.connection.update required"
+          },
+          "404": {
+            "description": "Project, repository or import record not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update one of the project's per-repository issue imports",
+        "tags": [
+          "vcs"
+        ]
+      },
+      "delete": {
+        "operationId": "VcsRepoImportController_remove",
+        "parameters": [
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The record was deleted"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden - project access and vcs.connection.delete required"
+          },
+          "404": {
+            "description": "Project, repository or import record not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete one of the project's per-repository issue imports",
+        "tags": [
+          "vcs"
+        ]
+      }
+    },
+    "/api/projects/{slug}/vcs/repo-imports/{repoId}/sync": {
+      "post": {
+        "operationId": "VcsRepoImportController_sync",
+        "parameters": [
+          {
+            "name": "repoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The import summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResultDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The write waits for approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ret": {
+                      "type": "number"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ApprovalRequestSummaryDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden - project access and vcs.sync.all required"
+          },
+          "404": {
+            "description": "Project, repository or import record not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Import the issues of one of the project's repositories now",
+        "tags": [
+          "vcs"
+        ]
+      }
+    },
     "/api/projects/{slug}/tickets/{ref}/links": {
       "post": {
         "operationId": "TicketLinksController_create",
@@ -22995,6 +23339,114 @@
           "issuesSkipped",
           "tickets"
         ]
+      },
+      "RepoImportLastSyncDto": {
+        "type": "object",
+        "properties": {
+          "startedAt": {
+            "type": "string",
+            "description": "When the newest sync started (ISO 8601)"
+          },
+          "completedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "When it finished, or null while it runs"
+          },
+          "issuesSynced": {
+            "type": "number"
+          },
+          "issuesSkipped": {
+            "type": "number"
+          },
+          "errorMessage": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "startedAt",
+          "completedAt",
+          "issuesSynced",
+          "issuesSkipped",
+          "errorMessage"
+        ]
+      },
+      "RepoImportDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The record id"
+          },
+          "fleetRepoId": {
+            "type": "string",
+            "description": "The repository this record imports issues from"
+          },
+          "syncMode": {
+            "enum": [
+              "off",
+              "polling"
+            ],
+            "type": "string"
+          },
+          "pollingIntervalMs": {
+            "type": "number"
+          },
+          "allowedAuthors": {
+            "description": "Authors to import; empty means everyone",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lastSyncedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastSync": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepoImportLastSyncDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "fleetRepoId",
+          "syncMode",
+          "pollingIntervalMs",
+          "allowedAuthors",
+          "lastSyncedAt",
+          "lastSync"
+        ]
+      },
+      "RepoImportSettingsDto": {
+        "type": "object",
+        "properties": {
+          "syncMode": {
+            "enum": [
+              "off",
+              "polling"
+            ],
+            "type": "string"
+          },
+          "pollingIntervalMs": {
+            "type": "number",
+            "minimum": 60000,
+            "maximum": 86400000
+          },
+          "allowedAuthors": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        }
       },
       "CreateTicketLinkDto": {
         "type": "object",

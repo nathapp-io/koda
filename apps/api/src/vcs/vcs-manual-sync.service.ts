@@ -48,6 +48,40 @@ export class VcsManualSync {
     }
   }
 
+  /**
+   * US-008: the target of a per-repo sync — the record `repoId` names, of this project, and the one the
+   * route read before the gate (`connectionId`). Read through the connection service, so a repo-bound
+   * sync needs no collaborator the legacy one does not already have.
+   */
+  private async repoTarget(slug: string, repoId: string, connectionId: string) {
+    const project = await this.projects.findBySlug(slug);
+    const connection = await this.connections.getRepoRecord(project.id, repoId, connectionId);
+    return { project, connection };
+  }
+
+  /**
+   * The repo-bound counterpart of `assertTarget`: the same captured target re-read under its row lock, so
+   * a record deleted, replaced, moved to another project or given another author filter between the read
+   * and the write is refused. A record that is gone is the same refusal, not a 404 that a per-write check
+   * could not answer.
+   */
+  private async assertRepoTarget(
+    projectId: string,
+    repoId: string,
+    captured: VcsConnectionDomain,
+    authors: boolean,
+  ) {
+    const current = await this.connections.getRepoRecord(projectId, repoId, captured.id, { lock: true })
+      .catch((error: unknown) => {
+        if (error instanceof NotFoundAppException) throw new ValidationAppException({}, 'vcs');
+        throw error;
+      });
+    if (!isDeepStrictEqual(vcsTestTarget(current), vcsTestTarget(captured)) ||
+      (authors && current.allowedAuthors !== captured.allowedAuthors)) {
+      throw new ValidationAppException({}, 'vcs');
+    }
+  }
+
   async syncIssue(slug: string, issueNumber: string): Promise<SyncResultDto> {
     const { project, connection } = await this.target(slug);
     const provider = await this.connections.providerFor(connection, 'read');
@@ -82,6 +116,24 @@ export class VcsManualSync {
   }
 
   /**
+   * US-008: the immediate import behind Sync now. It runs the same pass `syncAll` does — `fullSync`, whose
+   * provider comes from the resolver and whose writes are isolated per issue — with the repo-bound record
+   * pinned to `repoId` as its target, and then writes the record's own `manual` sync log and last-sync
+   * stamp, so the Repositories page shows this sync as the record's last one.
+   */
+  async syncAllForRepo(slug: string, repoId: string, connectionId: string): Promise<SyncResultDto> {
+    const startedAt = new Date();
+    const { project, connection } = await this.repoTarget(slug, repoId, connectionId);
+    const result = await this.sync.fullSync(project, connection);
+    await this.connections.recordManualImport(connection.id, {
+      issuesSynced: result.issuesSynced,
+      issuesSkipped: result.issuesSkipped,
+      startedAt,
+    });
+    return this.summary(project, result);
+  }
+
+  /**
    * Review 2026-11-14 (BUG-2): an approved full import runs as its own isolated pass after the approval
    * transaction commits, instead of inside that transaction with `isolate: false`.
    *
@@ -107,14 +159,37 @@ export class VcsManualSync {
     const provider = await this.connections.providerFor(connection, 'read');
     const { issues, capped } = await provider.fetchIssues();
     const filtered = this.sync.filterByAllowedAuthors(issues, connection.allowedAuthors);
-    const revalidateTarget = async () => {
-      try {
-        await this.assertTarget(project.id, connection, true);
-      } catch (error) {
-        if (error instanceof ValidationAppException) throw new VcsTargetDriftError();
-        throw error;
-      }
-    };
+    const checkTarget = () => this.assertTarget(project.id, connection, true);
+    return this.deferredFullImport(project, connection, filtered, capped, checkTarget, this.driftOn(checkTarget));
+  }
+
+  /**
+   * US-008: the deferred import behind an approved Sync now — `prepareSyncAll` for the record pinned to
+   * `repoId`, read through `getRepoRecord` so this service gains no collaborator of its own.
+   */
+  async prepareSyncAllForRepo(slug: string, repoId: string, connectionId: string): Promise<() => Promise<SyncResultDto>> {
+    const { project, connection } = await this.repoTarget(slug, repoId, connectionId);
+    const provider = await this.connections.providerFor(connection, 'read');
+    const { issues, capped } = await provider.fetchIssues();
+    const filtered = this.sync.filterByAllowedAuthors(issues, connection.allowedAuthors);
+    const checkTarget = () => this.assertRepoTarget(project.id, repoId, connection, true);
+    return this.deferredFullImport(project, connection, filtered, capped, checkTarget, this.driftOn(checkTarget));
+  }
+
+  /**
+   * The deferred full import both prepared syncs share (see `prepareSyncAll`): the closure rechecks the
+   * captured target, queues the isolated pass with its per-write revalidation, and answers what the fetch
+   * learned. `checkTarget` refuses a target that already changed; `revalidateTarget` is its per-write twin,
+   * which turns the same refusal into the error the pass stops on.
+   */
+  private async deferredFullImport(
+    project: { id: string; key: string },
+    connection: VcsConnectionDomain,
+    filtered: VcsIssue[],
+    capped: boolean,
+    checkTarget: () => Promise<void>,
+    revalidateTarget: () => Promise<void>,
+  ): Promise<() => Promise<SyncResultDto>> {
     const importIssues = async () => {
       const { errors, stopped } = await this.sync.syncIssues(
         project, filtered, connection, 'vcs.sync.all', { isolate: true, revalidate: revalidateTarget },
@@ -125,7 +200,7 @@ export class VcsManualSync {
       this.logImportFailures(project.id, errors);
     };
     return async () => {
-      await this.assertTarget(project.id, connection, true);
+      await checkTarget();
       const deferred = this.afterCommit.defer(async () => {
         try {
           await importIssues();
@@ -139,6 +214,18 @@ export class VcsManualSync {
         syncType: 'manual', issuesSynced: 0, issuesSkipped: 0, tickets: [],
         fetchedIssues: filtered.length, capped,
       };
+    };
+  }
+
+  /** A target check as the per-write refusal the pass stops on: `VcsTargetDriftError`, not a 4xx. */
+  private driftOn(check: () => Promise<void>): () => Promise<void> {
+    return async () => {
+      try {
+        await check();
+      } catch (error) {
+        if (error instanceof ValidationAppException) throw new VcsTargetDriftError();
+        throw error;
+      }
     };
   }
 

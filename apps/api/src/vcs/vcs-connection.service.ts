@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { committedEffect } from '../common/committed-effects';
+import { bookkeeping } from '../action-context/audit-coverage';
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import type { VcsConnectionDomain, VcsConnectionWithProjectDomain } from './domain/vcs.domain';
@@ -427,6 +428,59 @@ export class VcsConnectionService {
     }
 
     return connection;
+  }
+
+  /**
+   * US-008: the target of a per-repo sync — the record `repoId` names, of this project, and the one the
+   * caller pinned. A missing record, a record of another project, a record that is not repo-bound, and a
+   * record deleted and recreated since the read all answer the same 404, so nothing of another project is
+   * read or synced through a project's routes.
+   *
+   * `lock` holds the row inside the caller's transaction: that is how a deferred import's per-write
+   * revalidation reads the captured target under the same lock as the write it guards.
+   */
+  async getRepoRecord(
+    projectId: string,
+    repoId: string,
+    connectionId: string,
+    options?: { lock: boolean },
+  ): Promise<VcsConnectionDomain> {
+    const record = options?.lock
+      ? await this.vcsRepo.findVcsConnectionByRepoId(repoId, options)
+      : await this.vcsRepo.findVcsConnectionByRepoId(repoId);
+
+    if (record === null || record.fleetRepoId !== repoId || record.projectId !== projectId || record.id !== connectionId) {
+      throw new NotFoundAppException({}, 'vcs');
+    }
+
+    return record;
+  }
+
+  /**
+   * US-008: what one manual import of a repo-bound record leaves behind — the single `manual` VcsSyncLog
+   * the Repositories page reads as its last sync, and the `lastSyncedAt` it shows beside it.
+   *
+   * The manual sync holds no repository of its own (its target comes from this service), so the record's
+   * own two rows are written here. `bookkeeping` is the poller's reason for the same two rows: an import
+   * that imported nothing changes no ticket and records no audit entry, and these rows must not make it
+   * read as an unaudited write.
+   */
+  async recordManualImport(
+    connectionId: string,
+    outcome: { issuesSynced: number; issuesSkipped: number; startedAt: Date },
+  ): Promise<void> {
+    const completedAt = new Date();
+    await bookkeeping('vcs.poll-log', async () => {
+      await this.vcsRepo.createVcsSyncLog({
+        vcsConnectionId: connectionId,
+        syncType: 'manual',
+        issuesSynced: outcome.issuesSynced,
+        issuesSkipped: outcome.issuesSkipped,
+        startedAt: outcome.startedAt,
+        completedAt,
+      });
+      await this.vcsRepo.updateVcsConnectionLastSynced(connectionId, completedAt);
+    });
   }
 
   /**

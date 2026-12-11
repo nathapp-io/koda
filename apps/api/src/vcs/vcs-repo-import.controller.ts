@@ -21,6 +21,7 @@ import { CurrentProject } from '../projects/current-project.decorator';
 import { ProjectMembershipGuard } from '../projects/project-membership.guard';
 import { ProjectContext } from '../projects/project-context';
 import { RepoImportDto, RepoImportSettingsDto } from './dto/repo-import.dto';
+import { SyncResultDto } from './dto/sync-result.dto';
 import { VCS_ROUTE_VARIANTS } from './vcs-route.commands';
 import { VcsRepoImportService } from './vcs-repo-import.service';
 
@@ -156,5 +157,36 @@ export class VcsRepoImportController {
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return undefined;
+  }
+
+  /**
+   * POST /projects/:slug/vcs/repo-imports/:repoId/sync
+   * Import this repository's issues now.
+   */
+  @Post('/:repoId/sync')
+  @Requires('vcs.sync.all')
+  @ApprovalGated()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Import the issues of one of the project\'s repositories now' })
+  @ApiParam({ name: 'slug', required: true, schema: { type: 'string' } })
+  @ApiParam({ name: 'repoId', required: true, schema: { type: 'string' } })
+  @ApiResponse({ status: 200, description: 'The import summary', type: SyncResultDto })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Forbidden - project access and vcs.sync.all required' })
+  @ApiResponse({ status: 404, description: 'Project, repository or import record not found' })
+  async sync(@Param('repoId') repoId: string, @CurrentProject() ctx: ProjectContext) {
+    // The preflight runs before the gate, so a refused call opens no approval request; the command
+    // re-reads the pinned record when it executes (a record deleted or replaced in between answers 404).
+    await this.repoImports.requireRepo(ctx.project.id, repoId);
+    const record = await this.repoImports.requireRecord(ctx.project.id, repoId);
+
+    const outcome = await this.routeGate.run<SyncResultDto>({
+      key: 'vcs.sync.all',
+      variant: VCS_ROUTE_VARIANTS.repoImportSync,
+      projectId: ctx.project.id,
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, repoId, connectionId: record.id },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
   }
 }

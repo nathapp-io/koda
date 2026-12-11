@@ -636,4 +636,44 @@ describe('VcsConnectionService', () => {
       await expect(service.getFullByProject('proj-1')).rejects.toThrow(NotFoundAppException);
     });
   });
+
+  /**
+   * US-008: the target of a repo-bound sync — the record the per-repo route pinned, read again when the
+   * write executes, so a record deleted, recreated or belonging to another project is never synced.
+   */
+  describe('getRepoRecord', () => {
+    const bound = (over: Partial<VcsConnectionDomain> = {}) =>
+      makeConnection({ id: 'conn-1', fleetRepoId: 'repo-1', ...over });
+
+    it('AC-10: rejects with NotFoundAppException when the repo\'s record has an id other than connectionId', async () => {
+      mockRepo.findVcsConnectionByRepoId.mockResolvedValue(bound({ id: 'conn-2' }));
+
+      await expect(service.getRepoRecord('proj-1', 'repo-1', 'conn-1')).rejects.toThrow(NotFoundAppException);
+    });
+
+    it('answers the pinned record of the repo and the project', async () => {
+      const conn = bound();
+      mockRepo.findVcsConnectionByRepoId.mockResolvedValue(conn);
+
+      await expect(service.getRepoRecord('proj-1', 'repo-1', 'conn-1')).resolves.toBe(conn);
+      expect(mockRepo.findVcsConnectionByRepoId).toHaveBeenCalledWith('repo-1');
+    });
+
+    it('locks the record inside the caller\'s transaction when asked, which is how a write revalidates it', async () => {
+      const conn = bound();
+      mockRepo.findVcsConnectionByRepoId.mockResolvedValue(conn);
+
+      await service.getRepoRecord('proj-1', 'repo-1', 'conn-1', { lock: true });
+
+      expect(mockRepo.findVcsConnectionByRepoId).toHaveBeenCalledWith('repo-1', { lock: true });
+    });
+
+    it('refuses a record of another project, and a record that is not repo-bound', async () => {
+      mockRepo.findVcsConnectionByRepoId.mockResolvedValue(bound({ projectId: 'proj-2' }));
+      await expect(service.getRepoRecord('proj-1', 'repo-1', 'conn-1')).rejects.toThrow(NotFoundAppException);
+
+      mockRepo.findVcsConnectionByRepoId.mockResolvedValue(null);
+      await expect(service.getRepoRecord('proj-1', 'repo-1', 'conn-1')).rejects.toThrow(NotFoundAppException);
+    });
+  });
 });

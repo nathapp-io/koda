@@ -143,6 +143,11 @@ const gatedOperations = [
   ['post', '/api/projects/{slug}/vcs/sync-pr'],
   ['post', '/api/projects/{slug}/vcs/sync'],
   ['post', '/api/projects/{slug}/vcs/sync/{issueNumber}'],
+  // US-006..US-008 (repo issue import): the per-repo import writes are gated like the legacy ones.
+  ['post', '/api/projects/{slug}/vcs/repo-imports/{repoId}'],
+  ['patch', '/api/projects/{slug}/vcs/repo-imports/{repoId}'],
+  ['delete', '/api/projects/{slug}/vcs/repo-imports/{repoId}'],
+  ['post', '/api/projects/{slug}/vcs/repo-imports/{repoId}/sync'],
   ['post', '/api/projects/{slug}/threads'],
   ['patch', '/api/projects/{slug}/threads/{id}'],
   ['patch', '/api/projects/{slug}/threads/{id}/mode'],
@@ -220,7 +225,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 164 gated operations', () => {
+describe('OpenAPI contract for 168 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -327,9 +332,9 @@ describe('OpenAPI contract for 164 gated operations', () => {
    */
   const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 164 gated operations, plus the accepted deliveries', () => {
+  it('AC-5: 202 responses exist on exactly the 168 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(164);
+    expect(expected).toHaveLength(168);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });
