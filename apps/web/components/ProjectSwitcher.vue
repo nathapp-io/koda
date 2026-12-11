@@ -67,6 +67,7 @@ interface ProjectOption {
 const RECENT_KEY = 'koda.recentProjects'
 
 const props = defineProps<{ current: string | null | undefined }>()
+const emit = defineEmits<{ 'current-name': [payload: { slug: string; name: string }] }>()
 const { t } = useI18n()
 const { $api } = useApi()
 
@@ -81,6 +82,8 @@ const root = ref<HTMLElement | null>(null)
 const route = useRoute()
 /** One read per layout mount; a second caller while it is in flight shares it. */
 let loading$: Promise<void> | null = null
+let listLoaded = false
+let latestCurrent = props.current
 
 /** localStorage is browser-only and may be unavailable (private mode); a failure only loses the recent list. */
 function store(): Pick<Storage, 'getItem' | 'setItem'> | null {
@@ -102,6 +105,12 @@ function remember(slug: string): void {
   try { store()?.setItem(RECENT_KEY, JSON.stringify(recent.value)) } catch { /* storage full or blocked */ }
 }
 
+function emitCurrentName(slug: string | null | undefined): void {
+  if (!slug) return
+  const project = projects.value.find((entry) => entry.slug === slug)
+  if (project) emit('current-name', { slug, name: project.name })
+}
+
 function load(): Promise<void> {
   if (loading$) return loading$
   loading.value = true
@@ -109,7 +118,9 @@ function load(): Promise<void> {
     try {
       const rows = await $api.get<ProjectOption[]>('/projects')
       projects.value = (rows ?? []).map(({ id, slug, name }) => ({ id, slug, name }))
+      listLoaded = true
       pruneRecent()
+      emitCurrentName(latestCurrent)
     } catch {
       // The list stays empty and the next open retries; the All projects link still works.
       loading$ = null
@@ -209,9 +220,18 @@ onBeforeUnmount(() => {
   doc()?.removeEventListener('pointerdown', onDocumentPointerDown)
 })
 
-watch(() => props.current, (slug) => {
+watch(() => props.current, async (slug) => {
+  latestCurrent = slug
   close()
   if (slug) remember(slug)
+  if (!slug) return
+  if (listLoaded) {
+    if (projects.value.some((project) => project.slug === slug)) emitCurrentName(slug)
+    else {
+      loading$ = null
+      await load()
+    }
+  } else await load()
 })
 
 // Following any sidebar link closes the list, even within the same project.

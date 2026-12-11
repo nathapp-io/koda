@@ -11,7 +11,7 @@ const layoutPath = webFile('layouts', 'default.vue')
 const layoutSource = readFileSync(layoutPath, 'utf-8')
 interface Crumb { label: string; to?: string }
 
-function breadcrumbItemsFor(path: string, params: Record<string, string>): Crumb[] {
+function breadcrumbItemsFor(path: string, params: Record<string, string>, projectName?: { slug: string; name: string }): Crumb[] {
   const script = compileScript(parse(layoutSource, { filename: layoutPath }).descriptor, { id: 'breadcrumb-leaves-test' }).content
   const js = ts.transpileModule(script.replace(/\bimport\.meta\.server\b/g, 'false').replace(/\bimport\.meta\.client\b/g, 'true'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
@@ -28,10 +28,22 @@ function breadcrumbItemsFor(path: string, params: Record<string, string>): Crumb
   )
   const component = mod.exports.default as { setup: (props: unknown, ctx: unknown) => Record<string, unknown> }
   const bindings = component.setup({}, { expose: () => undefined, attrs: {}, slots: {}, emit: () => undefined })
+  if (projectName) (bindings.onCurrentProjectName as (payload: { slug: string; name: string }) => void)(projectName)
   return (bindings.breadcrumbItems as { value: Crumb[] }).value
 }
 
 describe('default layout project breadcrumb leaves', () => {
+  test('US-009 AC-8: uses the current project name on project breadcrumbs', () => {
+    expect(breadcrumbItemsFor('/pulse/timeline', { project: 'pulse' }, { slug: 'pulse', name: 'Pulse' })).toEqual([
+      { label: 'Koda', to: '/' }, { label: 'Pulse', to: '/pulse' }, { label: 'nav.timeline' },
+    ])
+  })
+
+  test('US-009 AC-10: a name for another slug does not replace the route slug', () => {
+    expect(breadcrumbItemsFor('/pulse', { project: 'pulse' }, { slug: 'ops', name: 'Ops' })).toEqual([
+      { label: 'Koda', to: '/' }, { label: 'pulse' },
+    ])
+  })
   test.each([
     ['/web/timeline', 'nav.timeline'],
     ['/web/memory', 'nav.memory'],
