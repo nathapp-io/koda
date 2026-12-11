@@ -15,6 +15,7 @@ import { VcsCredentialResolver } from './vcs-credential.resolver';
 import { VcsManualSync } from './vcs-manual-sync.service';
 import type { VcsPollingService } from './vcs-polling.service';
 import type { VcsPrSyncService } from './vcs-pr-sync.service';
+import type { IVcsProvider } from './vcs-provider';
 import { VcsSyncService, VcsTargetDriftError } from './vcs-sync.service';
 
 /**
@@ -254,6 +255,42 @@ describe('VcsManualSync — a repo-bound import', () => {
   });
 
   /**
+   * F1 (review round 1): an approved Sync now imports after the approval committed, so the page that shows
+   * a record's last sync must be updated by that pass too — not only by the immediate one.
+   */
+  it('F1: the deferred import records the pass on the record it imported for', async () => {
+    const w = harness();
+    w.answer(record());
+    w.fetchIssues.mockResolvedValue({ issues: [issue(5)], cursor: null, capped: false });
+    w.repo.createTicketFromIssue.mockResolvedValue({ id: 't-1', number: 7, title: 'Issue 5' });
+
+    const apply = await w.manualSync.prepareSyncAllForRepo(PROJECT.slug, REPO_ID, CONNECTION_ID);
+    await apply();
+
+    expect(w.repo.createVcsSyncLog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      vcsConnectionId: CONNECTION_ID, syncType: 'manual', issuesSynced: 1, issuesSkipped: 0,
+    }));
+    expect(w.repo.updateVcsConnectionLastSynced).toHaveBeenCalledExactlyOnceWith(CONNECTION_ID, expect.any(Date));
+  });
+
+  it('F1: the legacy prepared import keeps writing no sync log of its own', async () => {
+    const w = harness();
+    // The harness has no readable ciphertext for a legacy PAT, so the provider is stubbed here — the same
+    // answer the resolver-level fake gives the repo-bound cases.
+    w.providerFor.mockResolvedValue({
+      fetchIssues: vi.fn(async () => ({ issues: [issue(5)], cursor: null, capped: false })),
+    } as unknown as IVcsProvider);
+    w.repo.findVcsConnectionByProjectId.mockResolvedValue(legacyRecord());
+    w.repo.createTicketFromIssue.mockResolvedValue({ id: 't-1', number: 7, title: 'Issue 5' });
+
+    const apply = await w.manualSync.prepareSyncAll('alpha');
+    await apply();
+
+    expect(w.repo.createVcsSyncLog).not.toHaveBeenCalled();
+    expect(w.repo.updateVcsConnectionLastSynced).not.toHaveBeenCalled();
+  });
+
+  /**
    * The pass reaches its writes after the closure's target check, inside each write's own transaction.
    * The drift is staged there — inside the repository's write attempt — because that is the only window
    * where the captured target is already checked and the write not yet made.
@@ -282,9 +319,12 @@ describe('VcsManualSync — a repo-bound import', () => {
     const apply = await w.manualSync.prepareSyncAllForRepo(PROJECT.slug, REPO_ID, CONNECTION_ID);
     await apply();
 
-    // The first write was refused, so the second issue was never attempted.
+    // The first write was refused, so the second issue was never attempted, and the record's log carries the
+    // counts the stopped pass actually made (nothing imported).
     expect(w.repo.createTicketFromIssue).toHaveBeenCalledTimes(1);
-    expect(w.repo.createVcsSyncLog).not.toHaveBeenCalled();
+    expect(w.repo.createVcsSyncLog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      vcsConnectionId: CONNECTION_ID, syncType: 'manual', issuesSynced: 0, issuesSkipped: 0,
+    }));
     expect(errorLog.mock.calls.map((call) => String(call[0]))).toContainEqual(
       expect.stringContaining('stopped: VCS connection or allowed authors changed after approval'),
     );

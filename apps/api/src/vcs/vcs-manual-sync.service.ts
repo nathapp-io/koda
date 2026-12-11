@@ -165,7 +165,9 @@ export class VcsManualSync {
 
   /**
    * US-008: the deferred import behind an approved Sync now — `prepareSyncAll` for the record pinned to
-   * `repoId`, read through `getRepoRecord` so this service gains no collaborator of its own.
+   * `repoId`, read through `getRepoRecord` so this service gains no collaborator of its own. The pass
+   * records its outcome on that record, so an approved sync updates the last sync the page shows exactly
+   * as an immediate one does (review round 1, F1).
    */
   async prepareSyncAllForRepo(slug: string, repoId: string, connectionId: string): Promise<() => Promise<SyncResultDto>> {
     const { project, connection } = await this.repoTarget(slug, repoId, connectionId);
@@ -173,14 +175,19 @@ export class VcsManualSync {
     const { issues, capped } = await provider.fetchIssues();
     const filtered = this.sync.filterByAllowedAuthors(issues, connection.allowedAuthors);
     const checkTarget = () => this.assertRepoTarget(project.id, repoId, connection, true);
-    return this.deferredFullImport(project, connection, filtered, capped, checkTarget, this.driftOn(checkTarget));
+    return this.deferredFullImport(
+      project, connection, filtered, capped, checkTarget, this.driftOn(checkTarget),
+      (outcome) => this.recordImported(connection.id, outcome),
+    );
   }
 
   /**
    * The deferred full import both prepared syncs share (see `prepareSyncAll`): the closure rechecks the
    * captured target, queues the isolated pass with its per-write revalidation, and answers what the fetch
    * learned. `checkTarget` refuses a target that already changed; `revalidateTarget` is its per-write twin,
-   * which turns the same refusal into the error the pass stops on.
+   * which turns the same refusal into the error the pass stops on. `onImported` is the target's own
+   * bookkeeping of the pass (a repo-bound record's sync log and last-sync stamp); the legacy prepared import
+   * passes none, so it keeps writing what it wrote before.
    */
   private async deferredFullImport(
     project: { id: string; key: string },
@@ -189,15 +196,19 @@ export class VcsManualSync {
     capped: boolean,
     checkTarget: () => Promise<void>,
     revalidateTarget: () => Promise<void>,
+    onImported?: (outcome: { issuesSynced: number; issuesSkipped: number; startedAt: Date }) => Promise<void>,
   ): Promise<() => Promise<SyncResultDto>> {
     const importIssues = async () => {
-      const { errors, stopped } = await this.sync.syncIssues(
+      const startedAt = new Date();
+      const { errors, stopped, issuesSynced, issuesSkipped } = await this.sync.syncIssues(
         project, filtered, connection, 'vcs.sync.all', { isolate: true, revalidate: revalidateTarget },
       );
       // The refusal that ended the pass is the one thing the truncated summary cannot carry: it is
       // reported on its own line, with its reason, whatever the per-issue failures before it.
       if (stopped !== undefined) this.logImportStopped(project.id, stopped);
       this.logImportFailures(project.id, errors);
+      // The counts of the pass as it actually ran, a stopped one included: it imported what it imported.
+      if (onImported !== undefined) await onImported({ issuesSynced, issuesSkipped, startedAt });
     };
     return async () => {
       await checkTarget();
@@ -215,6 +226,23 @@ export class VcsManualSync {
         fetchedIssues: filtered.length, capped,
       };
     };
+  }
+
+  /**
+   * Review round 1 (F1): record a deferred pass on the record it imported for. The approval is already
+   * executed and the imported issues are durable, so a recording that fails is reported, never turned into
+   * a failed execution — the same warning-only treatment the poller gives its own log.
+   */
+  private async recordImported(
+    connectionId: string,
+    outcome: { issuesSynced: number; issuesSkipped: number; startedAt: Date },
+  ): Promise<void> {
+    try {
+      await this.connections.recordManualImport(connectionId, outcome);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`VCS sync log for connection ${connectionId} failed: ${message}`);
+    }
   }
 
   /** A target check as the per-write refusal the pass stops on: `VcsTargetDriftError`, not a 4xx. */

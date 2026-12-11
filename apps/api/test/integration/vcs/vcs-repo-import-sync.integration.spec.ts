@@ -280,6 +280,25 @@ describeIntegration('per-repo issue import sync', () => {
     expect(await tickets()).toMatchObject([{ externalVcsId: `${bound.repoOwner}/${bound.repoName}#5` }]);
   });
 
+  /**
+   * F1 (review round 1): an approved Sync now imports after the approval committed, and the record it
+   * imports for must show that pass as its last sync exactly as an immediate one does.
+   */
+  it('F1: an approved sync records its pass on the record as a manual log and moves its last sync', async () => {
+    const bound = await boundRecord(repoId);
+    await seedWaitPolicy(db, 'vcs.sync.all', project.id);
+    forgeAnswering(issue(5));
+    const request_ = pendingRequest(await sync(repoId, member.apiKey));
+
+    expect(await approve(request_.id)).toMatchObject({ status: 'executed' });
+
+    const written = await logs(bound.id);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ syncType: 'manual', issuesSynced: 1, issuesSkipped: 0, errorMessage: null });
+    expect(written[0].completedAt).toBeInstanceOf(Date);
+    expect((await db.vcsConnection.findUniqueOrThrow({ where: { id: bound.id } })).lastSyncedAt).toBeInstanceOf(Date);
+  });
+
   it('refuses a caller without vcs.sync.all with 403 and imports nothing', async () => {
     await boundRecord(repoId);
 
