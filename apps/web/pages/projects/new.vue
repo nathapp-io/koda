@@ -39,6 +39,23 @@
       <FleetAddRepoDialog v-if="canCreateRepo" v-model:open="addRepoOpen" :projects="[]" :project-slug="projectSlug" @created="appendRepo" />
     </section>
 
+    <section v-else-if="currentStep === 'people' && projectSlug" class="space-y-4">
+      <p class="text-sm text-muted-foreground">{{ t('projects.wizard.peopleHint') }}</p>
+      <ProjectMembersPanel v-if="projectId" :slug="projectSlug" :project-id="projectId" />
+      <ProjectInvitesPanel :slug="projectSlug" />
+      <NuxtLink v-if="canCreateAgent" to="/agents" class="text-sm underline">{{ t('projects.wizard.createAgent') }}</NuxtLink>
+    </section>
+
+    <section v-else-if="currentStep === 'ready' && projectSlug" class="space-y-6">
+      <ul class="space-y-3">
+        <li v-for="item in setupItems" :key="item.key" :data-testid="`project-ready-${item.key}`" class="flex justify-between rounded-md border border-border p-4">
+          <span>{{ t(`projects.setup.items.${item.key}`) }}</span>
+          <span>{{ t(item.done ? 'projects.setup.done' : 'projects.setup.todo') }}</span>
+        </li>
+      </ul>
+      <SettingsKnowledgeCard :slug="projectSlug" />
+    </section>
+
     <section v-else-if="currentStep === 'basics'">
       <p v-if="!canCreate" role="status">{{ t('projects.wizard.noPermission') }}</p>
       <form v-else class="space-y-5" @submit="onSubmit">
@@ -89,6 +106,7 @@ import { createProjectSchema, deriveProjectKey, deriveProjectSlug, WIZARD_STEPS,
 import { useCreateProject } from '~/composables/useCreateProject'
 import { useProjectRef } from '~/composables/useProjectRef'
 import { useProjectRepos } from '~/composables/useProjectRepos'
+import { useProjectSetupStatus } from '~/composables/useProjectSetupStatus'
 import { extractApiError } from '~/composables/useApi'
 
 definePageMeta({ layout: 'default' })
@@ -106,11 +124,19 @@ const projectSlug = computed(() => {
   return Array.isArray(query) ? (typeof query[0] === 'string' ? query[0] : '') : (typeof query === 'string' ? query : '')
 })
 const currentStep = computed(() => wizardStep(route.query.step, hasProject.value))
-const { name: projectName, load } = useProjectRef(() => projectSlug.value)
+const { name: projectName, id: projectId, load } = useProjectRef(() => projectSlug.value)
 const loadFailed = ref(false)
 const projectPermissions = useProjectPermissionsFor(() => projectSlug.value)
 const canReadRepos = computed(() => projectPermissions.permissions.value.has('fleet.repo.read'))
 const globalPermissions = useGlobalPermissions()
+const canCreateAgent = computed(() => globalPermissions.permissions.value.has('agent.create'))
+const { items: setupItems, load: loadSetupStatus } = useProjectSetupStatus(
+  () => projectSlug.value,
+  key => projectPermissions.permissions.value.has(key),
+)
+watch([projectSlug, projectPermissions.pending, projectPermissions.permissions, currentStep], ([slug, pending, _permissions, step]) => {
+  if (slug && !pending && step === 'ready') void loadSetupStatus()
+}, { immediate: true })
 const canCreateRepo = computed(() => globalPermissions.permissions.value.has('fleet.repo.create'))
 const { repos, loadFailed: reposLoadFailed, pending: reposPending, load: loadRepoList, append: appendRepo } = useProjectRepos(() => projectSlug.value)
 const addRepoOpen = ref(false)
