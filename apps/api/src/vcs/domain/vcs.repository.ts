@@ -58,7 +58,8 @@ export interface CreateVcsConnectionData {
   provider: string;
   repoOwner: string;
   repoName: string;
-  encryptedToken: string;
+  encryptedToken: string | null;
+  fleetRepoId?: string | null;
   syncMode: string;
   allowedAuthors: string;
   pollingIntervalMs: number;

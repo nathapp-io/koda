@@ -68,6 +68,7 @@ function makeConnectionResponse(overrides?: Partial<VcsConnectionResponseDto>): 
 
 function makeFullConnection(overrides?: Partial<VcsConnectionDomain>): VcsConnectionDomain {
   return {
+    fleetRepoId: null, fleetRepo: null,
     id: 'conn-1',
     projectId: 'proj-1',
     provider: 'github',

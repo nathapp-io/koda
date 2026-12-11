@@ -6,7 +6,7 @@ import { PrismaService } from '@nathapp/nestjs-prisma';
 import { PrismaClient } from '../generated/prisma/client';
 import type { Ticket, VcsSyncLog, VcsConnection } from '../generated/prisma/client';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
-import type { VcsConnectionDomain, VcsConnectionWithProjectDomain, VcsSyncLogDomain, VcsProjectDomain, VcsTicketDomain } from './domain/vcs.domain';
+import type { VcsBoundRepoDomain, VcsConnectionDomain, VcsConnectionWithProjectDomain, VcsSyncLogDomain, VcsProjectDomain, VcsTicketDomain } from './domain/vcs.domain';
 import { ConnectionRepo, linkMatchesConnection } from './connection-pr-match';
 import { runWithTicketNumberRetry } from '../common/utils/ticket-number-retry';
 import { VcsIssue } from './types';
@@ -40,15 +40,16 @@ export class PrismaVcsRepository implements IVcsRepository {
   // Domain mappers
   // ---------------------------------------------------------------------------
 
-  private toConnectionDomain(m: {
-    id: string; projectId: string; provider: string; repoOwner: string; repoName: string;
-    encryptedToken: string; syncMode: string; allowedAuthors: string; pollingIntervalMs: number;
-    webhookSecret: string | null; isActive: boolean; lastSyncedAt: Date | null;
-    createdAt: Date; updatedAt: Date;
-  }): VcsConnectionDomain {
+  private toConnectionDomain(m: VcsConnection & { fleetRepo: VcsBoundRepoDomain | null }): VcsConnectionDomain {
     return {
       id: m.id, projectId: m.projectId, provider: m.provider,
       repoOwner: m.repoOwner, repoName: m.repoName, encryptedToken: m.encryptedToken,
+      fleetRepoId: m.fleetRepoId,
+      fleetRepo: m.fleetRepo ? {
+        id: m.fleetRepo.id, provider: m.fleetRepo.provider, owner: m.fleetRepo.owner,
+        name: m.fleetRepo.name, host: m.fleetRepo.host,
+        githubInstallationId: m.fleetRepo.githubInstallationId,
+      } : null,
       syncMode: m.syncMode, allowedAuthors: m.allowedAuthors, pollingIntervalMs: m.pollingIntervalMs,
       webhookSecret: m.webhookSecret, isActive: m.isActive, lastSyncedAt: m.lastSyncedAt,
       createdAt: m.createdAt, updatedAt: m.updatedAt,
@@ -59,11 +60,8 @@ export class PrismaVcsRepository implements IVcsRepository {
     return { id: m.id, key: m.key, slug: m.slug };
   }
 
-  private toConnectionWithProjectDomain(m: {
-    id: string; projectId: string; provider: string; repoOwner: string; repoName: string;
-    encryptedToken: string; syncMode: string; allowedAuthors: string; pollingIntervalMs: number;
-    webhookSecret: string | null; isActive: boolean; lastSyncedAt: Date | null;
-    createdAt: Date; updatedAt: Date;
+  private toConnectionWithProjectDomain(m: VcsConnection & {
+    fleetRepo: VcsBoundRepoDomain | null;
     project: { id: string; key: string; slug: string };
   }): VcsConnectionWithProjectDomain {
     return { ...this.toConnectionDomain(m), project: this.toProjectDomain(m.project) };
@@ -99,11 +97,15 @@ export class PrismaVcsRepository implements IVcsRepository {
       // The caller owns the transaction, keeping this lock through drift validation and all writes.
       if (!this.txManager.isInTransaction()) throw new Error('Connection locking requires an active transaction');
       const rows = await this.db.$queryRaw<VcsConnection[]>`
-        SELECT * FROM "VcsConnection" WHERE "projectId" = ${projectId} FOR UPDATE
+        SELECT * FROM "VcsConnection" WHERE "projectId" = ${projectId} AND "fleetRepoId" IS NULL FOR UPDATE
       `;
-      return rows[0] ? this.toConnectionDomain(rows[0]) : null;
+      if (!rows[0]) return null;
+      const related = await this.db.vcsConnection.findUniqueOrThrow({
+        where: { id: rows[0].id }, select: { fleetRepo: true },
+      });
+      return this.toConnectionDomain({ ...rows[0], fleetRepo: related.fleetRepo });
     }
-    const m = await this.db.vcsConnection.findUnique({ where: { projectId } });
+    const m = await this.db.vcsConnection.findFirst({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
     return m ? this.toConnectionDomain(m) : null;
   }
 
@@ -112,15 +114,15 @@ export class PrismaVcsRepository implements IVcsRepository {
     // tick unschedules it (a `findFirst`, since the project filter is not a unique key).
     const m = await this.db.vcsConnection.findFirst({
       where: { id: connectionId, project: { deletedAt: null } },
-      include: { project: true },
+      include: { project: true, fleetRepo: true },
     });
     return m ? this.toConnectionWithProjectDomain(m) : null;
   }
 
   async findVcsConnectionByProjectSlug(slug: string): Promise<VcsConnectionWithProjectDomain | null> {
     const m = await this.db.vcsConnection.findFirst({
-      where: { project: { slug, deletedAt: null } },
-      include: { project: true },
+      where: { fleetRepoId: null, project: { slug, deletedAt: null } },
+      include: { project: true, fleetRepo: true },
     });
     return m ? this.toConnectionWithProjectDomain(m) : null;
   }
@@ -129,20 +131,23 @@ export class PrismaVcsRepository implements IVcsRepository {
     // Review P2 remainder (US-002): a soft-deleted project is never polled, so boot does not resume it.
     const rows = await this.db.vcsConnection.findMany({
       where: { syncMode: 'polling', isActive: true, project: { deletedAt: null } },
-      include: { project: true },
+      include: { project: true, fleetRepo: true },
     });
     return rows.map((m) => this.toConnectionWithProjectDomain(m));
   }
 
   async createVcsConnection(data: CreateVcsConnectionData): Promise<VcsConnectionDomain> {
-    return this.toConnectionDomain(await this.db.vcsConnection.create({ data }));
+    return this.toConnectionDomain(await this.db.vcsConnection.create({ data, include: { fleetRepo: true } }));
   }
 
   async updateVcsConnection(
     projectId: string,
     data: UpdateVcsConnectionData,
   ): Promise<VcsConnectionDomain> {
-    return this.toConnectionDomain(await this.db.vcsConnection.update({ where: { projectId }, data }));
+    await this.db.vcsConnection.updateMany({ where: { projectId, fleetRepoId: null }, data });
+    const row = await this.findVcsConnectionByProjectId(projectId);
+    if (!row) throw new NotFoundAppException({}, 'vcs');
+    return row;
   }
 
   /**
@@ -160,6 +165,7 @@ export class PrismaVcsRepository implements IVcsRepository {
       const row = await this.db.vcsConnection.update({
         where: { id: connectionId, projectId },
         data,
+        include: { fleetRepo: true },
       });
       return this.toConnectionDomain(row);
     } catch (error) {
@@ -177,7 +183,7 @@ export class PrismaVcsRepository implements IVcsRepository {
   }
 
   async deleteVcsConnection(projectId: string): Promise<void> {
-    await this.db.vcsConnection.delete({ where: { projectId } });
+    await this.db.vcsConnection.deleteMany({ where: { projectId, fleetRepoId: null } });
   }
 
   /**

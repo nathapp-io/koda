@@ -28,7 +28,7 @@ describe('VcsManualSync', () => {
     prSync.fetchPrStatuses.mockResolvedValue([]);
     prSync.applyPrStatuses.mockResolvedValue({ updated: 1, skipped: 0, extractions: [] });
     prSync.syncPrStatus.mockResolvedValue({ updated: 1, skipped: 0 });
-    connection = { id: 'c', projectId: 'p', provider: 'github', repoOwner: 'acme', repoName: 'repo', encryptedToken: 'enc', allowedAuthors: '[]', syncMode: 'off', pollingIntervalMs: 300000, webhookSecret: null, lastSyncedAt: null, isActive: true, createdAt: new Date(), updatedAt: new Date() };
+    connection = { fleetRepoId: null, fleetRepo: null, id: 'c', projectId: 'p', provider: 'github', repoOwner: 'acme', repoName: 'repo', encryptedToken: 'enc', allowedAuthors: '[]', syncMode: 'off', pollingIntervalMs: 300000, webhookSecret: null, lastSyncedAt: null, isActive: true, createdAt: new Date(), updatedAt: new Date() };
     provider.fetchIssues.mockResolvedValue({ issues: [issue], cursor: null, capped: false });
     provider.fetchIssue.mockResolvedValue(issue);
     sync = { syncIssues: vi.fn().mockResolvedValue({ issuesSynced: 1, issuesSkipped: 0, createdTickets: [{ number: 3, title: issue.title }], errors: [] }), syncIssue: vi.fn().mockResolvedValue({ action: 'created', ticketNumber: 3 }), fullSync: vi.fn(), filterByAllowedAuthors: vi.fn((issues) => issues) };

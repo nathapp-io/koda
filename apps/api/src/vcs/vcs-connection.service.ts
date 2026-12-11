@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
+import { legacyPatToken } from './legacy-pat-token';
 import { committedEffect } from '../common/committed-effects';
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import type { VcsConnectionDomain, VcsConnectionWithProjectDomain } from './domain/vcs.domain';
 import { generateWebhookSecret } from './webhook-secret';
-import { encryptToken, decryptToken } from '../common/utils/encryption.util';
+import { encryptToken } from '../common/utils/encryption.util';
 import { CreateVcsConnectionDto } from './dto/create-vcs-connection.dto';
 import { UpdateVcsConnectionDto } from './dto/update-vcs-connection.dto';
 import {
@@ -360,7 +361,7 @@ export class VcsConnectionService {
     // Decrypt the token
     let decryptedToken: string;
     try {
-      decryptedToken = decryptToken(connection.encryptedToken, encryptionKey);
+      decryptedToken = legacyPatToken(connection, encryptionKey);
     } catch {
       throw new ValidationAppException({}, 'vcs');
     }

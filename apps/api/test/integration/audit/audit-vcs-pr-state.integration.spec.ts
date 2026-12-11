@@ -159,7 +159,7 @@ describeIntegration('VCS PR-state audit entries', () => {
     const { link } = await newLink('draft');
     provider.getPullRequestStatus.mockResolvedValue(prStatus(prNumberOf(link.prNumber), 'open'));
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+    const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
     await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
       app.get(VcsPrSyncService).syncPrStatus(project, connection, 'ab'.repeat(32), 'system.vcs.poll-issues'));
     expect(await rows(link.id)).toMatchObject([{
@@ -205,7 +205,7 @@ describeIntegration('VCS PR-state audit entries', () => {
       await original(input);
     });
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+    const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
     const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
       app.get(VcsPrSyncService).syncPrStatus(project, connection, 'ab'.repeat(32), describeKey));
     spy.mockRestore();
@@ -238,7 +238,7 @@ describeIntegration('VCS PR-state audit entries', () => {
     });
     try {
       const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-      const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+      const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
       const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
         app.get(VcsPrSyncService).syncPrStatus(project, connection, 'ab'.repeat(32), describeKey));
       expect(result).toEqual({ updated: 0, skipped: 0 });
@@ -263,7 +263,7 @@ describeIntegration('VCS PR-state audit entries', () => {
     const warning = vi.mocked(Logger.prototype.warn);
     warning.mockClear();
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+    const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
     const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
       app.get(VcsPrSyncService).syncPrStatus(project, connection, 'ab'.repeat(32), describeKey));
     spy.mockRestore();

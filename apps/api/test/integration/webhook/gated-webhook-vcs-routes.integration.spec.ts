@@ -84,9 +84,9 @@ describeIntegration('gated webhook and VCS routes', () => {
   it('AC-5: VCS delete waits and approved execution removes the connection', async () => {
     await createConnection();
     const summary = pending(await request(server()).delete(`/api/projects/${p.slug}/vcs`).set(auth()));
-    expect(await db.vcsConnection.findUnique({ where: { projectId: p.id } })).not.toBeNull();
+    expect(await db.vcsConnection.findFirst({ where: { projectId: p.id, fleetRepoId: null } })).not.toBeNull();
     expect((await approve(summary.id)).status).toBe('executed');
-    expect(await db.vcsConnection.findUnique({ where: { projectId: p.id } })).toBeNull();
+    expect(await db.vcsConnection.findFirst({ where: { projectId: p.id, fleetRepoId: null } })).toBeNull();
   });
   it.each([true, false])('AC-6: VCS test freezes only projectId and stores the service DTO (ok=%s)', async (ok) => {
     await createConnection();
@@ -102,8 +102,8 @@ describeIntegration('gated webhook and VCS routes', () => {
   it('AC-8: approved VCS test settles when provider polling updates connection timestamps', async () => {
     await createConnection();
     const test = vi.spyOn(GitHubProvider.prototype, 'testConnection').mockImplementation(async () => {
-      await db.vcsConnection.update({
-        where: { projectId: p.id },
+      await db.vcsConnection.updateMany({
+        where: { projectId: p.id, fleetRepoId: null },
         data: { lastSyncedAt: new Date('2026-01-02T03:04:05Z') },
       });
       return { ok: true };
@@ -114,7 +114,7 @@ describeIntegration('gated webhook and VCS routes', () => {
 
     expect(settled).toMatchObject({ status: 'executed', result: { ok: true, latencyMs: expect.any(Number) } });
     expect(test).toHaveBeenCalledOnce();
-    expect(await db.vcsConnection.findUniqueOrThrow({ where: { projectId: p.id } })).toMatchObject({
+    expect(await db.vcsConnection.findFirstOrThrow({ where: { projectId: p.id, fleetRepoId: null } })).toMatchObject({
       lastSyncedAt: new Date('2026-01-02T03:04:05Z'),
     });
   });

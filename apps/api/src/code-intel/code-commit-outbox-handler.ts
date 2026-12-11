@@ -75,10 +75,10 @@ export class CodeCommitOutboxHandler {
       return;
     }
 
-    const { decryptToken } = await import('../common/utils/encryption.util');
+    const { legacyPatToken } = await import('../vcs/legacy-pat-token');
     let token: string;
     try {
-      token = decryptToken(connection.encryptedToken, encryptionKey);
+      token = legacyPatToken(connection, encryptionKey);
     } catch (err) {
       this.logger.error(`code_commit: failed to decrypt VCS token: ${err instanceof Error ? err.message : String(err)}`);
       return;

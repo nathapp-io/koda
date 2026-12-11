@@ -15,7 +15,7 @@ import { mockAuditRecorder } from '../common/test-helpers/global-stubs.module';
 // TDD type-level compile test: VcsConnectionDomain has no @prisma/client dependency
 it('findVcsConnection result has no @prisma/client type — plain object shape', () => {
   const conn: VcsConnectionDomain = {
-    id: 'c1', projectId: 'p1', provider: 'github',
+    fleetRepoId: null, fleetRepo: null, id: 'c1', projectId: 'p1', provider: 'github',
     repoOwner: 'acme', repoName: 'repo', encryptedToken: 'tok',
     syncMode: 'polling', allowedAuthors: '[]', pollingIntervalMs: 60000,
     webhookSecret: null, isActive: true, lastSyncedAt: null,
@@ -40,6 +40,7 @@ import { createVcsProvider } from './factory';
 
 function makeConnection(overrides?: Partial<VcsConnectionDomain>): VcsConnectionDomain {
   return {
+    fleetRepoId: null, fleetRepo: null,
     id: 'conn-1',
     projectId: 'proj-1',
     provider: 'github',

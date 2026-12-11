@@ -77,6 +77,7 @@ function createMockPrSyncService() {
 
 function createMockConnection(): VcsConnectionWithProjectDomain {
   return {
+    fleetRepoId: null, fleetRepo: null,
     id: 'conn-1',
     projectId: 'project-1',
     provider: 'github',

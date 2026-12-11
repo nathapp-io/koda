@@ -26,7 +26,7 @@ describeIntegration('VCS permission keys over HTTP (binding-only principals)', (
   const previousKey = process.env.VCS_ENCRYPTION_KEY;
   const previousScoping = process.env.AGENT_PROJECT_SCOPING;
   const auth = (who: string) => ({ Authorization: `Bearer ${tokens[who]}` });
-  const connection = () => prisma.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+  const connection = () => prisma.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null } });
   const refused = (response: request.Response, domain = 'permissions') => {
     expect(response.body).toMatchObject({ ret: 40003 });
     expect(response.body.message).toContain(domain);
@@ -135,7 +135,7 @@ describeIntegration('VCS permission keys over HTTP (binding-only principals)', (
 
   it('AC-6: project-admin binding deletes the connection', async () => {
     await request(server).delete(BASE).set(auth('admin')).expect(204);
-    expect(await prisma.vcsConnection.findUnique({ where: { projectId } })).toBeNull();
+    expect(await prisma.vcsConnection.findFirst({ where: { projectId, fleetRepoId: null } })).toBeNull();
   });
 
   it.each([
@@ -178,7 +178,7 @@ describeIntegration('VCS permission keys over HTTP (binding-only principals)', (
   });
 
   it('AC-14: public intake accepts a signed payload and ignores polling connections', async () => {
-    await prisma.vcsConnection.update({ where: { projectId }, data: { syncMode: 'polling' } });
+    await prisma.vcsConnection.updateMany({ where: { projectId, fleetRepoId: null }, data: { syncMode: 'polling' } });
     const secret = (await connection()).webhookSecret;
     if (!secret) throw new Error('Expected the fixture connection to have a webhook secret');
     const payload = JSON.stringify({ action: 'opened', issue: { number: 1 } });

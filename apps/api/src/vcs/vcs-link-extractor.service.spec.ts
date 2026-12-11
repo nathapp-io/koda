@@ -23,6 +23,7 @@ import { containsTicketRef } from './ticket-ref-matcher.util';
 
 function makeConnection(overrides?: Partial<VcsConnectionDomain>): VcsConnectionDomain {
   return {
+    fleetRepoId: null, fleetRepo: null,
     id: 'conn-1',
     projectId: 'proj-1',
     provider: 'github',

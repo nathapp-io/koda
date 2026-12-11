@@ -62,6 +62,7 @@ describe('VcsPollingService - Comprehensive Behavior Tests', () => {
     provider: 'github',
     repoOwner: 'testowner',
     repoName: 'testrepo',
+    fleetRepoId: null, fleetRepo: null,
     encryptedToken: 'encrypted-test-123',
     syncMode: 'polling',
     allowedAuthors: JSON.stringify(['alice', 'bob', 'charlie']),

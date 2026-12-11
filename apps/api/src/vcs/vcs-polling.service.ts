@@ -2,7 +2,7 @@ import { SystemWriter } from '../permissions/system-writer.decorator';
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import type { VcsConnectionWithProjectDomain } from './domain/vcs.domain';
-import { decryptToken } from '../common/utils/encryption.util';
+import { legacyPatToken } from './legacy-pat-token';
 import { providerForConnection } from './provider-for-connection';
 import { VcsSyncService } from './vcs-sync.service';
 import { VcsPrSyncService } from './vcs-pr-sync.service';
@@ -171,7 +171,7 @@ export class VcsPollingService implements OnModuleInit, OnModuleDestroy {
     let fetched: IssueFetchResult;
     try {
       // Decrypt token
-      const decryptedToken = decryptToken(connection.encryptedToken, encryptionKey);
+      const decryptedToken = legacyPatToken(connection, encryptionKey);
 
       // Create provider
       const provider = providerForConnection(connection, decryptedToken, this.vcsConfig);

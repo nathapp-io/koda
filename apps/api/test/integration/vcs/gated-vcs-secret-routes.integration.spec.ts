@@ -66,7 +66,7 @@ describeIntegration('gated VCS secret routes', () => {
     request(server()).post(`/api/approvals/${id}/decisions`).set(root()).send({ decision: 'approve' }).expect(200);
   const detail = async (id: string) =>
     data<Detail>(await request(server()).get(`/api/approvals/${id}`).set(root()).expect(200));
-  const connection = () => db.vcsConnection.findUnique({ where: { projectId: p.id } });
+  const connection = () => db.vcsConnection.findFirst({ where: { projectId: p.id, fleetRepoId: null } });
   const message = (key: string, status: string) => {
     const catalog = JSON.parse(readFileSync(join(__dirname, '../../../src/i18n/en/approvals.json'), 'utf8')) as Record<string, Record<string, string>>;
     return catalog[key][status];

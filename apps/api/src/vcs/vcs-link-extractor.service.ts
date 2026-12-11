@@ -11,7 +11,7 @@ import { Injectable, Logger, Optional, Inject } from '@nestjs/common';
 import type { VcsConnectionDomain, VcsTicketDomain } from './domain/vcs.domain';
 import { PrismaVcsRepository } from './prisma-vcs.repository';
 import { AuditRecorder } from '../audit/audit-recorder.service';
-import { decryptToken } from '../common/utils/encryption.util';
+import { legacyPatToken } from './legacy-pat-token';
 import { providerForConnection, branchWebUrl } from './provider-for-connection';
 import { containsTicketRef } from './ticket-ref-matcher.util';
 import { VCS_CFG, IVcsConfig } from '../config/vcs.config';
@@ -46,7 +46,7 @@ export class VcsLinkExtractorService {
   ): Promise<void> {
     const provider = providerForConnection(
       connection,
-      decryptToken(connection.encryptedToken, encryptionKey),
+      legacyPatToken(connection, encryptionKey),
       this.vcsConfig,
     );
 

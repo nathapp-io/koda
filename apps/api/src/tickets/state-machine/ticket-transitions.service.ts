@@ -19,7 +19,7 @@ import {
 import { providerForConnection } from '../../vcs/provider-for-connection';
 import { VcsLinkExtractorService } from '../../vcs/vcs-link-extractor.service';
 import { VCS_CFG, IVcsConfig } from '../../config/vcs.config';
-import { decryptToken } from '../../common/utils/encryption.util';
+import { legacyPatToken } from '../../vcs/legacy-pat-token';
 import { TicketLinksService } from '../../ticket-links/ticket-links.service';
 import { actorForeignKeys } from '../../auth/principal/actor-foreign-keys';
 import { actorKind, KodaPrincipal } from '../../auth/principal/koda-principal.types';
@@ -349,7 +349,7 @@ export class TicketTransitionsService {
       const connection = await vcsService.getFullByProject(projectId);
       if (!connection.isActive) return false;
 
-      const token = decryptToken(connection.encryptedToken, encryptionKey);
+      const token = legacyPatToken(connection, encryptionKey);
       const provider = providerForConnection(connection, token, vcsConfig);
       const baseBranch = await provider.getDefaultBranch();
       const branchName = buildBranchName(projectKey, ticket.number, ticket.title);
@@ -531,7 +531,7 @@ export class TicketTransitionsService {
       throw new Error(`VCS connection for ticket ${ticket.id} does not match the recorded PR repository`);
     }
     const branchName = payload.branchName ?? buildBranchName(payload.projectKey, ticket.number, ticket.title);
-    const token = decryptToken(connection.encryptedToken, encryptionKey);
+    const token = legacyPatToken(connection, encryptionKey);
     const provider = providerForConnection(connection, token, vcsConfig);
 
     const pr = await provider.findOpenPullRequestByBranch(branchName);

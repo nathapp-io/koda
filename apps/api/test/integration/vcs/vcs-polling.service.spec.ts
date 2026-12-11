@@ -62,6 +62,7 @@ describe('VcsPollingService', () => {
     provider: 'github',
     repoOwner: 'owner',
     repoName: 'repo',
+    fleetRepoId: null, fleetRepo: null,
     encryptedToken: 'encrypted-token-123',
     syncMode: 'polling',
     allowedAuthors: JSON.stringify(['alice', 'bob']),

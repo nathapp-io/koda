@@ -28,6 +28,7 @@ function makeProject(overrides?: Partial<{ id: string; key: string }>): { id: st
 
 function makeConnection(overrides?: Partial<VcsConnectionDomain>): VcsConnectionDomain {
   return {
+    fleetRepoId: null, fleetRepo: null,
     id: 'conn-1',
     projectId: 'proj-1',
     provider: 'github',

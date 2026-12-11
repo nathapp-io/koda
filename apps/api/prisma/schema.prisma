@@ -242,7 +242,7 @@ model Project {
   labels             Label[]
   webhooks           Webhook[]
   ciWebhookToken     String?
-  vcsConnection      VcsConnection?
+  vcsConnections     VcsConnection[]
   outboxEvents       OutboxEvent[]
   ticketEvents       TicketEvent[]
   agentEvents        AgentEvent[]
@@ -695,11 +695,12 @@ model RefreshToken {
 
 model VcsConnection {
   id                String    @id @default(cuid())
-  projectId         String    @unique
+  projectId         String
+  fleetRepoId       String?   @unique
   provider          String // github | gitlab | bitbucket | etc
   repoOwner         String
   repoName          String
-  encryptedToken    String // encrypted access token
+  encryptedToken    String? // encrypted access token, absent for repo-bound imports
   syncMode          String    @default("off") // off | webhook | polling
   allowedAuthors    String    @default("[]") // JSON string of allowed authors
   pollingIntervalMs Int       @default(600000) // polling interval in milliseconds
@@ -709,8 +710,11 @@ model VcsConnection {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  project  Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  syncLogs VcsSyncLog[]
+  project   Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fleetRepo FleetRepo?   @relation(fields: [fleetRepoId], references: [id], onDelete: Cascade)
+  syncLogs  VcsSyncLog[]
+
+  @@index([projectId])
 }
 
 model VcsSyncLog {
@@ -1108,6 +1112,7 @@ model FleetRepo {
   fleetFlows          FleetFlow[]
   ruleOverride       FleetRepoRuleOverride?
   gitlabCredential   FleetRepoGitlabCredential?
+  vcsConnection      VcsConnection?
 
   @@unique([provider, host, owner, name])
   @@index([projectId])

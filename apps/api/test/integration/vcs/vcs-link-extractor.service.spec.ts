@@ -61,6 +61,7 @@ const mockTicket = {
 };
 
 const mockVcsConnection = {
+  fleetRepoId: null, fleetRepo: null,
   id: 'vcs-conn-1',
   projectId: 'project-1',
   provider: 'github',

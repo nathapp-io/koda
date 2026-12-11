@@ -80,7 +80,7 @@ describeIntegration('gated manual VCS sync', () => {
   });
   it('AC-3: target drift during fetch fails without writing', async () => {
     vi.spyOn(GitHubProvider.prototype, 'fetchIssue').mockImplementation(async () => {
-      await db.vcsConnection.update({ where: { projectId: p.id }, data: { repoName: 'changed' } });
+      await db.vcsConnection.updateMany({ where: { projectId: p.id, fleetRepoId: null }, data: { repoName: 'changed' } });
       return issue(7);
     });
     const req = pending(await post('/7'));
@@ -135,7 +135,7 @@ describeIntegration('gated manual VCS sync', () => {
   });
   it('AC-13: allowedAuthors drift during fetch fails without writing', async () => {
     vi.spyOn(GitHubProvider.prototype, 'fetchIssues').mockImplementation(async () => {
-      await db.vcsConnection.update({ where: { projectId: p.id }, data: { allowedAuthors: '["bob"]' } });
+      await db.vcsConnection.updateMany({ where: { projectId: p.id, fleetRepoId: null }, data: { allowedAuthors: '["bob"]' } });
       return { issues: [issue(8)], cursor: null, capped: false };
     });
     const req = pending(await post());
@@ -178,7 +178,7 @@ describeIntegration('gated manual VCS sync', () => {
       expect(concurrentError).toBeInstanceOf(Error);
       expect(String(concurrentError)).toContain('lock timeout');
       expect(await tickets()).toMatchObject([{ externalVcsId: `acme/${p.slug}#7` }]);
-      expect(await db.vcsConnection.findUniqueOrThrow({ where: { projectId: p.id } })).toMatchObject({ repoName: p.slug, allowedAuthors: '[]' });
+      expect(await db.vcsConnection.findFirstOrThrow({ where: { projectId: p.id, fleetRepoId: null } })).toMatchObject({ repoName: p.slug, allowedAuthors: '[]' });
       // Commit releases the lock: the same mutation can now finish normally.
       expect(await concurrent.$executeRawUnsafe(sql, p.id)).toBe(1);
     } finally {

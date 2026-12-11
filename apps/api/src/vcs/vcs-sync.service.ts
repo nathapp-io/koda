@@ -2,7 +2,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { VcsConnectionDomain } from './domain/vcs.domain';
 import { VcsIssue } from './types';
 import { providerForConnection } from './provider-for-connection';
-import { decryptToken } from '../common/utils/encryption.util';
+import { legacyPatToken } from './legacy-pat-token';
 import { IVcsRepository, VCS_REPOSITORY } from './domain/vcs.repository';
 import { externalVcsIdFor, VcsRepoRef } from './external-vcs-id';
 import { VCS_CFG, IVcsConfig } from '../config/vcs.config';
@@ -169,7 +169,7 @@ export class VcsSyncService {
     connection: VcsConnectionDomain,
     encryptionKey: string,
   ): Promise<SyncIssuesResult> {
-    const decryptedToken = decryptToken(connection.encryptedToken, encryptionKey);
+    const decryptedToken = legacyPatToken(connection, encryptionKey);
     const provider = providerForConnection(connection, decryptedToken, this.vcsConfig);
     const { issues } = await provider.fetchIssues();
     return this.syncIssues(project, this.filterByAllowedAuthors(issues, connection.allowedAuthors), connection, 'vcs.sync.all', { isolate: true });

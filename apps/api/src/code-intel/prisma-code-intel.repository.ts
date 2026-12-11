@@ -15,7 +15,7 @@ export interface VcsConnectionRecord {
   provider: string;
   repoOwner: string;
   repoName: string;
-  encryptedToken: string;
+  encryptedToken: string | null;
 }
 
 @Injectable()
@@ -233,11 +233,6 @@ export class PrismaCodeIntelRepository implements ICodeIntelRepository {
   }
 
   async findVcsConnectionByProjectId(projectId: string): Promise<VcsConnectionRecord | null> {
-    // Cast required because the stale generated Prisma client type does not reflect the
-    // vcsConnection model that exists in the actual schema include shape at runtime.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = this.prisma.client as unknown as { vcsConnection: { findUnique: (opts: unknown) => Promise<unknown> } };
-    const result = await client.vcsConnection.findUnique({ where: { projectId } });
-    return result as VcsConnectionRecord | null;
+    return this.prisma.client.vcsConnection.findFirst({ where: { projectId, fleetRepoId: null } });
   }
 }

@@ -169,7 +169,7 @@ describeIntegration('derived VCS and fleet writes are audited (real AppModule)',
     world = await seedFleetHttpWorld(app.getHttpServer(), db);
     project = await db.project.findUniqueOrThrow({ where: { id: world.projectId } });
     connection = {
-      id: 'conn-1', projectId: world.projectId, provider: 'github', repoOwner: 'acme', repoName: 'app',
+      fleetRepoId: null, fleetRepo: null, id: 'conn-1', projectId: world.projectId, provider: 'github', repoOwner: 'acme', repoName: 'app',
       encryptedToken: encryptToken('ghp_derived_links', KEY), syncMode: 'webhook', allowedAuthors: '[]',
       pollingIntervalMs: 300_000, webhookSecret: null, lastSyncedAt: null, isActive: true,
       createdAt: new Date('2026-10-01T00:00:00Z'), updatedAt: new Date('2026-10-01T00:00:00Z'),

@@ -32,6 +32,7 @@ describe('PrismaVcsRepository', () => {
       ticketActivity: { create: mockActivityCreate },
       vcsConnection: {
         update: vi.fn(),
+        updateMany: vi.fn(),
         findFirst: mockVcsFindFirst,
         findMany: mockVcsFindMany,
         updateManyAndReturn: mockVcsUpdateManyAndReturn,
@@ -60,7 +61,7 @@ describe('PrismaVcsRepository', () => {
     mockQueryRaw.mockResolvedValue([]);
     expect(await repo.findVcsConnectionByProjectId('p1', { lock: true })).toBeNull();
     const [sql, projectId] = mockQueryRaw.mock.calls[0];
-    expect(sql.join('?')).toContain('SELECT * FROM "VcsConnection" WHERE "projectId" = ? FOR UPDATE');
+    expect(sql.join('?')).toContain('SELECT * FROM "VcsConnection" WHERE "projectId" = ? AND "fleetRepoId" IS NULL FOR UPDATE');
     expect(projectId).toBe('p1');
     expect(mockRun).not.toHaveBeenCalled();
   });
@@ -384,7 +385,7 @@ describe('PrismaVcsRepository', () => {
 
       expect(mockVcsFindFirst).toHaveBeenCalledWith({
         where: { id: 'c1', project: { deletedAt: null } },
-        include: { project: true },
+        include: { project: true, fleetRepo: true },
       });
     });
 
@@ -395,7 +396,7 @@ describe('PrismaVcsRepository', () => {
 
       expect(mockVcsFindMany).toHaveBeenCalledWith({
         where: { syncMode: 'polling', isActive: true, project: { deletedAt: null } },
-        include: { project: true },
+        include: { project: true, fleetRepo: true },
       });
     });
   });
@@ -403,7 +404,7 @@ describe('PrismaVcsRepository', () => {
   describe('updateVcsConnectionById (US-003 F1)', () => {
     const pinnedUpdate = mockPrisma.client.vcsConnection.update;
     const row = {
-      id: 'c1', projectId: 'p1', provider: 'github', repoOwner: 'o', repoName: 'r', encryptedToken: 'e',
+      id: 'c1', projectId: 'p1', fleetRepoId: null, fleetRepo: null, provider: 'github', repoOwner: 'o', repoName: 'r', encryptedToken: 'e',
       syncMode: 'polling', allowedAuthors: '[]', pollingIntervalMs: 600000, webhookSecret: null,
       isActive: true, lastSyncedAt: null, createdAt: new Date(), updatedAt: new Date(),
     };
@@ -420,6 +421,7 @@ describe('PrismaVcsRepository', () => {
       expect(pinnedUpdate).toHaveBeenCalledExactlyOnceWith({
         where: { id: 'c1', projectId: 'p1' },
         data: { syncMode: 'polling' },
+        include: { fleetRepo: true },
       });
       expect(written?.id).toBe('c1');
     });
@@ -439,12 +441,15 @@ describe('PrismaVcsRepository', () => {
         .rejects.toThrow('connection reset');
     });
 
-    it('leaves the legacy project-scoped write unchanged', async () => {
-      pinnedUpdate.mockResolvedValue(row);
+    it('updates only the legacy record and re-reads its hydrated domain', async () => {
+      mockPrisma.client.vcsConnection.updateMany.mockResolvedValue({ count: 1 });
+      mockVcsFindFirst.mockResolvedValue(row);
 
       await repo.updateVcsConnection('p1', { syncMode: 'polling' });
 
-      expect(pinnedUpdate).toHaveBeenCalledExactlyOnceWith({ where: { projectId: 'p1' }, data: { syncMode: 'polling' } });
+      expect(mockPrisma.client.vcsConnection.updateMany).toHaveBeenCalledExactlyOnceWith({ where: { projectId: 'p1', fleetRepoId: null }, data: { syncMode: 'polling' } });
+      expect(mockVcsFindFirst).toHaveBeenCalledExactlyOnceWith({ where: { projectId: 'p1', fleetRepoId: null }, include: { fleetRepo: true } });
+      expect(pinnedUpdate).not.toHaveBeenCalled();
     });
   });
 });

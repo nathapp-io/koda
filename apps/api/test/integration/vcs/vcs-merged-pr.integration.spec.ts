@@ -133,6 +133,7 @@ describeIntegration('VCS merged-PR auto-transition (H6)', () => {
     ticketLinkId = link.id;
 
     connection = {
+      fleetRepoId: null, fleetRepo: null,
       id: 'conn-h6',
       projectId,
       provider: 'github',

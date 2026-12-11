@@ -106,7 +106,7 @@ describeIntegration('gated VCS PR sync', () => {
   });
   it('AC-13: connection drift after fetch fails before write', async () => {
     vi.mocked(GitHubProvider.prototype.getPullRequestStatus).mockImplementation(async () => {
-      await db.vcsConnection.update({ where: { projectId: p.id }, data: { repoName: 'changed' } });
+      await db.vcsConnection.updateMany({ where: { projectId: p.id, fleetRepoId: null }, data: { repoName: 'changed' } });
       return status();
     });
     expect((await approve((await pending()).id)).status).toBe('failed');

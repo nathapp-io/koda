@@ -52,6 +52,7 @@ describe('VcsPollingService PR Sync Integration (VCS-P3-002-C AC1)', () => {
     provider: 'github',
     repoOwner: 'owner',
     repoName: 'repo',
+    fleetRepoId: null, fleetRepo: null,
     encryptedToken: 'encrypted-token-123',
     syncMode: 'polling' as const,
     allowedAuthors: JSON.stringify(['alice', 'bob']),

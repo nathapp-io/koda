@@ -243,7 +243,7 @@ describeIntegration('VCS issue import audit (real AppModule)', () => {
   it('AC-9/AC-10: the poller key imports issue 11 as SYSTEM/vcs', async () => {
     const sync = app.get(VcsSyncService);
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+    const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
 
     const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
       sync.syncIssue(project, issue(11), 'polling', connection, POLL_KEY));
@@ -284,7 +284,7 @@ describeIntegration('VCS issue import audit (real AppModule)', () => {
   it('AC-15/AC-16/AC-17: ten concurrent poll imports all record once with distinct numbers', async () => {
     const sync = app.get(VcsSyncService);
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+    const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
     const issues = Array.from({ length: 10 }, (_, index) => issue(20 + index));
 
     const results = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
@@ -348,7 +348,7 @@ describeIntegration('VCS issue import audit (real AppModule)', () => {
     const entriesBefore = await db.auditEntry.count({ where: { key: POLL_KEY } });
     const sync = app.get(VcsSyncService);
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+    const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
 
     const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
       sync.syncIssue(project, issue(30), 'polling', connection, POLL_KEY));

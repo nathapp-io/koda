@@ -3,7 +3,7 @@ import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/c
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { ProjectsService } from '../projects/projects.service';
 import { VCS_CFG, type IVcsConfig } from '../config/vcs.config';
-import { decryptToken } from '../common/utils/encryption.util';
+import { legacyPatToken } from './legacy-pat-token';
 import { AfterCommitService } from '../permissions/after-commit.service';
 import { VcsConnectionService, vcsTestTarget } from './vcs-connection.service';
 import { VcsSyncService, VcsTargetDriftError } from './vcs-sync.service';
@@ -55,14 +55,14 @@ export class VcsManualSync {
 
   async syncIssue(slug: string, issueNumber: string): Promise<SyncResultDto> {
     const { project, connection, key } = await this.target(slug);
-    const provider = providerForConnection(connection, decryptToken(connection.encryptedToken, key), this.config);
+    const provider = providerForConnection(connection, legacyPatToken(connection, key), this.config);
     const issue = await provider.fetchIssue(parseInt(issueNumber, 10));
     return this.applyIssue(project, connection, issue);
   }
 
   async prepareSyncIssue(slug: string, issueNumber: string): Promise<() => Promise<SyncResultDto>> {
     const { project, connection, key } = await this.target(slug);
-    const provider = providerForConnection(connection, decryptToken(connection.encryptedToken, key), this.config);
+    const provider = providerForConnection(connection, legacyPatToken(connection, key), this.config);
     const issue = await provider.fetchIssue(parseInt(issueNumber, 10));
     return async () => {
       await this.assertTarget(project.id, connection, false);
@@ -109,7 +109,7 @@ export class VcsManualSync {
    */
   async prepareSyncAll(slug: string): Promise<() => Promise<SyncResultDto>> {
     const { project, connection, key } = await this.target(slug);
-    const provider = providerForConnection(connection, decryptToken(connection.encryptedToken, key), this.config);
+    const provider = providerForConnection(connection, legacyPatToken(connection, key), this.config);
     const { issues, capped } = await provider.fetchIssues();
     const filtered = this.sync.filterByAllowedAuthors(issues, connection.allowedAuthors);
     const revalidateTarget = async () => {

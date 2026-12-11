@@ -5,7 +5,7 @@ import { SystemWriter } from '../permissions/system-writer.decorator';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import type { VcsConnectionDomain } from './domain/vcs.domain';
-import { decryptToken } from '../common/utils/encryption.util';
+import { legacyPatToken } from './legacy-pat-token';
 import { providerForConnection } from './provider-for-connection';
 import { VcsPrStatus } from './types';
 import { TicketStatus, CommentType } from '../common/enums';
@@ -102,7 +102,7 @@ export class VcsPrSyncService {
   async fetchPrStatuses(
     project: { id: string; key: string }, connection: VcsConnectionDomain, encryptionKey: string,
   ): Promise<FetchedPrStatus[]> {
-    const provider = providerForConnection(connection, decryptToken(connection.encryptedToken, encryptionKey), this.vcsConfig);
+    const provider = providerForConnection(connection, legacyPatToken(connection, encryptionKey), this.vcsConfig);
     const links = await this.vcsRepo.findActiveTicketLinksWithPrs(project.id, connection);
     const fetched: FetchedPrStatus[] = [];
     for (const link of links) {
