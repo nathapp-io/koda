@@ -3,7 +3,7 @@
   "feature": "repo-issue-import",
   "branchName": "feat/repo-issue-import",
   "createdAt": "2026-12-11T15:02:43.455Z",
-  "updatedAt": "2026-12-11T18:07:11.635Z",
+  "updatedAt": "2026-12-11T18:23:30.441Z",
   "userStories": [
     {
       "id": "US-001",
@@ -805,14 +805,17 @@
       "dependencies": [
         "US-008"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "One composable and table column reuse existing API, state and approval helpers across five production files; permission-key gating requires the security override."
+        "reasoning": "One composable and table column reuse existing API, state and approval helpers across five production files; permission-key gating requires the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/[project]/repos.vue",
@@ -855,7 +858,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "0b95f213effeae22f007508bf3d1d72b00395f23"
     },
     {
       "id": "US-010",
