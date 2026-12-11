@@ -67,6 +67,12 @@ export interface TicketDomain {
   gitRefLine: number | null;
   /** M11: `owner/repo#N` for a ticket imported from a VCS issue; null for every other ticket. */
   externalVcsId?: string | null;
+  /**
+   * B3: the repository identity the issue was imported from (`provider:host/owner/name`), so the classic
+   * auto-PR resolves exactly that repository's record even when another one shares its owner and name.
+   * Null for a ticket no repository imported, and for rows imported before the identity existed.
+   */
+  externalVcsRepo?: string | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;

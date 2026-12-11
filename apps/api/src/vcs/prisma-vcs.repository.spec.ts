@@ -73,7 +73,7 @@ describe('PrismaVcsRepository', () => {
     const onCreated = vi.fn();
     await expect(repo.createTicketFromIssue(
       { id: 'p1' }, { number: 99, title: 'late issue', body: null, url: 'http://gh/99' } as never,
-      'acme/widgets#99', onCreated,
+      'acme/widgets#99', null, onCreated,
     )).rejects.toThrow(NotFoundAppException);
     expect(mockRun).toHaveBeenCalledTimes(1);
     expect(mockFindFirst).not.toHaveBeenCalled();
@@ -89,6 +89,7 @@ describe('PrismaVcsRepository', () => {
       { id: 'p1' } as never,
       { number: 99, title: 'Issue title', body: 'Issue body', url: 'http://gh/issue/99' } as never,
       'acme/widgets#99',
+      null,
     );
 
     expect(mockRun).toHaveBeenCalledTimes(1);
@@ -98,6 +99,8 @@ describe('PrismaVcsRepository', () => {
           projectId: 'p1',
           number: 8,
           externalVcsId: 'acme/widgets#99',
+          // B3: the repository identity the importing record imports under; null for a legacy record.
+          externalVcsRepo: null,
           externalVcsUrl: 'http://gh/issue/99',
         }),
       }),
@@ -119,6 +122,7 @@ describe('PrismaVcsRepository', () => {
       { id: 'p1' } as never,
       { number: 99, title: 'Issue title', body: null, url: 'http://gh/issue/99' } as never,
       'acme/widgets#99',
+      null,
       onCreated,
     );
 
@@ -139,6 +143,7 @@ describe('PrismaVcsRepository', () => {
         { id: 'p1' } as never,
         { number: 99, title: 'Issue title', body: null, url: 'http://gh/issue/99' } as never,
         'acme/widgets#99',
+        null,
         onCreated,
       ),
     ).rejects.toThrow('audit down');
@@ -164,6 +169,7 @@ describe('PrismaVcsRepository', () => {
       { id: 'p1' } as never,
       { number: 99, title: 'Issue title', body: null, url: 'http://gh/issue/99' } as never,
       'acme/widgets#99',
+      null,
       undefined,
       beforeInsert,
     );
@@ -184,6 +190,7 @@ describe('PrismaVcsRepository', () => {
       { id: 'p1' } as never,
       { number: 99, title: 'Issue title', body: null, url: 'http://gh/issue/99' } as never,
       'acme/widgets#99',
+      null,
       undefined,
       beforeInsert,
     )).rejects.toThrow('target changed');

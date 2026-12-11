@@ -152,6 +152,7 @@ describe('VcsSyncService', () => {
         project,
         expect.objectContaining({ number: issue.number }),
         'owner/repo#1',
+        null,
         expect.any(Function),
         undefined,
       );
@@ -175,14 +176,15 @@ describe('VcsSyncService', () => {
 
       await service.syncIssue(project, issue, 'webhook', makeConnection(), 'system.vcs.webhook-intake');
 
-      expect(mockRepo.findExistingTicketByExternalId).toHaveBeenCalledWith(project.id, 'owner/repo#99');
+      expect(mockRepo.findExistingTicketByExternalId)
+        .toHaveBeenCalledWith(project.id, 'owner/repo#99', { externalVcsRepo: null, legacyFallback: true });
     });
 
     it('AC-21: records the import on the new ticket with the caller key and the issue number', async () => {
       const project = makeProject();
       const issue = makeIssue({ number: 7 });
       mockRepo.findExistingTicketByExternalId.mockResolvedValue(null);
-      mockRepo.createTicketFromIssue.mockImplementation(async (_project, _issue, _externalVcsId, onCreated) => {
+      mockRepo.createTicketFromIssue.mockImplementation(async (_project, _issue, _externalVcsId, _externalVcsRepo, onCreated) => {
         await onCreated?.({ id: 't-1', number: 3 });
         return { id: 't-1', number: 3, title: 'Test issue' };
       });
@@ -239,9 +241,10 @@ describe('VcsSyncService', () => {
 
       await service.syncIssue({ id: 'p1' }, issue, 'polling', { repoOwner: 'acme', repoName: 'widgets' }, 'vcs.sync.all');
 
-      expect(repo.findExistingTicketByExternalId).toHaveBeenCalledWith('p1', 'acme/widgets#5');
+      expect(repo.findExistingTicketByExternalId)
+        .toHaveBeenCalledWith('p1', 'acme/widgets#5', { externalVcsRepo: null, legacyFallback: true });
       expect(repo.createTicketFromIssue).toHaveBeenCalledWith(
-        { id: 'p1' }, issue, 'acme/widgets#5', expect.any(Function), undefined,
+        { id: 'p1' }, issue, 'acme/widgets#5', null, expect.any(Function), undefined,
       );
     });
   });
@@ -256,7 +259,7 @@ describe('VcsSyncService', () => {
 
     /** The repository side of the contract: the revalidation runs inside the write it guards. */
     const revalidateInsideWrite = () => mockRepo.createTicketFromIssue.mockImplementation(
-      async (_project, _issue, _externalVcsId, _onCreated, beforeInsert) => {
+      async (_project, _issue, _externalVcsId, _externalVcsRepo, _onCreated, beforeInsert) => {
         await beforeInsert?.();
         return { id: 't-1', number: 1, title: 'Test issue' };
       },
@@ -270,7 +273,7 @@ describe('VcsSyncService', () => {
 
       expect(mockRepo.createTicketFromIssue).toHaveBeenCalledTimes(3);
       for (const call of mockRepo.createTicketFromIssue.mock.calls) {
-        expect(call[4]).toBe(revalidate);
+        expect(call[5]).toBe(revalidate);
       }
     });
 
@@ -302,7 +305,7 @@ describe('VcsSyncService', () => {
       const revalidate = vi.fn().mockRejectedValue(drift);
       // Ten ordinary issue writes fail before the eleventh reaches its revalidation and is refused.
       let writes = 0;
-      mockRepo.createTicketFromIssue.mockImplementation(async (_project, _issue, _externalVcsId, _onCreated, beforeInsert) => {
+      mockRepo.createTicketFromIssue.mockImplementation(async (_project, _issue, _externalVcsId, _externalVcsRepo, _onCreated, beforeInsert) => {
         writes++;
         if (writes <= 10) throw new Error('write failed');
         await beforeInsert?.();
@@ -322,7 +325,7 @@ describe('VcsSyncService', () => {
 
     it('keeps an ordinary write failure per issue and continues the pass', async () => {
       const revalidate = vi.fn().mockResolvedValue(undefined);
-      mockRepo.createTicketFromIssue.mockImplementation(async (_project, issue, _externalVcsId, _onCreated, beforeInsert) => {
+      mockRepo.createTicketFromIssue.mockImplementation(async (_project, issue, _externalVcsId, _externalVcsRepo, _onCreated, beforeInsert) => {
         await beforeInsert?.();
         if (issue.number === 2) throw new Error('audit down');
         return { id: 't-1', number: 1, title: 'Test issue' };
@@ -469,7 +472,7 @@ describe('VcsSyncService', () => {
       };
       (createVcsProvider as Mock).mockReturnValue(mockProvider);
       mockRepo.findExistingTicketByExternalId.mockResolvedValue(null);
-      mockRepo.createTicketFromIssue.mockImplementation(async (_project, _issue, _externalVcsId, onCreated) => {
+      mockRepo.createTicketFromIssue.mockImplementation(async (_project, _issue, _externalVcsId, _externalVcsRepo, onCreated) => {
         await onCreated?.({ id: 't-13', number: 13 });
         return { id: 't-13', number: 13, title: 'Issue 13' };
       });
@@ -516,6 +519,106 @@ describe('VcsSyncService', () => {
       const result = await service.fullSync(project, connection);
 
       expect(result).toMatchObject({ issuesSynced: 0, issuesSkipped: 0, createdTickets: [], errors: [] });
+    });
+  });
+  /**
+   * B3 (branch fix): `owner/repo#N` is not an identity. The same owner and name can exist on GitHub and
+   * GitLab, and on two GitLab hosts, so a project that imports from two such repositories gave their
+   * issues one project-scoped id: importing `acme/app#5` from the first made the second's `acme/app#5`
+   * silently skip. Every imported ticket now records `provider:host/owner/name`, and the id is only a
+   * fallback for rows that predate it.
+   */
+  describe('B3: the repository identity of an import', () => {
+    const boundRepo = (over: Partial<{ id: string; provider: string; owner: string; name: string; host: string }> = {}) => ({
+      id: 'repo-gh', provider: 'github', owner: 'acme', name: 'app', host: 'https://github.com',
+      githubInstallationId: 7n, ...over,
+    });
+    /** A repo-bound record: its names follow its repository, as they do once a record is bound to one. */
+    const bound = (over: Partial<VcsConnectionDomain> = {}, repo = boundRepo()): VcsConnectionDomain =>
+      makeConnection({ fleetRepoId: repo.id, fleetRepo: repo, repoOwner: repo.owner, repoName: repo.name, ...over });
+
+    it('stores the repository identity of a repo-bound record on the imported ticket', async () => {
+      mockRepo.findExistingTicketByExternalId.mockResolvedValue(null);
+
+      await service.syncIssue(makeProject(), makeIssue({ number: 5 }), 'polling', bound(), 'system.vcs.poll-issues');
+
+      expect(mockRepo.createTicketFromIssue).toHaveBeenCalledWith(
+        expect.anything(), expect.anything(), 'acme/app#5', 'github:github.com/acme/app',
+        expect.any(Function), undefined,
+      );
+    });
+
+    it('folds a GitHub identity to lower case and keeps a self-hosted GitLab host and namespace exact', async () => {
+      mockRepo.findVcsConnectionsByProjectId.mockResolvedValue([]);
+
+      const gitlab = bound(
+        { provider: 'gitlab', repoOwner: 'Group/Sub', repoName: 'App' },
+        boundRepo({ id: 'repo-gl', provider: 'gitlab', owner: 'Group/Sub', name: 'App', host: 'https://gitlab.example.com/' }),
+      );
+      await service.syncIssue(makeProject(), makeIssue({ number: 5 }), 'polling', gitlab, 'system.vcs.poll-issues');
+
+      expect(mockRepo.createTicketFromIssue).toHaveBeenCalledWith(
+        expect.anything(), expect.anything(), 'Group/Sub/App#5', 'gitlab:gitlab.example.com/Group/Sub/App',
+        expect.any(Function), undefined,
+      );
+    });
+
+    it('adopts an unqualified row of the same repository while the project holds no other repository of that name', async () => {
+      mockRepo.findVcsConnectionsByProjectId.mockResolvedValue([
+        bound(),
+        makeConnection({ id: 'legacy', repoOwner: 'acme', repoName: 'legacy' }),
+      ]);
+
+      await service.syncIssue(makeProject(), makeIssue({ number: 5 }), 'polling', bound(), 'system.vcs.poll-issues');
+
+      expect(mockRepo.findExistingTicketByExternalId).toHaveBeenCalledWith(
+        'proj-1', 'acme/app#5', { externalVcsRepo: 'github:github.com/acme/app', legacyFallback: true },
+      );
+    });
+
+    it('refuses to adopt an unqualified row when another repository names the same owner and name', async () => {
+      const gitlab = bound(
+        { provider: 'gitlab', repoOwner: 'acme', repoName: 'app' },
+        boundRepo({ id: 'repo-gl', provider: 'gitlab', owner: 'acme', name: 'app', host: 'https://gitlab.example.com' }),
+      );
+      mockRepo.findVcsConnectionsByProjectId.mockResolvedValue([bound(), gitlab]);
+
+      await service.syncIssue(makeProject(), makeIssue({ number: 5 }), 'polling', gitlab, 'system.vcs.poll-issues');
+
+      // `acme/app#5` may already be the GitHub repository's ticket: adopting it would skip this issue.
+      expect(mockRepo.findExistingTicketByExternalId).toHaveBeenCalledWith(
+        'proj-1', 'acme/app#5',
+        { externalVcsRepo: 'gitlab:gitlab.example.com/acme/app', legacyFallback: false },
+      );
+    });
+
+    it('imports both repositories\' issue #5 of the same owner and name, each under its own identity', async () => {
+      const gitlab = bound(
+        { provider: 'gitlab', repoOwner: 'acme', repoName: 'app' },
+        boundRepo({ id: 'repo-gl', provider: 'gitlab', owner: 'acme', name: 'app', host: 'https://gitlab.example.com' }),
+      );
+      mockRepo.findVcsConnectionsByProjectId.mockResolvedValue([bound(), gitlab]);
+      // The GitHub issue was imported first, so only the unqualified id is taken.
+      const taken = new Set<string>(['acme/app#5']);
+      mockRepo.findExistingTicketByExternalId.mockImplementation(async (
+        _projectId: string,
+        externalVcsId: string,
+        identity: { externalVcsRepo: string | null; legacyFallback: boolean },
+      ) => (identity.externalVcsRepo === null && taken.has(externalVcsId) ? { id: 't-gh', number: 1, externalVcsId } : null));
+      mockRepo.createTicketFromIssue.mockImplementation(async (_project, _issue, externalVcsId, externalVcsRepo) => {
+        taken.add(`${externalVcsRepo}:${externalVcsId}`);
+        return { id: 't-gl', number: 2, title: 'Issue 5' };
+      });
+
+      const result = await service.syncIssue(
+        makeProject(), makeIssue({ number: 5 }), 'polling', gitlab, 'system.vcs.poll-issues',
+      );
+
+      expect(result.action).toBe('created');
+      expect(mockRepo.createTicketFromIssue).toHaveBeenCalledWith(
+        expect.anything(), expect.anything(), 'acme/app#5', 'gitlab:gitlab.example.com/acme/app',
+        expect.any(Function), undefined,
+      );
     });
   });
 });

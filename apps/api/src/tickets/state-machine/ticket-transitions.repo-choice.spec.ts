@@ -179,7 +179,9 @@ describe('US-005 — the classic auto-PR chooses a repository and its write cred
 
     await service.verify('koda', 'KODA-7', 'Verified', principal);
 
-    expect(vcsConnectionService.findForTicket).toHaveBeenCalledExactlyOnceWith(PROJECT.id, 'acme/app#12');
+    // B3: the ticket's repository identity travels with the external id, so a project holding two
+    // repositories that share `acme/app` resolves the one the issue came from.
+    expect(vcsConnectionService.findForTicket).toHaveBeenCalledExactlyOnceWith(PROJECT.id, 'acme/app#12', null);
   });
 
   it('AC-8: that verify calls providerFor with the record findForTicket answered and the write purpose', async () => {
@@ -205,7 +207,7 @@ describe('US-005 — the classic auto-PR chooses a repository and its write cred
 
     await service.verify('koda', 'KODA-7', 'Verified', principal);
 
-    expect(vcsConnectionService.findForTicket).toHaveBeenCalledWith(PROJECT.id, 'acme/app#12');
+    expect(vcsConnectionService.findForTicket).toHaveBeenCalledWith(PROJECT.id, 'acme/app#12', null);
     expect(vcsConnectionService.providerFor).not.toHaveBeenCalled();
     expect(provider.createPullRequest).not.toHaveBeenCalled();
     expect(repo.createTicketLink).not.toHaveBeenCalled();
@@ -214,6 +216,26 @@ describe('US-005 — the classic auto-PR chooses a repository and its write cred
 
     // The transition itself still committed; only the PR is skipped.
     await expect(createPrForTicketOf(service)(importedTicket())).resolves.toBe(false);
+  });
+
+  /**
+   * B3 (branch fix): two repositories that share `acme/app` — GitHub beside GitLab, or two GitLab hosts —
+   * cannot be told apart by `acme/app#12` alone. A ticket imported by one of them records its repository's
+   * identity, and the auto-PR hands that identity to the selection.
+   */
+  it('B3: an imported ticket asks for the record of the repository identity it carries', async () => {
+    const chosen = record();
+    const { service, vcsConnectionService } = build({
+      ticket: importedTicket({ externalVcsRepo: 'github:github.com/acme/app' }),
+      findForTicket: vi.fn(async () => chosen),
+      findOpenPullRequestByBranch: vi.fn(async () => null),
+    });
+
+    await service.verify('koda', 'KODA-7', 'Verified', principal);
+
+    expect(vcsConnectionService.findForTicket)
+      .toHaveBeenCalledExactlyOnceWith(PROJECT.id, 'acme/app#12', 'github:github.com/acme/app');
+    expect(vcsConnectionService.providerFor).toHaveBeenCalledExactlyOnceWith(chosen, 'write');
   });
 
   it('AC-10: a repo-bound record builds a provider with no encryption key configured anywhere', async () => {
@@ -238,7 +260,7 @@ describe('US-005 — the classic auto-PR chooses a repository and its write cred
 
     await service.verify('koda', 'KODA-7', 'Verified', principal);
 
-    expect(vcsConnectionService.findForTicket).toHaveBeenCalledExactlyOnceWith(PROJECT.id, null);
+    expect(vcsConnectionService.findForTicket).toHaveBeenCalledExactlyOnceWith(PROJECT.id, null, null);
     expect(vcsConnectionService.providerFor).not.toHaveBeenCalled();
     expect(provider.createPullRequest).not.toHaveBeenCalled();
   });
@@ -312,6 +334,26 @@ describe('US-005 — the classic auto-PR chooses a repository and its write cred
 
       expect(vcsConnectionService.providerFor).toHaveBeenCalledExactlyOnceWith(chosen, 'write');
       expect(vcsConnectionService.getFullByProject).not.toHaveBeenCalled();
+    });
+
+    /**
+     * B3: the recorded intent carries the forge, owner and name but no host, so two GitLab hosts of the same
+     * path look identical to it. The ticket's own identity does not, and it decides first.
+     */
+    it('B3: the ticket\'s repository identity decides before the payload\'s owner and name', async () => {
+      const chosen = record();
+      const { service, vcsConnectionService } = build({
+        ticket: importedTicket({ externalVcsRepo: 'github:github.com/acme/app' }),
+        findForTicket: vi.fn(async () => chosen),
+        findOpenPullRequestByBranch: vi.fn(async () => openPr),
+      });
+
+      await expect(service.retryPrLink(intent())).resolves.toBe(true);
+
+      expect(vcsConnectionService.findForTicket)
+        .toHaveBeenCalledExactlyOnceWith(PROJECT.id, 'acme/app#12', 'github:github.com/acme/app');
+      expect(vcsConnectionService.findForRepo).not.toHaveBeenCalled();
+      expect(vcsConnectionService.providerFor).toHaveBeenCalledExactlyOnceWith(chosen, 'write');
     });
 
     it('AC-14: a payload naming no repository calls providerFor with the record getFullByProject answers', async () => {

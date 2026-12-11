@@ -7,6 +7,7 @@ import { Prisma, PrismaClient } from '../generated/prisma/client';
 import type { Ticket, VcsSyncLog, VcsConnection } from '../generated/prisma/client';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import type { VcsBoundRepoDomain, VcsConnectionDomain, VcsConnectionWithProjectDomain, VcsSyncLogDomain, VcsProjectDomain, VcsTicketDomain } from './domain/vcs.domain';
+import { LEGACY_IMPORT_IDENTITY, type VcsImportIdentity } from './external-vcs-id';
 import { ConnectionRepo, linkMatchesConnection } from './connection-pr-match';
 import { runWithTicketNumberRetry } from '../common/utils/ticket-number-retry';
 import { VcsIssue } from './types';
@@ -77,7 +78,7 @@ export class PrismaVcsRepository implements IVcsRepository {
   }
 
   private toTicketDomain(t: Ticket): VcsTicketDomain {
-    return { id: t.id, number: t.number, externalVcsId: t.externalVcsId };
+    return { id: t.id, number: t.number, externalVcsId: t.externalVcsId, externalVcsRepo: t.externalVcsRepo };
   }
 
   // ---------------------------------------------------------------------------
@@ -277,11 +278,22 @@ export class PrismaVcsRepository implements IVcsRepository {
   async findExistingTicketByExternalId(
     projectId: string,
     externalVcsId: string,
+    identity: VcsImportIdentity = LEGACY_IMPORT_IDENTITY,
   ): Promise<VcsTicketDomain | null> {
-    const ticket = await this.db.ticket.findFirst({
-      where: { projectId, externalVcsId },
+    const exact = await this.db.ticket.findFirst({
+      where: { projectId, externalVcsId, externalVcsRepo: identity.externalVcsRepo },
     });
-    return ticket ? this.toTicketDomain(ticket) : null;
+    if (exact) return this.toTicketDomain(exact);
+    if (identity.externalVcsRepo === null || !identity.legacyFallback) return null;
+
+    // B3 backward compatibility: an issue imported before the repository identity existed carries only
+    // `owner/repo#N`. The importing record adopts that row while no other repository of the project names
+    // the same owner and name — with one, the row cannot be attributed to either, and adopting it would
+    // skip the other repository's issue (the bug the identity fixes).
+    const legacy = await this.db.ticket.findFirst({
+      where: { projectId, externalVcsId, externalVcsRepo: null },
+    });
+    return legacy ? this.toTicketDomain(legacy) : null;
   }
 
   /**
@@ -313,6 +325,7 @@ export class PrismaVcsRepository implements IVcsRepository {
     project: { id: string },
     issue: VcsIssue,
     externalVcsId: string,
+    externalVcsRepo: string | null,
     onCreated?: OnTicketCreated,
     beforeInsert?: BeforeTicketInsert,
   ): Promise<CreateTicketFromIssueResult | null> {
@@ -348,6 +361,7 @@ export class PrismaVcsRepository implements IVcsRepository {
             status: 'CREATED',
             priority: 'MEDIUM',
             externalVcsId,
+            externalVcsRepo,
             externalVcsUrl: issue.url,
             vcsSyncedAt: new Date(),
           },

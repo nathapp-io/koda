@@ -62,7 +62,12 @@ describe('VcsPollingService tick (M10)', () => {
       createVcsSyncLog: vi.fn().mockResolvedValue({}),
     };
     registry = { addInterval: vi.fn(), deleteInterval: vi.fn() };
-    sync = { filterByAllowedAuthors: vi.fn((issues) => issues), syncIssue: vi.fn().mockResolvedValue({ action: 'created' }) };
+    sync = {
+      filterByAllowedAuthors: vi.fn((issues) => issues),
+      // B3: the tick reads the import identity once for the whole pass.
+      importIdentity: vi.fn(async () => ({ externalVcsRepo: null, legacyFallback: true })),
+      syncIssue: vi.fn().mockResolvedValue({ action: 'created' }),
+    };
     prSync = { syncPrStatus: vi.fn().mockResolvedValue({ updated: 0, skipped: 0 }) };
     loggerError.mockClear();
     service = new VcsPollingService(
@@ -388,6 +393,9 @@ describe('VcsPollingService tick (M10)', () => {
         'polling',
         expect.objectContaining({ id: 'conn-1' }),
         'system.vcs.poll-issues',
+        undefined,
+        // B3: the identity the whole pass imports under.
+        { externalVcsRepo: null, legacyFallback: true },
       );
     });
 
@@ -402,6 +410,7 @@ describe('VcsPollingService tick (M10)', () => {
       expect(sync.syncIssue).toHaveBeenCalledTimes(1);
       expect(sync.syncIssue).toHaveBeenCalledWith(
         expect.anything(), expect.objectContaining({ number: 1 }), 'polling', expect.anything(), 'system.vcs.poll-issues',
+        undefined, { externalVcsRepo: null, legacyFallback: true },
       );
     });
 

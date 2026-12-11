@@ -1,5 +1,6 @@
 import { describe, expect, test, jest } from '@jest/globals'
 import * as Vue from 'vue'
+import { readFileSync } from 'fs'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 
 const record = (repoId: string, extra: Record<string, unknown> = {}) => ({
@@ -77,6 +78,26 @@ describe('project repo import sync and settings', () => {
     expect(page.app.text()).toContain('app_permissions_insufficient')
     expect(page.app.text()).toContain('vcs.repoImport.never')
     page.app.unmount()
+  })
+  /**
+   * B2 follow-through / B7 (branch fix): a row's last-sync time now comes from the newest sync log — the
+   * polling cursor is not a completion stamp — and its error line uses the status token, not the
+   * destructive fill (which fails the contrast guard on a page background).
+   */
+  test('shows the newest sync log time when the record has run', async () => {
+    const page = mountPage({
+      permissions: ['fleet.repo.read', 'vcs.connection.read'],
+      imports: { r1: record('r1', { lastSync: { startedAt: '2026-03-02T00:00:00.000Z', completedAt: '2026-03-02T00:00:09.000Z', errorMessage: null } }) },
+    })
+    await flush()
+    expect(page.app.text()).toContain('2026-03-02T00:00:09.000Z')
+    expect(page.app.text()).not.toContain('vcs.repoImport.never')
+    page.app.unmount()
+  })
+  test('B7: the sync error text is styled with the status token', () => {
+    const source = readFileSync(webFile('pages', '[project]', 'repos.vue'), 'utf-8')
+    expect(source).toContain('text-status-rejected')
+    expect(source).not.toContain('text-destructive')
   })
   test('AC-7: no update permission hides Settings for an existing record', async () => {
     const page = mountPage({ permissions: ['fleet.repo.read', 'vcs.connection.read', 'vcs.connection.create'], imports: { r1: record('r1') } })

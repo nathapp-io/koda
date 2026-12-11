@@ -193,9 +193,15 @@ export class VcsPollingService implements OnModuleInit, OnModuleDestroy {
       let issuesSynced = 0;
       let issuesSkipped = 0;
 
+      // B3: the repository identity this poll imports under, read once for the whole pass rather than
+      // once per issue.
+      const identity = await this.syncService.importIdentity(connection.project.id, connection);
+
       for (const issue of filteredIssues) {
         if (active.cancelled) return;
-        const result = await this.syncService.syncIssue(connection.project, issue, 'polling', connection, 'system.vcs.poll-issues');
+        const result = await this.syncService.syncIssue(
+          connection.project, issue, 'polling', connection, 'system.vcs.poll-issues', undefined, identity,
+        );
         if (result.action === 'created') {
           issuesSynced++;
         } else {

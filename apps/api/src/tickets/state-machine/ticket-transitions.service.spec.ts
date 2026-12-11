@@ -1417,7 +1417,8 @@ describe('TicketTransitionsService (auto-PR on VERIFIED: extractLinksFromPr prNu
 
     await svc.verify('koda', 'KODA-1', 'Verified', autoPrPrincipal as never);
 
-    expect(vcsConnectionService.findForTicket).toHaveBeenCalledWith(autoPrProject.id, null);
+    // B3: no external id and no repository identity — a hand-created ticket.
+    expect(vcsConnectionService.findForTicket).toHaveBeenCalledWith(autoPrProject.id, null, null);
     expect(vcsConnectionService.providerFor).toHaveBeenCalledWith(connection, 'write');
     expect(provider.createPullRequest).toHaveBeenCalled();
     expect(vcsLinkExtractorService.extractLinksFromPr).toHaveBeenCalledTimes(1);

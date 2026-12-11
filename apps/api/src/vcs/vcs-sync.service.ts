@@ -3,7 +3,13 @@ import type { VcsConnectionDomain } from './domain/vcs.domain';
 import { VcsIssue } from './types';
 import { VcsCredentialResolver } from './vcs-credential.resolver';
 import { IVcsRepository, VCS_REPOSITORY } from './domain/vcs.repository';
-import { externalVcsIdFor, VcsRepoRef } from './external-vcs-id';
+import {
+  externalVcsIdFor,
+  externalVcsRepoFor,
+  LEGACY_IMPORT_IDENTITY,
+  type VcsIdentityRepo,
+  type VcsImportIdentity,
+} from './external-vcs-id';
 import { AuditRecorder } from '../audit/audit-recorder.service';
 import type { VcsIssueAuditKey } from './vcs-audit';
 
@@ -64,6 +70,16 @@ export interface SyncIssuesOptions {
   revalidate?: VcsTargetRevalidation;
 }
 
+/**
+ * What `fullSync` leaves behind: the pass's result, plus what its fetch learned about the repository's
+ * cursor. B2: `cursor` is the only value the record's polling cursor may advance to (never the clock),
+ * and `capped` marks a fetch that stopped before it had everything.
+ */
+export interface FullSyncResult extends SyncIssuesResult {
+  cursor: Date | null;
+  capped: boolean;
+}
+
 @Injectable()
 export class VcsSyncService {
   constructor(
@@ -80,19 +96,25 @@ export class VcsSyncService {
    *
    * Review-1119 US-006 (B1): `revalidate` proves the caller's captured target unchanged inside the
    * write's transaction; a throw from it writes nothing.
+   *
+   * B3: the ticket records the identity of the repository `repo` is (`identity`, computed by
+   * `importIdentity`). A caller importing a batch passes the identity it computed once, so the project's
+   * records are read once per pass rather than once per issue.
    */
   async syncIssue(
     project: { id: string },
     issue: VcsIssue,
     syncMode: 'manual' | 'polling' | 'webhook',
-    repo: VcsRepoRef,
+    repo: VcsIdentityRepo,
     auditKey: VcsIssueAuditKey,
     revalidate?: VcsTargetRevalidation,
+    identity?: VcsImportIdentity,
   ): Promise<SyncIssueResult> {
     const externalVcsId = externalVcsIdFor(repo, issue.number);
+    const importIdentity = identity ?? await this.importIdentity(project.id, repo);
 
     // Dedup includes soft-deleted tickets (M11): a deleted import stays deleted.
-    const existingTicket = await this.vcsRepo.findExistingTicketByExternalId(project.id, externalVcsId);
+    const existingTicket = await this.vcsRepo.findExistingTicketByExternalId(project.id, externalVcsId, importIdentity);
 
     if (existingTicket) {
       return {
@@ -104,15 +126,22 @@ export class VcsSyncService {
     // Allocate ticket number in transaction and create ticket. The entry is recorded inside that
     // attempt's transaction through the callback: wrapping the call in `audited` would start an outer
     // transaction, and `runWithTicketNumberRetry` refuses to retry inside one.
-    const result = await this.vcsRepo.createTicketFromIssue(project, issue, externalVcsId, async (ticket) => {
-      await this.audit.record({
-        key: auditKey,
-        resourceType: 'ticket',
-        resourceId: ticket.id,
-        projectId: project.id,
-        summary: `imported issue #${issue.number}`,
-      });
-    }, revalidate);
+    const result = await this.vcsRepo.createTicketFromIssue(
+      project,
+      issue,
+      externalVcsId,
+      importIdentity.externalVcsRepo,
+      async (ticket) => {
+        await this.audit.record({
+          key: auditKey,
+          resourceType: 'ticket',
+          resourceId: ticket.id,
+          projectId: project.id,
+          summary: `imported issue #${issue.number}`,
+        });
+      },
+      revalidate,
+    );
 
     // Review P2 remainder (US-003): another import of this issue won the race between the pre-check and
     // the insert. Outside a transaction that attempt is already rolled back, so this is a plain skip —
@@ -161,25 +190,57 @@ export class VcsSyncService {
    * like a successful empty import, while the deferred path (`VcsManualSync.prepareSyncAll`) rejected
    * with the same failure. Individual issue writes stay best-effort (`isolate`), so their failures are
    * still listed in `errors` instead of aborting the batch (AC-29).
+   *
+   * B2: the fetch's `cursor` and `capped` travel back with the counts, so the caller advances the record's
+   * polling cursor from what was actually fetched — never from a completion timestamp.
    */
   async fullSync(
     project: { id: string; key: string },
     connection: VcsConnectionDomain,
-  ): Promise<SyncIssuesResult> {
+  ): Promise<FullSyncResult> {
     // US-004: the record's own credential, whatever it is (App grant, repository token, legacy PAT).
     const provider = await this.credentials.providerFor(connection, 'read');
-    const { issues } = await provider.fetchIssues();
-    return this.syncIssues(project, this.filterByAllowedAuthors(issues, connection.allowedAuthors), connection, 'vcs.sync.all', { isolate: true });
+    const { issues, cursor, capped } = await provider.fetchIssues();
+    const result = await this.syncIssues(
+      project, this.filterByAllowedAuthors(issues, connection.allowedAuthors), connection, 'vcs.sync.all', { isolate: true },
+    );
+    return { ...result, cursor, capped };
+  }
+
+  /**
+   * B3: how `repo` addresses the tickets it imports, read from the project's own records.
+   *
+   * A record with no bound repository imports under the legacy identity (its issues predate the
+   * identity, and a legacy record is the only one of its project). A repo-bound record imports under its
+   * repository's identity, and may adopt the unqualified rows of the same repository only while it is the
+   * project's only one for that owner and name — two repositories sharing `owner/name` cannot be told
+   * apart by an unqualified id, and adopting it would skip one of them.
+   */
+  async importIdentity(projectId: string, repo: VcsIdentityRepo): Promise<VcsImportIdentity> {
+    const externalVcsRepo = externalVcsRepoFor(repo);
+    const bound = repo.fleetRepo;
+    if (externalVcsRepo === null || bound === null || bound === undefined) return LEGACY_IMPORT_IDENTITY;
+
+    const records = await this.vcsRepo.findVcsConnectionsByProjectId(projectId);
+    const sharedName = records.some((other) => {
+      const otherIdentity = externalVcsRepoFor(other);
+      if (otherIdentity === externalVcsRepo) return false;  // this repository's own record
+      if (!sameNames(other, bound)) return false;           // names another repository entirely
+      // A record with no binding names the same forge, owner and name: this repository's legacy record.
+      return otherIdentity !== null;
+    });
+    return { externalVcsRepo, legacyFallback: !sharedName };
   }
 
   /** Deferred callers propagate the first failure so the enclosing transaction rolls back. */
   async syncIssues(
     project: { id: string; key: string },
     issues: VcsIssue[],
-    repo: VcsRepoRef,
+    repo: VcsIdentityRepo,
     auditKey: VcsIssueAuditKey,
     { isolate, revalidate }: SyncIssuesOptions,
   ): Promise<SyncIssuesResult> {
+    const identity = await this.importIdentity(project.id, repo);
     const createdTickets: Array<{ id: string; number: number; title: string }> = [];
     const errors: string[] = [];
     let issuesSynced = 0;
@@ -187,7 +248,7 @@ export class VcsSyncService {
     let stopped: string | undefined;
     for (const issue of issues) {
       try {
-        const result = await this.syncIssue(project, issue, 'manual', repo, auditKey, revalidate);
+        const result = await this.syncIssue(project, issue, 'manual', repo, auditKey, revalidate, identity);
         if (result.action === 'created') {
           issuesSynced++;
           if (result.ticketId && result.ticketNumber) {
@@ -213,4 +274,18 @@ export class VcsSyncService {
     }
     return { issuesSynced, issuesSkipped, createdTickets, errors, stopped };
   }
+}
+
+/**
+ * Whether a record and a bound repository carry the same owner and name, whatever the forge. Case is
+ * ignored even for GitLab, whose namespaces are case-sensitive: reading a case-only difference as "the
+ * same repository" only makes the identity more conservative (it declines the legacy fallback, so an old
+ * row is imported again rather than silently skipped), while missing a real collision would drop an issue.
+ */
+function sameNames(
+  record: { repoOwner: string; repoName: string },
+  repo: { owner: string; name: string },
+): boolean {
+  return record.repoOwner.toLowerCase() === repo.owner.toLowerCase()
+    && record.repoName.toLowerCase() === repo.name.toLowerCase();
 }

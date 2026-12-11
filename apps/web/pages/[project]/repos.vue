@@ -3,7 +3,7 @@ import { Plus } from 'lucide-vue-next'
 import { useProjectRepos } from '~/composables/useProjectRepos'
 import { useRepoImports } from '~/composables/useRepoImports'
 import { pendingApproval } from '~/lib/approval-requests'
-import type { FleetRepo } from '~/lib/fleet-types'
+import type { FleetRepo, RepoImport } from '~/lib/fleet-types'
 
 definePageMeta({ layout: 'default' })
 
@@ -21,6 +21,15 @@ const importsFailed = ref(false)
 const toast = useAppToast()
 let importsGeneration = 0
 const importFor = (repoId: string) => repoImports.imports.value[repoId]
+/**
+ * B2 follow-through: `lastSyncedAt` is the polling cursor (the newest issue update a poll saw), not a
+ * completion stamp, so it is not the time a sync ran. The row shows the newest sync log's time when there
+ * is one, and the cursor — or "never" — otherwise.
+ */
+const lastSyncLabel = (record: RepoImport | undefined): string => {
+  const ran = record?.lastSync?.completedAt ?? record?.lastSync?.startedAt
+  return ran ?? record?.lastSyncedAt ?? t('vcs.repoImport.never')
+}
 const importControlAllowed = (repoId: string) => {
   const record = importFor(repoId)
   return canReadImports.value && !importsFailed.value && projectPermissions.value.has(record ? 'vcs.connection.update' : 'vcs.connection.create')
@@ -143,25 +152,32 @@ function dispatchHref(repo: FleetRepo): string {
           <TableCell>{{ repo.defaultBranch }}</TableCell>
           <TableCell>{{ t(repo.autoReview ? 'fleet.repos.project.on' : 'fleet.repos.project.off') }}</TableCell>
           <TableCell v-if="canReadImports">
-            <span v-if="importsFailed" role="alert">{{ t('vcs.repoImport.loadFailed') }}</span>
-            <div v-else class="space-y-2">
+            <div class="space-y-2">
+              <!--
+                B6: a failed imports read keeps every switch on screen, disabled — the reader still sees
+                which repositories exist and that their import is unavailable, instead of the column's
+                controls vanishing. Only what needs the loaded settings (last sync, Settings, Sync now)
+                is withheld.
+              -->
+              <span v-if="importsFailed" role="alert" class="text-xs text-status-rejected">{{ t('vcs.repoImport.loadFailed') }}</span>
               <Switch
                 :data-testid="`repo-import-${repo.id}`"
                 :aria-label="t('vcs.repoImport.switchLabel', { repo: `${repo.owner}/${repo.name}` })"
                 :checked="importFor(repo.id)?.syncMode === 'polling'"
-                :disabled="!importControlAllowed(repo.id)"
+                :disabled="!importControlAllowed(repo.id) || importsFailed"
                 @update:checked="changeImport(repo, $event)"
               />
-              <p class="text-xs text-muted-foreground">
-                {{ importFor(repo.id)?.lastSyncedAt ?? t('vcs.repoImport.never') }}
-              </p>
-              <p v-if="importFor(repo.id)?.lastSync?.errorMessage" class="text-xs text-destructive">
-                {{ importFor(repo.id)?.lastSync?.errorMessage }}
-              </p>
-              <div class="flex gap-2">
-                <Button v-if="canEditImport(repo.id)" type="button" variant="outline" @click="openImportSettings(repo)">{{ t('vcs.repoImport.settings') }}</Button>
-                <Button v-if="importFor(repo.id) && canSyncImport" type="button" variant="outline" @click="syncImport(repo)">{{ t('vcs.repoImport.syncNow') }}</Button>
-              </div>
+              <template v-if="!importsFailed">
+                <p class="text-xs text-muted-foreground">{{ lastSyncLabel(importFor(repo.id)) }}</p>
+                <!-- B7: error text on the page background is `status-rejected`, not `destructive` (a fill token). -->
+                <p v-if="importFor(repo.id)?.lastSync?.errorMessage" class="text-xs text-status-rejected">
+                  {{ importFor(repo.id)?.lastSync?.errorMessage }}
+                </p>
+                <div class="flex gap-2">
+                  <Button v-if="canEditImport(repo.id)" type="button" variant="outline" @click="openImportSettings(repo)">{{ t('vcs.repoImport.settings') }}</Button>
+                  <Button v-if="importFor(repo.id) && canSyncImport" type="button" variant="outline" @click="syncImport(repo)">{{ t('vcs.repoImport.syncNow') }}</Button>
+                </div>
+              </template>
             </div>
           </TableCell>
           <TableCell><NuxtLink :to="dispatchHref(repo)" class="text-link hover:underline">{{ t('fleet.repos.project.dispatch') }}</NuxtLink></TableCell>

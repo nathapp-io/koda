@@ -90,6 +90,8 @@ describe('VcsPollingService', () => {
 
     mockSyncService = {
       filterByAllowedAuthors: vi.fn().mockReturnValue([]),
+      // B3: the poller reads the import identity once for the whole pass.
+      importIdentity: vi.fn(async () => ({ externalVcsRepo: null, legacyFallback: true })),
       syncIssue: vi.fn().mockResolvedValue({ action: 'created', ticketId: 't-1', ticketNumber: 1, ticketTitle: 'Issue' }),
     };
 

@@ -185,6 +185,20 @@ describeIntegration('per-repo issue import routes', () => {
       .toBe(defaultPollingIntervalMs());
   });
 
+  /**
+   * B4 (branch fix): an explicit null is not "absent". `@IsOptional()` skipped it, so `allowedAuthors:
+   * null` was stored as the string `"null"` (read back as "everyone", lifting the author restriction) and
+   * a null interval reached a NOT NULL column instead of answering 400.
+   */
+  it.each([['allowedAuthors', null], ['pollingIntervalMs', null], ['syncMode', null]])(
+    'B4: refuses an explicit null for %s with 400 and creates no record',
+    async (property, value) => {
+      await create({ [property]: value }).expect(400);
+
+      expect(await records()).toEqual([]);
+    },
+  );
+
   it('AC-9: answers 202 when a policy requires approval', async () => {
     await seedWaitPolicy(db, 'vcs.connection.create', project.id);
 

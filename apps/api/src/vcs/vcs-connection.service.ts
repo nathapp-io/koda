@@ -10,7 +10,7 @@ import { TestConnectionResultDto } from './dto/test-connection-result.dto';
 import { VcsCredentialResolver } from './vcs-credential.resolver';
 import type { VcsCredentialPurpose } from './vcs-credential.resolver';
 import type { IVcsProvider } from './vcs-provider';
-import { repoRefFromExternalVcsId } from './external-vcs-id';
+import { repoRefFromExternalVcsId, externalVcsRepoFor } from './external-vcs-id';
 import { VcsPollingService } from './vcs-polling.service';
 import { IVcsRepository, VCS_REPOSITORY } from './domain/vcs.repository';
 import { AuditRecorder } from '../audit/audit-recorder.service';
@@ -26,6 +26,36 @@ export function vcsTestTarget(connection: VcsConnectionDomain): Pick<
     repoName: connection.repoName,
     encryptedToken: connection.encryptedToken,
   };
+}
+
+/**
+ * What one manual import leaves behind on its record: the counts and start of the pass, and what its fetch
+ * learned (B2). `cursor` is the newest issue update the fetch saw, never a completion timestamp.
+ */
+export interface ManualImportOutcome {
+  issuesSynced: number;
+  issuesSkipped: number;
+  startedAt: Date;
+  /** The newest issue update the fetch saw; null when it saw none. */
+  cursor: Date | null;
+  /** True when the fetch stopped at `MAX_ISSUE_PAGES` with more remaining. */
+  capped: boolean;
+  /** The per-issue write failures the pass collected. */
+  errors: string[];
+  /** Why the pass stopped before the last fetched issue (a target-drift refusal), when it did. */
+  stopped?: string;
+}
+
+/**
+ * B2: the only value a manual import may move the polling cursor to.
+ *
+ * A capped fetch never saw the rest of the repository, a stopped pass left issues unprocessed, and a pass
+ * with failed writes did not import every issue it read: in each case the next poll must still start from
+ * the old cursor, or the issues it had not reached are skipped for good.
+ */
+function advanceableCursor(outcome: ManualImportOutcome): Date | null {
+  if (outcome.capped || outcome.stopped !== undefined || outcome.errors.length > 0) return null;
+  return outcome.cursor;
 }
 
 @Injectable()
@@ -49,12 +79,25 @@ export class VcsConnectionService {
    * US-005 (repo issue import): the record a ticket's classic auto-PR works on, or null when the project
    * has no unambiguous one — which means no classic PR, never a guess between two repositories.
    *
-   * A repo-qualified external id (`owner/repo#N`) answers the record for that repository, even when the
-   * project holds several. An id that names no repository — a ticket a human created, or a row imported
-   * before ids were qualified — answers the project's only active record, and nothing when it has no
-   * record or more than one.
+   * B3: a ticket that carries the identity of its repository (`externalVcsRepo`) resolves exactly that
+   * repository's record, so two repositories that share `owner/name` — GitHub beside GitLab, or two GitLab
+   * hosts — are told apart even when a record of each exists. A ticket with no identity (imported before
+   * one was recorded, or created by a human) keeps the earlier rules: a repo-qualified external id
+   * (`owner/repo#N`) answers the record for that repository, an id that names no repository answers the
+   * project's only active record, and nothing is guessed when it holds none or several.
    */
-  async findForTicket(projectId: string, externalVcsId: string | null): Promise<VcsConnectionDomain | null> {
+  async findForTicket(
+    projectId: string,
+    externalVcsId: string | null,
+    externalVcsRepo: string | null = null,
+  ): Promise<VcsConnectionDomain | null> {
+    if (externalVcsRepo !== null) {
+      const records = await this.vcsRepo.findVcsConnectionsByProjectId(projectId);
+      return records.find(
+        (record) => record.isActive && externalVcsRepoFor(record) === externalVcsRepo,
+      ) ?? null;
+    }
+
     const repo = repoRefFromExternalVcsId(externalVcsId);
     if (repo !== null) return this.findForRepo(projectId, repo.repoOwner, repo.repoName);
 
@@ -243,18 +286,22 @@ export class VcsConnectionService {
 
   /**
    * US-008: what one manual import of a repo-bound record leaves behind — the single `manual` VcsSyncLog
-   * the Repositories page reads as its last sync, and the `lastSyncedAt` it shows beside it.
+   * the Repositories page reads as its last sync, and the record's polling cursor.
+   *
+   * B2: `lastSyncedAt` is that cursor — the next poll fetches the issues updated since it — so it may only
+   * move to the newest issue update the fetch actually saw (`outcome.cursor`), and only once every fetched
+   * issue was processed. The completion time is recorded in the sync log and nowhere else: writing it to
+   * the cursor, as this used to, moved the next poll past every issue older than the click — silently
+   * skipped when the fetch was capped or an issue failed.
    *
    * The manual sync holds no repository of its own (its target comes from this service), so the record's
    * own two rows are written here. `bookkeeping` is the poller's reason for the same two rows: an import
    * that imported nothing changes no ticket and records no audit entry, and these rows must not make it
    * read as an unaudited write.
    */
-  async recordManualImport(
-    connectionId: string,
-    outcome: { issuesSynced: number; issuesSkipped: number; startedAt: Date },
-  ): Promise<void> {
+  async recordManualImport(connectionId: string, outcome: ManualImportOutcome): Promise<void> {
     const completedAt = new Date();
+    const cursor = advanceableCursor(outcome);
     await bookkeeping('vcs.poll-log', async () => {
       await this.vcsRepo.createVcsSyncLog({
         vcsConnectionId: connectionId,
@@ -264,7 +311,7 @@ export class VcsConnectionService {
         startedAt: outcome.startedAt,
         completedAt,
       });
-      await this.vcsRepo.updateVcsConnectionLastSynced(connectionId, completedAt);
+      if (cursor !== null) await this.vcsRepo.updateVcsConnectionLastSynced(connectionId, cursor);
     });
   }
 

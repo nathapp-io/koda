@@ -139,7 +139,12 @@ describe('US-004 — VCS readers take their credential from the resolver', () =>
         createVcsSyncLog: vi.fn(async () => ({})),
       };
       registry = { addInterval: vi.fn(), deleteInterval: vi.fn() };
-      sync = { filterByAllowedAuthors: vi.fn((issues: unknown[]) => issues), syncIssue: vi.fn(async () => ({ action: 'created' })) };
+      sync = {
+        filterByAllowedAuthors: vi.fn((issues: unknown[]) => issues),
+        // B3: the tick reads the import identity once for the whole pass.
+        importIdentity: vi.fn(async () => ({ externalVcsRepo: null, legacyFallback: true })),
+        syncIssue: vi.fn(async () => ({ action: 'created' })),
+      };
       prSync = { syncPrStatus: vi.fn(async () => ({ updated: 0, skipped: 0 })) };
       credentials = resolverStub();
       service = new VcsPollingService(
@@ -224,7 +229,11 @@ describe('US-004 — VCS readers take their credential from the resolver', () =>
   describe('VcsSyncService.fullSync', () => {
     it('AC-3: asks the resolver for a read provider with the connection it was given', async () => {
       const credentials = resolverStub();
-      const repo = { createTicketFromIssue: vi.fn() } as unknown as IVcsRepository;
+      const repo = {
+        createTicketFromIssue: vi.fn(),
+        // B3: a repo-bound pass reads the project's records to decide its import identity.
+        findVcsConnectionsByProjectId: vi.fn(async () => []),
+      } as unknown as IVcsRepository;
       const service = new VcsSyncService(repo, auditStub(), asResolver(credentials));
       const record = connection({ fleetRepoId: 'repo-gl', fleetRepo: gitlabRepo(), provider: 'gitlab' });
 

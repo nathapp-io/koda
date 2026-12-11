@@ -90,13 +90,15 @@ function repoMock() {
   return {
     findVcsConnectionByRepoId: vi.fn(async (): Promise<VcsConnectionDomain | null> => null),
     findVcsConnectionByProjectId: vi.fn(async (): Promise<VcsConnectionDomain | null> => null),
-    findExistingTicketByExternalId: vi.fn(async (): Promise<{ id: string; number: number; externalVcsId: string | null } | null> => null),
+    findVcsConnectionsByProjectId: vi.fn(async (): Promise<VcsConnectionDomain[]> => []),
+    findExistingTicketByExternalId: vi.fn(async (): Promise<{ id: string; number: number; externalVcsId: string | null; externalVcsRepo: string | null } | null> => null),
     // The repository runs `beforeInsert` inside each write's transaction, then inserts (or answers null
     // when another import of the same issue won the race).
     createTicketFromIssue: vi.fn(async (
       _project: unknown,
       _issue: unknown,
       _externalVcsId: string,
+      _externalVcsRepo: string | null,
       _onCreated?: unknown,
       beforeInsert?: () => Promise<void>,
     ): Promise<{ id: string; number: number; title: string } | null> => {
@@ -200,7 +202,8 @@ describe('VcsManualSync — a repo-bound import', () => {
   it('AC-3: syncAllForRepo imports the fetched issues and records the pass on the record', async () => {
     const w = harness();
     w.answer(record());
-    w.fetchIssues.mockResolvedValue({ issues: [issue(5)], cursor: null, capped: false });
+    const cursor = new Date('2026-01-02T00:00:00Z');
+    w.fetchIssues.mockResolvedValue({ issues: [issue(5)], cursor, capped: false });
     w.repo.findExistingTicketByExternalId.mockResolvedValue(null);
     w.repo.createTicketFromIssue.mockResolvedValue({ id: 't-1', number: 7, title: 'Issue 5' });
 
@@ -210,7 +213,44 @@ describe('VcsManualSync — a repo-bound import', () => {
     expect(w.repo.createVcsSyncLog).toHaveBeenCalledWith(expect.objectContaining({
       vcsConnectionId: CONNECTION_ID, syncType: 'manual', issuesSynced: 1,
     }));
-    expect(w.repo.updateVcsConnectionLastSynced).toHaveBeenCalledWith(CONNECTION_ID, expect.any(Date));
+    // B2: the polling cursor moves to the newest issue update the fetch saw, never to "now".
+    expect(w.repo.updateVcsConnectionLastSynced).toHaveBeenCalledExactlyOnceWith(CONNECTION_ID, cursor);
+  });
+
+  /**
+   * B2 (branch fix): `lastSyncedAt` is the polling cursor — the next poll fetches the issues updated since
+   * it. A manual sync that wrote its completion time there moved that cursor past every issue older than
+   * the click, so a capped fetch or a failed issue write skipped them for good.
+   */
+  it('B2: a capped fetch records the pass but leaves the polling cursor where it was', async () => {
+    const w = harness();
+    w.answer(record({ lastSyncedAt: new Date('2020-05-05T00:00:00Z') }));
+    w.fetchIssues.mockResolvedValue({ issues: [issue(5)], cursor: new Date('2026-01-02T00:00:00Z'), capped: true });
+    w.repo.createTicketFromIssue.mockResolvedValue({ id: 't-1', number: 7, title: 'Issue 5' });
+
+    await w.manualSync.syncAllForRepo(PROJECT.slug, REPO_ID, CONNECTION_ID);
+
+    expect(w.repo.createVcsSyncLog).toHaveBeenCalledWith(expect.objectContaining({
+      vcsConnectionId: CONNECTION_ID, syncType: 'manual', issuesSynced: 1,
+    }));
+    expect(w.repo.updateVcsConnectionLastSynced).not.toHaveBeenCalled();
+  });
+
+  it('B2: a pass whose issue write failed leaves the polling cursor where it was', async () => {
+    const w = harness();
+    w.answer(record());
+    w.fetchIssues.mockResolvedValue({ issues: [issue(5), issue(6)], cursor: new Date('2026-01-02T00:00:00Z'), capped: false });
+    w.repo.createTicketFromIssue
+      .mockResolvedValueOnce({ id: 't-5', number: 7, title: 'Issue 5' })
+      .mockRejectedValueOnce(new Error('audit down'));
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    await w.manualSync.syncAllForRepo(PROJECT.slug, REPO_ID, CONNECTION_ID);
+
+    expect(w.repo.createVcsSyncLog).toHaveBeenCalledWith(expect.objectContaining({
+      vcsConnectionId: CONNECTION_ID, syncType: 'manual', issuesSynced: 1, issuesSkipped: 1,
+    }));
+    expect(w.repo.updateVcsConnectionLastSynced).not.toHaveBeenCalled();
   });
 
   it('AC-4: prepareSyncAllForRepo asks the resolver for a read provider with the repo-bound record of repoId', async () => {
@@ -259,7 +299,8 @@ describe('VcsManualSync — a repo-bound import', () => {
   it('F1: the deferred import records the pass on the record it imported for', async () => {
     const w = harness();
     w.answer(record());
-    w.fetchIssues.mockResolvedValue({ issues: [issue(5)], cursor: null, capped: false });
+    const cursor = new Date('2026-01-02T00:00:00Z');
+    w.fetchIssues.mockResolvedValue({ issues: [issue(5)], cursor, capped: false });
     w.repo.createTicketFromIssue.mockResolvedValue({ id: 't-1', number: 7, title: 'Issue 5' });
 
     const apply = await w.manualSync.prepareSyncAllForRepo(PROJECT.slug, REPO_ID, CONNECTION_ID);
@@ -268,7 +309,34 @@ describe('VcsManualSync — a repo-bound import', () => {
     expect(w.repo.createVcsSyncLog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       vcsConnectionId: CONNECTION_ID, syncType: 'manual', issuesSynced: 1, issuesSkipped: 0,
     }));
-    expect(w.repo.updateVcsConnectionLastSynced).toHaveBeenCalledExactlyOnceWith(CONNECTION_ID, expect.any(Date));
+    // B2: the cursor comes from the fetch that ran when the request was prepared (it ignores `since`),
+    // and its value is what the next poll resumes from.
+    expect(w.repo.updateVcsConnectionLastSynced).toHaveBeenCalledExactlyOnceWith(CONNECTION_ID, cursor);
+  });
+
+  it('B2: a deferred pass that stopped on target drift leaves the polling cursor where it was', async () => {
+    const w = harness();
+    w.answer(record({ allowedAuthors: '["alice"]' }));
+    w.fetchIssues.mockResolvedValue({ issues: [issue(5)], cursor: new Date('2026-01-02T00:00:00Z'), capped: false });
+    w.repo.createTicketFromIssue.mockImplementation(async (
+      _project: unknown,
+      _issue: unknown,
+      _externalVcsId: string,
+      _externalVcsRepo: string | null,
+      _onCreated?: unknown,
+      beforeInsert?: () => Promise<void>,
+    ) => {
+      w.answer(record({ allowedAuthors: '["bob"]' }));
+      await beforeInsert?.();
+      return null;
+    });
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    const apply = await w.manualSync.prepareSyncAllForRepo(PROJECT.slug, REPO_ID, CONNECTION_ID);
+    await apply();
+
+    expect(w.repo.createVcsSyncLog).toHaveBeenCalled();
+    expect(w.repo.updateVcsConnectionLastSynced).not.toHaveBeenCalled();
   });
 
   it('F1: the legacy prepared import keeps writing no sync log of its own', async () => {
@@ -302,6 +370,7 @@ describe('VcsManualSync — a repo-bound import', () => {
       _project: unknown,
       _issue: unknown,
       _externalVcsId: string,
+      _externalVcsRepo: string | null,
       _onCreated?: unknown,
       beforeInsert?: () => Promise<void>,
     ) => {

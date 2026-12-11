@@ -4,6 +4,7 @@ import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-co
 import { ProjectsService } from '../projects/projects.service';
 import { AfterCommitService } from '../permissions/after-commit.service';
 import { VcsConnectionService, vcsTestTarget } from './vcs-connection.service';
+import type { ManualImportOutcome } from './vcs-connection.service';
 import { VcsSyncService, VcsTargetDriftError } from './vcs-sync.service';
 import { VcsPrSyncService, type ApplyPrStatusesResult } from './vcs-pr-sync.service';
 import type { VcsConnectionDomain } from './domain/vcs.domain';
@@ -12,6 +13,15 @@ import type { SyncResultDto } from './dto/sync-result.dto';
 
 /** How many isolated issue failures one deferred pass names in its error log before it summarises. */
 const FULL_IMPORT_LOGGED_FAILURES = 10;
+
+/**
+ * What a deferred pass reports back about itself, beside what the fetch had already learned when it was
+ * prepared (B2): the counts as they ran, the failures it collected, and why it stopped short.
+ */
+type DeferredImportOutcome = Pick<ManualImportOutcome, 'issuesSynced' | 'issuesSkipped' | 'errors'> & {
+  startedAt: Date;
+  stopped?: string;
+};
 
 /** External reads happen before the approval execution transaction, never in its apply callback. */
 @Injectable()
@@ -118,8 +128,12 @@ export class VcsManualSync {
   /**
    * US-008: the immediate import behind Sync now. It runs the same pass `syncAll` does — `fullSync`, whose
    * provider comes from the resolver and whose writes are isolated per issue — with the repo-bound record
-   * pinned to `repoId` as its target, and then writes the record's own `manual` sync log and last-sync
-   * stamp, so the Repositories page shows this sync as the record's last one.
+   * pinned to `repoId` as its target, and then writes the record's own `manual` sync log, so the
+   * Repositories page shows this sync as the record's last one.
+   *
+   * B2: the pass hands the record what its fetch learned — the newest issue update and whether it was
+   * capped — instead of the completion time, so a manual sync never moves the polling cursor past issues
+   * it did not import.
    */
   async syncAllForRepo(slug: string, repoId: string, connectionId: string): Promise<SyncResultDto> {
     const startedAt = new Date();
@@ -129,6 +143,10 @@ export class VcsManualSync {
       issuesSynced: result.issuesSynced,
       issuesSkipped: result.issuesSkipped,
       startedAt,
+      cursor: result.cursor,
+      capped: result.capped,
+      errors: result.errors,
+      stopped: result.stopped,
     });
     return this.summary(project, result);
   }
@@ -172,12 +190,12 @@ export class VcsManualSync {
   async prepareSyncAllForRepo(slug: string, repoId: string, connectionId: string): Promise<() => Promise<SyncResultDto>> {
     const { project, connection } = await this.repoTarget(slug, repoId, connectionId);
     const provider = await this.connections.providerFor(connection, 'read');
-    const { issues, capped } = await provider.fetchIssues();
+    const { issues, capped, cursor } = await provider.fetchIssues();
     const filtered = this.sync.filterByAllowedAuthors(issues, connection.allowedAuthors);
     const checkTarget = () => this.assertRepoTarget(project.id, repoId, connection, true);
     return this.deferredFullImport(
       project, connection, filtered, capped, checkTarget, this.driftOn(checkTarget),
-      (outcome) => this.recordImported(connection.id, outcome),
+      (outcome) => this.recordImported(connection.id, { ...outcome, cursor, capped }),
     );
   }
 
@@ -196,7 +214,7 @@ export class VcsManualSync {
     capped: boolean,
     checkTarget: () => Promise<void>,
     revalidateTarget: () => Promise<void>,
-    onImported?: (outcome: { issuesSynced: number; issuesSkipped: number; startedAt: Date }) => Promise<void>,
+    onImported?: (outcome: DeferredImportOutcome) => Promise<void>,
   ): Promise<() => Promise<SyncResultDto>> {
     const importIssues = async () => {
       const startedAt = new Date();
@@ -208,7 +226,7 @@ export class VcsManualSync {
       if (stopped !== undefined) this.logImportStopped(project.id, stopped);
       this.logImportFailures(project.id, errors);
       // The counts of the pass as it actually ran, a stopped one included: it imported what it imported.
-      if (onImported !== undefined) await onImported({ issuesSynced, issuesSkipped, startedAt });
+      if (onImported !== undefined) await onImported({ issuesSynced, issuesSkipped, startedAt, errors, stopped });
     };
     return async () => {
       await checkTarget();
@@ -233,10 +251,7 @@ export class VcsManualSync {
    * executed and the imported issues are durable, so a recording that fails is reported, never turned into
    * a failed execution — the same warning-only treatment the poller gives its own log.
    */
-  private async recordImported(
-    connectionId: string,
-    outcome: { issuesSynced: number; issuesSkipped: number; startedAt: Date },
-  ): Promise<void> {
+  private async recordImported(connectionId: string, outcome: ManualImportOutcome): Promise<void> {
     try {
       await this.connections.recordManualImport(connectionId, outcome);
     } catch (error) {

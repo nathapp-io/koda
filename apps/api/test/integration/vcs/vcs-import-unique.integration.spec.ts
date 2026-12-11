@@ -2,7 +2,9 @@ import { canRunDbTests } from '../../helpers/test-environment';
 /**
  * Review P2 remainder (US-003): a VCS issue imports into at most one ticket per project.
  *
- * The uniqueness lives in Postgres (`Ticket_projectId_externalVcsId_key`), so the import race is
+ * The uniqueness lives in Postgres (the `Ticket_projectId_externalVcsId_legacy_key` partial index for
+ * rows imported under no repository identity, and the `(projectId, externalVcsRepo, externalVcsId)` index
+ * for rows that record one — B3), so the import race is
  * decided by the insert, not by the pre-check: outside a transaction the loser answers null (the
  * caller reports `skipped`), inside an enclosing transaction the violation propagates and that
  * transaction fails as a whole.
@@ -133,7 +135,7 @@ describeIntegration('Ticket (projectId, externalVcsId) uniqueness (US-003)', () 
       });
 
       await expect(
-        repo.createTicketFromIssue({ id: projectId }, issue(5), DUPLICATED_EXTERNAL_ID),
+        repo.createTicketFromIssue({ id: projectId }, issue(5), DUPLICATED_EXTERNAL_ID, null),
       ).resolves.toBeNull();
     });
 
@@ -144,7 +146,7 @@ describeIntegration('Ticket (projectId, externalVcsId) uniqueness (US-003)', () 
       });
       const onCreated = vi.fn(async () => undefined);
 
-      await repo.createTicketFromIssue({ id: projectId }, issue(5), DUPLICATED_EXTERNAL_ID, onCreated);
+      await repo.createTicketFromIssue({ id: projectId }, issue(5), DUPLICATED_EXTERNAL_ID, null, onCreated);
 
       await expect(db.ticket.count({ where: { projectId } })).resolves.toBe(1);
       expect(onCreated).not.toHaveBeenCalled();
@@ -157,7 +159,7 @@ describeIntegration('Ticket (projectId, externalVcsId) uniqueness (US-003)', () 
       });
 
       const error = await tx
-        .run(async () => repo.createTicketFromIssue({ id: projectId }, issue(5), DUPLICATED_EXTERNAL_ID))
+        .run(async () => repo.createTicketFromIssue({ id: projectId }, issue(5), DUPLICATED_EXTERNAL_ID, null))
         .catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
@@ -196,6 +198,79 @@ describeIntegration('Ticket (projectId, externalVcsId) uniqueness (US-003)', () 
         action: 'skipped',
         reason: 'Ticket with this external VCS ID already exists',
       });
+    });
+  });
+  /**
+   * B3 (branch fix): `owner/repo#N` is not an identity. Two repositories of one project may share owner
+   * and name — GitHub beside GitLab, or two GitLab hosts — and each imports its own issues. These cases
+   * pin the two DB invariants the import relies on, and the pre-check that decides "already imported".
+   */
+  describe('B3: two repositories that share owner and name', () => {
+    const GITHUB = 'github:github.com/acme/widgets';
+    const GITLAB = 'gitlab:gitlab.example.com/acme/widgets';
+
+    it('AC-B3-1: holds one ticket per repository for the same externalVcsId', async () => {
+      const projectId = await createProject('b3-1', 'B31');
+
+      await db.ticket.create({
+        data: { projectId, number: 1, type: 'TASK', title: 'GitHub issue 5', externalVcsId: DUPLICATED_EXTERNAL_ID, externalVcsRepo: GITHUB },
+      });
+      await db.ticket.create({
+        data: { projectId, number: 2, type: 'TASK', title: 'GitLab issue 5', externalVcsId: DUPLICATED_EXTERNAL_ID, externalVcsRepo: GITLAB },
+      });
+
+      await expect(ticketCount(projectId, DUPLICATED_EXTERNAL_ID)).resolves.toBe(2);
+    });
+
+    it('AC-B3-2: still holds one ticket per repository for that identity', async () => {
+      const projectId = await createProject('b3-2', 'B32');
+      await db.ticket.create({
+        data: { projectId, number: 1, type: 'TASK', title: 'GitHub issue 5', externalVcsId: DUPLICATED_EXTERNAL_ID, externalVcsRepo: GITHUB },
+      });
+
+      const error = await db.ticket
+        .create({
+          data: { projectId, number: 2, type: 'TASK', title: 'Again', externalVcsId: DUPLICATED_EXTERNAL_ID, externalVcsRepo: GITHUB },
+        })
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+      expect((error as Prisma.PrismaClientKnownRequestError).code).toBe('P2002');
+      expect(isUniqueViolation(error, 'externalVcsId')).toBe(true);
+    });
+
+    it('AC-B3-3: an import of the other repository creates its own ticket beside the first', async () => {
+      const projectId = await createProject('b3-3', 'B33');
+      await db.ticket.create({
+        data: { projectId, number: 1, type: 'TASK', title: 'GitHub issue 5', externalVcsId: DUPLICATED_EXTERNAL_ID, externalVcsRepo: GITHUB },
+      });
+
+      const created = await repo.createTicketFromIssue({ id: projectId }, issue(5), DUPLICATED_EXTERNAL_ID, GITLAB);
+
+      expect(created).toMatchObject({ number: 2 });
+      await expect(ticketCount(projectId, DUPLICATED_EXTERNAL_ID)).resolves.toBe(2);
+    });
+
+    it('AC-B3-4: adopts a row imported before the identity existed while no other repository shares the name', async () => {
+      const projectId = await createProject('b3-4', 'B34');
+      await db.ticket.create({
+        data: { projectId, number: 1, type: 'TASK', title: 'Imported before the identity', externalVcsId: DUPLICATED_EXTERNAL_ID },
+      });
+
+      await expect(repo.findExistingTicketByExternalId(
+        projectId, DUPLICATED_EXTERNAL_ID, { externalVcsRepo: GITHUB, legacyFallback: true },
+      )).resolves.toMatchObject({ number: 1 });
+    });
+
+    it('AC-B3-5: never adopts it when another repository of the project shares the name', async () => {
+      const projectId = await createProject('b3-5', 'B35');
+      await db.ticket.create({
+        data: { projectId, number: 1, type: 'TASK', title: 'Imported before the identity', externalVcsId: DUPLICATED_EXTERNAL_ID },
+      });
+
+      await expect(repo.findExistingTicketByExternalId(
+        projectId, DUPLICATED_EXTERNAL_ID, { externalVcsRepo: GITLAB, legacyFallback: false },
+      )).resolves.toBeNull();
     });
   });
 });

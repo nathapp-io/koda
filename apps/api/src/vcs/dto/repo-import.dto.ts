@@ -1,14 +1,14 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   IsArray,
   IsIn,
   IsInt,
-  IsOptional,
   IsString,
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 
 /** One minute: a poll per minute is the fastest a repo-bound import runs (US-006). */
@@ -28,20 +28,30 @@ export type RepoImportSyncMode = (typeof REPO_IMPORT_SYNC_MODES)[number];
 /**
  * The settings body of `POST /:repoId` and (US-007) `PATCH /:repoId`. Every field is optional, so the
  * same DTO serves a create (defaults applied) and a patch (only the fields it carries change).
+ *
+ * B4: "optional" means *absent*, never `null`. `@IsOptional()` also skips `null`, so `PATCH
+ * {"allowedAuthors": null}` passed validation, was stored as the JSON string `"null"` and silently lifted
+ * an author restriction (an unreadable filter means "everyone"); `pollingIntervalMs: null` reached a NOT
+ * NULL column instead of answering 400. `@ValidateIf(value !== undefined)` keeps omission legal and makes
+ * every explicit `null` fail the field's own rule — on the request pipe and again when an approved
+ * command re-parses its frozen input (`parseBody`).
  */
 export class RepoImportSettingsDto {
-  @IsOptional()
+  @ApiPropertyOptional({ enum: REPO_IMPORT_SYNC_MODES })
+  @ValidateIf((_object, value) => value !== undefined)
   @IsIn(REPO_IMPORT_SYNC_MODES)
   syncMode?: RepoImportSyncMode;
 
-  @IsOptional()
+  @ApiPropertyOptional({ type: Number, minimum: REPO_IMPORT_MIN_INTERVAL_MS, maximum: REPO_IMPORT_MAX_INTERVAL_MS })
+  @ValidateIf((_object, value) => value !== undefined)
   @IsInt()
   @Min(REPO_IMPORT_MIN_INTERVAL_MS)
   @Max(REPO_IMPORT_MAX_INTERVAL_MS)
   pollingIntervalMs?: number;
 
   /** Stored as JSON; an empty list means every author is imported. */
-  @IsOptional()
+  @ApiPropertyOptional({ type: [String], description: 'Authors to import; empty means everyone' })
+  @ValidateIf((_object, value) => value !== undefined)
   @IsArray()
   @ArrayMaxSize(100)
   @IsString({ each: true })

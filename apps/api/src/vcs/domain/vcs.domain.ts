@@ -51,4 +51,6 @@ export interface VcsTicketDomain {
   id: string;
   number: number;
   externalVcsId: string | null;
+  /** B3: the repository identity the issue was imported from; null for a row imported without one. */
+  externalVcsRepo?: string | null;
 }

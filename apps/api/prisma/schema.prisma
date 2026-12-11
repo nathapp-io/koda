@@ -435,6 +435,10 @@ model Ticket {
   gitRefFile        String? // e.g. 'apps/api/src/auth.ts'
   gitRefLine        Int? // e.g. 42
   externalVcsId     String? // e.g. 'owner/repo#123' for GitHub issues
+  /// The repository an imported issue came from, unambiguously: `provider:host/owner/name`
+  /// (`github:github.com/acme/app`). Null for a ticket no repository imported, and for rows imported
+  /// before the identity existed (`externalVcsId` is not unique across providers and hosts).
+  externalVcsRepo   String?
   externalVcsUrl    String? // full URL to external VCS issue
   vcsSyncedAt       DateTime?
   deletedAt         DateTime?
@@ -456,7 +460,11 @@ model Ticket {
 
   @@unique([projectId, number])
   // Review P2 remainder (US-003): one ticket per imported issue per project; the import race is decided here.
-  @@unique([projectId, externalVcsId])
+  // B3: decided by (repository identity, issue id) — two repositories of different providers or hosts may
+  // share `owner/name`, and each imports its own issues. Pre-existing rows carry no identity (NULL), which
+  // Postgres treats as distinct here; the partial `Ticket_projectId_externalVcsId_legacy_key` index keeps
+  // their uniqueness.
+  @@unique([projectId, externalVcsRepo, externalVcsId])
   @@index([projectId, status])
   @@index([projectId, assignedToUserId])
   @@index([projectId, assignedToAgentId])

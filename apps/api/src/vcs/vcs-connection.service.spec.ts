@@ -414,4 +414,115 @@ describe('VcsConnectionService', () => {
       await expect(service.getRepoRecord('proj-1', 'repo-1', 'conn-1')).rejects.toThrow(NotFoundAppException);
     });
   });
+  /**
+   * B2 (branch fix): `lastSyncedAt` is the polling cursor. A manual import used to overwrite it with its
+   * completion time, so the next poll started after every issue older than the click — skipping them for
+   * good when the fetch had been capped or an issue write had failed.
+   */
+  describe('recordManualImport (B2)', () => {
+    const outcome = (over: Partial<Parameters<VcsConnectionService['recordManualImport']>[1]> = {}) => ({
+      issuesSynced: 2, issuesSkipped: 1, startedAt: new Date('2026-01-01T00:00:00Z'),
+      cursor: new Date('2026-01-02T00:00:00Z'), capped: false, errors: [], ...over,
+    });
+
+    it('writes the pass\'s sync log and advances the cursor to the newest issue update the fetch saw', async () => {
+      await service.recordManualImport('conn-1', outcome());
+
+      expect(mockRepo.createVcsSyncLog).toHaveBeenCalledWith(expect.objectContaining({
+        vcsConnectionId: 'conn-1', syncType: 'manual', issuesSynced: 2, issuesSkipped: 1,
+        startedAt: new Date('2026-01-01T00:00:00Z'),
+      }));
+      expect(mockRepo.updateVcsConnectionLastSynced)
+        .toHaveBeenCalledExactlyOnceWith('conn-1', new Date('2026-01-02T00:00:00Z'));
+    });
+
+    it('never advances the cursor to the completion time', async () => {
+      const startedAt = new Date('2020-05-05T00:00:00Z');
+
+      await service.recordManualImport('conn-1', outcome({ startedAt, cursor: null }));
+
+      // The log still says when the pass ran...
+      expect(mockRepo.createVcsSyncLog).toHaveBeenCalledWith(expect.objectContaining({ startedAt }));
+      // ...but a pass that saw no issue update leaves the polling cursor alone.
+      expect(mockRepo.updateVcsConnectionLastSynced).not.toHaveBeenCalled();
+    });
+
+    it('leaves the cursor alone for a capped fetch', async () => {
+      await service.recordManualImport('conn-1', outcome({ capped: true }));
+
+      expect(mockRepo.createVcsSyncLog).toHaveBeenCalled();
+      expect(mockRepo.updateVcsConnectionLastSynced).not.toHaveBeenCalled();
+    });
+
+    it('leaves the cursor alone when an issue write failed', async () => {
+      await service.recordManualImport('conn-1', outcome({ errors: ['Issue 6: audit down'] }));
+
+      expect(mockRepo.createVcsSyncLog).toHaveBeenCalled();
+      expect(mockRepo.updateVcsConnectionLastSynced).not.toHaveBeenCalled();
+    });
+
+    it('leaves the cursor alone when the pass stopped before its last fetched issue', async () => {
+      await service.recordManualImport('conn-1', outcome({ stopped: 'VCS connection or allowed authors changed after approval' }));
+
+      expect(mockRepo.createVcsSyncLog).toHaveBeenCalled();
+      expect(mockRepo.updateVcsConnectionLastSynced).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * B3 (branch fix): a ticket that records the identity of its repository resolves exactly that
+   * repository's record, so two repositories that share `owner/name` — GitHub beside GitLab, or two GitLab
+   * hosts — no longer take each other's record for the classic auto-PR.
+   */
+  describe('findForTicket (B3)', () => {
+    const bound = (over: Partial<VcsConnectionDomain> = {}) => makeConnection({
+      fleetRepoId: 'repo-1',
+      fleetRepo: {
+        id: 'repo-1', provider: 'github', owner: 'acme', name: 'app', host: 'https://github.com',
+        githubInstallationId: 7n,
+      },
+      repoOwner: 'acme', repoName: 'app',
+      ...over,
+    });
+    const otherForge = makeConnection({
+      id: 'conn-gl',
+      provider: 'gitlab',
+      repoOwner: 'acme',
+      repoName: 'app',
+      fleetRepoId: 'repo-gl',
+      fleetRepo: {
+        id: 'repo-gl', provider: 'gitlab', owner: 'acme', name: 'app', host: 'https://gitlab.example.com',
+        githubInstallationId: null,
+      },
+    });
+
+    it('answers the record whose repository identity the ticket carries, not the first owner/name match', async () => {
+      mockRepo.findVcsConnectionsByProjectId.mockResolvedValue([bound(), otherForge]);
+      mockRepo.findVcsConnectionForRepo.mockResolvedValue(bound());
+
+      const answer = await service.findForTicket('proj-1', 'acme/app#5', 'gitlab:gitlab.example.com/acme/app');
+
+      expect(answer).toBe(otherForge);
+      expect(mockRepo.findVcsConnectionForRepo).not.toHaveBeenCalled();
+    });
+
+    it('answers null when the identified repository has no record any more', async () => {
+      mockRepo.findVcsConnectionsByProjectId.mockResolvedValue([bound()]);
+
+      await expect(service.findForTicket('proj-1', 'acme/app#5', 'gitlab:gitlab.example.com/acme/app'))
+        .resolves.toBeNull();
+    });
+
+    it('keeps the owner/name and single-record rules for a ticket that carries no identity', async () => {
+      const legacy = makeConnection({ id: 'legacy-conn' });
+      mockRepo.findVcsConnectionForRepo.mockResolvedValue(legacy);
+
+      await expect(service.findForTicket('proj-1', 'acme/app#5')).resolves.toBe(legacy);
+      expect(mockRepo.findVcsConnectionForRepo).toHaveBeenCalledWith('proj-1', 'acme', 'app');
+
+      const only = bound();
+      mockRepo.findVcsConnectionsByProjectId.mockResolvedValue([only]);
+      await expect(service.findForTicket('proj-1', null)).resolves.toBe(only);
+    });
+  });
 });

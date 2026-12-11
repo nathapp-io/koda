@@ -14,6 +14,7 @@ import {
   type UpdateVcsConnectionData,
 } from './domain/vcs.repository';
 import type { RepoImportDto, RepoImportSettingsDto, RepoImportSyncMode } from './dto/repo-import.dto';
+import { namesSameRepository } from './external-vcs-id';
 import { VcsPollingService } from './vcs-polling.service';
 
 /** A record of a repository: `fleetRepoId` is set (the legacy record of a project has none). */
@@ -241,19 +242,10 @@ export class VcsRepoImportService {
     repo: VcsBoundRepoDomain,
   ): Promise<{ repoOwner: string; repoName: string }> {
     const legacy = await this.vcsRepo.findVcsConnectionByProjectId(projectId);
-    if (legacy !== null && this.namesSameRepo(legacy, repo)) {
+    if (legacy !== null && namesSameRepository(legacy, repo)) {
       return { repoOwner: legacy.repoOwner, repoName: legacy.repoName };
     }
     return { repoOwner: repo.owner, repoName: repo.name };
-  }
-
-  private namesSameRepo(record: VcsConnectionDomain, repo: VcsBoundRepoDomain): boolean {
-    if (record.provider.toLowerCase() !== repo.provider.toLowerCase()) return false;
-    if (repo.provider.toLowerCase() === 'github') {
-      return record.repoOwner.toLowerCase() === repo.owner.toLowerCase()
-        && record.repoName.toLowerCase() === repo.name.toLowerCase();
-    }
-    return record.repoOwner === repo.owner && record.repoName === repo.name;
   }
 
   private toDto(record: VcsConnectionDomain, fleetRepoId: string, log: VcsSyncLogDomain | null): RepoImportDto {

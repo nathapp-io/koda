@@ -1,4 +1,5 @@
 import type { ConnectionRepo } from '../connection-pr-match';
+import type { VcsImportIdentity } from '../external-vcs-id';
 import type { VcsBoundRepoDomain, VcsConnectionDomain, VcsConnectionWithProjectDomain, VcsSyncLogDomain, VcsTicketDomain } from './vcs.domain';
 
 export const VCS_REPOSITORY = Symbol('VCS_REPOSITORY');
@@ -117,12 +118,26 @@ export interface PrStateWriteOutcome {
 
 export interface IVcsRepository {
   // Ticket + Issue operations
-  findExistingTicketByExternalId(projectId: string, externalVcsId: string): Promise<VcsTicketDomain | null>;
+  /**
+   * The project's ticket for an issue, under the identity the importing record uses (B3).
+   *
+   * Exact identity first. A repo-bound record whose repository is the project's only one for that owner
+   * and name also adopts the unqualified rows (`externalVcsRepo` NULL) that every import wrote before the
+   * identity existed — otherwise binding a record would import its whole history a second time.
+   */
+  findExistingTicketByExternalId(
+    projectId: string,
+    externalVcsId: string,
+    identity?: VcsImportIdentity,
+  ): Promise<VcsTicketDomain | null>;
   /**
    * Review P2 remainder (US-003): the import insert. Null means another import of the same
    * (projectId, externalVcsId) won the race while this call ran outside any transaction — the caller
    * reports `skipped`. Inside an enclosing transaction the violation is rethrown, because that
    * transaction is already aborted.
+   *
+   * B3: the row carries the importing record's repository identity (`externalVcsRepo`, null for a legacy
+   * record), so two repositories that share `owner/name` hold their own ticket for the same issue number.
    *
    * Review-1119 (US-006, B1): `beforeInsert` revalidates the caller's captured target inside this
    * attempt's transaction, so the target cannot change between the check and the write.
@@ -131,6 +146,7 @@ export interface IVcsRepository {
     project: { id: string },
     issue: { number: number; title: string; body: string | null },
     externalVcsId: string,
+    externalVcsRepo: string | null,
     onCreated?: OnTicketCreated,
     beforeInsert?: BeforeTicketInsert,
   ): Promise<CreateTicketFromIssueResult | null>;

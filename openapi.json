@@ -23079,6 +23079,7 @@
           },
           "allowedAuthors": {
             "maxItems": 100,
+            "description": "Authors to import; empty means everyone",
             "type": "array",
             "items": {
               "type": "string",

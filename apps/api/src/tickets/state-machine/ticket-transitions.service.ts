@@ -342,7 +342,11 @@ export class TicketTransitionsService {
     try {
       // US-005 (repo issue import): the ticket's repository chooses the record — its `owner/repo#N` external id
       // names it, and a project with no unambiguous record answers null (no classic PR, nothing guessed).
-      const connection = await vcsService.findForTicket(projectId, ticket.externalVcsId ?? null);
+      // B3: a ticket that carries its repository's identity resolves that repository's record exactly, even
+      // when another repository of the project shares its owner and name.
+      const connection = await vcsService.findForTicket(
+        projectId, ticket.externalVcsId ?? null, ticket.externalVcsRepo ?? null,
+      );
       if (connection === null) {
         this.logger.debug(
           `[vcs] Skipping classic PR for ${projectKey}-${ticket.number}: no VCS connection for its repository`,
@@ -507,8 +511,17 @@ export class TicketTransitionsService {
     // US-005 (repo issue import): the recorded intent names the repository it worked on, so the retry resolves
     // that repository's own record. An intent recorded before the target travelled with it names none, and keeps
     // the project's legacy record.
+    //
+    // B3: the ticket's own repository identity decides first. The recorded intent carries the forge, owner and
+    // name but no host, so it cannot tell two GitLab hosts apart — the ticket can, because its import recorded
+    // the identity. The intent's provider/owner/name check below still runs against the record it chose.
     let connection: VcsConnectionDomain | null;
-    if (payload.repoOwner !== undefined && payload.repoName !== undefined) {
+    const keyed = ticket.externalVcsRepo == null
+      ? null
+      : await vcsService.findForTicket(payload.projectId, ticket.externalVcsId ?? null, ticket.externalVcsRepo);
+    if (keyed !== null) {
+      connection = keyed;
+    } else if (payload.repoOwner !== undefined && payload.repoName !== undefined) {
       connection = await vcsService.findForRepo(payload.projectId, payload.repoOwner, payload.repoName);
       if (connection === null) {
         throw new Error(`VCS connection for ticket ${ticket.id} does not match the recorded PR repository`);

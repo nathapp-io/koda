@@ -161,6 +161,24 @@ describeIntegration('per-repo issue import update and delete', () => {
       .toMatchObject({ pollingIntervalMs: 60000 });
   });
 
+  /**
+   * B4 (branch fix): a PATCH carrying an explicit null must be refused, not written. `allowedAuthors: null`
+   * used to pass validation, be stored as `"null"` and be read back as "everyone" — silently replacing an
+   * author restriction with no restriction at all.
+   */
+  it.each([['allowedAuthors', null], ['pollingIntervalMs', null], ['syncMode', null]])(
+    'B4: refuses an explicit null for %s with 400 and keeps the stored settings',
+    async (property, value) => {
+      const record = await boundRecord(repoId, { allowedAuthors: '["alice"]', pollingIntervalMs: 900000 });
+
+      await patch({ [property]: value }).expect(400);
+
+      expect(await db.vcsConnection.findUniqueOrThrow({ where: { id: record.id } })).toMatchObject({
+        allowedAuthors: '["alice"]', pollingIntervalMs: 900000, syncMode: 'polling',
+      });
+    },
+  );
+
   it('AC-4: answers 404 for a repo of this project with no record', async () => {
     const bare = await newRepo(project.id, 'bare');
     await boundRecord(repoId);
