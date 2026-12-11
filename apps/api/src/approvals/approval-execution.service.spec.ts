@@ -254,6 +254,12 @@ describe('ApprovalExecutionService', () => {
     const polling = { unschedulePolling: vi.fn() };
     const vcs = new VcsConnectionService({
       findVcsConnectionByProjectId: async () => stored,
+      findVcsConnectionByRepoId: async () => null,
+      findVcsConnectionsByProjectId: async () => [],
+      findVcsConnectionForRepo: async () => null,
+      findProjectRepo: async () => null,
+      findLatestSyncLogs: async () => [],
+      deleteVcsConnectionById: async () => false,
       deleteVcsConnection: async () => { stored = null; },
     } as never, {} as never, polling as never, {
       audited: async (fn: () => Promise<unknown>) => fn(),

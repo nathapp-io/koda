@@ -1,5 +1,5 @@
 import type { ConnectionRepo } from '../connection-pr-match';
-import type { VcsConnectionDomain, VcsConnectionWithProjectDomain, VcsSyncLogDomain, VcsTicketDomain } from './vcs.domain';
+import type { VcsBoundRepoDomain, VcsConnectionDomain, VcsConnectionWithProjectDomain, VcsSyncLogDomain, VcsTicketDomain } from './vcs.domain';
 
 export const VCS_REPOSITORY = Symbol('VCS_REPOSITORY');
 
@@ -162,6 +162,14 @@ export interface IVcsRepository {
   findProjectById(projectId: string): Promise<{ id: string } | null>;
   /** lock requires an active caller-owned transaction and holds the row through its commit. */
   findVcsConnectionByProjectId(projectId: string, options?: { lock: boolean }): Promise<VcsConnectionDomain | null>;
+  /** The repo-bound connection, optionally locked inside the caller's transaction. */
+  findVcsConnectionByRepoId(fleetRepoId: string, options?: { lock: boolean }): Promise<VcsConnectionDomain | null>;
+  /** Every record of a live project, ordered by creation time then id. */
+  findVcsConnectionsByProjectId(projectId: string): Promise<VcsConnectionDomain[]>;
+  /** Project record matching this repo identity; bound record wins over legacy. */
+  findVcsConnectionForRepo(projectId: string, owner: string, name: string): Promise<VcsConnectionDomain | null>;
+  /** A project's FleetRepo projection, or null when repo is not in that project. */
+  findProjectRepo(projectId: string, repoId: string): Promise<VcsBoundRepoDomain | null>;
   /** The connection by id while its project lives; null for a deleted project's connection (US-002). */
   findVcsConnectionById(connectionId: string): Promise<VcsConnectionWithProjectDomain | null>;
   /** The connection of a live (not soft-deleted) project by slug; null for any miss. */
@@ -191,6 +199,10 @@ export interface IVcsRepository {
 
   // VcsSyncLog operations
   createVcsSyncLog(data: CreateVcsSyncLogData): Promise<VcsSyncLogDomain>;
+  /** One newest sync log for each requested connection id. */
+  findLatestSyncLogs(connectionIds: string[]): Promise<VcsSyncLogDomain[]>;
+  /** Delete exactly the connection addressed, scoped to its owning project. */
+  deleteVcsConnectionById(connectionId: string, projectId: string): Promise<boolean>;
 
   // Outbox dedup (cross-instance push deduplication)
   findPendingOutboxEvents(query: OutboxDedupQuery): Promise<{ id: string }[]>;

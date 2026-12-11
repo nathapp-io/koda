@@ -70,6 +70,10 @@ function createMockRepo(): Mocked<IVcsRepository> {
     findTicketWithProject: vi.fn().mockResolvedValue(null),
     findProjectById: vi.fn().mockResolvedValue(null),
     findVcsConnectionByProjectId: vi.fn().mockResolvedValue(null),
+    findVcsConnectionByRepoId: vi.fn().mockResolvedValue(null),
+    findVcsConnectionsByProjectId: vi.fn().mockResolvedValue([]),
+    findVcsConnectionForRepo: vi.fn().mockResolvedValue(null),
+    findProjectRepo: vi.fn().mockResolvedValue(null),
     findVcsConnectionById: vi.fn().mockResolvedValue(null),
     findVcsConnectionByProjectSlug: vi.fn().mockResolvedValue(null),
     findPollingConnections: vi.fn().mockResolvedValue([]),
@@ -78,6 +82,8 @@ function createMockRepo(): Mocked<IVcsRepository> {
     updateVcsConnectionLastSynced: vi.fn().mockResolvedValue(undefined),
     deleteVcsConnection: vi.fn().mockResolvedValue(undefined),
     createVcsSyncLog: vi.fn().mockResolvedValue({} as never),
+    findLatestSyncLogs: vi.fn().mockResolvedValue([]),
+    deleteVcsConnectionById: vi.fn().mockResolvedValue(false),
     findPendingOutboxEvents: vi.fn().mockResolvedValue([]),
   } as Mocked<IVcsRepository>;
 }

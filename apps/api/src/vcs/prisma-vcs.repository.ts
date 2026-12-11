@@ -3,7 +3,7 @@ import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { bookkeeping } from '../action-context/audit-coverage';
 import { isRecordNotFound, isUniqueViolation } from '../common/utils/prisma-errors';
 import { PrismaService } from '@nathapp/nestjs-prisma';
-import { PrismaClient } from '../generated/prisma/client';
+import { Prisma, PrismaClient } from '../generated/prisma/client';
 import type { Ticket, VcsSyncLog, VcsConnection } from '../generated/prisma/client';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import type { VcsBoundRepoDomain, VcsConnectionDomain, VcsConnectionWithProjectDomain, VcsSyncLogDomain, VcsProjectDomain, VcsTicketDomain } from './domain/vcs.domain';
@@ -109,6 +109,48 @@ export class PrismaVcsRepository implements IVcsRepository {
     return m ? this.toConnectionDomain(m) : null;
   }
 
+  async findVcsConnectionByRepoId(fleetRepoId: string, options?: { lock: boolean }): Promise<VcsConnectionDomain | null> {
+    if (options?.lock) {
+      if (!this.txManager.isInTransaction()) throw new Error('Connection locking requires an active transaction');
+      const rows = await this.db.$queryRaw<VcsConnection[]>`
+        SELECT * FROM "VcsConnection" WHERE "fleetRepoId" = ${fleetRepoId} FOR UPDATE
+      `;
+      const row = rows[0];
+      if (!row) return null;
+      const related = await this.db.vcsConnection.findUniqueOrThrow({ where: { id: row.id }, select: { fleetRepo: true } });
+      return this.toConnectionDomain({ ...row, fleetRepo: related.fleetRepo });
+    }
+    const row = await this.db.vcsConnection.findUnique({ where: { fleetRepoId }, include: { fleetRepo: true } });
+    return row ? this.toConnectionDomain(row) : null;
+  }
+
+  async findVcsConnectionsByProjectId(projectId: string): Promise<VcsConnectionDomain[]> {
+    const rows = await this.db.vcsConnection.findMany({
+      where: { projectId, project: { deletedAt: null } }, include: { fleetRepo: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map((row) => this.toConnectionDomain(row));
+  }
+
+  async findVcsConnectionForRepo(projectId: string, owner: string, name: string): Promise<VcsConnectionDomain | null> {
+    const rows = await this.db.vcsConnection.findMany({
+      where: { projectId, isActive: true, project: { deletedAt: null } }, include: { fleetRepo: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const matches = rows.filter((row) => row.provider === 'github'
+      ? row.repoOwner.toLowerCase() === owner.toLowerCase() && row.repoName.toLowerCase() === name.toLowerCase()
+      : row.repoOwner === owner && row.repoName === name);
+    const selected = matches.find((row) => row.fleetRepoId !== null) ?? matches[0];
+    return selected ? this.toConnectionDomain(selected) : null;
+  }
+
+  async findProjectRepo(projectId: string, repoId: string): Promise<VcsBoundRepoDomain | null> {
+    return this.db.fleetRepo.findFirst({
+      where: { id: repoId, projectId },
+      select: { id: true, provider: true, owner: true, name: true, host: true, githubInstallationId: true },
+    });
+  }
+
   async findVcsConnectionById(connectionId: string): Promise<VcsConnectionWithProjectDomain | null> {
     // Review P2 remainder (US-002): a deleted project's connection is gone for polling, so the next
     // tick unschedules it (a `findFirst`, since the project filter is not a unique key).
@@ -186,6 +228,11 @@ export class PrismaVcsRepository implements IVcsRepository {
     await this.db.vcsConnection.deleteMany({ where: { projectId, fleetRepoId: null } });
   }
 
+  async deleteVcsConnectionById(connectionId: string, projectId: string): Promise<boolean> {
+    const result = await this.db.vcsConnection.deleteMany({ where: { id: connectionId, projectId } });
+    return result.count === 1;
+  }
+
   /**
    * Review P2 remainder (US-002): the soft-deleted project's active connections stop polling.
    *
@@ -207,6 +254,16 @@ export class PrismaVcsRepository implements IVcsRepository {
 
   async createVcsSyncLog(data: CreateVcsSyncLogData): Promise<VcsSyncLogDomain> {
     return this.toSyncLogDomain(await this.db.vcsSyncLog.create({ data }));
+  }
+
+  async findLatestSyncLogs(connectionIds: string[]): Promise<VcsSyncLogDomain[]> {
+    if (connectionIds.length === 0) return [];
+    const logs = await this.db.$queryRaw<VcsSyncLog[]>(Prisma.sql`
+      SELECT DISTINCT ON ("vcsConnectionId") * FROM "VcsSyncLog"
+      WHERE "vcsConnectionId" IN (${Prisma.join(connectionIds)})
+      ORDER BY "vcsConnectionId", "startedAt" DESC, "id" DESC
+    `);
+    return logs.map((log) => this.toSyncLogDomain(log));
   }
 
   // ---------------------------------------------------------------------------
