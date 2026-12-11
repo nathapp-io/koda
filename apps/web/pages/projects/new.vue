@@ -1,17 +1,22 @@
 <template>
   <main class="mx-auto w-full max-w-3xl space-y-8 p-6">
-    <h1 class="text-2xl font-semibold">{{ t('projects.wizard.title') }}</h1>
+    <PageHeader :title="projectName ?? t('projects.wizard.title')" />
 
     <nav aria-label="Project setup">
       <ol data-testid="project-wizard-steps" class="flex flex-wrap gap-4">
         <li v-for="step in WIZARD_STEPS" :key="step">
-          <span v-if="step === currentStep" aria-current="step">{{ t(`projects.wizard.steps.${step}`) }}</span>
-          <span v-else>{{ t(`projects.wizard.steps.${step}`) }}</span>
+          <span v-if="step === 'basics'" :aria-current="step === currentStep ? 'step' : undefined">{{ t(`projects.wizard.steps.${step}`) }}</span>
+          <button v-else type="button" :aria-current="step === currentStep ? 'step' : undefined" @click="goToStep(step)">{{ t(`projects.wizard.steps.${step}`) }}</button>
         </li>
       </ol>
     </nav>
 
-    <section v-if="currentStep === 'basics'">
+    <div v-if="currentStep !== 'basics' && loadFailed" data-testid="project-wizard-load-failed">
+      <p>{{ t('projects.wizard.loadFailed') }}</p>
+      <ErrorState @retry="loadProject" />
+    </div>
+
+    <section v-else-if="currentStep === 'basics'">
       <p v-if="!canCreate" role="status">{{ t('projects.wizard.noPermission') }}</p>
       <form v-else class="space-y-5" @submit="onSubmit">
         <div class="space-y-2">
@@ -44,6 +49,12 @@
         <Button type="submit" :disabled="isSubmitting">{{ t('projects.form.create') }}</Button>
       </form>
     </section>
+
+    <div v-if="currentStep !== 'basics' && projectSlug" class="flex gap-3">
+      <Button v-if="currentStep !== 'ready'" type="button" @click="goToStep(nextStep)">{{ t('projects.wizard.continue') }}</Button>
+      <Button v-if="currentStep !== 'ready'" type="button" variant="outline" @click="goToProject">{{ t('projects.wizard.finishLater') }}</Button>
+      <Button v-else type="button" @click="goToProject">{{ t('projects.wizard.goToProject') }}</Button>
+    </div>
   </main>
 </template>
 
@@ -53,6 +64,7 @@ import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { createProjectSchema, deriveProjectKey, deriveProjectSlug, WIZARD_STEPS, wizardStep } from '~/lib/project-create'
 import { useCreateProject } from '~/composables/useCreateProject'
+import { useProjectRef } from '~/composables/useProjectRef'
 import { extractApiError } from '~/composables/useApi'
 
 definePageMeta({ layout: 'default' })
@@ -65,7 +77,36 @@ const hasProject = computed(() => {
   const slug = Array.isArray(query) ? query[0] : query
   return typeof slug === 'string' && slug.length > 0
 })
+const projectSlug = computed(() => {
+  const query = route.query.project
+  return Array.isArray(query) ? (typeof query[0] === 'string' ? query[0] : '') : (typeof query === 'string' ? query : '')
+})
 const currentStep = computed(() => wizardStep(route.query.step, hasProject.value))
+const { name: projectName, load } = useProjectRef(() => projectSlug.value)
+const loadFailed = ref(false)
+const router = useRouter()
+
+async function loadProject(): Promise<void> {
+  if (!projectSlug.value) return
+  loadFailed.value = false
+  try {
+    await load()
+  } catch {
+    loadFailed.value = true
+  }
+}
+
+watch(projectSlug, () => { void loadProject() }, { immediate: true })
+
+const nextStep = computed(() => currentStep.value === 'repos' ? 'people' : 'ready')
+function goToStep(step: typeof WIZARD_STEPS[number]): void {
+  if (!projectSlug.value) return
+  void router.replace({ path: '/projects/new', query: { project: projectSlug.value, step } })
+}
+function goToProject(): void {
+  if (projectSlug.value) void router.push(`/${projectSlug.value}`)
+}
+
 const slugHandEdited = ref(false)
 const keyHandEdited = ref(false)
 const { handleSubmit, setFieldValue, values, errors, isSubmitting } = useForm({
@@ -95,7 +136,6 @@ function onKeyInput(value: string): void {
 }
 
 const { create } = useCreateProject()
-const router = useRouter()
 const submitError = ref('')
 const pendingApproval = ref(false)
 const onSubmit = handleSubmit(async (formValues) => {

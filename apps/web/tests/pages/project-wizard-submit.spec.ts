@@ -31,8 +31,13 @@ function mountWizard(create: jest.Mock) {
         template: '<textarea v-bind="$attrs" :id="id" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
       },
       Button: { template: '<button><slot /></button>' },
+      PageHeader: { props: ['title'], template: '<header>{{ title }}</header>' },
+      ErrorState: { template: '<div />' },
     },
-    alias: { '~/composables/useCreateProject': { useCreateProject: () => ({ create }) } },
+    alias: {
+      '~/composables/useCreateProject': { useCreateProject: () => ({ create }) },
+      '~/composables/useProjectRef': { useProjectRef: () => ({ id: null, name: null, load: async () => null }) },
+    },
   })
   return { mounted, replace, toastSuccess }
 }

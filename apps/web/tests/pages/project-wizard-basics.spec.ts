@@ -26,9 +26,12 @@ function mountWizard(keys: string[] = ['project.create']) {
       Input: inputStub(),
       Textarea: inputStub(),
       Button: { template: '<button><slot /></button>' },
+      PageHeader: { props: ['title'], template: '<header>{{ title }}</header>' },
+      ErrorState: { template: '<div />' },
     },
     alias: {
       '~/composables/useCreateProject': { useCreateProject: () => ({ create: jest.fn() }) },
+      '~/composables/useProjectRef': { useProjectRef: () => ({ id: null, name: null, load: async () => null }) },
     },
   })
 }
