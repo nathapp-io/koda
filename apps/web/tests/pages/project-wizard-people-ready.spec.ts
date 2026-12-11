@@ -16,14 +16,11 @@ function mountWizard(options: { step?: string; globalAgent?: boolean; permission
     ? new Promise<{ id: string; name: string }>((resolve) => { setTimeout(() => resolve({ id: 'p1', name: 'Pulse' }), 20) })
     : Promise.resolve({ id: 'p1', name: 'Pulse' })
   const get = jest.fn(() => projectPromise)
-  const memberProps = ref<Record<string, unknown> | null>(null)
-  const inviteProps = ref<Record<string, unknown> | null>(null)
-  const knowledgeProps = ref<Record<string, unknown> | null>(null)
   const components = {
     PageHeader: { props: ['title'], template: '<header>{{ title }}</header>' },
-    ProjectMembersPanel: { props: ['slug', 'projectId'], setup(props: Record<string, unknown>) { memberProps.value = props; return () => h('div', { 'data-testid': 'members-panel' }) } },
-    ProjectInvitesPanel: { props: ['slug'], setup(props: Record<string, unknown>) { inviteProps.value = props; return () => h('div', { 'data-testid': 'invites-panel' }) } },
-    SettingsKnowledgeCard: { props: ['slug'], setup(props: Record<string, unknown>) { knowledgeProps.value = props; return () => h('div', { 'data-testid': 'knowledge-card' }) } },
+    ProjectMembersPanel: { props: ['slug', 'projectId'], template: '<div data-testid="members-panel" :data-slug="slug" :data-project-id="projectId" />' },
+    ProjectInvitesPanel: { props: ['slug'], template: '<div data-testid="invites-panel" :data-slug="slug" />' },
+    SettingsKnowledgeCard: { props: ['slug'], template: '<div data-testid="knowledge-card" :data-slug="slug" />' },
     ErrorState: { template: '<div />' },
     NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
     Button: { setup(_props: unknown, { attrs, slots }: { attrs: Record<string, unknown>; slots: { default?: () => unknown } }) { return () => h('button', attrs, slots.default?.() as never) } },
@@ -46,26 +43,26 @@ function mountWizard(options: { step?: string; globalAgent?: boolean; permission
     },
     components,
   })
-  return { mounted, route, statusLoad, statusCan, permissionSet, permissionPending, memberProps, inviteProps, knowledgeProps, get }
+  return { mounted, route, statusLoad, statusCan, permissionSet, permissionPending, get }
 }
 
 describe('Project wizard people and ready steps', () => {
   test('AC-1 renders member panel with slug and resolved project id', async () => {
     const w = mountWizard(); await flush()
-    expect(w.memberProps?.slug).toBe('pulse'); expect(w.memberProps?.projectId).toBe('p1')
+    expect(w.mounted.one('[data-testid="members-panel"]')?.props['data-slug']).toBe('pulse'); expect(w.mounted.one('[data-testid="members-panel"]')?.props['data-project-id']).toBe('p1')
   })
   test('AC-2 does not render members before project lookup resolves', async () => {
     const w = mountWizard({ delayedProject: true }); expect(w.mounted.one('[data-testid="members-panel"]')).toBeUndefined()
   })
-  test('AC-3 renders invites with slug', async () => { const w = mountWizard(); await flush(); expect(w.inviteProps?.slug).toBe('pulse') })
+  test('AC-3 renders invites with slug', async () => { const w = mountWizard(); await flush(); expect(w.mounted.one('[data-testid="invites-panel"]')?.props['data-slug']).toBe('pulse') })
   test('AC-4 links to create agent when permission is held', async () => { const w = mountWizard({ globalAgent: true }); expect(w.mounted.find('a').some(a => a.props.href === '/agents' && w.mounted.textOf(a).includes('projects.wizard.createAgent'))).toBe(true) })
   test('AC-5 hides create agent link without permission', async () => { const w = mountWizard(); expect(w.mounted.find('a').some(a => a.props.href === '/agents')).toBe(false) })
   test('AC-6 renders people hint', async () => { const w = mountWizard(); expect(w.mounted.text()).toContain('projects.wizard.peopleHint') })
   test('AC-7 does not load status while permissions are pending', async () => { const w = mountWizard({ step: 'ready', permissionPending: true }); await flush(); expect(w.statusLoad).not.toHaveBeenCalled() })
   test('AC-8 loads status once permissions resolve', async () => { const w = mountWizard({ step: 'ready', permissionPending: true }); await flush(); w.permissionPending.value = false; await nextTick(); expect(w.statusLoad).toHaveBeenCalledTimes(1) })
-  test('AC-9 status can callback reads the resolved permission set', async () => { const w = mountWizard({ step: 'ready', permissionPending: true }); await flush(); w.permissionSet.value = new Set(['fleet.repo.read']); w.permissionPending.value = false; await nextTick(); expect(w.statusCan?.('fleet.repo.read')).toBe(true) })
-  test('AC-10 renders one labelled row per setup item', async () => { const w = mountWizard({ step: 'ready', items: [{ key: 'repos', done: true }, { key: 'agents', done: false }] }); const rows = w.mounted.find('[data-testid^="project-ready-"]'); expect(rows).toHaveLength(2); expect(w.mounted.text()).toContain('projects.setup.items.repos'); expect(w.mounted.text()).toContain('projects.setup.items.agents') })
+  test('AC-9 status can callback reads the resolved permission set', async () => { const w = mountWizard({ step: 'ready', permissionPending: true }); await flush(); w.permissionSet.value = new Set(['fleet.repo.read']); w.permissionPending.value = false; await nextTick(); expect(w.statusCan.value?.('fleet.repo.read')).toBe(true) })
+  test('AC-10 renders one labelled row per setup item', async () => { const w = mountWizard({ step: 'ready', items: [{ key: 'repos', done: true }, { key: 'agents', done: false }] }); const reposRow = w.mounted.one('[data-testid="project-ready-repos"]'); const agentsRow = w.mounted.one('[data-testid="project-ready-agents"]'); expect(reposRow).toBeDefined(); expect(agentsRow).toBeDefined(); expect(w.mounted.textOf(reposRow!)).toContain('projects.setup.items.repos'); expect(w.mounted.textOf(agentsRow!)).toContain('projects.setup.items.agents') })
   test('AC-11 shows done state for completed item', async () => { const w = mountWizard({ step: 'ready', items: [{ key: 'repos', done: true }] }); expect(w.mounted.text()).toContain('projects.setup.done') })
   test('AC-12 shows todo state for incomplete item', async () => { const w = mountWizard({ step: 'ready', items: [{ key: 'repos', done: false }] }); expect(w.mounted.text()).toContain('projects.setup.todo') })
-  test('AC-13 renders knowledge card with project slug', async () => { const w = mountWizard({ step: 'ready' }); expect(w.knowledgeProps?.slug).toBe('pulse') })
+  test('AC-13 renders knowledge card with project slug', async () => { const w = mountWizard({ step: 'ready' }); expect(w.mounted.one('[data-testid="knowledge-card"]')?.props['data-slug']).toBe('pulse') })
 })
