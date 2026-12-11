@@ -356,6 +356,31 @@ describe('US-005 — the classic auto-PR chooses a repository and its write cred
       expect(vcsConnectionService.providerFor).toHaveBeenCalledExactlyOnceWith(chosen, 'write');
     });
 
+    /**
+     * B3 (fix round 2): `acme/app#N` matches a record of any host of the same path. When the ticket's identity
+     * no longer resolves — the repository's record was deleted, or the repo was unbound — falling back to the
+     * payload's owner and name would link a PR from another GitLab host, so the retry fails closed instead.
+     */
+    it('B3: an identity that no longer resolves fails closed instead of matching the payload’s owner and name', async () => {
+      const { service, repo, provider, vcsConnectionService } = build({
+        ticket: importedTicket({ externalVcsRepo: 'gitlab:gitlab.example.com/acme/app' }),
+        findForTicket: vi.fn(async () => null),
+        // Another GitLab host of the same path: the record cannot tell the two apart.
+        findForRepo: vi.fn(async () => record({ provider: 'gitlab' })),
+        findOpenPullRequestByBranch: vi.fn(async () => openPr),
+      });
+
+      await expect(service.retryPrLink(intent({ provider: 'gitlab' })))
+        .rejects.toThrow('does not match the recorded PR repository');
+
+      expect(vcsConnectionService.findForTicket)
+        .toHaveBeenCalledExactlyOnceWith(PROJECT.id, 'acme/app#12', 'gitlab:gitlab.example.com/acme/app');
+      expect(vcsConnectionService.findForRepo).not.toHaveBeenCalled();
+      expect(vcsConnectionService.providerFor).not.toHaveBeenCalled();
+      expect(provider.findOpenPullRequestByBranch).not.toHaveBeenCalled();
+      expect(repo.createTicketLink).not.toHaveBeenCalled();
+    });
+
     it('AC-14: a payload naming no repository calls providerFor with the record getFullByProject answers', async () => {
       const legacy = legacyRecord();
       const { service, vcsConnectionService } = build({

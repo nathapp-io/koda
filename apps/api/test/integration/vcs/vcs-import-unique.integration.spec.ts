@@ -321,6 +321,11 @@ describeIntegration('Ticket_projectId_externalVcsId_key migration (US-003)', () 
   });
 
   it('creates the unique index the import relies on', async () => {
+    // B8: this schema stops at the migration before `MIGRATION`, so the row is written through an explicit
+    // select of columns that schema has. Prisma's default `create` answers `INSERT … RETURNING` listing every
+    // column of the CURRENT client — including `Ticket.externalVcsRepo`, added by
+    // 20270112090000_ticket_external_vcs_repo_identity — and Postgres resolves that list while parsing the
+    // statement, before it can raise the unique violation this case asserts.
     const error = await scratch.db.ticket
       .create({
         data: {
@@ -330,6 +335,7 @@ describeIntegration('Ticket_projectId_externalVcsId_key migration (US-003)', () 
           title: 'late duplicate',
           externalVcsId: DUPLICATED_EXTERNAL_ID,
         },
+        select: { id: true, number: true, externalVcsId: true },
       })
       .catch((e: unknown) => e);
 

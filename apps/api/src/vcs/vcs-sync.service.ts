@@ -214,7 +214,9 @@ export class VcsSyncService {
    * identity, and a legacy record is the only one of its project). A repo-bound record imports under its
    * repository's identity, and may adopt the unqualified rows of the same repository only while it is the
    * project's only one for that owner and name — two repositories sharing `owner/name` cannot be told
-   * apart by an unqualified id, and adopting it would skip one of them.
+   * apart by an unqualified id, and adopting it would skip one of them. A legacy record counts in that
+   * check only when its forge differs: a legacy record of another forge names a different repository,
+   * while one of the bound repo's own forge is that repo's unbound predecessor.
    */
   async importIdentity(projectId: string, repo: VcsIdentityRepo): Promise<VcsImportIdentity> {
     const externalVcsRepo = externalVcsRepoFor(repo);
@@ -226,8 +228,14 @@ export class VcsSyncService {
       const otherIdentity = externalVcsRepoFor(other);
       if (otherIdentity === externalVcsRepo) return false;  // this repository's own record
       if (!sameNames(other, bound)) return false;           // names another repository entirely
-      // A record with no binding names the same forge, owner and name: this repository's legacy record.
-      return otherIdentity !== null;
+      if (otherIdentity !== null) return true;              // a bound record: another repository
+      // A legacy record has no bound repository, so it has no identity to compare — but its forge is known.
+      // Under this repository's own forge it is this repository's predecessor (the record the migration left
+      // unbound, or the one the repo-bound record copied its casing from), whose unqualified rows are this
+      // repository's own imports: adopting them is right. Under another forge it names a DIFFERENT
+      // repository that happens to share `owner/name`, and its rows are that repository's — adopting one
+      // would silently skip this repository's issue, which is the bug the identity exists to fix.
+      return other.provider.toLowerCase() !== bound.provider.toLowerCase();
     });
     return { externalVcsRepo, legacyFallback: !sharedName };
   }

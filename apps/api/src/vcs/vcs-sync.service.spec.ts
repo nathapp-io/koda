@@ -592,6 +592,46 @@ describe('VcsSyncService', () => {
       );
     });
 
+    /**
+     * B3 (fix round 2): a LEGACY record has no bound repository, so `externalVcsRepoFor` answers null
+     * for it — but its forge is known. A legacy record of ANOTHER forge (here GitHub) naming the same owner
+     * and name is a different repository, and its `acme/app#N` rows are its own: adopting them would skip this
+     * repository's issue. Only a legacy record of this repository's own forge is its predecessor, whose rows
+     * are this repository's imports.
+     */
+    it('refuses to adopt an unqualified row when a legacy record names the same owner and name on another forge', async () => {
+      const gitlab = bound(
+        { provider: 'gitlab', repoOwner: 'acme', repoName: 'app' },
+        boundRepo({ id: 'repo-gl', provider: 'gitlab', owner: 'acme', name: 'app', host: 'https://gitlab.example.com' }),
+      );
+      mockRepo.findVcsConnectionsByProjectId.mockResolvedValue([
+        makeConnection({ id: 'legacy-gh', provider: 'github', repoOwner: 'acme', repoName: 'app' }),
+        gitlab,
+      ]);
+
+      await service.syncIssue(makeProject(), makeIssue({ number: 5 }), 'polling', gitlab, 'system.vcs.poll-issues');
+
+      expect(mockRepo.findExistingTicketByExternalId).toHaveBeenCalledWith(
+        'proj-1', 'acme/app#5',
+        { externalVcsRepo: 'gitlab:gitlab.example.com/acme/app', legacyFallback: false },
+      );
+    });
+
+    it('adopts them when the legacy record names this repository under its own forge', async () => {
+      mockRepo.findVcsConnectionsByProjectId.mockResolvedValue([
+        // The GitHub legacy record of this very repository: the migration left it unbound, and its rows are
+        // this repository's own imports.
+        makeConnection({ id: 'legacy-gh', provider: 'github', repoOwner: 'ACME', repoName: 'App' }),
+        bound(),
+      ]);
+
+      await service.syncIssue(makeProject(), makeIssue({ number: 5 }), 'polling', bound(), 'system.vcs.poll-issues');
+
+      expect(mockRepo.findExistingTicketByExternalId).toHaveBeenCalledWith(
+        'proj-1', 'acme/app#5', { externalVcsRepo: 'github:github.com/acme/app', legacyFallback: true },
+      );
+    });
+
     it('imports both repositories\' issue #5 of the same owner and name, each under its own identity', async () => {
       const gitlab = bound(
         { provider: 'gitlab', repoOwner: 'acme', repoName: 'app' },

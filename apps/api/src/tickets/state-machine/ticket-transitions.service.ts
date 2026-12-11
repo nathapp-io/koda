@@ -515,12 +515,19 @@ export class TicketTransitionsService {
     // B3: the ticket's own repository identity decides first. The recorded intent carries the forge, owner and
     // name but no host, so it cannot tell two GitLab hosts apart — the ticket can, because its import recorded
     // the identity. The intent's provider/owner/name check below still runs against the record it chose.
+    //
+    // B3 (fix round 2): when the ticket carries an identity that no longer resolves — its repository's record
+    // was deleted, or the repo was unbound — there is nothing the intent could name instead: `owner/name` matches
+    // a record of any host of the same path, so falling back to it would link another repository's PR. Fail
+    // closed, the way a payload that names a repository with no record already does.
     let connection: VcsConnectionDomain | null;
-    const keyed = ticket.externalVcsRepo == null
-      ? null
-      : await vcsService.findForTicket(payload.projectId, ticket.externalVcsId ?? null, ticket.externalVcsRepo);
-    if (keyed !== null) {
-      connection = keyed;
+    if (ticket.externalVcsRepo != null) {
+      connection = await vcsService.findForTicket(
+        payload.projectId, ticket.externalVcsId ?? null, ticket.externalVcsRepo,
+      );
+      if (connection === null) {
+        throw new Error(`VCS connection for ticket ${ticket.id} does not match the recorded PR repository`);
+      }
     } else if (payload.repoOwner !== undefined && payload.repoName !== undefined) {
       connection = await vcsService.findForRepo(payload.projectId, payload.repoOwner, payload.repoName);
       if (connection === null) {
