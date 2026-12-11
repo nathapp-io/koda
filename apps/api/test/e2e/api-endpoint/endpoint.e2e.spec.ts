@@ -34,6 +34,7 @@ import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { resetDb } from '../../helpers/reset-db';
+import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { hashPasswordResetToken } from '../../../src/auth/password-reset/password-reset-token';
 import { FLEET_CFG, IFleetConfig } from '../../../src/config/fleet.config';
 import { SkillsService } from '../../../src/skills/skills.service';
@@ -7449,6 +7450,90 @@ describeIntegration('per-repo issue import routes (US-006)', () => {
   it('refuses a caller without vcs.connection.create with 403', async () => {
     await request(server()).post(`${base}/${world.repoId}`).set({ Authorization: `Bearer ${world.tokens.viewer}` })
       .send({}).expect(403);
+  });
+});
+
+/** US-007: the update and delete halves of the per-repo routes, as a client sees them. */
+describeIntegration('per-repo issue import update and delete routes (US-007)', () => {
+  let app: NathApplication;
+  let db: PrismaClient;
+  let world: FleetHttpWorld;
+  const server = () => app.getHttpServer();
+  const root = () => ({ Authorization: `Bearer ${world.tokens.root}` });
+  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+  const base = '/api/projects/web/vcs/repo-imports';
+  const otherBase = '/api/projects/ops/vcs/repo-imports';
+  const patch = (body: Record<string, unknown>, repoId = world.repoId) =>
+    request(server()).patch(`${base}/${repoId}`).set(root()).send(body);
+  const remove = (repoId = world.repoId) => request(server()).delete(`${base}/${repoId}`).set(root());
+  const recordOf = (repoId = world.repoId) => db.vcsConnection.findUnique({ where: { fleetRepoId: repoId } });
+
+  beforeAll(async () => {
+    await resetDb();
+    app = await bootHttpApp({ registrationEnabled: true, ownerEmail: null });
+    db = fixtureDb(app);
+    world = await seedFleetHttpWorld(server(), db);
+  }, 60_000);
+  afterAll(async () => { await app?.close(); });
+  beforeEach(() => { resetThrottle(app); });
+
+  it('updates the settings of a repo import and answers the record', async () => {
+    await request(server()).post(`${base}/${world.repoId}`).set(root()).send({}).expect(201);
+
+    const updated = data<{ fleetRepoId: string; syncMode: string; allowedAuthors: string[] }>(
+      await patch({ allowedAuthors: ['alice'], syncMode: 'off', pollingIntervalMs: 600000 }).expect(200),
+    );
+
+    expect(updated).toMatchObject({ fleetRepoId: world.repoId, syncMode: 'off', allowedAuthors: ['alice'] });
+    expect(await recordOf()).toMatchObject({ allowedAuthors: '["alice"]', pollingIntervalMs: 600000 });
+  });
+
+  it('refuses an invalid patch body with 400 and a repo without a record with 404', async () => {
+    const before = await recordOf();
+
+    await patch({ pollingIntervalMs: 59999 }).expect(400);
+    await patch({ syncMode: 'webhook' }).expect(400);
+    await request(server()).patch(`${base}/no-such-repo`).set(root()).send({ syncMode: 'off' }).expect(404);
+
+    expect(await recordOf()).toMatchObject({
+      syncMode: before?.syncMode, allowedAuthors: before?.allowedAuthors, pollingIntervalMs: before?.pollingIntervalMs,
+    });
+  });
+
+  it('deletes a repo import, leaves the legacy record, and then answers 404 for both writes', async () => {
+    const legacy = await seedVcsConnection(db, {
+      projectId: world.projectId, provider: 'github', repoOwner: 'acme', repoName: 'legacy', encryptedToken: 'pat',
+      syncMode: 'off', allowedAuthors: '[]', pollingIntervalMs: 60000, webhookSecret: null, isActive: true,
+    });
+
+    await remove().expect(204);
+
+    expect(await recordOf()).toBeNull();
+    expect(await db.vcsConnection.findUnique({ where: { id: legacy.id } })).toMatchObject({ repoName: 'legacy' });
+    await remove().expect(404);
+    await patch({ syncMode: 'off' }).expect(404);
+  });
+
+  it('refuses a foreign repo with 404 for both writes and keeps its record', async () => {
+    const created = data<{ id: string }>(
+      await request(server()).post(`${otherBase}/${world.foreignRepoId}`).set(root()).send({}).expect(201),
+    );
+    await request(server()).post(`${base}/${world.repoId}`).set(root()).send({}).expect(201);
+
+    await request(server()).patch(`${base}/${world.foreignRepoId}`).set(root()).send({ syncMode: 'off' }).expect(404);
+    await request(server()).delete(`${base}/${world.foreignRepoId}`).set(root()).expect(404);
+
+    expect(await db.vcsConnection.findUniqueOrThrow({ where: { id: created.id } })).toMatchObject({ syncMode: 'polling' });
+
+    // Control: the same routes act on this project's own repo.
+    await patch({ syncMode: 'off' }).expect(200);
+    await remove().expect(204);
+  });
+
+  it('refuses a caller without vcs.connection.update or vcs.connection.delete with 403', async () => {
+    await request(server()).patch(`${base}/${world.repoId}`).set(auth(world.tokens.viewer))
+      .send({ syncMode: 'off' }).expect(403);
+    await request(server()).delete(`${base}/${world.repoId}`).set(auth(world.tokens.viewer)).expect(403);
   });
 });
 

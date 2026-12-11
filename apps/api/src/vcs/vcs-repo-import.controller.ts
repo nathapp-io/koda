@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -87,5 +89,72 @@ export class VcsRepoImportController {
     });
     if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
     return JsonResponse.Ok(outcome.result);
+  }
+
+  /**
+   * PATCH /projects/:slug/vcs/repo-imports/:repoId
+   * Change the settings of one of the project's repositories' imports.
+   */
+  @Patch('/:repoId')
+  @Requires('vcs.connection.update')
+  @ApprovalGated()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Update one of the project\'s per-repository issue imports' })
+  @ApiParam({ name: 'slug', required: true, schema: { type: 'string' } })
+  @ApiParam({ name: 'repoId', required: true, schema: { type: 'string' } })
+  @ApiResponse({ status: 200, description: 'The updated repo-bound record', type: RepoImportDto })
+  @ApiResponse({ status: 400, description: 'Invalid settings' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Forbidden - project access and vcs.connection.update required' })
+  @ApiResponse({ status: 404, description: 'Project, repository or import record not found' })
+  async update(
+    @Param('repoId') repoId: string,
+    @Body() dto: RepoImportSettingsDto,
+    @CurrentProject() ctx: ProjectContext,
+  ) {
+    // The preflight runs before the gate, so a refused call opens no approval request; the command
+    // re-checks the same record when it executes (a record deleted and recreated in between answers 404).
+    await this.repoImports.requireRepo(ctx.project.id, repoId);
+    const record = await this.repoImports.requireRecord(ctx.project.id, repoId);
+
+    const outcome = await this.routeGate.run<RepoImportDto>({
+      key: 'vcs.connection.update',
+      variant: VCS_ROUTE_VARIANTS.repoImportUpdate,
+      projectId: ctx.project.id,
+      input: {
+        slug: ctx.project.slug, projectId: ctx.project.id, repoId, connectionId: record.id, settings: dto,
+      },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return JsonResponse.Ok(outcome.result);
+  }
+
+  /**
+   * DELETE /projects/:slug/vcs/repo-imports/:repoId
+   * Delete the issue import of one of the project's repositories; the project's legacy record stays.
+   */
+  @Delete('/:repoId')
+  @Requires('vcs.connection.delete')
+  @ApprovalGated()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Delete one of the project\'s per-repository issue imports' })
+  @ApiParam({ name: 'slug', required: true, schema: { type: 'string' } })
+  @ApiParam({ name: 'repoId', required: true, schema: { type: 'string' } })
+  @ApiResponse({ status: 204, description: 'The record was deleted' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Forbidden - project access and vcs.connection.delete required' })
+  @ApiResponse({ status: 404, description: 'Project, repository or import record not found' })
+  async remove(@Param('repoId') repoId: string, @CurrentProject() ctx: ProjectContext): Promise<void> {
+    await this.repoImports.requireRepo(ctx.project.id, repoId);
+    const record = await this.repoImports.requireRecord(ctx.project.id, repoId);
+
+    const outcome = await this.routeGate.run<null>({
+      key: 'vcs.connection.delete',
+      variant: VCS_ROUTE_VARIANTS.repoImportDelete,
+      projectId: ctx.project.id,
+      input: { slug: ctx.project.slug, projectId: ctx.project.id, repoId, connectionId: record.id },
+    });
+    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
+    return undefined;
   }
 }

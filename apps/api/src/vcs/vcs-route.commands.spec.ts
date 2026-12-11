@@ -18,7 +18,11 @@ describe('VcsRouteCommands', () => {
       update: vi.fn().mockResolvedValue({ id: 'c1', syncMode: 'polling' }),
       rotateWebhookSecret: vi.fn().mockResolvedValue({ webhookSecret: secret }),
     };
-    const repoImports = { create: vi.fn().mockResolvedValue({ id: 'ri1', fleetRepoId: 'repo1' }) };
+    const repoImports = {
+      create: vi.fn().mockResolvedValue({ id: 'ri1', fleetRepoId: 'repo1' }),
+      update: vi.fn().mockResolvedValue({ id: 'ri1', fleetRepoId: 'repo1', syncMode: 'off' }),
+      delete: vi.fn().mockResolvedValue(undefined),
+    };
     const config: IVcsConfig = { encryptionKey: 'k1', defaultPollingIntervalMs: 300000, githubApiUrl: '', gitlabApiUrl: '' };
     const loader = { forContext: vi.fn().mockResolvedValue({ id: 'a1' }) };
     const apply = vi.fn().mockResolvedValue({ issuesSynced: 1 });
@@ -283,5 +287,82 @@ describe('VcsRouteCommands', () => {
     for (const value of [null, {}, { slug: 's', projectId: 'p1' }]) {
       expect(() => command.parse(value)).toThrow(ValidationAppException);
     }
+  });
+
+  it('US-007: registers the per-repo update and delete variants beside the legacy ones, without a redeem', () => {
+    const { registry } = build();
+
+    const update = registry.get('vcs.connection.update', VCS_ROUTE_VARIANTS.repoImportUpdate);
+    const remove = registry.get('vcs.connection.delete', VCS_ROUTE_VARIANTS.repoImportDelete);
+
+    expect(VCS_ROUTE_VARIANTS.repoImportUpdate).toBe('rest:vcs.repo-import.update');
+    expect(VCS_ROUTE_VARIANTS.repoImportDelete).toBe('rest:vcs.repo-import.delete');
+    expect(update).toMatchObject({ key: 'vcs.connection.update', variant: 'rest:vcs.repo-import.update' });
+    expect(remove).toMatchObject({ key: 'vcs.connection.delete', variant: 'rest:vcs.repo-import.delete' });
+    // Neither carries a secret, so an approved request executes the command itself.
+    expect(update?.redeem).toBeUndefined();
+    expect(remove?.redeem).toBeUndefined();
+    // The legacy commands stay registered.
+    expect(registry.get('vcs.connection.update', VCS_ROUTE_VARIANTS.update)).toBeDefined();
+    expect(registry.get('vcs.connection.delete', VCS_ROUTE_VARIANTS.delete)).toBeDefined();
+  });
+
+  it('US-007: the per-repo update runs with the pinned record and the parsed settings', async () => {
+    const { registry, repoImports } = build();
+    const command = registry.get('vcs.connection.update', VCS_ROUTE_VARIANTS.repoImportUpdate);
+    if (!command) throw new Error('Missing repo-import update command');
+
+    const input = command.parse({
+      slug: 's', projectId: 'p1', repoId: 'repo1', connectionId: 'ri1',
+      settings: { allowedAuthors: ['alice'], token: 'discard' },
+    });
+
+    expect(input).toEqual({
+      slug: 's', projectId: 'p1', repoId: 'repo1', connectionId: 'ri1', settings: { allowedAuthors: ['alice'] },
+    });
+    expect(await command.execute(input)).toEqual({ id: 'ri1', fleetRepoId: 'repo1', syncMode: 'off' });
+    expect(repoImports.update).toHaveBeenCalledExactlyOnceWith('p1', 'repo1', input.settings, 'ri1');
+  });
+
+  it('US-007: the per-repo delete runs with the pinned record and returns null', async () => {
+    const { registry, repoImports } = build();
+    const command = registry.get('vcs.connection.delete', VCS_ROUTE_VARIANTS.repoImportDelete);
+    if (!command) throw new Error('Missing repo-import delete command');
+
+    const input = command.parse({ slug: 's', projectId: 'p1', repoId: 'repo1', connectionId: 'ri1', body: 'ignored' });
+
+    expect(input).toEqual({ slug: 's', projectId: 'p1', repoId: 'repo1', connectionId: 'ri1' });
+    expect(await command.execute(input)).toBeNull();
+    expect(repoImports.delete).toHaveBeenCalledExactlyOnceWith('p1', 'repo1', 'ri1');
+    expect(command.toResult).toBeUndefined();
+  });
+
+  it('US-007: both per-repo commands refuse an input without a pinned record or repo', () => {
+    const { registry } = build();
+
+    for (const variant of [VCS_ROUTE_VARIANTS.repoImportUpdate, VCS_ROUTE_VARIANTS.repoImportDelete]) {
+      const key = variant === VCS_ROUTE_VARIANTS.repoImportUpdate ? 'vcs.connection.update' : 'vcs.connection.delete';
+      const command = registry.get(key, variant);
+      if (!command) throw new Error(`Missing repo-import command ${variant}`);
+      for (const value of [
+        null, [], {}, { slug: 's', projectId: 'p1', repoId: 'repo1' },
+        { slug: 's', projectId: 'p1', repoId: 'repo1', connectionId: '' },
+      ]) {
+        expect(() => command.parse(value)).toThrow(ValidationAppException);
+      }
+    }
+  });
+
+  it('US-007: an out-of-bounds patch body is refused before it reaches the service', () => {
+    const { registry, repoImports } = build();
+    const command = registry.get('vcs.connection.update', VCS_ROUTE_VARIANTS.repoImportUpdate);
+    if (!command) throw new Error('Missing repo-import update command');
+
+    for (const settings of [{ syncMode: 'webhook' }, { pollingIntervalMs: 59999 }, { pollingIntervalMs: 86400001 }]) {
+      expect(() => command.parse({
+        slug: 's', projectId: 'p1', repoId: 'repo1', connectionId: 'ri1', settings,
+      })).toThrow(ValidationAppException);
+    }
+    expect(repoImports.update).not.toHaveBeenCalled();
   });
 });

@@ -22,7 +22,7 @@ import { TestConnectionResultDto } from './dto/test-connection-result.dto';
 import { RepoImportSettingsDto, type RepoImportDto } from './dto/repo-import.dto';
 import { VcsRepoImportService } from './vcs-repo-import.service';
 
-export const VCS_ROUTE_VARIANTS = { create: 'rest:vcs.create', update: 'rest:vcs.update', delete: 'rest:vcs.delete', test: 'rest:vcs.test', rotateWebhookSecret: 'rest:vcs.rotate-webhook-secret', syncIssue: 'rest:vcs.sync-issue', syncAll: 'rest:vcs.sync-all', syncPr: 'rest:vcs.sync-pr', repoImportCreate: 'rest:vcs.repo-import.create' } as const;
+export const VCS_ROUTE_VARIANTS = { create: 'rest:vcs.create', update: 'rest:vcs.update', delete: 'rest:vcs.delete', test: 'rest:vcs.test', rotateWebhookSecret: 'rest:vcs.rotate-webhook-secret', syncIssue: 'rest:vcs.sync-issue', syncAll: 'rest:vcs.sync-all', syncPr: 'rest:vcs.sync-pr', repoImportCreate: 'rest:vcs.repo-import.create', repoImportUpdate: 'rest:vcs.repo-import.update', repoImportDelete: 'rest:vcs.repo-import.delete' } as const;
 
 /** What a gated update/rotate call pins: the connection the handler read before the gate. */
 interface ConnectionPinned { slug: string; projectId: string; connectionId: string }
@@ -31,6 +31,11 @@ interface UpdateVcsInput extends ConnectionPinned { patch: UpdateVcsConnectionDt
 
 /** US-006: the repo-bound record a per-repo create writes, and the settings it carries. */
 interface RepoImportCreateInput { slug: string; projectId: string; repoId: string; settings: RepoImportSettingsDto }
+
+/** US-007: a per-repo write pins the record the handler read, beside the repo it belongs to. */
+interface RepoImportPinned extends ConnectionPinned { repoId: string }
+
+interface RepoImportUpdateInput extends RepoImportPinned { settings: RepoImportSettingsDto }
 
 @Injectable()
 export class VcsRouteCommands implements OnModuleInit {
@@ -148,6 +153,26 @@ export class VcsRouteCommands implements OnModuleInit {
         return { slug, projectId, repoId, settings: parseBody(RepoImportSettingsDto, source.settings ?? {}) };
       },
       run: (_principal, input) => this.repoImports.create(input.projectId, input.repoId, input.settings),
+    }, this.loader));
+    // US-007: the per-repo update and delete store no secret either, so neither carries a `redeem`: an
+    // approved request executes the command itself, which re-reads the pinned record.
+    this.commands.register(routeCommand<RepoImportUpdateInput, RepoImportDto>({
+      key: 'vcs.connection.update', variant: VCS_ROUTE_VARIANTS.repoImportUpdate,
+      parse: (input) => {
+        const { slug, projectId, repoId, connectionId } = parseRouteInput(input, ['slug', 'projectId', 'repoId', 'connectionId']);
+        const source = input as Record<string, unknown>;
+        return { slug, projectId, repoId, connectionId, settings: parseBody(RepoImportSettingsDto, source.settings ?? {}) };
+      },
+      run: (_principal, input) =>
+        this.repoImports.update(input.projectId, input.repoId, input.settings, input.connectionId),
+    }, this.loader));
+    this.commands.register(routeCommand<RepoImportPinned, null>({
+      key: 'vcs.connection.delete', variant: VCS_ROUTE_VARIANTS.repoImportDelete,
+      parse: (input) => parseRouteInput(input, ['slug', 'projectId', 'repoId', 'connectionId']),
+      run: async (_principal, input) => {
+        await this.repoImports.delete(input.projectId, input.repoId, input.connectionId);
+        return null;
+      },
     }, this.loader));
     this.commands.register(routeCommand<{ projectId: string }, TestConnectionResultDto>({
       key: 'vcs.connection.test', variant: VCS_ROUTE_VARIANTS.test,
