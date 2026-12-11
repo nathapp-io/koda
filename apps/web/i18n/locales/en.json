@@ -1890,6 +1890,7 @@
       "tabs": { "grid": "Credentials", "profiles": "Profiles" },
       "grid": {
         "provider": "Provider", "unreadable": "Capabilities unreadable", "expires": "until {date}", "renew": "Renew the login on {runner}",
+        "lastReported": "Last reported", "neverReported": "Never reported", "asReported": "As reported",
         "koda": "Koda keys", "vaultOff": "Vault off"
       },
       "state": {
@@ -1991,6 +1992,7 @@
         "protocol": "{name}",
         "credential": "{provider}: {kind}",
         "credentialExpires": "{provider}: {kind} until {expires}",
+        "credentialExpiring": "{provider}: {kind} expires soon until {expires}",
         "credentialExpired": "{provider}: {kind}, expired {expires}",
         "kind": {
           "api-key": "API key",

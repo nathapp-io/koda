@@ -1890,6 +1890,7 @@
       "tabs": { "grid": "凭据", "profiles": "配置档" },
       "grid": {
         "provider": "提供商", "unreadable": "能力信息无法读取", "expires": "至 {date}", "renew": "在 {runner} 上续期登录",
+        "lastReported": "最后报告", "neverReported": "从未报告", "asReported": "报告时状态",
         "koda": "koda 密钥", "vaultOff": "密钥库未启用"
       },
       "state": {
@@ -1991,6 +1992,7 @@
         "protocol": "{name}",
         "credential": "{provider}：{kind}",
         "credentialExpires": "{provider}：{kind}，有效期至 {expires}",
+        "credentialExpiring": "{provider}：{kind} 即将到期（{expires}）",
         "credentialExpired": "{provider}：{kind}，已于 {expires} 过期",
         "kind": {
           "api-key": "API 密钥",

@@ -128,7 +128,7 @@ onBeforeUnmount(polling.stop)
               </div>
             </TableCell>
             <TableCell>{{ runner.capacity }}</TableCell>
-            <TableCell><FleetRunnerCapabilityChips :capabilities="runner.capabilities" /></TableCell>
+            <TableCell><FleetRunnerCapabilityChips :capabilities="runner.capabilities" :now="now" /></TableCell>
             <TableCell><FleetAge :iso="runner.lastSeenAt" :now="now" mode="ago" /></TableCell>
             <TableCell>
               <FleetAge v-if="runner.online" :iso="runner.bootedAt" :now="now" mode="duration" />

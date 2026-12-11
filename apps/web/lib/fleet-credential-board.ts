@@ -10,7 +10,7 @@ export interface BoardProfileCell { present: boolean; needs?: BoardProfileNeeds;
  * `providerVault` is the runner's `providerVault` capability (C10 US-007): false means the machine
  * does not serve koda-held keys through nax's exec helper, which the board marks "vault off".
  */
-export interface BoardRunner { id: string; name: string; enabled: boolean; online: boolean; readable: boolean; providerVault: boolean }
+export interface BoardRunner { id: string; name: string; enabled: boolean; online: boolean; readable: boolean; providerVault: boolean; lastSeenAt: string | null }
 /** One active GLOBAL key koda holds (C10 US-007): metadata only, never the key. */
 export interface KodaKey { providerId: string; name: string; last4: string; updatedAt: string }
 export interface CredentialBoard {

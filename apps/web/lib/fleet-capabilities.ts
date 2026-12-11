@@ -2,6 +2,8 @@ import type { FleetCredential } from '~/lib/fleet-types'
 
 export type ChipTone = 'ok' | 'warn' | 'bad'
 
+export const CREDENTIAL_EXPIRY_WARN_DAYS = 7
+
 /** How nax serves a provider; each code has a label under fleet.runners.chip.kind. */
 export const CREDENTIAL_KINDS = ['api-key', 'oauth', 'exec', 'ambient', 'none'] as const
 export type CredentialKind = (typeof CREDENTIAL_KINDS)[number]
@@ -40,7 +42,7 @@ function credentialKind(c: Pick<FleetCredential, 'stored' | 'exec' | 'ambient'>)
   return c.ambient ? 'ambient' : 'none'
 }
 
-function credentialChip(raw: unknown): CapabilityChip[] {
+function credentialChip(raw: unknown, now: Date): CapabilityChip[] {
   if (!isObj(raw)) return []
   const provider = str(raw.providerId)
   if (!provider || typeof raw.available !== 'boolean') return []
@@ -52,10 +54,15 @@ function credentialChip(raw: unknown): CapabilityChip[] {
   })
   const expires = stored ? str(stored.expires) : undefined
   const expired = stored?.expired === true
-  const tone: ChipTone = !raw.available ? 'bad' : expired ? 'warn' : 'ok'
+  const expiryTime = expires ? Date.parse(expires) : Number.NaN
+  const expiringSoon = raw.available === true && kind === 'oauth' && !expired && Number.isFinite(expiryTime)
+    && expiryTime <= now.getTime() + CREDENTIAL_EXPIRY_WARN_DAYS * 24 * 60 * 60 * 1000
+  const tone: ChipTone = !raw.available ? 'bad' : expired || expiringSoon ? 'warn' : 'ok'
   if (!expires) return [{ id: `credential:${provider}`, key: 'fleet.runners.chip.credential', params: { provider, kind }, tone }]
   // An expired credential says so in words, not only by the chip's tone (review 4b).
-  const key = expired ? 'fleet.runners.chip.credentialExpired' : 'fleet.runners.chip.credentialExpires'
+  const key = expired
+    ? 'fleet.runners.chip.credentialExpired'
+    : expiringSoon ? 'fleet.runners.chip.credentialExpiring' : 'fleet.runners.chip.credentialExpires'
   return [{ id: `credential:${provider}`, key, params: { provider, kind, expires: expires.slice(0, 10) }, tone }]
 }
 
@@ -64,13 +71,13 @@ function credentialChip(raw: unknown): CapabilityChip[] {
  * protocols, credential kinds and expiry). The wire type is an untyped object, so every
  * field is checked; anything malformed yields no chip rather than a crash.
  */
-export function capabilityChips(capabilities: unknown): CapabilityChip[] {
+export function capabilityChips(capabilities: unknown, now: Date = new Date()): CapabilityChip[] {
   if (!isObj(capabilities)) return []
   const credentials = Array.isArray(capabilities.credentials) ? capabilities.credentials : []
   return [
     ...sandboxChip(capabilities.sandbox),
     ...protocolChips(capabilities.nax),
-    ...credentials.flatMap(credentialChip),
+    ...credentials.flatMap((credential) => credentialChip(credential, now)),
   ]
 }
 
