@@ -26,10 +26,8 @@ jest.mock('conf', () => {
 
 // Mock generated API client
 jest.mock('../generated', () => ({
-  vcsControllerCreateConnection: jest.fn(),
   vcsControllerGetConnection: jest.fn(),
   vcsControllerDeleteConnection: jest.fn(),
-  vcsControllerUpdateConnection: jest.fn(),
   vcsControllerRotateWebhookSecret: jest.fn(),
   vcsControllerTestConnection: jest.fn(),
   vcsControllerSyncAll: jest.fn(),
@@ -60,14 +58,21 @@ jest.mock('../config', () => ({
 import { Command } from 'commander';
 import { vcsCommand } from './vcs';
 import {
-  vcsControllerCreateConnection,
   vcsControllerGetConnection,
   vcsControllerDeleteConnection,
-  vcsControllerUpdateConnection,
   vcsControllerRotateWebhookSecret,
 } from '../generated';
 
 describe('vcsCommand', () => {
+  it('does not expose the removed connect or update commands', () => {
+    const program = new Command();
+    vcsCommand(program);
+    const vcs = program.commands.find((cmd) => cmd.name() === 'vcs');
+
+    expect(vcs?.commands.map((cmd) => cmd.name())).not.toContain('connect');
+    expect(vcs?.commands.map((cmd) => cmd.name())).not.toContain('update');
+  });
+
   let program: Command;
   let exitSpy: jest.SpyInstance;
   let logSpy: jest.SpyInstance;
@@ -94,315 +99,12 @@ describe('vcsCommand', () => {
     errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
 
     jest.clearAllMocks();
-    (vcsControllerCreateConnection as jest.Mock).mockReset();
     (vcsControllerGetConnection as jest.Mock).mockReset();
     (vcsControllerDeleteConnection as jest.Mock).mockReset();
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
-  });
-
-  describe('vcs connect', () => {
-    it('connects with required flags and prints connection info', async () => {
-      mockData.projectSlug = 'my-project';
-
-      const mockConnection = {
-        id: 'conn-1',
-        projectId: 'proj-1',
-        provider: 'github',
-        repoOwner: 'octocat',
-        repoName: 'Hello-World',
-        syncMode: 'polling',
-        allowedAuthors: [],
-        pollingIntervalMs: 3600000,
-        isActive: true,
-        createdAt: new Date('2026-04-06T10:00:00Z'),
-        updatedAt: new Date('2026-04-06T10:00:00Z'),
-      };
-
-      (vcsControllerCreateConnection as jest.Mock).mockResolvedValue({
-        ret: 0,
-        data: mockConnection,
-      });
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const connectCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'connect');
-
-      await connectCmd?.parseAsync([
-        'node',
-        'test',
-        '--provider',
-        'github',
-        '--owner',
-        'octocat',
-        '--repo',
-        'Hello-World',
-        '--token',
-        'gh_test_token_1234567890',
-        '--sync-mode',
-        'polling',
-      ]);
-
-      expect(vcsControllerCreateConnection).toHaveBeenCalled();
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('github'));
-    });
-
-    it('outputs JSON with --json flag', async () => {
-      mockData.projectSlug = 'my-project';
-
-      const mockConnection = {
-        id: 'conn-1',
-        projectId: 'proj-1',
-        provider: 'github',
-        repoOwner: 'octocat',
-        repoName: 'Hello-World',
-        syncMode: 'polling',
-        allowedAuthors: [],
-        pollingIntervalMs: 3600000,
-        isActive: true,
-        createdAt: new Date('2026-04-06T10:00:00Z'),
-        updatedAt: new Date('2026-04-06T10:00:00Z'),
-      };
-
-      (vcsControllerCreateConnection as jest.Mock).mockResolvedValue({
-        ret: 0,
-        data: mockConnection,
-      });
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const connectCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'connect');
-
-      await connectCmd?.parseAsync([
-        'node',
-        'test',
-        '--provider',
-        'github',
-        '--owner',
-        'octocat',
-        '--repo',
-        'Hello-World',
-        '--token',
-        'gh_test_token_1234567890',
-        '--sync-mode',
-        'polling',
-        '--json',
-      ]);
-
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('"provider"'));
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('"repoOwner"'));
-    });
-
-    it('resolves project slug from local config if not provided', async () => {
-      mockData.projectSlug = 'my-project';
-
-      const mockConnection = {
-        id: 'conn-1',
-        projectId: 'proj-1',
-        provider: 'github',
-        repoOwner: 'octocat',
-        repoName: 'Hello-World',
-        syncMode: 'polling',
-        allowedAuthors: [],
-        pollingIntervalMs: 3600000,
-        isActive: true,
-        createdAt: new Date('2026-04-06T10:00:00Z'),
-        updatedAt: new Date('2026-04-06T10:00:00Z'),
-      };
-
-      (vcsControllerCreateConnection as jest.Mock).mockResolvedValue({
-        ret: 0,
-        data: mockConnection,
-      });
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const connectCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'connect');
-
-      await connectCmd?.parseAsync([
-        'node',
-        'test',
-        '--provider',
-        'github',
-        '--owner',
-        'octocat',
-        '--repo',
-        'Hello-World',
-        '--token',
-        'gh_test_token_1234567890',
-        '--sync-mode',
-        'polling',
-      ]);
-
-      expect(vcsControllerCreateConnection).toHaveBeenCalledWith(
-        expect.objectContaining({ path: expect.objectContaining({ slug: 'my-project' })})
-      );
-    });
-
-    it('resolves project slug from --project flag', async () => {
-      const mockConnection = {
-        id: 'conn-1',
-        projectId: 'proj-1',
-        provider: 'github',
-        repoOwner: 'octocat',
-        repoName: 'Hello-World',
-        syncMode: 'polling',
-        allowedAuthors: [],
-        pollingIntervalMs: 3600000,
-        isActive: true,
-        createdAt: new Date('2026-04-06T10:00:00Z'),
-        updatedAt: new Date('2026-04-06T10:00:00Z'),
-      };
-
-      (vcsControllerCreateConnection as jest.Mock).mockResolvedValue({
-        ret: 0,
-        data: mockConnection,
-      });
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const connectCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'connect');
-
-      await connectCmd?.parseAsync([
-        'node',
-        'test',
-        '--project',
-        'another-project',
-        '--provider',
-        'github',
-        '--owner',
-        'octocat',
-        '--repo',
-        'Hello-World',
-        '--token',
-        'gh_test_token_1234567890',
-        '--sync-mode',
-        'polling',
-      ]);
-
-      expect(vcsControllerCreateConnection).toHaveBeenCalledWith(
-        expect.objectContaining({ path: expect.objectContaining({ slug: 'another-project' })})
-      );
-    });
-
-    it('exits 2 when API key is not configured', async () => {
-      mockData.apiKey = '';
-      mockData.apiUrl = '';
-      mockData.projectSlug = 'my-project';
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const connectCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'connect');
-
-      await connectCmd?.parseAsync([
-        'node',
-        'test',
-        '--provider',
-        'github',
-        '--owner',
-        'octocat',
-        '--repo',
-        'Hello-World',
-        '--token',
-        'gh_test_token_1234567890',
-        '--sync-mode',
-        'polling',
-      ]);
-
-      expect(exitSpy).toHaveBeenCalledWith(2);
-    });
-
-    it('handles network errors and exits with code 1', async () => {
-      mockData.projectSlug = 'my-project';
-
-      const mockError = new Error('Network error');
-      (mockError as any).response = { status: 500 };
-
-      (vcsControllerCreateConnection as jest.Mock).mockRejectedValue(mockError);
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const connectCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'connect');
-
-      await connectCmd?.parseAsync([
-        'node',
-        'test',
-        '--provider',
-        'github',
-        '--owner',
-        'octocat',
-        '--repo',
-        'Hello-World',
-        '--token',
-        'gh_test_token_1234567890',
-        '--sync-mode',
-        'polling',
-      ]);
-
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(errorSpy).toHaveBeenCalled();
-    });
-
-    it('exits 3 when required flags are missing', async () => {
-      mockData.projectSlug = 'my-project';
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const connectCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'connect');
-
-      await connectCmd?.parseAsync([
-        'node',
-        'test',
-        '--provider',
-        'github',
-        // Missing --owner, --repo, --token
-      ]);
-
-      expect(exitSpy).toHaveBeenCalledWith(3);
-      expect(errorSpy).toHaveBeenCalled();
-    });
-
-    it('takes the token from KODA_VCS_TOKEN when --token is absent', async () => {
-      mockData.projectSlug = 'my-project';
-      process.env.KODA_VCS_TOKEN = 'env_token_1234567890';
-      (vcsControllerCreateConnection as jest.Mock).mockResolvedValue({
-        ret: 0,
-        data: { id: 'conn-1', provider: 'github', repoOwner: 'o', repoName: 'r', syncMode: 'off', isActive: true },
-      });
-      const connectCmd = program.commands.find((c) => c.name() === 'vcs')?.commands.find((c) => c.name() === 'connect');
-
-      try {
-        await connectCmd?.parseAsync(['node', 'test', '--provider', 'github', '--owner', 'o', '--repo', 'r']);
-      } finally {
-        delete process.env.KODA_VCS_TOKEN;
-      }
-
-      expect(vcsControllerCreateConnection).toHaveBeenCalledWith(
-        expect.objectContaining({ body: expect.objectContaining({ token: 'env_token_1234567890' }) }),
-      );
-    });
-
-    it('warns on stderr when the token is passed as a literal', async () => {
-      mockData.projectSlug = 'my-project';
-      const stderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
-      (vcsControllerCreateConnection as jest.Mock).mockResolvedValue({
-        ret: 0,
-        data: { id: 'conn-1', provider: 'github', repoOwner: 'o', repoName: 'r', syncMode: 'off', isActive: true },
-      });
-      const connectCmd = program.commands.find((c) => c.name() === 'vcs')?.commands.find((c) => c.name() === 'connect');
-
-      await connectCmd?.parseAsync(['node', 'test', '--provider', 'github', '--owner', 'o', '--repo', 'r', '--token', 'ghp_literal_123456']);
-
-      expect(stderrSpy).toHaveBeenCalledWith(expect.stringContaining('Warning: --token'));
-      expect(vcsControllerCreateConnection).toHaveBeenCalledWith(
-        expect.objectContaining({ body: expect.objectContaining({ token: 'ghp_literal_123456' }) }),
-      );
-    });
-
-    it('exits 3 when no token comes from the flag or the environment', async () => {
-      delete process.env.KODA_VCS_TOKEN;
-      const connectCmd = program.commands.find((c) => c.name() === 'vcs')?.commands.find((c) => c.name() === 'connect');
-
-      await connectCmd?.parseAsync(['node', 'test', '--provider', 'github', '--owner', 'o', '--repo', 'r']);
-
-      expect(exitSpy).toHaveBeenCalledWith(3);
-      expect(vcsControllerCreateConnection).not.toHaveBeenCalled();
-    });
   });
 
   describe('vcs status', () => {
@@ -700,33 +402,6 @@ describe('vcsCommand', () => {
   });
 
   describe('Slice 4: webhook secret output', () => {
-    it('connect prints the webhook secret once', async () => {
-      mockData.projectSlug = 'my-project';
-      (vcsControllerCreateConnection as jest.Mock).mockResolvedValue({
-        ret: 0,
-        data: { provider: 'github', repoOwner: 'o', repoName: 'r', syncMode: 'webhook', webhookSecret: 'a'.repeat(32) },
-      });
-      const connect = program.commands.find((c) => c.name() === 'vcs')?.commands.find((c) => c.name() === 'connect');
-
-      await connect?.parseAsync(['node', 'test', '--provider', 'github', '--owner', 'o', '--repo', 'r', '--token', 'ghp_1234567890']);
-
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('a'.repeat(32)));
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('shown once'));
-    });
-
-    it('connect does not print a secret for a polling-only GitLab connection', async () => {
-      mockData.projectSlug = 'my-project';
-      (vcsControllerCreateConnection as jest.Mock).mockResolvedValue({
-        ret: 0,
-        data: { provider: 'gitlab', repoOwner: 'g', repoName: 'r', syncMode: 'polling', webhookSecret: 'e'.repeat(32) },
-      });
-      const connect = program.commands.find((c) => c.name() === 'vcs')?.commands.find((c) => c.name() === 'connect');
-
-      await connect?.parseAsync(['node', 'test', '--provider', 'gitlab', '--owner', 'g', '--repo', 'r', '--token', 'glpat-x']);
-
-      expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining('e'.repeat(32)));
-    });
-
     it('rotate-secret prints the new secret', async () => {
       mockData.projectSlug = 'my-project';
       (vcsControllerRotateWebhookSecret as jest.Mock).mockResolvedValue({ ret: 0, data: { webhookSecret: 'b'.repeat(32) } });
@@ -747,16 +422,6 @@ describe('vcsCommand', () => {
       await rotate?.parseAsync(['node', 'test', '--json']);
 
       expect(logSpy).toHaveBeenCalledWith(JSON.stringify({ webhookSecret: 'c'.repeat(32) }, null, 2));
-    });
-
-    it('update prints a secret the API generated', async () => {
-      mockData.projectSlug = 'my-project';
-      (vcsControllerUpdateConnection as jest.Mock).mockResolvedValue({ ret: 0, data: { syncMode: 'webhook', webhookSecret: 'd'.repeat(32) } });
-      const update = program.commands.find((c) => c.name() === 'vcs')?.commands.find((c) => c.name() === 'update');
-
-      await update?.parseAsync(['node', 'test', '--sync-mode', 'webhook']);
-
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('d'.repeat(32)));
     });
   });
 });
