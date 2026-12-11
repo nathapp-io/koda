@@ -7,7 +7,8 @@
       <p class="text-sm text-muted-foreground">{{ t('fleet.repos.form.hint') }}</p>
 
       <form class="space-y-4" @submit="onSubmit">
-        <FormField v-slot="{ componentField }" name="projectSlug">
+        <!-- A fixed project (the project Repositories page) leaves no choice to make. -->
+        <FormField v-if="!projectSlug" v-slot="{ componentField }" name="projectSlug">
           <FormItem>
             <FormLabel>{{ t('fleet.repos.form.project') }}</FormLabel>
             <FormControl>
@@ -27,21 +28,45 @@
           </FormItem>
         </FormField>
 
-        <FormField v-slot="{ componentField }" name="owner">
-          <FormItem>
-            <FormLabel>{{ t('fleet.repos.form.owner') }}</FormLabel>
-            <FormControl><Input v-bind="componentField" /></FormControl>
+        <!-- GitHub: the picker replaces the typed owner and name, and the loading line replaces both. -->
+        <p v-if="pickerLoading" class="text-sm text-muted-foreground" data-testid="fleet-repo-picker-loading">
+          {{ t('fleet.repos.picker.loading') }}
+        </p>
+
+        <FormField v-else-if="pickerShown" name="owner">
+          <div class="space-y-2">
+            <RepoPicker
+              :listing="availableRepos.listing.value as FleetAvailableRepos"
+              :selected="selectedRepo"
+              @select="pickRepo"
+              @refresh="availableRepos.load({ refresh: true })"
+              @manual="manualEntry()"
+            />
             <FormMessage />
-          </FormItem>
+          </div>
         </FormField>
 
-        <FormField v-slot="{ componentField }" name="name">
-          <FormItem>
-            <FormLabel>{{ t('fleet.repos.form.name') }}</FormLabel>
-            <FormControl><Input v-bind="componentField" /></FormControl>
-            <FormMessage />
-          </FormItem>
-        </FormField>
+        <p v-if="listingUnavailable" class="text-sm text-muted-foreground" data-testid="fleet-repo-picker-unavailable">
+          {{ t('fleet.repos.picker.unavailable') }}
+        </p>
+
+        <template v-if="typedEntry">
+          <FormField v-slot="{ componentField }" name="owner">
+            <FormItem>
+              <FormLabel>{{ t('fleet.repos.form.owner') }}</FormLabel>
+              <FormControl><Input v-bind="componentField" data-testid="fleet-repo-owner" /></FormControl>
+              <FormMessage />
+            </FormItem>
+          </FormField>
+
+          <FormField v-slot="{ componentField }" name="name">
+            <FormItem>
+              <FormLabel>{{ t('fleet.repos.form.name') }}</FormLabel>
+              <FormControl><Input v-bind="componentField" data-testid="fleet-repo-name" /></FormControl>
+              <FormMessage />
+            </FormItem>
+          </FormField>
+        </template>
 
         <!-- GitLab registration only: the API refuses these fields on a GitHub body. -->
         <template v-if="formValues.provider === 'gitlab'">
@@ -114,11 +139,13 @@ import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
+import { useAvailableRepos } from '~/composables/useAvailableRepos'
+import RepoPicker from '~/components/fleet/RepoPicker.vue'
 import { REPO_NAME_PATTERN, REPO_OWNER_PATTERN } from '~/lib/fleet-validation'
 import type { ProjectOption } from '~/composables/useFleetRepos'
-import type { FleetRepo, NewFleetRepo } from '~/lib/fleet-types'
+import type { FleetAvailableRepos, FleetRepo, NewFleetRepo } from '~/lib/fleet-types'
 
-const props = defineProps<{ open: boolean; projects: ProjectOption[] }>()
+const props = defineProps<{ open: boolean; projects: ProjectOption[]; projectSlug?: string }>()
 
 const emit = defineEmits<{
   (e: 'update:open', value: boolean): void
@@ -128,6 +155,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const toast = useAppToast()
 const { create } = useFleetRepos()
+/** US-003: the reachable-repo listing, read once per open (and again on Refresh). */
+const availableRepos = useAvailableRepos()
 
 const projectOptions = computed(() => props.projects.map((p) => ({ value: p.slug, label: `${p.name} (${p.slug})` })))
 const providerOptions = computed(() => [
@@ -138,26 +167,98 @@ const providerOptions = computed(() => [
 const formSchema = toTypedSchema(z.object({
   projectSlug: z.string().min(1, t('fleet.validation.required')),
   provider: z.enum(['github', 'gitlab']),
-  owner: z.string().trim().regex(REPO_OWNER_PATTERN, t('fleet.validation.ownerInvalid')),
-  name: z.string().trim().regex(REPO_NAME_PATTERN, t('fleet.validation.nameInvalid')),
+  /**
+   * Where `owner` and `name` come from: the picker fills them for a GitHub repo, a person types them
+   * otherwise. It is a form value (not a component flag) so the schema below stays the single
+   * validator and `resetForm` restores it with the rest of the draft.
+   */
+  entry: z.enum(['picker', 'manual']),
+  owner: z.string().trim(),
+  name: z.string().trim(),
   host: z.string().trim(),
   readToken: z.string(),
   writeToken: z.string(),
   confirmBotAccount: z.boolean(),
 }).superRefine((values, ctx) => {
+  if (values.provider === 'github' && values.entry === 'picker') {
+    // The picker only ever writes a listed pair, so a half-empty pair means nothing was chosen.
+    if (values.owner === '' || values.name === '') {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['owner'], message: t('fleet.repos.picker.required') })
+    }
+    return
+  }
+  // Typed entry (and every GitLab body) keeps the owner and name rules it always had.
+  if (!REPO_OWNER_PATTERN.test(values.owner)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['owner'], message: t('fleet.validation.ownerInvalid') })
+  if (!REPO_NAME_PATTERN.test(values.name)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['name'], message: t('fleet.validation.nameInvalid') })
+  if (values.provider !== 'gitlab') return
   // The two GitLab tokens are required only when the form registers a GitLab repo; on GitHub the
   // fields do not exist at all, so their values are never read (AC-12 sends exactly four fields).
-  if (values.provider !== 'gitlab') return
   if (!values.readToken.trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['readToken'], message: t('fleet.repos.gitlab.tokensRequired') })
   if (!values.writeToken.trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['writeToken'], message: t('fleet.repos.gitlab.tokensRequired') })
 }))
 
-const { handleSubmit, isSubmitting, resetForm, values: formValues } = useForm({
+const { handleSubmit, isSubmitting, resetForm, setFieldValue, values: formValues } = useForm({
   validationSchema: formSchema,
-  initialValues: { projectSlug: '', provider: 'github' as const, owner: '', name: '', host: '', readToken: '', writeToken: '', confirmBotAccount: false },
+  initialValues: {
+    // A fixed project has nothing to choose, and the schema's `min(1)` has to pass without a select.
+    projectSlug: props.projectSlug ?? '',
+    provider: 'github' as const,
+    entry: 'picker' as const,
+    owner: '',
+    name: '',
+    host: '',
+    readToken: '',
+    writeToken: '',
+    confirmBotAccount: false,
+  },
 })
 
 const humanWarning = ref('')
+/** The admin chose to type the owner and name although a listing is available. */
+const manualChoice = ref(false)
+
+/** The `owner/name` the form holds, so the picker marks the row the submit will use. */
+const selectedRepo = computed(() => formValues.owner !== '' && formValues.name !== ''
+  ? `${formValues.owner}/${formValues.name}`
+  : null)
+
+/** The listing cannot be used: the request failed, or its body was not a listing. */
+const listingUnavailable = computed(() => availableRepos.error.value !== null && formValues.provider === 'github')
+
+/** GitLab always types its four fields; on GitHub only a deliberate or forced switch does. */
+const typedEntry = computed(() => formValues.provider === 'gitlab' || formValues.entry === 'manual')
+
+const pickerLoading = computed(() => formValues.provider === 'github' && formValues.entry === 'picker' && availableRepos.pending.value)
+
+const pickerShown = computed(() => formValues.provider === 'github'
+  && formValues.entry === 'picker'
+  && !availableRepos.pending.value
+  && availableRepos.listing.value !== null)
+
+/**
+ * Keeps the schema's `entry` in step with what is actually on screen: GitLab types its own fields, a
+ * chosen manual entry types them, and an unusable listing falls back to typing so the manual owner
+ * and name rules apply instead of "choose a repository".
+ */
+function syncEntry(): void {
+  const entry = formValues.provider === 'gitlab' || manualChoice.value || availableRepos.error.value !== null
+    ? 'manual'
+    : 'picker'
+  if (formValues.entry !== entry) setFieldValue('entry', entry, false)
+}
+
+watch([() => formValues.provider, manualChoice, availableRepos.error], syncEntry, { immediate: true })
+
+function pickRepo(owner: string, name: string): void {
+  // Written without validation: the pair came from the API and the schema re-checks it on submit.
+  setFieldValue('owner', owner, false)
+  setFieldValue('name', name, false)
+}
+
+function manualEntry(): void {
+  manualChoice.value = true
+  syncEntry()
+}
 
 function close(): void {
   emit('update:open', false)
@@ -167,11 +268,18 @@ function close(): void {
 // half-typed owner and the project they picked still filled in next time. The token values are part
 // of that draft, so a reset also keeps raw tokens out of any state that outlives the dialog.
 watch(() => props.open, (open) => {
-  if (!open) {
-    resetForm()
-    humanWarning.value = ''
+  if (open) {
+    // Opening again always reads the listing again, so a late answer to a closed dialog is never
+    // shown: the loading line stands in front of the picker until the new answer lands.
+    manualChoice.value = false
+    void availableRepos.load()
+    return
   }
-})
+  resetForm()
+  humanWarning.value = ''
+  manualChoice.value = false
+  syncEntry()
+}, { immediate: true })
 
 /** The API runs the forge check before saving. A 409 (already registered) or a 422 arrives as the
  * API's translated message; a 422's message embeds the check reason as its raw code, which stays
