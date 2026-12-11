@@ -21,18 +21,17 @@ test.describe('Projects', () => {
     await expect(page.locator('h1, h2').first()).toBeVisible();
   });
 
-  test('can open the new project dialog', async ({ page }) => {
+  test('New Project opens the wizard', async ({ page }) => {
     await webLogin(page);
     await expect(page).toHaveURL('/');
 
-    // Open create project dialog
     await page.getByRole('button', { name: 'New Project' }).click();
-    await expect(page.getByRole('heading', { name: 'Create Project' })).toBeVisible();
+    await expect(page).toHaveURL('/projects/new');
 
     const projectName = `E2E Project ${Date.now()}`;
-    const dialog = page.getByRole('dialog');
-    await dialog.locator('input').nth(0).fill(projectName);
-    await expect(dialog.locator('input').nth(0)).toHaveValue(projectName);
+    const nameInput = page.getByLabel('Name');
+    await nameInput.fill(projectName);
+    await expect(nameInput).toHaveValue(projectName);
   });
 
   test('can navigate to the created project board route', async ({ page }) => {

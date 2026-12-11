@@ -36,6 +36,11 @@
           <Textarea id="project-wizard-description" :model-value="values.description" @update:model-value="setFieldValue('description', $event)" />
           <p v-if="errors.description" role="alert">{{ errors.description }}</p>
         </div>
+        <p v-if="submitError" data-testid="project-wizard-error" role="alert">{{ submitError }}</p>
+        <p v-if="pendingApproval" role="status">
+          {{ t('projects.wizard.pendingApproval') }}
+          <a href="/approvals">{{ t('projects.wizard.viewApprovals') }}</a>
+        </p>
         <Button type="submit" :disabled="isSubmitting">{{ t('projects.form.create') }}</Button>
       </form>
     </section>
@@ -48,6 +53,7 @@ import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { createProjectSchema, deriveProjectKey, deriveProjectSlug, WIZARD_STEPS, wizardStep } from '~/lib/project-create'
 import { useCreateProject } from '~/composables/useCreateProject'
+import { extractApiError } from '~/composables/useApi'
 
 definePageMeta({ layout: 'default' })
 const route = useRoute()
@@ -89,7 +95,21 @@ function onKeyInput(value: string): void {
 }
 
 const { create } = useCreateProject()
+const router = useRouter()
+const submitError = ref('')
+const pendingApproval = ref(false)
 const onSubmit = handleSubmit(async (formValues) => {
-  await create(formValues)
+  submitError.value = ''
+  pendingApproval.value = false
+  try {
+    const outcome = await create(formValues)
+    if (outcome.kind === 'pending') {
+      pendingApproval.value = true
+      return
+    }
+    await router.replace({ path: '/projects/new', query: { project: outcome.project.slug, step: 'repos' } })
+  } catch (error: unknown) {
+    submitError.value = extractApiError(error)
+  }
 })
 </script>
