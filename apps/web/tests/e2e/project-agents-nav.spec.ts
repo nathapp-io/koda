@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test'
 import { login, createProject, deleteProject, E2E_ADMIN } from './fixtures/api-client'
 import { webLogin, generateUniqueProjectKey, waitForHydration } from './fixtures/page-helpers'
 
+const PROJECT_NAME = 'E2E Project Agents Nav'
+
 test.describe('Project agents nav (issue #252)', () => {
   let token: string
   let slug: string
@@ -9,7 +11,7 @@ test.describe('Project agents nav (issue #252)', () => {
   test.beforeAll(async () => {
     ({ token } = await login(E2E_ADMIN.email, E2E_ADMIN.password))
     const proj = await createProject(token, {
-      name: 'E2E Project Agents Nav',
+      name: PROJECT_NAME,
       slug: `e2e-project-agents-${Date.now()}`,
       key: generateUniqueProjectKey('PA'),
     })
@@ -42,13 +44,16 @@ test.describe('Project agents nav (issue #252)', () => {
     await expect(aside.locator('a[href="/agents"]')).not.toHaveAttribute('aria-current', 'page')
   })
 
-  test('the roster page breadcrumb reads Koda > project > Agents', async ({ page }) => {
+  test('the roster page breadcrumb reads Koda > project name > Agents', async ({ page }) => {
     await webLogin(page)
     await page.goto(`/${slug}/agents`)
     await waitForHydration(page)
 
     const breadcrumb = page.locator('nav', { hasText: 'Koda' })
-    await expect(breadcrumb.getByRole('link', { name: slug })).toBeVisible()
+    // R4-5: the project crumb reads the project name (not the slug) and still links to the board.
+    const projectCrumb = breadcrumb.getByRole('link', { name: PROJECT_NAME })
+    await expect(projectCrumb).toBeVisible()
+    await expect(projectCrumb).toHaveAttribute('href', `/${slug}`)
     await expect(breadcrumb.locator('span.font-medium')).toHaveText('Agents')
   })
 })

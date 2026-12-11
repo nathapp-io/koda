@@ -82,6 +82,12 @@ describe('default layout project breadcrumb leaves', () => {
     ])
   })
 
+  test('R4-5: the project agents crumb reads the project name and links to the board', () => {
+    expect(breadcrumbItemsFor('/pulse/agents', { project: 'pulse' }, { slug: 'pulse', name: 'Pulse' })).toEqual([
+      { label: 'Koda', to: '/' }, { label: 'Pulse', to: '/pulse' }, { label: 'nav.agents' },
+    ])
+  })
+
   test('US-009 AC-8 (fallback): a project subpage without its own leaf still uses the resolved name', () => {
     expect(breadcrumbItemsFor('/pulse/some-unlisted-page', { project: 'pulse' }, { slug: 'pulse', name: 'Pulse' })).toEqual([
       { label: 'Koda', to: '/' }, { label: 'Pulse' },
