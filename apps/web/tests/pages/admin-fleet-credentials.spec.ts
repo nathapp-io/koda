@@ -11,7 +11,7 @@ const page = webFile('pages', 'admin', 'fleet', 'credentials.vue')
 const BOARD: CredentialBoard = {
   generatedAt: '2026-10-07T00:00:00.000Z', warnDays: 7,
   kodaKeys: [],
-  runners: [{ id: 'r1', name: 'wk-mac', enabled: true, online: true, readable: true, providerVault: true }],
+  runners: [{ id: 'r1', name: 'wk-mac', enabled: true, online: true, readable: true, providerVault: true, lastSeenAt: null }],
   providers: [{ providerId: 'claude', cells: { r1: { state: 'ok', kind: 'oauth' } } }],
   profiles: [{ name: 'fast', runners: { r1: { present: true, needs: { protocol: 'native', providers: ['claude'], sandbox: false } } } }],
 }
@@ -78,8 +78,8 @@ describe('admin credential board page — koda keys and runner vault state (US-0
       { providerId: 'anthropic', name: 'Billing A', last4: 'wxyz', updatedAt: '2026-10-05T00:00:00.000Z' },
     ],
     runners: [
-      { id: 'r1', name: 'wk-mac', enabled: true, online: true, readable: true, providerVault: false },
-      { id: 'r2', name: 'vault-box', enabled: true, online: true, readable: true, providerVault: true },
+      { id: 'r1', name: 'wk-mac', enabled: true, online: true, readable: true, providerVault: false, lastSeenAt: null },
+      { id: 'r2', name: 'vault-box', enabled: true, online: true, readable: true, providerVault: true, lastSeenAt: null },
     ],
     providers: [
       { providerId: 'anthropic', cells: { r1: { state: 'missing', kind: 'none' } } },

@@ -9,7 +9,7 @@ const oauth = (expires: string | undefined, expired = false): RunnerCredential =
   providerId: 'anthropic', available: true, stored: { kind: 'oauth', ...(expires ? { expires } : {}), expired }, ambient: false,
 });
 const board = (over: Partial<BoardRunner> = {}): BoardRunner => ({
-  id: 'r1', name: 'wk-mac', enabled: true, online: true, capabilities: dashCaps(), ...over,
+  id: 'r1', name: 'wk-mac', enabled: true, online: true, capabilities: dashCaps(), lastSeenAt: null, ...over,
 });
 
 describe('isExpiring (S3 D473)', () => {
@@ -55,8 +55,8 @@ describe('buildCredentialBoard (S3 §4.4)', () => {
     expect(out.warnDays).toBe(7);
     expect(out.kodaKeys).toEqual([]);
     expect(out.runners).toEqual([
-      { id: 'a', name: 'a', enabled: true, online: true, readable: true, providerVault: false },
-      { id: 'b', name: 'b', enabled: true, online: false, readable: true, providerVault: false },
+      { id: 'a', name: 'a', enabled: true, online: true, readable: true, providerVault: false, lastSeenAt: null },
+      { id: 'b', name: 'b', enabled: true, online: false, readable: true, providerVault: false, lastSeenAt: null },
     ]);
     expect(out.providers.map((p) => p.providerId)).toEqual(['anthropic', 'deepseek', 'openai']);
     const row = (id: string) => out.providers.find((p) => p.providerId === id)?.cells;
@@ -68,9 +68,33 @@ describe('buildCredentialBoard (S3 §4.4)', () => {
   it('lists a runner with unreadable capabilities without cells', () => {
     const out = buildCredentialBoard([board(), board({ id: 'x', name: 'x', capabilities: null })], DASH_NOW, 7);
     expect(out.runners.find((r) => r.id === 'x'))
-      .toEqual({ id: 'x', name: 'x', enabled: true, online: true, readable: false, providerVault: false });
+      .toEqual({ id: 'x', name: 'x', enabled: true, online: true, readable: false, providerVault: false, lastSeenAt: null });
     expect(out.providers.every((p) => !('x' in p.cells))).toBe(true);
     expect(out.profiles.every((p) => !('x' in p.runners))).toBe(true);
+  });
+
+  it('AC-1: maps lastSeenAt to an ISO 8601 timestamp', () => {
+    const reportedAt = new Date('2026-12-10T08:00:00.000Z');
+    const out = buildCredentialBoard([board({ lastSeenAt: reportedAt })], DASH_NOW, 7);
+
+    expect(out.runners[0].lastSeenAt).toBe('2026-12-10T08:00:00.000Z');
+  });
+
+  it('AC-2: maps an absent lastSeenAt to null', () => {
+    const out = buildCredentialBoard([board({ lastSeenAt: null })], DASH_NOW, 7);
+
+    expect(out.runners[0].lastSeenAt).toBeNull();
+  });
+
+  it('AC-6: adding lastSeenAt leaves expiring OAuth cell derivation unchanged', () => {
+    const now = new Date('2026-12-11T00:00:00Z');
+    const expires = '2026-12-13T00:00:00Z';
+    const runner = board({ capabilities: dashCaps({ credentials: [oauth(expires)] }) });
+
+    const out = buildCredentialBoard([runner], now, 7);
+
+    expect(out.providers.find((p) => p.providerId === 'anthropic')?.cells.r1)
+      .toEqual({ state: 'expiring', kind: 'oauth', expires });
   });
 
   it('builds the profile inventory with needs and the placement misfit', () => {
@@ -142,7 +166,7 @@ describe('buildCredentialBoard koda keys and vault state (C10 US-007)', () => {
     const out = buildCredentialBoard([a], DASH_NOW, 7);
 
     expect(out.runners).toEqual([
-      { id: 'a', name: 'a', enabled: true, online: true, readable: true, providerVault: true },
+      { id: 'a', name: 'a', enabled: true, online: true, readable: true, providerVault: true, lastSeenAt: null },
     ]);
   });
 

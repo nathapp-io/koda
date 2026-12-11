@@ -3,6 +3,7 @@ import { nextTick } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
 import { i18nStub, toastRecorder } from '../helpers/fleet-harness'
+import { FORM_FIELD_CLASS } from '../../lib/form-control'
 import * as apiModule from '../../composables/useApi'
 
 const cardFile = webFile('components', 'SettingsWebCard.vue')
@@ -35,6 +36,7 @@ afterEach(() => { patch.mockReset().mockImplementation(async () => ({})); get.mo
 
 describe('SettingsWebCard acceptance', () => {
   test('AC-1: enabling switch patches only webEnabled', async () => { const a = mountCard(); const n = a.one('[data-testid="web-enabled"]'); (n?.props.onChange as (e: { target: { checked: boolean } }) => void)({ target: { checked: true } }); await nextTick(); expect(patch).toHaveBeenCalledWith('/projects/web', { webEnabled: true }); a.unmount() })
+  test('AC-1: backend native select has shared class and associated label', () => { const a=mountCard(); const control=a.one('[data-testid="web-backend"]'); expect(control?.props.class).toBe(FORM_FIELD_CLASS); expect(a.find('label').some(label => label.props.for === control?.props.id)).toBe(true); a.unmount() })
   test("AC-2: Tavily selection patches provider", async () => { const a=mountCard(); await selectBackend(a,'tavily'); expect(patch).toHaveBeenCalledWith('/projects/web',{webSearchBackend:'tavily'}); a.unmount() })
   test('AC-3: None selection patches null', async () => { const a=mountCard({webSearchBackend:'tavily'}); await selectBackend(a,null); expect(patch).toHaveBeenCalledWith('/projects/web',{webSearchBackend:null}); a.unmount() })
   test('AC-4: URL form appears only for SearXNG', async () => { const a=mountCard(); expect(a.one('[data-testid="web-url-form"]')).toBeUndefined(); await selectBackend(a,'searxng'); expect(a.one('[data-testid="web-url-form"]')).toBeDefined(); a.unmount() })

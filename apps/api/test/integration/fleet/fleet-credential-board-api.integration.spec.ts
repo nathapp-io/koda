@@ -17,7 +17,7 @@ const describeIntegration = canRunDbTests() ? describe : describe.skip;
 
 interface Board {
   warnDays: number;
-  runners: Array<{ id: string; name: string; readable: boolean; online: boolean }>;
+  runners: Array<{ id: string; name: string; readable: boolean; online: boolean; lastSeenAt: string | null }>;
   providers: Array<{ providerId: string; cells: Record<string, { state: string; kind: string }> }>;
   profiles: Array<{ name: string; runners: Record<string, { present: boolean; misfit?: string }> }>;
 }
@@ -61,6 +61,11 @@ describeIntegration('fleet credential board API (PG)', () => {
   it('returns the grid and the profile inventory for a global admin', async () => {
     const board = data<Board>(await request(server).get('/api/fleet/credential-board').set(auth('root')).expect(200));
     expect(board.warnDays).toBe(7);
+    for (const runner of board.runners) {
+      expect(Object.prototype.hasOwnProperty.call(runner, 'lastSeenAt')).toBe(true);
+      expect(runner.lastSeenAt === null || (typeof runner.lastSeenAt === 'string' && !Number.isNaN(Date.parse(runner.lastSeenAt)))).toBe(true);
+      if (runner.lastSeenAt !== null) expect(new Date(runner.lastSeenAt).toISOString()).toBe(runner.lastSeenAt);
+    }
     expect(board.runners.find((r) => r.id === ids.broken)).toMatchObject({ readable: false });
     const claude = board.providers.find((p) => p.providerId === 'claude');
     expect(claude?.cells[ids.mac]).toEqual({ state: 'expiring', kind: 'oauth', expires: expect.any(String) });

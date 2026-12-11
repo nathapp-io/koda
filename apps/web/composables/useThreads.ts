@@ -29,7 +29,7 @@ export interface ThreadList {
   loadingMore: Ref<boolean>
   loadMore: () => Promise<void>
   /** Resolves `true` when this read filled the list, `false` when a newer `load()` overtook it. */
-  load: (status?: ThreadStatus) => Promise<boolean>
+  load: (status?: ThreadStatus, filter?: { q?: string; mine?: boolean }) => Promise<boolean>
 }
 
 /** The thread list for a project; `load()` defaults to the active threads. */
@@ -44,18 +44,21 @@ export function useThreads(slug: string): ThreadList {
 
   /** Bumped by every `load()`: the read that started last is the one whose answer counts. */
   let generation = 0
+  let activeFilter: { q?: string; mine?: boolean } = {}
 
   /**
    * Resolves `true` when this read filled the list, `false` when a newer `load()` overtook it and it
    * wrote nothing — not the rows, not the kill switch, not the status (koda#294). An overtaken read
    * that fails still rejects: the caller is told, and the generation guard alone keeps its writes off.
    */
-  const load = async (next: ThreadStatus = 'ACTIVE'): Promise<boolean> => {
+  const load = async (next: ThreadStatus = 'ACTIVE', filter: { q?: string; mine?: boolean } = {}): Promise<boolean> => {
+    activeFilter = { ...(filter.q?.trim() ? { q: filter.q.trim() } : {}), ...(filter.mine ? { mine: true } : {}) }
+    const query = { status: next, size: String(PAGE_SIZE), ...(activeFilter.q ? { q: activeFilter.q } : {}), ...(activeFilter.mine ? { mine: '1' } : {}) }
     const mine = ++generation
     loadingMore.value = false
     const response = await $api.get<{ items: ThreadDto[]; threadsEnabled: boolean }>(
       apiPath`/projects/${slug}/threads`,
-      { query: { status: next, size: String(PAGE_SIZE) } },
+      { query },
     )
     // A newer load() owns the list now: its answer is the one on screen.
     if (generation !== mine) return false
@@ -75,7 +78,7 @@ export function useThreads(slug: string): ThreadList {
     try {
       const response = await $api.get<{ items: ThreadDto[]; threadsEnabled: boolean }>(
         apiPath`/projects/${slug}/threads`,
-        { query: { status: status.value, size: String(PAGE_SIZE), page: String(next) } },
+        { query: { status: status.value, size: String(PAGE_SIZE), page: String(next), ...(activeFilter.q ? { q: activeFilter.q } : {}), ...(activeFilter.mine ? { mine: '1' } : {}) } },
       )
       if (generation !== mine) return
       threads.value = [...threads.value, ...response.items]

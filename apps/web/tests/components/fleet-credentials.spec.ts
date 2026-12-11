@@ -13,9 +13,9 @@ const BOARD: CredentialBoard = {
   warnDays: 7,
   kodaKeys: [{ providerId: 'claude', name: 'Team key', last4: 'abcd', updatedAt: '2026-10-06T00:00:00.000Z' }],
   runners: [
-    { id: 'r1', name: 'wk-mac', enabled: true, online: true, readable: true, providerVault: true },
-    { id: 'r2', name: 'old-box', enabled: true, online: false, readable: true, providerVault: false },
-    { id: 'r3', name: 'broken', enabled: false, online: true, readable: false, providerVault: false },
+    { id: 'r1', name: 'wk-mac', enabled: true, online: true, readable: true, providerVault: true, lastSeenAt: null },
+    { id: 'r2', name: 'old-box', enabled: true, online: false, readable: true, providerVault: false, lastSeenAt: null },
+    { id: 'r3', name: 'broken', enabled: false, online: true, readable: false, providerVault: false, lastSeenAt: null },
   ],
   providers: [
     { providerId: 'claude', cells: { r1: { state: 'expiring', kind: 'oauth', expires: '2026-10-09T00:00:00.000Z' }, r2: { state: 'missing', kind: 'none' } } },

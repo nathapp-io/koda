@@ -20,7 +20,7 @@ const credentials = (keys: ProviderKeySummary[] = []) =>
 
 describe('CredentialBoardService (S3 §4.4)', () => {
   it('derives the board from every runner, re-validating capabilities and computing online on the server clock', async () => {
-    const repo = { findRunners: vi.fn().mockResolvedValue([raw(), raw({ id: 'r2', name: 'old', lastSeenAt: secAgo(500), capabilities: { broken: true } })]) };
+    const repo = { findRunners: vi.fn().mockResolvedValue([raw(), raw({ id: 'r2', name: 'old', lastSeenAt: secAgo(500), capabilities: { broken: true } }), raw({ id: 'r3', name: 'never', lastSeenAt: null })]) };
     const service = new CredentialBoardService(
       repo as unknown as IDashboardRepository,
       testFleetConfig({ credentialExpiryWarnDays: 5 }),
@@ -29,8 +29,9 @@ describe('CredentialBoardService (S3 §4.4)', () => {
     const board = await service.board(DASH_NOW);
     expect(board.warnDays).toBe(5);
     expect(board.runners).toEqual([
-      { id: 'r1', name: 'wk-mac', enabled: true, online: true, readable: true, providerVault: false },
-      { id: 'r2', name: 'old', enabled: true, online: false, readable: false, providerVault: false },
+      { id: 'r1', name: 'wk-mac', enabled: true, online: true, readable: true, providerVault: false, lastSeenAt: raw().lastSeenAt.toISOString() },
+      { id: 'r2', name: 'old', enabled: true, online: false, readable: false, providerVault: false, lastSeenAt: secAgo(500).toISOString() },
+      { id: 'r3', name: 'never', enabled: true, online: false, readable: true, providerVault: false, lastSeenAt: null },
     ]);
     expect(board.providers.map((p) => p.providerId)).toEqual(['deepseek']);
   });

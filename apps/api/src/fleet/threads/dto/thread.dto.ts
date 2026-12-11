@@ -47,6 +47,7 @@ export class ThreadDto {
   @ApiProperty({ nullable: true }) feature: string | null;
   @ApiProperty() title: string;
   @ApiProperty() createdById: string;
+  @ApiProperty({ nullable: true, required: false, description: 'Display name of the creator on list rows; null when the user or agent no longer exists' }) createdByName?: string | null;
   @ApiProperty({ nullable: true }) runnerId: string | null;
   @ApiProperty({ nullable: true, type: Date }) movedAt: Date | null;
   @ApiProperty({ nullable: true, type: Number }) movedAfterSeq: number | null;

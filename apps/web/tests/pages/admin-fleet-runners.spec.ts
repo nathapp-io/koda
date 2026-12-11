@@ -134,6 +134,8 @@ describe('Fleet admin Runners page (behaviour)', () => {
     expect(app.text()).toContain('Offline')
     expect(app.text()).toContain('Disabled')
     expect(app.text()).toContain('gpu')
+    const chips = app.one('[data-stub="capability-chips"]')
+    expect(chips?.props.now).toBeInstanceOf(Date)
     unmount()
   })
 

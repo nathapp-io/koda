@@ -16,11 +16,13 @@ function variantOf(tone: ChipTone): 'secondary' | 'outline' | 'destructive' {
   return tone === 'warn' ? 'outline' : 'secondary'
 }
 
-function cellText(cell: BoardCell): string {
+function cellText(cell: BoardCell, stale: boolean): string {
   const state = t(cellLabelKey(cell.state))
   const kind = t(`fleet.runners.chip.kind.${cell.kind}`)
   const until = cell.expires ? ` ${t('fleet.credentials.grid.expires', { date: cell.expires.slice(0, 10) })}` : ''
-  return cell.state === 'missing' ? state : `${state} · ${kind}${until}`
+  if (cell.state === 'missing') return state
+  const text = `${state} · ${kind}${until}`
+  return stale ? `${t('fleet.credentials.grid.asReported')}: ${text}` : text
 }
 
 /** R3-37: a warning chip is outlined in the review token, so an expiring key does not read as OK. */
@@ -56,6 +58,10 @@ function kodaKey(providerId: string): KodaKey | undefined {
           :class="!runner.online || !runner.enabled ? 'opacity-60' : ''"
         >
           <div class="font-medium">{{ runner.name }}</div>
+          <div v-if="!runner.online" class="text-xs text-muted-foreground">
+            <template v-if="runner.lastSeenAt"><span>{{ t('fleet.credentials.grid.lastReported') }} </span><FleetAge :iso="runner.lastSeenAt" :now="new Date(board.generatedAt)" mode="ago" /></template>
+            <span v-else>{{ t('fleet.credentials.grid.neverReported') }}</span>
+          </div>
           <div v-if="!runner.readable" class="text-xs text-muted-foreground">{{ t('fleet.credentials.grid.unreadable') }}</div>
           <div v-if="!runner.providerVault" class="text-xs text-muted-foreground" data-testid="fleet-credentials-vault-off">{{ t('fleet.credentials.grid.vaultOff') }}</div>
         </TableHead>
@@ -83,11 +89,15 @@ function kodaKey(providerId: string): KodaKey | undefined {
           :data-provider="row.providerId"
           :data-runner="runner.id"
           :data-state="row.cells[runner.id]?.state ?? 'none'"
+          :data-stale="!runner.online ? 'true' : undefined"
         >
           <template v-if="row.cells[runner.id]">
-            <Badge :variant="variantOf(cellTone(row.cells[runner.id].state))" :class="toneClass(cellTone(row.cells[runner.id].state))">{{ cellText(row.cells[runner.id]) }}</Badge>
+            <Badge
+              :variant="!runner.online && row.cells[runner.id].state !== 'missing' ? 'secondary' : variantOf(cellTone(row.cells[runner.id].state))"
+              :class="!runner.online && row.cells[runner.id].state !== 'missing' ? '' : toneClass(cellTone(row.cells[runner.id].state))"
+            >{{ cellText(row.cells[runner.id], !runner.online) }}</Badge>
             <p
-              v-if="needsRenewal(row.cells[runner.id].state)"
+              v-if="runner.online && needsRenewal(row.cells[runner.id].state)"
               class="mt-1 text-xs text-muted-foreground"
               data-testid="fleet-credentials-renew-hint"
             >{{ t('fleet.credentials.grid.renew', { runner: runner.name }) }}</p>

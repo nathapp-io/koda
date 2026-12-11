@@ -28234,6 +28234,12 @@
           "providerVault": {
             "type": "boolean",
             "description": "The runner serves koda provider keys through nax's exec helper (providerVault capability)"
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "ISO 8601 time the runner last reported, or null if it has never reported"
           }
         },
         "required": [
@@ -28242,7 +28248,8 @@
           "enabled",
           "online",
           "readable",
-          "providerVault"
+          "providerVault",
+          "lastSeenAt"
         ]
       },
       "CredentialProviderRowDto": {
@@ -28512,6 +28519,11 @@
           },
           "createdById": {
             "type": "string"
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the creator on list rows; null when the user or agent no longer exists"
           },
           "runnerId": {
             "type": "string",
@@ -29126,6 +29138,11 @@
           },
           "createdById": {
             "type": "string"
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the creator on list rows; null when the user or agent no longer exists"
           },
           "runnerId": {
             "type": "string",
@@ -29975,6 +29992,11 @@
           "createdById": {
             "type": "string"
           },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the creator on list rows; null when the user or agent no longer exists"
+          },
           "runnerId": {
             "type": "string",
             "nullable": true
@@ -30448,6 +30470,11 @@
           },
           "createdById": {
             "type": "string"
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the creator on list rows; null when the user or agent no longer exists"
           },
           "runnerId": {
             "type": "string",

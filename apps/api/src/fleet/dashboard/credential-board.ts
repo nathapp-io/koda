@@ -7,7 +7,7 @@ export type CredentialCellState = 'ok' | 'expiring' | 'expired' | 'unavailable' 
 export type CredentialCellKind = 'api-key' | 'oauth' | 'exec' | 'ambient' | 'none';
 export interface CredentialCell { state: CredentialCellState; kind: CredentialCellKind; expires?: string }
 export interface ProfileCell { present: boolean; needs?: ProfileNeeds; misfit?: MisfitReason }
-export interface BoardRunner { id: string; name: string; enabled: boolean; online: boolean; capabilities: RunnerCapabilities | null }
+export interface BoardRunner { id: string; name: string; enabled: boolean; online: boolean; lastSeenAt: Date | null; capabilities: RunnerCapabilities | null }
 export interface CredentialBoardRunner {
   id: string;
   name: string;
@@ -16,6 +16,7 @@ export interface CredentialBoardRunner {
   readable: boolean;
   /** C10 US-007: the machine serves koda's provider keys through nax's exec helper (`providerVault` capability). */
   providerVault: boolean;
+  lastSeenAt: string | null;
 }
 export interface CredentialBoard {
   generatedAt: string;
@@ -92,6 +93,7 @@ export function buildCredentialBoard(
     runners: runners.map((r) => ({
       id: r.id, name: r.name, enabled: r.enabled, online: r.online, readable: r.capabilities !== null,
       providerVault: r.capabilities?.providerVault === true,
+      lastSeenAt: r.lastSeenAt?.toISOString() ?? null,
     })),
     providers: providerIds.map((providerId) => ({
       providerId,

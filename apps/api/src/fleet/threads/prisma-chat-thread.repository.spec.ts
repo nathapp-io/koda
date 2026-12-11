@@ -315,6 +315,44 @@ describe('PrismaChatThreadRepository.command approval decisions (US-008)', () =>
   });
 });
 
+describe('PrismaChatThreadRepository listing filters and creator names (US-001)', () => {
+  it('AC-5: lists three creators with one user lookup and names missing creators null', async () => {
+    const rows = ['u1', 'a1', 'gone'].map((createdById, index) => ({
+      id: `t${index + 1}`, kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'main', feature: null,
+      title: `Thread ${index}`, createdById, runnerId: null, backend: { kind: 'native' }, status: 'ACTIVE',
+      archivedAt: null, skills: [], maxCostUsd: { toString: () => '5' }, costUsd: { toString: () => '0' },
+      tokens: null, specPath: null, pendingQuestion: null, session: null, lastActivityAt: new Date(0), createdAt: new Date(0),
+      writtenPaths: [], publishedSha: null, specPublished: false, lastWrite: null, prUrl: null, prNumber: null,
+      prError: null, prReviewJobId: null, prReviewError: null,
+    }));
+    const threadFindMany = vi.fn(async () => rows);
+    const userFindMany = vi.fn(async () => [{ id: 'u1', name: ' Ada ', email: 'ada@example.test' }]);
+    const agentFindMany = vi.fn(async () => [{ id: 'a1', name: 'Builder' }]);
+    const fleetFindMany = vi.fn(async () => []);
+    const prisma = { client: {
+      chatThread: { findMany: threadFindMany }, fleetJob: { findMany: fleetFindMany },
+      user: { findMany: userFindMany }, agent: { findMany: agentFindMany },
+    } } as never;
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
+
+    const listed = await repo.list({ kind: 'project', projectId: 'P' }, undefined, 0, 20);
+
+    expect(userFindMany).toHaveBeenCalledTimes(1);
+    expect(listed.map(thread => thread.createdByName)).toEqual(['Ada', 'Builder', null]);
+  });
+
+  it('filters by title/feature literally and creator while preserving scope and status', async () => {
+    const findMany = vi.fn(async () => []);
+    const prisma = { client: { chatThread: { findMany }, fleetJob: { findMany: vi.fn(async () => []) }, user: { findMany: vi.fn(async () => []) }, agent: { findMany: vi.fn(async () => []) } } } as never;
+    const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
+    await repo.list({ kind: 'project', projectId: 'P' }, 'ARCHIVED', 0, 20, { q: '100%', createdBy: { id: 'u1', type: 'USER' } });
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
+      projectId: 'P', status: 'ARCHIVED', createdById: 'u1', createdByType: 'USER',
+      AND: [{ OR: [{ title: { contains: '100\\%', mode: 'insensitive' } }, { feature: { contains: '100\\%', mode: 'insensitive' } }] }],
+    }) }));
+  });
+});
+
 describe('PrismaChatThreadRepository message mapping (US-003)', () => {
   function repoWith(findMany: (args: unknown) => Promise<unknown[]>): PrismaChatThreadRepository {
     const prisma = { client: { chatMessage: { findMany: vi.fn(findMany) } } } as never;

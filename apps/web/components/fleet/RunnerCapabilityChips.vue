@@ -12,11 +12,11 @@ import { computed } from 'vue'
 import { capabilityChips, naxVersion } from '~/lib/fleet-capabilities'
 import type { CapabilityChip, ChipTone } from '~/lib/fleet-capabilities'
 
-const props = defineProps<{ capabilities: Record<string, unknown> }>()
+const props = defineProps<{ capabilities: Record<string, unknown>; now?: Date }>()
 
 const { t, te } = useI18n()
 
-const chips = computed(() => capabilityChips(props.capabilities))
+const chips = computed(() => capabilityChips(props.capabilities, props.now ?? new Date()))
 const version = computed(() => naxVersion(props.capabilities))
 
 function variantOf(tone: ChipTone): 'secondary' | 'outline' | 'destructive' {

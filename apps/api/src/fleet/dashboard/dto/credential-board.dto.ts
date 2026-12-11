@@ -18,6 +18,8 @@ export class CredentialBoardRunnerDto implements CredentialBoardRunner {
   @ApiProperty({ description: 'False when the stored capabilities do not parse; the runner then has no cells' }) readable: boolean;
   @ApiProperty({ description: 'The runner serves koda provider keys through nax\'s exec helper (providerVault capability)' })
   providerVault: boolean;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'ISO 8601 time the runner last reported, or null if it has never reported' })
+  lastSeenAt: string | null;
 }
 
 /**

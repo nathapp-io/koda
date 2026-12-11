@@ -4,6 +4,7 @@ import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { toastRecorder } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
 import * as confirmModule from '../../composables/useConfirm'
+import { FORM_FIELD_CLASS } from '../../lib/form-control'
 
 const file = webFile('components', 'SettingsMcpCard.vue')
 const get = jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => [])
@@ -346,6 +347,83 @@ describe('SettingsMcpCard acceptance', () => {
  * supplies the one browser API the card touches (`window.location.assign`) and records every call to it:
  * "never navigates" is then an assertion about the navigation itself, not about a message.
  */
+describe('SettingsMcpCard US-005', () => {
+  test('AC-3/4/5: add controls use shared styles and associated stacked labels', () => {
+    const a = mount()
+    for (const id of ['mcp-server-id', 'mcp-server-url', 'mcp-token-header', 'mcp-transport', 'mcp-token-scheme', 'mcp-auth-kind', 'mcp-instructions']) {
+      const control = a.one(`[data-testid="${id}"]`)
+      expect(control).toBeDefined()
+      expect(control?.props.class).toBe(FORM_FIELD_CLASS)
+      expect(a.find('label').some(label => label.props.for === control?.props.id)).toBe(true)
+    }
+    a.unmount()
+  })
+  test('AC-6: default timeout is 30 seconds and posts 30000ms', async () => {
+    const a = mount()
+    expect(a.one('[data-testid="mcp-timeout-seconds"]')?.props.value).toBe('30')
+    await submit(a, 'mcp-add-form')
+    expect(post.mock.calls[0]?.[1]).toEqual(expect.objectContaining({ timeoutMs: 30000 }))
+    a.unmount()
+  })
+  test('AC-7: timeout seconds serialize to milliseconds', async () => {
+    const a = mount()
+    await input(a, 'mcp-timeout-seconds', '45')
+    await submit(a, 'mcp-add-form')
+    expect(post.mock.calls[0]?.[1]).toEqual(expect.objectContaining({ timeoutMs: 45000 }))
+    a.unmount()
+  })
+  test('AC-8: unchanged fractional loaded timeout is exempt and omitted from patch', async () => {
+    get.mockResolvedValue([{ ...server, timeoutMs: 1500 }])
+    const a = mount(); await tick(); a.one('[data-testid="mcp-edit"]')?.props.onClick?.(); await nextTick()
+    expect(a.one('[data-testid="mcp-timeout-seconds"]')?.props.value).toBe('1.5')
+    await submit(a, 'mcp-add-form')
+    expect(a.text()).not.toContain('projects.settings.mcp.timeoutRange')
+    expect(patch.mock.calls[0]?.[1]).not.toHaveProperty('timeoutMs')
+    a.unmount()
+  })
+  test.each(['0', '601', '1.5', '1e2', ''])('AC-9: rejects invalid timeout %j without request', async (value) => {
+    const a = mount(); await input(a, 'mcp-timeout-seconds', value); await submit(a, 'mcp-add-form')
+    expect(a.text()).toContain('projects.settings.mcp.timeoutRange'); expect(post).not.toHaveBeenCalled(); a.unmount()
+  })
+  test.each(['0', '601', '1.5', '1e2', ''])('AC-9: rejects changed edit timeout %j without PATCH', async (value) => {
+    get.mockResolvedValue([{ ...server, timeoutMs: 30000 }])
+    const a = mount(); await tick(); a.one('[data-testid="mcp-edit"]')?.props.onClick?.(); await nextTick()
+    await input(a, 'mcp-timeout-seconds', value); await submit(a, 'mcp-add-form')
+    expect(a.text()).toContain('projects.settings.mcp.timeoutRange')
+    expect(patch).not.toHaveBeenCalled()
+    a.unmount()
+  })
+  test('AC-10/11/12: header rows serialize, skip blanks and reject case-insensitive duplicates', async () => {
+    const a = mount(); a.one('[data-testid="mcp-header-add"]')?.props.onClick?.(); await nextTick()
+    await input(a, 'mcp-header-name', ' X-Team '); await input(a, 'mcp-header-value', 'core'); await submit(a, 'mcp-add-form')
+    expect(post.mock.calls[0]?.[1]).toEqual(expect.objectContaining({ headers: { 'X-Team': 'core' } }))
+    a.unmount()
+    const b = mount(); post.mockClear(); b.one('[data-testid="mcp-header-add"]')?.props.onClick?.(); b.one('[data-testid="mcp-header-add"]')?.props.onClick?.(); await nextTick()
+    const names = b.find('[data-testid="mcp-header-name"]')
+    names[0]?.props.onInput?.({ target: { value: 'X-Team' } }); names[1]?.props.onInput?.({ target: { value: 'x-team' } }); await nextTick(); await submit(b, 'mcp-add-form')
+    expect(b.text()).toContain('projects.settings.mcp.headerDuplicate'); expect(post).not.toHaveBeenCalled(); b.unmount()
+  })
+  test('AC-11: empty or whitespace-only header names are omitted', async () => {
+    const a = mount(); a.one('[data-testid="mcp-header-add"]')?.props.onClick?.(); await nextTick()
+    await input(a, 'mcp-header-name', '   '); await input(a, 'mcp-header-value', 'ignored'); await submit(a, 'mcp-add-form')
+    expect(post.mock.calls[0]?.[1]).toEqual(expect.objectContaining({ headers: {} })); a.unmount()
+  })
+  test('AC-13/14: edit hydrates headers and removing last row patches an empty object', async () => {
+    get.mockResolvedValue([{ ...server, headers: { 'X-Team': 'core' } }])
+    const a = mount(); await tick(); a.one('[data-testid="mcp-edit"]')?.props.onClick?.(); await nextTick()
+    expect(a.find('[data-testid="mcp-header-name"]')[0]?.props.value).toBe('X-Team')
+    expect(a.find('[data-testid="mcp-header-value"]')[0]?.props.value).toBe('core')
+    a.find('[data-testid="mcp-header-remove"]')[0]?.props.onClick?.(); await nextTick(); await submit(a, 'mcp-add-form')
+    expect(patch.mock.calls[0]?.[1]).toEqual({ headers: {} }); a.unmount()
+  })
+  test('AC-15: OAuth client-credentials fields share the group', async () => {
+    const a = mount(); await select(a, 'mcp-auth-kind', 'oauth'); await select(a, 'mcp-oauth-grant', 'client_credentials')
+    const group = a.one('[data-testid="mcp-oauth-group"]')
+    for (const id of ['mcp-oauth-grant', 'mcp-oauth-client-id', 'mcp-oauth-scope', 'mcp-oauth-issuer']) expect(a.find(`[data-testid="${id}"]`, group).length).toBe(1)
+    a.unmount()
+  })
+})
+
 describe('SettingsMcpCard OAuth actions (US-022)', () => {
   const assign = jest.fn<(...args: unknown[]) => void>()
   const scope = globalThis as unknown as Record<string, unknown>
