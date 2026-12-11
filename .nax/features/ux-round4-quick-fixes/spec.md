@@ -395,4 +395,4 @@ default timeout of 30 seconds still sends `timeoutMs: 30000`. New tests cover th
 12. [unit] Two header rows named `X-Team` and `x-team` show `projects.settings.mcp.headerDuplicate` and send no request.
 13. [unit] Editing a server whose `headers` is `{ 'X-Team': 'core' }` shows one header row with name `X-Team` and value `core`.
 14. [unit] Clicking `mcp-header-remove` on that row and saving sends a patch whose `headers` is `{}`.
-15. [unit] Choosing OAuth authentication renders the grant, client id, scope and issuer fields inside one group element marked `data-testid="mcp-oauth-group"`.
+15. [unit] Choosing OAuth authentication with the `client_credentials` grant renders the grant, client id, scope and issuer fields inside one group element marked `data-testid="mcp-oauth-group"` (the issuer field keeps showing only for that grant, as today).
