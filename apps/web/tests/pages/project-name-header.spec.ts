@@ -40,7 +40,6 @@ describe('US-009 project identity labels', () => {
   })
 
   it('AC-4 to AC-7: emits only names present in loaded lists and refetches a missing slug', async () => {
-    const emitted: unknown[] = []
     const responses = [[{ id: 'p1', slug: 'pulse', name: 'Pulse' }, { id: 'p2', slug: 'ops', name: 'Ops' }], [{ id: 'p3', slug: 'new-one', name: 'New One' }], []]
     const get = jest.fn(async () => responses.shift() ?? [])
     const mounted = mountSfc(webFile('components', 'ProjectSwitcher.vue'), {
