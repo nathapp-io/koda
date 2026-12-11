@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Plus } from 'lucide-vue-next'
 import { useProjectRepos } from '~/composables/useProjectRepos'
+import { useRepoImports } from '~/composables/useRepoImports'
+import { pendingApproval } from '~/lib/approval-requests'
 import type { FleetRepo } from '~/lib/fleet-types'
 
 definePageMeta({ layout: 'default' })
@@ -11,13 +13,47 @@ const slug = computed(() => String(route.params.project))
 const { permissions: projectPermissions } = useProjectPermissionsFor(() => slug.value)
 const { permissions: globalPermissions } = useGlobalPermissions()
 const canRead = computed(() => projectPermissions.value.has('fleet.repo.read'))
+const canReadImports = computed(() => projectPermissions.value.has('vcs.connection.read'))
 const canCreate = computed(() => globalPermissions.value.has('fleet.repo.create'))
 const { repos, hasMore, loadFailed, pending, loadingMore, load, loadMore, append } = useProjectRepos(() => slug.value)
+const repoImports = useRepoImports(() => slug.value)
+const importsFailed = ref(false)
+const toast = useAppToast()
+let importsGeneration = 0
+const importFor = (repoId: string) => repoImports.imports.value.find((record) => record.fleetRepoId === repoId)
+const importControlAllowed = (repoId: string) => {
+  const record = importFor(repoId)
+  return canReadImports.value && !importsFailed.value && projectPermissions.value.has(record ? 'vcs.connection.update' : 'vcs.connection.create')
+}
+
+async function changeImport(repo: FleetRepo, enabled: boolean): Promise<void> {
+  const record = importFor(repo.id)
+  const permissionKey = record ? 'vcs.connection.update' : 'vcs.connection.create'
+  try {
+    const result = record
+      ? await repoImports.update(repo.id, { syncMode: enabled ? 'polling' : 'off' })
+      : await repoImports.create(repo.id, { syncMode: 'polling' })
+    if (pendingApproval(result, permissionKey)) toast.error(t('vcs.repoImport.pending'))
+  } catch {
+    toast.error(t('vcs.repoImport.failed'))
+  }
+}
+
 const addOpen = ref(false)
 const loadMoreFailed = ref(false)
 
 watch([slug, canRead], ([, allowed]) => {
   if (allowed && repos.value.length === 0 && !pending.value && !loadFailed.value) void load().catch(() => undefined)
+}, { immediate: true })
+
+watch([slug, canReadImports], ([, allowed]) => {
+  const request = ++importsGeneration
+  importsFailed.value = false
+  if (allowed) {
+    void repoImports.load()
+      .then(() => { if (request === importsGeneration) importsFailed.value = false })
+      .catch(() => { if (request === importsGeneration) importsFailed.value = true })
+  }
 }, { immediate: true })
 
 /** A later page that fails to load leaves the listed rows alone; the button stays for another try. */
@@ -60,6 +96,7 @@ function dispatchHref(repo: FleetRepo): string {
         <TableHead>{{ t('fleet.repos.project.repository') }}</TableHead>
         <TableHead>{{ t('fleet.repos.project.defaultBranch') }}</TableHead>
         <TableHead>{{ t('fleet.repos.project.autoReview') }}</TableHead>
+        <TableHead v-if="canReadImports">{{ t('vcs.repoImport.column') }}</TableHead>
         <TableHead />
       </TableRow></TableHeader>
       <TableBody>
@@ -70,6 +107,16 @@ function dispatchHref(repo: FleetRepo): string {
           </TableCell>
           <TableCell>{{ repo.defaultBranch }}</TableCell>
           <TableCell>{{ t(repo.autoReview ? 'fleet.repos.project.on' : 'fleet.repos.project.off') }}</TableCell>
+          <TableCell v-if="canReadImports">
+            <span v-if="importsFailed" role="alert">{{ t('vcs.repoImport.loadFailed') }}</span>
+            <Switch
+              :data-testid="`repo-import-${repo.id}`"
+              :aria-label="t('vcs.repoImport.switchLabel', { repo: `${repo.owner}/${repo.name}` })"
+              :checked="importFor(repo.id)?.syncMode === 'polling'"
+              :disabled="!importControlAllowed(repo.id)"
+              @update:checked="changeImport(repo, $event)"
+            />
+          </TableCell>
           <TableCell><NuxtLink :to="dispatchHref(repo)" class="text-link hover:underline">{{ t('fleet.repos.project.dispatch') }}</NuxtLink></TableCell>
         </TableRow>
       </TableBody>

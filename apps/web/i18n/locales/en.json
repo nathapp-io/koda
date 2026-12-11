@@ -1155,6 +1155,13 @@
     "tab": "VCS Integration",
     "title": "VCS Integration Settings",
     "description": "Configure your Version Control System integration",
+    "repoImport": {
+      "column": "Issue import",
+      "switchLabel": "Issue import for {repo}",
+      "loadFailed": "Issue import settings could not be loaded",
+      "pending": "Issue import change is waiting for approval",
+      "failed": "Issue import change failed"
+    },
     "form": {
       "provider": "Provider",
       "providerPlaceholder": "Select a provider",

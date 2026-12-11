@@ -353,6 +353,11 @@ export function loadSfc(file: string, globals: Record<string, unknown> = {}, ali
   return instantiate(file, globals, { 'lucide-vue-next': vueIconStubs(), ...alias }).default as Component
 }
 
+/** Load named exports from a source module through the same auto-import and alias environment. */
+export function loadSourceModule(file: string, globals: Record<string, unknown> = {}, alias: Record<string, unknown> = {}): Record<string, unknown> {
+  return instantiate(file, globals, { 'lucide-vue-next': vueIconStubs(), ...alias })
+}
+
 export function mountSfc(file: string, options: MountOptions = {}): Mounted {
   const globals = options.globals ?? {}
   const alias = { 'lucide-vue-next': vueIconStubs(), ...(options.alias ?? {}) }

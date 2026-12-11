@@ -1155,6 +1155,13 @@
     "tab": "VCS 集成",
     "title": "VCS 集成设置",
     "description": "配置您的版本控制系统集成",
+    "repoImport": {
+      "column": "问题导入",
+      "switchLabel": "导入 {repo} 的问题",
+      "loadFailed": "无法加载问题导入设置",
+      "pending": "问题导入更改正在等待审批",
+      "failed": "问题导入更改失败"
+    },
     "form": {
       "provider": "提供商",
       "providerPlaceholder": "选择提供商",
