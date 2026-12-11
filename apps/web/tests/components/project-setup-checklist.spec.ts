@@ -46,4 +46,35 @@ describe('ProjectSetupChecklist', () => {
   test('AC-12: hides if storage write throws', async () => { const { app } = mount(ref(rows), { storage: { getItem: () => null, setItem: () => { throw Error('blocked') } } as unknown as Storage }); app.find('button').find(b => app.textOf(b) === 'Dismiss')?.props.onClick?.(); await nextTick(); expect(app.one('[data-testid="project-setup-checklist"]')).toBeUndefined(); app.unmount() })
   test('AC-13: storage read failure treats checklist as not dismissed', () => { const { app } = mount(ref(rows), { storage: { getItem: () => { throw Error('blocked') }, setItem: jest.fn() } as unknown as Storage }); expect(app.one('[data-testid="project-setup-checklist"]')).toBeDefined(); app.unmount() })
   test('AC-14: waits for permissions before loading', async () => { const permissions = ref({ has: () => true }); const pending = ref(true); const { app, load } = mount(ref(rows), { permissions, pending }); expect(load).not.toHaveBeenCalled(); pending.value = false; await nextTick(); expect(load).toHaveBeenCalledTimes(1); app.unmount() })
+  test('AC-15: board mounts checklist with current route slug', () => {
+    const receivedSlug = ref('')
+    const page = mountSfc(webFile('pages', '[project]', 'index.vue'), {
+      globals: {
+        useRoute: () => ({ params: { project: 'pulse' } }), useRouter: () => ({ push: jest.fn() }), useI18n: () => enI18n(),
+        useApi: () => ({ $api: { get: async () => ({ records: [], page: { hasNext: false } }) } }),
+        useAppToast: () => ({ error: jest.fn() }),
+        useAsyncData: () => ({ data: ref({ records: [], page: { hasNext: false } }), pending: ref(false), error: ref(null), refresh: jest.fn() }),
+        useTicketBoardPages: () => ({ tickets: ref([]), hasNext: ref(false), loadingMore: ref(false), loadMoreTickets: jest.fn(), reloadLoaded: jest.fn() }),
+        useProjectEvents: jest.fn(), createDebouncer: () => ({ trigger: jest.fn(), cancel: jest.fn() }), definePageMeta: jest.fn(),
+      },
+      alias: {
+        '~/components/ProjectSetupChecklist.vue': { props: ['slug'], template: '<div data-testid="checklist-stub" />', setup(props: { slug: string }) { receivedSlug.value = props.slug } },
+        '~/composables/useProjectRef': { useProjectRef: () => ({ name: ref(null), load: jest.fn(async () => undefined) }) },
+        '~/composables/useTicketBoardPages': { useTicketBoardPages: () => ({ tickets: ref([]), hasNext: ref(false), loadingMore: ref(false), loadMoreTickets: jest.fn(), reloadLoaded: jest.fn() }) },
+        '~/composables/useApi': { extractApiError: String }, '~/lib/api-path': { apiPath: (strings: TemplateStringsArray) => strings[0] },
+        '~/lib/debounce': { createDebouncer: () => ({ trigger: jest.fn(), cancel: jest.fn() }) },
+      },
+    })
+    expect(receivedSlug.value).toBe('pulse')
+    page.unmount()
+  })
+  test('dismissal in one slug does not hide the next slug', async () => {
+    const { app } = mount(ref(rows))
+    ;(app.find('button').find(b => app.textOf(b) === 'Dismiss')?.props.onClick as () => void)()
+    await nextTick()
+    app.setProps({ slug: 'other' })
+    await nextTick()
+    expect(app.one('[data-testid="project-setup-checklist"]')).toBeDefined()
+    app.unmount()
+  })
 })

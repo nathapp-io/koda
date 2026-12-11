@@ -19,7 +19,9 @@ function readDismissal(): boolean {
   }
 }
 
-watch(() => [props.slug, permissionState.permissions.value, permissionState.pending.value] as const, ([, , pending]) => {
+watch(() => [props.slug, permissionState.permissions.value, permissionState.pending.value] as const, (next, previous) => {
+  const [slug, , pending] = next
+  if (previous && slug !== previous[0]) sessionDismissed.value = false
   dismissed.value = readDismissal()
   if (!pending) void setup.load()
 }, { immediate: true })
