@@ -194,6 +194,7 @@
     "outbox": "发件箱",
     "fleetRunners": "执行机",
     "fleetRepos": "仓库",
+    "repositories": "代码仓库",
     "fleetJobs": "集群任务",
     "fleetBudgets": "预算",
     "fleetApprovals": "审批",
@@ -2446,6 +2447,9 @@
     "repos": {
       "title": "仓库",
       "subtitle": "koda 可为执行机任务克隆和推送的仓库。",
+      "project": {
+        "title": "代码仓库", "add": "添加仓库", "askAdmin": "请联系管理员添加仓库。", "empty": "此项目尚无代码仓库。", "noPermission": "你没有查看此项目仓库的权限。", "more": "仅显示前 100 个仓库。", "repository": "仓库", "defaultBranch": "默认分支", "autoReview": "自动审查", "on": "开启", "off": "关闭", "dispatch": "派发"
+      },
       "empty": "还没有注册仓库。",
       "deleteConfirm": "取消注册 {repo}？",
       "deleteConfirmBody": "有未完成任务的仓库无法移除。",

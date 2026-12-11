@@ -194,6 +194,7 @@
     "outbox": "Outbox",
     "fleetRunners": "Runners",
     "fleetRepos": "Repos",
+    "repositories": "Repositories",
     "fleetJobs": "Fleet jobs",
     "fleetBudgets": "Budgets",
     "fleetApprovals": "Approvals",
@@ -2446,6 +2447,9 @@
     "repos": {
       "title": "Repos",
       "subtitle": "Repositories koda can clone and push for fleet jobs.",
+      "project": {
+        "title": "Repositories", "add": "Add repository", "askAdmin": "Ask an admin to add a repository.", "empty": "No repositories in this project yet.", "noPermission": "You do not have permission to view this project's repositories.", "more": "Showing the first 100 repositories.", "repository": "Repository", "defaultBranch": "Default branch", "autoReview": "Auto review", "on": "On", "off": "Off", "dispatch": "Dispatch"
+      },
       "empty": "No repos registered.",
       "deleteConfirm": "Unregister {repo}?",
       "deleteConfirmBody": "A repo with unfinished jobs cannot be removed.",
