@@ -83,7 +83,7 @@ describeDb('workspace read routes, commands and events (us-004)', () => {
   });
 
   it('AC-1/AC-2/AC-3: lists only the caller’s workspace threads, each with its home project', async () => {
-    const list = data<{ items: Array<{ id: string; kind: string; homeProject: { slug: string; name: string } }>; threadsEnabled: boolean }>(
+    const list = data<{ items: Array<{ id: string; kind: string; createdByName: string | null; homeProject: { slug: string; name: string } }>; threadsEnabled: boolean }>(
       await request(server).get('/api/threads').set(as(world.tokens.dev)).expect(200),
     );
     const ids = list.items.map((item) => item.id);
@@ -93,6 +93,7 @@ describeDb('workspace read routes, commands and events (us-004)', () => {
     expect(ids).not.toContain(projectThread);
     expect(list.items.every((item) => item.kind === 'WORKSPACE')).toBe(true);
     expect(list.items.find((item) => item.id === mine)?.homeProject).toEqual({ slug: 'web', name: 'web' });
+    expect(list.items.find((item) => item.id === mine)?.createdByName).toBe('dev');
     expect(list.threadsEnabled).toBe(true);
   });
 

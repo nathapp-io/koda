@@ -128,6 +128,75 @@ describeIntegration('fleet project threads (PG, US-003)', () => {
     expect(items.find((item) => item.id === created.id)).toMatchObject({ kind: 'PROJECT' });
   });
 
+  it('US-001: list resolves user, email-fallback, agent and unknown creators from persisted rows', async () => {
+    const [fallbackUser, agent] = await Promise.all([
+      prisma.user.create({ data: { email: 'fallback.person@koda.test', name: '   ', passwordHash: 'x' } }),
+      request(server).post('/api/agents').set({ Authorization: `Bearer ${world.tokens.root}` })
+        .send({ name: 'Thread Agent', slug: `thread-agent-${Date.now()}`, capabilities: ['typescript'] })
+        .then(response => data<{ agent: { id: string } }>(response).agent),
+    ]);
+    const make = async (title: string, feature: string) => data<{ id: string }>(await createProjectThread('web', {
+      repoId: world.repoId, feature, title, backend: { kind: 'native', model: 'm1' },
+    }).expect(201));
+    const named = await make('Creator named', 'creator-named');
+    const fallback = await make('Creator fallback', 'creator-fallback');
+    const agentThread = await make('Creator agent', 'creator-agent');
+    const missing = await make('Creator missing', 'creator-missing');
+    await prisma.chatThread.updateMany({ where: { id: fallback.id }, data: { createdById: fallbackUser.id } });
+    await prisma.chatThread.updateMany({ where: { id: agentThread.id }, data: { createdById: agent.id, createdByType: 'AGENT' } });
+    await prisma.chatThread.updateMany({ where: { id: missing.id }, data: { createdById: 'deleted-principal', createdByType: 'USER' } });
+
+    const items = data<{ items: Array<{ id: string; createdByName: string | null }> }>(
+      await request(server).get('/api/projects/web/threads?size=100').set(asDev()).expect(200),
+    ).items;
+    expect(items.find(row => row.id === named.id)?.createdByName).toBe('dev');
+    expect(items.find(row => row.id === fallback.id)?.createdByName).toBe('fallback.person');
+    expect(items.find(row => row.id === agentThread.id)?.createdByName).toBe('Thread Agent');
+    expect(items.find(row => row.id === missing.id)?.createdByName).toBeNull();
+  });
+
+  it('US-001: project list filters title or feature, mine/status together, whitespace and literal wildcards', async () => {
+    const add = async (title: string, feature: string) => data<{ id: string }>(await createProjectThread('web', {
+      repoId: world.repoId, feature, title, backend: { kind: 'native', model: 'm1' },
+    }).expect(201));
+    const negate = await add('Add negate helper', 'other');
+    const redirect = await add('Fix login', 'login-redirect');
+    const percent = await add('Cap at 100% load', 'percent-load');
+    const thousand = await add('Cap at 1000 items', 'thousand-items');
+    const underscore = await add('Use under_score', 'underscore-literal');
+    const underscoreWildcard = await add('Use underXscore', 'underscore-wildcard');
+    const matchTitle = data<{ items: Array<{ id: string }> }>(await request(server).get('/api/projects/web/threads?q=NEGATE&size=100').set(asDev()).expect(200)).items;
+    expect(matchTitle.map(row => row.id)).toContain(negate.id);
+    expect(matchTitle.map(row => row.id)).not.toContain(redirect.id);
+    const matchFeature = data<{ items: Array<{ id: string }> }>(await request(server).get('/api/projects/web/threads?q=redirect&size=100').set(asDev()).expect(200)).items;
+    expect(matchFeature.map(row => row.id)).toContain(redirect.id);
+    const literal = data<{ items: Array<{ id: string }> }>(await request(server).get('/api/projects/web/threads?q=100%25&size=100').set(asDev()).expect(200)).items;
+    expect(literal.map(row => row.id)).toContain(percent.id);
+    expect(literal.map(row => row.id)).not.toContain(thousand.id);
+    const literalUnderscore = data<{ items: Array<{ id: string }> }>(await request(server).get('/api/projects/web/threads?q=under_score&size=100').set(asDev()).expect(200)).items;
+    expect(literalUnderscore.map(row => row.id)).toContain(underscore.id);
+    expect(literalUnderscore.map(row => row.id)).not.toContain(underscoreWildcard.id);
+
+    const blankQuery = data<{ items: Array<{ id: string }> }>(await request(server).get('/api/projects/web/threads?q=%20%20&size=100').set(asDev()).expect(200)).items;
+    const noQuery = data<{ items: Array<{ id: string }> }>(await request(server).get('/api/projects/web/threads?size=100').set(asDev()).expect(200)).items;
+    expect(blankQuery.map(row => row.id)).toEqual(noQuery.map(row => row.id));
+    const mineArchived = await add('Archived negate', 'negate-feature');
+    await prisma.chatThread.update({ where: { id: mineArchived.id }, data: { status: 'ARCHIVED' } });
+    await add('Other creator negate', 'negate-feature').then(({ id }) => prisma.chatThread.update({ where: { id }, data: { createdById: world.ids.root } }));
+    const combined = data<{ items: Array<{ id: string }> }>(await request(server).get('/api/projects/web/threads?mine=true&q=negate&status=ARCHIVED&size=100').set(asDev()).expect(200)).items;
+    expect(combined.map(row => row.id)).toEqual([mineArchived.id]);
+  });
+
+  it('US-001: rejects malformed list q and mine values over HTTP before querying', async () => {
+    const url = '/api/projects/web/threads';
+    for (const [query, reason] of [
+      [`q=${'x'.repeat(101)}`, 'q'], ['mine=yes', 'mine'], ['q=a&q=b', 'q'],
+    ] as const) {
+      const response = await request(server).get(`${url}?${query}`).set(asDev()).expect(400);
+      expect(response.body).toMatchObject({ ret: -2, message: `Invalid thread input: ${reason}` });
+    }
+  });
+
   it('a REPO create still carries its repo, feature and spec path', async () => {
     const created = data<{ id: string; kind: string }>(await createProjectThread('web', {
       repoId: world.repoId, feature: 'project-thread-repo', title: 'Still a repo thread', backend: { kind: 'native', model: 'm1' },

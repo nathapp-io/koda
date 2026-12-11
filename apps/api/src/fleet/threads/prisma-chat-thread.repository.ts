@@ -291,12 +291,14 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       : status === 'CLOSED'
         ? { status: 'ACTIVE', OR: [{ session: { path: ['state'], equals: 'closed' } }, { session: { path: ['state'], equals: 'failed' } }] }
         : status === 'ARCHIVED' ? { status: 'ARCHIVED' } : {};
+    // Prisma's contains uses SQL LIKE semantics; escape LIKE metacharacters so user input stays literal.
+    const queryText = filter?.q?.replace(/[\\%_]/g, '\\$&');
     const where: Prisma.ChatThreadWhereInput = {
       ...scopeWhere(scope), ...statusWhere,
       ...(filter?.createdBy ? { createdById: filter.createdBy.id, createdByType: filter.createdBy.type } : {}),
-      ...(filter?.q ? { AND: [{ OR: [
-        { title: { contains: filter.q, mode: 'insensitive' } },
-        { feature: { contains: filter.q, mode: 'insensitive' } },
+      ...(queryText ? { AND: [{ OR: [
+        { title: { contains: queryText, mode: 'insensitive' } },
+        { feature: { contains: queryText, mode: 'insensitive' } },
       ] }] } : {}),
     };
     const rows = await this.prisma.client.chatThread.findMany({ where, include: homeProjectInclude(scope), skip, take, orderBy: [{ lastActivityAt: 'desc' }, { id: 'desc' }] });

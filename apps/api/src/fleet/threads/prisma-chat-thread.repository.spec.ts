@@ -348,7 +348,7 @@ describe('PrismaChatThreadRepository listing filters and creator names (US-001)'
     await repo.list({ kind: 'project', projectId: 'P' }, 'ARCHIVED', 0, 20, { q: '100%', createdBy: { id: 'u1', type: 'USER' } });
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
       projectId: 'P', status: 'ARCHIVED', createdById: 'u1', createdByType: 'USER',
-      AND: [{ OR: [{ title: { contains: '100%', mode: 'insensitive' } }, { feature: { contains: '100%', mode: 'insensitive' } }] }],
+      AND: [{ OR: [{ title: { contains: '100\\%', mode: 'insensitive' } }, { feature: { contains: '100\\%', mode: 'insensitive' } }] }],
     }) }));
   });
 });
