@@ -3,7 +3,7 @@
   "feature": "project-setup-wizard",
   "branchName": "feat/project-setup-wizard",
   "createdAt": "2026-12-11T10:50:14.161Z",
-  "updatedAt": "2026-12-11T11:01:29.791Z",
+  "updatedAt": "2026-12-11T11:09:06.848Z",
   "userStories": [
     {
       "id": "US-001",
@@ -161,14 +161,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Standard Vue form and route work with independent derivation state; global project.create access gating triggers the security override."
+        "reasoning": "Standard Vue form and route work with independent derivation state; global project.create access gating triggers the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/CreateProjectDialog.vue",
@@ -200,7 +203,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "b10d6617646e91ff21974afb283af0cd1107e3a9"
     },
     {
       "id": "US-004",
