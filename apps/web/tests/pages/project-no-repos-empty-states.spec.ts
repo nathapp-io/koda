@@ -7,8 +7,21 @@ const read = (...parts: string[]): string => readFileSync(path.join(webDir, ...p
 const dispatch = read('pages', '[project]', 'fleet', 'dispatch.vue')
 const thread = read('pages', '[project]', 'threads', 'new.vue')
 const jobs = read('pages', '[project]', 'fleet', 'index.vue')
-const en = JSON.parse(read('i18n', 'locales', 'en.json')) as Record<string, any>
-const zh = JSON.parse(read('i18n', 'locales', 'zh.json')) as Record<string, any>
+const en: unknown = JSON.parse(read('i18n', 'locales', 'en.json'))
+const zh: unknown = JSON.parse(read('i18n', 'locales', 'zh.json'))
+
+function getPath(root: unknown, keyPath: string): unknown {
+  return keyPath.split('.').reduce<unknown>((value, key) => {
+    if (typeof value !== 'object' || value === null) return undefined
+    return (value as Record<string, unknown>)[key]
+  }, root)
+}
+
+function expectNonEmptyString(value: unknown): void {
+  expect(typeof value).toBe('string')
+  if (typeof value !== 'string') throw new Error('Expected a localized string')
+  expect(value.trim().length).toBeGreaterThan(0)
+}
 
 describe('project no-repository empty-state guidance', () => {
   test('AC-1: dispatch empty repositories state links to the project repositories page', () => {
@@ -58,17 +71,11 @@ describe('project no-repository empty-state guidance', () => {
   })
 
   test('AC-9: English empty-state copy and all added action keys are localized', () => {
-    expect(en.fleet.dispatch.noRepos).toBe('No repositories in this project yet.')
+    expect(getPath(en, 'fleet.dispatch.noRepos')).toBe('No repositories in this project yet.')
     for (const key of ['fleet.dispatch.addRepoLink', 'fleet.jobs.emptyRepos', 'fleet.jobs.emptyDispatch', 'fleet.threads.new.noRepos', 'fleet.threads.new.noReposLink']) {
-      const segments = key.split('.')
-      const value = segments.reduce((object, segment) => object?.[segment], en as any)
-      const translated = segments.reduce((object, segment) => object?.[segment], zh as any)
-      expect(value).toEqual(expect.any(String))
-      expect(value.trim().length).toBeGreaterThan(0)
-      expect(translated).toEqual(expect.any(String))
-      expect(translated.trim().length).toBeGreaterThan(0)
+      expectNonEmptyString(getPath(en, key))
+      expectNonEmptyString(getPath(zh, key))
     }
-    expect(zh.fleet.dispatch.noRepos).toEqual(expect.any(String))
-    expect(zh.fleet.dispatch.noRepos.trim().length).toBeGreaterThan(0)
+    expectNonEmptyString(getPath(zh, 'fleet.dispatch.noRepos'))
   })
 })
