@@ -8,11 +8,15 @@ export interface SetupItem {
   done: boolean
 }
 
-interface Page<T> { records?: T[] }
+interface Page<T> { records?: T[]; hasNext?: boolean }
 interface MembersPage { total?: number }
 interface Runner { enabled?: boolean; online?: boolean }
 interface KnowledgeRepo { status?: string }
 interface KnowledgeState { enabled?: boolean; repos?: KnowledgeRepo[] }
+
+/** How many runners a setup read asks for at a time (the API's page size), and how many pages it walks. */
+const RUNNER_PAGE_SIZE = 100
+const RUNNER_PAGE_LIMIT = 20
 
 /** Permission-aware, read-only summary of a project's first-run setup. */
 export function useProjectSetupStatus(
@@ -25,6 +29,25 @@ export function useProjectSetupStatus(
   let slugRevision = 0
   let loadGeneration = 0
   watch(slug, () => { slugRevision += 1 }, { flush: 'sync' })
+
+  /**
+   * A project can hold more runners than one page, and the eligible one may sit on any page: walk the
+   * pages until one has an enabled, online runner or the API says there are no more. The walk is
+   * bounded so a broken `hasNext` cannot page forever.
+   */
+  async function hasEligibleRunner(projectSlug: string): Promise<boolean> {
+    for (let current = 1; current <= RUNNER_PAGE_LIMIT; current += 1) {
+      // The first page keeps the query the setup read documents; later pages add the page number.
+      const query: Record<string, string> = { size: String(RUNNER_PAGE_SIZE) }
+      if (current > 1) query.current = String(current)
+      const page = await $api.get<Page<Runner>>(apiPath`/projects/${projectSlug}/fleet/runners`, { query })
+      // A caller that has moved on gets no further pages; `load` drops this read's answer regardless.
+      if (slug() !== projectSlug) return false
+      if ((page.records ?? []).some((runner) => runner.enabled === true && runner.online === true)) return true
+      if (page.hasNext !== true) return false
+    }
+    return false
+  }
 
   async function load(): Promise<void> {
     const generation = ++loadGeneration
@@ -48,12 +71,7 @@ export function useProjectSetupStatus(
       }
 
       if (can('fleet.runner.read')) {
-        reads.push($api.get<Page<Runner>>(apiPath`/projects/${requestedSlug}/fleet/runners`, {
-          query: { size: '100' },
-        }).then((response) => ({
-          key: 'runner' as const,
-          done: (response.records ?? []).some((runner) => runner.enabled === true && runner.online === true),
-        })).catch(() => null))
+        reads.push(hasEligibleRunner(requestedSlug).then((done) => ({ key: 'runner' as const, done })).catch(() => null))
       }
 
       if (can('fleet.knowledge.read')) {

@@ -17,43 +17,58 @@
     </div>
 
     <section v-else-if="currentStep === 'repos' && projectSlug">
-      <p v-if="!canReadRepos" class="text-sm text-muted-foreground">{{ t('fleet.repos.project.noPermission') }}</p>
-      <LoadingState v-else-if="reposPending && repos.length === 0" />
-      <ErrorState v-else-if="reposLoadFailed" @retry="loadRepos" />
-      <Table v-else-if="repos.length > 0">
-        <TableBody>
-          <TableRow v-for="repo in repos" :key="repo.id" :data-testid="`project-wizard-repo-${repo.id}`">
-            <TableCell>
-              {{ repo.owner }}/{{ repo.name }}
-              <span v-if="repo.provider === 'gitlab'" class="ml-2 text-sm text-muted-foreground">{{ repo.host }}</span>
-            </TableCell>
-          </TableRow>
-        </TableBody>
-      </Table>
-      <EmptyState v-else :message="t('fleet.repos.project.empty')" />
+      <!-- The step is keyed on the slug: a project switch must not leave the previous project's dialog or rows on screen. -->
+      <div :key="projectSlug">
+        <p v-if="!canReadRepos" class="text-sm text-muted-foreground">{{ t('fleet.repos.project.noPermission') }}</p>
+        <LoadingState v-else-if="reposPending && repos.length === 0" />
+        <ErrorState v-else-if="reposLoadFailed" @retry="loadRepos" />
+        <Table v-else-if="repos.length > 0">
+          <TableBody>
+            <TableRow v-for="repo in repos" :key="repo.id" :data-testid="`project-wizard-repo-${repo.id}`">
+              <TableCell>
+                {{ repo.owner }}/{{ repo.name }}
+                <span v-if="repo.provider === 'gitlab'" class="ml-2 text-sm text-muted-foreground">{{ repo.host }}</span>
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+        <EmptyState v-else :message="t('fleet.repos.project.empty')" />
 
-      <div class="mt-4">
-        <Button v-if="canCreateRepo" type="button" @click="addRepoOpen = true">{{ t('fleet.repos.project.add') }}</Button>
-        <p v-else class="text-sm text-muted-foreground">{{ t('fleet.repos.project.askAdmin') }}</p>
+        <p v-if="reposHasMore" class="mt-4 text-sm text-muted-foreground">
+          {{ t('fleet.repos.project.more') }}
+          <NuxtLink :to="reposHref" class="text-link underline-offset-4 hover:underline">{{ t('nav.repositories') }}</NuxtLink>
+        </p>
+
+        <div class="mt-4">
+          <Button v-if="canCreateRepo" type="button" @click="addRepoOpen = true">{{ t('fleet.repos.project.add') }}</Button>
+          <p v-else class="text-sm text-muted-foreground">{{ t('fleet.repos.project.askAdmin') }}</p>
+        </div>
+        <FleetAddRepoDialog v-if="canCreateRepo" v-model:open="addRepoOpen" :projects="[]" :project-slug="projectSlug" @created="appendRepo" />
       </div>
-      <FleetAddRepoDialog v-if="canCreateRepo" v-model:open="addRepoOpen" :projects="[]" :project-slug="projectSlug" @created="appendRepo" />
     </section>
 
-    <section v-else-if="currentStep === 'people' && projectSlug" class="space-y-4">
-      <p class="text-sm text-muted-foreground">{{ t('projects.wizard.peopleHint') }}</p>
-      <ProjectMembersPanel v-if="projectId" :slug="projectSlug" :project-id="projectId" />
-      <ProjectInvitesPanel :slug="projectSlug" />
-      <NuxtLink v-if="canCreateAgent" to="/agents" class="text-sm underline">{{ t('projects.wizard.createAgent') }}</NuxtLink>
+    <section v-else-if="currentStep === 'people' && projectSlug">
+      <!-- Keyed on the slug: the panels capture their slug when they build their composables, so a project
+           switch remounts them instead of leaving them acting on the project the URL no longer names. -->
+      <div :key="projectSlug" class="space-y-4">
+        <p class="text-sm text-muted-foreground">{{ t('projects.wizard.peopleHint') }}</p>
+        <ProjectMembersPanel v-if="projectId" :slug="projectSlug" :project-id="projectId" />
+        <ProjectInvitesPanel :slug="projectSlug" />
+        <NuxtLink v-if="canCreateAgent" to="/agents" class="text-link underline-offset-4 hover:underline">{{ t('projects.wizard.createAgent') }}</NuxtLink>
+      </div>
     </section>
 
-    <section v-else-if="currentStep === 'ready' && projectSlug" class="space-y-6">
-      <ul class="space-y-3">
-        <li v-for="item in setupItems" :key="item.key" :data-testid="`project-ready-${item.key}`" class="flex justify-between rounded-md border border-border p-4">
-          <span>{{ t(`projects.setup.items.${item.key}`) }}</span>
-          <span>{{ t(item.done ? 'projects.setup.done' : 'projects.setup.todo') }}</span>
-        </li>
-      </ul>
-      <SettingsKnowledgeCard :slug="projectSlug" />
+    <section v-else-if="currentStep === 'ready' && projectSlug">
+      <!-- Keyed on the slug: the knowledge card reads its state on mount, so it has to remount for a new project. -->
+      <div :key="projectSlug" class="space-y-6">
+        <ul class="space-y-3">
+          <li v-for="item in setupItems" :key="item.key" :data-testid="`project-ready-${item.key}`" class="flex justify-between rounded-md border border-border p-4">
+            <span>{{ t(`projects.setup.items.${item.key}`) }}</span>
+            <span>{{ t(item.done ? 'projects.setup.done' : 'projects.setup.todo') }}</span>
+          </li>
+        </ul>
+        <SettingsKnowledgeCard :slug="projectSlug" />
+      </div>
     </section>
 
     <section v-else-if="currentStep === 'basics'">
@@ -124,6 +139,8 @@ const projectSlug = computed(() => {
   return Array.isArray(query) ? (typeof query[0] === 'string' ? query[0] : '') : (typeof query === 'string' ? query : '')
 })
 const currentStep = computed(() => wizardStep(route.query.step, hasProject.value))
+// `name` belongs to the slug it was read for: it reads null while the URL names another project (or
+// none), so the header never keeps a project the wizard is no longer showing.
 const { name: projectName, id: projectId, load } = useProjectRef(() => projectSlug.value)
 const loadFailed = ref(false)
 const projectPermissions = useProjectPermissionsFor(() => projectSlug.value)
@@ -138,7 +155,9 @@ watch([projectSlug, projectPermissions.pending, projectPermissions.permissions, 
   if (slug && !pending && step === 'ready') void loadSetupStatus()
 }, { immediate: true })
 const canCreateRepo = computed(() => globalPermissions.permissions.value.has('fleet.repo.create'))
-const { repos, loadFailed: reposLoadFailed, pending: reposPending, load: loadRepoList, append: appendRepo } = useProjectRepos(() => projectSlug.value)
+const { repos, hasMore: reposHasMore, loadFailed: reposLoadFailed, pending: reposPending, load: loadRepoList, append: appendRepo } = useProjectRepos(() => projectSlug.value)
+// A project with more repositories than one page says so, and points at the page that lists them all.
+const reposHref = computed(() => `/${projectSlug.value}/repos`)
 const addRepoOpen = ref(false)
 const router = useRouter()
 let latestProjectLoad = 0
@@ -156,7 +175,12 @@ async function loadProject(): Promise<void> {
   }
 }
 
-watch(projectSlug, () => { void loadProject() }, { immediate: true })
+// The URL names the project, so a changed slug is a different project: dialog state that belonged to
+// the previous one is dropped, and a project without a slug has nothing to read.
+watch(projectSlug, () => {
+  addRepoOpen.value = false
+  void loadProject()
+}, { immediate: true })
 
 async function loadRepos(): Promise<void> {
   if (!canReadRepos.value || currentStep.value !== 'repos') return

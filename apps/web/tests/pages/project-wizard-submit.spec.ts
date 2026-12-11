@@ -2,6 +2,7 @@ import { describe, expect, test, jest } from '@jest/globals'
 import { nextTick } from 'vue'
 import { extractApiError } from '../../composables/useApi'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { inputStub, textareaStub, wizardComposableAliases, wizardProjectPermissions } from '../helpers/project-wizard-harness'
 
 const page = webFile('pages', 'projects', 'new.vue')
 const pendingRequest = { id: 'approval-1', permissionKey: 'project.create', status: 'pending' }
@@ -17,28 +18,17 @@ function mountWizard(create: jest.Mock) {
       useI18n: () => ({ t: (key: string) => key }),
       useAppToast: () => ({ success: toastSuccess, error: jest.fn() }),
       useGlobalPermissions: () => ({ permissions: { value: { has: (key: string) => key === 'project.create' } } }),
+      useProjectPermissionsFor: () => wizardProjectPermissions(),
       definePageMeta: () => undefined,
     },
     components: {
-      Input: {
-        inheritAttrs: false,
-        props: ['modelValue', 'id', 'placeholder', 'type'],
-        template: '<input v-bind="$attrs" :id="id" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
-      },
-      Textarea: {
-        inheritAttrs: false,
-        props: ['modelValue', 'id'],
-        template: '<textarea v-bind="$attrs" :id="id" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
-      },
+      Input: inputStub(),
+      Textarea: textareaStub(),
       Button: { template: '<button><slot /></button>' },
       PageHeader: { props: ['title'], template: '<header>{{ title }}</header>' },
       ErrorState: { template: '<div />' },
     },
-    alias: {
-      '~/composables/useCreateProject': { useCreateProject: () => ({ create }) },
-      '~/composables/useProjectRef': { useProjectRef: () => ({ id: null, name: null, load: async () => null }) },
-      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos: [], loadFailed: false, pending: false, load: async () => undefined, append: () => undefined }) },
-    },
+    alias: wizardComposableAliases({ create }),
   })
   return { mounted, replace, toastSuccess }
 }

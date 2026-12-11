@@ -57,10 +57,10 @@ const { t } = useI18n()
             <span>{{ t(`projects.setup.items.${item.key}`) }}</span>
             <span v-if="item.done" class="text-sm text-muted-foreground">{{ t('projects.setup.done') }}</span>
             <template v-else-if="item.key === 'runner'"><span class="text-sm text-muted-foreground">{{ t('projects.setup.runnerHint') }}</span></template>
-            <a v-else-if="itemHref(item.key)" :href="itemHref(item.key) ?? undefined" class="text-sm text-primary underline">{{ t('common.view') }}</a>
+            <NuxtLink v-else-if="itemHref(item.key)" :to="itemHref(item.key) ?? undefined" class="text-sm text-link underline-offset-4 hover:underline">{{ t('projects.setup.fix') }}</NuxtLink>
           </li>
         </ul>
-        <a :href="`/projects/new?project=${encodeURIComponent(slug)}&step=repos`" class="text-sm text-primary underline">{{ t('projects.setup.continue') }}</a>
+        <NuxtLink :to="{ path: '/projects/new', query: { project: slug, step: 'repos' } }" class="text-sm text-link underline-offset-4 hover:underline">{{ t('projects.setup.continue') }}</NuxtLink>
       </div>
       <button type="button" class="text-sm text-muted-foreground underline" @click="dismiss">{{ t('projects.setup.dismiss') }}</button>
     </div>

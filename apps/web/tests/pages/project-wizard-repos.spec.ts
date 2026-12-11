@@ -9,7 +9,7 @@ async function flush() {
   await Promise.resolve(); await nextTick(); await Promise.resolve(); await nextTick(); await Promise.resolve(); await nextTick()
 }
 
-function mountRepos(options: { repos?: ReturnType<typeof repo>[]; read?: boolean; create?: boolean; fail?: boolean } = {}) {
+function mountRepos(options: { repos?: ReturnType<typeof repo>[]; read?: boolean; create?: boolean; fail?: boolean; hasMore?: boolean } = {}) {
   const route = reactive({ query: { project: 'pulse', step: 'repos' } })
   const get = jest.fn().mockResolvedValue({ records: options.repos ?? [], hasNext: false })
   const repos = ref<ReturnType<typeof repo>[]>([])
@@ -41,7 +41,7 @@ function mountRepos(options: { repos?: ReturnType<typeof repo>[]; read?: boolean
     alias: {
       '~/composables/useCreateProject': { useCreateProject: () => ({ create: jest.fn() }) },
       '~/composables/useProjectRef': { useProjectRef: () => ({ name: ref('Pulse'), load: async () => undefined }) },
-      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos, hasMore: ref(false), loadFailed, pending, load, append }) },
+      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos, hasMore: ref(Boolean(options.hasMore)), loadFailed, pending, load, append }) },
     },
     components: {
       PageHeader: { props: ['title'], template: '<header>{{ title }}</header>' },
@@ -52,7 +52,7 @@ function mountRepos(options: { repos?: ReturnType<typeof repo>[]; read?: boolean
       FleetAddRepoDialog: { props: ['open', 'projects', 'projectSlug'], setup(props: Record<string, unknown>, { attrs }: { attrs: Record<string, unknown> }) { dialogProps.value = props; return () => h('dialog-stub', { 'data-open': String(props.open), onCreated: attrs.onCreated }) } },
       Table: { template: '<table><slot /></table>' }, TableHeader: { template: '<thead><slot /></thead>' }, TableBody: { template: '<tbody><slot /></tbody>' },
       TableRow: { template: '<tr><slot /></tr>' }, TableHead: { template: '<th><slot /></th>' },
-      TableCell: { template: '<td><slot /></td>' }, NuxtLink: { template: '<a><slot /></a>' },
+      TableCell: { template: '<td><slot /></td>' }, NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
     },
   })
   return { mounted, route, get, repos, load, append, dialogProps, shouldFail }
@@ -109,6 +109,35 @@ describe('Project wizard repositories step', () => {
     await flush()
     expect(mounted.text()).toContain('fleet.repos.project.askAdmin')
     expect(mounted.find('button').some(node => mounted.textOf(node).includes('fleet.repos.project.add'))).toBe(false)
+  })
+
+  test('a truncated list says so and links to the page that lists the rest', async () => {
+    const { mounted } = mountRepos({ read: true, hasMore: true, repos: [repo('r1', 'acme', 'app')] })
+    await flush()
+    expect(mounted.text()).toContain('fleet.repos.project.more')
+    const link = mounted.find('a').find(node => node.props.href === '/pulse/repos')
+    expect(link).toBeDefined()
+    if (!link) throw new Error('Expected the all-repositories link')
+    expect(mounted.textOf(link)).toBe('nav.repositories')
+  })
+
+  test('a complete list shows no truncation note', async () => {
+    const { mounted } = mountRepos({ read: true, repos: [repo('r1', 'acme', 'app')] })
+    await flush()
+    expect(mounted.text()).not.toContain('fleet.repos.project.more')
+  })
+
+  test('a project switch closes the add-repository dialog left open for the previous project', async () => {
+    const { mounted, dialogProps, route } = mountRepos({ read: true, create: true })
+    await flush()
+    const button = mounted.find('button').find(node => mounted.textOf(node).includes('fleet.repos.project.add'))
+    ;(button?.props.onClick as (() => void) | undefined)?.()
+    await flush()
+    expect(dialogProps.value.open).toBe(true)
+
+    route.query = { project: 'ops', step: 'repos' }
+    await flush()
+    expect(dialogProps.value.open).toBe(false)
   })
 
   test('AC-10 catches rejected initial repository load and shows ErrorState', async () => {

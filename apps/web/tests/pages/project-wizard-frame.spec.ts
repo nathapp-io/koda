@@ -162,6 +162,51 @@ describe('Project wizard frame', () => {
     expect(mounted.one('[data-testid="project-wizard-load-failed"]')).toBeUndefined()
   })
 
+  test('a project switch does not keep the previous project id on the people step', async () => {
+    const pulse = deferred<ProjectAnswer>()
+    const ops = deferred<ProjectAnswer>()
+    const { mounted, route } = harness({ project: 'pulse', step: 'people' }, false, false,
+      path => path.endsWith('/ops') ? ops.promise : pulse.promise)
+    await nextTick()
+    pulse.resolve({ id: 'pulse-id', name: 'Pulse' })
+    await settle()
+    const panel = mounted.find('ProjectMembersPanel')
+    expect(panel).toHaveLength(1)
+    expect(panel[0]?.props['project-id']).toBe('pulse-id')
+
+    route.query = { project: 'ops', step: 'people' }
+    await settle()
+    // Ops has not answered yet: the previous project's id must not satisfy the members gate.
+    expect(mounted.find('ProjectMembersPanel')).toHaveLength(0)
+
+    ops.resolve({ id: 'ops-id', name: 'Ops' })
+    await settle()
+    expect(mounted.find('ProjectMembersPanel')[0]?.props['project-id']).toBe('ops-id')
+  })
+
+  test('clearing the project query drops the resolved project name from the header', async () => {
+    const { mounted, route } = harness({ project: 'pulse', step: 'people' })
+    await settle()
+    const header = mounted.one('[data-stub="page-header"]')
+    expect(header && mounted.textOf(header)).toBe('Pulse')
+
+    route.query = {}
+    await settle()
+    expect(mounted.one('[data-stub="page-header"]') && mounted.textOf(mounted.one('[data-stub="page-header"]') as never)).toBe('projects.wizard.title')
+  })
+
+  test('clearing the project query before the lookup answers never shows that name', async () => {
+    const pulse = deferred<ProjectAnswer>()
+    const { mounted, route } = harness({ project: 'pulse', step: 'people' }, false, false, () => pulse.promise)
+    await nextTick()
+    route.query = {}
+    await settle()
+    pulse.resolve({ id: 'pulse-id', name: 'Pulse' })
+    await settle()
+    const header = mounted.one('[data-stub="page-header"]')
+    expect(header && mounted.textOf(header)).toBe('projects.wizard.title')
+  })
+
   test('AC-10 rejected project lookup shows the wizard failure block', async () => {
     const { mounted } = harness({ project: 'pulse' }, false, true)
     await settle()

@@ -1,16 +1,9 @@
 import { describe, expect, test, jest } from '@jest/globals'
 import { nextTick } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { inputStub, wizardComposableAliases, wizardProjectPermissions } from '../helpers/project-wizard-harness'
 
 const page = webFile('pages', 'projects', 'new.vue')
-
-function inputStub() {
-  return {
-    inheritAttrs: false,
-    props: ['modelValue', 'id', 'placeholder', 'type'],
-    template: '<input v-bind="$attrs" :id="id" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
-  }
-}
 
 function mountWizard(keys: string[] = ['project.create']) {
   const permissions = { has: (key: string) => keys.includes(key) }
@@ -20,6 +13,7 @@ function mountWizard(keys: string[] = ['project.create']) {
       useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
       useI18n: () => ({ t: (key: string, values?: Record<string, string>) => values ? `${key}:${values.key}-12` : key }),
       useGlobalPermissions: () => ({ permissions: { value: permissions } }),
+      useProjectPermissionsFor: () => wizardProjectPermissions(['fleet.repo.read']),
       definePageMeta: () => undefined,
     },
     components: {
@@ -29,11 +23,7 @@ function mountWizard(keys: string[] = ['project.create']) {
       PageHeader: { props: ['title'], template: '<header>{{ title }}</header>' },
       ErrorState: { template: '<div />' },
     },
-    alias: {
-      '~/composables/useCreateProject': { useCreateProject: () => ({ create: jest.fn() }) },
-      '~/composables/useProjectRef': { useProjectRef: () => ({ id: null, name: null, load: async () => null }) },
-      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos: [], loadFailed: false, pending: false, load: async () => undefined, append: () => undefined }) },
-    },
+    alias: wizardComposableAliases(),
   })
 }
 

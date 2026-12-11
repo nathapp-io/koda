@@ -81,6 +81,15 @@ describe('default layout project breadcrumb leaves', () => {
       { label: 'Koda', to: '/' }, { label: 'pulse' },
     ])
   })
+
+  test('US-009 AC-8 (fallback): a project subpage without its own leaf still uses the resolved name', () => {
+    expect(breadcrumbItemsFor('/pulse/some-unlisted-page', { project: 'pulse' }, { slug: 'pulse', name: 'Pulse' })).toEqual([
+      { label: 'Koda', to: '/' }, { label: 'Pulse' },
+    ])
+    expect(breadcrumbItemsFor('/pulse/some-unlisted-page', { project: 'pulse' })).toEqual([
+      { label: 'Koda', to: '/' }, { label: 'pulse' },
+    ])
+  })
   test.each([
     ['/web/timeline', 'nav.timeline'], ['/web/memory', 'nav.memory'], ['/web/code-intel', 'nav.codeIntel'],
     ['/web/settings', 'nav.settings'], ['/web/approvals', 'nav.approvals'], ['/web/approval-policies', 'nav.approvalPolicies'],

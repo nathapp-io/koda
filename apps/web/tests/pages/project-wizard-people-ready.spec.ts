@@ -16,11 +16,21 @@ function mountWizard(options: { step?: string; globalAgent?: boolean; permission
     ? new Promise<{ id: string; name: string }>((resolve) => { setTimeout(() => resolve({ id: 'p1', name: 'Pulse' }), 20) })
     : Promise.resolve({ id: 'p1', name: 'Pulse' })
   const get = jest.fn(() => projectPromise)
+  // Mount counters: the panels capture their slug in a composable at setup, so a project switch has
+  // to remount them rather than only re-render their props.
+  const invitesMounts = ref(0)
+  const cardMounts = ref(0)
   const components = {
     PageHeader: { props: ['title'], template: '<header>{{ title }}</header>' },
     ProjectMembersPanel: { props: ['slug', 'projectId'], template: '<div data-testid="members-panel" :data-slug="slug" :data-project-id="projectId" />' },
-    ProjectInvitesPanel: { props: ['slug'], template: '<div data-testid="invites-panel" :data-slug="slug" />' },
-    SettingsKnowledgeCard: { props: ['slug'], template: '<div data-testid="knowledge-card" :data-slug="slug" />' },
+    ProjectInvitesPanel: {
+      props: ['slug'],
+      setup(props: { slug: string }) { invitesMounts.value += 1; return () => h('div', { 'data-testid': 'invites-panel', 'data-slug': props.slug }) },
+    },
+    SettingsKnowledgeCard: {
+      props: ['slug'],
+      setup(props: { slug: string }) { cardMounts.value += 1; return () => h('div', { 'data-testid': 'knowledge-card', 'data-slug': props.slug }) },
+    },
     ErrorState: { template: '<div />' },
     NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
     Button: { setup(_props: unknown, { attrs, slots }: { attrs: Record<string, unknown>; slots: { default?: () => unknown } }) { return () => h('button', attrs, slots.default?.() as never) } },
@@ -43,7 +53,7 @@ function mountWizard(options: { step?: string; globalAgent?: boolean; permission
     },
     components,
   })
-  return { mounted, route, statusLoad, statusCan, permissionSet, permissionPending, get }
+  return { mounted, route, statusLoad, statusCan, permissionSet, permissionPending, get, invitesMounts, cardMounts }
 }
 
 describe('Project wizard people and ready steps', () => {
@@ -65,4 +75,24 @@ describe('Project wizard people and ready steps', () => {
   test('AC-11 shows done state for completed item', async () => { const w = mountWizard({ step: 'ready', items: [{ key: 'repos', done: true }] }); expect(w.mounted.text()).toContain('projects.setup.done') })
   test('AC-12 shows todo state for incomplete item', async () => { const w = mountWizard({ step: 'ready', items: [{ key: 'repos', done: false }] }); expect(w.mounted.text()).toContain('projects.setup.todo') })
   test('AC-13 renders knowledge card with project slug', async () => { const w = mountWizard({ step: 'ready' }); expect(w.mounted.one('[data-testid="knowledge-card"]')?.props['data-slug']).toBe('pulse') })
+
+  test('changing only the project query remounts the slug-bound invites panel', async () => {
+    const w = mountWizard({ step: 'people' })
+    await flush()
+    expect(w.invitesMounts.value).toBe(1)
+    w.route.query = { project: 'ops', step: 'people' }
+    await flush()
+    expect(w.invitesMounts.value).toBe(2)
+    expect(w.mounted.one('[data-testid="invites-panel"]')?.props['data-slug']).toBe('ops')
+  })
+
+  test('changing only the project query remounts the knowledge card on the ready step', async () => {
+    const w = mountWizard({ step: 'ready' })
+    await flush()
+    expect(w.cardMounts.value).toBe(1)
+    w.route.query = { project: 'ops', step: 'ready' }
+    await flush()
+    expect(w.cardMounts.value).toBe(2)
+    expect(w.mounted.one('[data-testid="knowledge-card"]')?.props['data-slug']).toBe('ops')
+  })
 })

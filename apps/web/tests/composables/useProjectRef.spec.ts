@@ -84,6 +84,74 @@ describe('US-001 AC-14: useProjectRef', () => {
     expect(await useProjectRef('pulse').load()).toBe('p1')
   })
 
+  test('a slug change clears the previous project id and name before any new read answers', async () => {
+    install({ get: jest.fn(async () => ({ id: 'p1', name: 'Pulse' })) })
+    const { useProjectRef } = await fresh()
+    const { ref } = await import('vue')
+    const current = ref('pulse')
+    const project = useProjectRef(() => current.value)
+    await project.load()
+    expect(project.id.value).toBe('p1')
+    expect(project.name.value).toBe('Pulse')
+
+    current.value = 'ops'
+    expect(project.id.value).toBeNull()
+    expect(project.name.value).toBeNull()
+  })
+
+  test('clearing the project clears the resolved id and name', async () => {
+    const get = jest.fn(async () => ({ id: 'p1', name: 'Pulse' }))
+    install({ get })
+    const { useProjectRef } = await fresh()
+    const { ref } = await import('vue')
+    const current = ref('pulse')
+    const project = useProjectRef(() => current.value)
+    await project.load()
+
+    current.value = ''
+    expect(project.id.value).toBeNull()
+    expect(project.name.value).toBeNull()
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  test('a late answer for the previous slug does not become the current project name', async () => {
+    const pending: Array<(value: unknown) => void> = []
+    install({ get: jest.fn(() => new Promise((resolve) => { pending.push(resolve) })) })
+    const { useProjectRef } = await fresh()
+    const { ref } = await import('vue')
+    const current = ref('pulse')
+    const project = useProjectRef(() => current.value)
+
+    const first = project.load()
+    current.value = 'ops'
+    const second = project.load()
+    pending[0]?.({ id: 'p1', name: 'Pulse' })
+    await first
+    expect(project.name.value).toBeNull()
+    expect(project.id.value).toBeNull()
+
+    pending[1]?.({ id: 'p2', name: 'Ops' })
+    await second
+    expect(project.id.value).toBe('p2')
+    expect(project.name.value).toBe('Ops')
+  })
+
+  test('a cleared slug rejects the in-flight answer instead of resurrecting it', async () => {
+    const pending: Array<(value: unknown) => void> = []
+    install({ get: jest.fn(() => new Promise((resolve) => { pending.push(resolve) })) })
+    const { useProjectRef } = await fresh()
+    const { ref } = await import('vue')
+    const current = ref('pulse')
+    const project = useProjectRef(() => current.value)
+
+    const load = project.load()
+    current.value = ''
+    pending[0]?.({ id: 'p1', name: 'Pulse' })
+    await load
+    expect(project.id.value).toBeNull()
+    expect(project.name.value).toBeNull()
+  })
+
   test('AC-14 (edge): a failed load throws so the caller presents it, and keeps no id', async () => {
     install({ get: jest.fn(async () => { throw new Error('404') }) })
     const { useProjectRef } = await fresh()

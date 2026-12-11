@@ -82,6 +82,34 @@ describe('useProjectSetupStatus', () => {
     expect(status.items.value.find((item: { key: string }) => item.key === 'runner').done).toBe(true)
   })
 
+  test('AC-6 (pages): an eligible runner on a later page still makes runner done', async () => {
+    const api: Api = {
+      get: jest.fn(async (path: string, request?: Request) => {
+        if (!path.endsWith('/fleet/runners')) return responseFor(path, request)
+        const current = request?.query?.current ?? '1'
+        return current === '1'
+          ? { records: [{ enabled: true, online: false }], hasNext: true }
+          : { records: [{ enabled: false, online: false }, { enabled: true, online: true }], hasNext: true }
+      }),
+    }
+    withApi(api)
+    const { useProjectSetupStatus } = await import(composablePath)
+    const status = useProjectSetupStatus(() => 'acme', allAllowed())
+    await status.load()
+    expect(api.get).toHaveBeenCalledWith('/projects/acme/fleet/runners', { query: { current: '2', size: '100' } })
+    expect(status.items.value.find((item: { key: string }) => item.key === 'runner')?.done).toBe(true)
+  })
+
+  test('AC-6 (pages): the walk stops at the first page with no next page', async () => {
+    const api = successfulApi({ '/projects/acme/fleet/runners': { records: [{ enabled: true, online: false }], hasNext: false } })
+    withApi(api)
+    const { useProjectSetupStatus } = await import(composablePath)
+    const status = useProjectSetupStatus(() => 'acme', allAllowed())
+    await status.load()
+    expect(api.get.mock.calls.filter(call => String(call[0]).endsWith('/fleet/runners'))).toHaveLength(1)
+    expect(status.items.value.find((item: { key: string }) => item.key === 'runner')?.done).toBe(false)
+  })
+
   test('AC-7: separate enabled and online runners do not make runner done', async () => {
     const api = successfulApi({ '/projects/acme/fleet/runners': { records: [{ enabled: true, online: false }, { enabled: false, online: true }] } })
     withApi(api)

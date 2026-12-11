@@ -432,6 +432,7 @@
       "continue": "Continue setup",
       "dismiss": "Dismiss",
       "runnerHint": "An enabled runner is needed to run work.",
+      "fix": "Set up",
       "items": {
         "repos": "Repositories",
         "agents": "Agents",
@@ -3397,6 +3398,7 @@
     "title": "Knowledge index",
     "description": "Repository documents and run outcomes that agents can search for this project.",
     "disabled": "Knowledge indexing is turned off for this deployment. Repositories are not indexed until it is enabled.",
+    "noPermission": "You do not have permission to view this project's knowledge index.",
     "repos": {
       "title": "Repositories",
       "empty": "This project has no repositories.",

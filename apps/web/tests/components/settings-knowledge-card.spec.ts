@@ -11,11 +11,16 @@ import { projectPermissionsStub } from '../helpers/permission-nav'
 /**
  * Permissions P1 US-007: the re-index button follows `fleet.knowledge.repo.reindex` and the patterns
  * editor follows `fleet.knowledge.patterns.update`, both read from the project scope.
+ *
+ * Project setup wizard (US-008 AC-13): reading the index itself needs `fleet.knowledge.read`, so a
+ * viewer without it gets a notice instead of a refused read — every mount below therefore holds it
+ * unless a test is about that gate.
  */
+const KNOWLEDGE_READ = 'fleet.knowledge.read'
 const PATTERNS_UPDATE = 'fleet.knowledge.patterns.update'
 const REINDEX = 'fleet.knowledge.repo.reindex'
 /** What a member who may do everything the card offers holds. */
-const CAN_EDIT: readonly string[] = [PATTERNS_UPDATE, REINDEX]
+const CAN_EDIT: readonly string[] = [KNOWLEDGE_READ, PATTERNS_UPDATE, REINDEX]
 
 /**
  * US-007 AC1-AC10: components/SettingsKnowledgeCard.vue, mounted for real (no DOM:
@@ -62,8 +67,9 @@ async function flush(): Promise<void> {
   await nextTick()
 }
 
-async function mountCard(project: readonly string[] = CAN_EDIT): Promise<Mounted> {
+async function mountCard(project: readonly string[] = CAN_EDIT, options: { pending?: boolean } = {}): Promise<Mounted> {
   toast = toastRecorder()
+  const projectPermissions = () => projectPermissionsStub(project, { pending: options.pending === true })
   const app = mountSfc(cardFile, {
     props: { slug: 'web' },
     components: uiStubs,
@@ -72,7 +78,8 @@ async function mountCard(project: readonly string[] = CAN_EDIT): Promise<Mounted
       useApi: () => ({ $api: { get, post, put } }),
       useI18n: () => i18nStub(),
       useAppToast: () => toast,
-      useProjectPermissions: () => projectPermissionsStub(project),
+      useProjectPermissions: projectPermissions,
+      useProjectPermissionsFor: projectPermissions,
     },
   })
   await flush()
@@ -201,9 +208,47 @@ describe('US-007: re-index', () => {
   })
 })
 
-describe('US-007: the patterns editor', () => {
-  test('AC4: a member holding no knowledge key sees no re-index button and a read-only patterns textarea without save or reset', async () => {
+describe('Project setup wizard US-008 AC-13: the read follows fleet.knowledge.read', () => {
+  test('without the read key the card shows a notice and sends no knowledge read', async () => {
     const app = await mountCard([])
+
+    expect(get).not.toHaveBeenCalled()
+    expect(byId(app, 'knowledge-no-permission')).toBeDefined()
+    expect(app.text()).toContain('knowledge.noPermission')
+    // No refused read means no failure state and no retry control that could only fail again.
+    expect(app.find('[data-stub="error-state"]')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('the read waits for the permission answer, then runs once the key is held', async () => {
+    const permissions = projectPermissionsStub([KNOWLEDGE_READ], { pending: true })
+    toast = toastRecorder()
+    const app = mountSfc(cardFile, {
+      props: { slug: 'web' },
+      components: uiStubs,
+      alias: { '~/composables/useApi': apiModule },
+      globals: {
+        useApi: () => ({ $api: { get, post, put } }),
+        useI18n: () => i18nStub(),
+        useAppToast: () => toast,
+        useProjectPermissions: () => permissions,
+        useProjectPermissionsFor: () => permissions,
+      },
+    })
+    await flush()
+    expect(get).not.toHaveBeenCalled()
+
+    permissions.pending.value = false
+    await flush()
+    expect(get).toHaveBeenCalledWith('/projects/web/knowledge/repos')
+    expect(byId(app, 'knowledge-repo-r1')).toBeDefined()
+    app.unmount()
+  })
+})
+
+describe('US-007: the patterns editor', () => {
+  test('AC4: a member holding no knowledge edit key sees no re-index button and a read-only patterns textarea without save or reset', async () => {
+    const app = await mountCard([KNOWLEDGE_READ])
 
     expect(byId(app, 'knowledge-reindex-r1')).toBeUndefined()
     const textarea = byId(app, 'knowledge-patterns')

@@ -270,7 +270,7 @@ const breadcrumbItems = computed(() => {
     ]
   }
 
-  return [{ label: 'Koda', to: '/' }, { label: project }]
+  return [{ label: 'Koda', to: '/' }, { label: projectLabel(project) }]
 })
 
 const backTo = computed(() => {

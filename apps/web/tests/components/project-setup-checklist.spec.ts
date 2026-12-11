@@ -9,6 +9,22 @@ const rows = [
   { key: 'runner', done: true }, { key: 'knowledge', done: false },
 ]
 const statusModule = (items = ref(rows), load = jest.fn(async () => undefined)) => ({ useProjectSetupStatus: () => ({ items, pending: ref(false), load }) })
+/**
+ * `NuxtLink` renders its target as `href`, so a test reads where a link goes. The Continue setup link
+ * passes a route object (the api-path guard refuses a hand-built API path), which is flattened here.
+ */
+const nuxtLinkStub = {
+  name: 'StubNuxtLink',
+  props: ['to'],
+  template: '<a :href="href"><slot /></a>',
+  computed: {
+    href(this: { to: string | { path: string; query?: Record<string, string> } }): string {
+      if (typeof this.to === 'string') return this.to
+      const query = Object.entries(this.to.query ?? {}).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&')
+      return query ? `${this.to.path}?${query}` : this.to.path
+    },
+  },
+}
 function mount(items = ref(rows), options: { storage?: Storage; permissions?: ReturnType<typeof ref>; pending?: ReturnType<typeof ref>; load?: jest.Mock } = {}) {
   const storage = options.storage ?? { getItem: () => null, setItem: jest.fn() } as unknown as Storage
   const permissions = options.permissions ?? ref({ has: () => true })
@@ -16,7 +32,8 @@ function mount(items = ref(rows), options: { storage?: Storage; permissions?: Re
   const load = options.load ?? jest.fn(async () => undefined)
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
   return { app: mountSfc(file, {
-    props: { slug: 'pulse' }, globals: { useI18n: () => enI18n(), watch, computed,
+    props: { slug: 'pulse' }, components: { NuxtLink: nuxtLinkStub },
+    globals: { useI18n: () => enI18n(), watch, computed,
       useProjectPermissionsFor: () => ({ permissions, pending: permissionPending }) },
     alias: { '~/composables/usePermissions': { useProjectPermissionsFor: () => ({ permissions, pending: permissionPending }) },
       '~/composables/useProjectSetupStatus': statusModule(items, load) },
@@ -33,6 +50,14 @@ describe('ProjectSetupChecklist', () => {
   })
   test.each([['repos','/pulse/repos'],['agents','/pulse/settings?tab=members'],['knowledge','/pulse/settings?tab=knowledge']])('AC link: %s links to %s', (key, href) => {
     const { app } = mount(); expect(app.find('a').some(a => a.props.href === href)).toBe(true); app.unmount()
+  })
+  test('the unfinished row action is a translated label, not a raw key', () => {
+    const { app } = mount()
+    const link = app.find('a').find(a => a.props.href === '/pulse/repos')
+    expect(link).toBeDefined()
+    if (!link) throw new Error('Expected the repos row action')
+    expect(app.textOf(link)).toBe('Set up')
+    app.unmount()
   })
   test('AC-5: unfinished runner shows hint without a link', () => {
     const { app } = mount(ref([{ key: 'runner', done: false }])); expect(app.text()).toContain('An enabled runner is needed to run work.'); expect(app.find('a')).toHaveLength(1); app.unmount()

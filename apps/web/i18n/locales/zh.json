@@ -432,6 +432,7 @@
       "continue": "继续设置",
       "dismiss": "关闭提示",
       "runnerHint": "需要启用的 Runner 才能运行工作。",
+      "fix": "去设置",
       "items": {
         "repos": "代码仓库",
         "agents": "代理",
@@ -3397,6 +3398,7 @@
     "title": "知识索引",
     "description": "代理可为此项目搜索的仓库文档和运行结果。",
     "disabled": "此部署已关闭知识索引。启用之前不会为仓库建立索引。",
+    "noPermission": "你没有查看此项目知识索引的权限。",
     "repos": {
       "title": "仓库",
       "empty": "此项目没有仓库。",
