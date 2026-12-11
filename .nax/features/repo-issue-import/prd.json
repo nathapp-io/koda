@@ -3,7 +3,7 @@
   "feature": "repo-issue-import",
   "branchName": "feat/repo-issue-import",
   "createdAt": "2026-12-11T15:02:43.455Z",
-  "updatedAt": "2026-12-11T15:39:51.146Z",
+  "updatedAt": "2026-12-11T16:03:14.112Z",
   "userStories": [
     {
       "id": "US-001",
@@ -216,14 +216,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "A new resolver and reversed module edge integrate existing App-token and GitLab credential services; token grants and legacy decryption require strict security TDD."
+        "reasoning": "A new resolver and reversed module edge integrate existing App-token and GitLab credential services; token grants and legacy decryption require strict security TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/git-broker/github-app-client.ts",
@@ -283,7 +286,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "00e8b25139635b819d0cfcb97f2f38084436e254"
     },
     {
       "id": "US-004",
