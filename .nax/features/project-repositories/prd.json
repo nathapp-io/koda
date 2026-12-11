@@ -3,7 +3,7 @@
   "feature": "project-repositories",
   "branchName": "feat/project-repositories",
   "createdAt": "2026-12-11T07:22:54.966Z",
-  "updatedAt": "2026-12-11T08:00:19.451Z",
+  "updatedAt": "2026-12-11T08:16:19.165Z",
   "userStories": [
     {
       "id": "US-001",
@@ -180,14 +180,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Asynchronous listing lifecycle, schema modes and backward-compatible form integration span several files; the existing GitLab credential submission/reset path invokes the security override."
+        "reasoning": "Asynchronous listing lifecycle, schema modes and backward-compatible form integration span several files; the existing GitLab credential submission/reset path invokes the security override.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/components/fleet/AddRepoDialog.vue",
@@ -223,7 +226,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "38ae84eddf11e04601fb20c5b1d48f6600688233"
     },
     {
       "id": "US-004",
