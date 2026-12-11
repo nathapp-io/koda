@@ -3,7 +3,7 @@
   "feature": "repo-issue-import",
   "branchName": "feat/repo-issue-import",
   "createdAt": "2026-12-11T15:02:43.455Z",
-  "updatedAt": "2026-12-11T18:47:31.621Z",
+  "updatedAt": "2026-12-11T19:26:13.501Z",
   "userStories": [
     {
       "id": "US-001",
@@ -1077,14 +1077,17 @@
       "dependencies": [
         "US-011"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Credential-route retirement changes the authenticated API surface and many approval/audit fixtures while preserving legacy consumers."
+        "reasoning": "Credential-route retirement changes the authenticated API surface and many approval/audit fixtures while preserving legacy consumers.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/vcs/vcs.controller.ts",
@@ -1191,7 +1194,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "047acecab8e4a44731a8f21dd95339e0e697b0e9"
     },
     {
       "id": "US-013",
