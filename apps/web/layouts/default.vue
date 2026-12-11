@@ -228,6 +228,9 @@ const breadcrumbItems = computed(() => {
   if (path === `/${project}/kb`) {
     return [{ label: 'Koda', to: '/' }, projectBase, { label: t('nav.kb') }]
   }
+  if (path === `/${project}/repos`) {
+    return [{ label: 'Koda', to: '/' }, projectBase, { label: t('nav.repositories') }]
+  }
 
   if (path === `/${project}/fleet`) {
     return [{ label: 'Koda', to: '/' }, projectBase, { label: t('nav.fleetJobs') }]
@@ -439,6 +442,14 @@ const backTo = computed(() => {
               {{ t('nav.codeIntel') }}
             </NuxtLink>
             <p :class="sectionLabelClass">{{ t('nav.sectionFleet') }}</p>
+            <NuxtLink
+              :to="`/${projectSlug}/repos`"
+              :class="navLinkClass"
+              :active-class="activeClass"
+            >
+              <FolderGit2 class="h-4 w-4 shrink-0" />
+              {{ t('nav.repositories') }}
+            </NuxtLink>
             <NuxtLink
               :to="`/${projectSlug}/fleet/overview`"
               :class="navLinkClass"

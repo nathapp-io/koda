@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { Paginate, PrismaService } from '@nathapp/nestjs-prisma';
 import type { IPageOption } from '@nathapp/nestjs-common';
@@ -12,6 +12,7 @@ import type {
   CommentCommandPatch,
   FleetRepoRecord,
   FleetRepoRuleOverrideRecord,
+  GithubComIdentity,
   GitLabCredentialView,
   FleetRepoProjectView,
   GitLabRemoteIdentity,
@@ -67,6 +68,20 @@ const REPO_WRITE_INCLUDE = {
  * identity the lookup asked for, so it can never hide a registered repo behind same-named rows.
  */
 export const MAX_GITLAB_REMOTE_CANDIDATES = 500;
+
+/**
+ * US-002: the page size of the GitHub identity projection. The projection is read in pages of this
+ * size, keyed on `(createdAt, id)`, so it is complete however many rows an installation has
+ * registered — a truncated projection would mark a registered repo as free.
+ */
+export const GITHUB_COM_IDENTITY_PAGE = 1000;
+
+/**
+ * US-002: the hard page bound of the identity projection (100 pages, 100 000 rows). A bounded loop
+ * needs one (the API data rule); reaching it means the projection cannot be answered completely, so
+ * the read fails instead of returning a set that would mislabel a registered repo.
+ */
+export const MAX_GITHUB_COM_IDENTITY_PAGES = 100;
 
 /**
  * US-009: the bound of one capture page. A repository delete copies the cleanup targets of its terminal jobs
@@ -154,6 +169,8 @@ function toOverrideRecord(row: {
 
 @Injectable()
 export class PrismaFleetRepoRepository implements IFleetRepoRepository {
+  private readonly logger = new Logger(PrismaFleetRepoRepository.name);
+
   constructor(private readonly prisma: PrismaService<PrismaClient>) {}
 
   private get db() {
@@ -305,6 +322,85 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
     return ids.flatMap(({ id }) => {
       const row = byId.get(id);
       return row === undefined ? [] : [this.toDomain(row)];
+    });
+  }
+
+  /**
+   * US-002: the identity set an available-repos listing marks against — **every** GitHub repo of
+   * github.com, oldest first (`id` as the tiebreak), with the project that owns it.
+   *
+   * The host comparison is literal case-insensitive equality and never Prisma's `mode: 'insensitive'`
+   * (which compiles to `ILIKE`, where `_` is a wildcard): the stored host is either
+   * `https://github.com` or a hand-written `https://github.com/`, and both name the same host. GitHub
+   * Enterprise rows are another host, so they are not part of the answer.
+   *
+   * A project's soft delete does not filter its rows out: the row still holds the unique identity, so
+   * the listing must answer "registered, in a deleted project" rather than "free".
+   *
+   * The projection is **complete**: it is read in pages of `GITHUB_COM_IDENTITY_PAGE` keyed on
+   * `(createdAt, id)` until a short page ends it, so a repo registered in a later page still marks its
+   * listed repo as registered instead of being offered as free (registering it would answer 409). The
+   * page bound `MAX_GITHUB_COM_IDENTITY_PAGES` is the loop's safety net, not a truncation point: when
+   * it is reached the read fails rather than answer an incomplete set, because an incomplete set is
+   * exactly what would mislabel a registered repo.
+   *
+   * Every page is one bounded statement, and each is hydrated before the next one is read, so the
+   * answer is assembled in registration order without holding the whole table in one query.
+   */
+  async listGithubComIdentities(): Promise<GithubComIdentity[]> {
+    const identities: GithubComIdentity[] = [];
+    let after: { createdAt: Date; id: string } | null = null;
+
+    for (let page = 1; page <= MAX_GITHUB_COM_IDENTITY_PAGES; page += 1) {
+      const rows = await this.githubIdentityPage(after);
+      if (rows.length === 0) return identities;
+      identities.push(...await this.hydrateIdentities(rows.map((row) => row.id)));
+      if (rows.length < GITHUB_COM_IDENTITY_PAGE) return identities;
+      const last = rows[rows.length - 1];
+      after = { createdAt: last.createdAt, id: last.id };
+    }
+
+    const message = `GitHub identity projection stopped at ${MAX_GITHUB_COM_IDENTITY_PAGES} pages of ${GITHUB_COM_IDENTITY_PAGE} rows: `
+      + 'the available-repos listing cannot be marked from an incomplete set';
+    this.logger.error(message);
+    throw new Error(message);
+  }
+
+  /** One page of the identity projection, in registration order, after the last row of the previous one. */
+  private githubIdentityPage(after: { createdAt: Date; id: string } | null): Promise<Array<{ id: string; createdAt: Date }>> {
+    // Row-value comparison on `(createdAt, id)`: `id` is unique, so the tuple is too and no row is
+    // skipped or repeated across pages, however many rows share a registration instant.
+    const cursor = after === null
+      ? Prisma.empty
+      : Prisma.sql`AND ("createdAt", "id") > (${after.createdAt}::timestamptz, ${after.id}::text)`;
+    return this.db.$queryRaw<Array<{ id: string; createdAt: Date }>>(Prisma.sql`
+      SELECT "id", "createdAt" FROM "FleetRepo"
+      WHERE "provider" = 'github'
+        AND (LOWER("host") = LOWER('https://github.com'::text) OR LOWER("host") = LOWER('https://github.com/'::text))
+        ${cursor}
+      ORDER BY "createdAt" ASC, "id" ASC
+      LIMIT ${GITHUB_COM_IDENTITY_PAGE}
+    `);
+  }
+
+  /** The identities of one page's rows, in the given order (the SQL order survives the hydration). */
+  private async hydrateIdentities(ids: readonly string[]): Promise<GithubComIdentity[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.db.fleetRepo.findMany({
+      where: { id: { in: [...ids] } },
+      take: GITHUB_COM_IDENTITY_PAGE,
+      select: { id: true, owner: true, name: true, project: { select: { slug: true, name: true, deletedAt: true } } },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.flatMap((id) => {
+      const row = byId.get(id);
+      if (row === undefined) return [];
+      return [{
+        id: row.id,
+        owner: row.owner,
+        name: row.name,
+        project: { slug: row.project.slug, name: row.project.name, deleted: row.project.deletedAt !== null },
+      }];
     });
   }
 

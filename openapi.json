@@ -10867,6 +10867,68 @@
         ]
       }
     },
+    "/api/fleet/repos/available": {
+      "get": {
+        "operationId": "FleetAvailableReposController_list",
+        "parameters": [
+          {
+            "name": "provider",
+            "required": true,
+            "in": "query",
+            "description": "The forge to list; only github is supported",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "github"
+              ]
+            }
+          },
+          {
+            "name": "refresh",
+            "required": false,
+            "in": "query",
+            "description": "Ignore the cached listing and read the forge again (the answer still replaces the cache)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailableReposDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The query is not valid: provider is required and must be github, refresh must be true or false"
+          },
+          "403": {
+            "description": "fleet.repo.create is missing globally"
+          },
+          "422": {
+            "description": "The forge listing failed: { reason }"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the repos the GitHub App can reach, marked registered (fleet.repo.create, global)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/fleet/webhooks/github": {
       "post": {
         "operationId": "FleetGithubReviewWebhookController_handle",
@@ -25572,6 +25634,142 @@
             "description": "Minutes between backup passes when the trigger is interval"
           }
         }
+      },
+      "RegisteredRepoDto": {
+        "type": "object",
+        "properties": {
+          "repoId": {
+            "type": "string",
+            "description": "The registered FleetRepo id"
+          },
+          "projectSlug": {
+            "type": "string",
+            "description": "The slug of the project that owns the registered row"
+          },
+          "projectName": {
+            "type": "string",
+            "description": "The name of the project that owns the registered row"
+          },
+          "projectDeleted": {
+            "type": "boolean",
+            "description": "Whether the owning project is soft-deleted (the row still holds the identity)"
+          }
+        },
+        "required": [
+          "repoId",
+          "projectSlug",
+          "projectName",
+          "projectDeleted"
+        ]
+      },
+      "AvailableRepoDto": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "description": "The repository owner (the account login or an organization)"
+          },
+          "name": {
+            "type": "string",
+            "description": "The repository name"
+          },
+          "private": {
+            "type": "boolean",
+            "description": "Whether the repository is private"
+          },
+          "defaultBranch": {
+            "type": "string",
+            "description": "The repository default branch"
+          },
+          "registered": {
+            "nullable": true,
+            "description": "The registered row this repo matches; null while the identity is free",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RegisteredRepoDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "owner",
+          "name",
+          "private",
+          "defaultBranch"
+        ]
+      },
+      "AvailableInstallationDto": {
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "string",
+            "description": "The GitHub App installation id (BigInt as a decimal string)"
+          },
+          "account": {
+            "type": "string",
+            "description": "The installation account login"
+          },
+          "accountType": {
+            "enum": [
+              "User",
+              "Organization"
+            ],
+            "type": "string",
+            "description": "Whether the installation belongs to a user or an organization"
+          },
+          "repos": {
+            "description": "The repos this installation grants, by name",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvailableRepoDto"
+            }
+          }
+        },
+        "required": [
+          "installationId",
+          "account",
+          "accountType",
+          "repos"
+        ]
+      },
+      "AvailableReposDto": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "enum": [
+              "github"
+            ],
+            "type": "string",
+            "description": "The forge this listing came from"
+          },
+          "installUrl": {
+            "type": "string",
+            "description": "Where the App is installed for an account that is not covered yet"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether a forge page bound stopped the listing before it was complete"
+          },
+          "fetchedAt": {
+            "type": "string",
+            "description": "When the forge listing was read (ISO 8601)"
+          },
+          "accounts": {
+            "description": "The installations, by account",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvailableInstallationDto"
+            }
+          }
+        },
+        "required": [
+          "provider",
+          "installUrl",
+          "truncated",
+          "fetchedAt",
+          "accounts"
+        ]
       },
       "NaxFileEntryDto": {
         "type": "object",

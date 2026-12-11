@@ -141,6 +141,20 @@ export interface GitLabRemoteIdentity {
   name: string;
 }
 
+/**
+ * US-002: one registered GitHub repo of github.com, as the available-repos listing matches it — the
+ * identity the forge lists, the row that holds it and the project that owns the row.
+ *
+ * `project.deleted` is the owning project's soft delete: the row still holds the identity, so
+ * registering the same repo again would answer 409 even though nothing dispatches into it any more.
+ */
+export interface GithubComIdentity {
+  id: string;
+  owner: string;
+  name: string;
+  project: { slug: string; name: string; deleted: boolean };
+}
+
 export type AutoReviewPatch = Partial<Pick<FleetRepoRecord,
   'autoReview' | 'autoReviewProfiles' | 'autoReviewMaxCostUsd' | 'autoReviewEnabledById' | 'autoReviewEnabledByType' | 'autoReviewEnabledAt'
   | 'autoReviewTrigger' | 'autoReviewIntervalMinutes'
@@ -184,6 +198,15 @@ export interface IFleetRepoRepository {
    * identity: a name that repeats on other hosts or namespaces cannot hide the registered repo.
    */
   findGitLabByRemote(identities: readonly GitLabRemoteIdentity[]): Promise<FleetRepoRecord[]>;
+  /**
+   * US-002: every GitHub repo of github.com, with the project that owns it, in registration order
+   * (oldest first, `id` as the tiebreak) — the identity set an available-repos listing marks against.
+   *
+   * A project's soft delete does not hide its rows: the row still holds the unique identity, so the
+   * listing must mark the repo as registered (and its project as deleted) rather than answer that it
+   * is free.
+   */
+  listGithubComIdentities(): Promise<GithubComIdentity[]>;
   /**
    * SELECT ... FOR UPDATE on the repo row, returning the locked record. The nax flow entry
    * serialises creation on it, so two concurrent calls cannot both pass the duplicate check.

@@ -228,6 +228,50 @@ export interface FleetGitlabCredentialsBody {
   confirmBotAccount?: boolean
 }
 
+/** US-002: the registered row a listed repo's identity already matches. */
+export interface FleetRegisteredRepo {
+  repoId: string
+  projectSlug: string
+  projectName: string
+  /** The owning project is soft-deleted; the identity is still taken (no separate label). */
+  projectDeleted: boolean
+}
+
+/** US-002: one repo a GitHub App installation grants the App. */
+export interface FleetAvailableRepo {
+  owner: string
+  name: string
+  private: boolean
+  defaultBranch: string
+  /** Null while the identity is free. */
+  registered: FleetRegisteredRepo | null
+}
+
+/** US-002: one installation and the repos it grants. */
+export interface FleetAvailableInstallation {
+  /** A BigInt on the API; a decimal string on the wire. */
+  installationId: string
+  account: string
+  accountType: 'User' | 'Organization'
+  repos: FleetAvailableRepo[]
+}
+
+/**
+ * US-002/US-003: `GET /fleet/repos/available` — every repo the instance's GitHub App can reach, with
+ * each one marked registered when a row already holds its identity. Hand-written like every other
+ * fleet wire type: the web has no generated client.
+ */
+export interface FleetAvailableRepos {
+  provider: 'github'
+  /** Where the App is installed for an account that is not covered yet. */
+  installUrl: string
+  /** The forge page bound stopped the listing before it was complete. */
+  truncated: boolean
+  /** When the forge listing was read (ISO 8601); two answers inside the API cache share it. */
+  fetchedAt: string
+  accounts: FleetAvailableInstallation[]
+}
+
 export interface FleetRepoCheck {
   repoId: string
   reachable: boolean

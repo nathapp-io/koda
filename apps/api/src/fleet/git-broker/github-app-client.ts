@@ -9,6 +9,8 @@ import { GitTokenBroker } from './git-token.broker';
 import { RepoCheckException, RepoCheckReason } from './repo-check.exception';
 import type { VcsPrStatus } from '../../vcs/types';
 import type { ForgeFile, ForgeTreeEntry } from './forge-tree';
+import { AVAILABLE_PAGE_SIZE, MAX_INSTALLATION_PAGES, MAX_REPO_PAGES_PER_INSTALLATION } from './github-available-repos';
+import type { AvailableInstallation, AvailableRepoListing } from './github-available-repos';
 
 export type PutFileResult = { kind: 'committed'; commitSha: string } | { kind: 'conflict' } | { kind: 'refused' };
 
@@ -192,6 +194,73 @@ export class GitHubAppClient {
     } catch {
       throw new RepoCheckException('provider_error');
     }
+  }
+
+  /** Lists every repository visible to the configured App, serially and with hard page bounds. */
+  async listAvailableRepos(): Promise<AvailableRepoListing> {
+    if (!isGitHubAppConfigured(this.fleetConfig)) throw new RepoCheckException('github_app_not_configured');
+    const appJwt = this.createAppJwt();
+    const installations: Array<{ id: bigint; account: string; accountType: 'User' | 'Organization' }> = [];
+    let truncated = false;
+
+    for (let page = 1; page <= MAX_INSTALLATION_PAGES; page += 1) {
+      const response = await this.http.request(
+        'GET', `${this.api}/app/installations?per_page=${AVAILABLE_PAGE_SIZE}&page=${page}`, this.headers(appJwt),
+      );
+      if (response.status !== 200 || !Array.isArray(response.body)) throw new RepoCheckException('provider_error');
+      for (const raw of response.body) {
+        const item = obj(raw);
+        const id = item.id;
+        const account = obj(item.account);
+        if ((typeof id !== 'number' && typeof id !== 'string') || !/^\d+$/.test(String(id))
+          || typeof account.login !== 'string' || (account.type !== 'User' && account.type !== 'Organization')
+          || (item.suspended_at !== null && item.suspended_at !== undefined && typeof item.suspended_at !== 'string')) {
+          throw new RepoCheckException('provider_error');
+        }
+        if (item.suspended_at === null || item.suspended_at === undefined) {
+          installations.push({ id: BigInt(id), account: account.login, accountType: account.type });
+        }
+      }
+      if (response.body.length < AVAILABLE_PAGE_SIZE) break;
+      if (page === MAX_INSTALLATION_PAGES) truncated = true;
+    }
+
+    const available: AvailableInstallation[] = [];
+    for (const installation of installations) {
+      const token = await this.mintListingToken(installation.id);
+      const repos: AvailableInstallation['repos'] = [];
+      for (let page = 1; page <= MAX_REPO_PAGES_PER_INSTALLATION; page += 1) {
+        const response = await this.http.request(
+          'GET', `${this.api}/installation/repositories?per_page=${AVAILABLE_PAGE_SIZE}&page=${page}`, this.headers(token),
+        );
+        const entries = obj(response.body).repositories;
+        if (response.status !== 200 || !Array.isArray(entries)) throw new RepoCheckException('provider_error');
+        for (const raw of entries) {
+          const item = obj(raw);
+          const owner = obj(item.owner).login;
+          if (typeof owner !== 'string' || typeof item.name !== 'string' || typeof item.private !== 'boolean'
+            || typeof item.default_branch !== 'string') throw new RepoCheckException('provider_error');
+          repos.push({ owner, name: item.name, private: item.private, defaultBranch: item.default_branch });
+        }
+        if (entries.length < AVAILABLE_PAGE_SIZE) break;
+        if (page === MAX_REPO_PAGES_PER_INSTALLATION) truncated = true;
+      }
+      available.push({ installationId: installation.id, account: installation.account, accountType: installation.accountType, repos });
+    }
+    return { installations: available, truncated };
+  }
+
+  private async mintListingToken(installationId: bigint): Promise<string> {
+    const minted = await this.http.request(
+      'POST', `${this.api}/app/installations/${installationId.toString()}/access_tokens`, this.headers(this.createAppJwt()),
+      { permissions: { metadata: 'read' } },
+    );
+    if (minted.status === 404) throw new RepoCheckException('app_not_installed');
+    if (minted.status === 403 || minted.status === 422) throw new RepoCheckException('app_permissions_insufficient');
+    if (minted.status !== 201) throw new RepoCheckException('provider_error');
+    const token = obj(minted.body).token;
+    if (typeof token !== 'string' || token.length === 0) throw new RepoCheckException('provider_error');
+    return token;
   }
 
   private async mintScopedToken(

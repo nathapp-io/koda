@@ -194,6 +194,7 @@
     "outbox": "Outbox",
     "fleetRunners": "Runners",
     "fleetRepos": "Repos",
+    "repositories": "Repositories",
     "fleetJobs": "Fleet jobs",
     "fleetBudgets": "Budgets",
     "fleetApprovals": "Approvals",
@@ -1449,6 +1450,8 @@
       },
       "new": {
         "title": "New thread",
+        "noRepos": "This project has no repositories yet.",
+        "noReposLink": "Go to Repositories",
         "scope": "Scope",
         "scopeRepo": "Repo",
         "scopeProject": "Project",
@@ -2446,6 +2449,9 @@
     "repos": {
       "title": "Repos",
       "subtitle": "Repositories koda can clone and push for fleet jobs.",
+      "project": {
+        "title": "Repositories", "add": "Add repository", "askAdmin": "Ask an admin to add a repository.", "empty": "No repositories in this project yet.", "noPermission": "You do not have permission to view this project's repositories.", "more": "Showing the first 100 repositories.", "repository": "Repository", "defaultBranch": "Default branch", "autoReview": "Auto review", "on": "On", "off": "Off", "dispatch": "Dispatch"
+      },
       "empty": "No repos registered.",
       "deleteConfirm": "Unregister {repo}?",
       "deleteConfirmBody": "A repo with unfinished jobs cannot be removed.",
@@ -2524,6 +2530,19 @@
         "submit": "Add repo",
         "submitting": "Checking access…"
       },
+      "picker": {
+        "loading": "Loading the repositories this GitHub App can reach…",
+        "search": "Search repositories",
+        "refresh": "Refresh",
+        "private": "Private",
+        "registeredIn": "Registered in {project}",
+        "required": "Choose a repository",
+        "empty": "This GitHub App cannot reach any repository yet.",
+        "install": "Install the GitHub App on an account",
+        "truncated": "The list is incomplete: the GitHub App reaches more repositories than it shows here.",
+        "unavailable": "The repository list is unavailable. Enter the owner and the repository name.",
+        "manual": "Enter the owner and name instead"
+      },
       "gitlab": {
         "host": "Host",
         "hostPlaceholder": "https://gitlab.example.com",
@@ -2566,6 +2585,8 @@
       "approvalsSection": { "title": "Approvals", "empty": "No shell command asks yet.", "open": "Open" },
       "needsApproval": "Needs approval ({count})",
       "empty": "No fleet jobs yet",
+      "emptyRepos": "View project repositories",
+      "emptyDispatch": "Dispatch a job",
       "total": "{total} jobs",
       "unknownMember": "Unknown member",
       "previous": "Previous",
@@ -2784,7 +2805,8 @@
       "title": "Dispatch a job",
       "subtitle": "Run nax on one of the fleet runners",
       "noPermission": "You do not have permission to dispatch jobs in this project.",
-      "noRepos": "No repos are registered for this project yet. A global admin registers them on the Fleet repos page.",
+      "noRepos": "No repositories in this project yet.",
+      "addRepoLink": "Go to Repositories",
       "repo": "Repo",
       "repoPlaceholder": "Select a repo",
       "moreRepos": "Only the first 100 repos are listed.",

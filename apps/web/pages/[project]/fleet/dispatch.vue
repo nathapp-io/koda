@@ -140,7 +140,10 @@ async function confirmPrConflict(): Promise<void> {
     <template v-else>
     <p v-if="!canDispatch" class="text-sm text-muted-foreground" data-testid="dispatch-no-permission">{{ t('fleet.dispatch.noPermission') }}</p>
     <ErrorState v-else-if="loadFailed" @retry="retry()" />
-    <p v-else-if="options.repos.value.length === 0" class="text-sm text-muted-foreground" data-testid="dispatch-no-repos">{{ t('fleet.dispatch.noRepos') }}</p>
+    <p v-else-if="options.repos.value.length === 0" class="text-sm text-muted-foreground" data-testid="dispatch-no-repos">
+      {{ t('fleet.dispatch.noRepos') }}
+      <NuxtLink :to="`/${slug}/repos`" class="text-link underline-offset-4 hover:underline" data-testid="dispatch-no-repos-link">{{ t('fleet.dispatch.addRepoLink') }}</NuxtLink>
+    </p>
 
     <form v-else class="space-y-5" data-testid="dispatch-form" @submit="onSubmit">
       <p v-if="prefilled" class="rounded-md border border-primary/40 bg-primary/5 p-3 text-sm" data-testid="dispatch-prefilled">{{ prefilled === 'review' ? t('fleet.dispatch.prefilledReview') : prefilled === 'ticket' ? t('fleet.dispatch.prefilledTicket') : t('fleet.dispatch.prefilled') }}</p>
