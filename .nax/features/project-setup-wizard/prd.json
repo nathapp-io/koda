@@ -3,7 +3,7 @@
   "feature": "project-setup-wizard",
   "branchName": "feat/project-setup-wizard",
   "createdAt": "2026-12-11T10:50:14.161Z",
-  "updatedAt": "2026-12-11T11:42:27.422Z",
+  "updatedAt": "2026-12-11T11:50:28.238Z",
   "userStories": [
     {
       "id": "US-001",
@@ -440,14 +440,17 @@
       "dependencies": [
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Reuses existing repository composable/dialog without new integration abstractions; separate project-read and global-create gates require strict TDD."
+        "reasoning": "Reuses existing repository composable/dialog without new integration abstractions; separate project-read and global-create gates require strict TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/projects/new.vue",
@@ -463,7 +466,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "b3ea22e603fa2f28ed71b156b74ae9e019cc380d"
     },
     {
       "id": "US-008",
