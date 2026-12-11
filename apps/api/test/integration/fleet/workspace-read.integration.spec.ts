@@ -97,6 +97,19 @@ describeDb('workspace read routes, commands and events (us-004)', () => {
     expect(list.threadsEnabled).toBe(true);
   });
 
+  it('US-001: workspace list falls back to the creator’s email local part for a blank name', async () => {
+    const creator = await prisma.user.findUniqueOrThrow({ where: { id: world.ids.dev }, select: { name: true, email: true } });
+    try {
+      await prisma.user.update({ where: { id: world.ids.dev }, data: { name: '   ' } });
+      const list = data<{ items: Array<{ id: string; createdByName: string | null }> }>(
+        await request(server).get('/api/threads').set(as(world.tokens.dev)).expect(200),
+      );
+      expect(list.items.find((item) => item.id === mine)?.createdByName).toBe(creator.email.split('@')[0]);
+    } finally {
+      await prisma.user.update({ where: { id: world.ids.dev }, data: { name: creator.name } });
+    }
+  });
+
   it('AC-13: the creator raises the cap and reads the home project back', async () => {
     const thread = data<{ maxCostUsd: string; homeProject: { slug: string; name: string } }>(
       await request(server).patch(`/api/threads/${mine}`).set(as(world.tokens.dev)).send({ maxCostUsd: 7 }).expect(200),
