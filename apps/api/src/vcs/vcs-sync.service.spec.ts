@@ -6,6 +6,10 @@ import { VcsIssue } from './types';
 import type { VcsConnectionDomain } from './domain/vcs.domain';
 import { AuditRecorder } from '../audit/audit-recorder.service';
 import { mockAuditRecorder } from '../common/test-helpers/global-stubs.module';
+import type { IVcsConfig } from '../config/vcs.config';
+import type { GitHubAppClient } from '../fleet/git-broker/github-app-client';
+import type { GitLabRepoCredentials } from '../fleet/git-broker/gitlab-repo-credentials';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
 
 vi.mock('./factory', () => ({
   createVcsProvider: vi.fn(),
@@ -16,6 +20,21 @@ vi.mock('../common/utils/encryption.util', () => ({
 }));
 
 import { createVcsProvider } from './factory';
+
+/**
+ * US-004: the service resolves its forge client through the resolver. These records are legacy ones, so the
+ * resolver opens their PAT with the configured key and builds the provider through the mocked factory.
+ */
+const credentials = (): VcsCredentialResolver => new VcsCredentialResolver(
+  { mintIssueReadToken: vi.fn(), mintInstallationToken: vi.fn() } as unknown as GitHubAppClient,
+  { resolve: vi.fn() } as unknown as GitLabRepoCredentials,
+  {
+    encryptionKey: 'ab'.repeat(32),
+    defaultPollingIntervalMs: 600000,
+    githubApiUrl: 'https://api.github.com',
+    gitlabApiUrl: 'https://gitlab.com/api/v4',
+  } as IVcsConfig,
+);
 
 function makeIssue(overrides?: Partial<VcsIssue>): VcsIssue {
   return {
@@ -109,6 +128,7 @@ describe('VcsSyncService', () => {
         VcsSyncService,
         { provide: VCS_REPOSITORY, useValue: mockRepo },
         { provide: AuditRecorder, useValue: mockAuditRecorder },
+        { provide: VcsCredentialResolver, useValue: credentials() },
       ],
     }).compile();
 
@@ -213,6 +233,7 @@ describe('VcsSyncService', () => {
       const service = new VcsSyncService(
         repo as unknown as IVcsRepository,
         mockAuditRecorder as never,
+        credentials(),
       );
       const issue = { number: 5, title: 'Issue', body: null, authorLogin: 'a', url: 'u', labels: [], createdAt: new Date() };
 
@@ -353,7 +374,6 @@ describe('VcsSyncService', () => {
     it('should fetch all issues and create tickets for new ones', async () => {
       const project = makeProject();
       const connection = makeConnection({ allowedAuthors: '[]' });
-      const encryptionKey = 'test-key-32-chars-exactly-padded!!';
 
       const mockProvider = {
         fetchIssues: vi.fn().mockResolvedValue({
@@ -376,7 +396,7 @@ describe('VcsSyncService', () => {
         .mockResolvedValueOnce({ id: 't-1', number: 1, title: 'Issue 1' })
         .mockResolvedValueOnce({ id: 't-2', number: 2, title: 'Issue 2' });
 
-      const result = await service.fullSync(project, connection, encryptionKey);
+      const result = await service.fullSync(project, connection);
 
       expect(result.issuesSynced).toBe(2);
       expect(result.issuesSkipped).toBe(0);
@@ -387,7 +407,6 @@ describe('VcsSyncService', () => {
     it('should skip issues that already have a ticket and count them as skipped', async () => {
       const project = makeProject();
       const connection = makeConnection({ allowedAuthors: '[]' });
-      const encryptionKey = 'test-key-32-chars-exactly-padded!!';
 
       const mockProvider = {
         fetchIssues: vi.fn().mockResolvedValue({ issues: [makeIssue({ number: 1 })], cursor: null, capped: false }),
@@ -400,7 +419,7 @@ describe('VcsSyncService', () => {
 
       mockRepo.findExistingTicketByExternalId.mockResolvedValue({ id: 'existing' } as any);
 
-      const result = await service.fullSync(project, connection, encryptionKey);
+      const result = await service.fullSync(project, connection);
 
       expect(result.issuesSynced).toBe(0);
       expect(result.issuesSkipped).toBe(1);
@@ -409,7 +428,6 @@ describe('VcsSyncService', () => {
     it('should collect errors for individual issue sync failures without aborting the whole sync', async () => {
       const project = makeProject();
       const connection = makeConnection({ allowedAuthors: '[]' });
-      const encryptionKey = 'test-key-32-chars-exactly-padded!!';
 
       const mockProvider = {
         fetchIssues: vi.fn().mockResolvedValue({
@@ -432,7 +450,7 @@ describe('VcsSyncService', () => {
         .mockRejectedValueOnce(new Error('DB error'))
         .mockResolvedValueOnce({ id: 't-2', number: 2, title: 'Issue 2' });
 
-      const result = await service.fullSync(project, connection, encryptionKey);
+      const result = await service.fullSync(project, connection);
 
       expect(result.errors).toHaveLength(1);
       expect(result.errors[0]).toContain('Issue 1');
@@ -442,7 +460,6 @@ describe('VcsSyncService', () => {
     it('AC-29: lists an issue whose audit recording failed and keeps going', async () => {
       const project = makeProject();
       const connection = makeConnection({ allowedAuthors: '[]' });
-      const encryptionKey = 'test-key-32-chars-exactly-padded!!';
       const mockProvider = {
         fetchIssues: vi.fn().mockResolvedValue({ issues: [makeIssue({ number: 13 })], cursor: null, capped: false }),
         testConnection: vi.fn(),
@@ -458,7 +475,7 @@ describe('VcsSyncService', () => {
       });
       auditRecord.mockRejectedValueOnce(new Error('audit down'));
 
-      const result = await service.fullSync(project, connection, encryptionKey);
+      const result = await service.fullSync(project, connection);
 
       expect(result.errors).toContain('Issue 13: audit down');
       expect(result.issuesSynced).toBe(0);
@@ -469,7 +486,6 @@ describe('VcsSyncService', () => {
     it('Review f-ee6758e4: propagates a rejected fetch instead of reporting an empty import', async () => {
       const project = makeProject();
       const connection = makeConnection({ allowedAuthors: '[]' });
-      const encryptionKey = 'test-key-32-chars-exactly-padded!!';
 
       const mockProvider = {
         fetchIssues: vi.fn().mockRejectedValue(new Error('Invalid next page in the Link header')),
@@ -480,14 +496,13 @@ describe('VcsSyncService', () => {
       };
       (createVcsProvider as Mock).mockReturnValue(mockProvider);
 
-      await expect(service.fullSync(project, connection, encryptionKey))
+      await expect(service.fullSync(project, connection))
         .rejects.toThrow('Invalid next page in the Link header');
     });
 
     it('Review f-ee6758e4: an empty repository still resolves an empty sync, not a failure', async () => {
       const project = makeProject();
       const connection = makeConnection({ allowedAuthors: '[]' });
-      const encryptionKey = 'test-key-32-chars-exactly-padded!!';
 
       const mockProvider = {
         fetchIssues: vi.fn().mockResolvedValue({ issues: [], cursor: null, capped: false }),
@@ -498,7 +513,7 @@ describe('VcsSyncService', () => {
       };
       (createVcsProvider as Mock).mockReturnValue(mockProvider);
 
-      const result = await service.fullSync(project, connection, encryptionKey);
+      const result = await service.fullSync(project, connection);
 
       expect(result).toMatchObject({ issuesSynced: 0, issuesSkipped: 0, createdTickets: [], errors: [] });
     });

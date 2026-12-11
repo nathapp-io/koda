@@ -1,11 +1,9 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { VcsConnectionDomain } from './domain/vcs.domain';
 import { VcsIssue } from './types';
-import { providerForConnection } from './provider-for-connection';
-import { legacyPatToken } from './legacy-pat-token';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
 import { IVcsRepository, VCS_REPOSITORY } from './domain/vcs.repository';
 import { externalVcsIdFor, VcsRepoRef } from './external-vcs-id';
-import { VCS_CFG, IVcsConfig } from '../config/vcs.config';
 import { AuditRecorder } from '../audit/audit-recorder.service';
 import type { VcsIssueAuditKey } from './vcs-audit';
 
@@ -71,7 +69,7 @@ export class VcsSyncService {
   constructor(
     @Inject(VCS_REPOSITORY) private readonly vcsRepo: IVcsRepository,
     private readonly audit: AuditRecorder,
-    @Optional() @Inject(VCS_CFG) private readonly vcsConfig?: IVcsConfig,
+    private readonly credentials: VcsCredentialResolver,
   ) {}
 
   /**
@@ -167,10 +165,9 @@ export class VcsSyncService {
   async fullSync(
     project: { id: string; key: string },
     connection: VcsConnectionDomain,
-    encryptionKey: string,
   ): Promise<SyncIssuesResult> {
-    const decryptedToken = legacyPatToken(connection, encryptionKey);
-    const provider = providerForConnection(connection, decryptedToken, this.vcsConfig);
+    // US-004: the record's own credential, whatever it is (App grant, repository token, legacy PAT).
+    const provider = await this.credentials.providerFor(connection, 'read');
     const { issues } = await provider.fetchIssues();
     return this.syncIssues(project, this.filterByAllowedAuthors(issues, connection.allowedAuthors), connection, 'vcs.sync.all', { isolate: true });
   }

@@ -1372,7 +1372,7 @@ describe('TicketTransitionsService (auto-PR on VERIFIED: extractLinksFromPr prNu
     extra: { sub: 'user-123' },
   };
 
-  it('passes the created PR number as the sixth argument to extractLinksFromPr', async () => {
+  it('passes the created PR number as the fifth argument to extractLinksFromPr', async () => {
     const createdPr = { number: 555, url: 'https://github.com/acme/widgets/pull/555' };
     const provider = {
       getDefaultBranch: vi.fn().mockResolvedValue('main'),
@@ -1424,11 +1424,11 @@ describe('TicketTransitionsService (auto-PR on VERIFIED: extractLinksFromPr prNu
 
     expect(provider.createPullRequest).toHaveBeenCalled();
     expect(vcsLinkExtractorService.extractLinksFromPr).toHaveBeenCalledTimes(1);
+    // US-004: the extractor takes the record's credential from the resolver, so no key travels with the call.
     expect(vcsLinkExtractorService.extractLinksFromPr).toHaveBeenCalledWith(
       expect.objectContaining({ id: autoPrProject.id, key: autoPrProject.key }),
       expect.objectContaining({ id: autoPrTicket.id, number: autoPrTicket.number }),
       connection,
-      'k'.repeat(64),
       expect.stringContaining('KODA-1'),
       555,
     );

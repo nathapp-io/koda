@@ -436,7 +436,6 @@ export class TicketTransitionsService {
         project,
         { id: ticket.id, number: ticket.number, externalVcsId: null },
         connection,
-        encryptionKey,
         branchName,
         pr.number,
       );
@@ -563,7 +562,6 @@ export class TicketTransitionsService {
         { id: payload.projectId, key: payload.projectKey },
         { id: ticket.id, number: ticket.number, externalVcsId: null },
         connection,
-        encryptionKey,
         branchName,
         pr.number,
       );

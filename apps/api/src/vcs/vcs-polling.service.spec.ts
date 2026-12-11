@@ -4,7 +4,10 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { VcsPollingService } from './vcs-polling.service';
 import { currentContext, type ActionContext } from '../action-context/action-context';
 import { currentBookkeepingReason } from '../action-context/audit-coverage';
-import { VCS_CFG } from '../config/vcs.config';
+import type { IVcsConfig } from '../config/vcs.config';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
+import type { GitHubAppClient } from '../fleet/git-broker/github-app-client';
+import type { GitLabRepoCredentials } from '../fleet/git-broker/gitlab-repo-credentials';
 import { IVcsRepository, VCS_REPOSITORY } from './domain/vcs.repository';
 import { VcsSyncService } from './vcs-sync.service';
 import { VcsPrSyncService } from './vcs-pr-sync.service';
@@ -101,7 +104,15 @@ describe('VcsPollingService', () => {
         { provide: SchedulerRegistry, useValue: mockSchedulerRegistry },
         { provide: VcsSyncService, useValue: mockSyncService },
         { provide: VcsPrSyncService, useValue: mockPrSyncService },
-        { provide: VCS_CFG, useValue: { encryptionKey: 'test-encryption-key-32-chars-padded', defaultPollingIntervalMs: 600000, githubApiUrl: 'https://api.github.com' } },
+        // US-004: the polling reader resolves its forge client (and the key it may need) through the resolver.
+        {
+          provide: VcsCredentialResolver,
+          useValue: new VcsCredentialResolver(
+            { mintIssueReadToken: vi.fn(), mintInstallationToken: vi.fn() } as unknown as GitHubAppClient,
+            { resolve: vi.fn() } as unknown as GitLabRepoCredentials,
+            { encryptionKey: 'test-encryption-key-32-chars-padded', defaultPollingIntervalMs: 600000, githubApiUrl: 'https://api.github.com' } as IVcsConfig,
+          ),
+        },
       ],
     }).compile();
 

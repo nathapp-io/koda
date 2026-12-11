@@ -25,6 +25,7 @@ import { VcsPrSyncService } from '../../../src/vcs/vcs-pr-sync.service';
 import { VCS_REPOSITORY } from '../../../src/vcs/domain/vcs.repository';
 import { VcsIssue } from '../../../src/vcs/types';
 import { VCS_CFG, IVcsConfig } from '../../../src/config/vcs.config';
+import { VcsCredentialResolver } from '../../../src/vcs/vcs-credential.resolver';
 import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
 import { mockAuditRecorder } from '../../../src/common/test-helpers/global-stubs.module';
 
@@ -207,6 +208,16 @@ describe('VcsPollingService - Comprehensive Behavior Tests', () => {
         },
         { provide: AuditRecorder, useValue: mockAuditRecorder },
         { provide: VCS_CFG, useValue: mockVcsConfig },
+        // US-004: the polling reader takes its forge client from the resolver, so a polling tick needs one.
+        {
+          provide: VcsCredentialResolver,
+          useValue: {
+            providerFor: vi.fn(async () => ({
+              fetchIssues: vi.fn().mockResolvedValue({ issues: [], cursor: null, capped: false }),
+            })),
+            urlsFor: vi.fn(() => mockVcsConfig),
+          },
+        },
       ],
     }).compile();
 

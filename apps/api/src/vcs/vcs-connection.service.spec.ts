@@ -97,6 +97,10 @@ function createMockPollingService(): Mocked<Pick<VcsPollingService, 'refreshConn
   };
 }
 
+/** US-004: the tested record's provider comes from the resolver; each case stubs the answer it needs. */
+const providerAnswering = (mockResolver: { providerFor: Mock }, testConnection: Mock) =>
+  mockResolver.providerFor.mockResolvedValue({ testConnection });
+
 async function expectVcsValidation(promise: Promise<unknown>): Promise<void> {
   const error = await promise.then(() => undefined, (reason: unknown) => reason);
   expect(error).toBeInstanceOf(ValidationAppException);
@@ -114,8 +118,8 @@ describe('VcsConnectionService', () => {
   it('prepares provider testing before settlement, then rejects a changed connection without more HTTP', async () => {
     mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection());
     const testConnection = vi.fn(async () => ({ ok: true }));
-    (createVcsProvider as Mock).mockReturnValue({ testConnection });
-    const run = await service.prepareTestConnection('proj-1', ENCRYPTION_KEY);
+    providerAnswering(mockResolver, testConnection);
+    const run = await service.prepareTestConnection('proj-1');
     expect(testConnection).toHaveBeenCalledTimes(1);
     expect(await run()).toMatchObject({ ok: true });
     mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection({ repoName: 'changed' }));
@@ -132,9 +136,9 @@ describe('VcsConnectionService', () => {
         updatedAt: new Date('2024-01-02T00:00:00Z'),
       }));
     const testConnection = vi.fn(async () => ({ ok: true }));
-    (createVcsProvider as Mock).mockReturnValue({ testConnection });
+    providerAnswering(mockResolver, testConnection);
 
-    const settle = await service.prepareTestConnection('proj-1', ENCRYPTION_KEY);
+    const settle = await service.prepareTestConnection('proj-1');
 
     await expect(settle()).resolves.toMatchObject({ ok: true });
     expect(testConnection).toHaveBeenCalledOnce();
@@ -148,18 +152,18 @@ describe('VcsConnectionService', () => {
     mockRepo.findVcsConnectionByProjectId
       .mockResolvedValueOnce(makeConnection())
       .mockResolvedValueOnce(makeConnection(change));
-    (createVcsProvider as Mock).mockReturnValue({ testConnection: vi.fn().mockResolvedValue({ ok: true }) });
+    providerAnswering(mockResolver, vi.fn().mockResolvedValue({ ok: true }));
 
-    const settle = await service.prepareTestConnection('proj-1', ENCRYPTION_KEY);
+    const settle = await service.prepareTestConnection('proj-1');
 
     await expectVcsValidation(settle());
   });
 
   it('rejects settlement when the connection is gone', async () => {
     mockRepo.findVcsConnectionByProjectId.mockResolvedValueOnce(makeConnection()).mockResolvedValueOnce(null);
-    (createVcsProvider as Mock).mockReturnValue({ testConnection: vi.fn().mockResolvedValue({ ok: true }) });
+    providerAnswering(mockResolver, vi.fn().mockResolvedValue({ ok: true }));
 
-    const settle = await service.prepareTestConnection('proj-1', ENCRYPTION_KEY);
+    const settle = await service.prepareTestConnection('proj-1');
 
     await expectVcsValidation(settle());
   });
@@ -168,9 +172,9 @@ describe('VcsConnectionService', () => {
     mockRepo.findVcsConnectionByProjectId
       .mockResolvedValueOnce(makeConnection())
       .mockResolvedValueOnce(makeConnection({ id: 'replacement-connection' }));
-    (createVcsProvider as Mock).mockReturnValue({ testConnection: vi.fn().mockResolvedValue({ ok: true }) });
+    providerAnswering(mockResolver, vi.fn().mockResolvedValue({ ok: true }));
 
-    const settle = await service.prepareTestConnection('proj-1', ENCRYPTION_KEY);
+    const settle = await service.prepareTestConnection('proj-1');
 
     await expectVcsValidation(settle());
   });
@@ -576,9 +580,9 @@ describe('VcsConnectionService', () => {
     it('should return ok: true with latency when provider test succeeds', async () => {
       mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection());
       const mockProvider = { testConnection: vi.fn().mockResolvedValue({ ok: true }) };
-      (createVcsProvider as Mock).mockReturnValue(mockProvider);
+      providerAnswering(mockResolver, mockProvider.testConnection);
 
-      const result = await service.testConnection('proj-1', ENCRYPTION_KEY);
+      const result = await service.testConnection('proj-1');
 
       expect(result.ok).toBe(true);
       expect(result.latencyMs).toBeGreaterThanOrEqual(0);
@@ -587,9 +591,9 @@ describe('VcsConnectionService', () => {
     it('should return ok: false with error message when provider returns failure', async () => {
       mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection());
       const mockProvider = { testConnection: vi.fn().mockResolvedValue({ ok: false, error: 'Auth failed' }) };
-      (createVcsProvider as Mock).mockReturnValue(mockProvider);
+      providerAnswering(mockResolver, mockProvider.testConnection);
 
-      const result = await service.testConnection('proj-1', ENCRYPTION_KEY);
+      const result = await service.testConnection('proj-1');
 
       expect(result.ok).toBe(false);
       expect(result.error).toBe('Auth failed');
@@ -598,9 +602,9 @@ describe('VcsConnectionService', () => {
     it('should return ok: false with error message when provider throws', async () => {
       mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection());
       const mockProvider = { testConnection: vi.fn().mockRejectedValue(new Error('Network timeout')) };
-      (createVcsProvider as Mock).mockReturnValue(mockProvider);
+      providerAnswering(mockResolver, mockProvider.testConnection);
 
-      const result = await service.testConnection('proj-1', ENCRYPTION_KEY);
+      const result = await service.testConnection('proj-1');
 
       expect(result.ok).toBe(false);
       expect(result.error).toBe('Network timeout');
@@ -609,7 +613,7 @@ describe('VcsConnectionService', () => {
     it('should throw NotFoundAppException when no connection exists', async () => {
       mockRepo.findVcsConnectionByProjectId.mockResolvedValue(null);
 
-      await expect(service.testConnection('proj-1', ENCRYPTION_KEY)).rejects.toThrow(
+      await expect(service.testConnection('proj-1')).rejects.toThrow(
         NotFoundAppException,
       );
     });

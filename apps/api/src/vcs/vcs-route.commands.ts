@@ -135,16 +135,10 @@ export class VcsRouteCommands implements OnModuleInit {
     this.commands.register(routeCommand<{ projectId: string }, TestConnectionResultDto>({
       key: 'vcs.connection.test', variant: VCS_ROUTE_VARIANTS.test,
       parse: (input) => parseRouteInput(input, ['projectId']),
-      prepare: (_principal, input) => {
-        const key = this.vcsConfig.encryptionKey;
-        if (!key) throw new ValidationAppException({}, 'vcs');
-        return this.vcs.prepareTestConnection(input.projectId, key);
-      },
-      run: (_principal, input) => {
-        const key = this.vcsConfig.encryptionKey;
-        if (!key) throw new ValidationAppException({}, 'vcs');
-        return this.vcs.testConnection(input.projectId, key);
-      },
+      // US-004: the connection's credential — and any key it needs — is the resolver's business, so the
+      // command no longer reads the deployment's encryption key.
+      prepare: (_principal, input) => this.vcs.prepareTestConnection(input.projectId),
+      run: (_principal, input) => this.vcs.testConnection(input.projectId),
       toResult: (result) => result,
     }, this.loader));
   }

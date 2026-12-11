@@ -306,11 +306,11 @@ describe('TicketTransitionsService — post-commit effects (US-006)', () => {
 
       await service.verify('koda', 'KODA-7', 'Verified', principal);
 
+      // US-004: the extractor takes the record's credential from the resolver, so no key travels with the call.
       expect(vcsLinkExtractorService.extractLinksFromPr).toHaveBeenCalledWith(
         PROJECT,
         expect.anything(),
         connection,
-        'k'.repeat(64),
         'koda/KODA-7/fix-login-redirect',
         7,
       );

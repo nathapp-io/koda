@@ -108,26 +108,24 @@ describe('VcsRouteCommands', () => {
     await expect(command.execute(input)).rejects.toThrow(ValidationAppException);
     expect(service.create).not.toHaveBeenCalled();
   });
-  it('AC-9: executes with the runtime key and stores the service DTO unchanged', async () => {
-    const { command, service, loader, config } = build();
+  it('AC-9: executes with the parsed project id and stores the service DTO unchanged', async () => {
+    const { command, service, loader } = build();
     const input = command.parse({ projectId: 'p1', encryptionKey: 'ignored', token: 'ignored' });
     expect(input).toEqual({ projectId: 'p1' });
     const output = await command.execute(input);
-    expect(service.testConnection).toHaveBeenCalledExactlyOnceWith('p1', 'k1');
+    expect(service.testConnection).toHaveBeenCalledExactlyOnceWith('p1');
     expect(loader.forContext).toHaveBeenCalledOnce();
     expect(command.toResult?.(output)).toBe(output);
     expect(output).toEqual({ ok: false, latencyMs: 12, error: 'Invalid token' });
-    config.encryptionKey = 'k2';
-    await command.execute(input);
-    expect(service.testConnection).toHaveBeenLastCalledWith('p1', 'k2');
   });
-  it('AC-10: refuses execution if the encryption key disappears while waiting', async () => {
+  it('AC-10: US-004 — the test command no longer reads the deployment encryption key', async () => {
+    // The connection's credential, and any key it needs, is the resolver's business: without a configured
+    // key the command still reaches the service, which answers the record's own refusal.
     const { command, config, service } = build();
     const input = command.parse({ projectId: 'p1' });
     config.encryptionKey = null;
-    await expect(command.execute(input)).rejects.toMatchObject({ prefix: 'vcs' });
-    await expect(command.execute(input)).rejects.toThrow(ValidationAppException);
-    expect(service.testConnection).not.toHaveBeenCalled();
+    await expect(command.execute(input)).resolves.toEqual({ ok: false, latencyMs: 12, error: 'Invalid token' });
+    expect(service.testConnection).toHaveBeenCalledExactlyOnceWith('p1');
   });
   it('deletes using parsed project id, returning null without toResult', async () => {
     const { registry, service } = build();

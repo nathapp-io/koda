@@ -7,14 +7,13 @@
  * - Upserts on @@unique([ticketId, url]) to avoid duplicates
  * - Gracefully handles GitHub API failures during commit listing
  */
-import { Injectable, Logger, Optional, Inject } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { VcsConnectionDomain, VcsTicketDomain } from './domain/vcs.domain';
 import { PrismaVcsRepository } from './prisma-vcs.repository';
 import { AuditRecorder } from '../audit/audit-recorder.service';
-import { legacyPatToken } from './legacy-pat-token';
-import { providerForConnection, branchWebUrl } from './provider-for-connection';
+import { branchWebUrl } from './provider-for-connection';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
 import { containsTicketRef } from './ticket-ref-matcher.util';
-import { VCS_CFG, IVcsConfig } from '../config/vcs.config';
 
 @Injectable()
 export class VcsLinkExtractorService {
@@ -23,7 +22,7 @@ export class VcsLinkExtractorService {
   constructor(
     private readonly vcsRepo: PrismaVcsRepository,
     private readonly audit: AuditRecorder,
-    @Optional() @Inject(VCS_CFG) private readonly vcsConfig?: IVcsConfig,
+    private readonly credentials: VcsCredentialResolver,
   ) {}
 
   /**
@@ -32,7 +31,6 @@ export class VcsLinkExtractorService {
    * @param project The project (must have id and key)
    * @param ticket The ticket to link
    * @param connection The VCS connection
-   * @param encryptionKey The encryption key for decrypting the token
    * @param branchName The head branch name of the PR
    * @param prNumber The number of the pull request to extract links from (required)
    */
@@ -40,21 +38,18 @@ export class VcsLinkExtractorService {
     project: { id: string; key: string },
     ticket: VcsTicketDomain,
     connection: VcsConnectionDomain,
-    encryptionKey: string,
     branchName: string,
     prNumber: number,
   ): Promise<void> {
-    const provider = providerForConnection(
-      connection,
-      legacyPatToken(connection, encryptionKey),
-      this.vcsConfig,
-    );
+    // US-004: the record's own credential, whatever it is (App grant, repository token, legacy PAT).
+    const provider = await this.credentials.providerFor(connection, 'read');
 
     // Get PR status to obtain the actual PR number and verify the PR exists
     const prStatus = await provider.getPullRequestStatus(prNumber);
 
-    // Create branch link URL on the connection's host (/tree/ or /-/tree/)
-    const branchUrl = branchWebUrl(connection, branchName, this.vcsConfig);
+    // Create branch link URL on the connection's host (/tree/ or /-/tree/): a repo-bound gitlab record
+    // names its own instance, so a self-hosted repository's links do not point at gitlab.com.
+    const branchUrl = branchWebUrl(connection, branchName, this.credentials.urlsFor(connection));
 
     // Upsert branch link
     await this.upsertTicketLink(project, ticket, branchUrl, connection.provider, 'branch', branchName);

@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from 'node:util';
-import { legacyPatToken } from './legacy-pat-token';
 import { committedEffect } from '../common/committed-effects';
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
@@ -15,7 +14,6 @@ import {
   WebhookSecretResponseDto,
 } from './dto/vcs-connection-response.dto';
 import { TestConnectionResultDto } from './dto/test-connection-result.dto';
-import { providerForConnection } from './provider-for-connection';
 import { VcsCredentialResolver } from './vcs-credential.resolver';
 import type { VcsCredentialPurpose } from './vcs-credential.resolver';
 import type { IVcsProvider } from './vcs-provider';
@@ -338,10 +336,10 @@ export class VcsConnectionService {
   }
 
   /** Provider HTTP is outside the approval transaction; settlement rechecks the tested target. */
-  async prepareTestConnection(projectId: string, encryptionKey: string): Promise<() => Promise<TestConnectionResultDto>> {
+  async prepareTestConnection(projectId: string): Promise<() => Promise<TestConnectionResultDto>> {
     const connection = await this.vcsRepo.findVcsConnectionByProjectId(projectId);
     if (!connection) throw new NotFoundAppException({}, 'vcs');
-    const result = await this.testTarget(connection, encryptionKey);
+    const result = await this.testTarget(connection);
     return async () => {
       const current = await this.vcsRepo.findVcsConnectionByProjectId(projectId);
       if (!isDeepStrictEqual(current && vcsTestTarget(current), vcsTestTarget(connection))) {
@@ -356,7 +354,6 @@ export class VcsConnectionService {
    */
   async testConnection(
     projectId: string,
-    encryptionKey: string,
   ): Promise<TestConnectionResultDto> {
     const connection = await this.vcsRepo.findVcsConnectionByProjectId(projectId);
 
@@ -364,24 +361,19 @@ export class VcsConnectionService {
       throw new NotFoundAppException({}, 'vcs');
     }
 
-    return this.testTarget(connection, encryptionKey);
+    return this.testTarget(connection);
   }
 
-  private async testTarget(connection: VcsConnectionDomain, encryptionKey: string): Promise<TestConnectionResultDto> {
+  /**
+   * US-004: the credential, and the provider built from it, come from the resolver — so this method needs
+   * no encryption key of its own. A record the resolver cannot serve (a legacy PAT with no key, a repository
+   * without its credential) keeps its own refusal; only a failed probe is reported as `{ ok: false }`.
+   */
+  private async testTarget(connection: VcsConnectionDomain): Promise<TestConnectionResultDto> {
     const startTime = Date.now();
+    const provider = await this.credentials.providerFor(connection, 'read');
 
-    // Decrypt the token
-    let decryptedToken: string;
     try {
-      decryptedToken = legacyPatToken(connection, encryptionKey);
-    } catch {
-      throw new ValidationAppException({}, 'vcs');
-    }
-
-    // Create provider and test connection
-    try {
-      const provider = providerForConnection(connection, decryptedToken, this.vcsConfig);
-
       const result = await provider.testConnection();
       const latencyMs = Date.now() - startTime;
       return result.ok

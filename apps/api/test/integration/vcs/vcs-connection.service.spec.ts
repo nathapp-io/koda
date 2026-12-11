@@ -25,6 +25,8 @@ import { UpdateVcsConnectionDto } from '../../../src/vcs/dto/update-vcs-connecti
 import { VcsConnectionResponseDto } from '../../../src/vcs/dto/vcs-connection-response.dto';
 import { encryptToken, decryptToken } from '../../../src/common/utils/encryption.util';
 import * as vcsFactory from '../../../src/vcs/factory';
+import type { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
+import type { GitLabRepoCredentials } from '../../../src/fleet/git-broker/gitlab-repo-credentials';
 import { IVcsProvider } from '../../../src/vcs/vcs-provider';
 import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
 import { AfterCommitService } from '../../../src/permissions/after-commit.service';
@@ -98,7 +100,14 @@ describe('VcsConnectionService', () => {
         { provide: VCS_CFG, useValue: mockVcsConfig },
         { provide: AuditRecorder, useValue: mockAuditRecorder },
         { provide: AfterCommitService, useValue: new AfterCommitService() },
-        { provide: VcsCredentialResolver, useValue: { providerFor: vi.fn() } },
+        {
+          provide: VcsCredentialResolver,
+          useValue: new VcsCredentialResolver(
+            { mintIssueReadToken: vi.fn(), mintInstallationToken: vi.fn() } as unknown as GitHubAppClient,
+            { resolve: vi.fn() } as unknown as GitLabRepoCredentials,
+            mockVcsConfig,
+          ),
+        },
         {
           provide: VcsPollingService,
           useValue: {
@@ -677,7 +686,7 @@ describe('VcsConnectionService', () => {
       vi.spyOn(vcsFactory, 'createVcsProvider').mockReturnValue(mockProvider as IVcsProvider);
       mockPrismaDelegate.findUnique.mockResolvedValueOnce(existingConnection);
 
-      const result = await service.testConnection(projectId, encryptionKey);
+      const result = await service.testConnection(projectId);
 
       // Verify createVcsProvider was called with decrypted token
       expect(vcsFactory.createVcsProvider).toHaveBeenCalledWith('github', {
@@ -726,7 +735,7 @@ describe('VcsConnectionService', () => {
       vi.spyOn(vcsFactory, 'createVcsProvider').mockReturnValue(mockProvider as IVcsProvider);
       mockPrismaDelegate.findUnique.mockResolvedValueOnce(existingConnection);
 
-      const result = await service.testConnection(projectId, encryptionKey);
+      const result = await service.testConnection(projectId);
 
       expect(result.ok).toBe(true);
       expect(result.latencyMs).toBeGreaterThanOrEqual(0);
@@ -761,7 +770,7 @@ describe('VcsConnectionService', () => {
       vi.spyOn(vcsFactory, 'createVcsProvider').mockReturnValue(mockProvider as IVcsProvider);
       mockPrismaDelegate.findUnique.mockResolvedValueOnce(existingConnection);
 
-      const result = await service.testConnection(projectId, encryptionKey);
+      const result = await service.testConnection(projectId);
 
       expect(result.ok).toBe(false);
       expect(result.error).toBe('Invalid token');
@@ -790,10 +799,10 @@ describe('VcsConnectionService', () => {
 
       mockPrismaDelegate.findUnique.mockResolvedValueOnce(existingConnection);
 
-      await expect(service.testConnection(projectId, encryptionKey)).rejects.toThrow();
+      await expect(service.testConnection(projectId)).rejects.toThrow();
     });
 
-    it('should return error when provider creation throws exception', async () => {
+    it('US-004: refuses when the resolver cannot build a provider (the credential step owns it now)', async () => {
       const token = 'ghp_test_token_123';
       const encryptedToken = encryptToken(token, encryptionKey);
 
@@ -822,17 +831,15 @@ describe('VcsConnectionService', () => {
 
       mockPrismaDelegate.findUnique.mockResolvedValueOnce(existingConnection);
 
-      const result = await service.testConnection(projectId, encryptionKey);
-
-      expect(result.ok).toBe(false);
-      expect(result.error).toBeDefined();
-      expect(result.latencyMs).toBeGreaterThanOrEqual(0);
+      // Building the provider is part of resolving the credential, so its refusal propagates like a
+      // missing key does instead of being folded into `{ ok: false }`.
+      await expect(service.testConnection(projectId)).rejects.toThrow(ValidationAppException);
     });
 
     it('should throw NotFoundAppException when connection does not exist', async () => {
       mockPrismaDelegate.findUnique.mockResolvedValueOnce(null);
 
-      await expect(service.testConnection(projectId, encryptionKey)).rejects.toThrow(
+      await expect(service.testConnection(projectId)).rejects.toThrow(
         NotFoundAppException,
       );
     });
@@ -869,7 +876,7 @@ describe('VcsConnectionService', () => {
       vi.spyOn(vcsFactory, 'createVcsProvider').mockReturnValue(mockProvider as IVcsProvider);
       mockPrismaDelegate.findUnique.mockResolvedValueOnce(existingConnection);
 
-      const result = await service.testConnection(projectId, encryptionKey);
+      const result = await service.testConnection(projectId);
 
       expect(result.ok).toBe(true);
       // Allow 5ms tolerance for test execution overhead

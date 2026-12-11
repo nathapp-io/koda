@@ -4,7 +4,11 @@ import { VcsLinkExtractorService } from './vcs-link-extractor.service';
 import { PrismaVcsRepository } from './prisma-vcs.repository';
 import { AuditRecorder } from '../audit/audit-recorder.service';
 import { mockAuditRecorder } from '../common/test-helpers/global-stubs.module';
+import type { IVcsConfig } from '../config/vcs.config';
+import type { GitHubAppClient } from '../fleet/git-broker/github-app-client';
+import type { GitLabRepoCredentials } from '../fleet/git-broker/gitlab-repo-credentials';
 import type { VcsConnectionDomain, VcsTicketDomain } from './domain/vcs.domain';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
 
 vi.mock('./factory', () => ({
   createVcsProvider: vi.fn(),
@@ -20,6 +24,21 @@ vi.mock('./ticket-ref-matcher.util', () => ({
 
 import { createVcsProvider } from './factory';
 import { containsTicketRef } from './ticket-ref-matcher.util';
+
+/**
+ * US-004: the extractor resolves its forge client through the resolver. These records are legacy ones, so
+ * the resolver opens their PAT with the configured key and builds the provider through the mocked factory.
+ */
+const credentials = (): VcsCredentialResolver => new VcsCredentialResolver(
+  { mintIssueReadToken: vi.fn(), mintInstallationToken: vi.fn() } as unknown as GitHubAppClient,
+  { resolve: vi.fn() } as unknown as GitLabRepoCredentials,
+  {
+    encryptionKey: 'ab'.repeat(32),
+    defaultPollingIntervalMs: 600000,
+    githubApiUrl: 'https://api.github.com',
+    gitlabApiUrl: 'https://gitlab.com/api/v4',
+  } as IVcsConfig,
+);
 
 function makeConnection(overrides?: Partial<VcsConnectionDomain>): VcsConnectionDomain {
   return {
@@ -74,7 +93,6 @@ describe('VcsLinkExtractorService', () => {
 
   const project = { id: 'proj-1', key: 'TEST' };
   const connection = makeConnection();
-  const encryptionKey = 'test-key-32-chars-exactly-padded!!';
 
   beforeEach(async () => {
     mockVcsRepo = { upsertTicketLink: vi.fn().mockResolvedValue('link-1') };
@@ -108,6 +126,7 @@ describe('VcsLinkExtractorService', () => {
         VcsLinkExtractorService,
         { provide: PrismaVcsRepository, useValue: mockVcsRepo },
         { provide: AuditRecorder, useValue: mockAuditRecorder },
+        { provide: VcsCredentialResolver, useValue: credentials() },
       ],
     }).compile();
 
@@ -122,7 +141,7 @@ describe('VcsLinkExtractorService', () => {
     it('should upsert a branch link for the PR head branch', async () => {
       const ticket = makeTicket();
 
-      await service.extractLinksFromPr(project, ticket, connection, encryptionKey, 'feature/my-branch', 5);
+      await service.extractLinksFromPr(project, ticket, connection, 'feature/my-branch', 5);
 
       expect(mockVcsRepo.upsertTicketLink).toHaveBeenCalledWith(
         ticket.id,
@@ -144,7 +163,7 @@ describe('VcsLinkExtractorService', () => {
         return key === 'TEST' && num === 42 && _msg.includes('TEST-42');
       });
 
-      await service.extractLinksFromPr(project, ticket, connection, encryptionKey, 'feature/branch', 5);
+      await service.extractLinksFromPr(project, ticket, connection, 'feature/branch', 5);
 
       // Branch link + 1 commit link
       expect(mockVcsRepo.upsertTicketLink).toHaveBeenCalledTimes(2);
@@ -167,7 +186,7 @@ describe('VcsLinkExtractorService', () => {
       mockProvider.listPrCommits.mockResolvedValue([commit, duplicateCommit]);
       (containsTicketRef as Mock).mockReturnValue(true);
 
-      await service.extractLinksFromPr(project, ticket, connection, encryptionKey, 'feature/branch', 5);
+      await service.extractLinksFromPr(project, ticket, connection, 'feature/branch', 5);
 
       // Branch link + 1 unique commit link (not 2)
       expect(mockVcsRepo.upsertTicketLink).toHaveBeenCalledTimes(2);
@@ -177,7 +196,7 @@ describe('VcsLinkExtractorService', () => {
       const ticket = makeTicket();
       mockProvider.listPrCommits.mockRejectedValue(new Error('API rate limit'));
 
-      await service.extractLinksFromPr(project, ticket, connection, encryptionKey, 'feature/branch', 5);
+      await service.extractLinksFromPr(project, ticket, connection, 'feature/branch', 5);
 
       // Only the branch link should be created
       expect(mockVcsRepo.upsertTicketLink).toHaveBeenCalledTimes(1);
@@ -198,7 +217,7 @@ describe('VcsLinkExtractorService', () => {
       ]);
       (containsTicketRef as Mock).mockReturnValue(false);
 
-      await service.extractLinksFromPr(project, ticket, connection, encryptionKey, 'feature/branch', 5);
+      await service.extractLinksFromPr(project, ticket, connection, 'feature/branch', 5);
 
       // Only the branch link
       expect(mockVcsRepo.upsertTicketLink).toHaveBeenCalledTimes(1);
@@ -228,14 +247,14 @@ describe('VcsLinkExtractorService', () => {
     }
 
     const extractorWith = (repo: { upsertTicketLink: Mock }, recorder: object) =>
-      new VcsLinkExtractorService(repo as unknown as PrismaVcsRepository, recorder as never);
+      new VcsLinkExtractorService(repo as unknown as PrismaVcsRepository, recorder as never, credentials());
 
     it('AC-17: records nothing when upsertTicketLink resolved null (the link already existed)', async () => {
       const repo = { upsertTicketLink: vi.fn().mockResolvedValue(null) };
       const recorder = recordingRecorder();
 
       await extractorWith(repo, recorder).extractLinksFromPr(
-        project, ticket, connection, encryptionKey, 'feature/branch', 5,
+        project, ticket, connection, 'feature/branch', 5,
       );
 
       expect(repo.upsertTicketLink).toHaveBeenCalledTimes(1);
@@ -248,7 +267,7 @@ describe('VcsLinkExtractorService', () => {
       const recorder = recordingRecorder();
 
       await extractorWith(repo, recorder).extractLinksFromPr(
-        project, ticket, connection, encryptionKey, 'feature/branch', 5,
+        project, ticket, connection, 'feature/branch', 5,
       );
 
       expect(recorder.record.mock.calls).toEqual([[{
@@ -266,7 +285,7 @@ describe('VcsLinkExtractorService', () => {
       (containsTicketRef as Mock).mockReturnValue(true);
 
       await extractorWith(repo, recorder).extractLinksFromPr(
-        project, ticket, connection, encryptionKey, 'feature/branch', 5,
+        project, ticket, connection, 'feature/branch', 5,
       );
 
       expect(repo.upsertTicketLink).toHaveBeenCalledTimes(2);
@@ -280,7 +299,7 @@ describe('VcsLinkExtractorService', () => {
       mockProvider.listPrCommits.mockResolvedValue([makeCommit('abc123', 'TEST-42 fix')]);
       (containsTicketRef as Mock).mockReturnValue(true);
 
-      await service.extractLinksFromPr(project, ticket, connection, encryptionKey, 'feature/branch', 5);
+      await service.extractLinksFromPr(project, ticket, connection, 'feature/branch', 5);
 
       expect(vi.mocked(mockAuditRecorder.audited)).toHaveBeenCalledTimes(2);
       expect(vi.mocked(mockAuditRecorder.audited).mock.calls[0][0]).toBeInstanceOf(Function);

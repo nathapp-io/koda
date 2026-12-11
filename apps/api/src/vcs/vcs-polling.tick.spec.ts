@@ -13,6 +13,9 @@ import type { VcsConnectionWithProjectDomain } from './domain/vcs.domain';
 import type { VcsSyncService } from './vcs-sync.service';
 import type { VcsPrSyncService } from './vcs-pr-sync.service';
 import type { IVcsConfig } from '../config/vcs.config';
+import type { GitHubAppClient } from '../fleet/git-broker/github-app-client';
+import type { GitLabRepoCredentials } from '../fleet/git-broker/gitlab-repo-credentials';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
 import { GitLabProvider } from './providers/gitlab.provider';
 
 vi.mock('./factory', () => ({ createVcsProvider: vi.fn() }));
@@ -67,7 +70,13 @@ describe('VcsPollingService tick (M10)', () => {
       registry as unknown as SchedulerRegistry,
       sync as unknown as VcsSyncService,
       prSync as unknown as VcsPrSyncService,
-      { encryptionKey: 'ab'.repeat(32), defaultPollingIntervalMs: INTERVAL, githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as IVcsConfig,
+      // US-004: this service resolves its forge client through the resolver; the record below is a legacy
+      // one, so the resolver opens its PAT with the configured key.
+      new VcsCredentialResolver(
+        { mintIssueReadToken: vi.fn(), mintInstallationToken: vi.fn() } as unknown as GitHubAppClient,
+        { resolve: vi.fn() } as unknown as GitLabRepoCredentials,
+        { encryptionKey: 'ab'.repeat(32), defaultPollingIntervalMs: INTERVAL, githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as IVcsConfig,
+      ),
     );
   });
 
@@ -277,7 +286,6 @@ describe('VcsPollingService tick (M10)', () => {
       expect(prSync.syncPrStatus).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ id: 'proj-1' }),
         expect.objectContaining({ id: 'conn-1' }),
-        expect.any(String),
         'system.vcs.poll-issues',
       );
     });
@@ -352,7 +360,7 @@ describe('VcsPollingService tick (M10)', () => {
   });
 
   describe('Permissions P2 US-003: the poll entry point audit key', () => {
-    it('passes system.vcs.poll-issues as the fourth syncPrStatus argument', async () => {
+    it('passes system.vcs.poll-issues as the third syncPrStatus argument', async () => {
       repo.findVcsConnectionById.mockResolvedValue(connection());
       service.schedulePolling(connection());
 
@@ -361,7 +369,6 @@ describe('VcsPollingService tick (M10)', () => {
       expect(prSync.syncPrStatus).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'proj-1' }),
         expect.objectContaining({ id: 'conn-1' }),
-        expect.any(String),
         'system.vcs.poll-issues',
       );
     });

@@ -5,15 +5,13 @@ import { SystemWriter } from '../permissions/system-writer.decorator';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import type { VcsConnectionDomain } from './domain/vcs.domain';
-import { legacyPatToken } from './legacy-pat-token';
-import { providerForConnection } from './provider-for-connection';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
 import { VcsPrStatus } from './types';
 import { TicketStatus, CommentType } from '../common/enums';
 import { validateTransition } from '../tickets/state-machine/ticket-transitions';
 import { VcsLinkExtractorService } from './vcs-link-extractor.service';
 import type { VcsTicketDomain } from './domain/vcs.domain';
 import { IVcsRepository, TicketLinkData, PrStateWriteResult, VCS_REPOSITORY } from './domain/vcs.repository';
-import { VCS_CFG, IVcsConfig } from '../config/vcs.config';
 import { mapPrState } from './pr-state';
 import { AuditRecorder } from '../audit/audit-recorder.service';
 import { runAsSystemWriter } from '../action-context/action-context';
@@ -32,7 +30,6 @@ export interface PrExtractionTarget {
   project: { id: string; key: string };
   ticket: VcsTicketDomain;
   connection: VcsConnectionDomain;
-  encryptionKey: string;
   branchName: string;
   prNumber: number;
 }
@@ -58,8 +55,8 @@ export class VcsPrSyncService {
   constructor(
     @Inject(VCS_REPOSITORY) private readonly vcsRepo: IVcsRepository,
     private readonly audit: AuditRecorder,
+    private readonly credentials: VcsCredentialResolver,
     @Optional() private readonly vcsLinkExtractorService?: VcsLinkExtractorService,
-    @Optional() @Inject(VCS_CFG) private readonly vcsConfig?: IVcsConfig,
   ) {}
 
   /**
@@ -84,25 +81,24 @@ export class VcsPrSyncService {
    *
    * @param project The project to sync PRs for
    * @param connection The VCS connection
-   * @param encryptionKey The encryption key for decrypting the token
    * @returns Summary of updated and skipped PR counts
    */
   async syncPrStatus(
     project: { id: string; key: string },
     connection: VcsConnectionDomain,
-    encryptionKey: string,
     auditKey: VcsPrStateAuditKey,
   ): Promise<SyncPrStatusResult> {
-    const fetched = await this.fetchPrStatuses(project, connection, encryptionKey);
-    const result = await this.applyPrStatuses(project, connection, encryptionKey, fetched, auditKey, { isolate: true });
+    const fetched = await this.fetchPrStatuses(project, connection);
+    const result = await this.applyPrStatuses(project, connection, fetched, auditKey, { isolate: true });
     this.startExtractions(result.extractions);
     return { updated: result.updated, skipped: result.skipped };
   }
 
   async fetchPrStatuses(
-    project: { id: string; key: string }, connection: VcsConnectionDomain, encryptionKey: string,
+    project: { id: string; key: string }, connection: VcsConnectionDomain,
   ): Promise<FetchedPrStatus[]> {
-    const provider = providerForConnection(connection, legacyPatToken(connection, encryptionKey), this.vcsConfig);
+    // US-004: the record's own credential, whatever it is (App grant, repository token, legacy PAT).
+    const provider = await this.credentials.providerFor(connection, 'read');
     const links = await this.vcsRepo.findActiveTicketLinksWithPrs(project.id, connection);
     const fetched: FetchedPrStatus[] = [];
     for (const link of links) {
@@ -118,7 +114,7 @@ export class VcsPrSyncService {
 
   /** Strict apply runs inside the approval owner's transaction: no failure may be swallowed. */
   async applyPrStatuses(
-    project: { id: string; key: string }, connection: VcsConnectionDomain, encryptionKey: string,
+    project: { id: string; key: string }, connection: VcsConnectionDomain,
     fetched: FetchedPrStatus[], auditKey: VcsPrStateAuditKey, options: { isolate: boolean },
   ): Promise<ApplyPrStatusesResult> {
     let updated = 0;
@@ -142,7 +138,7 @@ export class VcsPrSyncService {
         updated++;
         if (link.ticket && prStatus.branchName) {
           extractions.push({
-            project, connection, encryptionKey,
+            project, connection,
             ticket: { id: link.ticket.id, number: link.ticket.number, externalVcsId: link.ticket.externalVcsId },
             branchName: prStatus.branchName, prNumber: prStatus.number,
           });
@@ -160,7 +156,7 @@ export class VcsPrSyncService {
   startExtractions(targets: PrExtractionTarget[]): void {
     for (const target of targets) {
       this.vcsLinkExtractorService?.extractLinksFromPr(
-        target.project, target.ticket, target.connection, target.encryptionKey, target.branchName, target.prNumber,
+        target.project, target.ticket, target.connection, target.branchName, target.prNumber,
       ).catch((error: unknown) => {
         this.logger.warn(`[vcs-pr-sync] Failed to extract links for ticket ${target.ticket.id}: ${error instanceof Error ? error.message : String(error)}`);
       });

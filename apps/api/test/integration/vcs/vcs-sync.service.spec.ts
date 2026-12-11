@@ -20,6 +20,23 @@ import { PrismaVcsRepository } from '../../../src/vcs/prisma-vcs.repository';
 import { VcsIssue } from '../../../src/vcs/types';
 import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
 import { mockAuditRecorder } from '../../../src/common/test-helpers/global-stubs.module';
+import { VCS_CFG, type IVcsConfig } from '../../../src/config/vcs.config';
+import { VcsCredentialResolver } from '../../../src/vcs/vcs-credential.resolver';
+import type { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
+import type { GitLabRepoCredentials } from '../../../src/fleet/git-broker/gitlab-repo-credentials';
+
+/** US-004: this service resolves its forge client through the resolver, which `fullSync` needs. */
+const RESOLVER_CONFIG: IVcsConfig = {
+  encryptionKey: 'aa'.repeat(32),
+  defaultPollingIntervalMs: 300000,
+  githubApiUrl: 'https://api.github.com',
+  gitlabApiUrl: 'https://gitlab.com/api/v4',
+};
+const stubCredentials = (): VcsCredentialResolver => new VcsCredentialResolver(
+  { mintIssueReadToken: vi.fn(), mintInstallationToken: vi.fn() } as unknown as GitHubAppClient,
+  { resolve: vi.fn() } as unknown as GitLabRepoCredentials,
+  RESOLVER_CONFIG,
+);
 
 describe('VcsSyncService.syncIssue', () => {
   let service: VcsSyncService;
@@ -60,6 +77,8 @@ describe('VcsSyncService.syncIssue', () => {
     module = await Test.createTestingModule({
       providers: [
         VcsSyncService,
+        { provide: VCS_CFG, useValue: RESOLVER_CONFIG },
+        { provide: VcsCredentialResolver, useValue: stubCredentials() },
         {
           provide: VCS_REPOSITORY,
           useValue: {

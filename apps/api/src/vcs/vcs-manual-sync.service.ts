@@ -1,14 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
-import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { ProjectsService } from '../projects/projects.service';
-import { VCS_CFG, type IVcsConfig } from '../config/vcs.config';
-import { legacyPatToken } from './legacy-pat-token';
 import { AfterCommitService } from '../permissions/after-commit.service';
 import { VcsConnectionService, vcsTestTarget } from './vcs-connection.service';
 import { VcsSyncService, VcsTargetDriftError } from './vcs-sync.service';
 import { VcsPrSyncService, type ApplyPrStatusesResult } from './vcs-pr-sync.service';
-import { providerForConnection } from './provider-for-connection';
 import type { VcsConnectionDomain } from './domain/vcs.domain';
 import type { VcsIssue } from './types';
 import type { SyncResultDto } from './dto/sync-result.dto';
@@ -25,21 +22,19 @@ export class VcsManualSync {
     private readonly projects: ProjectsService,
     private readonly connections: VcsConnectionService,
     private readonly sync: VcsSyncService,
-    @Inject(VCS_CFG) private readonly config: IVcsConfig,
     private readonly prSync: VcsPrSyncService,
     private readonly afterCommit: AfterCommitService,
   ) {}
 
-  private encryptionKey(): string {
-    if (!this.config.encryptionKey) throw new ValidationAppException({}, 'vcs');
-    return this.config.encryptionKey;
-  }
-
+  /**
+   * US-004: the project's legacy record is the only target of the legacy sync routes. Its forge client —
+   * and the encryption key it may need to open its PAT — comes from the resolver through the connection
+   * service, so a manual sync needs no key of its own.
+   */
   private async target(slug: string) {
     const project = await this.projects.findBySlug(slug);
-    const key = this.encryptionKey();
     const connection = await this.connections.getFullByProject(project.id);
-    return { project, connection, key };
+    return { project, connection };
   }
 
   private async assertTarget(projectId: string, connection: VcsConnectionDomain, authors: boolean) {
@@ -54,15 +49,15 @@ export class VcsManualSync {
   }
 
   async syncIssue(slug: string, issueNumber: string): Promise<SyncResultDto> {
-    const { project, connection, key } = await this.target(slug);
-    const provider = providerForConnection(connection, legacyPatToken(connection, key), this.config);
+    const { project, connection } = await this.target(slug);
+    const provider = await this.connections.providerFor(connection, 'read');
     const issue = await provider.fetchIssue(parseInt(issueNumber, 10));
     return this.applyIssue(project, connection, issue);
   }
 
   async prepareSyncIssue(slug: string, issueNumber: string): Promise<() => Promise<SyncResultDto>> {
-    const { project, connection, key } = await this.target(slug);
-    const provider = providerForConnection(connection, legacyPatToken(connection, key), this.config);
+    const { project, connection } = await this.target(slug);
+    const provider = await this.connections.providerFor(connection, 'read');
     const issue = await provider.fetchIssue(parseInt(issueNumber, 10));
     return async () => {
       await this.assertTarget(project.id, connection, false);
@@ -82,8 +77,8 @@ export class VcsManualSync {
   }
 
   async syncAll(slug: string): Promise<SyncResultDto> {
-    const { project, connection, key } = await this.target(slug);
-    return this.summary(project, await this.sync.fullSync(project, connection, key));
+    const { project, connection } = await this.target(slug);
+    return this.summary(project, await this.sync.fullSync(project, connection));
   }
 
   /**
@@ -108,8 +103,8 @@ export class VcsManualSync {
    * would import from the old target: that write is refused, nothing is written, and the pass stops.
    */
   async prepareSyncAll(slug: string): Promise<() => Promise<SyncResultDto>> {
-    const { project, connection, key } = await this.target(slug);
-    const provider = providerForConnection(connection, legacyPatToken(connection, key), this.config);
+    const { project, connection } = await this.target(slug);
+    const provider = await this.connections.providerFor(connection, 'read');
     const { issues, capped } = await provider.fetchIssues();
     const filtered = this.sync.filterByAllowedAuthors(issues, connection.allowedAuthors);
     const revalidateTarget = async () => {
@@ -175,18 +170,18 @@ export class VcsManualSync {
   }
 
   async syncPr(slug: string): Promise<ApplyPrStatusesResult> {
-    const { project, connection, key } = await this.target(slug);
-    const result = await this.prSync.syncPrStatus(project, connection, key, 'vcs.sync.pr');
+    const { project, connection } = await this.target(slug);
+    const result = await this.prSync.syncPrStatus(project, connection, 'vcs.sync.pr');
     // Immediate sync already started its background extractions.
     return { ...result, extractions: [] };
   }
 
   async prepareSyncPr(slug: string): Promise<() => Promise<ApplyPrStatusesResult>> {
-    const { project, connection, key } = await this.target(slug);
-    const fetched = await this.prSync.fetchPrStatuses(project, connection, key);
+    const { project, connection } = await this.target(slug);
+    const fetched = await this.prSync.fetchPrStatuses(project, connection);
     return async () => {
       await this.assertTarget(project.id, connection, false);
-      return this.prSync.applyPrStatuses(project, connection, key, fetched, 'vcs.sync.pr', { isolate: false });
+      return this.prSync.applyPrStatuses(project, connection, fetched, 'vcs.sync.pr', { isolate: false });
     };
   }
 

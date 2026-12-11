@@ -36,6 +36,13 @@ import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
 import { mockAuditRecorder } from '../../../src/common/test-helpers/global-stubs.module';
 import { VCS_REPOSITORY } from '../../../src/vcs/domain/vcs.repository';
 import { PrismaVcsRepository } from '../../../src/vcs/prisma-vcs.repository';
+import { VCS_CFG, type IVcsConfig } from '../../../src/config/vcs.config';
+import { VcsCredentialResolver } from '../../../src/vcs/vcs-credential.resolver';
+import type { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
+import type { GitLabRepoCredentials } from '../../../src/fleet/git-broker/gitlab-repo-credentials';
+
+/** US-004: the record below is a legacy one, so the resolver opens its PAT with this key. */
+const TEST_KEY = 'aa'.repeat(32);
 
 describe('VcsPrSyncService.syncPrStatus', () => {
   let service: VcsPrSyncService;
@@ -136,6 +143,18 @@ describe('VcsPrSyncService.syncPrStatus', () => {
         VcsPrSyncService,
         { provide: AuditRecorder, useValue: mockAuditRecorder },
         {
+          provide: VCS_CFG,
+          useValue: { encryptionKey: TEST_KEY, defaultPollingIntervalMs: 300000, githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as IVcsConfig,
+        },
+        {
+          provide: VcsCredentialResolver,
+          useValue: new VcsCredentialResolver(
+            { mintIssueReadToken: vi.fn(), mintInstallationToken: vi.fn() } as unknown as GitHubAppClient,
+            { resolve: vi.fn() } as unknown as GitLabRepoCredentials,
+            { encryptionKey: TEST_KEY, defaultPollingIntervalMs: 300000, githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as IVcsConfig,
+          ),
+        },
+        {
           provide: VCS_REPOSITORY,
           useValue: {
             findExistingTicketByExternalId: vi.fn(),
@@ -172,7 +191,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
     it('should query active ticket links via repository for the given project', async () => {
       vcsRepo.findActiveTicketLinksWithPrs.mockResolvedValueOnce([]);
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(vcsRepo.findActiveTicketLinksWithPrs).toHaveBeenCalledWith(projectId, mockVcsConnection);
     });
@@ -180,7 +199,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
     it('should return empty array when no active PRs found', async () => {
       vcsRepo.findActiveTicketLinksWithPrs.mockResolvedValueOnce([]);
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(result.updated).toBe(0);
       expect(result.skipped).toBe(0);
@@ -203,7 +222,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
         title: 'PR 101',
       });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(mockVcsProvider.getPullRequestStatus).toHaveBeenCalledWith(101);
       expect(mockVcsProvider.getPullRequestStatus).toHaveBeenCalledWith(102);
@@ -215,9 +234,9 @@ describe('VcsPrSyncService.syncPrStatus', () => {
       const { decryptToken } = await import('../../../src/common/utils/encryption.util');
       vi.mocked(decryptToken).mockReturnValueOnce('decrypted-token');
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
-      expect(decryptToken).toHaveBeenCalledWith(mockVcsConnection.encryptedToken, 'encryption-key');
+      expect(decryptToken).toHaveBeenCalledWith(mockVcsConnection.encryptedToken, TEST_KEY);
     });
   });
 
@@ -238,7 +257,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
       vcsRepo.findActiveTicketLinksWithPrs.mockResolvedValueOnce([mockTicketLinks[1]] as any);
       mockVcsProvider.getPullRequestStatus.mockResolvedValueOnce(draftPrStatus);
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(vcsRepo.updateTicketLinkWithPrState).not.toHaveBeenCalled();
       expect(result.updated).toBe(0);
@@ -262,7 +281,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
       mockVcsProvider.getPullRequestStatus.mockResolvedValueOnce(mergedPrStatus);
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(vcsRepo.updateTicketLinkWithPrState).toHaveBeenCalledWith('link-1', 'merged', { expectedState: 'open' });
       expect(result.updated).toBe(1);
@@ -285,7 +304,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
       vcsRepo.findActiveTicketLinksWithPrs.mockResolvedValueOnce([mockTicketLinks[0]] as any);
       mockVcsProvider.getPullRequestStatus.mockResolvedValueOnce(openPrStatus);
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(vcsRepo.updateTicketLinkWithPrState).not.toHaveBeenCalled();
       expect(result.updated).toBe(0);
@@ -308,7 +327,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
       mockVcsProvider.getPullRequestStatus.mockResolvedValueOnce(mergedPrStatus);
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(vcsRepo.updateTicketLinkWithPrState).toHaveBeenCalledWith('link-1', 'merged', { expectedState: 'open' });
     });
@@ -330,7 +349,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
       mockVcsProvider.getPullRequestStatus.mockResolvedValueOnce(mergedPrStatus);
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(vcsRepo.updateTicketLinkWithPrState).toHaveBeenCalledWith(
         'link-1',
@@ -372,7 +391,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
 
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValue({ result: 'updated', previousState: null });
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // PR 101 was skipped, PR 102 and 103 were processed
       expect(result.skipped).toBe(1);
@@ -387,7 +406,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
         new Error('Server error'),
       );
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(result.skipped).toBe(1);
       expect(result.updated).toBe(0);
@@ -400,7 +419,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
 
       // The service should NOT throw - it should skip and continue
       await expect(
-        service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr'),
+        service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr'),
       ).resolves.not.toThrow();
     });
   });
@@ -415,7 +434,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
 
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(vcsRepo.updateTicketLinkWithPrState).toHaveBeenCalledWith('link-1', 'closed', { expectedState: 'open' });
     });
@@ -429,7 +448,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
 
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // 404 should be counted as updated, not skipped
       expect(result.updated).toBe(1);
@@ -441,7 +460,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
     it('should return { updated: number, skipped: number }', async () => {
       vcsRepo.findActiveTicketLinksWithPrs.mockResolvedValueOnce([]);
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(result).toHaveProperty('updated');
       expect(result).toHaveProperty('skipped');
@@ -482,7 +501,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
 
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValue({ result: 'updated', previousState: null });
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(result.updated).toBe(2);
       expect(result.skipped).toBe(1);
@@ -491,7 +510,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
     it('should return zeros when no active PRs exist', async () => {
       vcsRepo.findActiveTicketLinksWithPrs.mockResolvedValueOnce([]);
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(result.updated).toBe(0);
       expect(result.skipped).toBe(0);
@@ -530,7 +549,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
         .mockRejectedValueOnce(new Error('DB error'))
         .mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // Should have processed both PRs (one updated, one skipped due to DB error)
       expect(result.updated).toBe(1);
@@ -549,7 +568,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
 
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(result.updated).toBe(1);
       expect(vcsRepo.updateTicketLinkWithPrState).toHaveBeenCalledWith('link-1', 'closed', { expectedState: 'open' });
@@ -574,7 +593,7 @@ describe('VcsPrSyncService.syncPrStatus', () => {
       mockVcsProvider.getPullRequestStatus.mockResolvedValueOnce(closedPrStatus);
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // When merged=false and state='closed', prState should be 'closed'
       expect(vcsRepo.updateTicketLinkWithPrState).toHaveBeenCalledWith('link-1', 'closed', { expectedState: 'open' });

@@ -29,6 +29,9 @@ import * as factory from '../../../src/vcs/factory';
 import type { IVcsProvider } from '../../../src/vcs/vcs-provider';
 import { PrismaVcsRepository } from '../../../src/vcs/prisma-vcs.repository';
 import { VcsPrSyncService } from '../../../src/vcs/vcs-pr-sync.service';
+import { VcsCredentialResolver } from '../../../src/vcs/vcs-credential.resolver';
+import type { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
+import type { GitLabRepoCredentials } from '../../../src/fleet/git-broker/gitlab-repo-credentials';
 import { CommentType, TicketStatus } from '../../../src/common/enums';
 import { mockAuditRecorder } from '../../../src/common/test-helpers/global-stubs.module';
 import { encryptToken } from '../../../src/common/utils/encryption.util';
@@ -99,7 +102,17 @@ describeIntegration('VCS merged-PR auto-transition (H6)', () => {
     repo = new PrismaVcsRepository(txManager, prismaService);
     // Permissions P2: the service records through AuditRecorder; this suite asserts the transition,
     // so the global stub (its `audited` runs the write) stands in for the recorder.
-    syncService = new VcsPrSyncService(repo, mockAuditRecorder);
+    // US-004: the PR sync takes its provider from the resolver; this record is a legacy one, so the
+    // resolver opens its PAT with the key the seed encrypted it with.
+    syncService = new VcsPrSyncService(
+      repo,
+      mockAuditRecorder,
+      new VcsCredentialResolver(
+        { mintIssueReadToken: vi.fn(), mintInstallationToken: vi.fn() } as unknown as GitHubAppClient,
+        { resolve: vi.fn() } as unknown as GitLabRepoCredentials,
+        { encryptionKey: ENCRYPTION_KEY, defaultPollingIntervalMs: 300000, githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' },
+      ),
+    );
 
     // Seed: project + ticket (IN_PROGRESS) + ticket link with an open PR.
     const project = await prisma.project.create({
@@ -177,7 +190,6 @@ describeIntegration('VCS merged-PR auto-transition (H6)', () => {
     const result = await syncService.syncPrStatus(
       { id: projectId, key: 'H6' },
       connection,
-      ENCRYPTION_KEY,
       'vcs.sync.pr',
     );
 
@@ -227,7 +239,6 @@ describeIntegration('VCS merged-PR auto-transition (H6)', () => {
     const result = await syncService.syncPrStatus(
       { id: projectId, key: 'H6' },
       connection,
-      ENCRYPTION_KEY,
       'vcs.sync.pr',
     );
 
@@ -262,7 +273,6 @@ describeIntegration('VCS merged-PR auto-transition (H6)', () => {
     const result = await syncService.syncPrStatus(
       { id: projectId, key: 'H6' },
       connection,
-      ENCRYPTION_KEY,
       'vcs.sync.pr',
     );
     expect(result.updated).toBe(0);

@@ -161,7 +161,7 @@ describeIntegration('VCS PR-state audit entries', () => {
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
     const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
     await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
-      app.get(VcsPrSyncService).syncPrStatus(project, connection, 'ab'.repeat(32), 'system.vcs.poll-issues'));
+      app.get(VcsPrSyncService).syncPrStatus(project, connection, 'system.vcs.poll-issues'));
     expect(await rows(link.id)).toMatchObject([{
       key: 'system.vcs.poll-issues', actorType: 'SYSTEM', actorId: 'vcs', summary: 'pr draft -> open',
     }]);
@@ -207,7 +207,7 @@ describeIntegration('VCS PR-state audit entries', () => {
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
     const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
     const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
-      app.get(VcsPrSyncService).syncPrStatus(project, connection, 'ab'.repeat(32), describeKey));
+      app.get(VcsPrSyncService).syncPrStatus(project, connection, describeKey));
     spy.mockRestore();
     expect(result.skipped).toBe(1);
     expect((await db.ticketLink.findUniqueOrThrow({ where: { id: first.link.id } })).prState).toBe('draft');
@@ -222,7 +222,7 @@ describeIntegration('VCS PR-state audit entries', () => {
     const repo = app.get(VcsPrSyncService);
     // A deleted row is reported by the repository's conditional write as not-found.
     await db.ticketLink.delete({ where: { id: vanished.link.id } });
-    const terminalResult = await repo.syncPrStatus(project, connection, 'ab'.repeat(32), describeKey);
+    const terminalResult = await repo.syncPrStatus(project, connection, describeKey);
     expect(terminalResult.updated).toBe(0);
     expect(await rows(terminal.link.id)).toHaveLength(0);
   });
@@ -240,7 +240,7 @@ describeIntegration('VCS PR-state audit entries', () => {
       const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
       const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
       const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
-        app.get(VcsPrSyncService).syncPrStatus(project, connection, 'ab'.repeat(32), describeKey));
+        app.get(VcsPrSyncService).syncPrStatus(project, connection, describeKey));
       expect(result).toEqual({ updated: 0, skipped: 0 });
       expect(await db.ticketLink.findUnique({ where: { id: link.id } })).toBeNull();
       expect(await rows(link.id)).toHaveLength(0);
@@ -265,7 +265,7 @@ describeIntegration('VCS PR-state audit entries', () => {
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
     const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
     const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
-      app.get(VcsPrSyncService).syncPrStatus(project, connection, 'ab'.repeat(32), describeKey));
+      app.get(VcsPrSyncService).syncPrStatus(project, connection, describeKey));
     spy.mockRestore();
     expect(result.skipped).toBe(1);
     expect(warning.mock.calls.map(([message]) => String(message)).join(' ')).toContain('audit down');

@@ -2,18 +2,25 @@ import { SystemWriter } from '../permissions/system-writer.decorator';
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import type { VcsConnectionWithProjectDomain } from './domain/vcs.domain';
-import { legacyPatToken } from './legacy-pat-token';
-import { providerForConnection } from './provider-for-connection';
+import { RepoCheckException } from '../fleet/git-broker/repo-check.exception';
 import { VcsSyncService } from './vcs-sync.service';
 import { VcsPrSyncService } from './vcs-pr-sync.service';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
 import { IVcsRepository, VCS_REPOSITORY } from './domain/vcs.repository';
-import { VCS_CFG, IVcsConfig } from '../config/vcs.config';
 import { runAsSystemWriter } from '../action-context/action-context';
 import { bookkeeping } from '../action-context/audit-coverage';
 import { ISSUES_PER_PAGE, MAX_ISSUE_PAGES } from './providers/pagination';
 import type { IssueFetchResult } from './types';
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : 'Unknown error');
+/**
+ * US-004: a repo check answers the one reason it was refused with (`app_not_installed`,
+ * `gitlab_credentials_missing`, ...), while its `message` is the generic wrapper text. The sync log
+ * carries the reason, so an operator reading it learns what to fix.
+ */
+const messageOf = (error: unknown): string => {
+  if (error instanceof RepoCheckException) return error.reason;
+  return error instanceof Error ? error.message : 'Unknown error';
+};
 
 /** Sync-log warning for a fetch that hit MAX_ISSUE_PAGES. */
 function cappedWarning(cursor: Date | null): string {
@@ -41,7 +48,7 @@ export class VcsPollingService implements OnModuleInit, OnModuleDestroy {
     private readonly schedulerRegistry: SchedulerRegistry,
     private readonly syncService: VcsSyncService,
     private readonly prSyncService: VcsPrSyncService,
-    @Inject(VCS_CFG) private readonly vcsConfig: IVcsConfig,
+    private readonly credentials: VcsCredentialResolver,
   ) {}
 
   async onModuleInit() {
@@ -156,31 +163,21 @@ export class VcsPollingService implements OnModuleInit, OnModuleDestroy {
   private async poll(connection: VcsConnectionWithProjectDomain, active: { cancelled: boolean }): Promise<void> {
     const startTime = new Date();
 
-    // Get encryption key from config
-    const encryptionKey = this.vcsConfig.encryptionKey;
-    if (!encryptionKey) {
-      // Neither phase can authenticate without the key, so the tick fails as a whole.
-      await this.recordPollFailure(connection, startTime, new Error('VCS encryption key not configured'), active);
-      return;
-    }
-
     // Review f-39881de6: the issue fetch and the PR status refresh are independent. A rejected fetch (an
     // unusable continuation, an unreachable forge) leaves the cursor alone and is logged, but the refresh
     // still runs: a merge request's status does not depend on issue pagination. An import that fails
     // mid-batch keeps AC-33 and still skips the refresh for that tick.
     let fetched: IssueFetchResult;
     try {
-      // Decrypt token
-      const decryptedToken = legacyPatToken(connection, encryptionKey);
-
-      // Create provider
-      const provider = providerForConnection(connection, decryptedToken, this.vcsConfig);
+      // US-004: the credential — and the encryption key it may need — is the resolver's business. A record
+      // it cannot serve refuses with its own reason, which the sync log carries.
+      const provider = await this.credentials.providerFor(connection, 'read');
 
       // Fetch issues since last sync
       fetched = await provider.fetchIssues(connection.lastSyncedAt ?? undefined);
     } catch (error) {
       await this.recordPollFailure(connection, startTime, error, active);
-      await this.refreshPrStatuses(connection, encryptionKey, active, startTime);
+      await this.refreshPrStatuses(connection, active, startTime);
       return;
     }
     if (active.cancelled) return;
@@ -234,13 +231,12 @@ export class VcsPollingService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    await this.refreshPrStatuses(connection, encryptionKey, active, startTime);
+    await this.refreshPrStatuses(connection, active, startTime);
   }
 
   /** Sync PR statuses after issue sync completes. Independent of the issue phase; never throws. */
   private async refreshPrStatuses(
     connection: VcsConnectionWithProjectDomain,
-    encryptionKey: string,
     active: { cancelled: boolean },
     startTime: Date,
   ): Promise<void> {
@@ -249,7 +245,6 @@ export class VcsPollingService implements OnModuleInit, OnModuleDestroy {
       const prResult = await this.prSyncService.syncPrStatus(
         connection.project,
         connection,
-        encryptionKey,
         'system.vcs.poll-issues',
       );
       this.logger.debug(

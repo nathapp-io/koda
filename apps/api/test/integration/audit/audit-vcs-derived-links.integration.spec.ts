@@ -133,7 +133,7 @@ describeIntegration('derived VCS and fleet writes are audited (real AppModule)',
   const commentsOf = (ticketId: string) => db.comment.findMany({ where: { ticketId } });
 
   const extractAs = (actor: ActionActor, ticket: TicketRow, branchName: string, prNumber: number) =>
-    withTestActor(actor, () => extractor.extractLinksFromPr(project, { ...ticket, externalVcsId: null }, connection, KEY, branchName, prNumber));
+    withTestActor(actor, () => extractor.extractLinksFromPr(project, { ...ticket, externalVcsId: null }, connection, branchName, prNumber));
   const onTerminalAs = (actor: ActionActor, jobIds: readonly string[]) =>
     withTestActor(actor, () => effects.onTerminal(jobIds));
   const upsertPrLinksAs = (actor: ActionActor, jobId: string) =>
