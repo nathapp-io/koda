@@ -3,7 +3,7 @@
   "feature": "repo-issue-import",
   "branchName": "feat/repo-issue-import",
   "createdAt": "2026-12-11T15:02:43.455Z",
-  "updatedAt": "2026-12-11T16:51:02.551Z",
+  "updatedAt": "2026-12-11T17:10:50.983Z",
   "userStories": [
     {
       "id": "US-001",
@@ -558,14 +558,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "New approval-gated mutations and cross-project preflight/execution checks are access-control critical."
+        "reasoning": "New approval-gated mutations and cross-project preflight/execution checks are access-control critical.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/vcs/vcs.controller.ts",
@@ -602,7 +605,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "4ff6638c82f34ba691f5186452cff70619a7f1b9"
     },
     {
       "id": "US-007",
