@@ -41,6 +41,41 @@ async function changeImport(repo: FleetRepo, enabled: boolean): Promise<void> {
 
 const addOpen = ref(false)
 const loadMoreFailed = ref(false)
+const importDialogOpen = ref(false)
+const selectedRepo = ref<FleetRepo | null>(null)
+const selectedImport = computed(() => selectedRepo.value ? importFor(selectedRepo.value.id) ?? null : null)
+const canEditImport = (repoId: string) => {
+  const record = importFor(repoId)
+  return canReadImports.value && !importsFailed.value && projectPermissions.value.has(record ? 'vcs.connection.update' : 'vcs.connection.create')
+}
+const canSyncImport = computed(() => canReadImports.value && projectPermissions.value.has('vcs.sync.all'))
+function openImportSettings(repo: FleetRepo): void {
+  selectedRepo.value = repo
+  importDialogOpen.value = true
+}
+async function saveImportSettings(body: { pollingIntervalMs: number; allowedAuthors: string[] }): Promise<void> {
+  if (!selectedRepo.value) return
+  const repo = selectedRepo.value
+  const permissionKey = importFor(repo.id) ? 'vcs.connection.update' : 'vcs.connection.create'
+  try {
+    const result = importFor(repo.id)
+      ? await repoImports.update(repo.id, body)
+      : await repoImports.create(repo.id, body)
+    if (pendingApproval(result, permissionKey)) toast.error(t('vcs.repoImport.pending'))
+    else importDialogOpen.value = false
+  } catch {
+    toast.error(t('vcs.repoImport.failed'))
+  }
+}
+async function syncImport(repo: FleetRepo): Promise<void> {
+  try {
+    const result = await repoImports.sync(repo.id)
+    if (pendingApproval(result, 'vcs.sync.all')) toast.error(t('vcs.repoImport.pending'))
+    else await repoImports.load()
+  } catch {
+    toast.error(t('vcs.repoImport.failed'))
+  }
+}
 
 watch([slug, canRead], ([, allowed]) => {
   if (allowed && repos.value.length === 0 && !pending.value && !loadFailed.value) void load().catch(() => undefined)
@@ -109,13 +144,25 @@ function dispatchHref(repo: FleetRepo): string {
           <TableCell>{{ t(repo.autoReview ? 'fleet.repos.project.on' : 'fleet.repos.project.off') }}</TableCell>
           <TableCell v-if="canReadImports">
             <span v-if="importsFailed" role="alert">{{ t('vcs.repoImport.loadFailed') }}</span>
-            <Switch
-              :data-testid="`repo-import-${repo.id}`"
-              :aria-label="t('vcs.repoImport.switchLabel', { repo: `${repo.owner}/${repo.name}` })"
-              :checked="importFor(repo.id)?.syncMode === 'polling'"
-              :disabled="!importControlAllowed(repo.id)"
-              @update:checked="changeImport(repo, $event)"
-            />
+            <div v-else class="space-y-2">
+              <Switch
+                :data-testid="`repo-import-${repo.id}`"
+                :aria-label="t('vcs.repoImport.switchLabel', { repo: `${repo.owner}/${repo.name}` })"
+                :checked="importFor(repo.id)?.syncMode === 'polling'"
+                :disabled="!importControlAllowed(repo.id)"
+                @update:checked="changeImport(repo, $event)"
+              />
+              <p class="text-xs text-muted-foreground">
+                {{ importFor(repo.id)?.lastSyncedAt ?? t('vcs.repoImport.never') }}
+              </p>
+              <p v-if="importFor(repo.id)?.lastSync?.errorMessage" class="text-xs text-destructive">
+                {{ importFor(repo.id)?.lastSync?.errorMessage }}
+              </p>
+              <div class="flex gap-2">
+                <Button v-if="canEditImport(repo.id)" type="button" variant="outline" @click="openImportSettings(repo)">{{ t('vcs.repoImport.settings') }}</Button>
+                <Button v-if="importFor(repo.id) && canSyncImport" type="button" variant="outline" @click="syncImport(repo)">{{ t('vcs.repoImport.syncNow') }}</Button>
+              </div>
+            </div>
           </TableCell>
           <TableCell><NuxtLink :to="dispatchHref(repo)" class="text-link hover:underline">{{ t('fleet.repos.project.dispatch') }}</NuxtLink></TableCell>
         </TableRow>
@@ -130,5 +177,11 @@ function dispatchHref(repo: FleetRepo): string {
     </Button>
 
     <FleetAddRepoDialog v-if="canCreate" v-model:open="addOpen" :projects="[]" :project-slug="slug" @created="append" />
+    <FleetRepoImportDialog
+      v-model:open="importDialogOpen"
+      :record="selectedImport"
+      :repo-label="selectedRepo ? `${selectedRepo.owner}/${selectedRepo.name}` : ''"
+      @submit="saveImportSettings"
+    />
   </div>
 </template>

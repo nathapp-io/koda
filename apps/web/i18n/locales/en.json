@@ -1160,7 +1160,17 @@
       "switchLabel": "Issue import for {repo}",
       "loadFailed": "Issue import settings could not be loaded",
       "pending": "Issue import change is waiting for approval",
-      "failed": "Issue import change failed"
+      "failed": "Issue import change failed",
+      "never": "Never synced",
+      "settings": "Settings",
+      "settingsTitle": "Issue import settings for {repo}",
+      "syncNow": "Sync now",
+      "interval": "Polling interval (minutes)",
+      "intervalRequired": "Enter a polling interval",
+      "intervalInteger": "Enter a whole number of minutes",
+      "intervalMin": "Interval must be at least 1 minute",
+      "intervalMax": "Interval must be no more than 1440 minutes",
+      "authors": "Allowed authors (comma-separated, optional)"
     },
     "form": {
       "provider": "Provider",

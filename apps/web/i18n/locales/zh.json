@@ -1160,7 +1160,17 @@
       "switchLabel": "导入 {repo} 的问题",
       "loadFailed": "无法加载问题导入设置",
       "pending": "问题导入更改正在等待审批",
-      "failed": "问题导入更改失败"
+      "failed": "问题导入更改失败",
+      "never": "从未同步",
+      "settings": "设置",
+      "settingsTitle": "设置 {repo} 的问题导入",
+      "syncNow": "立即同步",
+      "interval": "轮询间隔（分钟）",
+      "intervalRequired": "请输入轮询间隔",
+      "intervalInteger": "请输入整数分钟",
+      "intervalMin": "间隔至少为 1 分钟",
+      "intervalMax": "间隔不能超过 1440 分钟",
+      "authors": "允许的作者（逗号分隔，可选）"
     },
     "form": {
       "provider": "提供商",

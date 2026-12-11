@@ -40,6 +40,7 @@ function mountInteractive(options: { get: jest.Mock; route?: { params: { project
       TableRow: wrap('tr'), TableHead: wrap('th'), TableCell: wrap('td'), Switch: 'switch',
       NuxtLink: { props: ['to'], setup: (props: { to: string }, { slots }: { slots: { default?: () => unknown } }) => () => Vue.h('a', { href: props.to }, slots.default?.() as never) },
       FleetAddRepoDialog: { props: ['open', 'projects', 'projectSlug'], setup: (props: { projectSlug: string; open: boolean }, { attrs }: { attrs: Record<string, unknown> }) => () => Vue.h('dialog-stub', { 'data-project-slug': props.projectSlug, 'data-open': String(props.open), onCreated: attrs.onCreated }) },
+      FleetRepoImportDialog: { render: () => null },
     },
   })
   return { app, projectScopes }
@@ -68,7 +69,7 @@ describe('project repositories page', () => {
         Table: wrap('table'), TableHeader: wrap('thead'), TableBody: wrap('tbody'),
         TableRow: wrap('tr'), TableHead: wrap('th'), TableCell: wrap('td'), Switch: 'switch',
         NuxtLink: { props: ['to'], setup: (props: { to: string }, { slots }: { slots: { default?: () => unknown } }) => () => Vue.h('a', { href: props.to }, slots.default?.() as never) },
-        FleetAddRepoDialog: { render: () => null },
+        FleetAddRepoDialog: { render: () => null }, FleetRepoImportDialog: { render: () => null },
       },
     })
     await Vue.nextTick()
