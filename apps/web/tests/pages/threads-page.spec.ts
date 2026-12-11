@@ -141,6 +141,7 @@ function pressed(app: Mounted, label: string): unknown {
 }
 
 afterEach(() => {
+  jest.useRealTimers()
   delete g.useApi
 })
 
@@ -204,6 +205,108 @@ describe('US-010 AC-1..AC-3, AC-5: the project threads page status tabs', () => 
     await m.settle()
 
     expect(m.load.mock.calls).toEqual([['ACTIVE']])
+    m.app.unmount()
+  })
+})
+
+describe('US-002 project thread list filters', () => {
+  test('AC-7: search waits 300ms and then loads once with the trimmed query', async () => {
+    jest.useFakeTimers()
+    const m = mountPage()
+    await Promise.resolve(); await Vue.nextTick()
+    m.load.mockClear()
+    const input = m.app.find('[data-testid="thread-list-search"]')[0]
+    ;(input.props.onInput as (event: unknown) => void)({ target: { value: 'neg' } })
+    await jest.advanceTimersByTimeAsync(299)
+    expect(m.load).not.toHaveBeenCalled()
+    await jest.advanceTimersByTimeAsync(1)
+    expect(m.load).toHaveBeenCalledTimes(1)
+    expect(m.load).toHaveBeenCalledWith('ACTIVE', { q: 'neg' })
+    m.app.unmount()
+    jest.useRealTimers()
+  })
+
+  test('AC-8/9: Mine toggles URL and route-seeded filters load and populate controls', async () => {
+    const m = mountPage({ query: { q: 'neg', mine: '1' } })
+    await m.settle()
+    expect(m.load).toHaveBeenCalledWith('ACTIVE', { q: 'neg', mine: true })
+    expect(m.app.find('[data-testid="thread-list-search"]')[0]?.props.value).toBe('neg')
+    const mine = m.app.find('[data-testid="thread-list-mine"]')[0]
+    expect(mine?.props['aria-pressed']).toBe(true)
+    m.app.unmount()
+
+    const toggled = mountPage()
+    await toggled.settle()
+    ;(toggled.app.find('[data-testid="thread-list-mine"]')[0]?.props.onClick as () => void)()
+    await toggled.settle()
+    expect(toggled.replace).toHaveBeenCalledWith({ query: { status: undefined, mine: '1' } })
+    toggled.app.unmount()
+  })
+
+  test('AC-10/11: filtered empty results show clear action that removes filters', async () => {
+    const m = mountPage({ query: { q: 'neg', mine: '1' }, threads: [] })
+    await m.settle()
+    expect(m.app.text()).toContain('fleet.threads.list.noMatch')
+    const clear = m.app.find('[data-testid="thread-list-clear"]')[0]
+    expect(clear).toBeDefined()
+    ;(clear?.props.onClick as () => void)()
+    await m.settle()
+    expect(m.replace).toHaveBeenLastCalledWith({ query: { status: undefined } })
+    expect(m.load).toHaveBeenLastCalledWith('ACTIVE')
+    m.app.unmount()
+  })
+
+  test('AC-13: rejected search retains its URL query and displays the error state', async () => {
+    jest.useFakeTimers()
+    const load = jest.fn(async () => { throw new Error('network') })
+    const m = mountPage({ load })
+    await Promise.resolve(); await Vue.nextTick()
+    const input = m.app.find('[data-testid="thread-list-search"]')[0]
+    ;(input.props.onInput as (event: unknown) => void)({ target: { value: 'neg' } })
+    await jest.advanceTimersByTimeAsync(300)
+    await Promise.resolve(); await Vue.nextTick()
+    expect(m.replace).toHaveBeenCalledWith({ query: { status: undefined, q: 'neg' } })
+    expect(m.app.find('[data-stub="error-state"]')).toHaveLength(1)
+    m.app.unmount()
+    jest.useRealTimers()
+  })
+
+  test('AC-14: filtering does not repeat the initial members request', async () => {
+    jest.useFakeTimers()
+    const membersLoad = jest.fn(async () => undefined)
+    const m = mountPage({ membersLoad })
+    await Promise.resolve(); await Vue.nextTick()
+    const input = m.app.find('[data-testid="thread-list-search"]')[0]
+    ;(input.props.onInput as (event: unknown) => void)({ target: { value: 'neg' } })
+    await jest.advanceTimersByTimeAsync(300)
+    await Promise.resolve(); await Vue.nextTick()
+    expect(membersLoad).toHaveBeenCalledTimes(1)
+    m.app.unmount()
+    jest.useRealTimers()
+  })
+
+  test('F2: navigating away cancels a pending search debounce', async () => {
+    jest.useFakeTimers()
+    const m = mountPage()
+    await Promise.resolve(); await Vue.nextTick()
+    m.load.mockClear(); m.replace.mockClear()
+    const input = m.app.find('[data-testid="thread-list-search"]')[0]
+    ;(input.props.onInput as (event: unknown) => void)({ target: { value: 'neg' } })
+    m.app.unmount()
+    await jest.advanceTimersByTimeAsync(300)
+    expect(m.load).not.toHaveBeenCalled()
+    expect(m.replace).not.toHaveBeenCalled()
+    jest.useRealTimers()
+  })
+
+  test('AC-15: status tab retains active filter in load and URL', async () => {
+    const m = mountPage({ query: { q: 'neg' } })
+    await m.settle()
+    m.load.mockClear()
+    clickByLabel(m.app, 'fleet.threads.list.closed')
+    await m.settle()
+    expect(m.load).toHaveBeenCalledWith('CLOSED', { q: 'neg' })
+    expect(m.replace).toHaveBeenCalledWith({ query: { status: 'CLOSED', q: 'neg' } })
     m.app.unmount()
   })
 })

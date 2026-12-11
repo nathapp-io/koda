@@ -106,6 +106,9 @@ onMounted(() => {
   // R3-23: the URL decides the first tab; member names load once, with the first read.
   void loadPage(threadStatusFromQuery(route.query?.status), filterValue(), true)
 })
+onUnmounted(() => {
+  if (debounce) clearTimeout(debounce)
+})
 </script>
 
 <template>
