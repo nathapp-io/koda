@@ -9,9 +9,9 @@ async function flush() {
   await Promise.resolve(); await nextTick(); await Promise.resolve(); await nextTick(); await Promise.resolve(); await nextTick()
 }
 
-function mountRepos(options: { repos?: ReturnType<typeof repo>[]; read?: boolean; create?: boolean; fail?: boolean; hasMore?: boolean; nextPage?: ReturnType<typeof repo>[] } = {}) {
+function mountRepos(options: { repos?: ReturnType<typeof repo>[]; read?: boolean; create?: boolean; fail?: boolean; hasMore?: boolean; nextPage?: ReturnType<typeof repo>[]; get?: jest.Mock } = {}) {
   const route = reactive({ query: { project: 'pulse', step: 'repos' } })
-  const get = jest.fn().mockResolvedValue({ records: options.repos ?? [], hasNext: false })
+  const get = options.get ?? jest.fn().mockResolvedValue({ records: options.repos ?? [], hasNext: false })
   const repos = ref<ReturnType<typeof repo>[]>([])
   const loadFailed = ref(false)
   const pending = ref(false)
@@ -48,9 +48,13 @@ function mountRepos(options: { repos?: ReturnType<typeof repo>[]; read?: boolean
     alias: {
       '~/composables/useCreateProject': { useCreateProject: () => ({ create: jest.fn() }) },
       '~/composables/useProjectRef': { useProjectRef: () => ({ name: ref('Pulse'), load: async () => undefined }) },
-      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos, hasMore, loadingMore, loadFailed, pending, load, loadMore, append }) },
+      // Passing an API mock exercises the real composable, including its request generations.
+      ...(options.get ? {} : { '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos, hasMore, loadingMore, loadFailed, pending, load, loadMore, append }) } }),
     },
     components: {
+      ProjectMembersPanel: { render: () => null },
+      ProjectInvitesPanel: { render: () => null },
+      SettingsKnowledgeCard: { render: () => null },
       PageHeader: { props: ['title'], template: '<header>{{ title }}</header>' },
       Input: { template: '<input />' }, Textarea: { template: '<textarea />' },
       Button: { setup(_props: unknown, { attrs, slots }: { attrs: Record<string, unknown>; slots: { default?: () => unknown } }) { return () => h('button', attrs, slots.default?.() as never) } },
@@ -147,6 +151,64 @@ describe('Project wizard repositories step', () => {
     expect(mounted.text()).toContain('acme/later')
     // The list is complete now, so the truncation note goes away.
     expect(mounted.text()).not.toContain('fleet.repos.project.more')
+  })
+
+  test('D-3: returning to Repositories supersedes pending pagination and allows a fresh Load more', async () => {
+    type RepoPage = { records: ReturnType<typeof repo>[]; hasNext: boolean }
+    let resolveStale!: (page: RepoPage) => void
+    let resolveReload!: (page: RepoPage) => void
+    let resolveFresh!: (page: RepoPage) => void
+    const get = jest.fn()
+      .mockResolvedValueOnce({ records: [repo('r1', 'acme', 'app')], hasNext: true })
+      .mockImplementationOnce(() => new Promise<RepoPage>(resolve => { resolveStale = resolve }))
+      .mockImplementationOnce(() => new Promise<RepoPage>(resolve => { resolveReload = resolve }))
+      .mockImplementationOnce(() => new Promise<RepoPage>(resolve => { resolveFresh = resolve }))
+    const { mounted, route } = mountRepos({ read: true, get })
+    const more = () => {
+      const button = mounted.one('[data-testid="project-wizard-repos-load-more"]')
+      if (!button) throw new Error('Expected the Load more button')
+      return button
+    }
+    try {
+      await flush()
+      const staleRequest = (more().props.onClick as () => Promise<void>)()
+      await flush()
+      expect(more().props.disabled).toBe(true)
+
+      route.query.step = 'people'
+      await flush()
+      route.query.step = 'repos'
+      await flush()
+      expect(get).toHaveBeenCalledTimes(3)
+      expect(more().props.disabled).toBe(false)
+      // Even if the button is clicked during the first-page reload, no pagination can start.
+      await (more().props.onClick as () => Promise<void>)()
+      expect(get).toHaveBeenCalledTimes(3)
+
+      resolveReload({ records: [repo('r2', 'acme', 'reloaded')], hasNext: true })
+      await flush()
+      const freshRequest = (more().props.onClick as () => Promise<void>)()
+      await flush()
+      expect(get).toHaveBeenCalledTimes(4)
+      expect(get).toHaveBeenLastCalledWith('/projects/pulse/fleet/repos', { query: { size: '100', current: '2' } })
+      expect(more().props.disabled).toBe(true)
+
+      resolveStale({ records: [repo('stale', 'acme', 'stale')], hasNext: false })
+      await staleRequest
+      await flush()
+      expect(mounted.text()).not.toContain('acme/stale')
+      // The superseded request cannot clear the fresh pagination request's loading state either.
+      expect(more().props.disabled).toBe(true)
+      resolveFresh({ records: [repo('fresh', 'acme', 'fresh')], hasNext: true })
+      await freshRequest
+      await flush()
+      expect(mounted.text()).toContain('acme/reloaded')
+      expect(mounted.text()).toContain('acme/fresh')
+      expect(mounted.text()).not.toContain('acme/stale')
+      expect(more().props.disabled).toBe(false)
+    } finally {
+      mounted.unmount()
+    }
   })
 
   test('B10: a failed Load more keeps the listed rows and says so', async () => {

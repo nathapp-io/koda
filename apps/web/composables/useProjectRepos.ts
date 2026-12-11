@@ -45,6 +45,8 @@ export function useProjectRepos(projectSlug: () => string) {
     const slug = projectSlug()
     const generation = ++requestGeneration
     pending.value = true
+    // This first-page read supersedes pagination; its stale finally cannot clear the flag.
+    loadingMore.value = false
     loadFailed.value = false
     try {
       const page = await readPage(slug, 1)
@@ -68,7 +70,7 @@ export function useProjectRepos(projectSlug: () => string) {
    * nothing is appended and `hasMore` keeps pointing at the page that still has to be read.
    */
   async function loadMore(): Promise<void> {
-    if (loadingMore.value || !hasMore.value) return
+    if (pending.value || loadingMore.value || !hasMore.value) return
     const slug = projectSlug()
     const generation = requestGeneration
     const nextPage = loadedPage + 1
