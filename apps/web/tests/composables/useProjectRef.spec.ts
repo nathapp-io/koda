@@ -51,6 +51,39 @@ describe('US-001 AC-14: useProjectRef', () => {
     expect(await fresh2.useProjectRef('sandbox').load()).toBeNull()
   })
 
+  test('AC-11: load sets the project name when the answer provides one', async () => {
+    install({ get: jest.fn(async () => ({ id: 'p1', name: 'Pulse' })) })
+    const { useProjectRef } = await fresh()
+    const project = useProjectRef('pulse')
+    await project.load()
+    expect(project.name.value).toBe('Pulse')
+  })
+
+  test('AC-12: load leaves name null when the answer has no name', async () => {
+    install({ get: jest.fn(async () => ({ id: 'p1' })) })
+    const { useProjectRef } = await fresh()
+    const project = useProjectRef('pulse')
+    await project.load()
+    expect(project.name.value).toBeNull()
+  })
+
+  test('AC-13: resolves a getter slug when load is called', async () => {
+    const get = jest.fn(async () => ({ id: 'p1', name: 'Bee' }))
+    install({ get })
+    const { useProjectRef } = await fresh()
+    let current = 'a'
+    const project = useProjectRef(() => current)
+    current = 'b'
+    await project.load()
+    expect(get).toHaveBeenCalledWith('/projects/b')
+  })
+
+  test('AC-14: load resolves the id while also reading the name', async () => {
+    install({ get: jest.fn(async () => ({ id: 'p1', name: 'Pulse' })) })
+    const { useProjectRef } = await fresh()
+    expect(await useProjectRef('pulse').load()).toBe('p1')
+  })
+
   test('AC-14 (edge): a failed load throws so the caller presents it, and keeps no id', async () => {
     install({ get: jest.fn(async () => { throw new Error('404') }) })
     const { useProjectRef } = await fresh()

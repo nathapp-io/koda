@@ -4,6 +4,7 @@ import { apiPath } from '~/lib/api-path'
 /** What `GET /projects/:slug` answers, narrowed to what a caller resolving a route needs. */
 interface ProjectRefAnswer {
   id?: string
+  name?: unknown
 }
 
 /**
@@ -16,15 +17,18 @@ interface ProjectRefAnswer {
  * refusal with `extractApiError`), and the failure handling differs per surface — the inbox lists
  * nothing and toasts, the banner stays silent.
  */
-export function useProjectRef(slug: string) {
+export function useProjectRef(slug: string | (() => string)) {
   const { $api } = useApi()
   const id = ref<string | null>(null)
+  const name = ref<string | null>(null)
 
   async function load(): Promise<string | null> {
-    const project = await $api.get<ProjectRefAnswer | null>(apiPath`/projects/${slug}`)
+    const currentSlug = typeof slug === 'function' ? slug() : slug
+    const project = await $api.get<ProjectRefAnswer | null>(apiPath`/projects/${currentSlug}`)
     id.value = project?.id ?? null
+    name.value = typeof project?.name === 'string' && project.name.length > 0 ? project.name : null
     return id.value
   }
 
-  return { id, load }
+  return { id, name, load }
 }

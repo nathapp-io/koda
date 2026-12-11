@@ -4,6 +4,15 @@ export const KEY_INITIALS_MAX = 6
 export const KEY_WORD_PREFIX = 4
 export const KEY_MIN = 2
 
+export const WIZARD_STEPS = ['basics', 'repos', 'people', 'ready'] as const
+export type WizardStep = (typeof WIZARD_STEPS)[number]
+
+export function wizardStep(query: unknown, hasProject: boolean): WizardStep {
+  if (!hasProject) return 'basics'
+  const value = Array.isArray(query) ? query[0] : query
+  return value === 'repos' || value === 'people' || value === 'ready' ? value : 'repos'
+}
+
 export function deriveProjectSlug(name: string): string {
   return name
     .toLowerCase()
