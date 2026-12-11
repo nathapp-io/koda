@@ -212,6 +212,8 @@ export interface ThreadDto {
   homeProject?: { slug: string; name: string }
   title: string
   createdById: string
+  /** Display name resolved for list rows; absent on older API responses. */
+  createdByName?: string | null
   runnerId: string | null
   backend: ThreadBackend
   status: string

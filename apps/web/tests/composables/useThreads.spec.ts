@@ -32,6 +32,17 @@ describe('useThreads (US-003)', () => {
     delete g.useApi
   })
 
+  test('AC5-6: load sends only enabled filters and preserves the no-filter query', async () => {
+    const get = jest.fn(async () => ({ items: [], threadsEnabled: true }))
+    g.useApi = () => ({ $api: { get } })
+    const { useThreads } = await import('~/composables/useThreads')
+    const list = useThreads('web')
+    await list.load('ACTIVE', { q: 'negate', mine: true })
+    expect(get).toHaveBeenLastCalledWith('/projects/web/threads', { query: { status: 'ACTIVE', size: '100', q: 'negate', mine: '1' } })
+    await list.load('ACTIVE', {})
+    expect(get).toHaveBeenLastCalledWith('/projects/web/threads', { query: { status: 'ACTIVE', size: '100' } })
+  })
+
   test('US-003 AC15: load exposes threadsEnabled false from the list response', async () => {
     const items = [listItem({ id: 'th1' })]
     const get = jest.fn(async () => ({ items, threadsEnabled: false }))
@@ -84,6 +95,17 @@ describe('useThreads pagination (US-004)', () => {
     await list.load('ARCHIVED')
     await list.loadMore()
     expect(get).toHaveBeenLastCalledWith('/projects/web/threads', { query: { status: 'ARCHIVED', size: '100', page: '2' } })
+  })
+
+  test('AC12: loadMore repeats the filter used for the first page', async () => {
+    const get = jest.fn(async (_path: string, options?: { query?: Record<string, string> }) =>
+      options?.query?.page === '2' ? { items: [listItem({ id: 'row-101' })], threadsEnabled: true } : { items: rows('filtered', 100), threadsEnabled: true })
+    g.useApi = () => ({ $api: { get } })
+    const { useThreads } = await import('~/composables/useThreads')
+    const list = useThreads('web')
+    await list.load('ACTIVE', { q: 'negate' })
+    await list.loadMore()
+    expect(get).toHaveBeenLastCalledWith('/projects/web/threads', { query: { status: 'ACTIVE', size: '100', page: '2', q: 'negate' } })
   })
 
   test.each(['status switch', 'same-status reload'] as const)('AC-4/5: held page two is discarded after %s', async (change) => {

@@ -120,10 +120,17 @@ describe('US-004 AC5-AC10: ThreadListTable row rendering', () => {
     expect(text).not.toContain('u1')
   })
 
-  test('AC7: when nameOf returns null the raw createdById u1 is shown', () => {
-    const app = mountTable([listItem()], { nameOf: () => null })
-
-    expect(app.text()).toContain('u1')
+  test('AC1-4: creator display prefers enriched name, falls back to member name, then safe unknown label', () => {
+    const enriched = mountTable([listItem({ createdByName: 'Dana' })], { nameOf: () => null })
+    expect(enriched.text()).toContain('Dana')
+    const member = mountTable([listItem()], { nameOf: () => 'Eve' })
+    expect(member.text()).toContain('Eve')
+    const unknown = mountTable([listItem({ createdByName: null })], { nameOf: () => null })
+    const creator = unknown.find('[data-testid="thread-list-creator"]')[0]
+    expect(unknown.text()).toContain('fleet.threads.list.unknownCreator')
+    expect(unknown.text()).not.toContain('u1')
+    expect(creator?.props.title).toBe('fleet.threads.list.unknownCreator')
+    enriched.unmount(); member.unmount(); unknown.unmount()
   })
 
   test('US-003 AC-8: unmetered ACP rows show the label while native rows keep costText', () => {
