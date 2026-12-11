@@ -3,7 +3,7 @@
   "feature": "project-setup-wizard",
   "branchName": "feat/project-setup-wizard",
   "createdAt": "2026-12-11T10:50:14.161Z",
-  "updatedAt": "2026-12-11T10:57:23.268Z",
+  "updatedAt": "2026-12-11T11:01:29.791Z",
   "userStories": [
     {
       "id": "US-001",
@@ -99,14 +99,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Standard additive composable changes, but approval-gated write discrimination is an access-control outcome and receives strict isolated TDD."
+        "reasoning": "Standard additive composable changes, but approval-gated write discrimination is an access-control outcome and receives strict isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/project-create.ts",
@@ -124,7 +127,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "82738062331c7fef21dcdc1ec7a2106a5ee1f984"
     },
     {
       "id": "US-003",
