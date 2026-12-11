@@ -23,9 +23,11 @@ export function useProjectSetupStatus(
   const items = ref<SetupItem[]>([])
   const pending = ref(false)
   let slugRevision = 0
+  let loadGeneration = 0
   watch(slug, () => { slugRevision += 1 }, { flush: 'sync' })
 
   async function load(): Promise<void> {
+    const generation = ++loadGeneration
     const requestedSlug = slug()
     const requestedRevision = slugRevision
     pending.value = true
@@ -63,7 +65,7 @@ export function useProjectSetupStatus(
       }
 
       const results = await Promise.all(reads)
-      if (slug() !== requestedSlug || slugRevision !== requestedRevision) return
+      if (generation !== loadGeneration || slug() !== requestedSlug || slugRevision !== requestedRevision) return
       const byKey = new Map(results.filter((item): item is SetupItem => item !== null).map((item) => [item.key, item]))
       items.value = (['repos', 'agents', 'runner', 'knowledge'] as const)
         .flatMap((key) => {
@@ -71,7 +73,7 @@ export function useProjectSetupStatus(
           return item ? [item] : []
         })
     } finally {
-      pending.value = false
+      if (generation === loadGeneration) pending.value = false
     }
   }
 

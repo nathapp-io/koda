@@ -150,6 +150,29 @@ describe('useProjectSetupStatus', () => {
     expect(status.items.value.map((item: { key: string }) => item.key)).toEqual(['repos', 'agents', 'knowledge'])
   })
 
+  test('AC-14: only the latest overlapping load commits items and clears pending', async () => {
+    const resolvers: Array<(value: unknown) => void> = []
+    const api: Api = {
+      get: jest.fn(() => new Promise((resolve) => { resolvers.push(resolve) })),
+    }
+    withApi(api)
+    const { useProjectSetupStatus } = await import(composablePath)
+    const status = useProjectSetupStatus(() => 'acme', (key) => key === 'fleet.repo.read')
+    const first = status.load()
+    const second = status.load()
+
+    expect(api.get).toHaveBeenCalledTimes(2)
+    resolvers[0]({ records: [{ id: 'stale' }] })
+    await first
+    expect(status.pending.value).toBe(true)
+    expect(status.items.value).toEqual([])
+
+    resolvers[1]({ records: [] })
+    await second
+    expect(status.pending.value).toBe(false)
+    expect(status.items.value).toEqual([{ key: 'repos', done: false }])
+  })
+
   test('AC-14: ignores read results after slug changes during load', async () => {
     const slug = ref('old')
     let resolveRepos!: (value: unknown) => void
