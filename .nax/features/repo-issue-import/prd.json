@@ -1,0 +1,1192 @@
+{
+  "project": "koda",
+  "feature": "repo-issue-import",
+  "branchName": "feat/repo-issue-import",
+  "createdAt": "2026-12-11T15:02:43.455Z",
+  "updatedAt": "2026-12-11T15:02:43.455Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Bind VCS records to repositories in schema and migration",
+      "description": "**Goal** \u2014 Introduce nullable repo bindings, migrate matching legacy records and keep all existing consumers compatible with nullable PATs.\n\n**Motivation** \u2014 A project has two unrelated repo setups (R4-1): `FleetRepo` rows (N per project, registered through the koda GitHub App or a GitLab token, what agents clone and push) and one `VcsConnection` (owner and name typed by hand plus a personal access token, used only for issue import, PR status and the classic auto-PR).\n\n**Approach** \u2014 `FleetRepo` gains the back relation `vcsConnection VcsConnection?`. `Project`'s relation field changes from `vcsConnection VcsConnection?` to `vcsConnections VcsConnection[]` (a one-to-one relation needs a unique `projectId`); no source file reads `project.vcsConnection`.\n\nMigration `apps/api/prisma/migrations/20270111090000_vcs_connection_repo_binding/migration.sql`, in this order:\n\n1. `DROP INDEX \"VcsConnection_projectId_key\"`; `CREATE INDEX \"VcsConnection_projectId_idx\"`.\n2. `ALTER COLUMN \"encryptedToken\" DROP NOT NULL`; add `\"fleetRepoId\" TEXT`, its unique index `\"VcsConnection_fleetRepoId_key\"` and its foreign key to `\"FleetRepo\"(\"id\")` `ON DELETE CASCADE`.\n3. The binding statement, verbatim the text of `VCS_REPO_BINDING_SQL` (`apps/api/src/vcs/vcs-repo-binding.sql.ts`): ONE SQL statement with no `;` inside it (the test helper `migrationStatements` in `apps/api/test/helpers/migration-schema.ts` splits a migration on `;`). It binds each legacy record to the `FleetRepo` of the **same project** whose `provider` equals the record's (compared lower-cased), whose `owner` and `name` equal `repoOwner` and `repoName` case-insensitively when the provider is `github` and exactly when it is `gitlab`; when two repos match, the oldest (`createdAt`, then `id`) wins. A bound record gets `fleetRepoId = <repo id>`, `encryptedToken = NULL`, `webhookSecret = NULL`, and `syncMode = 'polling'` when it was `'webhook'` (other values kept). `repoOwner` and `repoName` are NOT changed: tickets already imported carry `externalVcsId` `<repoOwner>/<repoName>#<n>` in the record's casing, and `findExistingTicketByExternalId` matches it exactly, so rewriting the casing would re-import every issue as a duplicate. A record with no match is not changed. The binding ignores `FleetRepo.host` (see Out of Scope).\n4. The partial unique index `CREATE UNIQUE INDEX IF NOT EXISTS \"VcsConnection_legacy_project_key\" ON \"VcsConnection\" (\"projectId\") WHERE \"fleetRepoId\" IS NULL`, also appended to `PARTIAL_UNIQUE_INDEXES` (`apps/api/test/helpers/partial-indexes.ts`), which `test/unit/fleet/partial-indexes.spec.ts` already checks against the migrations.\n\nThe folder name sorts after the latest existing migration `20270110090000_project_mcp_oauth_binding`.\n\n**Interim shim (US-001 only).** Making `encryptedToken` nullable breaks every `decryptToken(connection.encryptedToken, \u2026)` call at compile time. US-001 adds `legacyPatToken(connection: { encryptedToken: string | null }, encryptionKey: string): string` (`apps/api/src/vcs/legacy-pat-token.ts`), which rejects `ValidationAppException({}, 'vcs')` for a null token and otherwise returns `decryptToken(...)`, and routes every such call through it. US-004 and US-005 replace the `vcs/` and ticket-state-machine calls with the resolver; code-intel keeps the shim (see Integration).\n\nThe four methods keep their names and signatures but address the project's **legacy** record only (`fleetRepoId: null`; the lock query adds `AND \"fleetRepoId\" IS NULL`; `updateVcsConnection` and `deleteVcsConnection` write through `updateMany`/`deleteMany` with `{ projectId, fleetRepoId: null }`, since `update`/`delete` need a unique key, and `updateVcsConnection` then re-reads the record). The legacy `FOR UPDATE` lookup stays a raw query and reads the bound repo (`fleetRepo`, null for legacy) in a second query. Change PrismaCodeIntelRepository to `findFirst({ where: { projectId, fleetRepoId: null } })` and VcsConnectionRecord.encryptedToken to string | null. Every PrismaVcsRepository read returning a connection fills fleetRepo. Add seedVcsConnection(prisma, data), inserting and returning one row directly, legacy when fleetRepoId is absent. Migrate obsolete project uniqueness/list relation tests and all projectId-keyed Prisma calls in VCS/audit/webhook tests without removing surviving assertions.\n\n**Scope** \u2014 In: schema, migration SQL/export, domain and mapper compatibility, legacy-only repository operations, nullable-token shim across existing callers, direct-seed helper and migration/constraint regressions. Out: new repo lookup methods (US-002), resolver/client migration (US-003..005), routes (US-006..008), PAT retirement (US-012). Matching `FleetRepo.host` in the migration's binding: a legacy record names no host, so a GitLab record binds by provider, owner and name within its own project only.\n\n**Interface** \u2014\n```prisma\nmodel VcsConnection {\n  id                String    @id @default(cuid())\n  projectId         String                       // no longer @unique\n  fleetRepoId       String?   @unique            // new: the repo this record imports for\n  provider          String\n  repoOwner         String\n  repoName          String\n  encryptedToken    String?                      // was String: null for a repo-bound record\n  // syncMode, allowedAuthors, pollingIntervalMs, webhookSecret, lastSyncedAt, isActive, createdAt, updatedAt unchanged\n  project   Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)\n  fleetRepo FleetRepo?   @relation(fields: [fleetRepoId], references: [id], onDelete: Cascade)\n  syncLogs  VcsSyncLog[]\n\n  @@index([projectId])\n}\n```\n`encryptedToken: string | null`; `fleetRepoId: string | null`; `fleetRepo: VcsBoundRepoDomain | null`; `VcsBoundRepoDomain = { id: string; provider: string; owner: string; name: string; host: string; githubInstallationId: bigint | null }`. `CreateVcsConnectionData` gains `fleetRepoId?: string | null` and `encryptedToken: string | null`. Verification note: run bun run db:generate and bun run type-check in apps/api.",
+      "acceptanceCriteria": [
+        "[integration] After VCS_REPO_BINDING_SQL runs on a project holding a legacy github record ACME/App and a FleetRepo (github, acme, app) of the same project, the record's fleetRepoId equals that repo's id.",
+        "[integration] After VCS_REPO_BINDING_SQL binds a legacy github record to a matching FleetRepo of its project, the record's encryptedToken is null.",
+        "[integration] After VCS_REPO_BINDING_SQL binds a legacy github record that had a webhookSecret to a matching FleetRepo, the record's webhookSecret is null.",
+        "[integration] After VCS_REPO_BINDING_SQL binds a legacy github record ACME/App to the FleetRepo acme/app, the record's repoOwner is still ACME.",
+        "[integration] A bound record whose syncMode was webhook has syncMode polling after VCS_REPO_BINDING_SQL runs.",
+        "[integration] A legacy gitlab record Group/App keeps a null fleetRepoId after VCS_REPO_BINDING_SQL runs on a project whose only gitlab FleetRepo is group/app.",
+        "[integration] A legacy github record keeps a null fleetRepoId after VCS_REPO_BINDING_SQL runs when the only FleetRepo with its owner and name belongs to a different project.",
+        "[integration] When two FleetRepo rows of the project match one record (acme/app and ACME/App), VCS_REPO_BINDING_SQL binds the record to the one with the earlier createdAt.",
+        "[integration] Applying the statements of prisma/migrations/20270111090000_vcs_connection_repo_binding/migration.sql (through applyMigration) to a scratch schema built by scratchSchemaBefore up to that migration, holding a legacy github record and a matching FleetRepo, leaves that record with the repo's id as its fleetRepoId.",
+        "[integration] Inserting a second VcsConnection with a null fleetRepoId for a project that already has a legacy record rejects with a unique violation.",
+        "[integration] A project holding one legacy record accepts two more VcsConnection rows with distinct non-null fleetRepoId values.",
+        "[integration] Deleting a FleetRepo deletes the VcsConnection whose fleetRepoId points at it.",
+        "[integration] PrismaVcsRepository.findVcsConnectionByProjectId(projectId) answers the project's legacy record when the project also holds a repo-bound record created earlier.",
+        "[integration] PrismaVcsRepository.findVcsConnectionByProjectSlug(slug) answers the project's legacy record when the project also holds a repo-bound record created earlier.",
+        "[integration] PrismaCodeIntelRepository.findVcsConnectionByProjectId(projectId) answers null for a project that holds only repo-bound records."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "api",
+        "prisma",
+        "migration",
+        "credentials"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "expert",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Destructive credential migration, database constraints and nullable-token compatibility span many modules and test fixtures."
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/vcs/prisma-vcs.repository.ts",
+        "apps/api/src/vcs/domain/vcs.domain.ts",
+        "apps/api/src/code-intel/prisma-code-intel.repository.ts",
+        "apps/api/test/helpers/migration-schema.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270111090000_vcs_connection_repo_binding/migration.sql",
+        "apps/api/src/vcs/vcs-repo-binding.sql.ts",
+        "apps/api/src/vcs/legacy-pat-token.ts",
+        "apps/api/test/helpers/seed-vcs-connection.ts",
+        "apps/api/test/integration/vcs/vcs-repo-binding.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/test/integration/vcs/prisma-models.integration.spec.ts",
+          "reason": "the test \"should enforce unique constraint on projectId\" creates two connections for one project and expects the second to throw; the invariant becomes: a second LEGACY record (`fleetRepoId` null) for the project throws. The cases that load a project with `include: { vcsConnection: true }` (around lines 481 and 505) read the list relation `vcsConnections` and assert on its single element."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/schema-validation.integration.spec.ts",
+          "reason": "\"AC1: projectId is unique (one-to-one relationship)\" and its `findUnique({ where: { projectId } })` no longer compile or hold; the replacement asserts at most one legacy record per project, read with `findFirst({ where: { projectId, fleetRepoId: null } })`. The \"AC4 one-to-one optional vcsConnection\" test (around lines 450-490) becomes: a project's `vcsConnections` list is empty without records and holds the created record after one is created."
+        },
+        {
+          "path": "apps/api/src/vcs/prisma-vcs.repository.spec.ts",
+          "reason": "expectations on the Prisma arguments of `findVcsConnectionByProjectId`, `updateVcsConnection` and `deleteVcsConnection` change from `{ projectId }` to the legacy filter `{ projectId, fleetRepoId: null }`, and expected domain objects gain `fleetRepoId` / `fleetRepo`; the raw lock query string asserted around line 63 gains `AND \"fleetRepoId\" IS NULL`; the behaviour each test names stays."
+        },
+        {
+          "path": "apps/api/test/helpers/partial-indexes.ts",
+          "reason": "appends the `VcsConnection_legacy_project_key` statement; existing entries unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-permissions.integration.spec.ts",
+          "reason": "`findUnique`/`findUniqueOrThrow` with `where: { projectId }` no longer compile once `projectId` is not unique; they read the project's legacy record with `findFirst({ where: { projectId, fleetRepoId: null } })` (or by `id`); assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/audit/audit-vcs-pr-state.integration.spec.ts",
+          "reason": "`projectId`-keyed `findUnique`/`update` calls become legacy-filtered `findFirst` or `id`-keyed calls; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/audit/audit-vcs-issues.integration.spec.ts",
+          "reason": "`projectId`-keyed `findUnique`/`update` calls become legacy-filtered `findFirst` or `id`-keyed calls; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/gated-vcs-sync-routes.integration.spec.ts",
+          "reason": "`projectId`-keyed `findUnique`/`update` calls become legacy-filtered `findFirst` or `id`-keyed calls; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/gated-vcs-pr-sync-route.integration.spec.ts",
+          "reason": "`projectId`-keyed `findUnique`/`update` calls become legacy-filtered `findFirst` or `id`-keyed calls; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/gated-vcs-secret-routes.integration.spec.ts",
+          "reason": "`projectId`-keyed `findUnique`/`update` calls become legacy-filtered `findFirst` or `id`-keyed calls; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/webhook/gated-webhook-vcs-routes.integration.spec.ts",
+          "reason": "`projectId`-keyed `findUnique`/`update` calls become legacy-filtered `findFirst` or `id`-keyed calls; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-connection.service.spec.ts",
+          "reason": "`projectId`-keyed `findUnique`/`update` calls (around line 629) become legacy-filtered `findFirst` or `id`-keyed calls, and the `delete({ where: { projectId } })` expectation (around lines 625-636) becomes the `deleteMany({ where: { projectId, fleetRepoId: null } })` call; other assertions stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Add project-scoped repository import lookups",
+      "description": "**Goal** \u2014 Add repo-addressed VCS repository operations while preserving legacy-only project operations.\n\n**Motivation** \u2014 `VcsConnection.projectId` is `@unique`, so a project with two repos can import issues from only one, and only through a PAT that koda cannot verify or rotate the way it does App and GitLab repo credentials.\n\n**Approach** \u2014 `findVcsConnectionForRepo(projectId, owner, name)` (the rule in Repo selection), `findProjectRepo(projectId: string, repoId: string): Promise<VcsBoundRepoDomain | null>` (a `FleetRepo` of that project, read through Prisma inside this repository: a deliberate exception to `.nax/rules/api-data.md`'s \"call the owning module's service\", because `FleetReposModule` imports `VcsModule` and the reverse import would be a cycle), `findLatestSyncLogs(connectionIds: string[]): Promise<VcsSyncLogDomain[]>` (at most one per id, the newest by `startedAt`), and `deleteVcsConnectionById(connectionId: string, projectId: string): Promise<boolean>` (deletes that row of that project; false when none).\n\n`findForRepo(projectId, owner, name)`: among the project's active records, the one whose `repoOwner`/`repoName` match (case-insensitively for `github`, exactly for `gitlab`); a repo-bound match wins over a legacy one; null when none.\n\n`findVcsConnectionsByProjectId(projectId: string): Promise<VcsConnectionDomain[]>` (all records of a live project, `createdAt` then `id`). `findVcsConnectionsByProjectId` is bounded by the project's repos plus one legacy record. The legacy `FOR UPDATE` lookup stays a raw query and reads the bound repo (`fleetRepo`, null for legacy) in a second query. Apply the lock option to repo-id lookup inside a caller-owned transaction, and populate the exact bound-repo metadata including bigint installation id in every result. Existing project update/delete operations stay legacy-filtered. Add interface stubs to affected IVcsRepository test doubles, including approval-execution.service.spec.ts, without changing assertions.\n\n**Scope** \u2014 In: IVcsRepository and PrismaVcsRepository repo reads, same-project lookup, latest-log batch read, scoped deletion, lock behavior and DB regression tests. Out: credential resolution (US-003), ticket-facing selection facade (US-005), route/service mutations (US-006..008).\n\n**Interface** \u2014\n```typescript\nfindVcsConnectionByRepoId(fleetRepoId: string, options?: { lock: boolean }): Promise<VcsConnectionDomain | null>\nfindVcsConnectionsByProjectId(projectId: string): Promise<VcsConnectionDomain[]>\nfindVcsConnectionForRepo(projectId: string, owner: string, name: string): Promise<VcsConnectionDomain | null>\nfindProjectRepo(projectId: string, repoId: string): Promise<VcsBoundRepoDomain | null>\nfindLatestSyncLogs(connectionIds: string[]): Promise<VcsSyncLogDomain[]>\ndeleteVcsConnectionById(connectionId: string, projectId: string): Promise<boolean>\n```",
+      "acceptanceCriteria": [
+        "[integration] PrismaVcsRepository.findVcsConnectionByRepoId(repoId) answers the repo-bound record whose fleetRepo equals { id, provider, owner, name, host, githubInstallationId } of that repo, with githubInstallationId a bigint.",
+        "[integration] findVcsConnectionByRepoId(repoId) answers null for a repo that has no record.",
+        "[integration] findVcsConnectionByRepoId(repoId, { lock: true }) inside a transaction answers the repo-bound record of that repo.",
+        "[integration] findVcsConnectionForRepo(projectId, 'ACME', 'APP') answers the project's github record for acme/app.",
+        "[integration] findVcsConnectionForRepo(projectId, 'Group', 'App') answers null when the project's gitlab record is group/app.",
+        "[integration] findVcsConnectionForRepo(projectId, 'acme', 'app') answers the repo-bound record when the project also holds a legacy record for acme/app.",
+        "[integration] findVcsConnectionsByProjectId(projectId) answers every record of the project ordered by createdAt.",
+        "[integration] findVcsConnectionsByProjectId(projectId) answers an empty array for a soft-deleted project.",
+        "[integration] findProjectRepo(projectId, repoId) answers { id, provider, owner, name, host, githubInstallationId } for a FleetRepo of that project.",
+        "[integration] findProjectRepo(projectId, repoId) answers null when the repo belongs to another project.",
+        "[integration] findLatestSyncLogs([a, b]) answers exactly one log per connection id, the one with the latest startedAt.",
+        "[integration] deleteVcsConnectionById(id, otherProjectId) answers false and leaves the row in place when id belongs to a different project.",
+        "[integration] updateVcsConnection(projectId, { syncMode: 'off' }) leaves a repo-bound record of the same project unchanged."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "api",
+        "repository",
+        "project-isolation"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Six standard lookups/deletes extend one repository and interface using existing lock/mapping patterns; project isolation and credential-bearing rows require the security override."
+      },
+      "contextFiles": [
+        "apps/api/src/vcs/prisma-vcs.repository.ts",
+        "apps/api/src/vcs/domain/vcs.repository.ts",
+        "apps/api/src/fleet/repos/prisma-fleet-repo.repository.ts",
+        "apps/api/test/helpers/seed-vcs-connection.ts",
+        "apps/api/test/integration/vcs/prisma-models.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/test/integration/vcs/vcs-repo-lookups.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/vcs/domain/vcs.repository.ts",
+          "reason": "gains the five lookup methods; existing signatures unchanged."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-execution.service.spec.ts",
+          "reason": "an `IVcsRepository` test double typed against the interface may gain stubs for the five new methods so it still type-checks; its assertions stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Resolve VCS credentials through repository access",
+      "description": "**Goal** \u2014 Centralize legacy and repo-bound forge credentials and mint a least-privilege GitHub issue-read token.\n\n**Motivation** \u2014 Fleet PR state already moved off the PAT (`FleetPrStateRefresher` reads PRs through the App or the repo's GitLab token), so the PAT is the last credential a project must paste by hand.\n\n**Approach** \u2014 New `VcsCredentialResolver` (`apps/api/src/vcs/vcs-credential.resolver.ts`), provided and exported by `VcsModule`:\n```typescript\nexport type VcsCredentialPurpose = 'read' | 'write';\n\n@Injectable()\nexport class VcsCredentialResolver {\n  constructor(\n    private readonly github: GitHubAppClient,\n    private readonly gitlab: GitLabRepoCredentials,\n    @Inject(VCS_CFG) private readonly vcsConfig: IVcsConfig,\n  ) {}\n\n  async providerFor(connection: VcsConnectionDomain, purpose: VcsCredentialPurpose): Promise<IVcsProvider> {\n    const repo = connection.fleetRepo;\n    if (repo == null) return this.legacy(connection);           // null or undefined: decrypt the PAT\n    if (repo.provider === 'github') {\n      if (repo.githubInstallationId === null) throw new RepoCheckException('app_not_installed');\n      const { token } = purpose === 'read'\n        ? await this.github.mintIssueReadToken(repo.githubInstallationId, repo.name)\n        : await this.github.mintInstallationToken(repo.githubInstallationId, repo.name);\n      return providerForConnection({ provider: 'github', repoOwner: repo.owner, repoName: repo.name }, token, this.vcsConfig);\n    }\n    const access = await this.gitlab.resolve({ id: repo.id, host: repo.host }, purpose);\n    return providerForConnection(\n      { provider: 'gitlab', repoOwner: repo.owner, repoName: repo.name },\n      access.token,\n      { gitlabApiUrl: access.target.apiBase },\n    );\n  }\n}\n```\n\n`urlsFor(connection): VcsApiUrls` answers `{ gitlabApiUrl: '<repo host without trailing slash>/api/v4' }` for a repo-bound gitlab record and `this.vcsConfig` otherwise; `VcsLinkExtractorService` passes it to `branchWebUrl` and `repoWebUrl` so a self-hosted GitLab repo's links name its own host.\n\n`legacy(connection)`: no `vcsConfig.encryptionKey`, or a null `encryptedToken`, rejects `ValidationAppException({}, 'vcs')` (the existing missing-key error); otherwise `providerForConnection(connection, decryptToken(connection.encryptedToken, key), this.vcsConfig)`.\n\n**Module wiring.** `GitBrokerModule` (`apps/api/src/fleet/git-broker/git-broker.module.ts`) imports `VcsModule` today but none of its providers injects anything `VcsModule` provides (they use the global `VCS_CFG` and `PrismaService`, and `import type` only from `vcs/`). The import is removed, and `VcsModule` imports `GitBrokerModule` instead, so the resolver can inject `GitHubAppClient` and `GitLabRepoCredentials` with no `forwardRef`. `VcsConnectionService.providerFor(connection, purpose)` delegates to the resolver, so modules that already use `VcsConnectionService` (the ticket state machine) need no new dependency.\n\nGitHub read grant: `{ issues: 'read', contents: 'read', pull_requests: 'read', metadata: 'read' }`. GitHub write grant: `mintInstallationToken`'s existing grant, unchanged. `mintScopedToken` maps a 404 to `RepoCheckException('app_not_installed')`, 403/422 to `app_permissions_insufficient`, any other non-201 to `provider_error`. A repo-bound github record needs no `VCS_CFG.encryptionKey` (the App mints its token). A legacy record needs it to decrypt its PAT (the resolver's `ValidationAppException`), and a repo-bound gitlab record needs it because `GitLabRepoCredentials.resolve` decrypts the stored repo token (it rejects `RepoCheckException('vcs_encryption_key_missing')` first). Update hand-built service constructor fixtures and no-DB DI module stubs; remove obsolete GitBrokerModule test override of VcsModule while preserving existing assertions.\n\n**Scope** \u2014 In: App issue-read wrapper, resolver provider/URL selection, VcsConnectionService delegation and acyclic module registration. Out: replacing existing service callers (US-004), ticket repo choice (US-005), manual GitHub permission installation changes. US-003 only: caching minted App tokens between polls. Each poll mints a fresh one-hour read token; the GitHub mint rate is far above one per poll interval.\n\n**Interface** \u2014 `mintIssueReadToken(installationId: bigint, repoName: string): Promise<{ token: string; expiresAt: Date }>`; `providerFor(connection: VcsConnectionDomain, purpose: VcsCredentialPurpose): Promise<IVcsProvider>`; `urlsFor(connection): VcsApiUrls`.",
+      "acceptanceCriteria": [
+        "[unit] GitHubAppClient.mintIssueReadToken(7n, 'app') posts to <api>/app/installations/7/access_tokens.",
+        "[unit] The body mintIssueReadToken(7n, 'app') posts equals { repositories: ['app'], permissions: { issues: 'read', contents: 'read', pull_requests: 'read', metadata: 'read' } }.",
+        "[unit] When that mint answers 422 or 403, mintIssueReadToken rejects with a RepoCheckException whose reason is app_permissions_insufficient.",
+        "[unit] VcsCredentialResolver.providerFor for a repo-bound github record with purpose read calls GitHubAppClient.mintIssueReadToken with the repo's githubInstallationId and name.",
+        "[unit] providerFor for a repo-bound github record with purpose write calls GitHubAppClient.mintInstallationToken with the repo's githubInstallationId and name.",
+        "[unit] providerFor for a repo-bound github record calls providerForConnection with exactly the arguments ({ provider: 'github', repoOwner: <repo owner>, repoName: <repo name> }, <minted token>, <VCS_CFG>).",
+        "[unit] providerFor for a repo-bound github record whose githubInstallationId is null rejects with a RepoCheckException whose reason is app_not_installed.",
+        "[unit] providerFor for a repo-bound gitlab record with purpose read calls GitLabRepoCredentials.resolve with ({ id: <repo id>, host: <repo host> }, 'read').",
+        "[unit] providerFor for a repo-bound gitlab record calls providerForConnection with exactly the arguments ({ provider: 'gitlab', repoOwner: <repo owner>, repoName: <repo name> }, <resolved token>, { gitlabApiUrl: <resolved target.apiBase> }).",
+        "[unit] providerFor for a legacy record calls providerForConnection with the record, the PAT that decryptToken(encryptedToken, VCS_CFG.encryptionKey) answers, and VCS_CFG.",
+        "[unit] providerFor for a record whose fleetRepo is undefined (a hand-built literal) takes the legacy path and calls providerForConnection with the decrypted PAT.",
+        "[unit] providerFor for a legacy record rejects with a ValidationAppException when VCS_CFG.encryptionKey is unset or when its encryptedToken is null.",
+        "[unit] VcsConnectionService.providerFor(connection, 'write') calls VcsCredentialResolver.providerFor with that connection and 'write'.",
+        "[unit] Compiling Test.createTestingModule({ imports: [VcsModule] }) with its collaborators stubbed resolves VcsCredentialResolver as an instance of that class.",
+        "[unit] When a repo-bound gitlab record is resolved while VCS_CFG.encryptionKey is unset, providerFor rejects with RepoCheckException('vcs_encryption_key_missing')."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "api",
+        "security",
+        "credentials",
+        "github",
+        "gitlab"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A new resolver and reversed module edge integrate existing App-token and GitLab credential services; token grants and legacy decryption require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/git-broker/github-app-client.ts",
+        "apps/api/src/fleet/git-broker/gitlab-repo-credentials.ts",
+        "apps/api/src/fleet/git-broker/git-broker.module.ts",
+        "apps/api/src/vcs/provider-for-connection.ts",
+        "apps/api/src/fleet/tickets/fleet-pr-state.refresher.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/vcs/vcs-credential.resolver.ts",
+        "apps/api/src/vcs/vcs-credential.resolver.spec.ts",
+        "apps/api/src/fleet/git-broker/github-app-client.issue-read.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/git-broker/git-broker.module.ts",
+          "reason": "drops `imports: [VcsModule]` (no provider here injects a `VcsModule` export), so `VcsModule` can import `GitBrokerModule`."
+        },
+        {
+          "path": "apps/api/src/fleet/git-broker/git-broker.module.spec.ts",
+          "reason": "its `.overrideModule(VcsModule).useModule(EmptyVcsModule)` targets an import that no longer exists and may be removed; AC-1's assertions stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs.module.ts",
+          "reason": "imports `GitBrokerModule`, provides and exports `VcsCredentialResolver`."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs.module.spec.ts",
+          "reason": "the DI test compiles `VcsModule` with `GlobalStubsModule`; it may add stubs for `GitHubAppClient`, `GitLabRepoCredentials` and their collaborators; its assertions stay."
+        },
+        {
+          "path": "apps/api/src/common/test-helpers/global-stubs.module.ts",
+          "reason": "may add stub providers the new `GitBrokerModule` import needs in DI tests; no existing stub changes."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-connection.gitlab.spec.ts",
+          "reason": "constructs services by hand; it injects a stub `VcsCredentialResolver` where the constructors now take one; assertions stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-connection.webhook-secret.spec.ts",
+          "reason": "constructs `VcsConnectionService` by hand; it passes a stub resolver; assertions stay."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-execution.service.spec.ts",
+          "reason": "constructs `VcsConnectionService` positionally (around line 255); it passes a stub `VcsCredentialResolver` for the new constructor parameter; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-connection.service.spec.ts",
+          "reason": "builds `VcsConnectionService` with its collaborators; it provides a stub `VcsCredentialResolver` for the new constructor parameter; assertions stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-connection.service.spec.ts",
+          "reason": "builds `VcsConnectionService` with its collaborators; it provides a stub `VcsCredentialResolver` for the new constructor parameter; assertions stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Move every VCS reader to the credential resolver",
+      "description": "**Goal** \u2014 Make polling, manual sync, PR status, extraction and connection tests read through the resolver without blanket encryption-key preconditions.\n\n**Motivation** \u2014 Fleet PR state already moved off the PAT (`FleetPrStateRefresher` reads PRs through the App or the repo's GitLab token), so the PAT is the last credential a project must paste by hand.\n\n**Approach** \u2014 Every early return or throw on a missing key in the callers is removed: `VcsPollingService.poll` (`'VCS encryption key not configured'`), `VcsManualSync.encryptionKey()` / `target()`, `createPrForTicket` (`if (!encryptionKey) return false`) and `retryPrLink` (`requires VCS configuration` when the key is absent). The ticket creation/retry key preconditions in this list are changed in US-005, not this story; all VCS reader changes and the two transition extraction arguments belong here.\n\nThe `encryptionKey` parameter or field is dropped from `VcsSyncService.fullSync`, `VcsPrSyncService.syncPrStatus`, `VcsPrSyncService.fetchPrStatuses`, `VcsPrSyncService.applyPrStatuses`, `PrExtractionTarget` (so `startExtractions` no longer forwards one), `VcsLinkExtractorService.extractLinksFromPr`, `VcsConnectionService.testConnection` and `prepareTestConnection`, and the `vcs.connection.test` route command stops reading the key; their callers stop passing it, all in US-004, including the two `extractLinksFromPr` calls in `TicketTransitionsService` (`ticket-transitions.service.ts:435` and `:562`). `VcsWebhookService` (legacy-only) keeps skipping link extraction when `VCS_CFG.encryptionKey` is unset, through its existing `if` on the configured key, but no longer passes the key. A legacy record with no key still fails, through the resolver's `ValidationAppException`.\n\n**Error text.** `VcsPollingService`'s `messageOf(error)` answers `error.reason` for a `RepoCheckException` (whose `message` is the generic \"Repo Check Exception\"), so a failed poll's `VcsSyncLog.errorMessage` carries the reason (`app_permissions_insufficient`, `app_not_installed`, `gitlab_credentials_missing`, ...).\n\n`urlsFor(connection): VcsApiUrls` answers `{ gitlabApiUrl: '<repo host without trailing slash>/api/v4' }` for a repo-bound gitlab record and `this.vcsConfig` otherwise; `VcsLinkExtractorService` passes it to `branchWebUrl` and `repoWebUrl` so a self-hosted GitLab repo's links name its own host.\n\nReplace `legacyPatToken` + `providerForConnection` with `VcsCredentialResolver.providerFor(connection, 'read')` in VcsPollingService.poll, VcsSyncService.fullSync, VcsPrSyncService, all six VcsManualSync immediate/prepare methods, VcsLinkExtractorService.extractLinksFromPr and VcsConnectionService.testConnection. VcsManualSync obtains the resolver-backed provider through its existing connections.providerFor(connection, 'read') facade; do not add a resolver or repository collaborator to its constructor. Other VCS services may inject VcsCredentialResolver directly. Legacy project sync routes continue to target only the legacy record. Preserve issue filtering, import deduplication, drift checks, independent issue/PR poll phases, error logging, lastSyncedAt cursor behavior and after-commit extraction. Adapt all hand-built service/resolver fixtures and assertions on removed positional keys in source and integration tests; other outcomes stay unchanged. Code-intel keeps legacyPatToken.\n\n**Scope** \u2014 In: every read-purpose VCS caller, signature cleanup across consumers, URL host selection and reason-preserving poll logs. Out: PR write credential/selection changes (US-005), new repo sync entrypoints (US-008), moving code_commit off the legacy PAT.\n\n**Interface** \u2014 `VcsCredentialResolver.providerFor(connection: VcsConnectionDomain, purpose: VcsCredentialPurpose): Promise<IVcsProvider>` with purpose `'read'`; `VcsSyncService.fullSync(project, connection)`; `VcsConnectionService.testConnection(projectId)`; `VcsCredentialResolver.urlsFor(connection): VcsApiUrls`. Preserve existing non-key parameters and their ordering on all changed methods.",
+      "acceptanceCriteria": [
+        "[unit] VcsPollingService polling a repo-bound record (a tick run through its scheduled interval callback) calls VcsCredentialResolver.providerFor with that record and 'read'.",
+        "[unit] VcsPollingService polling a repo-bound record while VCS_CFG.encryptionKey is unset still calls VcsCredentialResolver.providerFor with that record and 'read'.",
+        "[unit] VcsSyncService.fullSync(project, connection) calls VcsCredentialResolver.providerFor with that connection and 'read'.",
+        "[unit] VcsPrSyncService.fetchPrStatuses(...) calls VcsCredentialResolver.providerFor with its connection and 'read'.",
+        "[unit] VcsManualSync.prepareSyncAll(slug) calls VcsCredentialResolver.providerFor with the project's legacy record and 'read'.",
+        "[unit] VcsManualSync.prepareSyncIssue(slug, '12') calls VcsCredentialResolver.providerFor with the project's legacy record and 'read'.",
+        "[unit] VcsManualSync.syncPr(slug), with a real VcsPrSyncService over a stubbed resolver, calls VcsCredentialResolver.providerFor with the project's legacy record and 'read'.",
+        "[unit] VcsLinkExtractorService.extractLinksFromPr(...) calls VcsCredentialResolver.providerFor with the given connection and 'read'.",
+        "[unit] VcsConnectionService.testConnection(...) calls VcsCredentialResolver.providerFor with the project's legacy record and 'read'.",
+        "[unit] VcsLinkExtractorService.extractLinksFromPr for a repo-bound gitlab record on host https://gitlab.example.com writes a branch link whose URL starts with https://gitlab.example.com/.",
+        "[unit] When providerFor rejects with RepoCheckException('app_permissions_insufficient') during a poll, VcsPollingService writes a VcsSyncLog whose errorMessage contains app_permissions_insufficient.",
+        "[unit] When providerFor rejects with RepoCheckException('gitlab_credentials_missing') during a poll, VcsPollingService writes a VcsSyncLog whose errorMessage contains gitlab_credentials_missing.",
+        "[unit] When providerFor rejects with RepoCheckException('vcs_encryption_key_missing') during a poll of a repo-bound gitlab record, VcsPollingService writes a VcsSyncLog whose errorMessage contains vcs_encryption_key_missing.",
+        "[unit] VcsCredentialResolver.urlsFor for a repo-bound gitlab record with host https://gitlab.example.com/ answers { gitlabApiUrl: 'https://gitlab.example.com/api/v4' }.",
+        "[unit] When providerFor rejects with RepoCheckException('app_not_installed') during a poll of a repo-bound github record, VcsPollingService writes a failed VcsSyncLog whose errorMessage contains app_not_installed."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "api",
+        "credentials",
+        "polling",
+        "sync"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Many sync/extraction signatures and fixtures move to an established resolver across VCS, webhook and tickets; credential preconditions trigger the security strategy override."
+      },
+      "contextFiles": [
+        "apps/api/src/vcs/vcs-polling.service.ts",
+        "apps/api/src/vcs/vcs-manual-sync.service.ts",
+        "apps/api/src/vcs/vcs-sync.service.ts",
+        "apps/api/src/vcs/vcs-pr-sync.service.ts",
+        "apps/api/src/vcs/vcs-credential.resolver.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/vcs/vcs-resolver-callers.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/vcs/vcs-polling.service.spec.ts",
+          "reason": "tests that drive `poll` through `decryptToken`/`providerForConnection` stub `VcsCredentialResolver.providerFor` instead; the asserted fetch, filter and log behaviour stays."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-polling.tick.spec.ts",
+          "reason": "same substitution as vcs-polling.service.spec.ts; the expectation that a key (`expect.any(String)`, around line 361) is passed on is dropped; other assertions stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-sync.service.spec.ts",
+          "reason": "`fullSync` gets its provider from the resolver stub instead of a decrypted token; assertions on synced and skipped issues stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-pr-sync.service.spec.ts",
+          "reason": "the provider comes from the resolver stub; PR state assertions stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-manual-sync.service.spec.ts",
+          "reason": "the provider comes from the resolver stub, and the `'key'` argument expectations (around lines 246 and 252) are dropped; sync, drift and 409 assertions stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-link-extractor.service.spec.ts",
+          "reason": "the provider comes from the resolver stub; link assertions stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-link-extractor.pr-number.spec.ts",
+          "reason": "the provider comes from the resolver stub; assertions stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-connection.service.spec.ts",
+          "reason": "`testConnection` gets its provider from the resolver stub; its result assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-link-extractor.service.spec.ts",
+          "reason": "constructs `VcsLinkExtractorService` by hand and passes an encryption key to `extractLinksFromPr`; it injects a resolver (real, over the legacy PAT, or a stub) and drops the key argument; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-merged-pr.integration.spec.ts",
+          "reason": "constructs the PR sync services by hand; it injects the resolver and drops the key argument; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-pr-sync.service.spec.ts",
+          "reason": "constructs `VcsPrSyncService` by hand and passes a key to `syncPrStatus`/`fetchPrStatuses`; it injects the resolver and drops the key argument; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-pr-sync-auto-transition.spec.ts",
+          "reason": "same substitution as vcs-pr-sync.service.spec.ts; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-polling-pr-sync.integration.spec.ts",
+          "reason": "same substitution as vcs-pr-sync.service.spec.ts; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-polling.service.spec.ts",
+          "reason": "its testing module provides `VcsPollingService` and its collaborators; it adds a stub `VcsCredentialResolver` and drops any key argument; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-import-unique.integration.spec.ts",
+          "reason": "constructs sync services by hand; it injects the resolver and drops the key argument of `fullSync`; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/audit/audit-vcs-derived-links.integration.spec.ts",
+          "reason": "passes an encryption key positionally to `extractLinksFromPr` (around line 136); it drops that argument and gives its hand-built connection `fleetRepo: null`; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-merge-step.integration.spec.ts",
+          "reason": "passes an encryption key to `syncPrStatus` (around lines 85 and 112); it drops that argument and injects the resolver; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/audit/audit-vcs-pr-state.integration.spec.ts",
+          "reason": "passes an encryption key to `syncPrStatus` (around lines 164, 210, 225); it drops that argument and injects the resolver; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-polling-comprehensive.spec.ts",
+          "reason": "lists `VcsPollingService` in its testing-module providers (around line 174); it adds a `VcsCredentialResolver` provider (real over legacy PATs, or a stub); assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-sync.service.spec.ts",
+          "reason": "lists `VcsSyncService` in its testing-module providers (around line 62); it adds a `VcsCredentialResolver` provider and drops the key argument of `fullSync`; assertions stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-route.commands.spec.ts",
+          "reason": "AC-9 asserts `testConnection` is called with `('p1','k1')` / `('p1','k2')` and a missing key rejects (around lines 104-122); these become: `testConnection` is called with `('p1')`, and a missing key rejects only through the resolver for a legacy record; other tests stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-connection.service.spec.ts",
+          "reason": "the `testConnection()` cases (around lines 643-870) call it with an encryption key and assert a decrypt, a `createVcsProvider` call and a decrypt-failure rejection; they are rewritten against the resolver contract (`testConnection(projectId)` asks `providerFor` for the legacy record; a resolver rejection surfaces as the test failure result); other cases stay."
+        },
+        {
+          "path": "apps/api/src/tickets/state-machine/ticket-transitions.service.ts",
+          "reason": "its two `extractLinksFromPr` calls (around lines 435 and 562) stop passing the encryption key; nothing else changes in US-004."
+        },
+        {
+          "path": "apps/api/src/tickets/state-machine/ticket-transitions.service.spec.ts",
+          "reason": "the `extractLinksFromPr` argument expectation (around line 1427) drops the key; other assertions stay."
+        },
+        {
+          "path": "apps/api/src/tickets/state-machine/ticket-transitions.after-commit.spec.ts",
+          "reason": "the `extractLinksFromPr` argument expectation (around line 309) drops the key; other assertions stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Choose the correct repository for classic PR creation and retry",
+      "description": "**Goal** \u2014 Select a classic auto-PR's repository from the ticket or recorded retry target and obtain write credentials through the resolver.\n\n**Motivation** \u2014 `VcsConnection.projectId` is `@unique`, so a project with two repos can import issues from only one, and only through a PAT that koda cannot verify or rotate the way it does App and GitLab repo credentials.\n\n**Approach** \u2014 `findForTicket(projectId, externalVcsId)`: when `externalVcsId` parses as `<owner>/<name>#<n>` (split at the last `#`, then at the last `/`; both parts non-empty), the record `findForRepo(projectId, owner, name)` answers, or null; when `externalVcsId` is null or does not parse (a bare `12` from rows imported before repo-qualified ids), the project's only active record when it has exactly one, else null. A null answer means no classic PR (the existing `return false` path, logged at debug).\n\n`findForRepo(projectId, owner, name)`: among the project's active records, the one whose `repoOwner`/`repoName` match (case-insensitively for `github`, exactly for `gitlab`); a repo-bound match wins over a legacy one; null when none.\n\n`TicketTransitionsService.createPrForTicket`: `VcsConnectionService.findForTicket(projectId, ticket.externalVcsId)`; provider (write). `TicketTransitionsService.retryPrLink`: `findForRepo(projectId, payload.repoOwner, payload.repoName)` when the payload names both, else the legacy record; the existing provider/owner/name match check runs unchanged against the chosen record; provider (write). Preserve stored connection casing for migrated records and use fleetRepo canonical names only when the resolver constructs the provider.\n\nA repo-bound github record needs no `VCS_CFG.encryptionKey` (the App mints its token). A legacy record needs it to decrypt its PAT (the resolver's `ValidationAppException`), and a repo-bound gitlab record needs it because `GitLabRepoCredentials.resolve` decrypts the stored repo token (it rejects `RepoCheckException('vcs_encryption_key_missing')` first). Remove `createPrForTicket`'s `if (!encryptionKey) return false` and `retryPrLink`'s `requires VCS configuration` throw when only the key is absent. Missing collaborators remain guarded. When `retryPrLink`'s payload names no owner, `getFullByProject` keeps its existing `NotFoundAppException` for a project with no legacy record. A named payload with no matching record rejects with an error whose message contains `does not match the recorded PR repository` (the relay backs off).\n\nKeep fleet ownership, existing PR-link duplicate guards, durable PR-link intent, branch reuse, link insertion and after-commit extraction outcomes unchanged. Replace old PAT/provider stubs in transition source/after-commit tests and auto-create-pr-on-verified integration tests with findForTicket/findForRepo/providerFor collaborators. No-key no-PR assertions now apply only to legacy records.\n\n**Scope** \u2014 In: VcsConnectionService ticket/repo selection, classic auto-PR and retry write-purpose resolution, regression fixtures. Out: read caller migration and extraction signature cleanup (US-004), repo import routes (US-006..008), fleet PR behavior or webhook routing.\n\n**Interface** \u2014 `VcsConnectionService.findForTicket(projectId, externalVcsId: string | null)`; `VcsConnectionService.findForRepo(projectId, owner, name)`; `VcsConnectionService.providerFor(connection, purpose)` with purpose `'write'`. The service delegates repo matching to `findVcsConnectionForRepo` and fallback enumeration to `findVcsConnectionsByProjectId`.",
+      "acceptanceCriteria": [
+        "[unit] VcsConnectionService.findForTicket(projectId, 'acme/app#12') answers what findVcsConnectionForRepo(projectId, 'acme', 'app') answers.",
+        "[unit] findForTicket(projectId, 'group/sub/app#3') calls findVcsConnectionForRepo with owner group/sub and name app.",
+        "[unit] findForTicket(projectId, null) answers the project's only active record when findVcsConnectionsByProjectId answers exactly one active record.",
+        "[unit] findForTicket(projectId, null) answers null when the project has two active records.",
+        "[unit] findForTicket(projectId, null) answers null when the project has no record.",
+        "[unit] findForTicket(projectId, '12') answers the project's only active record when it has exactly one.",
+        "[unit] TicketTransitionsService.verify(projectSlug, ticketRef, commentBody, principal) moving a ticket with externalVcsId acme/app#12 to VERIFIED (fleet ownership and existing PR links stubbed absent) calls findForTicket with the ticket's project id and acme/app#12.",
+        "[unit] That verify call calls VcsConnectionService.providerFor with the record findForTicket answered and 'write'.",
+        "[unit] When findForTicket answers null, the verify call calls no providerFor and createPrForTicket answers false through its existing no-PR path (debug log).",
+        "[unit] When the chosen record is repo-bound and VCS_CFG.encryptionKey is unset, the verify call still calls providerFor.",
+        "[unit] retryPrLink with a payload naming repoOwner acme and repoName app calls findForRepo with the payload's project id, acme and app.",
+        "[unit] That retryPrLink call calls providerFor with the record findForRepo answered and 'write'.",
+        "[unit] retryPrLink with a payload naming acme/app while VCS_CFG.encryptionKey is unset and findForRepo answers a repo-bound record still calls providerFor.",
+        "[unit] retryPrLink with a payload that names no repoOwner calls providerFor with the record getFullByProject(payload.projectId) answers and 'write'.",
+        "[unit] retryPrLink rejects with an error whose message contains does not match the recorded PR repository when findForRepo answers null."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "api",
+        "tickets",
+        "credentials",
+        "pull-requests"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Repository choice determines authenticated write targets and must preserve duplicate guards and durable retry intent."
+      },
+      "contextFiles": [
+        "apps/api/src/tickets/state-machine/ticket-transitions.service.ts",
+        "apps/api/src/tickets/state-machine/ticket-transitions.service.spec.ts",
+        "apps/api/src/vcs/vcs-connection.service.ts",
+        "apps/api/src/vcs/external-vcs-id.ts",
+        "apps/api/src/vcs/vcs-credential.resolver.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/tickets/state-machine/ticket-transitions.repo-choice.spec.ts",
+        "apps/api/src/vcs/vcs-connection.repo-choice.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/tickets/state-machine/ticket-transitions.service.spec.ts",
+          "reason": "fixtures that stub `getFullByProject` and token decryption for the auto-PR and retry paths stub `findForTicket` / `findForRepo` and `providerFor` instead; every asserted PR, intent and link outcome stays."
+        },
+        {
+          "path": "apps/api/src/tickets/state-machine/ticket-transitions.after-commit.spec.ts",
+          "reason": "same substitution for the after-commit auto-PR path; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/auto-create-pr-on-verified.integration.spec.ts",
+          "reason": "constructs the transition service's VCS collaborators by hand (around line 159); it stubs `findForTicket`/`providerFor` on the connection service or injects the resolver; tests asserting no PR without an encryption key now hold only for a legacy record; other assertions stay."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "List and create approval-gated repository imports",
+      "description": "**Goal** \u2014 Add project-scoped list/create endpoints for repo-bound issue imports with shared settings validation and auditable, approval-gated creation.\n\n**Motivation** \u2014 The same repo is entered twice with different credentials, and the UI never says which record a feature uses.\n\n**Approach** \u2014 New `VcsRepoImportController` (`apps/api/src/vcs/vcs-repo-import.controller.ts`), `@Controller('/projects/:slug/vcs/repo-imports')`, guards `ProjectMembershipGuard, RequiresGuard`, and `VcsRepoImportService` (`apps/api/src/vcs/vcs-repo-import.service.ts`). GET / requires `vcs.connection.read`, no gate, answers 200 `RepoImportDto[]`, the project's repo-bound records ordered by `createdAt`, `id`. POST /:repoId requires `vcs.connection.create`, `@ApprovalGated()`, `repoImportCreate: 'rest:vcs.repo-import.create'`, answers 201 `RepoImportDto`.\n\nEvery gated route runs through `ApprovalRouteGate.run({ key, variant, projectId, input, redeem })` with a command registered in `VcsRouteCommands.onModuleInit`, exactly as the existing `/vcs` routes; a pending outcome throws `ApprovalPending` (202). The commands carry no secret, so none uses `redeem`: an approved request executes the call itself. No route needs the encryption key. `GET /` is not paged: it answers one entry per repo-bound record of the project, so its size is bounded by the project's repo count.\n\n`POST` creates the record with `projectId` = the project, `fleetRepoId` = `repoId`, `provider` copied from the repo, `repoOwner` and `repoName` copied from the project's legacy record when that record names the same repo (github: case-insensitively; gitlab: exactly), else from the repo (so issues already imported under the legacy casing are not imported again), `encryptedToken: null`, `webhookSecret: null`, `isActive: true`.\n\nEvery write is wrapped in `audit.audited(...)` exactly as the legacy writes are: keys `vcs.connection.create`, `vcs.connection.update`, `vcs.connection.delete`, `resourceType: 'vcs-connection'`, the record id, the project id, and a summary naming the provider and `owner/name`. This story implements create auditing; later stories add update/delete.\n\n**Project scoping.** Every `/:repoId` route resolves the target through `VcsRepoImportService.requireRepo(projectId, repoId)` (the `FleetRepo` of THIS project via `findProjectRepo`, else 404). `POST` also calls `assertNoRecord(repoId)` (409). The controller calls these before `ApprovalRouteGate.run`, so a refused call opens no request. A record of another project is never read, written or synced through this project's routes. The `POST` command re-checks at execution: a repo no longer in the project answers 404, a record created meanwhile answers 409 (`ConflictAppException`, `apps/api/src/common/exceptions/conflict-app.exception.ts`).\n\nCreate/update share the optional-only settings DTO. Bounds/constants: `REPO_IMPORT_MIN_INTERVAL_MS` 60000 and `REPO_IMPORT_MAX_INTERVAL_MS` 86400000 in apps/api/src/vcs/dto/repo-import.dto.ts; the default interval is `VCS_CFG.defaultPollingIntervalMs`, one day is the maximum. allowedAuthors is stored as JSON; '[]' = everyone. `lastSync` is the record's newest VcsSyncLog by startedAt, or null, obtained through findLatestSyncLogs; list excludes legacy rows. Register controller/service in VcsModule, add the create command/variant, preserve other variants, and extend endpoint.e2e.spec.ts. Concurrent inserts rejected by the unique fleetRepoId index are answered 409, not 500, using existing unique-violation helpers.\n\n**Scope** \u2014 In: shared request/response DTOs, list/create service/controller/command, same-project preflight and execution validation, create audit and endpoint tests. Out: update/delete and after-commit polling schedule (US-007), manual Sync now (US-008), legacy PAT route removal (US-012). US-006 only: rate limiting the per-repo routes beyond the approval gate. They are project-admin writes, gated like the routes they replace. US-006 only: concurrent `POST` for the same repo. The unique `fleetRepoId` index rejects the second insert, answered as 409 like the pre-check.\n\n**Interface** \u2014 `RepoImportSettingsDto` (`apps/api/src/vcs/dto/repo-import.dto.ts`), body of both `POST` and `PATCH`; every field is optional, and a `PATCH` changes only the fields it carries:\n```typescript\nsyncMode?: 'off' | 'polling';           // @IsIn(['off', 'polling']); default 'polling' on create\npollingIntervalMs?: number;             // @IsInt() @Min(REPO_IMPORT_MIN_INTERVAL_MS) @Max(REPO_IMPORT_MAX_INTERVAL_MS)\nallowedAuthors?: string[];              // @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) @MaxLength(100, { each: true });\n                                        // stored as JSON, '[]' = everyone\n```\n`RepoImportDto` (a class with `@ApiProperty` fields, per `.nax/rules/api-controllers.md`):\n```typescript\n{ id: string; fleetRepoId: string; syncMode: 'off' | 'polling'; pollingIntervalMs: number;\n  allowedAuthors: string[]; lastSyncedAt: string | null;\n  lastSync: { startedAt: string; completedAt: string | null; issuesSynced: number; issuesSkipped: number;\n              errorMessage: string | null } | null }   // the record's newest VcsSyncLog by startedAt\n```\nService seams: `list`, `create`, `requireRepo(projectId, repoId)`, `assertNoRecord(repoId)`.",
+      "acceptanceCriteria": [
+        "[integration] GET /projects/:slug/vcs/repo-imports as a member holding vcs.connection.read answers exactly the ids of the project's repo-bound records.",
+        "[integration] An entry of that answer carries lastSync equal to the RepoImportDto projection of its record's newest VcsSyncLog by startedAt, with non-null timestamps serialized as ISO 8601 strings.",
+        "[integration] POST /projects/:slug/vcs/repo-imports/:repoId with body {}, when no approval policy requires approval for vcs.connection.create, answers 201.",
+        "[integration] That call stores a record whose fleetRepoId is repoId.",
+        "[integration] A record created by POST /projects/:slug/vcs/repo-imports/:repoId has a null encryptedToken.",
+        "[integration] When the project's legacy record names the repo acme/app as ACME/App, the record POST /projects/:slug/vcs/repo-imports/:repoId creates for that repo has repoOwner ACME.",
+        "[integration] A record created by POST /projects/:slug/vcs/repo-imports/:repoId with body {} has syncMode polling.",
+        "[integration] A record created by POST /projects/:slug/vcs/repo-imports/:repoId with body {} has pollingIntervalMs equal to VCS_CFG.defaultPollingIntervalMs.",
+        "[integration] POST /projects/:slug/vcs/repo-imports/:repoId, when an approval policy requires approval for vcs.connection.create, answers 202.",
+        "[integration] POST /projects/:slug/vcs/repo-imports/:repoId for a repoId of another project, or for a nonexistent repo, while an approval policy requires approval for vcs.connection.create, answers 404 (not 202).",
+        "[integration] POST /projects/:slug/vcs/repo-imports/:repoId for a repo that already has a record answers 409.",
+        "[integration] POST /projects/:slug/vcs/repo-imports/:repoId with body { syncMode: 'webhook' }, or any syncMode outside off/polling, answers 400.",
+        "[integration] POST /projects/:slug/vcs/repo-imports/:repoId with body { pollingIntervalMs: 86400001 } or { pollingIntervalMs: 59999 } answers 400.",
+        "[integration] POST /projects/:slug/vcs/repo-imports/:repoId by a caller holding vcs.connection.read but not vcs.connection.create answers 403.",
+        "[integration] After POST /projects/:slug/vcs/repo-imports/:repoId creates a record, an audit entry with key vcs.connection.create exists for that record's id."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "api",
+        "security",
+        "permissions",
+        "approvals",
+        "audit"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "New approval-gated mutations and cross-project preflight/execution checks are access-control critical."
+      },
+      "contextFiles": [
+        "apps/api/src/vcs/vcs.controller.ts",
+        "apps/api/src/vcs/vcs-route.commands.ts",
+        "apps/api/src/vcs/vcs-connection.service.ts",
+        "apps/api/src/vcs/dto/create-vcs-connection.dto.ts",
+        "apps/api/test/integration/vcs/gated-vcs-sync-routes.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/vcs/dto/repo-import.dto.ts",
+        "apps/api/src/vcs/vcs-repo-import.service.ts",
+        "apps/api/src/vcs/vcs-repo-import.controller.ts",
+        "apps/api/test/integration/vcs/vcs-repo-import-routes.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/vcs/vcs.module.ts",
+          "reason": "registers `VcsRepoImportController` and `VcsRepoImportService`."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-route.commands.ts",
+          "reason": "registers the `repoImportCreate` command; existing commands unchanged."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": ".nax/rules/api-testing.md requires endpoint changes here: gains cases for the GET and POST repo-import routes; existing cases unchanged."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-route.commands.spec.ts",
+          "reason": "a test that enumerates registered commands or variants gains the new entries; existing entries unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Update and delete repo imports with commit-safe polling schedules",
+      "description": "**Goal** \u2014 Add pinned approval-gated update/delete operations and apply all polling schedule changes only after commit.\n\n**Motivation** \u2014 The same repo is entered twice with different credentials, and the UI never says which record a feature uses.\n\n**Approach** \u2014 PATCH /:repoId requires `vcs.connection.update`, `@ApprovalGated()`, `repoImportUpdate: 'rest:vcs.repo-import.update'`, answers 200 `RepoImportDto`. DELETE /:repoId requires `vcs.connection.delete`, `@ApprovalGated()`, `repoImportDelete: 'rest:vcs.repo-import.delete'`, answers 204.\n\nAfter the writing transaction commits, `POST` and `PATCH` call `VcsPollingService.refreshConnectionSchedule(id)` and `DELETE` calls `unschedulePolling(id)`. `VcsRepoImportService` injects `IVcsRepository`, `VcsPollingService`, `AuditRecorder` and `AfterCommitService`, and keeps its own private `refreshAfterCommit(connectionId)` with the same body as `VcsConnectionService.refreshAfterCommit` (that one is private), and `committedEffect` for the unschedule. Every write is wrapped in `audit.audited(...)` exactly as the legacy writes are: keys `vcs.connection.create`, `vcs.connection.update`, `vcs.connection.delete`, `resourceType: 'vcs-connection'`, the record id, the project id, and a summary naming the provider and `owner/name`. `PATCH` writes through `updateVcsConnectionById(id, projectId, data)` and `DELETE` through the new `deleteVcsConnectionById(id, projectId)`.\n\n**Project scoping.** Every `/:repoId` route resolves the target through `VcsRepoImportService.requireRepo(projectId, repoId)` (the `FleetRepo` of THIS project via `findProjectRepo`, else 404) and, for `PATCH`, `DELETE` and sync, `requireRecord(projectId, repoId)` (the repo-bound record whose `fleetRepoId` is `repoId` AND whose `projectId` is the project's, else 404); `POST` also calls `assertNoRecord(repoId)` (409). The controller calls these before `ApprovalRouteGate.run`, so a refused call opens no request. A record of another project is never read, written or synced through this project's routes.\n\n**Execution after approval.** The `PATCH`, `DELETE` and sync commands pin the record id the controller read (`connectionId` in the command input, as the legacy `ConnectionPinned` commands do). When the request executes, the command re-reads the record by `findVcsConnectionByRepoId(repoId)`; a missing record, one whose id differs from the pinned id (deleted and recreated), or one of another project answers 404 (`NotFoundAppException({}, 'vcs')`) and writes nothing.\n\nEvery gated route runs through `ApprovalRouteGate.run({ key, variant, projectId, input, redeem })` with a command registered in `VcsRouteCommands.onModuleInit`, exactly as the existing `/vcs` routes; a pending outcome throws `ApprovalPending` (202). The commands carry no secret, so none uses `redeem`: an approved request executes the call itself. No route needs the encryption key. `RepoImportSettingsDto` is shared with POST; every field is optional, and a `PATCH` changes only the fields it carries. Refuse webhook/other modes and intervals outside 60000..86400000 ms. Preserve null secrets, author serialization and untouched fields. Add update/delete command entries without removing legacy ones, and add endpoint.e2e.spec.ts cases.\n\n**Scope** \u2014 In: VcsRepoImportService.update/delete/requireRecord, PATCH/DELETE controllers and commands, audit, pinning/revalidation and create/update/delete schedule effects. Out: repo manual sync and its drift checks (US-008), legacy route/service removal (US-012). Webhook sync for repo-bound records, including GitLab repo webhooks: `syncMode: 'webhook'` is refused for them.\n\n**Interface** \u2014 `VcsRepoImportService.requireRecord(projectId, repoId)`; private `refreshAfterCommit(connectionId)`; `updateVcsConnectionById(id, projectId, data)`; `deleteVcsConnectionById(connectionId: string, projectId: string): Promise<boolean>`. Reuse `RepoImportSettingsDto` and `RepoImportDto` from US-006; command input pins `connectionId` alongside projectId/repoId/slug.",
+      "acceptanceCriteria": [
+        "[integration] PATCH /projects/:slug/vcs/repo-imports/:repoId with { allowedAuthors: ['alice'] } stores allowedAuthors equal to the JSON string '[\"alice\"]' on the repo's record.",
+        "[integration] PATCH /projects/:slug/vcs/repo-imports/:repoId with { syncMode: 'off' } stores syncMode off on the repo's record.",
+        "[integration] PATCH /projects/:slug/vcs/repo-imports/:repoId with { pollingIntervalMs: 59999 } or { pollingIntervalMs: 86400001 } answers 400.",
+        "[integration] PATCH /projects/:slug/vcs/repo-imports/:repoId for a repo of this project with no record answers 404.",
+        "[integration] PATCH /projects/other-slug/vcs/repo-imports/:repoId, where repoId and its record belong to a different project, while an approval policy requires approval for vcs.connection.update, answers 404 (not 202).",
+        "[integration] After a PATCH, an audit entry with key vcs.connection.update exists for the record's id.",
+        "[integration] DELETE /projects/:slug/vcs/repo-imports/:repoId answers 204 and the repo's record no longer exists.",
+        "[integration] After that delete, the project's legacy record still exists.",
+        "[integration] DELETE /projects/:slug/vcs/repo-imports/:repoId for a repo of this project with no record answers 404.",
+        "[integration] DELETE /projects/other-slug/vcs/repo-imports/:repoId, where repoId and its record belong to a different project, answers 404 and the record still exists.",
+        "[integration] After a DELETE, an audit entry with key vcs.connection.delete exists for the deleted record's id.",
+        "[unit] VcsRepoImportService.create, run inside a transaction, calls VcsPollingService.refreshConnectionSchedule with the new record's id only after that transaction commits.",
+        "[unit] VcsRepoImportService.update, run inside a transaction, calls VcsPollingService.refreshConnectionSchedule with the record's id only after that transaction commits.",
+        "[unit] VcsRepoImportService.delete calls VcsPollingService.unschedulePolling with the deleted record's id after the transaction commits.",
+        "[integration] An approved PATCH or DELETE whose pinned record was deleted, or deleted and recreated, before it executes answers 404, writes nothing, and leaves any replacement record (and its syncMode) unchanged."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "api",
+        "security",
+        "approvals",
+        "transactions",
+        "polling"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Approval record pinning, scoped mutation and post-commit scheduling cross transaction and access-control boundaries."
+      },
+      "contextFiles": [
+        "apps/api/src/vcs/vcs-polling.service.ts",
+        "apps/api/src/vcs/vcs-connection.service.ts",
+        "apps/api/src/vcs/vcs-repo-import.service.ts",
+        "apps/api/src/vcs/vcs-repo-import.controller.ts",
+        "apps/api/src/vcs/vcs-route.commands.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/vcs/vcs-repo-import.service.spec.ts",
+        "apps/api/test/integration/vcs/vcs-repo-import-update-delete.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/vcs/vcs-route.commands.ts",
+          "reason": "registers the `repoImportUpdate` and `repoImportDelete` commands; existing commands unchanged."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-route.commands.spec.ts",
+          "reason": "a test that enumerates registered commands or variants gains the new entries; existing entries unchanged."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "gains cases for the PATCH and DELETE repo-import routes; existing cases unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Run approval-safe manual sync for a repository import",
+      "description": "**Goal** \u2014 Add Sync now for a pinned repo-bound import using immediate/deferred sync flows and regenerate the API contract.\n\n**Motivation** \u2014 `VcsConnection.projectId` is `@unique`, so a project with two repos can import issues from only one, and only through a PAT that koda cannot verify or rotate the way it does App and GitLab repo credentials.\n\n**Approach** \u2014 POST /:repoId/sync requires `vcs.sync.all`, `@ApprovalGated()`, `repoImportSync: 'rest:vcs.repo-import.sync'`, answers 200 `SyncResultDto`. Every gated route runs through `ApprovalRouteGate.run({ key, variant, projectId, input, redeem })` with a command registered in `VcsRouteCommands.onModuleInit`, exactly as the existing `/vcs` routes; a pending outcome throws `ApprovalPending` (202). The commands carry no secret, so none uses `redeem`: an approved request executes the call itself. No route needs the encryption key.\n\n**Sync.** The `repoImportSync` command's `run` is `VcsManualSync.syncAllForRepo(slug, repoId, connectionId)` (an immediate import, as `syncAll` is for the legacy route) and its `prepare` is `VcsManualSync.prepareSyncAllForRepo(slug, repoId, connectionId)` (the deferred import, as `prepareSyncAll`). Both read the record through the new `VcsConnectionService.getRepoRecord(projectId, repoId, connectionId)` (the pinned record of that project, else `NotFoundAppException`), so `VcsManualSync` gains no collaborator. `syncAllForRepo` writes one `VcsSyncLog` (`syncType` `manual`, its counts) and sets the record's `lastSyncedAt`, so Sync now updates the last sync the Repositories page shows.\n`prepareSyncAllForRepo` is the same flow as `prepareSyncAll` (fetch through the resolver, filter by `allowedAuthors`, deferred isolated import with per-write revalidation), with the target being the repo-bound record of `repoId`, re-read for revalidation by `findVcsConnectionByRepoId(repoId, { lock: true })`. Tests stub the forge by overriding `VcsCredentialResolver` (`providerFor` answers a fake `IVcsProvider` whose `fetchIssues` answers the issues under test).\n\n**Project scoping.** Every `/:repoId` route resolves the target through `VcsRepoImportService.requireRepo(projectId, repoId)` (the `FleetRepo` of THIS project via `findProjectRepo`, else 404) and, for `PATCH`, `DELETE` and sync, `requireRecord(projectId, repoId)` (the repo-bound record whose `fleetRepoId` is `repoId` AND whose `projectId` is the project's, else 404). The controller calls these before `ApprovalRouteGate.run`, so a refused call opens no request. A record of another project is never read, written or synced through this project's routes.\n\n**Execution after approval.** The `PATCH`, `DELETE` and sync commands pin the record id the controller read (`connectionId` in the command input, as the legacy `ConnectionPinned` commands do). When the request executes, the command re-reads the record by `findVcsConnectionByRepoId(repoId)`; a missing record, one whose id differs from the pinned id (deleted and recreated), or one of another project answers 404 (`NotFoundAppException({}, 'vcs')`) and writes nothing.\n\nPreserve existing manual legacy routes, deferred import transaction order, per-write author revalidation and VcsTargetDriftError stopping behavior. The per-write revalidation callback rejects with VcsTargetDriftError on author drift; with isolate: true, the existing VcsSyncService.syncIssues catches that error to stop the pass and report stopped, rather than making the outer prepared closure reject after commit. Keep the existing project-scoped syncAll(slug) target legacy-only even when repo-bound records exist. Keep VcsManualSync's constructor unchanged: new target access goes through VcsConnectionService. Use the three-argument pinned signatures above, as required by the ACs. Extend endpoint.e2e.spec.ts, command enumerations and approvals/approval-openapi.contract.spec.ts: add all four repo-import gated operations, count 164 -> 168, and add none to REDEEM_OPERATIONS. Run `bun run generate` from the repo root to regenerate openapi.json and downstream CLI artifacts, never hand-edit generated files; API type-check is the static gate.\n\n**Scope** \u2014 In: sync controller/command, VcsManualSync immediate/deferred repo methods, VcsConnectionService.getRepoRecord, logs/cursor, author filtering/drift tests and generated contracts. Out: UI switch/dialog (US-009/010), legacy route removal (US-012), per-issue import for repo-bound records or new resolver collaborators in VcsManualSync.\n\n**Interface** \u2014 `VcsManualSync.syncAllForRepo(slug, repoId, connectionId)`; `VcsManualSync.prepareSyncAllForRepo(slug, repoId, connectionId)`; `VcsConnectionService.getRepoRecord(projectId, repoId, connectionId)`; `findVcsConnectionByRepoId(fleetRepoId: string, options?: { lock: boolean }): Promise<VcsConnectionDomain | null>`. Immediate route returns `SyncResultDto`; prepare returns the existing deferred-import closure contract.",
+      "acceptanceCriteria": [
+        "[integration] POST /projects/:slug/vcs/repo-imports/:repoId/sync for a repo of this project with no record answers 404.",
+        "[integration] POST /projects/other-slug/vcs/repo-imports/:repoId/sync, where repoId and its record belong to a different project, while an approval policy requires approval for vcs.sync.all, answers 404 (not 202).",
+        "[unit] VcsManualSync.syncAllForRepo(slug, repoId, connectionId) calls VcsCredentialResolver.providerFor with the repo-bound record of repoId and 'read'.",
+        "[unit] VcsManualSync.prepareSyncAllForRepo(slug, repoId, connectionId) calls VcsCredentialResolver.providerFor with the repo-bound record of repoId and 'read'.",
+        "[unit] prepareSyncAllForRepo(slug, repoId, connectionId) with VCS_CFG.encryptionKey unset still calls VcsCredentialResolver.providerFor.",
+        "[unit] The import prepareSyncAllForRepo prepares passes to VcsSyncService.syncIssues only the fetched issues whose authorLogin is in the record's allowedAuthors.",
+        "[unit] The per-write revalidation callback used by the deferred import prepared by prepareSyncAllForRepo rejects with a VcsTargetDriftError when findVcsConnectionByRepoId(repoId, { lock: true }) answers a record whose allowedAuthors differ from the captured one, stopping the deferred isolated import.",
+        "[integration] POST /projects/:slug/vcs/repo-imports/:repoId/sync, when no approval policy requires approval for vcs.sync.all and VcsCredentialResolver is overridden to answer a provider whose fetchIssues answers one issue numbered 5, creates one ticket whose externalVcsId is <record repoOwner>/<record repoName>#5.",
+        "[integration] That sync writes one VcsSyncLog for the record with syncType manual and issuesSynced 1.",
+        "[unit] VcsConnectionService.getRepoRecord(projectId, repoId, connectionId) rejects with a NotFoundAppException when the repo's record has an id other than connectionId.",
+        "[integration] An approved repoImportSync whose pinned record was deleted before execution answers 404 without importing a ticket.",
+        "[integration] An approved repoImportSync whose pinned record was deleted and recreated before execution answers 404 without importing a ticket through the replacement record.",
+        "[unit] When a project has both legacy and repo-bound records, VcsManualSync.syncAll(slug) passes the legacy record to VcsSyncService.fullSync, preserving the existing project-scoped sync target."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "api",
+        "security",
+        "sync",
+        "approvals",
+        "openapi"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Repo targets extend the existing immediate/deferred import algorithm across controller, commands and services; approval pinning and authenticated per-write revalidation require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/vcs/vcs-manual-sync.service.ts",
+        "apps/api/src/vcs/vcs-sync.service.ts",
+        "apps/api/src/vcs/vcs-repo-import.controller.ts",
+        "apps/api/src/vcs/vcs-route.commands.ts",
+        "apps/api/test/integration/vcs/gated-vcs-sync-routes.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/vcs/vcs-manual-sync.repo.spec.ts",
+        "apps/api/test/integration/vcs/vcs-repo-import-sync.integration.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/vcs/vcs-route.commands.ts",
+          "reason": "registers the `repoImportSync` command; existing commands unchanged."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-route.commands.spec.ts",
+          "reason": "a test that enumerates registered commands or variants gains the new entry; existing entries unchanged."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "gains a case for the repo-import sync route; existing cases unchanged."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "its closed `gatedOperations` list (asserted `toHaveLength(164)`) gains ['post', '/api/projects/{slug}/vcs/repo-imports/{repoId}'], ['patch', '/api/projects/{slug}/vcs/repo-imports/{repoId}'], ['delete', '/api/projects/{slug}/vcs/repo-imports/{repoId}'] and ['post', '/api/projects/{slug}/vcs/repo-imports/{repoId}/sync'], and the count becomes 168; none joins `REDEEM_OPERATIONS` (no command redeems)."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` from the repo root to add the repo-import routes and DTO schemas; never edited by hand."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-manual-sync.service.spec.ts",
+          "reason": "builds `VcsManualSync` by hand (around line 38); its constructor is unchanged, and only fixtures for the `VcsConnectionService` double may gain `getRepoRecord`; assertions stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-connection.service.ts",
+          "reason": "gains `getRepoRecord(projectId, repoId, connectionId)`."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "Toggle repository issue imports from the Repositories page",
+      "description": "**Goal** \u2014 Add the repo import composable, shared web type and permission-aware Issue import switches to each repository row.\n\n**Motivation** \u2014 The same repo is entered twice with different credentials, and the UI never says which record a feature uses.\n\n**Approach** \u2014 `useRepoImports(projectSlug: () => string)` (`apps/web/composables/useRepoImports.ts`): `imports` ref keyed by `fleetRepoId`, `load()` (`GET /projects/:slug/vcs/repo-imports`), `create(repoId, body)`, `update(repoId, body)` and `sync(repoId)`, each calling the matching route through `useApi().$api` and `apiPath`. Turning the switch off is a `PATCH { syncMode: 'off' }`; the web never calls `DELETE /:repoId`.\n\n`pages/[project]/repos.vue` gains an **Issue import** column, shown only when the caller holds project `vcs.connection.read`. Each row shows a `Switch` (aria-label `vcs.repoImport.switchLabel` with the repo's `owner/name`), checked when the repo has a record whose `syncMode` is `polling`. Turning the switch on calls `create` when the repo has no record and `update { syncMode: 'polling' }` when its record is `off`. Gate the switch on `vcs.connection.create` without a record and `vcs.connection.update` with a record, following `.nax/rules/web.md` (gate a control on the key its route requires). Do not load imports without vcs.connection.read. Keep the existing repository list, add, dispatch links and load-more behavior unchanged.\n\nFailure handling: Web: imports GET fails \u2014 the Issue import column shows `vcs.repoImport.loadFailed` per row; switches disabled. Web: a create/update/sync answers a pending approval \u2014 toast `vcs.repoImport.pending`; local state unchanged. Web: a create/update/sync rejects \u2014 toast `vcs.repoImport.failed`; the switch returns to its previous state. Use `pendingApproval(result, permissionKey)` (`apps/web/lib/approval-requests.ts:245`) rather than treating an unwrapped HTTP 202 as a successful RepoImport; create uses vcs.connection.create, update vcs.connection.update and sync vcs.sync.all. Mutations update shared state only on actual success. The page owns a single useRepoImports instance for switches and the later settings dialog. Add `RepoImport` to lib/fleet-types.ts and `vcs.repoImport.*` keys in both en.json and zh.json without changing existing keys. Existing project-repos-page.spec.ts API fixtures must distinguish import GET or alias-stub the explicitly imported composable through mountSfc; every existing assertion stays.\n\n**Scope** \u2014 In: useRepoImports load/create/update/sync API methods and keyed state, web type, switch column, permission/pending/error behavior and locales. Out: Settings dialog, last-sync/error display and Sync now control (US-010), legacy Settings/dashboard changes (US-011). Editing a repo's import from the admin `/admin/fleet/repos` page or the repo config page.\n\n**Interface** \u2014 `useRepoImports(projectSlug: () => string)` exposes `imports`, `load()`, `create(repoId, body)`, `update(repoId, body)`, `sync(repoId)`. The API's `RepoImportDto` shape is mirrored as `RepoImport`:\n```typescript\n{ id: string; fleetRepoId: string; syncMode: 'off' | 'polling'; pollingIntervalMs: number;\n  allowedAuthors: string[]; lastSyncedAt: string | null;\n  lastSync: { startedAt: string; completedAt: string | null; issuesSynced: number; issuesSkipped: number;\n              errorMessage: string | null } | null }   // the record's newest VcsSyncLog by startedAt\n```",
+      "acceptanceCriteria": [
+        "[unit] useRepoImports(() => 'demo').load() issues GET /projects/demo/vcs/repo-imports.",
+        "[unit] Without vcs.connection.read, the Repositories page issues no GET \u2026/vcs/repo-imports.",
+        "[unit] With vcs.connection.read held, a repo whose record has syncMode polling renders its Issue import switch checked.",
+        "[unit] A repo whose record has syncMode off renders its switch unchecked.",
+        "[unit] Turning on the switch of a repo without a record calls useRepoImports().create with that repo's id and { syncMode: 'polling' }.",
+        "[unit] Turning on the switch of a repo whose record is off calls useRepoImports().update with that repo's id and { syncMode: 'polling' }.",
+        "[unit] Turning off the switch of a repo whose record polls calls useRepoImports().update with that repo's id and { syncMode: 'off' }.",
+        "[unit] The switch of a repo without a record is disabled when the caller lacks vcs.connection.create.",
+        "[unit] The switch of a repo with a record is disabled when the caller lacks vcs.connection.update.",
+        "[unit] When create answers a pending approval for vcs.connection.create (as pendingApproval reads it), the page shows the vcs.repoImport.pending toast and the imports ref stays unchanged.",
+        "[unit] When update rejects for a polling record whose switch was turned off, the switch returns to checked; when create rejects while enabling a repo with no record, that switch returns to unchecked.",
+        "[unit] When create or update rejects, the page shows the vcs.repoImport.failed toast.",
+        "[unit] When the imports GET rejects, each repo row shows the vcs.repoImport.loadFailed text.",
+        "[unit] When the imports GET rejects, each repo row's switch is disabled.",
+        "[unit] When update answers a pending approval for vcs.connection.update, the page shows the vcs.repoImport.pending toast and the imports ref stays unchanged."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "web",
+        "permissions",
+        "approvals",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "One composable and table column reuse existing API, state and approval helpers across five production files; permission-key gating requires the security override."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/repos.vue",
+        "apps/web/composables/useProjectRepos.ts",
+        "apps/web/lib/approval-requests.ts",
+        "apps/web/tests/pages/project-repos-page.spec.ts",
+        "apps/web/tests/helpers/mount-sfc.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useRepoImports.ts",
+        "apps/web/tests/pages/project-repos-import.spec.ts",
+        "apps/web/tests/composables/useRepoImports.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When the project slug changes while an imports GET is pending, the previous project's late response does not populate the new project's imports."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/repos.vue",
+          "reason": "gains the Issue import column and its switch."
+        },
+        {
+          "path": "apps/web/lib/fleet-types.ts",
+          "reason": "adds the `RepoImport` type."
+        },
+        {
+          "path": "apps/web/tests/pages/project-repos-page.spec.ts",
+          "reason": "its `$api.get` mock answers the repos page for any URL; only fixture wiring may change so `useRepoImports` is stubbed through `mountSfc`'s `alias` (or the GET \u2026/vcs/repo-imports route answers []); every existing assertion stays."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds `vcs.repoImport.*` keys; no existing key changes."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds `vcs.repoImport.*` keys; no existing key changes."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "Configure repo imports and display Sync now results",
+      "description": "**Goal** \u2014 Add the schema-validated import settings dialog, permission-gated Sync now and per-repo sync feedback.\n\n**Motivation** \u2014 The same repo is entered twice with different credentials, and the UI never says which record a feature uses.\n\n**Approach** \u2014 A **Settings** button opening `components/fleet/RepoImportDialog.vue` (interval in minutes and a comma-separated author list, validated with vee-validate and a zod schema as `.nax/rules/web.md` requires; interval 1 to 1440 minutes). The dialog (auto-registered and stubbed as `FleetRepoImportDialog`) takes props `open` (`v-model:open`), `record: RepoImport | null` and `repoLabel: string`, calls no API, and emits `submit({ pollingIntervalMs, allowedAuthors })` on a valid save; the page calls `create` (no record) or `update` (record) of its one `useRepoImports` instance, so the column and the dialog share that state; a **Sync now** button when a record exists and the caller holds `vcs.sync.all`; the **Settings** button only for callers holding `vcs.connection.update` (or `vcs.connection.create` when the repo has no record), following `.nax/rules/web.md` (gate a control on the key its route requires).\n\nShow the record's last sync time or `vcs.repoImport.never`; and `lastSync.errorMessage` when set. Keep forge error text interpolation-only. A valid dialog save trims/splits comma-separated authors and converts minutes to milliseconds; 15 minutes with alice, bob emits 900000 and ['alice', 'bob']. Validate the documented 1..1440 minute bounds with translated messages and no submit on invalid input, using existing form patterns from SettingsVcsCard.\n\nWeb: a create/update/sync answers a pending approval \u2014 toast `vcs.repoImport.pending`; local state unchanged. Web: a create/update/sync rejects \u2014 toast `vcs.repoImport.failed`; the switch returns to its previous state. Sync now calls `useRepoImports().sync(repoId)` and refreshes shared display on successful completion; recognize pendingApproval using vcs.sync.all. Dialog submission reuses the existing composable create/update handling and permission keys rather than adding another API client or separate row cache. Add dialog/sync locale keys under vcs.repoImport in en.json and zh.json. Existing project-repos-page.spec.ts may adjust dialog component fixture wiring only; every existing assertion stays.\n\n**Scope** \u2014 In: pure emitting dialog, row Settings/Sync now controls, last-sync/error display, shared composable integration and locale/test additions. Out: import API implementation (US-006..008), switch foundation (US-009), legacy Settings/PAT retirement (US-011..013). Editing a repo's import from the admin `/admin/fleet/repos` page or the repo config page.\n\n**Interface** \u2014 Props `open` (`v-model:open`), `record: RepoImport | null`, `repoLabel: string`; emits `submit({ pollingIntervalMs, allowedAuthors })`. Page uses `useRepoImports().create(repoId, body)`, `.update(repoId, body)` and `.sync(repoId)` from its one existing instance, and stubs the component as `FleetRepoImportDialog` in mountSfc tests.",
+      "acceptanceCriteria": [
+        "[unit] Sync now on a repo with a record, for a caller holding vcs.sync.all, calls useRepoImports().sync with that repo's id.",
+        "[unit] A caller lacking vcs.sync.all sees no Sync now button.",
+        "[unit] When sync rejects, the page shows the vcs.repoImport.failed toast.",
+        "[unit] When sync answers a pending approval for vcs.sync.all, the page shows the vcs.repoImport.pending toast.",
+        "[unit] A record whose lastSync.errorMessage is app_permissions_insufficient renders that text in its repo row.",
+        "[unit] A record whose lastSyncedAt is null renders the vcs.repoImport.never text in its repo row.",
+        "[unit] On a repo with a record, a caller lacking vcs.connection.update sees no Settings button.",
+        "[unit] RepoImportDialog saved with interval 15 minutes and authors alice, bob emits submit with { pollingIntervalMs: 900000, allowedAuthors: ['alice', 'bob'] }.",
+        "[unit] RepoImportDialog saved with an interval of 0 minutes shows a validation message.",
+        "[unit] RepoImportDialog saved with an interval of 0 minutes emits no submit.",
+        "[unit] When FleetRepoImportDialog emits submit with { pollingIntervalMs: 900000, allowedAuthors: ['alice'] } for a repo with a record, the page calls useRepoImports().update with that repo's id and that body.",
+        "[unit] When FleetRepoImportDialog emits submit for a repo without a record, the page calls useRepoImports().create with that repo's id and the emitted body.",
+        "[unit] When sync answers a pending approval for vcs.sync.all, the imports ref remains unchanged.",
+        "[unit] When sync rejects, the repo's Issue import switch retains its previous checked state."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "web",
+        "permissions",
+        "forms",
+        "sync",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A schema-backed emitting dialog and row controls reuse the existing shared composable and form conventions; permission and approval checks require strict security TDD."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/repos.vue",
+        "apps/web/composables/useRepoImports.ts",
+        "apps/web/components/SettingsVcsCard.vue",
+        "apps/web/tests/helpers/mount-sfc.ts",
+        "apps/web/lib/approval-requests.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/fleet/RepoImportDialog.vue",
+        "apps/web/tests/components/repo-import-dialog.spec.ts",
+        "apps/web/tests/pages/project-repos-import-sync.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/repos.vue",
+          "reason": "each Issue import cell gains the Settings and Sync now buttons, the last sync time and the last sync error."
+        },
+        {
+          "path": "apps/web/tests/pages/project-repos-page.spec.ts",
+          "reason": "only fixture wiring may change so the dialog component resolves under `mountSfc`; every existing assertion stays."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds the dialog and sync keys under `vcs.repoImport`; no existing key changes."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds the dialog and sync keys under `vcs.repoImport`; no existing key changes."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-011",
+      "title": "Replace the PAT editor with a read-only legacy view",
+      "description": "**Goal** \u2014 Retire the web PAT form and show legacy import controls only where a legacy record still exists.\n\n**Motivation** \u2014 Fleet PR state already moved off the PAT (`FleetPrStateRefresher` reads PRs through the App or the repo's GitLab token), so the PAT is the last credential a project must paste by hand.\n\n**Approach** \u2014 Settings \u2192 VCS Integration (`components/SettingsVcsCard.vue`) becomes read-only: with no legacy record it says `vcs.legacy.none` and links to `/<slug>/repos`; with one it shows provider, `owner/name`, sync mode and last sync, the note `vcs.legacy.moved` with the same link, and a **Delete** button for callers holding `vcs.connection.delete`.\n\nThe project dashboard (`pages/[project]/index.vue`) reads `GET /projects/:slug/vcs` once per slug and renders the Import issue button and `ImportIssueDialog` only when it answers a legacy record; a 404 (no legacy record), a 403 or any failure hides the button.\n\n`SettingsVcsCard.vue` target: props `connection: VcsConnection | null`, emits `changed`. No form, no POST or PATCH to `/projects/:slug/vcs`, no rotate, test or sync buttons. Remove the one-time webhook secret panel and the `revealed` listener from `pages/[project]/settings.vue`; the VCS tab still renders SettingsVcsCard with the fetched legacy record. Use `useConfirm`-style confirmation for Delete, never native confirm. A declined confirmation sends no DELETE; a resolved successful DELETE emits changed; a pending approval identified by pendingApproval(result, 'vcs.connection.delete') emits no changed. Keep legacy GET/DELETE endpoints and other backend legacy routes intact. Add keys under vcs.legacy in both locales; existing vcs.* keys stay.\n\nRemove obsolete PAT-specific web tests only: settings-vcs-card-copy.spec.ts (move its surviving repos-link invariant into settings-vcs-legacy.spec.ts), settings-vcs-card-rotate-confirm.spec.ts and settings-vcs-webhook-secret.spec.ts. Remove the settings sync-pr assertion from web-gap-ops.spec.ts and only AC2 field-source tests from settings-vcs-tab.spec.ts, retaining AC1 tab coverage. In vcs-integration-settings.e2e.spec.ts delete PAT form cases AC2a-AC8a, keep AC1a/AC1b and change AC1c to vcs.legacy.none. In settings-project-vcs-sync-pr.e2e.spec.ts delete only the removed Sync PR button case, keeping project-settings PATCH. board-layout.spec.ts keeps its Import Issue assertion by supplying a legacy-record GET fixture. Add behavioral legacy-card and dashboard visibility tests using mountSfc, preserving surviving settings and board assertions.\n\n**Scope** \u2014 In: read-only card, confirmation/permission/pending-safe legacy deletion, Settings secret UI removal, dashboard legacy-record gating, locales and obsolete form-test migration. Out: deleting API create/update (US-012), CLI commands (US-013), removing legacy GET/DELETE/test/rotate/sync/webhook APIs. A per-issue import (\"Import issue #N\") for repo-bound records: the project dashboard's Import issue button shows only when the project has a legacy record (it calls the legacy `/vcs/sync/:issueNumber` route). Removing the now-unused `vcs.*` web i18n keys of the old form: `vcs-complete-i18n.spec.ts` pins them; a later cleanup may drop them.\n\n**Interface** \u2014 `SettingsVcsCard` props `connection: VcsConnection | null`, emits `changed`; `GET /projects/:slug/vcs` is legacy-only and `DELETE /projects/:slug/vcs` retains its existing approval gate. Link destination is `/<slug>/repos`.",
+      "acceptanceCriteria": [
+        "[unit] SettingsVcsCard with connection null renders a link to /demo/repos.",
+        "[unit] SettingsVcsCard with a legacy connection renders its repoOwner/repoName.",
+        "[unit] SettingsVcsCard with a legacy connection renders the vcs.legacy.moved note with a link to /demo/repos.",
+        "[unit] SettingsVcsCard with a legacy connection renders no input element.",
+        "[unit] SettingsVcsCard renders the Delete button when the caller holds vcs.connection.delete.",
+        "[unit] SettingsVcsCard renders no Delete button when the caller lacks vcs.connection.delete.",
+        "[unit] Confirming Delete sends DELETE /projects/demo/vcs.",
+        "[unit] After the confirmed delete resolves with an executed deletion rather than a pending approval, SettingsVcsCard emits changed.",
+        "[unit] Declining the Delete confirmation sends no request.",
+        "[unit] When the delete answers a pending approval for vcs.connection.delete, SettingsVcsCard emits no changed.",
+        "[unit] The settings page mounted with a fetched legacy connection passes that connection to SettingsVcsCard.",
+        "[unit] The settings page renders no webhook secret panel.",
+        "[unit] The project dashboard renders no Import issue button when GET /projects/demo/vcs answers 404.",
+        "[unit] The project dashboard renders the Import issue button when GET /projects/demo/vcs answers a legacy record.",
+        "[unit] The project dashboard renders no Import issue button when GET /projects/demo/vcs answers 403 or fails for any other reason."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "web",
+        "legacy",
+        "permissions",
+        "credentials",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-010"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A read-only card replaces existing form logic and two pages reuse legacy GET/delete patterns; credential UI retirement and destructive-action permissions require the security override."
+      },
+      "contextFiles": [
+        "apps/web/components/SettingsVcsCard.vue",
+        "apps/web/pages/[project]/settings.vue",
+        "apps/web/pages/[project]/index.vue",
+        "apps/web/composables/usePermissions.ts",
+        "apps/web/tests/helpers/mount-sfc.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/settings-vcs-legacy.spec.ts",
+        "apps/web/tests/pages/project-dashboard-import-issue.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/SettingsVcsCard.vue",
+          "reason": "rewritten to the read-only legacy view."
+        },
+        {
+          "path": "apps/web/pages/[project]/settings.vue",
+          "reason": "drops the one-time webhook secret panel and the `revealed` listener; the VCS tab still renders `SettingsVcsCard` with the fetched legacy record."
+        },
+        {
+          "path": "apps/web/tests/components/settings-vcs-card-copy.spec.ts",
+          "reason": "every test pins the PAT form (field layout, interval minutes, save payloads, Sync buttons); the file is deleted, and its one surviving invariant (a note links to the repos page) is covered by settings-vcs-legacy.spec.ts."
+        },
+        {
+          "path": "apps/web/tests/components/settings-vcs-card-rotate-confirm.spec.ts",
+          "reason": "pins the rotate confirm dialog, which the read-only view no longer has; the file is deleted."
+        },
+        {
+          "path": "apps/web/tests/pages/settings-vcs-webhook-secret.spec.ts",
+          "reason": "pins the GitLab provider option, webhook gating and the one-time secret panel, all removed with the form; the file is deleted."
+        },
+        {
+          "path": "apps/web/tests/openapi/web-gap-ops.spec.ts",
+          "reason": "the test \"settings page uses VCS sync-pr endpoint\" expects the settings page or the card to call the sync-pr route, which the read-only view no longer does; that test is deleted, the rest stay."
+        },
+        {
+          "path": "apps/web/tests/pages/settings-vcs-tab.spec.ts",
+          "reason": "AC2's tests read the source for provider, owner, repo, token, sync mode, interval and authors inputs; those tests are deleted, AC1's tests (the settings page has a VCS Integration tab) stay."
+        },
+        {
+          "path": "apps/web/tests/e2e/vcs-integration-settings.e2e.spec.ts",
+          "reason": "AC2a-AC8a drive the PAT form (fields, POST, PATCH, test, sync) and are deleted; AC1a and AC1b stay; AC1c's expectation changes from the form to the read-only view's `vcs.legacy.none` text."
+        },
+        {
+          "path": "apps/web/tests/e2e/settings-project-vcs-sync-pr.e2e.spec.ts",
+          "reason": "\"settings VCS Sync PR sends POST /projects/:slug/vcs/sync-pr\" clicks a button the read-only view no longer has and is deleted; the project-settings PATCH test stays."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds `vcs.legacy.*` keys; no existing key changes."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds `vcs.legacy.*` keys; no existing key changes."
+        },
+        {
+          "path": "apps/web/pages/[project]/index.vue",
+          "reason": "renders the Import issue button and its dialog only when the project's connection GET (the GET /projects/:slug/vcs route) answers a legacy record."
+        },
+        {
+          "path": "apps/web/tests/components/board-layout.spec.ts",
+          "reason": "AC-1 mounts the project page and finds the Import Issue button (around lines 94-97); its `$api`/`useAsyncData` fixture now answers a legacy record for the connection GET (the GET /projects/:slug/vcs route) so the button renders; assertions stay."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-012",
+      "title": "Remove legacy PAT create and update API operations",
+      "description": "**Goal** \u2014 Delete the retired PAT creation/editing API while preserving all remaining legacy endpoints and fixtures.\n\n**Motivation** \u2014 Fleet PR state already moved off the PAT (`FleetPrStateRefresher` reads PRs through the App or the repo's GitLab token), so the PAT is the last credential a project must paste by hand.\n\n**Approach** \u2014 Deletion and caller migration only: removes `POST` and `PATCH /projects/:slug/vcs` from `VcsController`, the legacy `create` / `update` route commands and variants, `CreateVcsConnectionDto`, `UpdateVcsConnectionDto` and their spec, and `VcsConnectionService.create` / `update`; tests that seeded connections through those routes or methods seed through `seedVcsConnection` instead. The `vcs.connection.create` and `vcs.connection.update` permission keys stay (the repo-import routes use them). Regenerates `openapi.json`.\n\nThe legacy `GET`, `DELETE`, `test`, `webhook-secret/rotate`, `sync`, `sync/:issueNumber` and `sync-pr` routes under `/projects/:slug/vcs`, the `vcs-webhook` route, and the legacy record type itself keep serving legacy records. Do not replace this deletion with hidden routes or new PAT compatibility endpoints. Remove create/update-only tests from vcs.controller.spec.ts, vcs-route.commands.spec.ts and vcs-connection.service.spec.ts while retaining GET/DELETE/test/rotate/sync cases. Remove create/update integration/audit/gating cases and migrate surviving fixtures to seedVcsConnection in VCS controller/service, audit merge/connections, gated sync/PR/secret, merge-step, webhook-secret, webhook route and endpoint tests. Replace any test-database.ts references to removed DTOs/methods without changing database behavior. Legacy DELETE/GET regressions must use the seed helper and continue to omit tokens from responses.\n\nRegenerate openapi.json using `bun run generate` from the repo root to drop the two routes and DTO schemas, never edited by hand. In approvals/approval-openapi.contract.spec.ts, ['post', '/api/projects/{slug}/vcs'] and ['patch', '/api/projects/{slug}/vcs'] leave both gatedOperations and REDEEM_OPERATIONS, and the gatedOperations count becomes 166. Keep all four repo-import operations and unchanged permission keys. Verification note: removal is verified by bun run type-check and bun run lint in apps/api (no reference to the removed symbols compiles) and by the regenerated openapi.json; these are static gates, not extra ACs.\n\n**Scope** \u2014 In: deletion of legacy create/update routes, commands, DTOs and service methods, migration of remaining test seed callers and generated contract. Out: remaining legacy APIs, repo-import APIs (US-006..008), web changes already completed (US-011), CLI command removal (US-013). Removing the legacy `GET`, `DELETE`, `test`, `webhook-secret/rotate`, `sync`, `sync/:issueNumber` and `sync-pr` routes under `/projects/:slug/vcs`, the `vcs-webhook` route, or the legacy record type itself: they keep serving legacy records. Changing the permission catalog or role matrix: the routes reuse the existing `vcs.connection.*` and `vcs.sync.all` keys.\n\n**Interface** \u2014 Removed symbols: `VcsController.createConnection`, `VcsController.updateConnection`, `VCS_ROUTE_VARIANTS.create`, `VCS_ROUTE_VARIANTS.update`, `CreateVcsConnectionDto`, `UpdateVcsConnectionDto`, `VcsConnectionService.create`, `VcsConnectionService.update`. Remaining test fixtures call `seedVcsConnection(prisma, data)` introduced in US-001; it inserts one VcsConnection row directly (legacy when fleetRepoId is absent) and answers it.",
+      "acceptanceCriteria": [
+        "[integration] DELETE /projects/:slug/vcs deletes a legacy record seeded through seedVcsConnection.",
+        "[integration] GET /projects/:slug/vcs answers the legacy record seeded through seedVcsConnection, without its token.",
+        "[integration] GET /projects/:slug/vcs by a member holding vcs.connection.read answers 404 when the project has only repo-bound records and no legacy record."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "api",
+        "legacy",
+        "credentials",
+        "openapi",
+        "deletion"
+      ],
+      "dependencies": [
+        "US-011"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Credential-route retirement changes the authenticated API surface and many approval/audit fixtures while preserving legacy consumers."
+      },
+      "contextFiles": [
+        "apps/api/src/vcs/vcs.controller.ts",
+        "apps/api/src/vcs/vcs-route.commands.ts",
+        "apps/api/src/vcs/vcs-connection.service.ts",
+        "apps/api/test/helpers/seed-vcs-connection.ts",
+        "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/vcs/vcs.controller.ts",
+          "reason": "`createConnection` and `updateConnection` are removed."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-route.commands.ts",
+          "reason": "the legacy `create` and `update` commands and variants are removed."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-connection.service.ts",
+          "reason": "`create` and `update` are removed."
+        },
+        {
+          "path": "apps/api/src/vcs/dto/create-vcs-connection.dto.ts",
+          "reason": "deleted."
+        },
+        {
+          "path": "apps/api/src/vcs/dto/update-vcs-connection.dto.ts",
+          "reason": "deleted."
+        },
+        {
+          "path": "apps/api/src/vcs/dto/vcs-connection.dto.spec.ts",
+          "reason": "validates the two deleted DTOs; deleted."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs.controller.spec.ts",
+          "reason": "the create and update route tests are deleted; the GET, DELETE, test, rotate and sync tests stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-route.commands.spec.ts",
+          "reason": "the legacy create and update command tests are deleted; the rest stay."
+        },
+        {
+          "path": "apps/api/src/vcs/vcs-connection.service.spec.ts",
+          "reason": "the `create` and `update` tests (including \"throws CONFLICT when connection already exists\") are deleted; the rest stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-connection.service.spec.ts",
+          "reason": "`create`/`update` cases are deleted; fixtures for the remaining cases seed through `seedVcsConnection`."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-controller.spec.ts",
+          "reason": "create/update route cases are deleted; remaining cases seed through `seedVcsConnection`."
+        },
+        {
+          "path": "apps/api/test/integration/audit/audit-vcs-connections.integration.spec.ts",
+          "reason": "audit cases for create and update are deleted; delete and rotate audit cases stay and seed through `seedVcsConnection`."
+        },
+        {
+          "path": "apps/api/test/integration/audit/audit-vcs-merge.integration.spec.ts",
+          "reason": "seeds its connection through `seedVcsConnection` instead of the POST /vcs route; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/gated-vcs-pr-sync-route.integration.spec.ts",
+          "reason": "seeds through `seedVcsConnection` instead of the POST /vcs route; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/gated-vcs-secret-routes.integration.spec.ts",
+          "reason": "gating cases for the POST route/the PATCH /vcs route are deleted; rotate cases stay and seed through `seedVcsConnection`."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/gated-vcs-sync-routes.integration.spec.ts",
+          "reason": "seeds through `seedVcsConnection` instead of the POST /vcs route; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-merge-step.integration.spec.ts",
+          "reason": "seeds through `seedVcsConnection` instead of the POST /vcs route; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/vcs/vcs-webhook-secret.integration.spec.ts",
+          "reason": "seeds through `seedVcsConnection` instead of the POST /vcs route; assertions stay."
+        },
+        {
+          "path": "apps/api/test/integration/webhook/gated-webhook-vcs-routes.integration.spec.ts",
+          "reason": "seeds through `seedVcsConnection` instead of the POST /vcs route; assertions stay."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the POST route and the PATCH /projects/:slug/vcs route endpoint cases are deleted and its connection seeds through `seedVcsConnection`; the rest stay."
+        },
+        {
+          "path": "apps/api/test/helpers/test-database.ts",
+          "reason": "any reference to the removed DTOs or service methods is replaced by `seedVcsConnection`; behaviour unchanged."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` from the repo root to drop the two routes and DTO schemas; never edited by hand."
+        },
+        {
+          "path": "apps/api/src/approvals/approval-openapi.contract.spec.ts",
+          "reason": "['post', '/api/projects/{slug}/vcs'] and ['patch', '/api/projects/{slug}/vcs'] leave both `gatedOperations` and `REDEEM_OPERATIONS`, and the `gatedOperations` count becomes 166."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-013",
+      "title": "Remove CLI PAT connect and update commands",
+      "description": "**Goal** \u2014 Delete CLI PAT creation/editing commands and regenerate its API client, retaining legacy status and sync behavior.\n\n**Motivation** \u2014 Fleet PR state already moved off the PAT (`FleetPrStateRefresher` reads PRs through the App or the repo's GitLab token), so the PAT is the last credential a project must paste by hand.\n\n**Approach** \u2014 Deletion only: regenerates the CLI client (`bun run generate` from the repo root), removes the `vcs connect` and `vcs update` subcommands from `apps/cli/src/commands/vcs.ts`, the messages only they use in `vcs-messages.ts`, and their tests.\n\nCLI commands for repo-bound imports: the CLI keeps `vcs status`, `disconnect`, `test`, `rotate-secret`, `sync`, `import` and `sync-pr` for legacy records only. Remove SDK imports for vcsControllerCreateConnection/vcsControllerUpdateConnection and any imports used exclusively by deleted commands, rather than adding compatibility operations or hand-written HTTP. Retain generated-client boundaries, withContext slug resolution, unwrap helpers, JSON/human output and existing exit behavior. In vcs.spec.ts delete only connect tests; in vcs-update-test-sync-import.spec.ts delete only update tests, retaining test/sync/import assertions. Do not hand-edit src/generated; generated client no longer exports vcsControllerCreateConnection / vcsControllerUpdateConnection. Verification note: bun run type-check and bun run lint in apps/cli are the static gate.\n\n**Scope** \u2014 In: regenerated CLI client, removal of connect/update subcommands and their exclusive imports/messages/tests. Out: repo-bound import CLI commands, changing surviving legacy commands or API endpoints (US-012). CLI commands for repo-bound imports: the CLI keeps `vcs status`, `disconnect`, `test`, `rotate-secret`, `sync`, `import` and `sync-pr` for legacy records only.\n\n**Interface** \u2014 Surviving generated calls include `vcsControllerGetConnection({ path: { slug: ctx.projectSlug } })` for `koda vcs status` and `vcsControllerSyncAll({ path: { slug: ctx.projectSlug } })` for `koda vcs sync`. Remove `vcsControllerCreateConnection` / `vcsControllerUpdateConnection`; client generation is `bun run generate` from the repo root.",
+      "acceptanceCriteria": [
+        "[cli] koda vcs status calls the generated vcsControllerGetConnection with the project slug.",
+        "[cli] koda vcs sync calls the generated vcsControllerSyncAll with the project slug.",
+        "[cli] When vcsControllerGetConnection rejects with response.status 404, koda vcs status exits with code 1, preserving the existing missing-legacy-connection behavior."
+      ],
+      "tags": [
+        "repo-issue-import",
+        "cli",
+        "legacy",
+        "credentials",
+        "deletion"
+      ],
+      "dependencies": [
+        "US-012"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Bounded command deletion and SDK regeneration remove credential-input paths; the security override requires strict three-session TDD."
+      },
+      "contextFiles": [
+        "apps/cli/src/commands/vcs.ts",
+        "apps/cli/src/commands/vcs-messages.ts",
+        "apps/cli/src/commands/vcs.spec.ts",
+        "apps/cli/src/commands/vcs-update-test-sync-import.spec.ts",
+        "apps/cli/src/index.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/cli/src/commands/vcs.ts",
+          "reason": "the `connect` and `update` subcommands and their SDK imports are removed."
+        },
+        {
+          "path": "apps/cli/src/commands/vcs-messages.ts",
+          "reason": "messages used only by `connect` and `update` are removed."
+        },
+        {
+          "path": "apps/cli/src/commands/vcs.spec.ts",
+          "reason": "`connect` tests are deleted; the rest stay."
+        },
+        {
+          "path": "apps/cli/src/commands/vcs-update-test-sync-import.spec.ts",
+          "reason": "`update` tests are deleted; test, sync and import tests stay."
+        }
+      ],
+      "workdir": "apps/cli",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "Goal and completion: close #607's remaining R4-1/R4-2 arc by making issue imports optional settings of each FleetRepo, reusing repository credentials and supporting many importing repos per project. Preserve unmatched legacy PAT records and their remaining API/CLI capabilities, but remove PAT creation/editing. The binding 13-story structure and dependencies are retained exactly. This is an enhancement of an existing Bun/Turborepo system, not greenfield. No runner changes are required.\n\nNavigation and architecture: codebase-memory MCP is unavailable in this session, so discovery used direct file reads and text searches; no graph index findings are claimed. The supplied detected Next.js label is inaccurate: apps/web/nuxt.config.ts:1-42 configures Nuxt, Vue component auto-registration, Tailwind, shadcn and i18n, and apps/web/pages/[project]/repos.vue:1-39 uses Vue script setup. API services are NestJS over Fastify with Prisma repositories, Vitest, oxlint, Nathapp envelopes and transaction management; CLI uses Commander and a generated OpenAPI SDK. Read .nax/mono/apps/{api,web,cli}/context.md and relevant .nax/rules before implementation. Follow platform package guidance when writing NestJS; the package-docs MCP was not exposed during planning. API controllers must use JsonResponse.Ok and Swagger response classes with @ApiProperty (.nax/rules/api-controllers.md:11-21). Web uses hand-written useApi composables, not a generated client; gate individual controls by permission keys, not role names, and use vee-validate plus zod (.nax/rules/web.md:16-33).\n\nSchema and migration (US-001): apps/api/prisma/schema.prisma:696-714 currently makes projectId unique and encryptedToken required; Project.vcsConnection is singular at :245, and FleetRepo starts at :1065. Change to project list relation, nullable unique fleetRepoId with cascading FleetRepo relation, nullable token and project index. Preserve all other settings and sync-log columns. The data migration is deliberately destructive for matched records: clear PAT and webhook secret and turn webhook into polling, without changing repoOwner/repoName or existing ticket externalVcsId. Match only within the project, provider lower-cased, GitHub owner/name case-insensitively and GitLab exactly; oldest createdAt then id wins; do not use host. Keep unmatched rows untouched. Ship the binding as one SQL statement exported as VCS_REPO_BINDING_SQL and copied verbatim to migration 20270111090000_vcs_connection_repo_binding after the structural changes and before the partial unique index. apps/api/test/helpers/migration-schema.ts:13-33 splits SQL on semicolons; the binding statement must contain no internal semicolon. scratchSchemaBefore at :42-63 exercises the real pre-migration schema. apps/api/test/helpers/partial-indexes.ts:1-15 is the second required home of the verbatim partial legacy uniqueness index, since DB tests use db push. Preserve existing entries. Generate Prisma after schema changes; no manually edited generated Prisma code.\n\nRepository and compatibility impact (US-001/002): apps/api/src/vcs/domain/vcs.domain.ts:1-17 requires a string token and lacks bound-repo metadata. Add VcsBoundRepoDomain, fleetRepoId, fleetRepo and nullable encryptedToken, then populate fleetRepo on EVERY connection read/write result, not just new lookups. apps/api/src/vcs/prisma-vcs.repository.ts:43-68 centralizes mappers; :106-135 has project/id/slug reads; :138-178 has polling/create/update/pinned-update methods; :189 deletes by project. Existing projectId reads/writes must now address only fleetRepoId:null, including lock SQL, updateMany/deleteMany and post-update reread. By-id and polling reads still cover all records and retain live-project filters. Locks require a caller-owned transaction, as enforced at :109-113. Add all SIX new methods listed in Integration (the spec's later shorthand says five, but the signatures and deletion requirement govern): repo-id lookup with optional lock, ordered project list, active provider-aware repo matching, same-project FleetRepo lookup, newest sync logs, project-scoped deletion by id. Project list is bounded by repository count plus one legacy row; list DTO retrieval uses the latest-log batch lookup, not one unbounded log stream per record. Direct FleetRepo read inside this repository is the explicit ownership exception needed to avoid a FleetReposModule/VcsModule cycle. apps/api/src/code-intel/prisma-code-intel.repository.ts:235-242 currently uses findUnique(projectId), and its cast names that Prisma operation; change both operation and cast to legacy-filtered findFirst and allow a nullable token in VcsConnectionRecord. CodeCommitOutboxHandler at apps/api/src/code-intel/code-commit-outbox-handler.ts:81-87 remains PAT-based and legacy-only. Add legacyPatToken as the US-001 compile-safe transitional null guard everywhere connection.encryptedToken is decrypted; US-004/005 replace VCS and transition usages with the resolver while code-intel retains it. Do not touch unrelated two-factor/provider secret decryption found by the search.\n\nCredential resolver and module graph (US-003/004): apps/api/src/fleet/git-broker/github-app-client.ts:98-108 provides the write grant and a read-token wrapper pattern; add mintIssueReadToken with issues/contents/pull_requests/metadata read only, preserving existing mintScopedToken error mapping. apps/api/src/fleet/git-broker/gitlab-repo-credentials.ts:125-139 resolves read/write repo tokens and apiBase; it must remain responsible for GitLab key/credential failures. apps/api/src/fleet/git-broker/git-broker.module.ts:2-12 imports VcsModule today and exports GitHubAppClient/GitLabRepoCredentials at :21. Reverse this edge without forwardRef: VcsModule imports GitBrokerModule and exports VcsCredentialResolver (existing VcsModule composition: apps/api/src/vcs/vcs.module.ts:23-41). Stub external collaborators in no-DB module tests. Resolver read/write purpose is the sole credential selection seam for VCS code; GitHub bound reads need no VCS encryption key, GitLab bound reads still do, legacy null token/missing key rejects ValidationAppException. Use repo canonical owner/name for provider calls, but preserve connection owner/name casing for imported external IDs. urlsFor must derive self-hosted GitLab API/branch/repo hosts from fleetRepo.host. Do not expose tokens in responses, audit summaries, logs or approval input.\n\nCaller audit: direct PAT/provider construction exists in apps/api/src/vcs/vcs-link-extractor.service.ts:47-49, vcs-sync.service.ts:172-173, vcs-pr-sync.service.ts:105, vcs-manual-sync.service.ts:58,65,112, vcs-connection.service.ts:363-370 and vcs-polling.service.ts:174-177, plus ticket-transitions.service.ts:352-353,534-535. The resolver replaces all of these in US-004/005; only code-intel intentionally keeps the shim. apps/api/src/vcs/vcs-polling.service.ts:156-166 rejects all polling on absent encryptionKey today; remove that blanket precondition and key threading through PR refresh at :241-256. Preserve independent issue-fetch/PR-refresh phases, per-connection inFlight cancellation (:133-152), cursor advancement from fetched.cursor (:214-220), failure log durability (:265-290), and soft-delete unscheduling. RepoCheckException.message is generic, so messageOf must use reason. apps/api/src/vcs/vcs-manual-sync.service.ts:33-51 has blanket key checks and legacy target locking; :110-151 demonstrates prepareSyncAll fetch-before-approval-transaction, after-commit isolated import and per-ticket locked revalidation. Retain that safety for both legacy and new repo targets. Remove encryptionKey arguments consistently through fullSync, PR fetch/apply/status, extraction targets/startExtractions, extractor calls, testConnection/prepareTestConnection and the test command. VcsWebhookService stays legacy-only and keeps its configured-key extraction guard, but drops the positional key argument.\n\nClassic PR selection (US-005): apps/api/src/tickets/state-machine/ticket-transitions.service.ts:294-305 gates PR creation on a key; :312-344 contains fleet-ownership and existing-PR duplicate guards; :349-372 selects the project's connection and records a durable intent. Preserve these duplicate and durable-intent safeguards while replacing selection and credential construction. Parse externalVcsId at the last # then last / to support nested GitLab groups. A parseable identifier never falls back to an unrelated record. Unqualified/null IDs use exactly one active connection or no PR; findForRepo prefers bound over legacy and respects provider case rules. retryPrLink at :491-534 validates ticket/project, existing link, activity and recorded repo before any forge call. Select named owner/name via findForRepo and preserve its provider/owner/name match check. For an unnamed payload use getFullByProject, preserving the spec's legacy NotFoundAppException behavior when absent; a named unmatched target raises the recorded-repository mismatch message. Remove the blanket key precondition, not the missing collaborator checks. Both extraction calls at :435 and :562 lose the key in US-004; credential/selection changes land in US-005.\n\nRepo routes and approvals (US-006/007/008): apps/api/src/vcs/vcs.controller.ts:47-57 establishes guards and gate collaborators, :67-103 illustrates create approval/redemption, :108-122 legacy GET and :129-166 pinned update. apps/api/src/vcs/vcs-route.commands.ts:23-29 defines variants/pinned input and :40-150 registers commands; :105-132 shows run/prepare/afterCommit for sync. New controller uses the same ProjectMembershipGuard, RequiresGuard, current project and envelope conventions, but no secret redemption and no encryption-key precheck. Validate same-project repo and record BEFORE opening an approval; enforce again at execution, pinning connectionId for PATCH/DELETE/sync so a replacement row cannot be changed. Concurrent repo create unique violations map to ConflictAppException/409 using isUniqueViolation, not meta.target. Keys are existing project-scoped vcs.connection.create/read/update/delete and vcs.sync.all; catalog/role matrix does not change. Shared DTO accepts only off/polling, integer 60000..86400000 ms, and <=100 string authors of <=100 chars; defaults polling/configured interval/[] everyone. PATCH is sparse. Store no token or webhook secret. Preserve legacy casing when a new record names the same repo. Audit each mutation in its transaction using vcs-connection resource type and provider/owner/name summary. apps/api/src/vcs/vcs-connection.service.ts:250-263 is the private after-commit scheduler pattern to duplicate in the new service; :276-291 shows audited delete plus committedEffect unscheduling. Sync route uses existing VcsManualSync collaborators through VcsConnectionService.getRepoRecord; use the pinned three-argument syncAllForRepo/prepareSyncAllForRepo signatures from the authoritative design and ACs rather than the abbreviated two-argument Integration line. Immediate manual repo sync records one manual log and lastSyncedAt. Deferred sync captures author settings, fetches through the resolver, and rechecks the repo record under a lock per isolated write, stopping on VcsTargetDriftError.\n\nWeb (US-009/010/011): apps/web/pages/[project]/repos.vue:11-22 reads project/global permissions and loads useProjectRepos; :57-74 renders the existing repository table and :76-85 preserves pagination/add flow. Add a read-permission-gated Issue import column without changing fleet permissions or pagination. apps/web/composables/useProjectRepos.ts:26-36 resets on slug change and :46-69 discards stale reads; mirror project-aware state isolation in useRepoImports. One page composable owns the map keyed by fleetRepoId; dialogs emit settings and never call APIs themselves. Create/update/sync must distinguish a pending approval from a successful response via pendingApproval (apps/web/lib/approval-requests.ts:236-251), which inspects shape because useApi unwraps HTTP 202. Pending approvals and rejected mutations must not flip committed switch state; GET failures show per-row loadFailed and disable switches. Gate create/update/sync controls on their exact keys; show raw lastSync.errorMessage by interpolation only. Dialog uses 1..1440 minutes converted to ms and trimmed comma-separated authors, with translated validation. apps/web/components/SettingsVcsCard.vue:27-35 currently emits changed/revealed and :106-140 posts/patches the PAT form; replace it with read-only legacy data/link and confirmation-gated Delete. Remove revealedSecret panel/listener in apps/web/pages/[project]/settings.vue:112-117,284-299. Dashboard Import issue at apps/web/pages/[project]/index.vue:123,195 currently renders without a legacy-record check; load legacy GET once per slug and hide button and dialog on any failure including 403/404. Preserve existing vcs.* locale keys while adding en/zh vcs.repoImport and vcs.legacy.\n\nRetirement and generation (US-012/013): remove only legacy POST/PATCH routes, their service methods, DTOs, commands and variants after web migration, not existing permission keys or other legacy endpoints. Tests must seed directly through new seedVcsConnection instead of removed route/service calls. apps/cli/src/commands/vcs.ts:16-26 imports generated create/update operations, :85-143 registers connect, :146-175 status, :177-193 disconnect, and :195-233 update. Remove connect/update and their exclusive messages/imports/tests while keeping legacy status/disconnect/test/rotate-secret/sync/import/sync-pr, output formatting, envelope unwrapping and context/exit behavior. Root package.json:20-23 defines bun run generate as spec export plus CLI generation: never hand-edit openapi.json or apps/cli/src/generated. US-008 adds the four gated operations and updates the contract count 164 -> 168; US-012 removes two legacy operations and redeem entries, count 168 -> 166 (closed lists at apps/api/src/approvals/approval-openapi.contract.spec.ts:16,203,331-332). Root generation in US-012 can temporarily remove SDK exports still consumed by CLI until US-013; respect the binding dependency and per-app static gates, and coordinate generated artifacts rather than adding compatibility exports by hand. Workdir values remain the binding package scopes even for prescribed root generation artifacts.\n\nTests and rollout risks: existing schema tests pin obsolete uniqueness/list shape at apps/api/test/integration/vcs/prisma-models.integration.spec.ts:91,481,505 and schema-validation.integration.spec.ts:82,451-482; migrate these to the legacy partial invariant and vcsConnections list. Update repository argument/mapping/lock expectations in prisma-vcs.repository.spec.ts and every projectId-keyed Prisma test lookup/update across VCS, audit and webhook integration tests. Preserve unrelated assertions when adding resolver constructor stubs and removing positional key arguments in polling, sync, PR, extractor, transition and audit tests; no regression tests are to be weakened. New test files are assigned to their implementing stories. Unit module DI tests must stay under src with global collaborators mocked and no DB. Integration migration/repository/routes/audit/approval tests require real Postgres via shared canRunDbTests, KODA_DB_TESTS=1 and the host scoped runner; skips inside NAX_SANDBOXED are not verification, and DB reset runs must not overlap. Stub forge reads by overriding VcsCredentialResolver, not by bypassing import/approval logic. Web Jest tests should mount real SFC behavior via apps/web/tests/helpers/mount-sfc.ts:1-10,37-49; explicitly imported composables use alias stubs and auto-imported dialog is FleetRepoImportDialog. Keep repos-page existing assertions while changing API fixtures, and remove only form/rotate/sync tests made obsolete by the read-only legacy UI. Keep settings tab/e2e navigation, project-settings PATCH and CLI surviving-command assertions. Endpoint additions/removals belong in apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts as specified. Static gates are implementation verification notes, never ACs: db:generate and API type-check for schema work, API type-check/lint after deletion, CLI type-check/lint after regeneration; usual app test/lint/type checks throughout. Planning did not execute tests or generation.\n\nOperational migration: matched webhook records lose inbound webhook import and push-driven code-intel indexing; remaining legacy webhook routes read only null-fleetRepoId rows. This is intentional and must not be silently restored via App issue webhooks. Bound GitHub import requires the instance owner to manually add/accept issues:read on the App; until then preserve app_permissions_insufficient in sync logs/UI. No minted-token caching, new permission keys, runner changes or repo-bound CLI import commands are part of this feature. Treat migration token destruction, case-sensitive external-ID deduplication, provider host routing, soft-delete behavior, transaction-safe scheduling and stale-approved-request record pinning as the main release risks. Roll out the schema/data migration and generated API/client/UI changes together so no old PAT editor can write bound records.\n\nRefine-pass audit: manually enumerated all 157 numbered spec ACs in spec.md:898-1092 against their same-story acceptanceCriteria positions: US-001 1..15, US-002 1..13, US-003 1..15, US-004 1..14, US-005 1..15, US-006 1..15, US-007 1..15, US-008 1..10, US-009 1..14, US-010 1..12, US-011 1..15, US-012 1..2, US-013 1..2. Each remains at its original ordinal; same-project, created-earlier, exact-argument, bigint, scheduled-callback, real-collaborator, existing-link, no-key, pendingApproval and emitted-body regression qualifiers are preserved. No numbered spec AC was removed or reassigned. All 15 feature exclusions at spec.md:442-456 remain verbatim and ordered; all 13 binding ids, workdirs and dependency arrays remain unchanged, and each contextFiles array exactly matches its five spec recommendations.\n\nAudit corrections: compare lastSync to the newest-log DTO projection rather than a raw row; state author storage as a JSON string; assert drift at the rejecting per-write revalidation callback, not an outer prepared closure that catches after-commit errors; specify the initially checked switch for a rejected turn-off update; distinguish executed deletion from a resolved pending approval before emitting changed. VcsManualSync has no direct resolver/repository collaborator (apps/api/src/vcs/vcs-manual-sync.service.ts:24-31): use its existing VcsConnectionService.providerFor facade. The existing isolated sync loop catches VcsTargetDriftError into stopped and breaks (apps/api/src/vcs/vcs-sync.service.ts:202-211), so preserve that observable stop/report behavior. Added explicit backward-compatibility assertions for legacy project syncAll targeting and the existing repository dispatch link during import GET failure. Added missing negative-path assertions for US-012 (authorized legacy GET returns 404 on a bound-only project) and US-013 (status SDK 404 still exits 1, apps/cli/src/commands/vcs.ts:165-172); every story now has an observable negative path. Reduced routing complexity where existing repository, token, form and deferred-sync patterns are reused; strict three-session-tdd remains required by the credential/access-control security override. No extra source helpers/files, cross-package dependencies or generated-client edits are introduced by this audit.",
+  "outOfScope": [
+    "Adding `issues: read` to the koda GitHub App's permissions and accepting the change on each installation: a manual step on github.com, done by the instance owner before repo-bound GitHub imports work.",
+    "Routing App `issues` webhook events into issue import: repo-bound records import by polling and manual sync only.",
+    "Webhook sync for repo-bound records, including GitLab repo webhooks: `syncMode: 'webhook'` is refused for them.",
+    "Moving `code_commit` indexing off the legacy record: `code_commit` is emitted only by the legacy webhook's push handler, so code-intel keeps reading the project's legacy record and its PAT through `legacyPatToken`.",
+    "Removing the legacy `GET`, `DELETE`, `test`, `webhook-secret/rotate`, `sync`, `sync/:issueNumber` and `sync-pr` routes under `/projects/:slug/vcs`, the `vcs-webhook` route, or the legacy record type itself: they keep serving legacy records.",
+    "Removing the now-unused `vcs.*` web i18n keys of the old form: `vcs-complete-i18n.spec.ts` pins them; a later cleanup may drop them.",
+    "CLI commands for repo-bound imports: the CLI keeps `vcs status`, `disconnect`, `test`, `rotate-secret`, `sync`, `import` and `sync-pr` for legacy records only.",
+    "A per-issue import (\"Import issue #N\") for repo-bound records: the project dashboard's Import issue button shows only when the project has a legacy record (it calls the legacy `/vcs/sync/:issueNumber` route).",
+    "Matching `FleetRepo.host` in the migration's binding: a legacy record names no host, so a GitLab record binds by provider, owner and name within its own project only.",
+    "Keeping code-intel commit indexing for projects whose webhook-mode legacy record the migration binds: `code_commit` comes only from the legacy webhook, so such a project stops indexing pushes until a later feature moves code-intel to repo credentials.",
+    "Changing the permission catalog or role matrix: the routes reuse the existing `vcs.connection.*` and `vcs.sync.all` keys.",
+    "Editing a repo's import from the admin `/admin/fleet/repos` page or the repo config page.",
+    "US-003 only: caching minted App tokens between polls. Each poll mints a fresh one-hour read token; the GitHub mint rate is far above one per poll interval.",
+    "US-006 only: rate limiting the per-repo routes beyond the approval gate. They are project-admin writes, gated like the routes they replace.",
+    "US-006 only: concurrent `POST` for the same repo. The unique `fleetRepoId` index rejects the second insert, answered as 409 like the pre-check."
+  ],
+  "routingProfile": "native-codex-ds"
+}
