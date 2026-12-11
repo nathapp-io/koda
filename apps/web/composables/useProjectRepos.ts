@@ -1,4 +1,5 @@
 import { ref, watch } from 'vue'
+import { apiPath } from '~/lib/api-path'
 import { FLEET_LIST_SIZE } from '~/lib/fleet-types'
 import type { FleetPage, FleetRepo } from '~/lib/fleet-types'
 
@@ -28,7 +29,7 @@ export function useProjectRepos(projectSlug: () => string) {
     pending.value = true
     loadFailed.value = false
     try {
-      const page = await $api.get<FleetPage<FleetRepo>>(`/projects/${encodeURIComponent(slug)}/fleet/repos`, {
+      const page = await $api.get<FleetPage<FleetRepo>>(apiPath`/projects/${slug}/fleet/repos`, {
         query: { size: String(FLEET_LIST_SIZE) },
       })
       if (generation !== requestGeneration || slug !== projectSlug()) return

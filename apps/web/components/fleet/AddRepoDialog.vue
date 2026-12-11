@@ -1,6 +1,8 @@
 <template>
   <Dialog :open="open" @update:open="$emit('update:open', $event)">
-    <DialogContent class="sm:max-w-[500px]">
+    <!-- A listing can hold hundreds of repos: the dialog is bounded to the viewport and scrolls, so
+         the project/provider controls above and the submit button below stay reachable. -->
+    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-[500px]" data-testid="fleet-repo-dialog">
       <DialogHeader>
         <DialogTitle>{{ t('fleet.repos.form.title') }}</DialogTitle>
       </DialogHeader>

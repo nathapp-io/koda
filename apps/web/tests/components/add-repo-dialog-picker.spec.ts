@@ -82,6 +82,17 @@ const listing = (over: Partial<FleetAvailableRepos> = {}): FleetAvailableRepos =
   ...over,
 })
 
+/** An org-sized listing: one installation granting dozens of repos, as `per_page=100` can answer. */
+const bigListing = (count = 60): FleetAvailableRepos => listing({
+  accounts: [{
+    installationId: '7',
+    account: 'acme',
+    accountType: 'Organization',
+    repos: Array.from({ length: count }, (_, index) =>
+      availableRepo('acme', `repo-${String(index).padStart(2, '0')}`) as FleetAvailableRepos['accounts'][number]['repos'][number]),
+  }],
+})
+
 const createdRepo = (over: Partial<FleetRepo> = {}): FleetRepo => ({
   id: 'r9', projectId: 'p1', provider: 'github', owner: 'acme', name: 'app', host: 'https://github.com',
   defaultBranch: 'main', githubInstallationId: '7', autoReview: false, autoReviewProfiles: [], autoReviewMaxCostUsd: '0.0000',
@@ -597,6 +608,56 @@ describe('US-003 AC-11..AC-13: manual entry, GitLab and a fixed project', () => 
 
     expect(api.post).toHaveBeenCalledTimes(1)
     expect(api.post.mock.calls[0]?.[1]).toEqual({ projectSlug: 'koda', provider: 'github', owner: 'acme', name: 'app' })
+    app.unmount()
+    container.remove()
+  })
+})
+
+describe('US-003: an organization-sized listing stays inside the viewport', () => {
+  /**
+   * jsdom lays nothing out (every box is 0×0), so a measured `scrollHeight > clientHeight` assertion
+   * would pass on a dialog that swallowed the page. The regression that broke registration is pinned
+   * by the classes that do the constraining instead: the dialog is bounded to the viewport and
+   * scrolls, the repo list has its own bounded scroll region, and the controls a person needs before
+   * and after the list sit outside that region.
+   */
+  test('dozens of repos scroll inside a bounded list, with the search and the submit still outside it', async () => {
+    const api = listingApi(bigListing())
+    const { container, app } = mount(api)
+    await settle()
+
+    // The dialog never grows past the viewport.
+    const dialog = must(container, 'fleet-repo-dialog')
+    expect(dialog.classList.contains('max-h-[90vh]')).toBe(true)
+    expect(dialog.classList.contains('overflow-y-auto')).toBe(true)
+
+    // Every repo of the listing is offered …
+    expect(optionLabels(container)).toHaveLength(60)
+
+    // … inside one bounded, scrolling region …
+    const list = must(container, 'fleet-repo-picker-list')
+    expect(list.classList.contains('overflow-y-auto')).toBe(true)
+    expect([...list.classList].some((name) => name.startsWith('max-h-'))).toBe(true)
+    const choices = [...container.querySelectorAll<HTMLElement>('[data-testid="fleet-repo-picker-option"]')]
+    expect(choices.filter((choice) => list.contains(choice))).toHaveLength(60)
+
+    // … while the search, Refresh, the manual-entry link and the submit button stay reachable.
+    for (const testid of ['fleet-repo-picker-search', 'fleet-repo-picker-refresh', 'fleet-repo-picker-manual']) {
+      expect(list.contains(must(container, testid))).toBe(false)
+    }
+    const submitButton = container.querySelector<HTMLButtonElement>('button[type="submit"]')
+    expect(submitButton).not.toBeNull()
+    expect(list.contains(submitButton as HTMLElement)).toBe(false)
+
+    // And a repo from that listing still registers.
+    chooseProject(container, 'koda')
+    option(container, 'acme/repo-59')?.click()
+    await settle()
+    submit(container)
+    await settle()
+
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(api.post.mock.calls[0]?.[1]).toEqual({ projectSlug: 'koda', provider: 'github', owner: 'acme', name: 'repo-59' })
     app.unmount()
     container.remove()
   })

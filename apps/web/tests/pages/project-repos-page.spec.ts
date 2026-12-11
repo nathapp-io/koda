@@ -158,7 +158,10 @@ describe('project repositories page', () => {
 
   test('loads the permission-gated project list at the shared page size', () => {
     const composable = source('composables/useProjectRepos.ts')
-    expect(composable).toContain("`/projects/${encodeURIComponent(slug)}/fleet/repos`")
+    // apiPath owns the encoding (tests/lib/api-path-guard.spec.ts): a hand-encoded slug would be
+    // encoded twice, and the guard rejects the raw template form this line used to hold.
+    expect(composable).toContain('apiPath`/projects/${slug}/fleet/repos`')
+    expect(composable).not.toContain('encodeURIComponent')
     expect(composable).toContain('FLEET_LIST_SIZE')
     expect(composable).toContain("size: String(FLEET_LIST_SIZE)")
     const page = source('pages/[project]/repos.vue')
