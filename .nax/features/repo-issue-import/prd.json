@@ -3,7 +3,7 @@
   "feature": "repo-issue-import",
   "branchName": "feat/repo-issue-import",
   "createdAt": "2026-12-11T15:02:43.455Z",
-  "updatedAt": "2026-12-11T16:03:14.112Z",
+  "updatedAt": "2026-12-11T16:32:58.103Z",
   "userStories": [
     {
       "id": "US-001",
@@ -320,14 +320,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Many sync/extraction signatures and fixtures move to an established resolver across VCS, webhook and tickets; credential preconditions trigger the security strategy override."
+        "reasoning": "Many sync/extraction signatures and fixtures move to an established resolver across VCS, webhook and tickets; credential preconditions trigger the security strategy override.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/vcs/vcs-polling.service.ts",
@@ -445,7 +448,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "a6db36691f916df7b75ac8798c8d3386e642f945"
     },
     {
       "id": "US-005",
