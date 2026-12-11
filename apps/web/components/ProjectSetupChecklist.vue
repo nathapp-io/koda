@@ -55,7 +55,7 @@ const { t } = useI18n()
             <span>{{ t(`projects.setup.items.${item.key}`) }}</span>
             <span v-if="item.done" class="text-sm text-muted-foreground">{{ t('projects.setup.done') }}</span>
             <template v-else-if="item.key === 'runner'"><span class="text-sm text-muted-foreground">{{ t('projects.setup.runnerHint') }}</span></template>
-            <a v-else-if="itemHref(item.key)" :href="itemHref(item.key)" class="text-sm text-primary underline">{{ t('common.view') }}</a>
+            <a v-else-if="itemHref(item.key)" :href="itemHref(item.key) ?? undefined" class="text-sm text-primary underline">{{ t('common.view') }}</a>
           </li>
         </ul>
         <a :href="`/projects/new?project=${encodeURIComponent(slug)}&step=repos`" class="text-sm text-primary underline">{{ t('projects.setup.continue') }}</a>
