@@ -18,6 +18,7 @@ import { VcsCredentialResolver } from './vcs-credential.resolver';
 import type { VcsCredentialPurpose } from './vcs-credential.resolver';
 import type { IVcsProvider } from './vcs-provider';
 import { parseRepoPath } from './factory';
+import { repoRefFromExternalVcsId } from './external-vcs-id';
 import { VcsPollingService } from './vcs-polling.service';
 import { IVcsRepository, VCS_REPOSITORY } from './domain/vcs.repository';
 import { VCS_CFG, IVcsConfig } from '../config/vcs.config';
@@ -57,6 +58,28 @@ export class VcsConnectionService {
    */
   providerFor(connection: VcsConnectionDomain, purpose: VcsCredentialPurpose): Promise<IVcsProvider> {
     return this.credentials.providerFor(connection, purpose);
+  }
+
+  /**
+   * US-005 (repo issue import): the record a ticket's classic auto-PR works on, or null when the project
+   * has no unambiguous one — which means no classic PR, never a guess between two repositories.
+   *
+   * A repo-qualified external id (`owner/repo#N`) answers the record for that repository, even when the
+   * project holds several. An id that names no repository — a ticket a human created, or a row imported
+   * before ids were qualified — answers the project's only active record, and nothing when it has no
+   * record or more than one.
+   */
+  async findForTicket(projectId: string, externalVcsId: string | null): Promise<VcsConnectionDomain | null> {
+    const repo = repoRefFromExternalVcsId(externalVcsId);
+    if (repo !== null) return this.findForRepo(projectId, repo.repoOwner, repo.repoName);
+
+    const active = (await this.vcsRepo.findVcsConnectionsByProjectId(projectId)).filter((record) => record.isActive);
+    return active.length === 1 ? active[0] : null;
+  }
+
+  /** US-005: the project's record for one repository, or null when it holds none. */
+  async findForRepo(projectId: string, owner: string, name: string): Promise<VcsConnectionDomain | null> {
+    return this.vcsRepo.findVcsConnectionForRepo(projectId, owner, name);
   }
 
   /**

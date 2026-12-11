@@ -15,13 +15,6 @@ import { AfterCommitService } from '../../permissions/after-commit.service';
 import { runWithActionContext } from '../../action-context/action-context';
 import type { AgentPrincipal, KodaPrincipal, UserPrincipal } from '../../auth/principal/koda-principal.types';
 
-vi.mock('../../vcs/factory', () => ({ createVcsProvider: vi.fn() }));
-vi.mock('../../common/utils/encryption.util', () => ({
-  decryptToken: vi.fn().mockReturnValue('plain-token'),
-}));
-
-import { createVcsProvider } from '../../vcs/factory';
-
 describe('TicketTransitionsService', () => {
   let service: TicketTransitionsService;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1230,7 +1223,8 @@ describe('TicketTransitionsService (H13: outbox emission)', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
+      // US-005: the encryption key is no longer a dependency of this service, so the positional list
+      // ends with the ticket event service and the outbox.
       ticketEventService as never,
       outboxService as never,
     );
@@ -1379,7 +1373,6 @@ describe('TicketTransitionsService (auto-PR on VERIFIED: extractLinksFromPr prNu
       findOpenPullRequestByBranch: vi.fn().mockResolvedValue(null),
       createPullRequest: vi.fn().mockResolvedValue(createdPr),
     };
-    (createVcsProvider as Mock).mockReturnValue(provider);
 
     const connection = {
       isActive: true,
@@ -1402,9 +1395,12 @@ describe('TicketTransitionsService (auto-PR on VERIFIED: extractLinksFromPr prNu
       createTicketActivity2: undefined,
     };
     const txManager = { run: (fn: () => unknown) => fn() };
-    const vcsConnectionService = { getFullByProject: vi.fn().mockResolvedValue(connection) };
+    // US-005: the ticket's repository chooses the record, and the record's own credential builds the provider.
+    const vcsConnectionService = {
+      findForTicket: vi.fn().mockResolvedValue(connection),
+      providerFor: vi.fn().mockResolvedValue(provider),
+    };
     const vcsLinkExtractorService = { extractLinksFromPr: vi.fn().mockResolvedValue(undefined) };
-    const vcsConfig = { encryptionKey: 'k'.repeat(64) };
 
     const svc = new TicketTransitionsService(
       ticketRepo as never,
@@ -1417,11 +1413,12 @@ describe('TicketTransitionsService (auto-PR on VERIFIED: extractLinksFromPr prNu
       vcsConnectionService as never,
       { create: vi.fn() } as never,
       vcsLinkExtractorService as never,
-      vcsConfig as never,
     );
 
     await svc.verify('koda', 'KODA-1', 'Verified', autoPrPrincipal as never);
 
+    expect(vcsConnectionService.findForTicket).toHaveBeenCalledWith(autoPrProject.id, null);
+    expect(vcsConnectionService.providerFor).toHaveBeenCalledWith(connection, 'write');
     expect(provider.createPullRequest).toHaveBeenCalled();
     expect(vcsLinkExtractorService.extractLinksFromPr).toHaveBeenCalledTimes(1);
     // US-004: the extractor takes the record's credential from the resolver, so no key travels with the call.
@@ -1440,7 +1437,6 @@ describe('TicketTransitionsService (auto-PR on VERIFIED: extractLinksFromPr prNu
       findOpenPullRequestByBranch: vi.fn().mockResolvedValue(null),
       createPullRequest: vi.fn().mockResolvedValue({ number: 999, url: 'https://github.com/acme/widgets/pull/999' }),
     };
-    (createVcsProvider as Mock).mockReturnValue(provider);
 
     const connection = {
       isActive: true,
@@ -1460,9 +1456,11 @@ describe('TicketTransitionsService (auto-PR on VERIFIED: extractLinksFromPr prNu
       hasFleetOwnership: vi.fn().mockResolvedValue(true),
     };
     const txManager = { run: (fn: () => unknown) => fn() };
-    const vcsConnectionService = { getFullByProject: vi.fn().mockResolvedValue(connection) };
+    const vcsConnectionService = {
+      findForTicket: vi.fn().mockResolvedValue(connection),
+      providerFor: vi.fn().mockResolvedValue(provider),
+    };
     const vcsLinkExtractorService = { extractLinksFromPr: vi.fn().mockResolvedValue(undefined) };
-    const vcsConfig = { encryptionKey: 'k'.repeat(64) };
 
     const svc = new TicketTransitionsService(
       ticketRepo as never,
@@ -1475,13 +1473,14 @@ describe('TicketTransitionsService (auto-PR on VERIFIED: extractLinksFromPr prNu
       vcsConnectionService as never,
       { create: vi.fn() } as never,
       vcsLinkExtractorService as never,
-      vcsConfig as never,
     );
 
     await svc.verify('koda', 'KODA-1', 'Verified', autoPrPrincipal as never);
 
     expect(ticketRepo.hasFleetOwnership).toHaveBeenCalledWith(autoPrTicket.id);
-    expect(vcsConnectionService.getFullByProject).not.toHaveBeenCalled();
+    // The fleet check answers before any VCS work starts: no record is chosen and no provider is built.
+    expect(vcsConnectionService.findForTicket).not.toHaveBeenCalled();
+    expect(vcsConnectionService.providerFor).not.toHaveBeenCalled();
     expect(provider.createPullRequest).not.toHaveBeenCalled();
     expect(ticketRepo.createTicketLink).not.toHaveBeenCalled();
   });

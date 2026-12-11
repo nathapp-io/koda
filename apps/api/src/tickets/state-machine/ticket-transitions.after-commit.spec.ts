@@ -1,17 +1,12 @@
 import { Logger } from '@nestjs/common';
 import type { Mock } from 'vitest';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
-import { decryptToken } from '../../common/utils/encryption.util';
 import { mockAuditRecorder } from '../../common/test-helpers/global-stubs.module';
 import { AfterCommitService } from '../../permissions/after-commit.service';
 import { ActivityType, TicketStatus } from '../../common/enums';
+import type { IVcsProvider } from '../../vcs/vcs-provider';
 import { TicketTransitionsService } from './ticket-transitions.service';
 import type { UserPrincipal } from '../../auth/principal/koda-principal.types';
-
-vi.mock('../../vcs/factory', () => ({ createVcsProvider: vi.fn() }));
-vi.mock('../../common/utils/encryption.util', () => ({ decryptToken: vi.fn().mockReturnValue('plain-token') }));
-
-import { createVcsProvider } from '../../vcs/factory';
 
 /**
  * US-006: the VERIFIED auto-PR and the CLOSED auto-index are post-commit effects.
@@ -71,8 +66,8 @@ interface BuildOptions {
   findByTicketId?: Mock;
   /** Review B2 (fix round 2): the intent's own write, which a case can make fail. */
   record?: Mock;
-  /** Review f-33f9aae9: the VCS config, so a case can drop the encryption key. */
-  vcsConfig?: unknown;
+  /** US-005: drop the VCS collaborator, to keep the missing-collaborator guard covered. */
+  omitVcs?: boolean;
 }
 
 function build(options: BuildOptions = {}) {
@@ -100,10 +95,17 @@ function build(options: BuildOptions = {}) {
     createPullRequest: options.createPullRequest
       ?? vi.fn().mockResolvedValue({ number: 42, url: 'https://github.com/acme/widgets/pull/42' }),
   };
-  (createVcsProvider as Mock).mockReturnValue(provider);
 
   const ragService = { indexDocument: options.indexDocument ?? vi.fn().mockResolvedValue('doc-1') };
-  const vcsConnectionService = { getFullByProject: vi.fn().mockResolvedValue(connection) };
+  const vcsStub = {
+    // US-005: the ticket's repository chooses the record, and the record's own credential builds the
+    // provider — no encryption key and no PAT decryption at these call sites any more.
+    findForTicket: vi.fn().mockResolvedValue(connection),
+    findForRepo: vi.fn().mockResolvedValue(connection),
+    getFullByProject: vi.fn().mockResolvedValue(connection),
+    providerFor: vi.fn().mockResolvedValue(provider as unknown as IVcsProvider),
+  };
+  const vcsConnectionService = options.omitVcs ? undefined : vcsStub;
   const vcsLinkExtractorService = { extractLinksFromPr: vi.fn().mockResolvedValue(undefined) };
   const afterCommit = new AfterCommitService();
   /** Review B2 (fix round 2): what the intent recorded, and in what order relative to the forge calls. */
@@ -143,12 +145,11 @@ function build(options: BuildOptions = {}) {
     vcsConnectionService as never,
     { create: vi.fn() } as never,
     vcsLinkExtractorService as never,
-    (options.vcsConfig ?? { encryptionKey: 'k'.repeat(64) }) as never,
     undefined,
     outboxService as never,
   );
 
-  return { service, repo, provider, ragService, vcsConnectionService, vcsLinkExtractorService, afterCommit, outboxService, order, tx };
+  return { service, repo, provider, ragService, vcsConnectionService: vcsStub as typeof vcsStub, vcsLinkExtractorService, afterCommit, outboxService, order, tx };
 }
 
 describe('TicketTransitionsService — post-commit effects (US-006)', () => {
@@ -562,16 +563,15 @@ describe('TicketTransitionsService — post-commit effects (US-006)', () => {
       ['repository owner', { repoOwner: 'fork' }],
       ['repository name', { repoName: 'widgets-fork' }],
       ['provider', { provider: 'gitlab' }],
-    ])('rejects a mismatched %s before decrypting or making an authenticated request', async (_field, replacement) => {
+    ])('rejects a mismatched %s before making an authenticated request', async (_field, replacement) => {
       const { service, repo, provider, vcsConnectionService } = build({
         findOpenPullRequestByBranch: vi.fn().mockResolvedValue(createdPr),
       });
-      vcsConnectionService.getFullByProject.mockResolvedValue({ ...connection, ...replacement });
+      vcsConnectionService.findForRepo.mockResolvedValue({ ...connection, ...replacement });
 
       const attempt = service.retryPrLink(INTENT);
       await expect(attempt).rejects.toThrow('does not match the recorded PR repository');
-      expect(decryptToken).not.toHaveBeenCalled();
-      expect(createVcsProvider).not.toHaveBeenCalled();
+      expect(vcsConnectionService.providerFor).not.toHaveBeenCalled();
       expect(provider.findOpenPullRequestByBranch).not.toHaveBeenCalled();
       expect(repo.createTicketLink).not.toHaveBeenCalled();
     });
@@ -580,33 +580,41 @@ describe('TicketTransitionsService — post-commit effects (US-006)', () => {
       const { service, repo, provider, vcsConnectionService } = build({
         findOpenPullRequestByBranch: vi.fn().mockResolvedValue(createdPr),
       });
-      vcsConnectionService.getFullByProject.mockResolvedValue({ ...connection, encryptedToken: 'rotated-token' });
+      // US-005: the recorded repository chooses the record; GitHub matching stays case-insensitive, and the
+      // link keeps the record's stored casing.
+      vcsConnectionService.findForRepo.mockResolvedValue({ ...connection, encryptedToken: 'rotated-token' });
 
       await expect(service.retryPrLink({ ...INTENT, repoOwner: 'Acme', repoName: 'Widgets' })).resolves.toBe(true);
 
-      expect(decryptToken).toHaveBeenCalledExactlyOnceWith('rotated-token', expect.any(String));
+      expect(vcsConnectionService.findForRepo).toHaveBeenCalledExactlyOnceWith(INTENT.projectId, 'Acme', 'Widgets');
+      expect(vcsConnectionService.providerFor).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ encryptedToken: 'rotated-token' }),
+        'write',
+      );
       expect(provider.findOpenPullRequestByBranch).toHaveBeenCalledExactlyOnceWith(BRANCH);
       expect(repo.createTicketLink).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         provider: 'github', externalRef: 'acme/widgets#42', url: createdPr.url,
       }));
     });
 
-    it('rejects while disconnected or inactive and links the PR after reconnecting to the recorded repo', async () => {
+    it('rejects while disconnected or inactive and links the PR after reconnecting', async () => {
       const { service, repo, provider, vcsConnectionService, outboxService } = build({
         findOpenPullRequestByBranch: vi.fn().mockResolvedValue(createdPr),
       });
+      // An intent recorded before the target travelled with it names no repository, so it keeps the project's
+      // legacy record — the path that reports "disconnected" and "inactive".
+      const legacyIntent = { projectId: INTENT.projectId, projectKey: INTENT.projectKey, ticketId: INTENT.ticketId };
       vcsConnectionService.getFullByProject
         .mockRejectedValueOnce(new NotFoundAppException({}, 'vcs.connection'))
         .mockResolvedValueOnce({ ...connection, isActive: false })
         .mockResolvedValueOnce({ ...connection, encryptedToken: 'rotated-token' });
 
-      await expect(service.retryPrLink(INTENT)).rejects.toThrow('no VCS connection');
-      await expect(service.retryPrLink(INTENT)).rejects.toThrow('inactive VCS connection');
-      expect(createVcsProvider).not.toHaveBeenCalled();
+      await expect(service.retryPrLink(legacyIntent)).rejects.toThrow('no VCS connection');
+      await expect(service.retryPrLink(legacyIntent)).rejects.toThrow('inactive VCS connection');
+      expect(vcsConnectionService.providerFor).not.toHaveBeenCalled();
       expect(repo.createTicketLink).not.toHaveBeenCalled();
 
-      await expect(service.retryPrLink(INTENT)).resolves.toBe(true);
-      expect(decryptToken).toHaveBeenCalledExactlyOnceWith('rotated-token', expect.any(String));
+      await expect(service.retryPrLink(legacyIntent)).resolves.toBe(true);
       expect(provider.findOpenPullRequestByBranch).toHaveBeenCalledExactlyOnceWith(BRANCH);
       expect(repo.createTicketLink).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         provider: 'github', externalRef: 'acme/widgets#42', url: createdPr.url,
@@ -614,23 +622,18 @@ describe('TicketTransitionsService — post-commit effects (US-006)', () => {
       expect(outboxService.record).not.toHaveBeenCalled();
     });
 
-    it('Review f-33f9aae9: an unlinked ticket without an encryption key rejects without building a provider', async () => {
-      const { service, repo } = build({ vcsConfig: {} });
+    it('US-005: the missing-collaborator guard still refuses a retry with no VCS collaborator', async () => {
+      const { service, repo } = build({ omitVcs: true });
 
       await expect(service.retryPrLink(INTENT)).rejects.toThrow('requires VCS configuration');
 
-      expect(createVcsProvider).not.toHaveBeenCalled();
-      expect(decryptToken).not.toHaveBeenCalled();
       expect(repo.createTicketLink).not.toHaveBeenCalled();
     });
 
-    it('Review f-33f9aae9: an already-linked ticket resolves false without an encryption key', async () => {
-      const { service } = build({ vcsConfig: {}, hasPrLink: vi.fn().mockResolvedValue(true) });
+    it('an already-linked ticket resolves false without touching VCS at all', async () => {
+      const { service } = build({ omitVcs: true, hasPrLink: vi.fn().mockResolvedValue(true) });
 
       await expect(service.retryPrLink(INTENT)).resolves.toBe(false);
-
-      expect(createVcsProvider).not.toHaveBeenCalled();
-      expect(decryptToken).not.toHaveBeenCalled();
     });
 
     it('uses the active connection for a legacy intent with no recorded target', async () => {

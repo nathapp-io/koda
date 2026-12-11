@@ -16,10 +16,8 @@ import {
   type TicketPrLinkRetryPayload,
   type TicketPrLinkTarget,
 } from '../../vcs/ticket-pr-link';
-import { providerForConnection } from '../../vcs/provider-for-connection';
 import { VcsLinkExtractorService } from '../../vcs/vcs-link-extractor.service';
-import { VCS_CFG, IVcsConfig } from '../../config/vcs.config';
-import { legacyPatToken } from '../../vcs/legacy-pat-token';
+import type { VcsConnectionDomain } from '../../vcs/domain/vcs.domain';
 import { TicketLinksService } from '../../ticket-links/ticket-links.service';
 import { actorForeignKeys } from '../../auth/principal/actor-foreign-keys';
 import { actorKind, KodaPrincipal } from '../../auth/principal/koda-principal.types';
@@ -114,7 +112,6 @@ export class TicketTransitionsService {
     @Optional() private readonly vcsConnectionService?: VcsConnectionService,
     @Optional() private readonly ticketLinksService?: TicketLinksService,
     @Optional() private readonly vcsLinkExtractorService?: VcsLinkExtractorService,
-    @Optional() @Inject(VCS_CFG) private readonly vcsConfig?: IVcsConfig,
     // H13: optional so the existing vcs integration tests that construct this
     // service positionally keep working; emission is skipped when absent.
     @Optional() private readonly ticketEventService?: TicketEventService,
@@ -283,7 +280,8 @@ export class TicketTransitionsService {
 
   /**
    * Fire-and-forget: create a GitHub PR when ticket transitions to VERIFIED.
-   * Only runs when VCS connection exists and VcsConnectionService/TicketLinksService are available.
+   * Only runs when the ticket's repository resolves a VCS record and VcsConnectionService/TicketLinksService are
+   * available (US-005: a project with several records and no repo-qualified ticket has none).
    *
    * Review B2 (fix round 2): the recovery intent is recorded *before* the forge call. This runs after the VERIFIED
    * transition committed, so it has no second chance — a forge PR whose link write never happens (the insert fails,
@@ -297,11 +295,7 @@ export class TicketTransitionsService {
   ): Promise<boolean> {
     const vcsService = this.vcsConnectionService;
     const vcsLinkExtractor = this.vcsLinkExtractorService;
-    const vcsConfig = this.vcsConfig;
-    if (!vcsService || !this.ticketLinksService || !vcsLinkExtractor || !vcsConfig) return false;
-
-    const encryptionKey = vcsConfig.encryptionKey;
-    if (!encryptionKey) return false;
+    if (!vcsService || !this.ticketLinksService || !vcsLinkExtractor) return false;
 
     const projectId = project.id;
     const ticketId = ticket.id;
@@ -346,11 +340,21 @@ export class TicketTransitionsService {
     const repo = this.ticketRepo as import('../prisma-tickets.repository').PrismaTicketsRepository;
 
     try {
-      const connection = await vcsService.getFullByProject(projectId);
+      // US-005 (repo issue import): the ticket's repository chooses the record — its `owner/repo#N` external id
+      // names it, and a project with no unambiguous record answers null (no classic PR, nothing guessed).
+      const connection = await vcsService.findForTicket(projectId, ticket.externalVcsId ?? null);
+      if (connection === null) {
+        this.logger.debug(
+          `[vcs] Skipping classic PR for ${projectKey}-${ticket.number}: no VCS connection for its repository`,
+        );
+        return false;
+      }
+      // The selection only answers active records; the guard keeps an inactive one from ever getting a PR.
       if (!connection.isActive) return false;
 
-      const token = legacyPatToken(connection, encryptionKey);
-      const provider = providerForConnection(connection, token, vcsConfig);
+      // US-005: the record's own write credential — an App installation token for a repo-bound record, or the
+      // legacy PAT — so no encryption key is needed here for the former.
+      const provider = await vcsService.providerFor(connection, 'write');
       const baseBranch = await provider.getDefaultBranch();
       const branchName = buildBranchName(projectKey, ticket.number, ticket.title);
       const prTitle = `${projectKey}-${ticket.number}: ${ticket.title}`;
@@ -496,20 +500,28 @@ export class TicketTransitionsService {
 
     const vcsService = this.vcsConnectionService;
     const vcsLinkExtractor = this.vcsLinkExtractorService;
-    const vcsConfig = this.vcsConfig;
-    const encryptionKey = vcsConfig?.encryptionKey;
-    if (!vcsService || !vcsLinkExtractor || !vcsConfig || !encryptionKey) {
+    if (!vcsService || !vcsLinkExtractor) {
       throw new Error(`PR link retry for ticket ${ticket.id} requires VCS configuration`);
     }
 
-    let connection: Awaited<ReturnType<typeof vcsService.getFullByProject>>;
-    try {
-      connection = await vcsService.getFullByProject(payload.projectId);
-    } catch (err) {
-      if (err instanceof NotFoundAppException) {
-        throw new Error(`PR link retry for ticket ${ticket.id} found no VCS connection`);
+    // US-005 (repo issue import): the recorded intent names the repository it worked on, so the retry resolves
+    // that repository's own record. An intent recorded before the target travelled with it names none, and keeps
+    // the project's legacy record.
+    let connection: VcsConnectionDomain | null;
+    if (payload.repoOwner !== undefined && payload.repoName !== undefined) {
+      connection = await vcsService.findForRepo(payload.projectId, payload.repoOwner, payload.repoName);
+      if (connection === null) {
+        throw new Error(`VCS connection for ticket ${ticket.id} does not match the recorded PR repository`);
       }
-      throw err;
+    } else {
+      try {
+        connection = await vcsService.getFullByProject(payload.projectId);
+      } catch (err) {
+        if (err instanceof NotFoundAppException) {
+          throw new Error(`PR link retry for ticket ${ticket.id} found no VCS connection`);
+        }
+        throw err;
+      }
     }
     if (!connection.isActive) {
       throw new Error(`PR link retry for ticket ${ticket.id} found an inactive VCS connection`);
@@ -530,8 +542,8 @@ export class TicketTransitionsService {
       throw new Error(`VCS connection for ticket ${ticket.id} does not match the recorded PR repository`);
     }
     const branchName = payload.branchName ?? buildBranchName(payload.projectKey, ticket.number, ticket.title);
-    const token = legacyPatToken(connection, encryptionKey);
-    const provider = providerForConnection(connection, token, vcsConfig);
+    // US-005: the chosen record's own write credential, straight from the resolver.
+    const provider = await vcsService.providerFor(connection, 'write');
 
     const pr = await provider.findOpenPullRequestByBranch(branchName);
     if (pr === null) {

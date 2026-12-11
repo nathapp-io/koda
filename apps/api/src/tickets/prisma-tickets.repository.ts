@@ -66,6 +66,7 @@ type PrismaTicketRow = {
   gitRefVersion: string | null;
   gitRefFile: string | null;
   gitRefLine: number | null;
+  externalVcsId: string | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -108,6 +109,8 @@ export class PrismaTicketsRepository implements ITicketRepository {
       gitRefVersion: row.gitRefVersion,
       gitRefFile: row.gitRefFile,
       gitRefLine: row.gitRefLine,
+      // US-005 (repo issue import): the auto-PR chooses the ticket's repository from this id.
+      externalVcsId: row.externalVcsId ?? null,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       deletedAt: row.deletedAt,

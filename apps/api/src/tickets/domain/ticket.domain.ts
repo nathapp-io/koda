@@ -65,6 +65,8 @@ export interface TicketDomain {
   gitRefVersion: string | null;
   gitRefFile: string | null;
   gitRefLine: number | null;
+  /** M11: `owner/repo#N` for a ticket imported from a VCS issue; null for every other ticket. */
+  externalVcsId?: string | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
