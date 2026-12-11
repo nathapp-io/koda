@@ -47,6 +47,18 @@ const canRead = computed(() => readPermissions.permissions.value.has('fleet.know
 // Top-level aliases: the template unwraps a ref bound at the top of setup, but a ref reached through
 // an object (`readPermissions.pending`) would render as the Ref itself and always be truthy.
 const readPending = readPermissions.pending
+const readError = readPermissions.error
+/**
+ * A failed permission lookup is not a denial: the keys are unknown, so the viewer may hold
+ * `fleet.knowledge.read`. Saying "you do not have permission" there is a claim the card cannot make,
+ * and it would leave no way to try again — so the failure gets its own retryable notice.
+ */
+const readFailed = computed(() => !readPending.value && readError.value !== null)
+
+/** Re-read the keys; a granted answer opens the gate and the watch below runs the knowledge read. */
+async function retryPermissions(): Promise<void> {
+  await readPermissions.refresh()
+}
 
 /** The API's pattern limits (US-002); the messages are i18n keys, resolved where they are shown. */
 const MAX_PATTERNS = 50
@@ -146,6 +158,16 @@ const shortSha = (sha: string | null): string => (sha ? sha.slice(0, 7) : '')
 <template>
   <div class="space-y-6">
     <LoadingState v-if="readPending" />
+    <div
+      v-else-if="readFailed"
+      data-testid="knowledge-permission-failed"
+      class="rounded-md border border-border bg-muted p-3 text-sm text-muted-foreground"
+    >
+      <p>{{ t('knowledge.permissionFailed') }}</p>
+      <Button type="button" variant="outline" size="sm" data-testid="knowledge-permission-retry" class="mt-2" @click="retryPermissions">
+        {{ t('common.retry') }}
+      </Button>
+    </div>
     <p
       v-else-if="!canRead"
       data-testid="knowledge-no-permission"

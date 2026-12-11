@@ -2487,7 +2487,7 @@
       "title": "Repos",
       "subtitle": "Repositories koda can clone and push for fleet jobs.",
       "project": {
-        "title": "Repositories", "add": "Add repository", "askAdmin": "Ask an admin to add a repository.", "empty": "No repositories in this project yet.", "noPermission": "You do not have permission to view this project's repositories.", "more": "Showing the first 100 repositories.", "repository": "Repository", "defaultBranch": "Default branch", "autoReview": "Auto review", "on": "On", "off": "Off", "dispatch": "Dispatch"
+        "title": "Repositories", "add": "Add repository", "askAdmin": "Ask an admin to add a repository.", "empty": "No repositories in this project yet.", "noPermission": "You do not have permission to view this project's repositories.", "more": "Repositories are listed 100 at a time.", "loadMore": "Load more", "loadMoreFailed": "Could not load more repositories.", "repository": "Repository", "defaultBranch": "Default branch", "autoReview": "Auto review", "on": "On", "off": "Off", "dispatch": "Dispatch"
       },
       "empty": "No repos registered.",
       "deleteConfirm": "Unregister {repo}?",
@@ -3399,6 +3399,7 @@
     "description": "Repository documents and run outcomes that agents can search for this project.",
     "disabled": "Knowledge indexing is turned off for this deployment. Repositories are not indexed until it is enabled.",
     "noPermission": "You do not have permission to view this project's knowledge index.",
+    "permissionFailed": "Could not check your permissions for this project.",
     "repos": {
       "title": "Repositories",
       "empty": "This project has no repositories.",

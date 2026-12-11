@@ -9,12 +9,14 @@ async function flush() {
   await Promise.resolve(); await nextTick(); await Promise.resolve(); await nextTick(); await Promise.resolve(); await nextTick()
 }
 
-function mountRepos(options: { repos?: ReturnType<typeof repo>[]; read?: boolean; create?: boolean; fail?: boolean; hasMore?: boolean } = {}) {
+function mountRepos(options: { repos?: ReturnType<typeof repo>[]; read?: boolean; create?: boolean; fail?: boolean; hasMore?: boolean; nextPage?: ReturnType<typeof repo>[] } = {}) {
   const route = reactive({ query: { project: 'pulse', step: 'repos' } })
   const get = jest.fn().mockResolvedValue({ records: options.repos ?? [], hasNext: false })
   const repos = ref<ReturnType<typeof repo>[]>([])
   const loadFailed = ref(false)
   const pending = ref(false)
+  const hasMore = ref(Boolean(options.hasMore))
+  const loadingMore = ref(false)
   const shouldFail = ref(Boolean(options.fail))
   const append = jest.fn((item: ReturnType<typeof repo>) => { repos.value = [...repos.value, item] })
   const load = jest.fn(async () => {
@@ -26,6 +28,11 @@ function mountRepos(options: { repos?: ReturnType<typeof repo>[]; read?: boolean
       loadFailed.value = true
       throw error
     }
+  })
+  // A later page is what "Load more" reaches: the page only has to ask the composable for it.
+  const loadMore = jest.fn(async () => {
+    repos.value = [...repos.value, ...(options.nextPage ?? [])]
+    hasMore.value = false
   })
   const dialogProps = ref<Record<string, unknown>>({})
   const mounted = mountSfc(page, {
@@ -41,7 +48,7 @@ function mountRepos(options: { repos?: ReturnType<typeof repo>[]; read?: boolean
     alias: {
       '~/composables/useCreateProject': { useCreateProject: () => ({ create: jest.fn() }) },
       '~/composables/useProjectRef': { useProjectRef: () => ({ name: ref('Pulse'), load: async () => undefined }) },
-      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos, hasMore: ref(Boolean(options.hasMore)), loadFailed, pending, load, append }) },
+      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos, hasMore, loadingMore, loadFailed, pending, load, loadMore, append }) },
     },
     components: {
       PageHeader: { props: ['title'], template: '<header>{{ title }}</header>' },
@@ -55,7 +62,7 @@ function mountRepos(options: { repos?: ReturnType<typeof repo>[]; read?: boolean
       TableCell: { template: '<td><slot /></td>' }, NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
     },
   })
-  return { mounted, route, get, repos, load, append, dialogProps, shouldFail }
+  return { mounted, route, get, repos, load, loadMore, append, dialogProps, shouldFail }
 }
 
 describe('Project wizard repositories step', () => {
@@ -119,6 +126,41 @@ describe('Project wizard repositories step', () => {
     expect(link).toBeDefined()
     if (!link) throw new Error('Expected the all-repositories link')
     expect(mounted.textOf(link)).toBe('nav.repositories')
+  })
+
+  test('B10: Load more adds the next page of repositories to the step', async () => {
+    const { mounted, loadMore } = mountRepos({
+      read: true,
+      hasMore: true,
+      repos: [repo('r1', 'acme', 'app')],
+      nextPage: [repo('r101', 'acme', 'later')],
+    })
+    await flush()
+    expect(mounted.text()).not.toContain('acme/later')
+
+    const more = mounted.one('[data-testid="project-wizard-repos-load-more"]')
+    expect(more).toBeDefined()
+    await (more?.props.onClick as () => Promise<void>)()
+    await flush()
+
+    expect(loadMore).toHaveBeenCalledTimes(1)
+    expect(mounted.text()).toContain('acme/later')
+    // The list is complete now, so the truncation note goes away.
+    expect(mounted.text()).not.toContain('fleet.repos.project.more')
+  })
+
+  test('B10: a failed Load more keeps the listed rows and says so', async () => {
+    const { mounted, loadMore } = mountRepos({ read: true, hasMore: true, repos: [repo('r1', 'acme', 'app')] })
+    loadMore.mockRejectedValueOnce(new Error('nope'))
+    await flush()
+
+    const more = mounted.one('[data-testid="project-wizard-repos-load-more"]')
+    await (more?.props.onClick as () => Promise<void>)()
+    await flush()
+
+    expect(mounted.text()).toContain('fleet.repos.project.loadMoreFailed')
+    expect(mounted.text()).toContain('acme/app')
+    expect(mounted.one('[data-testid="project-wizard-repos-load-more"]')).toBeDefined()
   })
 
   test('a complete list shows no truncation note', async () => {

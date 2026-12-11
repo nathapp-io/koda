@@ -143,6 +143,47 @@ describe('project repositories page', () => {
     page.app.unmount()
   })
 
+  test('B10: Load more reaches a repository that only the second page holds', async () => {
+    const get = jest.fn()
+      .mockResolvedValueOnce({ records: [repo('r1', 'app')], hasNext: true })
+      .mockResolvedValueOnce({ records: [repo('r101', 'later')], hasNext: false })
+    const page = mountInteractive({ get, canRead: true })
+    await flush()
+    expect(page.app.text()).toContain('fleet.repos.project.more')
+    expect(page.app.find('[data-testid="project-repo-r101"]')).toHaveLength(0)
+
+    const more = page.app.one('[data-testid="project-repos-load-more"]')
+    expect(more).toBeDefined()
+    await (more?.props.onClick as () => Promise<void>)()
+    await flush()
+
+    expect(get).toHaveBeenLastCalledWith('/projects/koda/fleet/repos', { query: { current: '2', size: '100' } })
+    expect(page.app.find('[data-testid="project-repo-r101"]')).toHaveLength(1)
+    // The kept rows stay listed, and a complete list drops the truncation note.
+    expect(page.app.find('[data-testid="project-repo-r1"]')).toHaveLength(1)
+    expect(page.app.text()).not.toContain('fleet.repos.project.more')
+    expect(page.app.one('[data-testid="project-repos-load-more"]')).toBeUndefined()
+    page.app.unmount()
+  })
+
+  test('B10: a failed Load more keeps the listed rows and says the page could not load', async () => {
+    const get = jest.fn()
+      .mockResolvedValueOnce({ records: [repo('r1', 'app')], hasNext: true })
+      .mockRejectedValueOnce(new Error('nope'))
+    const page = mountInteractive({ get, canRead: true })
+    await flush()
+
+    const more = page.app.one('[data-testid="project-repos-load-more"]')
+    await (more?.props.onClick as () => Promise<void>)()
+    await flush()
+
+    expect(page.app.text()).toContain('fleet.repos.project.loadMoreFailed')
+    expect(page.app.find('[data-testid="project-repo-r1"]')).toHaveLength(1)
+    // The button stays, so the viewer can try the same page again.
+    expect(page.app.one('[data-testid="project-repos-load-more"]')).toBeDefined()
+    page.app.unmount()
+  })
+
   test('AC-3: project changes refresh both permission scope and repository list', async () => {
     const route = Vue.reactive({ params: { project: 'one' } })
     const get = jest.fn().mockImplementation((url: string) => Promise.resolve({ records: [repo(url.includes('/two/') ? 'two-repo' : 'one-repo', 'app')], hasNext: false }))

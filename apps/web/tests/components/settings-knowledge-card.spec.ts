@@ -244,6 +244,41 @@ describe('Project setup wizard US-008 AC-13: the read follows fleet.knowledge.re
     expect(byId(app, 'knowledge-repo-r1')).toBeDefined()
     app.unmount()
   })
+  test('a failed permission lookup is not a denial: it shows a retryable error instead', async () => {
+    const permissions = projectPermissionsStub([KNOWLEDGE_READ], { error: new Error('permissions unavailable') })
+    const refresh = jest.fn(async () => { permissions.error.value = null })
+    const withRefresh = { ...permissions, refresh }
+    toast = toastRecorder()
+    const app = mountSfc(cardFile, {
+      props: { slug: 'web' },
+      components: uiStubs,
+      alias: { '~/composables/useApi': apiModule },
+      globals: {
+        useApi: () => ({ $api: { get, post, put } }),
+        useI18n: () => i18nStub(),
+        useAppToast: () => toast,
+        useProjectPermissions: () => withRefresh,
+        useProjectPermissionsFor: () => withRefresh,
+      },
+    })
+    await flush()
+
+    const failed = byId(app, 'knowledge-permission-failed')
+    expect(failed).toBeDefined()
+    expect(app.textOf(failed as FakeNode)).toContain('knowledge.permissionFailed')
+    // A failed lookup must never be worded as a denial the viewer cannot answer.
+    expect(byId(app, 'knowledge-no-permission')).toBeUndefined()
+    expect(get).not.toHaveBeenCalled()
+
+    await click(byId(app, 'knowledge-permission-retry'))
+    expect(refresh).toHaveBeenCalledTimes(1)
+    // Once the retry answers with the key, the read runs and the card renders its state.
+    await flush()
+    expect(get).toHaveBeenCalledWith('/projects/web/knowledge/repos')
+    expect(byId(app, 'knowledge-permission-failed')).toBeUndefined()
+    expect(byId(app, 'knowledge-repo-r1')).toBeDefined()
+    app.unmount()
+  })
 })
 
 describe('US-007: the patterns editor', () => {

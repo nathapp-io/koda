@@ -48,7 +48,7 @@ function mountWizard(options: { step?: string; globalAgent?: boolean; permission
     alias: {
       '~/composables/useCreateProject': { useCreateProject: () => ({ create: jest.fn() }) },
       '~/composables/useProjectRef': { useProjectRef: () => { const name = ref<string | null>(null); const id = ref<string | null>(null); return { name, id, load: jest.fn(async () => { const project = await get(); name.value = project.name; id.value = project.id; return id.value }) } } },
-      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos: ref([]), loadFailed: ref(false), pending: ref(false), load: jest.fn(), append: jest.fn() }) },
+      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos: ref([]), hasMore: ref(false), loadingMore: ref(false), loadFailed: ref(false), pending: ref(false), load: jest.fn(), loadMore: jest.fn(), append: jest.fn() }) },
       '~/composables/useProjectSetupStatus': { useProjectSetupStatus: (_slug: () => string, can: (key: string) => boolean) => { statusCan.value = can; return { items, pending: ref(false), load: statusLoad } } },
     },
     components,

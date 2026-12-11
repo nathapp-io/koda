@@ -38,6 +38,12 @@
           {{ t('fleet.repos.project.more') }}
           <NuxtLink :to="reposHref" class="text-link underline-offset-4 hover:underline">{{ t('nav.repositories') }}</NuxtLink>
         </p>
+        <p v-if="reposMoreFailed" role="alert" data-testid="project-wizard-repos-load-more-failed" class="mt-2 text-sm text-muted-foreground">
+          {{ t('fleet.repos.project.loadMoreFailed') }}
+        </p>
+        <Button v-if="reposHasMore" class="mt-2" variant="outline" data-testid="project-wizard-repos-load-more" :disabled="reposLoadingMore" @click="loadMoreRepos">
+          {{ reposLoadingMore ? t('common.loading') : t('fleet.repos.project.loadMore') }}
+        </Button>
 
         <div class="mt-4">
           <Button v-if="canCreateRepo" type="button" @click="addRepoOpen = true">{{ t('fleet.repos.project.add') }}</Button>
@@ -155,10 +161,11 @@ watch([projectSlug, projectPermissions.pending, projectPermissions.permissions, 
   if (slug && !pending && step === 'ready') void loadSetupStatus()
 }, { immediate: true })
 const canCreateRepo = computed(() => globalPermissions.permissions.value.has('fleet.repo.create'))
-const { repos, hasMore: reposHasMore, loadFailed: reposLoadFailed, pending: reposPending, load: loadRepoList, append: appendRepo } = useProjectRepos(() => projectSlug.value)
+const { repos, hasMore: reposHasMore, loadingMore: reposLoadingMore, loadFailed: reposLoadFailed, pending: reposPending, load: loadRepoList, loadMore: loadMoreRepoList, append: appendRepo } = useProjectRepos(() => projectSlug.value)
 // A project with more repositories than one page says so, and points at the page that lists them all.
 const reposHref = computed(() => `/${projectSlug.value}/repos`)
 const addRepoOpen = ref(false)
+const reposMoreFailed = ref(false)
 const router = useRouter()
 let latestProjectLoad = 0
 
@@ -179,8 +186,19 @@ async function loadProject(): Promise<void> {
 // the previous one is dropped, and a project without a slug has nothing to read.
 watch(projectSlug, () => {
   addRepoOpen.value = false
+  reposMoreFailed.value = false
   void loadProject()
 }, { immediate: true })
+
+/** A later page that fails to load leaves the listed rows alone; the button stays for another try. */
+async function loadMoreRepos(): Promise<void> {
+  reposMoreFailed.value = false
+  try {
+    await loadMoreRepoList()
+  } catch {
+    reposMoreFailed.value = true
+  }
+}
 
 async function loadRepos(): Promise<void> {
   if (!canReadRepos.value || currentStep.value !== 'repos') return

@@ -12,12 +12,23 @@ const { permissions: projectPermissions } = useProjectPermissionsFor(() => slug.
 const { permissions: globalPermissions } = useGlobalPermissions()
 const canRead = computed(() => projectPermissions.value.has('fleet.repo.read'))
 const canCreate = computed(() => globalPermissions.value.has('fleet.repo.create'))
-const { repos, hasMore, loadFailed, pending, load, append } = useProjectRepos(() => slug.value)
+const { repos, hasMore, loadFailed, pending, loadingMore, load, loadMore, append } = useProjectRepos(() => slug.value)
 const addOpen = ref(false)
+const loadMoreFailed = ref(false)
 
 watch([slug, canRead], ([, allowed]) => {
   if (allowed && repos.value.length === 0 && !pending.value && !loadFailed.value) void load().catch(() => undefined)
 }, { immediate: true })
+
+/** A later page that fails to load leaves the listed rows alone; the button stays for another try. */
+async function loadMoreRepos(): Promise<void> {
+  loadMoreFailed.value = false
+  try {
+    await loadMore()
+  } catch {
+    loadMoreFailed.value = true
+  }
+}
 
 function repositoryHref(repo: FleetRepo): string {
   return `/${slug.value}/fleet/repos/${encodeURIComponent(repo.id)}/config`
@@ -64,6 +75,12 @@ function dispatchHref(repo: FleetRepo): string {
       </TableBody>
     </Table>
     <p v-if="hasMore" class="text-sm text-muted-foreground">{{ t('fleet.repos.project.more') }}</p>
+    <p v-if="loadMoreFailed" role="alert" data-testid="project-repos-load-more-failed" class="text-sm text-muted-foreground">
+      {{ t('fleet.repos.project.loadMoreFailed') }}
+    </p>
+    <Button v-if="hasMore" variant="outline" data-testid="project-repos-load-more" :disabled="loadingMore" @click="loadMoreRepos">
+      {{ loadingMore ? t('common.loading') : t('fleet.repos.project.loadMore') }}
+    </Button>
 
     <FleetAddRepoDialog v-if="canCreate" v-model:open="addOpen" :projects="[]" :project-slug="slug" @created="append" />
   </div>

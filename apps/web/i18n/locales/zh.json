@@ -2487,7 +2487,7 @@
       "title": "仓库",
       "subtitle": "koda 可为执行机任务克隆和推送的仓库。",
       "project": {
-        "title": "代码仓库", "add": "添加仓库", "askAdmin": "请联系管理员添加仓库。", "empty": "此项目尚无代码仓库。", "noPermission": "你没有查看此项目仓库的权限。", "more": "仅显示前 100 个仓库。", "repository": "仓库", "defaultBranch": "默认分支", "autoReview": "自动审查", "on": "开启", "off": "关闭", "dispatch": "派发"
+        "title": "代码仓库", "add": "添加仓库", "askAdmin": "请联系管理员添加仓库。", "empty": "此项目尚无代码仓库。", "noPermission": "你没有查看此项目仓库的权限。", "more": "仓库每次最多列出 100 个。", "loadMore": "加载更多", "loadMoreFailed": "无法加载更多仓库。", "repository": "仓库", "defaultBranch": "默认分支", "autoReview": "自动审查", "on": "开启", "off": "关闭", "dispatch": "派发"
       },
       "empty": "还没有注册仓库。",
       "deleteConfirm": "取消注册 {repo}？",
@@ -3399,6 +3399,7 @@
     "description": "代理可为此项目搜索的仓库文档和运行结果。",
     "disabled": "此部署已关闭知识索引。启用之前不会为仓库建立索引。",
     "noPermission": "你没有查看此项目知识索引的权限。",
+    "permissionFailed": "无法检查你在此项目的权限。",
     "repos": {
       "title": "仓库",
       "empty": "此项目没有仓库。",

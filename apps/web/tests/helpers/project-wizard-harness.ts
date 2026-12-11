@@ -38,9 +38,11 @@ export function wizardComposableAliases(options: WizardComposableOptions = {}) {
       useProjectRepos: () => ({
         repos: ref([]),
         hasMore: ref(options.repos?.hasMore ?? false),
+        loadingMore: ref(false),
         loadFailed: ref(false),
         pending: ref(false),
         load: async () => undefined,
+        loadMore: async () => undefined,
         append: () => undefined,
       }),
     },

@@ -110,6 +110,22 @@ describe('useProjectSetupStatus', () => {
     expect(status.items.value.find((item: { key: string }) => item.key === 'runner')?.done).toBe(false)
   })
 
+  test('AC-6 (pages): an unfinishable walk omits runner instead of reporting it not done', async () => {
+    // Every page has a successor and no eligible runner: the walk hits its safety limit, so the
+    // answer is unknown. Reporting it as "not done" would tell the viewer a runner is missing.
+    const api: Api = {
+      get: jest.fn(async (path: string, request?: Request) => path.endsWith('/fleet/runners')
+        ? { records: [{ enabled: true, online: false }], hasNext: true }
+        : responseFor(path, request)),
+    }
+    withApi(api)
+    const { useProjectSetupStatus } = await import(composablePath)
+    const status = useProjectSetupStatus(() => 'acme', allAllowed())
+    await status.load()
+    expect(api.get.mock.calls.filter(call => String(call[0]).endsWith('/fleet/runners'))).toHaveLength(20)
+    expect(status.items.value.map((item: { key: string }) => item.key)).toEqual(['repos', 'agents', 'knowledge'])
+  })
+
   test('AC-7: separate enabled and online runners do not make runner done', async () => {
     const api = successfulApi({ '/projects/acme/fleet/runners': { records: [{ enabled: true, online: false }, { enabled: false, online: true }] } })
     withApi(api)
