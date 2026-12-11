@@ -3,7 +3,7 @@
   "feature": "repo-issue-import",
   "branchName": "feat/repo-issue-import",
   "createdAt": "2026-12-11T15:02:43.455Z",
-  "updatedAt": "2026-12-11T16:32:58.103Z",
+  "updatedAt": "2026-12-11T16:51:02.551Z",
   "userStories": [
     {
       "id": "US-001",
@@ -482,14 +482,17 @@
       "dependencies": [
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Repository choice determines authenticated write targets and must preserve duplicate guards and durable retry intent."
+        "reasoning": "Repository choice determines authenticated write targets and must preserve duplicate guards and durable retry intent.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/tickets/state-machine/ticket-transitions.service.ts",
@@ -520,7 +523,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "c2144e9405a3295992a7891a45c205a5ea2b3953"
     },
     {
       "id": "US-006",
