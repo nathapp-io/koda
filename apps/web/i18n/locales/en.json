@@ -427,6 +427,16 @@
         "ready": "Ready check"
       }
     },
+    "setup": {
+      "items": {
+        "repos": "Repositories",
+        "agents": "Agents",
+        "runner": "Runner",
+        "knowledge": "Knowledge base"
+      },
+      "done": "Done",
+      "todo": "To do"
+    },
     "validation": {
       "nameRequired": "Name is required",
       "nameMin": "Name must be at least 2 characters",

@@ -427,6 +427,16 @@
         "ready": "就绪检查"
       }
     },
+    "setup": {
+      "items": {
+        "repos": "代码仓库",
+        "agents": "代理",
+        "runner": "运行器",
+        "knowledge": "知识库"
+      },
+      "done": "已完成",
+      "todo": "待完成"
+    },
     "validation": {
       "nameRequired": "请输入项目名称",
       "nameMin": "项目名称至少需要 2 个字符",
