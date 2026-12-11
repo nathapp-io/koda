@@ -14,6 +14,7 @@ import { PrismaService } from '@nathapp/nestjs-prisma';
 import { Test, TestingModule } from '@nestjs/testing';
 import * as crypto from 'crypto';
 import { VcsConnectionService } from '../../../src/vcs/vcs-connection.service';
+import { VcsCredentialResolver } from '../../../src/vcs/vcs-credential.resolver';
 import { VcsPollingService } from '../../../src/vcs/vcs-polling.service';
 import { PrismaVcsRepository } from '../../../src/vcs/prisma-vcs.repository';
 import { VCS_REPOSITORY } from '../../../src/vcs/domain/vcs.repository';
@@ -51,13 +52,20 @@ describe('VcsConnectionService', () => {
     findFirst: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn(),
     delete: vi.fn(),
+    deleteMany: vi.fn(),
   };
 
   beforeEach(async () => {
     // Reset all mocks before each test
     vi.clearAllMocks();
     vi.restoreAllMocks();
+
+    // The legacy record lookup is a `findFirst` (projectId + fleetRepoId null) since VCS records were
+    // bound to repositories; the cases below queue the project and the connection on `findUnique`. Route
+    // the connection lookup through that same queue so the two queued answers stay in step.
+    mockPrismaDelegate.findFirst.mockImplementation(() => mockPrismaDelegate.findUnique());
 
     module = await Test.createTestingModule({
       providers: [
@@ -90,6 +98,7 @@ describe('VcsConnectionService', () => {
         { provide: VCS_CFG, useValue: mockVcsConfig },
         { provide: AuditRecorder, useValue: mockAuditRecorder },
         { provide: AfterCommitService, useValue: new AfterCommitService() },
+        { provide: VcsCredentialResolver, useValue: { providerFor: vi.fn() } },
         {
           provide: VcsPollingService,
           useValue: {
@@ -404,12 +413,12 @@ describe('VcsConnectionService', () => {
       };
 
       mockPrismaDelegate.findUnique.mockResolvedValueOnce(existingConnection);
-      mockPrismaDelegate.update.mockResolvedValueOnce(updatedConnection);
+      mockPrismaDelegate.findUnique.mockResolvedValueOnce(updatedConnection); // the re-read after the write
 
       const result = await service.update(projectId, encryptionKey, updateDto);
 
       // Verify syncMode was updated (webhook mode also auto-sets webhookSecret)
-      const updateCall = mockPrismaDelegate.update.mock.calls[0][0];
+      const updateCall = mockPrismaDelegate.updateMany.mock.calls[0][0];
       expect(updateCall.data).toHaveProperty('syncMode', 'webhook');
       expect(updateCall.data).toHaveProperty('webhookSecret');
 
@@ -456,12 +465,12 @@ describe('VcsConnectionService', () => {
       };
 
       mockPrismaDelegate.findUnique.mockResolvedValueOnce(existingConnection);
-      mockPrismaDelegate.update.mockResolvedValueOnce(updatedConnection);
+      mockPrismaDelegate.findUnique.mockResolvedValueOnce(updatedConnection); // the re-read after the write
 
       const result = await service.update(projectId, encryptionKey, updateDto);
 
       // Verify new token was encrypted
-      const updateCall = mockPrismaDelegate.update.mock.calls[0][0];
+      const updateCall = mockPrismaDelegate.updateMany.mock.calls[0][0];
       expect(updateCall.data.encryptedToken).not.toBe(newToken);
       expect(updateCall.data.encryptedToken).toMatch(/^[0-9a-f]{32}:[0-9a-f]{32}:[0-9a-f]+$/);
 
@@ -503,11 +512,11 @@ describe('VcsConnectionService', () => {
       };
 
       mockPrismaDelegate.findUnique.mockResolvedValueOnce(existingConnection);
-      mockPrismaDelegate.update.mockResolvedValueOnce(updatedConnection);
+      mockPrismaDelegate.findUnique.mockResolvedValueOnce(updatedConnection); // the re-read after the write
 
       await service.update(projectId, encryptionKey, updateDto);
 
-      const updateCall = mockPrismaDelegate.update.mock.calls[0][0];
+      const updateCall = mockPrismaDelegate.updateMany.mock.calls[0][0];
       // webhookSecret is auto-generated (random hex) when switching to webhook mode
       expect(updateCall.data.webhookSecret).toBeDefined();
       expect(typeof updateCall.data.webhookSecret).toBe('string');
@@ -537,8 +546,8 @@ describe('VcsConnectionService', () => {
 
       await service.update(projectId, encryptionKey, updateDto);
 
-      // Should not call update when no fields are provided
-      expect(mockPrismaDelegate.update).not.toHaveBeenCalled();
+      // Should not write when no fields are provided
+      expect(mockPrismaDelegate.updateMany).not.toHaveBeenCalled();
     });
 
     it('should handle update with multiple fields', async () => {
@@ -575,11 +584,11 @@ describe('VcsConnectionService', () => {
       };
 
       mockPrismaDelegate.findUnique.mockResolvedValueOnce(existingConnection);
-      mockPrismaDelegate.update.mockResolvedValueOnce(updatedConnection);
+      mockPrismaDelegate.findUnique.mockResolvedValueOnce(updatedConnection); // the re-read after the write
 
       await service.update(projectId, encryptionKey, updateDto);
 
-      const updateCall = mockPrismaDelegate.update.mock.calls[0][0];
+      const updateCall = mockPrismaDelegate.updateMany.mock.calls[0][0];
       expect(updateCall.data).toHaveProperty('encryptedToken');
       expect(updateCall.data).toHaveProperty('syncMode', 'webhook');
       // webhookSecret is auto-generated when switching to webhook mode
@@ -620,13 +629,12 @@ describe('VcsConnectionService', () => {
       };
 
       mockPrismaDelegate.findUnique.mockResolvedValueOnce(existingConnection);
-      mockPrismaDelegate.delete.mockResolvedValueOnce(existingConnection);
 
       const result = await service.delete(projectId);
 
-      // Verify delete was called with correct projectId
-      expect(mockPrismaDelegate.delete).toHaveBeenCalledWith({
-        where: { projectId },
+      // Verify the legacy record of this project was deleted
+      expect(mockPrismaDelegate.deleteMany).toHaveBeenCalledWith({
+        where: { projectId, fleetRepoId: null },
       });
 
       // Verify result is void

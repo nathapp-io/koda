@@ -7,6 +7,7 @@ import type { VcsPollingService } from './vcs-polling.service';
 import type { IVcsConfig } from '../config/vcs.config';
 import { AfterCommitService } from '../permissions/after-commit.service';
 import { mockAuditRecorder } from '../common/test-helpers/global-stubs.module';
+import type { VcsCredentialResolver } from './vcs-credential.resolver';
 
 const KEY = 'ab'.repeat(32);
 const HEX_32 = /^[0-9a-f]{32}$/;
@@ -36,6 +37,7 @@ describe('VcsConnectionService webhook secret (M9)', () => {
       { refreshConnectionSchedule: vi.fn() } as unknown as VcsPollingService,
       mockAuditRecorder,
       new AfterCommitService(),
+      { providerFor: vi.fn() } as unknown as VcsCredentialResolver,
     );
   });
 

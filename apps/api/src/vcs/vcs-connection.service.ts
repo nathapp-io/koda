@@ -16,6 +16,9 @@ import {
 } from './dto/vcs-connection-response.dto';
 import { TestConnectionResultDto } from './dto/test-connection-result.dto';
 import { providerForConnection } from './provider-for-connection';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
+import type { VcsCredentialPurpose } from './vcs-credential.resolver';
+import type { IVcsProvider } from './vcs-provider';
 import { parseRepoPath } from './factory';
 import { VcsPollingService } from './vcs-polling.service';
 import { IVcsRepository, VCS_REPOSITORY } from './domain/vcs.repository';
@@ -47,7 +50,16 @@ export class VcsConnectionService {
     private readonly vcsPollingService: VcsPollingService,
     private readonly audit: AuditRecorder,
     private readonly afterCommit: AfterCommitService,
+    private readonly credentials: VcsCredentialResolver,
   ) {}
+
+  /**
+   * US-003 (repo issue import): the forge client for a connection a caller already chose, read or write.
+   * Delegating keeps modules that use this service (the ticket state machine) free of a new dependency.
+   */
+  providerFor(connection: VcsConnectionDomain, purpose: VcsCredentialPurpose): Promise<IVcsProvider> {
+    return this.credentials.providerFor(connection, purpose);
+  }
 
   /**
    * Create a new VCS connection for a project

@@ -5,6 +5,7 @@ import { HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { VCS_CFG } from '../config/vcs.config';
 import { VcsConnectionService } from './vcs-connection.service';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
 import { IVcsRepository, VCS_REPOSITORY } from './domain/vcs.repository';
 import { VcsPollingService } from './vcs-polling.service';
 import type { VcsConnectionDomain } from './domain/vcs.domain';
@@ -106,6 +107,7 @@ describe('VcsConnectionService', () => {
   let service: VcsConnectionService;
   let mockRepo: Mocked<IVcsRepository>;
   let mockPolling: ReturnType<typeof createMockPollingService>;
+  let mockResolver: { providerFor: Mock };
   let afterCommit: AfterCommitService;
   const ENCRYPTION_KEY = 'test-key-32-chars-exactly-padded!!';
 
@@ -186,6 +188,7 @@ describe('VcsConnectionService', () => {
   beforeEach(async () => {
     mockRepo = createMockRepo();
     mockPolling = createMockPollingService();
+    mockResolver = { providerFor: vi.fn() };
     afterCommit = new AfterCommitService();
 
     const module: TestingModule = await Test.createTestingModule({
@@ -196,10 +199,20 @@ describe('VcsConnectionService', () => {
         { provide: VCS_CFG, useValue: { encryptionKey: undefined, defaultPollingIntervalMs: 600000, githubApiUrl: 'https://api.github.com' } },
         { provide: AuditRecorder, useValue: mockAuditRecorder },
         { provide: AfterCommitService, useValue: afterCommit },
+        { provide: VcsCredentialResolver, useValue: mockResolver },
       ],
     }).compile();
 
     service = module.get<VcsConnectionService>(VcsConnectionService);
+  });
+
+  it('AC-13: providerFor delegates to the resolver with the connection and the purpose', async () => {
+    const connection = makeConnection({ encryptedToken: null });
+    const provider = { fetchIssue: vi.fn() } as never;
+    mockResolver.providerFor.mockResolvedValueOnce(provider);
+
+    await expect(service.providerFor(connection, 'write')).resolves.toBe(provider);
+    expect(mockResolver.providerFor).toHaveBeenCalledExactlyOnceWith(connection, 'write');
   });
 
   describe('findInboundTarget', () => {

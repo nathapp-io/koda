@@ -10,6 +10,7 @@ import { VcsWebhookService } from './vcs-webhook.service';
 import { VcsPollingService } from './vcs-polling.service';
 import { VcsPrSyncService } from './vcs-pr-sync.service';
 import { VcsLinkExtractorService } from './vcs-link-extractor.service';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
 import { VCS_REPOSITORY } from './domain/vcs.repository';
 import { vcsConfig } from '../config/vcs.config';
 import { GlobalStubsModule } from '../common/test-helpers/global-stubs.module';
@@ -72,6 +73,10 @@ describe('VcsModule (DI wiring)', () => {
 
     it('registers VcsLinkExtractorService', () => {
       expect(moduleRef.get(VcsLinkExtractorService)).toBeInstanceOf(VcsLinkExtractorService);
+    });
+
+    it('AC-14: resolves VcsCredentialResolver as an instance of that class', () => {
+      expect(moduleRef.get(VcsCredentialResolver)).toBeInstanceOf(VcsCredentialResolver);
     });
 
     it('aliases VCS_REPOSITORY token to the Prisma-backed implementation', () => {

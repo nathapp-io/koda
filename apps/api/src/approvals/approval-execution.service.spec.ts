@@ -263,7 +263,7 @@ describe('ApprovalExecutionService', () => {
       deleteVcsConnection: async () => { stored = null; },
     } as never, {} as never, polling as never, {
       audited: async (fn: () => Promise<unknown>) => fn(),
-    } as never, new AfterCommitService());
+    } as never, new AfterCommitService(), { providerFor: async () => undefined } as never);
     s.tx.run.mockImplementation(async (fn: () => Promise<unknown>) => {
       const before = stored;
       try {
