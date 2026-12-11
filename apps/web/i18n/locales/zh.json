@@ -406,8 +406,45 @@
       "creating": "正在创建...",
       "create": "创建项目"
     },
+    "wizard": {
+      "title": "设置项目",
+      "noPermission": "你没有创建项目的权限。",
+      "description": "描述",
+      "slugHint": "项目 URL 标识符。创建项目之前可以修改。",
+      "keyHint": "工单编号示例：{key}-12。",
+      "pendingApproval": "项目创建正在等待审批。",
+      "viewApprovals": "查看审批",
+      "continue": "继续",
+      "finishLater": "稍后完成",
+      "goToProject": "前往项目",
+      "peopleHint": "添加人员和代理以便协作。",
+      "createAgent": "创建代理",
+      "loadFailed": "无法加载此项目。",
+      "steps": {
+        "basics": "基本信息",
+        "repos": "代码仓库",
+        "people": "人员和代理",
+        "ready": "就绪检查"
+      }
+    },
+    "setup": {
+      "title": "项目设置",
+      "continue": "继续设置",
+      "dismiss": "关闭提示",
+      "runnerHint": "需要启用的 Runner 才能运行工作。",
+      "fix": "去设置",
+      "items": {
+        "repos": "代码仓库",
+        "agents": "代理",
+        "runner": "运行器",
+        "knowledge": "知识库"
+      },
+      "done": "已完成",
+      "todo": "待完成"
+    },
     "validation": {
       "nameRequired": "请输入项目名称",
+      "nameMin": "项目名称至少需要 2 个字符",
       "slugRequired": "请输入标识符",
       "slugFormat": "标识符必须是由小写字母、数字和连字符组成的字符串",
       "keyRequired": "请输入代码",
@@ -2450,7 +2487,7 @@
       "title": "仓库",
       "subtitle": "koda 可为执行机任务克隆和推送的仓库。",
       "project": {
-        "title": "代码仓库", "add": "添加仓库", "askAdmin": "请联系管理员添加仓库。", "empty": "此项目尚无代码仓库。", "noPermission": "你没有查看此项目仓库的权限。", "more": "仅显示前 100 个仓库。", "repository": "仓库", "defaultBranch": "默认分支", "autoReview": "自动审查", "on": "开启", "off": "关闭", "dispatch": "派发"
+        "title": "代码仓库", "add": "添加仓库", "askAdmin": "请联系管理员添加仓库。", "empty": "此项目尚无代码仓库。", "noPermission": "你没有查看此项目仓库的权限。", "more": "仓库每次最多列出 100 个。", "loadMore": "加载更多", "loadMoreFailed": "无法加载更多仓库。", "repository": "仓库", "defaultBranch": "默认分支", "autoReview": "自动审查", "on": "开启", "off": "关闭", "dispatch": "派发"
       },
       "empty": "还没有注册仓库。",
       "deleteConfirm": "取消注册 {repo}？",
@@ -3361,6 +3398,8 @@
     "title": "知识索引",
     "description": "代理可为此项目搜索的仓库文档和运行结果。",
     "disabled": "此部署已关闭知识索引。启用之前不会为仓库建立索引。",
+    "noPermission": "你没有查看此项目知识索引的权限。",
+    "permissionFailed": "无法检查你在此项目的权限。",
     "repos": {
       "title": "仓库",
       "empty": "此项目没有仓库。",

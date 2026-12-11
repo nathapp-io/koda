@@ -2,7 +2,7 @@
   <div class="space-y-8">
     <PageHeader :title="t('nav.dashboard')" :subtitle="t('home.subtitle')">
       <template #actions>
-        <Button @click="showCreateDialog = true">
+        <Button v-if="canCreateProject" @click="goToProjectWizard">
           {{ t('projects.newProject') }}
         </Button>
       </template>
@@ -16,7 +16,7 @@
         :message="t('projects.noProjectsHint')"
         :icon="FolderPlus"
       >
-        <Button class="mt-4" @click="showCreateDialog = true">{{ t('projects.newProject') }}</Button>
+        <Button v-if="canCreateProject" class="mt-4" @click="goToProjectWizard">{{ t('projects.newProject') }}</Button>
       </EmptyState>
 
       <template v-else>
@@ -37,12 +37,6 @@
       </template>
     </template>
 
-    <CreateProjectDialog
-      v-if="showCreateDialog"
-      :open="showCreateDialog"
-      @update:open="showCreateDialog = $event"
-      @created="onProjectCreated"
-    />
   </div>
 </template>
 
@@ -53,8 +47,9 @@ import type { HomeSnapshot } from '~/lib/home-types'
 definePageMeta({ layout: 'default' })
 
 const { t } = useI18n()
-
-const showCreateDialog = ref(false)
+const globalPermissions = useGlobalPermissions()
+const canCreateProject = computed(() => globalPermissions.permissions.value.has('project.create'))
+const goToProjectWizard = () => navigateTo('/projects/new')
 
 const { $api } = useApi()
 
@@ -74,8 +69,4 @@ onBeforeUnmount(() => {
   if (clock) clearInterval(clock)
 })
 
-function onProjectCreated() {
-  showCreateDialog.value = false
-  refresh()
-}
 </script>

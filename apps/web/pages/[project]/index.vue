@@ -5,6 +5,8 @@ import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import { useTicketBoardPages, type TicketPage } from '~/composables/useTicketBoardPages'
 import { createDebouncer } from '~/lib/debounce'
+import { useProjectRef } from '~/composables/useProjectRef'
+import ProjectSetupChecklist from '~/components/ProjectSetupChecklist.vue'
 
 definePageMeta({ layout: 'default' })
 
@@ -30,6 +32,9 @@ const router = useRouter()
 const { t } = useI18n()
 
 const slug = route.params.project as string
+const projectRef = useProjectRef(slug)
+void projectRef.load().catch(() => undefined)
+const boardTitle = computed(() => projectRef.name.value || slug)
 
 const { $api } = useApi()
 const toast = useAppToast()
@@ -108,7 +113,8 @@ function handleCreated() {
 
 <template>
   <div class="space-y-6">
-    <PageHeader :title="slug">
+    <ProjectSetupChecklist :slug="slug" />
+    <PageHeader :title="boardTitle">
       <template #actions>
         <Button @click="showCreateDialog = true">
           {{ t('tickets.newTicket') }}

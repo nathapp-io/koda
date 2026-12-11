@@ -1,0 +1,674 @@
+{
+  "project": "koda",
+  "feature": "project-setup-wizard",
+  "branchName": "feat/project-setup-wizard",
+  "createdAt": "2026-12-11T10:50:14.161Z",
+  "updatedAt": "2026-12-11T12:20:49.349Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Derivation rules and the create schema",
+      "description": "**Goal** — Add the pure project slug/key derivation rules and the API-aligned create schema.\n\n**Motivation** — The dialog's zod schema allows a one-letter name and a slug like `a--b` or `-a`; the API rejects both (`@MinLength(2)` on name, `^[a-z0-9]+(-[a-z0-9]+)*$` on slug), so the user learns it only after submit.\n\n**Approach** — `apps/web/lib/project-create.ts`:\n- `deriveProjectSlug`: lowercase; every run of characters outside `[a-z0-9]` becomes one `-`; leading and trailing `-` are removed. `'My  Awesome Project!'` gives `'my-awesome-project'`; `'测试'` gives `''`.\n- `deriveProjectKey`: the words are the maximal runs of ASCII letters `[A-Za-z]`. Two or more words: the first letter of each, uppercased, at most `KEY_INITIALS_MAX`. One word: its first `KEY_WORD_PREFIX` letters, uppercased. A result shorter than `KEY_MIN` is `''`. `'Audit Probe'` → `'AP'`, `'pulse'` → `'PULS'`, `'ui'` → `'UI'`, `'nax-agent v2'` → `'NAV'`, `'x'` → `''`, `'测试'` → `''`.\n- `createProjectSchema(t)`: `name` trimmed, min 2 (`projects.validation.nameMin`); `slug` matching `^[a-z0-9]+(-[a-z0-9]+)*$` (`projects.validation.slugFormat`); `key` matching `^[A-Z]{2,6}$` (existing `keyMin` / `keyMax` / `keyFormat` messages); `description` optional string.\n\nAdds the `projects.validation.nameMin` key in `en.json` and `zh.json`. `KEY_INITIALS_MAX` is the most initials taken from a multi-word name (the API's key maximum); `KEY_WORD_PREFIX` is letters taken from a one-word name; a derived key shorter than `KEY_MIN` is returned as `''`. No existing key changes.\n\n**Scope** — In: lib/project-create.ts derivation/schema/key constants and their tests, nameMin localization. Out: WIZARD_STEPS/wizardStep and create transport (US-002), wizard fields/hand-edit tracking (US-003), retiring the dialog (US-004).\n\n**Interface** —\n```ts\nexport const KEY_INITIALS_MAX = 6\nexport const KEY_WORD_PREFIX = 4\nexport const KEY_MIN = 2\nexport function deriveProjectSlug(name: string): string\nexport function deriveProjectKey(name: string): string\nexport function createProjectSchema(t: (key: string) => string) // zod object: name, slug, key, description\n```",
+      "acceptanceCriteria": [
+        "[unit] deriveProjectSlug('My  Awesome Project!') returns 'my-awesome-project'.",
+        "[unit] deriveProjectSlug('--Pulse--') returns 'pulse'.",
+        "[unit] deriveProjectSlug('测试') returns ''.",
+        "[unit] deriveProjectKey('Audit Probe') returns 'AP'.",
+        "[unit] deriveProjectKey('pulse') returns 'PULS'.",
+        "[unit] deriveProjectKey('nax-agent v2') returns 'NAV' (digits split words and are dropped).",
+        "[unit] deriveProjectKey('a b c d e f g h') returns 'ABCDEF' (at most KEY_INITIALS_MAX initials).",
+        "[unit] deriveProjectKey('x') returns '' (shorter than KEY_MIN).",
+        "[unit] createProjectSchema(t) rejects { name: ' A ', slug: 'a', key: 'AB' } with the name message projects.validation.nameMin.",
+        "[unit] createProjectSchema(t) rejects slug 'a--b' (with a valid name and key) with the slug message projects.validation.slugFormat.",
+        "[unit] createProjectSchema(t) rejects key 'A' (with a valid name and slug) with the key message projects.validation.keyMin.",
+        "[unit] createProjectSchema(t) rejects key 'ABCDEFG' (with a valid name and slug) with the key message projects.validation.keyMax.",
+        "[unit] createProjectSchema(t) rejects key 'AB1' (with a valid name and slug) with the key message projects.validation.keyFormat.",
+        "[unit] createProjectSchema(t) accepts { name: 'Pulse', slug: 'pulse', key: 'PULS' } with no description."
+      ],
+      "tags": [
+        "web",
+        "project-setup-wizard",
+        "validation"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Pure deterministic derivation and zod validation plus paired locale additions; no authorization implementation or new dependencies.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/CreateProjectDialog.vue",
+        "apps/api/src/projects/dto/create-project.dto.ts",
+        "apps/web/i18n/locales/en.json",
+        "apps/web/i18n/locales/zh.json"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/project-create.ts",
+        "apps/web/tests/lib/project-create.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "gains the key `projects.validation.nameMin`; no existing key changes."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "gains the key `projects.validation.nameMin`; no existing key changes."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "3234f0f89d85b480ec02fd80c152f3a3ca8d4016"
+    },
+    {
+      "id": "US-002",
+      "title": "The step rule, the create call and the project name read",
+      "description": "**Goal** — Add URL step selection, approval-aware create transport, and backward-compatible project name lookup.\n\n**Motivation** — `POST /projects` is `@ApprovalGated()`: under an approval policy it answers 202 with an `ApprovalRequestSummary` instead of the project. The dialog treats every 2xx as created and toasts \"Project created successfully\".\n\n**Approach** —\n- `wizardStep(query, hasProject)`: `query` is the `?step=` value (string or array, first element used). Without a project the step is always `'basics'`; `hasProject` is true when the first string value of `?project=` is non-empty. With a project, `'repos'`, `'people'` or `'ready'` is returned as given and anything else (missing, unknown, `'basics'`) is `'repos'`: step 1 is never shown again for a created project.\n- `WIZARD_STEPS` is `['basics', 'repos', 'people', 'ready']`, step ids, in order; also the `?step=` values.\n- `create` posts `/projects` with `name` (trimmed), `slug`, `key`, and `description` only when it is non-empty after trimming. A rejected request rejects `create` unchanged; the caller presents it with `extractApiError`. A 2xx answer that is neither a pending `project.create` request nor an object with string `id`, `slug` and `name` rejects with `new Error('Unexpected answer to POST /projects')`.\n- `pendingApproval(result, permissionKey)` (`apps/web/lib/approval-requests.ts`): true when `result` is a pending `ApprovalRequestSummary` for that key. `useAdminUsers.resetTwoFactor` shows the discriminated-outcome pattern this feature follows.\n- `useProjectRef(slug: string | (() => string))` returns `{ id, name, load }`. `load()` reads the slug at call time (calling the getter when one is given) and also sets `name` to the answer's `name` when it is a non-empty string, else `null`. Existing callers pass a string and read only `id` and `load`, so they keep working. Preserve apiPath escaping, load's id return and rejection behavior.\n\n**Scope** — In: extend US-001's lib, create useCreateProject and its tests, extend useProjectRef and add cases to useProjectRef.spec.ts without changing existing assertions. Out: form submission/UI outcomes (US-004), created-project frame (US-006), board/breadcrumb name presentation (US-009), any API change.\n\n**Interface** —\n```ts\nexport const WIZARD_STEPS = ['basics', 'repos', 'people', 'ready'] as const\nexport type WizardStep = (typeof WIZARD_STEPS)[number]\nexport function wizardStep(query: unknown, hasProject: boolean): WizardStep\n\nexport interface CreateProjectInput { name: string; slug: string; key: string; description?: string }\nexport type CreateProjectOutcome =\n  | { kind: 'created'; project: { id: string; slug: string; name: string } }\n  | { kind: 'pending'; request: ApprovalRequestSummary }\nexport function useCreateProject(): { create(input: CreateProjectInput): Promise<CreateProjectOutcome> }\n```\n`useProjectRef(slug: string | (() => string))` returns `{ id, name, load }`, with nullable name.",
+      "acceptanceCriteria": [
+        "[unit] wizardStep('people', false) returns 'basics': without a project the step is always Basics.",
+        "[unit] wizardStep(['ready'], true) returns 'ready' (the first element of an array query is used).",
+        "[unit] wizardStep('basics', true) returns 'repos': a created project never shows Basics again.",
+        "[unit] wizardStep(undefined, true) returns 'repos'.",
+        "[unit] useCreateProject().create({ name: ' Pulse ', slug: 'pulse', key: 'PULS', description: '  ' }) posts /projects with exactly { name: 'Pulse', slug: 'pulse', key: 'PULS' }.",
+        "[unit] create with description: 'Alerts' posts a body whose description is 'Alerts'.",
+        "[unit] When the stubbed $api.post answers { id: 'p1', slug: 'pulse', name: 'Pulse', key: 'PULS' }, create resolves { kind: 'created', project: { id: 'p1', slug: 'pulse', name: 'Pulse' } }.",
+        "[unit] When the stubbed $api.post answers an ApprovalRequestSummary with permissionKey: 'project.create' and status: 'pending', create resolves { kind: 'pending', request } carrying that summary.",
+        "[unit] When the stubbed $api.post rejects with an error, create rejects with that same error.",
+        "[unit] When the stubbed $api.post answers { ok: true } (neither a pending request nor a project), create rejects with an Error whose message is 'Unexpected answer to POST /projects'.",
+        "[unit] useProjectRef('pulse').load() with GET /projects/pulse answering { id: 'p1', name: 'Pulse' } sets name to 'Pulse'.",
+        "[unit] useProjectRef('pulse').load() with an answer lacking name leaves name at null.",
+        "[unit] useProjectRef(() => current) with current changed from 'a' to 'b' before load() issues GET /projects/b.",
+        "[unit] Given GET /projects/pulse answers { id: 'p1', name: 'Pulse' }, useProjectRef('pulse').load() resolves to 'p1', preserving the existing string-slug callers' load return value."
+      ],
+      "tags": [
+        "web",
+        "project-setup-wizard",
+        "approval",
+        "composables"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard additive composable changes, but approval-gated write discrimination is an access-control outcome and receives strict isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/project-create.ts",
+        "apps/web/lib/approval-requests.ts",
+        "apps/web/composables/useAdminUsers.ts",
+        "apps/web/composables/useProjectRef.ts",
+        "apps/web/tests/composables/useProjectRef.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useCreateProject.ts",
+        "apps/web/tests/composables/useCreateProject.spec.ts",
+        "apps/web/tests/lib/project-wizard-step.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "82738062331c7fef21dcdc1ec7a2106a5ee1f984"
+    },
+    {
+      "id": "US-003",
+      "title": "Wizard page shell and the Basics fields",
+      "description": "**Goal** — Introduce the /projects/new page shell and accessible Basics form with independent hand-edit stops.\n\n**Motivation** — `CreateProjectDialog.vue` has three inputs (name, slug, key) and no description, although `CreateProjectDto` accepts `description`. The key is not derived from the name; an empty key shows \"Key must be at least 2 characters\" with no word on what a key is (the ticket prefix).\n\n**Approach** — `apps/web/pages/projects/new.vue`: the wizard. State lives in the URL: `?project=<slug>&step=<step>`. The Basics form uses `useForm` with `toTypedSchema(createProjectSchema(t))` (vee-validate + zod, as `CreateProjectDialog` does); hand-edit tracking is local state beside the form.\n- **Access.** Step 1 renders the form only when the global `project.create` key is held; otherwise it shows `projects.wizard.noPermission`. Steps 2-4 need no global key: their panels gate their own actions.\n- **Steps nav** (`data-testid=\"project-wizard-steps\"`): the four step labels `projects.wizard.steps.{basics, repos, people, ready}` in order, the current one with `aria-current=\"step\"`. With a project, the labels of steps 2-4 are buttons that `router.replace` to that step; step 1 is never a button. (Created-project buttons are completed in US-006.)\n- **Basics** (step 1): inputs Name, Slug, Key, Description (a `Textarea`). Each input has an `id` (`project-wizard-name`, `-slug`, `-key`, `-description`) equal to the `for` of a `<label>` with the text `projects.form.name` / `slug` / `key` / `projects.wizard.description`. Slug hint `projects.wizard.slugHint` and key hint `projects.wizard.keyHint` (with the current key as an example ticket ref, `{key}-12`) render under their inputs. While the slug has not been edited by hand it equals `deriveProjectSlug(name)`; the same holds for the key with `deriveProjectKey(name)`. A field counts as edited by hand once its `Input`'s `update:modelValue` leaves it different from the derived value; it then keeps the user's value for the rest of the visit. The key input keeps uppercasing and dropping characters outside `A-Z`, as today. Submit (`projects.form.create`) calls `useCreateProject().create`. (Submit outcome wiring belongs to US-004.)\n- `pages/projects.vue` moves to `pages/projects/index.vue` unchanged (the same 301 to `/`). With `projects.vue` beside a `projects/` directory Nuxt would make it the parent route of `/projects/new`, and its redirect would fire there.\n\n**Imports.** Pages and components import `useProjectRef`, `useCreateProject`, `useProjectSetupStatus` and `useProjectRepos` explicitly from `~/composables/<name>` (as `pages/[project]/memory.vue` does for `useProjectRef`), never as Nuxt auto-imports: the web test helper `mountSfc` injects only its fixed auto-import list, so specs stub these composables through `mountSfc`'s `alias` option (as `tests/pages/memory-retire-visibility.spec.ts` does). Import only the composables used by the current story; US-005's status file is not yet guaranteed to exist.\n\nAdds `projects.wizard.{title, noPermission, description, slugHint, keyHint, pendingApproval, viewApprovals, continue, finishLater, goToProject, peopleHint, createAgent, loadFailed}` and `projects.wizard.steps.{basics, repos, people, ready}` to both locales; no existing key changes.\n\n**Scope** — In: page shell, global gate, labels/hints, useForm validation, name-following/manual edits, route relocation, wizard locales. Out: create outcomes and dashboard/dialog retirement (US-004), created-project frame (US-006), repo/people/ready content (US-007/US-008); client-side checks that a slug or key is free before submit; changing shared shadcn FormLabel/FormControl globally.\n\n**Interface** —\n```ts\nexport function deriveProjectSlug(name: string): string\nexport function deriveProjectKey(name: string): string\nexport function wizardStep(query: unknown, hasProject: boolean): WizardStep\nexport function createProjectSchema(t: (key: string) => string) // zod object: name, slug, key, description\n```\nConsume through `useForm` with `toTypedSchema(createProjectSchema(t))`.",
+      "acceptanceCriteria": [
+        "[unit] Mounting pages/projects/new.vue with no query and the global project.create key renders the steps nav (project-wizard-steps) whose labels, in order, equal ['projects.wizard.steps.basics', 'projects.wizard.steps.repos', 'projects.wizard.steps.people', 'projects.wizard.steps.ready'].",
+        "[unit] On that mount the basics label carries aria-current=\"step\".",
+        "[unit] Without the global project.create key and no ?project=, the page renders projects.wizard.noPermission instead of the Basics form.",
+        "[unit] The <label> showing projects.form.name has a for equal to the Name input's id, project-wizard-name.",
+        "[unit] The labels of Slug, Key and Description have for values equal to their inputs' ids project-wizard-slug, project-wizard-key and project-wizard-description, checked as one table-driven test.",
+        "[unit] Emitting update:modelValue 'Audit Probe' from the Name Input sets the Slug value to audit-probe.",
+        "[unit] Emitting update:modelValue 'Audit Probe' from the Name Input sets the Key value to AP.",
+        "[unit] With Key AP, the key hint renders projects.wizard.keyHint with the example AP-12.",
+        "[unit] The slug hint projects.wizard.slugHint renders under the Slug input.",
+        "[unit] After the Slug Input emits update:modelValue 'ops', a Name change to Audit Probe Two leaves Slug at ops.",
+        "[unit] After the Key Input emits update:modelValue 'QA', a Name change to Audit Probe Two leaves Key at QA.",
+        "[unit] After the Key Input emits update:modelValue 'QA', a Name change to Audit Probe Two sets Slug to audit-probe-two.",
+        "[unit] The Key Input emitting update:modelValue 'ab1-c' leaves the Key value at ABC.",
+        "[unit] With Name A (one letter), submitting shows the validation message projects.validation.nameMin.",
+        "[unit] When the relocated pages/projects/index.vue runs setup, navigateTo is called with '/', { redirectCode: 301 }, preserving the existing /projects dashboard redirect."
+      ],
+      "tags": [
+        "web",
+        "project-setup-wizard",
+        "accessibility",
+        "permissions",
+        "forms"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard Vue form and route work with independent derivation state; global project.create access gating triggers the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/CreateProjectDialog.vue",
+        "apps/web/pages/projects.vue",
+        "apps/web/tests/helpers/mount-sfc.ts",
+        "apps/web/tests/helpers/fleet-harness.ts",
+        "apps/web/tests/pages/memory-retire-visibility.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/pages/projects/new.vue",
+        "apps/web/pages/projects/index.vue",
+        "apps/web/tests/pages/project-wizard-basics.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/projects.vue",
+          "reason": "removed and replaced by the new index page of the projects directory with the same body (the 301 to the dashboard), so that the wizard route is not a child route of a redirecting parent."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "gains the `projects.wizard` keys of Design → New i18n keys; no existing key changes."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "gains the `projects.wizard` keys of Design → New i18n keys; no existing key changes."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "b10d6617646e91ff21974afb283af0cd1107e3a9"
+    },
+    {
+      "id": "US-004",
+      "title": "Basics submit, dashboard entry and dialog retirement",
+      "description": "**Goal** — Wire creation outcomes and permission-gated dashboard entry to the wizard, then retire the old dialog.\n\n**Motivation** — After a successful create the user stays on the dashboard with a toast. Nothing leads to repositories, members, agents or runners, so the new project cannot run threads or dispatch until the user finds those pages.\n\n**Approach** —\n- Submit (`projects.form.create`) calls `useCreateProject().create`.\n- **After create:** `router.replace({ path: '/projects/new', query: { project: <slug>, step: 'repos' } })`.\n- `POST /projects` answers 202 (approval pending): `create` resolves `{ kind: 'pending' }`; the wizard stays on step 1 with the form values, shows `projects.wizard.pendingApproval` and a link `projects.wizard.viewApprovals` to `/approvals`; no navigation, no \"created\" toast.\n- `POST /projects` rejects (409 slug or key taken, 400, 403, network): the wizard stays on step 1 with the form values and shows `extractApiError(error)` in `data-testid=\"project-wizard-error\"`.\n- `POST /projects` answers 2xx with an unexpected body: `create` rejects; the wizard shows `extractApiError(error)` as for any rejection.\n- `pages/index.vue` (dashboard). Baseline: both \"New Project\" buttons (page header, and the empty-workspace `EmptyState`) open `CreateProjectDialog`. Target: both call `navigateTo('/projects/new')` and render only when the global `project.create` key is held.\n\n`apps/web/pages/index.vue` — both New Project buttons (page header and the empty-workspace `EmptyState`) call `navigateTo` with the wizard path and are gated on the global `project.create` key; the `CreateProjectDialog` element, `showCreateDialog` and `onProjectCreated` are removed from the page.\n`apps/web/tests/pages/home-dashboard.spec.ts` — the page now reads `useGlobalPermissions()`; BOTH mount sites (the `mountPage` helper and the inline `mountSfc` in the error test) gain a `useGlobalPermissions` stub holding `project.create`, and a `navigateTo` stub. Every assertion stays, including the New Project button text and the empty-workspace single primary action.\n`apps/web/tests/e2e/projects.spec.ts` — the test \"can open the new project dialog\" becomes \"New Project opens the wizard\": after clicking New Project it expects the wizard URL and the input labelled \"Name\" to accept the typed project name. The other two tests stay.\n`apps/web/components/CreateProjectDialog.vue` — deleted; this story removes its only caller, the dashboard page.\n`apps/web/tests/components/CreateProjectDialog.spec.ts` — deleted with the component it tests; its derivation and validation cases are covered by the US-001 spec of the project-create lib, and its keyboard and submit cases are not carried over because the dialog no longer exists.\n\n**Verification note:** the deletion is checked by the static gate, `bun run type-check` and `bun run build` in `apps/web` (Nuxt fails to resolve a removed component that is still used), not by an AC. Import useCreateProject explicitly and stub it through mountSfc alias, not a new Nuxt auto-import.\n\n**Scope** — In: Basics submit/error/pending handling, both dashboard entry points, deletion of dialog and its spec, existing dashboard/e2e test adaptation. Out: steps 2-4 frame (US-006), their panels (US-007/US-008), setup status/checklist (US-005/US-010); rewording the dashboard's empty-workspace hint for viewers without project.create; any API change.\n\n**Interface** —\n```ts\nexport interface CreateProjectInput { name: string; slug: string; key: string; description?: string }\nexport type CreateProjectOutcome =\n  | { kind: 'created'; project: { id: string; slug: string; name: string } }\n  | { kind: 'pending'; request: ApprovalRequestSummary }\nexport function useCreateProject(): { create(input: CreateProjectInput): Promise<CreateProjectOutcome> }\n```",
+      "acceptanceCriteria": [
+        "[unit] Submitting Pulse / pulse / PULS / Alerts calls the alias-stubbed useCreateProject().create once with { name: 'Pulse', slug: 'pulse', key: 'PULS', description: 'Alerts' }.",
+        "[unit] When create resolves created with slug pulse, the page calls router.replace with { path: '/projects/new', query: { project: 'pulse', step: 'repos' } }.",
+        "[unit] When create resolves pending, the page shows projects.wizard.pendingApproval.",
+        "[unit] When create resolves pending, the page renders a link projects.wizard.viewApprovals to /approvals.",
+        "[unit] When create resolves pending, router.replace is not called.",
+        "[unit] When create resolves pending, the Name input still holds the typed value.",
+        "[unit] When create rejects (including 409 slug/key conflicts, 400, 403 and network failures), data-testid=\"project-wizard-error\" shows extractApiError(error).",
+        "[unit] When create rejects, the Name input still holds the typed value.",
+        "[unit] On the dashboard (pages/index.vue) with the global project.create key, clicking the page-header New Project button calls navigateTo('/projects/new').",
+        "[unit] On the dashboard with no projects and the global project.create key, clicking the EmptyState New Project button calls navigateTo('/projects/new').",
+        "[unit] On the dashboard without the global project.create key, the page header renders no New Project button.",
+        "[unit] On the dashboard with no projects and without the global project.create key, the EmptyState renders no New Project button.",
+        "[unit] When POST /projects returns a malformed 2xx body and create rejects with Error('Unexpected answer to POST /projects'), project-wizard-error shows extractApiError(error) as for any rejection.",
+        "[unit] When create resolves pending, no success toast is shown."
+      ],
+      "tags": [
+        "web",
+        "project-setup-wizard",
+        "approval",
+        "permissions",
+        "dashboard"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Reuses the create abstraction across page and dashboard, removes obsolete dialog; permission gates and pending approval outcomes require strict isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/index.vue",
+        "apps/web/components/CreateProjectDialog.vue",
+        "apps/web/tests/pages/home-dashboard.spec.ts",
+        "apps/web/tests/e2e/projects.spec.ts",
+        "apps/web/lib/approval-requests.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/project-wizard-submit.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/index.vue",
+          "reason": "both New Project buttons (page header and the empty-workspace `EmptyState`) call `navigateTo` with the wizard path and are gated on the global `project.create` key; the `CreateProjectDialog` element, `showCreateDialog` and `onProjectCreated` are removed from the page."
+        },
+        {
+          "path": "apps/web/tests/pages/home-dashboard.spec.ts",
+          "reason": "the page now reads `useGlobalPermissions()`; BOTH mount sites (the `mountPage` helper and the inline `mountSfc` in the error test) gain a `useGlobalPermissions` stub holding `project.create`, and a `navigateTo` stub. Every assertion stays, including the New Project button text and the empty-workspace single primary action."
+        },
+        {
+          "path": "apps/web/tests/e2e/projects.spec.ts",
+          "reason": "the test \"can open the new project dialog\" becomes \"New Project opens the wizard\": after clicking New Project it expects the wizard URL and the input labelled \"Name\" to accept the typed project name. The other two tests stay."
+        },
+        {
+          "path": "apps/web/components/CreateProjectDialog.vue",
+          "reason": "deleted; this story removes its only caller, the dashboard page."
+        },
+        {
+          "path": "apps/web/tests/components/CreateProjectDialog.spec.ts",
+          "reason": "deleted with the component it tests; its derivation and validation cases are covered by the US-001 spec of the project-create lib, and its keyboard and submit cases are not carried over because the dialog no longer exists."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "3a05c88778f5e45d34729589fa6a77359ee470ad"
+    },
+    {
+      "id": "US-005",
+      "title": "Permission-aware project setup status",
+      "description": "**Goal** — Add a shared read-only setup-status composable for repository, agent, runner and knowledge readiness.\n\n**Motivation** — A new project has no first-run guidance: empty board columns, no hint about repos, agents or runners.\n\n**Approach** — `load()` runs the reads below in parallel, each only when `can(key)` is true, then sets `items` in the fixed order repos, agents, runner, knowledge. An item whose key is not held, or whose read rejects, is left out of `items`.\n\n| Item | Key | Read | Done when |\n|:---|:---|:---|:---|\n| `repos` | `fleet.repo.read` | `GET /projects/:slug/fleet/repos`, query `{ size: '100' }` | `records` is non-empty |\n| `agents` | `member.read` | `GET /projects/:slug/members` twice, query `{ principals: 'all', size: '1' }` and `{ size: '1' }` | the first `total` is greater than the second (some principal is an agent) |\n| `runner` | `fleet.runner.read` | `GET /projects/:slug/fleet/runners`, query `{ size: '100' }` | some runner has `enabled` and `online` both true |\n| `knowledge` | `fleet.knowledge.read` | `GET /projects/:slug/knowledge/repos` | every repo's `status` is not `'never'`; the item is left out when `enabled` is false or `repos` is empty |\n\nA `load()` whose slug changed before its reads settled does not write `items`.\n\n**When to load.** Project permissions fail closed while they are being read (`useProjectPermissionsFor` exposes `EMPTY_PERMISSIONS` while `pending`), so a load at mount would skip every read. Both callers (the checklist card and the Ready check step) call `load()` from a `watch` on the permission set with `immediate: true`, skipping while the permissions' `pending` is true: the reads run once the permissions have resolved, and again if they change. Caller wiring is US-008/US-010, not this story.\n\nAdds the `projects.setup.items.*`, `projects.setup.done` and `projects.setup.todo` keys. Both en.json and zh.json gain these keys; no existing key changes.\n\n**Scope** — In: shared bounded parallel status reads, per-item permission/failure omission, stale-slug suppression, status labels in both locales, composable tests. Out: Ready check rows (US-008), checklist presentation/dismissal (US-010), repo registration (US-007); model-availability checks, starting or registering runners, any API change.\n\n**Interface** —\n```ts\nexport type SetupItemKey = 'repos' | 'agents' | 'runner' | 'knowledge'\nexport interface SetupItem { key: SetupItemKey; done: boolean }\nexport function useProjectSetupStatus(slug: () => string, can: (key: string) => boolean): {\n  items: Ref<SetupItem[]>; pending: Ref<boolean>; load(): Promise<void>\n}\n```",
+      "acceptanceCriteria": [
+        "[unit] With every key held and each read answering, useProjectSetupStatus sets items to entries whose keys are ['repos', 'agents', 'runner', 'knowledge'] in that order.",
+        "[unit] repos is done when GET /projects/:slug/fleet/repos (query { size: '100' }) answers at least one record.",
+        "[unit] repos is not done when that GET answers an empty page.",
+        "[unit] agents is done when the members read with { principals: 'all', size: '1' } answers total: 3 while the read with { size: '1' } answers total: 2.",
+        "[unit] agents is not done when both members reads answer total: 2.",
+        "[unit] runner is done when one runner of GET /projects/:slug/fleet/runners has enabled: true and online: true.",
+        "[unit] runner is not done when the only runners are { enabled: true, online: false } and { enabled: false, online: true }.",
+        "[unit] knowledge is done when every repo of GET /projects/:slug/knowledge/repos has a status other than never.",
+        "[unit] knowledge is not done when one repo's status is never.",
+        "[unit] knowledge is left out of items when the answer has enabled: false.",
+        "[unit] knowledge is left out of items when the answer has repos: [].",
+        "[unit] With can false for member.read, $api.get is never called with the members path.",
+        "[unit] When the runners GET rejects, the keys of items equal ['repos', 'agents', 'knowledge'].",
+        "[unit] When the slug getter changes while a load() is in flight, that load's answers do not change items."
+      ],
+      "tags": [
+        "web",
+        "project-setup-wizard",
+        "permissions",
+        "composables",
+        "readiness"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Bounded concurrent API aggregation with stale-slug fencing is localized, but permission-gated reads require the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/composables/useProjectMembers.ts",
+        "apps/web/composables/useProjectRunnerSummaries.ts",
+        "apps/web/components/SettingsKnowledgeCard.vue",
+        "apps/web/lib/fleet-types.ts",
+        "apps/web/composables/usePermissions.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useProjectSetupStatus.ts",
+        "apps/web/tests/composables/useProjectSetupStatus.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "gains `projects.setup.items.*`, `projects.setup.done` and `projects.setup.todo`; no existing key changes."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "gains `projects.setup.items.*`, `projects.setup.done` and `projects.setup.todo`; no existing key changes."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "f9ea197a73273b408b3a5dbb5407bc343bd3c4b6"
+    },
+    {
+      "id": "US-006",
+      "title": "Created-project wizard frame for steps 2–4",
+      "description": "**Goal** — Make created-project wizard steps resumable, named, retryable and always skippable.\n\n**Motivation** — After a successful create the user stays on the dashboard with a toast. Nothing leads to repositories, members, agents or runners, so the new project cannot run threads or dispatch until the user finds those pages.\n\n**Approach** —\n- **Steps nav** (`data-testid=\"project-wizard-steps\"`): the four step labels `projects.wizard.steps.{basics, repos, people, ready}` in order, the current one with `aria-current=\"step\"`. With a project, the labels of steps 2-4 are buttons that `router.replace` to that step; step 1 is never a button.\n- **Load failure (steps 2-4):** the block's Retry button reads `common.retry`.\n- **Steps 2-4** construct `useProjectRef(() => <the ?project= slug>)` and call `load()` from a `watch` on that slug with `immediate: true`, so the read runs after create and after a reload alike. The project name is the `PageHeader` `title` once it resolves (`projects.wizard.title` until then); panels that need the project id render only once `id` is non-null. Steps 2 and 3 have *Continue* (`projects.wizard.continue`, next step) and *Finish later* (`projects.wizard.finishLater`, `router.push('/<slug>')`); step 4 has *Go to project* (`projects.wizard.goToProject`, `router.push('/<slug>')`). None of them is ever disabled: every step after the first can be skipped.\n- **Access.** Step 1 renders the form only when the global `project.create` key is held; otherwise it shows `projects.wizard.noPermission`. Steps 2-4 need no global key: their panels gate their own actions.\n- `GET /projects/:slug` fails for `?project=<slug>` on steps 2-4: the wizard renders its own block (`data-testid=\"project-wizard-load-failed\"`): the text `projects.wizard.loadFailed` and a Retry button that re-reads (`ErrorState` takes no message).\n\nState lives in the URL: `?project=<slug>&step=<step>`. Use the first string value of project query as the project slug; wizardStep excludes basics once it is non-empty. Import useProjectRef explicitly from ~/composables/useProjectRef; specs stub it through mountSfc alias.\n\n**Scope** — In: created-project lookup/watch, title, load failure/retry, URL step navigation and skip/finish controls. Out: repositories list/dialog (US-007), people/Ready check contents (US-008), setup status (US-005), board/checklist (US-009/US-010); editing a created project's name, slug or key in the wizard.\n\n**Interface** — `useProjectRef(slug: string | (() => string))` returns `{ id, name, load }`.\n```ts\nexport const WIZARD_STEPS = ['basics', 'repos', 'people', 'ready'] as const\nexport type WizardStep = (typeof WIZARD_STEPS)[number]\nexport function wizardStep(query: unknown, hasProject: boolean): WizardStep\n```\nStep replacement uses `{ path: '/projects/new', query: { project: <slug>, step: <step> } }`.",
+      "acceptanceCriteria": [
+        "[unit] Mounted with ?project=pulse&step=people and GET /projects/pulse answering name: 'Pulse', the page passes title: 'Pulse' to PageHeader.",
+        "[unit] On that mount the people label carries aria-current=\"step\".",
+        "[unit] On that mount, clicking the ready step label calls router.replace with { path: '/projects/new', query: { project: 'pulse', step: 'ready' } }.",
+        "[unit] On that mount the basics label is not a button.",
+        "[unit] On that mount, Continue calls router.replace with { path: '/projects/new', query: { project: 'pulse', step: 'ready' } }.",
+        "[unit] Mounted with ?project=pulse&step=repos, Finish later calls router.push('/pulse').",
+        "[unit] Mounted with ?project=pulse&step=ready, Go to project calls router.push('/pulse').",
+        "[unit] Mounted with ?project=pulse&step=ready, no Continue button renders.",
+        "[unit] When the route's project query changes from pulse to ops, the page issues GET /projects/ops.",
+        "[unit] Mounted with ?project=pulse when GET /projects/pulse rejects, data-testid=\"project-wizard-load-failed\" shows projects.wizard.loadFailed.",
+        "[unit] Clicking that block's common.retry button issues GET /projects/pulse again.",
+        "[unit] Mounted with ?project=pulse&step=repos without the global project.create key, the page does not render projects.wizard.noPermission.",
+        "[unit] Mounted with ?project=pulse&step=repos without the global project.create key, the repos label carries aria-current=\"step\"."
+      ],
+      "tags": [
+        "web",
+        "project-setup-wizard",
+        "routing",
+        "permissions"
+      ],
+      "dependencies": [
+        "US-004"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Localized reactive route/read frame with retry and navigation; separating global create access from existing-project access invokes the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/projects/new.vue",
+        "apps/web/composables/useProjectRef.ts",
+        "apps/web/lib/project-create.ts",
+        "apps/web/components/ErrorState.vue",
+        "apps/web/components/PageHeader.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/project-wizard-frame.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "fd4ab78c5fd4569fdc071b8a0c46eb644028f341"
+    },
+    {
+      "id": "US-007",
+      "title": "Wizard step 2: Repositories",
+      "description": "**Goal** — Fill the Repositories step with the project-scoped list and existing fixed-project add-repository picker.\n\n**Motivation** — After a successful create the user stays on the dashboard with a toast. Nothing leads to repositories, members, agents or runners, so the new project cannot run threads or dispatch until the user finds those pages.\n\n**Approach** — **Repositories** (step 2): without the project `fleet.repo.read` key it shows `fleet.repos.project.noPermission` and issues no GET (as `pages/[project]/repos.vue` does). Otherwise, the project's repos from `useProjectRepos`, one row per repo (`owner/name`, plus `host` for GitLab), an *Add repository* button (`fleet.repos.project.add`) that opens `FleetAddRepoDialog` with `projects: []` and `projectSlug` set, its `created` event passed to `append`. A rejected `load()` is caught (it rethrows, as on the Repositories page) and shows `ErrorState`. Without the global `fleet.repo.create` key the button is replaced by `fleet.repos.project.askAdmin`.\n\nStep 2: `GET /projects/:slug/fleet/repos` rejects: `ErrorState`; its Retry re-issues the GET. The rejection must be caught on both initial load and retry.\n\n**Imports.** Pages and components import `useProjectRef`, `useCreateProject`, `useProjectSetupStatus` and `useProjectRepos` explicitly from `~/composables/<name>` (as `pages/[project]/memory.vue` does for `useProjectRef`), never as Nuxt auto-imports: the web test helper `mountSfc` injects only its fixed auto-import list, so specs stub these composables through `mountSfc`'s `alias` option (as `tests/pages/memory-retire-visibility.spec.ts` does). For this story add useProjectRepos; do not require the status composable before US-008. Project permissions come from `useProjectPermissionsFor` in both callers: the wizard passes `() => <the ?project= slug>`, the checklist `() => props.slug`; specs stub it through `globals` with `permissions` and `pending`.\n\n**Scope** — In: wizard repo list/read gate, read error/retry, global create gate, fixed-project dialog and append. Out: modifying the existing /<slug>/repos page or picker implementation, created-project frame (US-006), people/ready (US-008), setup status/checklist (US-005/US-010); folding VCS Integration into repos or changing PAT/forge permissions.\n\n**Interface** — `useProjectRepos(slug: () => string)`: `repos`, `hasMore`, `loadFailed`, `pending`, `load()`, `append(repo)`. `FleetAddRepoDialog` props `open`, `projects`, `projectSlug?`; emits `created` with the new `FleetRepo`. With `projectSlug` set and `projects: []`, the project is fixed.",
+      "acceptanceCriteria": [
+        "[unit] Mounted with ?project=pulse&step=repos, project fleet.repo.read and GET /projects/pulse/fleet/repos answering two repos, step 2 renders two rows reading owner/name.",
+        "[unit] A GitLab repo row in step 2 also shows its host.",
+        "[unit] Without the project fleet.repo.read key, step 2 shows fleet.repos.project.noPermission.",
+        "[unit] Without the project fleet.repo.read key, $api.get is never called with the repos path.",
+        "[unit] With the global fleet.repo.create key, clicking Add repository renders FleetAddRepoDialog with open: true.",
+        "[unit] That dialog receives the props projectSlug: 'pulse' and projects: [].",
+        "[unit] A created event from that dialog with a new repo adds a row for it without a second GET.",
+        "[unit] Without the global fleet.repo.create key, step 2 shows fleet.repos.project.askAdmin.",
+        "[unit] Without the global fleet.repo.create key, no Add repository button renders.",
+        "[unit] When the repos GET rejects, step 2 shows ErrorState and the rejection does not escape the page.",
+        "[unit] That ErrorState's retry issues the repos GET again."
+      ],
+      "tags": [
+        "web",
+        "project-setup-wizard",
+        "repositories",
+        "permissions"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Reuses existing repository composable/dialog without new integration abstractions; separate project-read and global-create gates require strict TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/projects/new.vue",
+        "apps/web/pages/[project]/repos.vue",
+        "apps/web/composables/useProjectRepos.ts",
+        "apps/web/components/fleet/AddRepoDialog.vue",
+        "apps/web/tests/pages/project-repos-page.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/project-wizard-repos.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "b3ea22e603fa2f28ed71b156b74ae9e019cc380d"
+    },
+    {
+      "id": "US-008",
+      "title": "Wizard steps 3 and 4: People and agents, Ready check",
+      "description": "**Goal** — Reuse existing people/invite and Knowledge panels and display permission-resolved setup status in Ready check.\n\n**Motivation** — After a successful create the user stays on the dashboard with a toast. Nothing leads to repositories, members, agents or runners, so the new project cannot run threads or dispatch until the user finds those pages.\n\n**Approach** —\n- **People and agents** (step 3): hint `projects.wizard.peopleHint`, `ProjectMembersPanel` (`slug`, `projectId`) and `ProjectInvitesPanel` (`slug`). When the global `agent.create` key is held, a link `projects.wizard.createAgent` to `/agents`.\n- **Ready check** (step 4): one row per item of `useProjectSetupStatus` (`data-testid=\"project-ready-<key>\"`) with its label `projects.setup.items.<key>` and a done or to-do state, then `SettingsKnowledgeCard` (`slug`).\n- **Steps 2-4** construct `useProjectRef(() => <the ?project= slug>)` and call `load()` from a `watch` on that slug with `immediate: true`, so the read runs after create and after a reload alike. The project name is the `PageHeader` `title` once it resolves (`projects.wizard.title` until then); panels that need the project id render only once `id` is non-null. Preserve the frame from US-006; ProjectMembersPanel waits for id but ProjectInvitesPanel only needs slug.\n\n**When to load.** Project permissions fail closed while they are being read (`useProjectPermissionsFor` exposes `EMPTY_PERMISSIONS` while `pending`), so a load at mount would skip every read. Both callers (the checklist card and the Ready check step) call `load()` from a `watch` on the permission set with `immediate: true`, skipping while the permissions' `pending` is true: the reads run once the permissions have resolved, and again if they change.\n\n**Imports.** Pages and components import `useProjectRef`, `useCreateProject`, `useProjectSetupStatus` and `useProjectRepos` explicitly from `~/composables/<name>` (as `pages/[project]/memory.vue` does for `useProjectRef`), never as Nuxt auto-imports: the web test helper `mountSfc` injects only its fixed auto-import list, so specs stub these composables through `mountSfc`'s `alias` option (as `tests/pages/memory-retire-visibility.spec.ts` does). Project permissions come from `useProjectPermissionsFor` in both callers: the wizard passes `() => <the ?project= slug>`, the checklist `() => props.slug`; specs stub it through `globals` with `permissions` and `pending`. The `can` both callers pass to `useProjectSetupStatus` is `(key) => permissions.value.has(key)`, read at call time, never a `has` captured at setup (that would keep the fail-closed empty set).\n\n`ProjectMembersPanel` (props `slug`, `projectId`) and `ProjectInvitesPanel` (prop `slug`, emits `member-added`): each gates its own actions on project permission keys, as on Settings → Members. `SettingsKnowledgeCard` (prop `slug`): per-repo index status and Re-index; reuse unchanged rather than duplicating its indexing behavior. Status reads retain US-005's independent permission/failure omission.\n\n**Scope** — In: step-3 existing panels/hint/global agent link, step-4 rows and Knowledge card, permission-resolved status load and live can callback. Out: changing the reused panels or card, status read implementation (US-005), repositories (US-007), checklist/dismissal (US-010); creating an agent account inside the wizard, model-availability checks, starting/registering a runner.\n\n**Interface** —\n```ts\nexport type SetupItemKey = 'repos' | 'agents' | 'runner' | 'knowledge'\nexport interface SetupItem { key: SetupItemKey; done: boolean }\nexport function useProjectSetupStatus(slug: () => string, can: (key: string) => boolean): {\n  items: Ref<SetupItem[]>; pending: Ref<boolean>; load(): Promise<void>\n}\n```",
+      "acceptanceCriteria": [
+        "[unit] Mounted with ?project=pulse&step=people after GET /projects/pulse answers id: 'p1', step 3 renders ProjectMembersPanel with the props { slug: 'pulse', projectId: 'p1' }.",
+        "[unit] Before GET /projects/pulse has answered, step 3 does not render ProjectMembersPanel.",
+        "[unit] On the step-3 mount, step 3 renders ProjectInvitesPanel with slug: 'pulse'.",
+        "[unit] With the global agent.create key, step 3 renders a link projects.wizard.createAgent to /agents.",
+        "[unit] Without the global agent.create key, step 3 renders no link to /agents.",
+        "[unit] Step 3 renders the hint projects.wizard.peopleHint.",
+        "[unit] Mounted with ?project=pulse&step=ready while the project permissions are pending, the alias-stubbed useProjectSetupStatus().load is not called.",
+        "[unit] When those permissions resolve, load is called once.",
+        "[unit] The can passed to useProjectSetupStatus answers true for fleet.repo.read after the permissions resolve with that key.",
+        "[unit] Step 4 renders one row per setup item (project-ready-<key>) labelled projects.setup.items.<key>.",
+        "[unit] A step-4 row shows projects.setup.done for a done item.",
+        "[unit] A step-4 row shows projects.setup.todo for an item not done.",
+        "[unit] Step 4 renders SettingsKnowledgeCard with slug: 'pulse'."
+      ],
+      "tags": [
+        "web",
+        "project-setup-wizard",
+        "permissions",
+        "members",
+        "readiness"
+      ],
+      "dependencies": [
+        "US-005",
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Panel reuse limits scope; fail-closed permission sequencing, agent-create access and live permission callbacks require strict isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/ProjectMembersPanel.vue",
+        "apps/web/components/ProjectInvitesPanel.vue",
+        "apps/web/components/SettingsKnowledgeCard.vue",
+        "apps/web/composables/usePermissions.ts",
+        "apps/web/pages/[project]/settings.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/project-wizard-people-ready.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "e51748278c97cdac0622ffb8b7dfe1c7fdfe8910"
+    },
+    {
+      "id": "US-009",
+      "title": "Project name in board header and breadcrumbs",
+      "description": "**Goal** — Resolve the board title and every project breadcrumb to the project name with safe slug fallback.\n\n**Motivation** — The board `h1` and the project breadcrumb show the slug (`audit-probe`) while the sidebar switcher shows the name.\n\n**Approach** —\n- `ProjectSwitcher.vue`. Baseline: no emits; `load()` reads `GET /projects` once per mount (`loading$` is reused). Target: emits `current-name` with `{ slug, name }` for the `current` slug (a) when its list load resolves and holds that slug, and (b) when `current` changes to a slug the loaded list holds. When `current` changes to a slug the loaded list does not hold (a project created after the first load), it reads `GET /projects` again once (dropping the reused `loading$`) and emits if the new list holds it. It never emits for a slug no list holds.\n- `layouts/default.vue`. Baseline: the project crumb's label is the slug. Target: holds `currentProjectName = ref<{ slug: string; name: string } | null>(null)` and a function `onCurrentProjectName(payload)` that stores it, bound in the template as `<ProjectSwitcher :current=\"projectSlug\" @current-name=\"onCurrentProjectName\" />` (the listener after `:current`). Every project crumb's label is `currentProjectName.name` when `currentProjectName.slug` equals the route's project slug, else the slug. No watcher is needed: a stale name for another slug is simply not used. The layout uses no auto-import beyond those it already uses.\n- `pages/[project]/index.vue` (the board). Baseline: `PageHeader :title=\"slug\"`. Target: title is the project name from `useProjectRef(slug).load()`, called once in setup (not through `useAsyncData`, which the board specs stub with ticket data), once it resolves; the slug until then or when the read fails. Checklist insertion belongs to US-010.\n- Board: `GET /projects/:slug` for the header fails: the header keeps the slug; no toast.\n\nImport useProjectRef explicitly from ~/composables/useProjectRef. Existing string callers of useProjectRef stay compatible.\n\nThe board title test (`page-titles.spec.ts` AC-13) answers every GET with `{ records: [], hasNext: false }`, which has no `name`, so the title stays `web · Koda`, and the board page imports `useProjectRef` explicitly, so no auto-import is missing in `mountSfc`. The layout breadcrumb harness compiles the script only and never calls `onCurrentProjectName`, so every crumb keeps the slug label; `ref` and `computed` are already provided there. `sidebar-groups.spec.ts` matches `<ProjectSwitcher[^>]*:current=\"projectSlug\"`, which still holds with the listener placed after `:current`. Keep inline sidebar links and source order unchanged. \n\n**Scope** — In: board name lookup and silent fallback, switcher name event and missing-current refetch, layout matching-slug state and all project crumb labels, new behavioral tests. Out: checklist insertion (US-010), wizard name frame (US-006), project-ref interface implementation (US-002); a breadcrumb on /projects/new or editing created project identity.\n\n**Interface** — `useProjectRef(slug: string | (() => string))` returns `{ id, name, load }`. `ProjectSwitcher` emits `current-name` with `{ slug, name }`; the layout listens via `<ProjectSwitcher :current=\"projectSlug\" @current-name=\"onCurrentProjectName\" />` and holds `currentProjectName = ref<{ slug: string; name: string } | null>(null)`.",
+      "acceptanceCriteria": [
+        "[unit] The board page (pages/[project]/index.vue) for slug audit-probe passes title: 'Audit Probe' to PageHeader once GET /projects/audit-probe answers name: 'Audit Probe'.",
+        "[unit] The board page passes title: 'audit-probe' to PageHeader when GET /projects/audit-probe rejects.",
+        "[unit] When GET /projects/audit-probe rejects, the board shows no toast.",
+        "[unit] ProjectSwitcher with current: 'pulse' and GET /projects answering [{ id: 'p1', slug: 'pulse', name: 'Pulse' }] emits current-name with { slug: 'pulse', name: 'Pulse' }.",
+        "[unit] After that load, changing current to 'ops', which the same list holds as { slug: 'ops', name: 'Ops' }, emits current-name with { slug: 'ops', name: 'Ops' } without a second GET /projects.",
+        "[unit] After that load, changing current to 'new-one', which the list lacks, emits { slug: 'new-one', name: 'New One' } after a second GET /projects answers it.",
+        "[unit] ProjectSwitcher with current: 'gone' and lists that never hold gone emits no current-name.",
+        "[unit] The layout's breadcrumbItems for /pulse/timeline is [{ label: 'Koda', to: '/' }, { label: 'Pulse', to: '/pulse' }, { label: 'nav.timeline' }] after onCurrentProjectName({ slug: 'pulse', name: 'Pulse' }).",
+        "[unit] Mounting layouts/default.vue on /pulse/timeline with a ProjectSwitcher stub that emits current-name { slug: 'pulse', name: 'Pulse' } renders a breadcrumb item Pulse linking to /pulse.",
+        "[unit] The layout's project crumb label for /pulse is 'pulse' after onCurrentProjectName({ slug: 'ops', name: 'Ops' }) (a name for another slug is not used)."
+      ],
+      "tags": [
+        "web",
+        "project-setup-wizard",
+        "navigation",
+        "project-name"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Three existing Vue surfaces reuse US-002's lookup and standard emit/ref/watch patterns; the bounded switcher refetch and pinned-template regressions need behavioral tests but no new abstraction or access-control change.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/ProjectSwitcher.vue",
+        "apps/web/layouts/default.vue",
+        "apps/web/tests/layouts/default-breadcrumb-leaves.spec.ts",
+        "apps/web/tests/components/page-titles.spec.ts",
+        "apps/web/tests/layouts/sidebar-groups.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/project-name-header.spec.ts"
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "d909970ffdd7bb7dc35021ad094a5b937d293aab"
+    },
+    {
+      "id": "US-010",
+      "title": "Setup checklist card on every project home",
+      "description": "**Goal** — Add a permission-aware, browser-dismissible setup checklist above the ticket board for every project.\n\n**Motivation** — A new project has no first-run guidance: empty board columns, no hint about repos, agents or runners.\n\n**Approach** —\n- `ProjectSetupChecklist` (`data-testid=\"project-setup-checklist\"`) loads `useProjectSetupStatus(() => props.slug, can)` with the project permissions, as Design → Setup status → When to load says. It renders nothing while loading, when `items` is empty, when every item is done, or when `localStorage` holds `SETUP_DISMISS_PREFIX + slug`.\n- Each item row (`project-setup-item-<key>`) shows `projects.setup.items.<key>` and, when not done, an action: `repos` links to `/<slug>/repos`; `agents` to `/<slug>/settings?tab=members`; `knowledge` to `/<slug>/settings?tab=knowledge`; `runner` shows the text `projects.setup.runnerHint` and no link.\n- A *Continue setup* link (`projects.setup.continue`) goes to `/projects/new?project=<slug>&step=repos`.\n- *Dismiss* (`projects.setup.dismiss`) writes `'1'` under `SETUP_DISMISS_PREFIX + slug` and hides the card. When the write throws (storage blocked), the card still hides for the rest of the visit.\n- `localStorage` read or write throws: the card treats the project as not dismissed on read; a dismiss still hides it for the visit.\n\n**When to load.** Project permissions fail closed while they are being read (`useProjectPermissionsFor` exposes `EMPTY_PERMISSIONS` while `pending`), so a load at mount would skip every read. Both callers (the checklist card and the Ready check step) call `load()` from a `watch` on the permission set with `immediate: true`, skipping while the permissions' `pending` is true: the reads run once the permissions have resolved, and again if they change.\n\n**Imports.** Pages and components import `useProjectRef`, `useCreateProject`, `useProjectSetupStatus` and `useProjectRepos` explicitly from `~/composables/<name>` (as `pages/[project]/memory.vue` does for `useProjectRef`), never as Nuxt auto-imports: the web test helper `mountSfc` injects only its fixed auto-import list, so specs stub these composables through `mountSfc`'s `alias` option (as `tests/pages/memory-retire-visibility.spec.ts` does). Project permissions come from `useProjectPermissionsFor` in both callers: the wizard passes `() => <the ?project= slug>`, the checklist `() => props.slug`; specs stub it through `globals` with `permissions` and `pending`. The `can` both callers pass to `useProjectSetupStatus` is `(key) => permissions.value.has(key)`, read at call time, never a `has` captured at setup (that would keep the fail-closed empty set). Only useProjectSetupStatus is needed by this new component; do not add unused imports.\n\nRenders `ProjectSetupChecklist` above the board in `pages/[project]/index.vue`, passing the route slug. Applies to every project, including those created without the wizard. Adds the remaining `projects.setup.*` keys (`title`, `continue`, `dismiss`, `runnerHint`) to both locales; no existing key changes. The board specs (`board-layout.spec.ts`, `page-titles.spec.ts`) mount `pages/[project]/index.vue` with explicit component maps; an unlisted `ProjectSetupChecklist` renders as an inert element, issues no request, and `board-layout` counts only button and link nodes, so their assertions stay green.\n\n**Scope** — In: checklist component, status/permission lifecycle, browser-local dismissal and blocked-storage fallback, board insertion and locale copy. Out: status read rules (US-005), board/header/breadcrumb names (US-009), wizard content (US-003 through US-008); server-side/per-user dismissal, starting/registering a runner, model availability, board empty-column redesign or /threads/new changes.\n\n**Interface** — `apps/web/components/ProjectSetupChecklist.vue`: props `{ slug: string }`. `SETUP_DISMISS_PREFIX` = `'koda.projectSetup.dismissed.'` in this component; the slug is appended.\n```ts\nexport type SetupItemKey = 'repos' | 'agents' | 'runner' | 'knowledge'\nexport interface SetupItem { key: SetupItemKey; done: boolean }\nexport function useProjectSetupStatus(slug: () => string, can: (key: string) => boolean): {\n  items: Ref<SetupItem[]>; pending: Ref<boolean>; load(): Promise<void>\n}\n```",
+      "acceptanceCriteria": [
+        "[unit] ProjectSetupChecklist with an alias-stubbed useProjectSetupStatus holding repos not done and runner done renders project-setup-checklist with one row per item.",
+        "[unit] The repos row, when not done, links to /<slug>/repos.",
+        "[unit] The agents row, when not done, links to /<slug>/settings?tab=members.",
+        "[unit] The knowledge row, when not done, links to /<slug>/settings?tab=knowledge.",
+        "[unit] The runner row, when not done, shows projects.setup.runnerHint.",
+        "[unit] A done row shows projects.setup.done.",
+        "[unit] The card renders a link projects.setup.continue to /projects/new?project=<slug>&step=repos.",
+        "[unit] The card renders nothing when every item is done.",
+        "[unit] The card renders nothing when items is empty.",
+        "[unit] The card renders nothing when localStorage holds 'koda.projectSetup.dismissed.<slug>'.",
+        "[unit] Clicking Dismiss writes '1' under 'koda.projectSetup.dismissed.<slug>'.",
+        "[unit] When localStorage.setItem throws, clicking Dismiss still hides the card.",
+        "[unit] When localStorage.getItem throws, the card renders as not dismissed.",
+        "[unit] Mounted while the project permissions are pending, the card calls load() only after they resolve.",
+        "[unit] The board page (pages/[project]/index.vue) for slug pulse renders ProjectSetupChecklist with slug: 'pulse'."
+      ],
+      "tags": [
+        "web",
+        "project-setup-wizard",
+        "permissions",
+        "readiness",
+        "board"
+      ],
+      "dependencies": [
+        "US-005",
+        "US-009"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Small reusable component and additive board integration with storage fallbacks; permission-gated loading and live access checks invoke strict isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/index.vue",
+        "apps/web/composables/useProjectSetupStatus.ts",
+        "apps/web/composables/usePermissions.ts",
+        "apps/web/lib/settings-tabs.ts",
+        "apps/web/tests/components/board-layout.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/ProjectSetupChecklist.vue",
+        "apps/web/tests/components/project-setup-checklist.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "gains the remaining `projects.setup` keys (`title`, `continue`, `dismiss`, `runnerHint`); no existing key changes."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "gains the remaining `projects.setup` keys (`title`, `continue`, `dismiss`, `runnerHint`); no existing key changes."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "7409965940dca34e11de2dec4a272972ae732b95"
+    }
+  ],
+  "analysis": "Goal and done: close #605 by replacing the dashboard's create dialog with a resumable four-step /projects/new page, adding permission-aware first-run guidance to every project board, and resolving human-readable project names in board headers and project breadcrumbs. Preserve exactly US-001 through US-010 and their binding dependency graph. This is an enhancement to an existing application, not greenfield.\n\nDiscovery and architecture: codebase-memory MCP is unavailable in this session, so discovery used direct repository reads and searches. The supplied package detection saying Next.js is incorrect: apps/web/package.json:5-13 runs Nuxt build/dev/typecheck, apps/web/package.json:41-49 declares Nuxt 4.6.4, Vue, vee-validate and zod, and .nax/mono/apps/web/context.md:17-31 identifies the root-level Nuxt SSR layout. Use Vue SFC pages and existing Nuxt composables, not React or a generated client. All story code changes are web-only. API remains system of record, with no schema migrations, backend changes, OpenAPI export, or CLI regeneration. apps/api/src/projects/dto/create-project.dto.ts:4-43 already accepts a name of at least two characters, a strictly segmented lowercase slug, an uppercase 2-6-letter key, and optional description. apps/api/src/projects/projects.controller.ts:60-71 protects create with project.create and ApprovalGated. Existing reads and permission keys are reused.\n\nBaseline and migration: apps/web/components/CreateProjectDialog.vue:7-38 has only Name/Slug/Key, labels without explicit id/for links; :72-81 permits one-letter names and loose hyphen slugs; :90-108 derives only slug and normalizes key; :113-122 treats every resolved POST as created, emits, resets and toasts. apps/web/pages/index.vue:4-8 and :14-20 contain the two unconditional New Project triggers; :40-46 is the only production CreateProjectDialog usage found; :57 and :77-80 hold obsolete open/created state. US-003 first creates the wizard while preserving the dialog for the existing dashboard. US-004 switches both entries, removes state and refresh callback, deletes the component and its obsolete tests, and updates the e2e journey. apps/web/pages/projects.vue:1-4 currently performs the 301 to /; relocate its unchanged body to pages/projects/index.vue before adding /projects/new, otherwise Nuxt makes the redirecting file the wizard's parent. No persistent project migration is necessary: step 1 creates a real project immediately; steps 2-4 operate on it, are skippable, and resume through URL query state.\n\nPure rules and transport: new lib/project-create.ts owns ASCII slug/key derivation, schema, key constants and step selection. Split implementation across US-001 and US-002 as specified. Existing error-key vocabulary comes from the dialog. New nameMin and all wizard/setup text must be added to both web locale JSON files without changing existing entries. apps/web/lib/approval-requests.ts:236-251 explains why status-code success cannot discriminate a pending approval: use pendingApproval(answer, 'project.create'), which checks operation, pending status and a non-empty id. apps/web/composables/useAdminUsers.ts:85-96 provides the discriminated-outcome model. useCreateProject must trim name and optional description, preserve rejection identity, project only id/slug/name on created answers, and reject malformed successful bodies with the specified Error. Pending approval leaves the form intact, links to /approvals and cannot claim creation. API 409s remain authoritative; do not add availability checks.\n\nProject lookup compatibility: apps/web/composables/useProjectRef.ts:19-30 currently accepts a string, uses apiPath escaping, returns { id, load }, returns the id from load(), and lets failures escape. Extend additively to string-or-getter plus nullable name while retaining these semantics. Existing consumers found at apps/web/components/fleet/BudgetBanner.vue:44-62, apps/web/pages/[project]/memory.vue:6-36 and apps/web/pages/[project]/approvals.vue:3-12 pass strings. apps/web/tests/composables/useProjectRef.spec.ts:18-61 pins id resolution, path escaping, load's return and rejection behavior. Wizard reads through a getter on each project-query change; board reads once directly in setup, not via useAsyncData.\n\nPermission sequencing and status design: apps/web/composables/usePermissions.ts:93-95 and :122-176 expose fail-closed permissions while a reactive project scope loads, clear old keys, and discard stale scope answers. Both wizard and checklist must use useProjectPermissionsFor with a live slug getter; can(key) must dereference permissions.value on every call, never capture an initial has function. Status loads must wait until pending is false via an immediate permission-set watcher and re-run on permission changes. New useProjectSetupStatus issues four logical item reads concurrently (five HTTP requests because agent presence compares all-principal and user totals), gates each read by its route permission, isolates failures per item, assembles fixed repos/agents/runner/knowledge order, and suppresses writes after slug changes. Knowledge readiness means no status is 'never', not successful indexing: idle/running/failed/skipped count as done under this spec; omit disabled or empty knowledge. Runner readiness requires enabled AND online on the same runner. Do not infer agent presence from the first members page: apps/web/composables/useProjectMembers.ts:1-15 and :125-131 show agents follow users, so compare total counts with size=1 as specified. apps/web/composables/useProjectRunnerSummaries.ts:17-22 demonstrates project runners with a bounded size=100 page.\n\nExisting integration seams: apps/web/pages/[project]/repos.vue:10-20 shows reactive read/create gates and catches useProjectRepos.load rejection. Its :50-58 renders owner/name with GitLab host, and :68 fixes FleetAddRepoDialog to projects=[] and projectSlug. apps/web/composables/useProjectRepos.ts:7-59 already clears state on slug changes, rejects current failed loads, fences old generations and merges append() results even during a list load; reuse unchanged rather than duplicating or using the global registry. apps/web/components/fleet/AddRepoDialog.vue:12-20 hides the project selector when fixed and :34-49 already integrates RepoPicker. apps/web/components/ProjectMembersPanel.vue:29-39 requires slug/projectId and obtains its own project permission set; apps/web/components/ProjectInvitesPanel.vue:25-40 accepts slug and emits member-added with independent invite gates; reuse both unchanged. apps/web/components/SettingsKnowledgeCard.vue:40-46 gates update/reindex controls, while :65-85 and :92 perform its own knowledge read and retry. Important baseline discrepancy: the spec describes the Knowledge card as internally read-gated, but the current component unconditionally reads onMounted; do not silently expand this feature into a card refactor. The new setup-status composable must enforce its own fleet.knowledge.read gate, and the wizard must retain the specified SettingsKnowledgeCard rendering. Existing panels capture slug at setup, so evaluate remounting them when project query changes rather than passing another project's stale id; no new behavioral AC is invented for that hardening. ErrorState has no message prop (apps/web/components/ErrorState.vue:1-15); failed project lookups need the wizard's own localized failure block, while failed repo list loads use ErrorState with a caught retry.\n\nNaming propagation and layout regression: apps/web/components/ProjectSwitcher.vue:71-85 holds current/list and a reused loading$ promise; :108-125 loads /projects; :135-138 resolves its own name; :199-216 mounts and watches current without emitting names. US-009 adds current-name emissions for known slugs on list resolution/current changes; unknown current changes invalidate loading$ and refetch once, not recursively forever for deleted projects. apps/web/layouts/default.vue:167-190 and :268 currently use raw slug for shared projectBase, root and fallback crumbs, so all three paths need matching-slug name fallback. Bind the listener after :current at :307 and add only ref/handler state using already available helpers; no new auto-import. Preserve sidebar source order and inline links. apps/web/tests/layouts/default-breadcrumb-leaves.spec.ts:14-31 compiles script with fixed auto-imports and tests no emitted name, so old slug expectations remain. sidebar-groups.spec.ts pins ProjectSwitcher template ordering. apps/web/pages/[project]/index.vue:32-41 gets slug and tickets, :115-117 passes slug to PageHeader; preserve ticket fetching, filters, live events and actions while adding name lookup and the checklist above the board. docs/ux/redesign/MASTER-PLAN.md:28-35 pins template and additive board constraints; :40-64 and :141-149 require updating its Status table and Decisions log in the same PR as layout/board work (PR-level housekeeping, not an additional story or expanded story workdir).\n\nChecklist persistence and SSR: use only the prescribed browser-local key prefix plus slug. A storage read exception means not dismissed; a write exception must still hide the card for the visit. Browser storage access must be guarded for SSR and storage-property access can itself throw. Hide while status is loading, with no items, when all shown items are done or when dismissed. No API writes, no per-user persistence, no runner registration, no polling requirement. Deep links use existing settings tab ids: apps/web/lib/settings-tabs.ts:1-9 recognizes members and knowledge. Checklist applicability does not depend on wizard creation.\n\nTests and implementation seams: apps/web/tests/helpers/mount-sfc.ts:1-12 compiles real SFCs in a custom non-DOM renderer; :37-49 supports globals, component stubs and alias; :139-172 has a fixed auto-import list including permission helpers but not useProjectRef/useCreateProject/useProjectSetupStatus/useProjectRepos. Explicitly import these four new/reused composables in consuming pages/components; tests substitute them through alias, following apps/web/tests/pages/memory-retire-visibility.spec.ts:15-33. Stub permission helpers through globals with both permissions and pending. Assert can after permission resolution to catch captured fail-closed sets. apps/web/tests/pages/home-dashboard.spec.ts:58-79 and :116-131 have TWO mount sites needing global permission and navigateTo stubs while preserving every assertion. apps/web/tests/e2e/projects.spec.ts:24-36 currently opens and fills a dialog: replace only this journey with navigation to the wizard and filling the Name-labelled input; keep dashboard and board navigation tests. Existing apps/web/tests/pages/project-repos-page.spec.ts:15-41 and :45-110 model reactive permission gates, append without re-fetch, and rendered dialog props. apps/web/tests/components/board-layout.spec.ts:23-47 uses explicit component maps and counts controls; apps/web/tests/components/page-titles.spec.ts:97 onward returns no project name, preserving slug document title. Unmapped checklist remains inert in those old board mounts. New tests belong in the exact tests/lib, tests/composables, tests/pages and tests/components paths declared per story. Keep generated acceptance material outside Jest: apps/web/package.json:69-78 excludes .nax; web guidance uses bun test on the generated acceptance file filtered with AC ids and trailing colons. E2E cannot wait for networkidle because signed-in pages hold SSE streams.\n\nDependency order and risk allocation: US-001 pure rules precedes US-002 transport/lookup and US-005 status; US-003 shell precedes US-004 entry/submit and US-006 created-project frame; US-007 and US-008 fill that frame; US-009 names follows US-002; US-010 integrates status after US-005/US-009. Shared locale files and wizard page are intentional seams; merge additions without replacing prior story behavior. All stories are medium-scope changes using existing Vue, zod and composable patterns. Name propagation touches three presentation surfaces but introduces no new abstraction, so standard tdd-simple is sufficient. Stories involving permission checks or approval/access-control outcomes use three-session-tdd regardless of otherwise medium complexity. Pure rules also use tdd-simple. Validation is part of each code story, not a separate story or AC: run scoped Jest and relevant regressions, lint/typecheck/build, plus the updated project Playwright journey. Dialog retirement specifically needs static reference checks and Nuxt typecheck/build to catch unresolved component use. No commands were executed here; this artifact is planning only.\n\nFailure-table coverage: pending POST => US-002 outcome plus US-004 pending notice/link/no-navigation/value retention/no-created-toast; rejected POST => US-002 unchanged rejection plus US-004 inline extractApiError/value retention; failed project lookup => US-006 owned block/retry; failed repo GET => US-007 ErrorState/caught retry; malformed successful POST => US-002 specified Error plus US-004 same inline presentation; failed setup read => US-005 omission with remaining items preserved; stale setup read => US-005 no write; failed board lookup => US-009 slug fallback/no toast; blocked storage read/write => US-010 read fallback and in-visit dismissal. These explicit failure requirements are preserved, not relegated to suggested hardening.\n\nSecond-pass adversarial audit: re-read the repository spec and relevant lookup, switcher, permissions, layout, dashboard, settings and test-harness code. Enumerated all 129 numbered spec ACs and retained them in their original stories and order: US-001 AC-1 through AC-14; US-002 AC-1 through AC-13; US-003 AC-1 through AC-14; US-004 AC-1 through AC-12; US-005 AC-1 through AC-14; US-006 AC-1 through AC-13; US-007 AC-1 through AC-11; US-008 AC-1 through AC-13; US-009 AC-1 through AC-10; US-010 AC-1 through AC-15. This mapping is one-to-one for those original list positions, not a merge or reassignment. Qualifying clauses retained include ASCII digit splitting and initials/minimum bounds (US-001 AC-6/7/8), valid companion fields (US-001 AC-10/11/12/13), array-first-element/no-project/no-return-to-Basics semantics (US-002 AC-1/2/3), exact trimmed POST body and unchanged rejection identity (US-002 AC-5/9), table-driven labels and independent manual-edit behavior (US-003 AC-5/10/11/12), preserved typed values (US-004 AC-6/8), no second GET after append (US-007 AC-7), same-list/no-refetch and stale-name exclusion (US-009 AC-5/10). All assertions are observable via values, rejection identity/messages, API/navigation calls, emitted events, rendered props/text/attributes or storage writes; no quality gate is an AC. US-004 AC-13/14 retain explicit malformed-success and no-created-toast failure-table behaviors. Added US-002 AC-14 to protect existing string-slug load return behavior pinned by apps/web/tests/composables/useProjectRef.spec.ts:41-51, and US-003 AC-15 to protect the unchanged navigateTo('/', { redirectCode: 301 }) call at apps/web/pages/projects.vue:1-4 after relocation. These are regression obligations for specified interface extension and relocation, not new feature arcs. Final criterion counts are 14, 14, 15, 14, 14, 13, 11, 13, 10 and 15 (133 total). Each story already has an explicit negative path: US-001 invalid name/slug/key and non-ASCII derivation; US-002 rejected or malformed POST; US-003 denied create/invalid form; US-004 pending/rejected create and denied dashboard actions; US-005 failed/forbidden/stale reads; US-006 failed lookup and lack of global create permission; US-007 forbidden read/create and failed list; US-008 missing agent.create and pending permissions; US-009 failed lookup, missing project and mismatched cached name; US-010 empty/completed/dismissed state and blocked storage. All 12 feature-level exclusions match the spec verbatim, including the explicitly US-003-qualified availability-check deferral; no story-local exclusion was hoisted. Context lists now prioritize every spec-recommended file within the five-file limit, notably the form harness, retired dialog/approval helper, invites/settings integration and pinned layout tests. No current story output is listed as its own context, and upstream files remain valid context where retained. Dependencies and workdirs exactly match the binding table; every dependency id exists, so none can be minimized without violating that table. Reduced US-009 to medium/tdd-simple because it adds conventional presentation wiring across three existing SFCs, not a novel cross-module abstraction; retained mandatory three-session-tdd for permission/approval stories. No application source files were changed during this PRD audit.",
+  "outOfScope": [
+    "A model-availability check in the Ready check or the checklist: it waits for #608 (Model access page).",
+    "Folding VCS Integration (`VcsConnection`) into repos, the App `issues: read` permission and retiring the PAT form (feature `repo-issue-import`, which closes #607).",
+    "Creating an agent account inside the wizard: step 3 links to `/agents`; the connect-ready agent create flow is #609.",
+    "Starting or registering a runner from the wizard or the checklist: the runner item only reports and explains.",
+    "Editing a created project's name, slug or key in the wizard: step 1 is not shown again; edits stay on Settings → General.",
+    "A server-side or per-user dismissal of the setup checklist: dismissal is per browser through `localStorage`.",
+    "Changing the shared shadcn `FormLabel` / `FormControl` to link labels and inputs everywhere: the wizard sets `id` and `for` itself.",
+    "Any API change: `POST /projects` and every read already exist.",
+    "The workspace-level `/threads/new` page and the board's empty columns: the checklist card is the project's first-run guidance.",
+    "Rewording the dashboard's empty-workspace hint for viewers without `project.create`: only the buttons are gated.",
+    "A breadcrumb on `/projects/new`: the page keeps the layout's no-crumb branch for unknown global paths.",
+    "US-003 only: client-side checks that a slug or key is free before submit; the API's 409 is shown instead."
+  ],
+  "routingProfile": "native-codex-ds"
+}

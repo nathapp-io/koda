@@ -56,9 +56,10 @@ const snapshot: HomeSnapshot = {
   activity: [],
 }
 
-function mountPage(getResult: Promise<HomeSnapshot>) {
+function mountPage(getResult: Promise<HomeSnapshot>, canCreate = true) {
   const seen: Array<Record<string, unknown>> = []
   const get = jest.fn(async () => getResult)
+  const navigateTo = jest.fn()
   const app = mountSfc(indexPage, {
     components: {
       ...uiStubs,
@@ -72,11 +73,13 @@ function mountPage(getResult: Promise<HomeSnapshot>) {
       onBeforeUnmount: Vue.onBeforeUnmount,
       definePageMeta: () => undefined,
       useI18n: () => enI18n(),
+      useGlobalPermissions: () => ({ permissions: { value: { has: (key: string) => key === 'project.create' && canCreate } } }),
+      navigateTo,
       useApi: () => ({ $api: { get } }),
       useAsyncData: (_key: string, run: () => Promise<HomeSnapshot>) => useAsyncDataStub(run),
     },
   })
-  return { app, seen, get }
+  return { app, seen, get, navigateTo }
 }
 
 describe('home dashboard page', () => {
@@ -103,6 +106,39 @@ describe('home dashboard page', () => {
     app.unmount()
   })
 
+  test('AC-9 page-header New Project navigates to the wizard when globally permitted', async () => {
+    const { app, navigateTo } = mountPage(Promise.resolve(snapshot))
+    await settle()
+    const button = app.find('[data-stub="button"]').find((item) => app.textOf(item).includes('New Project'))
+    ;(button?.props.onClick as (() => void) | undefined)?.()
+    expect(navigateTo).toHaveBeenCalledWith('/projects/new')
+    app.unmount()
+  })
+
+  test('AC-10 empty-workspace New Project navigates to the wizard when globally permitted', async () => {
+    const { app, navigateTo } = mountPage(Promise.resolve({ ...snapshot, projects: [] }))
+    await settle()
+    const empty = app.one('[data-stub="empty-state"]')
+    const button = app.find('[data-stub="button"]', empty).find((item) => app.textOf(item).includes('New Project'))
+    ;(button?.props.onClick as (() => void) | undefined)?.()
+    expect(navigateTo).toHaveBeenCalledWith('/projects/new')
+    app.unmount()
+  })
+
+  test('AC-11 global permission absence hides the page-header New Project button', async () => {
+    const { app } = mountPage(Promise.resolve(snapshot), false)
+    await settle()
+    expect(app.find('[data-stub="button"]').some((item) => app.textOf(item).includes('New Project'))).toBe(false)
+    app.unmount()
+  })
+
+  test('AC-12 global permission absence hides the EmptyState New Project button', async () => {
+    const { app } = mountPage(Promise.resolve({ ...snapshot, projects: [] }), false)
+    await settle()
+    expect(app.find('[data-stub="button"]').some((item) => app.textOf(item).includes('New Project'))).toBe(false)
+    app.unmount()
+  })
+
   test('pending renders the loading state and an error renders retry', async () => {
     const { app: loadingApp } = mountPage(new Promise<HomeSnapshot>(() => undefined))
     await settle()
@@ -124,6 +160,8 @@ describe('home dashboard page', () => {
         onBeforeUnmount: Vue.onBeforeUnmount,
         definePageMeta: () => undefined,
         useI18n: () => enI18n(),
+        useGlobalPermissions: () => ({ permissions: { value: { has: (key: string) => key === 'project.create' } } }),
+        navigateTo: jest.fn(),
         useApi: () => ({ $api: { get } }),
         useAsyncData: (_key: string, run: () => Promise<HomeSnapshot>) => useAsyncDataStub(run),
       },

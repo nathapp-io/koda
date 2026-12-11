@@ -91,6 +91,11 @@ const showAdminNav = computed(() =>
 )
 
 const projectSlug = computed(() => route.params.project as string | undefined)
+const currentProjectName = ref<{ slug: string; name: string } | null>(null)
+function onCurrentProjectName(payload: { slug: string; name: string }): void {
+  currentProjectName.value = payload
+}
+const projectLabel = (slug: string) => currentProjectName.value?.slug === slug ? currentProjectName.value.name : slug
 
 /**
  * R3-9: Workspace and Admin are collapsible groups: open outside a project, collapsed inside one so the
@@ -170,7 +175,7 @@ const breadcrumbItems = computed(() => {
 
   const path = route.path
 
-  const projectBase = { label: project, to: `/${project}` }
+  const projectBase = { label: projectLabel(project), to: `/${project}` }
 
   const projectPageLeaves: Record<string, string> = {
     approvals: 'nav.approvals',
@@ -187,7 +192,7 @@ const breadcrumbItems = computed(() => {
   }
 
   if (path === `/${project}`) {
-    return [{ label: 'Koda', to: '/' }, { label: project }]
+    return [{ label: 'Koda', to: '/' }, { label: projectLabel(project) }]
   }
   if (path === `/${project}/agents`) {
     return [{ label: 'Koda', to: '/' }, projectBase, { label: t('nav.agents') }]
@@ -265,7 +270,7 @@ const breadcrumbItems = computed(() => {
     ]
   }
 
-  return [{ label: 'Koda', to: '/' }, { label: project }]
+  return [{ label: 'Koda', to: '/' }, { label: projectLabel(project) }]
 })
 
 const backTo = computed(() => {
@@ -304,7 +309,7 @@ const backTo = computed(() => {
       </div>
 
       <!-- R3-10: the current project and a way to switch, above every link. -->
-      <ProjectSwitcher :current="projectSlug" />
+      <ProjectSwitcher :current="projectSlug" @current-name="onCurrentProjectName" />
 
       <!-- Nav links -->
       <nav id="primary-nav" class="flex flex-1 flex-col overflow-y-auto px-3 pb-4 pt-2">

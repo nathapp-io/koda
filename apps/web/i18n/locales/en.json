@@ -406,8 +406,45 @@
       "creating": "Creating...",
       "create": "Create Project"
     },
+    "wizard": {
+      "title": "Set up your project",
+      "noPermission": "You do not have permission to create a project.",
+      "description": "Description",
+      "slugHint": "The project URL identifier. You can edit it before creating the project.",
+      "keyHint": "Ticket references will look like {key}-12.",
+      "pendingApproval": "Project creation is waiting for approval.",
+      "viewApprovals": "View approvals",
+      "continue": "Continue",
+      "finishLater": "Finish later",
+      "goToProject": "Go to project",
+      "peopleHint": "Add people and agents to collaborate on this project.",
+      "createAgent": "Create an agent",
+      "loadFailed": "Could not load this project.",
+      "steps": {
+        "basics": "Basics",
+        "repos": "Repositories",
+        "people": "People and agents",
+        "ready": "Ready check"
+      }
+    },
+    "setup": {
+      "title": "Project setup",
+      "continue": "Continue setup",
+      "dismiss": "Dismiss",
+      "runnerHint": "An enabled runner is needed to run work.",
+      "fix": "Set up",
+      "items": {
+        "repos": "Repositories",
+        "agents": "Agents",
+        "runner": "Runner",
+        "knowledge": "Knowledge base"
+      },
+      "done": "Done",
+      "todo": "To do"
+    },
     "validation": {
       "nameRequired": "Name is required",
+      "nameMin": "Name must be at least 2 characters",
       "slugRequired": "Slug is required",
       "slugFormat": "Slug must be lowercase alphanumeric with hyphens",
       "keyRequired": "Key is required",
@@ -2450,7 +2487,7 @@
       "title": "Repos",
       "subtitle": "Repositories koda can clone and push for fleet jobs.",
       "project": {
-        "title": "Repositories", "add": "Add repository", "askAdmin": "Ask an admin to add a repository.", "empty": "No repositories in this project yet.", "noPermission": "You do not have permission to view this project's repositories.", "more": "Showing the first 100 repositories.", "repository": "Repository", "defaultBranch": "Default branch", "autoReview": "Auto review", "on": "On", "off": "Off", "dispatch": "Dispatch"
+        "title": "Repositories", "add": "Add repository", "askAdmin": "Ask an admin to add a repository.", "empty": "No repositories in this project yet.", "noPermission": "You do not have permission to view this project's repositories.", "more": "Repositories are listed 100 at a time.", "loadMore": "Load more", "loadMoreFailed": "Could not load more repositories.", "repository": "Repository", "defaultBranch": "Default branch", "autoReview": "Auto review", "on": "On", "off": "Off", "dispatch": "Dispatch"
       },
       "empty": "No repos registered.",
       "deleteConfirm": "Unregister {repo}?",
@@ -3361,6 +3398,8 @@
     "title": "Knowledge index",
     "description": "Repository documents and run outcomes that agents can search for this project.",
     "disabled": "Knowledge indexing is turned off for this deployment. Repositories are not indexed until it is enabled.",
+    "noPermission": "You do not have permission to view this project's knowledge index.",
+    "permissionFailed": "Could not check your permissions for this project.",
     "repos": {
       "title": "Repositories",
       "empty": "This project has no repositories.",

@@ -40,6 +40,25 @@ const toast = useAppToast()
 const { permissions } = useProjectPermissions(props.slug)
 const canEditPatterns = computed(() => permissions.value.has('fleet.knowledge.patterns.update'))
 const canReindex = computed(() => permissions.value.has('fleet.knowledge.repo.reindex'))
+// Reading the index itself needs `fleet.knowledge.read` on the project the card is showing. A viewer
+// without it gets a notice instead of a request the API would refuse and a retry that cannot succeed.
+const readPermissions = useProjectPermissionsFor(() => props.slug)
+const canRead = computed(() => readPermissions.permissions.value.has('fleet.knowledge.read'))
+// Top-level aliases: the template unwraps a ref bound at the top of setup, but a ref reached through
+// an object (`readPermissions.pending`) would render as the Ref itself and always be truthy.
+const readPending = readPermissions.pending
+const readError = readPermissions.error
+/**
+ * A failed permission lookup is not a denial: the keys are unknown, so the viewer may hold
+ * `fleet.knowledge.read`. Saying "you do not have permission" there is a claim the card cannot make,
+ * and it would leave no way to try again — so the failure gets its own retryable notice.
+ */
+const readFailed = computed(() => !readPending.value && readError.value !== null)
+
+/** Re-read the keys; a granted answer opens the gate and the watch below runs the knowledge read. */
+async function retryPermissions(): Promise<void> {
+  await readPermissions.refresh()
+}
 
 /** The API's pattern limits (US-002); the messages are i18n keys, resolved where they are shown. */
 const MAX_PATTERNS = 50
@@ -59,6 +78,8 @@ const saving = ref(false)
 const reindexing = ref<string | null>(null)
 
 async function load(): Promise<void> {
+  // The notice replaces the card for a viewer without the key; a stray call must not send the read.
+  if (!canRead.value) return
   try {
     const next = await $api.get(apiPath`/projects/${props.slug}/knowledge/repos`) as KnowledgeState
     state.value = next
@@ -76,7 +97,13 @@ async function retry(): Promise<void> {
   await load()
 }
 
-onMounted(load)
+// The read waits for the permission answer (the keys fail closed while they are being read) and runs
+// again for a new slug, which a reused page can show without remounting the card.
+watch([() => props.slug, canRead, readPending], ([, allowed, pending], previous) => {
+  if (pending || !allowed) return
+  if (previous && previous[0] !== props.slug) loading.value = true
+  void load()
+}, { immediate: true })
 
 async function reindex(repoId: string): Promise<void> {
   // The button only renders with the key; a stray call must not send a request the API will refuse.
@@ -130,7 +157,25 @@ const shortSha = (sha: string | null): string => (sha ? sha.slice(0, 7) : '')
 
 <template>
   <div class="space-y-6">
-    <LoadingState v-if="loading" />
+    <LoadingState v-if="readPending" />
+    <div
+      v-else-if="readFailed"
+      data-testid="knowledge-permission-failed"
+      class="rounded-md border border-border bg-muted p-3 text-sm text-muted-foreground"
+    >
+      <p>{{ t('knowledge.permissionFailed') }}</p>
+      <Button type="button" variant="outline" size="sm" data-testid="knowledge-permission-retry" class="mt-2" @click="retryPermissions">
+        {{ t('common.retry') }}
+      </Button>
+    </div>
+    <p
+      v-else-if="!canRead"
+      data-testid="knowledge-no-permission"
+      class="rounded-md border border-border bg-muted p-3 text-sm text-muted-foreground"
+    >
+      {{ t('knowledge.noPermission') }}
+    </p>
+    <LoadingState v-else-if="loading" />
     <ErrorState v-else-if="failed || !state" @retry="retry" />
 
     <template v-else>

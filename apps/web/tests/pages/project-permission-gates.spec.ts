@@ -4,7 +4,7 @@ import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
-import { useGlobalPermissions, useProjectPermissions } from '~/composables/usePermissions'
+import { useGlobalPermissions, useProjectPermissions, useProjectPermissionsFor } from '~/composables/usePermissions'
 import { fakeAsyncData, resetAsyncCalls } from '../helpers/permission-nav'
 
 /**
@@ -796,8 +796,13 @@ const KNOWLEDGE = {
   }],
 }
 
+/**
+ * The card reads its state behind `fleet.knowledge.read` (project setup wizard US-008 AC-13), so every
+ * mount here holds that key: these ACs are about the two EDIT keys, which stay separate.
+ */
 function mountKnowledgeCard(project: readonly string[]): Mounted {
-  const get = permissionsApi({ project, routes: { '/projects/web/knowledge/repos': KNOWLEDGE } })
+  const keys = ['fleet.knowledge.read', ...project]
+  const get = permissionsApi({ project: keys, routes: { '/projects/web/knowledge/repos': KNOWLEDGE } })
   installPermissionsRuntime(get)
   const $api = { get, post: jest.fn(async () => ({ queued: true })), put: jest.fn(async () => ({})) }
   return mountSfc(webFile('components', 'SettingsKnowledgeCard.vue'), {
@@ -810,6 +815,7 @@ function mountKnowledgeCard(project: readonly string[]): Mounted {
       useApi: () => ({ $api }),
       useAsyncData: fakeAsyncData,
       useProjectPermissions,
+      useProjectPermissionsFor,
     },
   })
 }
