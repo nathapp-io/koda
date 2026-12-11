@@ -29,7 +29,8 @@ export class CredentialBoardService {
     return buildCredentialBoard(
       runners.map((r) => ({
         id: r.id, name: r.name, enabled: r.enabled,
-        online: isRunnerOnline(r.lastSeenAt, now, this.cfg.runnerOfflineSec),
+        online: r.lastSeenAt !== null && isRunnerOnline(r.lastSeenAt, now, this.cfg.runnerOfflineSec),
+        lastSeenAt: r.lastSeenAt,
         capabilities: readCapabilities(r.capabilities),
       })),
       now,
