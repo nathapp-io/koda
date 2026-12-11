@@ -32,6 +32,7 @@ function mountWizard(keys: string[] = ['project.create']) {
     alias: {
       '~/composables/useCreateProject': { useCreateProject: () => ({ create: jest.fn() }) },
       '~/composables/useProjectRef': { useProjectRef: () => ({ id: null, name: null, load: async () => null }) },
+      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos: [], loadFailed: false, pending: false, load: async () => undefined, append: () => undefined }) },
     },
   })
 }

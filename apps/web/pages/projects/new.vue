@@ -16,6 +16,29 @@
       <ErrorState @retry="loadProject" />
     </div>
 
+    <section v-else-if="currentStep === 'repos' && projectSlug">
+      <p v-if="!canReadRepos" class="text-sm text-muted-foreground">{{ t('fleet.repos.project.noPermission') }}</p>
+      <LoadingState v-else-if="reposPending && repos.length === 0" />
+      <ErrorState v-else-if="reposLoadFailed" @retry="loadRepos" />
+      <Table v-else-if="repos.length > 0">
+        <TableBody>
+          <TableRow v-for="repo in repos" :key="repo.id" :data-testid="`project-wizard-repo-${repo.id}`">
+            <TableCell>
+              {{ repo.owner }}/{{ repo.name }}
+              <span v-if="repo.provider === 'gitlab'" class="ml-2 text-sm text-muted-foreground">{{ repo.host }}</span>
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+      <EmptyState v-else :message="t('fleet.repos.project.empty')" />
+
+      <div class="mt-4">
+        <Button v-if="canCreateRepo" type="button" @click="addRepoOpen = true">{{ t('fleet.repos.project.add') }}</Button>
+        <p v-else class="text-sm text-muted-foreground">{{ t('fleet.repos.project.askAdmin') }}</p>
+      </div>
+      <FleetAddRepoDialog v-if="canCreateRepo" v-model:open="addRepoOpen" :projects="[]" :project-slug="projectSlug" @created="appendRepo" />
+    </section>
+
     <section v-else-if="currentStep === 'basics'">
       <p v-if="!canCreate" role="status">{{ t('projects.wizard.noPermission') }}</p>
       <form v-else class="space-y-5" @submit="onSubmit">
@@ -65,6 +88,7 @@ import { toTypedSchema } from '@vee-validate/zod'
 import { createProjectSchema, deriveProjectKey, deriveProjectSlug, WIZARD_STEPS, wizardStep } from '~/lib/project-create'
 import { useCreateProject } from '~/composables/useCreateProject'
 import { useProjectRef } from '~/composables/useProjectRef'
+import { useProjectRepos } from '~/composables/useProjectRepos'
 import { extractApiError } from '~/composables/useApi'
 
 definePageMeta({ layout: 'default' })
@@ -84,6 +108,12 @@ const projectSlug = computed(() => {
 const currentStep = computed(() => wizardStep(route.query.step, hasProject.value))
 const { name: projectName, load } = useProjectRef(() => projectSlug.value)
 const loadFailed = ref(false)
+const projectPermissions = useProjectPermissionsFor(() => projectSlug.value)
+const canReadRepos = computed(() => projectPermissions.permissions.value.has('fleet.repo.read'))
+const globalPermissions = useGlobalPermissions()
+const canCreateRepo = computed(() => globalPermissions.permissions.value.has('fleet.repo.create'))
+const { repos, loadFailed: reposLoadFailed, pending: reposPending, load: loadRepoList, append: appendRepo } = useProjectRepos(() => projectSlug.value)
+const addRepoOpen = ref(false)
 const router = useRouter()
 let latestProjectLoad = 0
 
@@ -101,6 +131,20 @@ async function loadProject(): Promise<void> {
 }
 
 watch(projectSlug, () => { void loadProject() }, { immediate: true })
+
+async function loadRepos(): Promise<void> {
+  if (!canReadRepos.value || currentStep.value !== 'repos') return
+  try {
+    await loadRepoList()
+  } catch {
+    // The composable records loadFailed and rethrows so other callers can handle the failure.
+    // This page renders its own ErrorState and must contain the rejected request.
+  }
+}
+
+watch([projectSlug, canReadRepos, currentStep], ([slug, allowed, step]) => {
+  if (slug && allowed && step === 'repos') void loadRepos()
+}, { immediate: true })
 
 const nextStep = computed(() => currentStep.value === 'repos' ? 'people' : 'ready')
 function goToStep(step: typeof WIZARD_STEPS[number]): void {

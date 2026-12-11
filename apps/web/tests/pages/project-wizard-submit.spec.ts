@@ -37,6 +37,7 @@ function mountWizard(create: jest.Mock) {
     alias: {
       '~/composables/useCreateProject': { useCreateProject: () => ({ create }) },
       '~/composables/useProjectRef': { useProjectRef: () => ({ id: null, name: null, load: async () => null }) },
+      '~/composables/useProjectRepos': { useProjectRepos: () => ({ repos: [], loadFailed: false, pending: false, load: async () => undefined, append: () => undefined }) },
     },
   })
   return { mounted, replace, toastSuccess }
