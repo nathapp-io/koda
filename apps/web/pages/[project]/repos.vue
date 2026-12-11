@@ -8,14 +8,14 @@ definePageMeta({ layout: 'default' })
 const { t } = useI18n()
 const route = useRoute()
 const slug = computed(() => String(route.params.project))
-const { permissions: projectPermissions } = useProjectPermissions(String(route.params.project))
+const { permissions: projectPermissions } = useProjectPermissionsFor(() => slug.value)
 const { permissions: globalPermissions } = useGlobalPermissions()
 const canRead = computed(() => projectPermissions.value.has('fleet.repo.read'))
 const canCreate = computed(() => globalPermissions.value.has('fleet.repo.create'))
-const { repos, hasMore, loadFailed, pending, load, append } = useProjectRepos(String(route.params.project))
+const { repos, hasMore, loadFailed, pending, load, append } = useProjectRepos(() => slug.value)
 const addOpen = ref(false)
 
-watch(canRead, (allowed) => {
+watch([slug, canRead], ([, allowed]) => {
   if (allowed && repos.value.length === 0 && !pending.value && !loadFailed.value) void load().catch(() => undefined)
 }, { immediate: true })
 

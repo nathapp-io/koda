@@ -7,6 +7,42 @@ import { mountSfc, webFile } from '../helpers/mount-sfc'
 const root = path.join(__dirname, '../..')
 const source = (file: string) => readFileSync(path.join(root, file), 'utf8')
 
+function repo(id: string, name: string): Record<string, unknown> {
+  return { id, provider: 'github', owner: 'acme', name, host: 'github.com', defaultBranch: 'main', autoReview: false }
+}
+async function flush(): Promise<void> {
+  await Vue.nextTick(); await Promise.resolve(); await Vue.nextTick(); await Promise.resolve(); await Vue.nextTick()
+}
+function mountInteractive(options: { get: jest.Mock; route?: { params: { project: string } }; canRead: boolean; canCreate?: boolean }) {
+  const route = options.route ?? Vue.reactive({ params: { project: 'koda' } })
+  const projectScopes: string[] = []
+  const wrap = (tag: string) => ({ setup: (_props: unknown, { slots, attrs }: { slots: Record<string, (() => unknown) | undefined>; attrs: Record<string, unknown> }) => () => Vue.h(tag, attrs, slots.default?.() as never) })
+  const app = mountSfc(webFile('pages', '[project]', 'repos.vue'), {
+    globals: {
+      useI18n: () => ({ t: (key: string) => key }),
+      useRoute: () => route,
+      useProjectPermissionsFor: (getSlug: () => string) => {
+        Vue.watch(getSlug, (slug) => projectScopes.push(slug), { immediate: true })
+        return { permissions: Vue.computed(() => ({ has: (key: string) => key === 'fleet.repo.read' && options.canRead })) }
+      },
+      useGlobalPermissions: () => ({ permissions: Vue.ref({ has: (key: string) => key === 'fleet.repo.create' && Boolean(options.canCreate) }) }),
+      useApi: () => ({ $api: { get: options.get } }),
+    },
+    components: {
+      PageHeader: { setup: (_props: unknown, { slots }: { slots: Record<string, (() => unknown) | undefined> }) => () => Vue.h('header', [slots.default?.(), slots.actions?.()] as never) },
+      Button: { setup: (_props: unknown, { slots, attrs }: { slots: Record<string, (() => unknown) | undefined>; attrs: Record<string, unknown> }) => () => Vue.h('button', attrs, slots.default?.() as never) },
+      LoadingState: 'loading-state',
+      ErrorState: { setup: (_props: unknown, { attrs }: { attrs: Record<string, unknown> }) => () => Vue.h('error-state', { onRetry: attrs.onRetry }) },
+      EmptyState: { props: ['message'], setup: (props: { message: string }, { slots }: { slots: Record<string, (() => unknown) | undefined> }) => () => Vue.h('empty-state', [props.message, slots.action?.()] as never) },
+      Table: wrap('table'), TableHeader: wrap('thead'), TableBody: wrap('tbody'),
+      TableRow: wrap('tr'), TableHead: wrap('th'), TableCell: wrap('td'),
+      NuxtLink: { props: ['to'], setup: (props: { to: string }, { slots }: { slots: { default?: () => unknown } }) => () => Vue.h('a', { href: props.to }, slots.default?.() as never) },
+      FleetAddRepoDialog: { props: ['open', 'projects', 'projectSlug'], setup: (props: { projectSlug: string; open: boolean }, { attrs }: { attrs: Record<string, unknown> }) => () => Vue.h('dialog-stub', { 'data-project-slug': props.projectSlug, 'data-open': String(props.open), onCreated: attrs.onCreated }) },
+    },
+  })
+  return { app, projectScopes }
+}
+
 describe('project repositories page', () => {
   test('AC-4 to AC-7: requests and renders project repos with their actions', async () => {
     const get = jest.fn().mockResolvedValue({ records: [
@@ -18,7 +54,7 @@ describe('project repositories page', () => {
       globals: {
         useI18n: () => ({ t: (key: string) => key }),
         useRoute: () => ({ params: { project: 'koda' } }),
-        useProjectPermissions: () => ({ permissions: Vue.ref({ has: (key: string) => key === 'fleet.repo.read' }) }),
+        useProjectPermissionsFor: () => ({ permissions: Vue.ref({ has: (key: string) => key === 'fleet.repo.read' }) }),
         useGlobalPermissions: () => ({ permissions: Vue.ref({ has: () => false }) }),
         useApi: () => ({ $api: { get } }),
       },
@@ -43,6 +79,83 @@ describe('project repositories page', () => {
     ]))
     app.unmount()
   })
+  test('AC-9 race: an in-flight list response cannot erase a newly created repository', async () => {
+    let resolveList!: (page: { records: Record<string, unknown>[]; hasNext: boolean }) => void
+    const get = jest.fn(() => new Promise((resolve) => { resolveList = resolve }))
+    const route = Vue.reactive({ params: { project: 'koda' } })
+    const page = mountInteractive({ get, route, canRead: true, canCreate: true })
+    await Vue.nextTick()
+    const dialog = page.app.one('dialog-stub')
+    expect(dialog?.props['data-project-slug']).toBe('koda')
+    const added = repo('created', 'new')
+    ;(dialog?.props.onCreated as (repo: unknown) => void)(added)
+    resolveList({ records: [], hasNext: false })
+    await Vue.nextTick(); await Promise.resolve(); await Vue.nextTick()
+    expect(page.app.find('[data-testid="project-repo-created"]')).toHaveLength(1)
+    expect(get).toHaveBeenCalledTimes(1)
+    page.app.unmount()
+  })
+
+  test('AC-12: no project read permission shows the notice and makes no request', async () => {
+    const get = jest.fn()
+    const page = mountInteractive({ get, canRead: false })
+    await Vue.nextTick()
+    expect(page.app.text()).toContain('fleet.repos.project.noPermission')
+    expect(get).not.toHaveBeenCalled()
+    page.app.unmount()
+  })
+
+  test('AC-8/10/11: Add opens the fixed-project dialog and create permission controls empty-state actions', async () => {
+    const noCreate = mountInteractive({ get: jest.fn().mockResolvedValue({ records: [], hasNext: false }), canRead: true })
+    await flush()
+    expect(noCreate.app.text()).toContain('fleet.repos.project.askAdmin')
+    expect(noCreate.app.text()).toContain('fleet.repos.project.empty')
+    expect(noCreate.app.find('button')).toHaveLength(0)
+    noCreate.app.unmount()
+    const canCreate = mountInteractive({ get: jest.fn().mockResolvedValue({ records: [], hasNext: false }), canRead: true, canCreate: true })
+    await flush()
+    expect(canCreate.app.find('button')).toHaveLength(2)
+    expect(canCreate.app.one('dialog-stub')?.props['data-project-slug']).toBe('koda')
+    const addButton = canCreate.app.find('button')[0]
+    ;(addButton.props.onClick as () => void)()
+    await Vue.nextTick()
+    expect(canCreate.app.one('dialog-stub')?.props['data-open']).toBe('true')
+    canCreate.app.unmount()
+  })
+
+  test('AC-13: retrying an error performs another list request', async () => {
+    const get = jest.fn().mockRejectedValueOnce(new Error('fail')).mockResolvedValue({ records: [], hasNext: false })
+    const page = mountInteractive({ get, canRead: true })
+    await flush()
+    expect(page.app.one('error-state')).toBeDefined()
+    const retry = page.app.one('error-state')?.props.onRetry as () => Promise<void>
+    await retry()
+    await flush()
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(page.app.text()).toContain('fleet.repos.project.empty')
+    page.app.unmount()
+  })
+
+  test('AC-14: hasNext response renders the 100-row notice', async () => {
+    const page = mountInteractive({ get: jest.fn().mockResolvedValue({ records: [repo('r1', 'app')], hasNext: true }), canRead: true })
+    await flush()
+    expect(page.app.text()).toContain('fleet.repos.project.more')
+    page.app.unmount()
+  })
+
+  test('AC-3: project changes refresh both permission scope and repository list', async () => {
+    const route = Vue.reactive({ params: { project: 'one' } })
+    const get = jest.fn().mockImplementation((url: string) => Promise.resolve({ records: [repo(url.includes('/two/') ? 'two-repo' : 'one-repo', 'app')], hasNext: false }))
+    const page = mountInteractive({ get, route, canRead: true })
+    await flush()
+    route.params.project = 'two'
+    await flush()
+    expect(page.projectScopes).toEqual(['one', 'two'])
+    expect(get).toHaveBeenLastCalledWith('/projects/two/fleet/repos', { query: { size: '100' } })
+    expect(page.app.find('[data-testid="project-repo-two-repo"]')).toHaveLength(1)
+    page.app.unmount()
+  })
+
   test('loads the permission-gated project list at the shared page size', () => {
     const composable = source('composables/useProjectRepos.ts')
     expect(composable).toContain("`/projects/${encodeURIComponent(slug)}/fleet/repos`")
