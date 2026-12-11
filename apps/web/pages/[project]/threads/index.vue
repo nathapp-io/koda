@@ -18,6 +18,13 @@ const router = typeof useRouter === 'function' ? useRouter() : null
 const slug = route.params.project as string
 const { t } = useI18n()
 const threadsList = useThreads(slug)
+
+/**
+ * The status the page is asking for. `threadsList.status` only moves once a read applies, so while a
+ * tab read is in flight that ref still names the tab being left: a filter change must take its status
+ * from here, or it would ask for the old tab and its newer generation would discard the clicked one.
+ */
+const requestedStatus = ref<ThreadListStatus>(threadStatusFromQuery(initialQuery.status))
 const members = useProjectMemberNames(slug)
 // Permissions P1 US-007: creating a thread needs `thread.create` in this project (still plus the
 // project's threads feature flag). A pending or failed permissions fetch leaves the key absent.
@@ -36,8 +43,9 @@ const tabs = THREAD_LIST_TABS
  */
 let pageLoad = 0
 
-async function loadPage(status: ThreadListStatus = threadsList.status.value, filter = filterValue(), withMembers = false): Promise<boolean> {
+async function loadPage(status: ThreadListStatus = requestedStatus.value, filter = filterValue(), withMembers = false): Promise<boolean> {
   const mine = ++pageLoad
+  requestedStatus.value = status
   pending.value = true
   loadFailed.value = false
   loadMoreFailed.value = false
@@ -71,7 +79,16 @@ function urlQuery(status: ThreadListStatus, filter = filterValue()): LocationQue
   return { ...rest, status: threadStatusQuery(status), ...(filter.q ? { q: filter.q } : {}), ...(filter.mine ? { mine: '1' } : {}) }
 }
 
+/** A search that has not fired yet belongs to the status being left: drop it. */
+function cancelPendingSearch(): void {
+  if (debounce) clearTimeout(debounce)
+  debounce = undefined
+}
+
 async function selectStatus(status: ThreadListStatus): Promise<void> {
+  // The typed filter is kept (it travels with the tab), but the search must not fire as well: it
+  // would load the status this tab is replacing, and its newer generation would discard the tab.
+  cancelPendingSearch()
   const filter = filterValue()
   if (await loadPage(status, filter, true)) {
     await router?.replace({ query: urlQuery(status, filter) })
@@ -80,25 +97,26 @@ async function selectStatus(status: ThreadListStatus): Promise<void> {
 
 async function applyFilters(): Promise<void> {
   const filter = filterValue()
-  void router?.replace({ query: urlQuery(threadsList.status.value, filter) })
-  await loadPage(threadsList.status.value, filter)
+  // The requested status, not the applied one: a filter change during an in-flight tab read keeps
+  // the tab the user clicked (B1).
+  const status = requestedStatus.value
+  void router?.replace({ query: urlQuery(status, filter) })
+  await loadPage(status, filter)
 }
 function onSearch(event: Event): void {
   search.value = (event.target as HTMLInputElement).value
-  if (debounce) clearTimeout(debounce)
+  cancelPendingSearch()
   debounce = setTimeout(() => { void applyFilters() }, 300)
 }
 function toggleMine(): void {
   mineOnly.value = !mineOnly.value
-  if (debounce) clearTimeout(debounce)
-  debounce = undefined
+  cancelPendingSearch()
   void applyFilters()
 }
 function clearFilters(): void {
   search.value = ''
   mineOnly.value = false
-  if (debounce) clearTimeout(debounce)
-  debounce = undefined
+  cancelPendingSearch()
   void applyFilters()
 }
 
@@ -107,7 +125,7 @@ onMounted(() => {
   void loadPage(threadStatusFromQuery(route.query?.status), filterValue(), true)
 })
 onUnmounted(() => {
-  if (debounce) clearTimeout(debounce)
+  cancelPendingSearch()
 })
 </script>
 

@@ -377,6 +377,35 @@ describe('US-004 AC11-AC15: the project threads list page', () => {
   })
 })
 
+interface ThreadsResponse {
+  items: ThreadDto[]
+  threadsEnabled: boolean
+}
+
+interface QueuedRead {
+  status: string
+  query: Record<string, string>
+  resolve: (value: ThreadsResponse) => void
+  reject: (error: Error) => void
+}
+
+/** A `$api.get` that answers nothing until the test settles that read, in the order it chooses. */
+function queuedApi(): { get: jest.Mock; reads: QueuedRead[] } {
+  const reads: QueuedRead[] = []
+  const get = jest.fn((_path: string, options?: { query?: Record<string, string> }) => {
+    let resolve!: (value: ThreadsResponse) => void
+    let reject!: (error: Error) => void
+    const promise = new Promise<ThreadsResponse>((done, fail) => {
+      resolve = done
+      reject = fail
+    })
+    const query = options?.query ?? {}
+    reads.push({ status: query.status ?? '', query, resolve, reject })
+    return promise
+  })
+  return { get, reads }
+}
+
 /**
  * koda#294 (2aw-D13): Archived then Active, clicked quickly. The page mounts the REAL useThreads over
  * a `$api` the test settles by hand, so the test sees the whole chain — the composable's generation
@@ -384,33 +413,6 @@ describe('US-004 AC11-AC15: the project threads list page', () => {
  * the error state and the spinner.
  */
 describe('koda#294: out-of-order status reads on the project threads page', () => {
-  interface ThreadsResponse {
-    items: ThreadDto[]
-    threadsEnabled: boolean
-  }
-
-  interface Read {
-    status: string
-    resolve: (value: ThreadsResponse) => void
-    reject: (error: Error) => void
-  }
-
-  /** A `$api.get` that answers nothing until the test settles that read, in the order it chooses. */
-  function queuedApi(): { get: jest.Mock; reads: Read[] } {
-    const reads: Read[] = []
-    const get = jest.fn((_path: string, options?: { query?: Record<string, string> }) => {
-      let resolve!: (value: ThreadsResponse) => void
-      let reject!: (error: Error) => void
-      const promise = new Promise<ThreadsResponse>((done, fail) => {
-        resolve = done
-        reject = fail
-      })
-      reads.push({ status: options?.query?.status ?? '', resolve, reject })
-      return promise
-    })
-    return { get, reads }
-  }
-
   const activeRows = [listItem({ id: 'th1' })]
   test('ignores a failed Load More from a previous tab', async () => {
     const api = queuedApi()
@@ -555,5 +557,93 @@ describe('koda#294: out-of-order status reads on the project threads page', () =
     expect(linkTo(m.app, '/web/threads/th1')).toBeDefined()
     expect(linkTo(m.app, '/web/threads/th-old')).toBeUndefined()
     m.app.unmount()
+  })
+})
+
+/**
+ * B1 (branch review, US-002 AC-15): a search that has not fired yet must not undo a tab click.
+ *
+ * The status the page used to reload with was `threadsList.status`, which only moves once a read
+ * applies. Typing and clicking Closed before the 300 ms debounce let the debounce start an ACTIVE read
+ * while the Closed read was held; that newer generation discarded the Closed answer, so the tab and
+ * the URL fell back to Active. The page now drops the pending search on a tab click and takes a filter
+ * change's status from the requested tab rather than the applied one.
+ */
+describe('B1: a pending search debounce versus the status tabs (US-002 AC-15)', () => {
+  const activeRows = [listItem({ id: 'th1' })]
+  const closedRows = [listItem({ id: 'th-closed', status: 'CLOSED' })]
+
+  /** Mount over a queued `$api`, settle the page's own ACTIVE read, and hand back the idle page. */
+  async function mountIdle() {
+    // `setImmediate` stays real: `settle()` drains the promise chain through it.
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] })
+    const api = queuedApi()
+    const m = mountPage({ projectPermissions: CAN_CREATE, api: { get: api.get } })
+    await m.settle()
+    api.reads[0].resolve({ items: activeRows, threadsEnabled: true })
+    await m.settle()
+    return { m, api }
+  }
+
+  test('B1: the tab click cancels the pending search, so the held tab read still lands', async () => {
+    const { m, api } = await mountIdle()
+
+    // Type, then click Closed before the 300 ms debounce: only the Closed read is in flight, and held.
+    const input = m.app.find('[data-testid="thread-list-search"]')[0]
+    ;(input.props.onInput as (event: unknown) => void)({ target: { value: 'neg' } })
+    clickByLabel(m.app, 'fleet.threads.list.closed')
+    await m.settle()
+    // The typed filter travels with the tab it was set on.
+    expect(api.reads.map(read => read.query)).toEqual([
+      { status: 'ACTIVE', size: '100' },
+      { status: 'CLOSED', size: '100', q: 'neg' },
+    ])
+
+    // The debounce is gone: nothing asks for the status the click is leaving.
+    await jest.advanceTimersByTimeAsync(300)
+    await m.settle()
+    expect(api.reads.map(read => read.status)).toEqual(['ACTIVE', 'CLOSED'])
+
+    // And the held answer is the newest read, so it is the one that lands — tab, rows and URL.
+    api.reads[1].resolve({ items: closedRows, threadsEnabled: true })
+    await m.settle()
+    expect(pressed(m.app, 'fleet.threads.list.closed')).toBe(true)
+    expect(pressed(m.app, 'fleet.threads.list.active')).toBe(false)
+    expect(m.replace).toHaveBeenCalledWith({ query: { status: 'CLOSED', q: 'neg' } })
+    expect(linkTo(m.app, '/web/threads/th-closed')).toBeDefined()
+    m.app.unmount()
+    jest.useRealTimers()
+  })
+
+  test('B1: a filter change during a held tab read keeps the clicked tab', async () => {
+    const { m, api } = await mountIdle()
+
+    clickByLabel(m.app, 'fleet.threads.list.closed')
+    await m.settle()
+    expect(api.reads.map(read => read.status)).toEqual(['ACTIVE', 'CLOSED'])
+
+    // The Closed read is still held: Mine must reload Closed again, not the applied Active tab.
+    ;(m.app.find('[data-testid="thread-list-mine"]')[0]?.props.onClick as () => void)()
+    await m.settle()
+    expect(api.reads.map(read => read.query)).toEqual([
+      { status: 'ACTIVE', size: '100' },
+      { status: 'CLOSED', size: '100' },
+      { status: 'CLOSED', size: '100', mine: '1' },
+    ])
+    expect(m.replace).toHaveBeenCalledWith({ query: { status: 'CLOSED', mine: '1' } })
+
+    // The newest read applies and the tab sticks; the read it overtook releases later and writes nothing.
+    api.reads[2].resolve({ items: [listItem({ id: 'th-closed-mine', status: 'CLOSED' })], threadsEnabled: true })
+    await m.settle()
+    api.reads[1].resolve({ items: closedRows, threadsEnabled: true })
+    await m.settle()
+
+    expect(pressed(m.app, 'fleet.threads.list.closed')).toBe(true)
+    expect(m.replace.mock.calls.map(([to]) => (to as { query: Record<string, unknown> }).query))
+      .toEqual([{ status: 'CLOSED', mine: '1' }])
+    expect(linkTo(m.app, '/web/threads/th-closed-mine')).toBeDefined()
+    expect(linkTo(m.app, '/web/threads/th-closed')).toBeUndefined()
+    m.app.unmount()
+    jest.useRealTimers()
   })
 })
