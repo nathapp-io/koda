@@ -406,6 +406,27 @@
       "creating": "Creating...",
       "create": "Create Project"
     },
+    "wizard": {
+      "title": "Set up your project",
+      "noPermission": "You do not have permission to create a project.",
+      "description": "Description",
+      "slugHint": "The project URL identifier. You can edit it before creating the project.",
+      "keyHint": "Ticket references will look like {key}-12.",
+      "pendingApproval": "Project creation is waiting for approval.",
+      "viewApprovals": "View approvals",
+      "continue": "Continue",
+      "finishLater": "Finish later",
+      "goToProject": "Go to project",
+      "peopleHint": "Add people and agents to collaborate on this project.",
+      "createAgent": "Create an agent",
+      "loadFailed": "Could not load this project.",
+      "steps": {
+        "basics": "Basics",
+        "repos": "Repositories",
+        "people": "People and agents",
+        "ready": "Ready check"
+      }
+    },
     "validation": {
       "nameRequired": "Name is required",
       "nameMin": "Name must be at least 2 characters",

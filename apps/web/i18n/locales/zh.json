@@ -406,6 +406,27 @@
       "creating": "正在创建...",
       "create": "创建项目"
     },
+    "wizard": {
+      "title": "设置项目",
+      "noPermission": "你没有创建项目的权限。",
+      "description": "描述",
+      "slugHint": "项目 URL 标识符。创建项目之前可以修改。",
+      "keyHint": "工单编号示例：{key}-12。",
+      "pendingApproval": "项目创建正在等待审批。",
+      "viewApprovals": "查看审批",
+      "continue": "继续",
+      "finishLater": "稍后完成",
+      "goToProject": "前往项目",
+      "peopleHint": "添加人员和代理以便协作。",
+      "createAgent": "创建代理",
+      "loadFailed": "无法加载此项目。",
+      "steps": {
+        "basics": "基本信息",
+        "repos": "代码仓库",
+        "people": "人员和代理",
+        "ready": "就绪检查"
+      }
+    },
     "validation": {
       "nameRequired": "请输入项目名称",
       "nameMin": "项目名称至少需要 2 个字符",
