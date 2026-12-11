@@ -261,9 +261,9 @@ describe('ApprovalExecutionService', () => {
       findLatestSyncLogs: async () => [],
       deleteVcsConnectionById: async () => false,
       deleteVcsConnection: async () => { stored = null; },
-    } as never, {} as never, polling as never, {
+    } as never, polling as never, {
       audited: async (fn: () => Promise<unknown>) => fn(),
-    } as never, new AfterCommitService(), { providerFor: async () => undefined } as never);
+    } as never, { providerFor: async () => undefined } as never);
     s.tx.run.mockImplementation(async (fn: () => Promise<unknown>) => {
       const before = stored;
       try {

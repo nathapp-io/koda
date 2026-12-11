@@ -272,10 +272,8 @@ describe('US-004 — VCS readers take their credential from the resolver', () =>
       const afterCommit = new AfterCommitService();
       const connections = new VcsConnectionService(
         repo as unknown as IVcsRepository,
-        vcsConfig(),
         { refreshConnectionSchedule: vi.fn(), unschedulePolling: vi.fn() } as unknown as VcsPollingService,
         audit,
-        afterCommit,
         asResolver(credentials),
       );
       manualSync = new VcsManualSync(
@@ -347,10 +345,8 @@ describe('US-004 — VCS readers take their credential from the resolver', () =>
       credentials.providerFor.mockResolvedValue(provider({ testConnection: vi.fn(async () => ({ ok: true })) }));
       const service = new VcsConnectionService(
         { findVcsConnectionByProjectId: vi.fn(async () => legacy) } as unknown as IVcsRepository,
-        vcsConfig(),
         { refreshConnectionSchedule: vi.fn(), unschedulePolling: vi.fn() } as unknown as VcsPollingService,
         auditStub(),
-        new AfterCommitService(),
         asResolver(credentials),
       );
 

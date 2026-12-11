@@ -16,6 +16,8 @@ import { VcsSyncService } from '../../../src/vcs/vcs-sync.service';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
+import { encryptToken } from '../../../src/common/utils/encryption.util';
+import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
 
 // The provider is stubbed; the rest of the factory (`parseRepoPath`) is used by the connection routes.
@@ -122,10 +124,13 @@ describeIntegration('VCS issue import audit (real AppModule)', () => {
     await request(server).post('/api/projects').set(auth())
       .send({ name: 'VCS Issue Audit', slug: SLUG, key: KEY }).expect(201);
     projectId = (await db.project.findUniqueOrThrow({ where: { slug: SLUG } })).id;
-    const created = await request(server).post(BASE).set(auth()).send({
-      provider: 'github', repoOwner: 'acme', repoName: 'app', token: 'ghp_audit_token', syncMode: 'webhook',
-    }).expect(201);
-    webhookSecret = data<{ webhookSecret: string }>(created).webhookSecret;
+    // US-012 removed the PAT create route: the legacy record is seeded straight into the table.
+    const created = await seedVcsConnection(db, {
+      projectId, provider: 'github', repoOwner: 'acme', repoName: 'app',
+      encryptedToken: encryptToken('ghp_audit_token', 'ab'.repeat(32)), syncMode: 'webhook',
+      allowedAuthors: '[]', pollingIntervalMs: 600000, webhookSecret: 'ab'.repeat(16), isActive: true,
+    });
+    webhookSecret = created.webhookSecret ?? '';
   });
 
   beforeEach(() => {

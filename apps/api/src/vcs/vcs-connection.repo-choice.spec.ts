@@ -9,8 +9,6 @@ import type { Mock } from 'vitest';
  * The two lookups below are the whole selection rule: `findVcsConnectionForRepo` for a qualified id, and
  * `findVcsConnectionsByProjectId` for the fallback. This spec pins the delegation, not the SQL.
  */
-import { AfterCommitService } from '../permissions/after-commit.service';
-import type { IVcsConfig } from '../config/vcs.config';
 import type { AuditRecorder } from '../audit/audit-recorder.service';
 import type { VcsConnectionDomain } from './domain/vcs.domain';
 import type { IVcsRepository } from './domain/vcs.repository';
@@ -19,13 +17,6 @@ import { VcsConnectionService } from './vcs-connection.service';
 import type { VcsPollingService } from './vcs-polling.service';
 
 const PROJECT_ID = 'proj-1';
-
-const config: IVcsConfig = {
-  encryptionKey: 'ab'.repeat(32),
-  defaultPollingIntervalMs: 60_000,
-  githubApiUrl: 'https://api.github.com',
-  gitlabApiUrl: 'https://gitlab.com/api/v4',
-};
 
 const record = (overrides: Partial<VcsConnectionDomain> = {}): VcsConnectionDomain => ({
   id: 'conn-1',
@@ -58,10 +49,8 @@ function harness(): Harness {
   const findVcsConnectionsByProjectId = vi.fn(async () => [] as VcsConnectionDomain[]);
   const service = new VcsConnectionService(
     { findVcsConnectionForRepo, findVcsConnectionsByProjectId } as unknown as IVcsRepository,
-    config,
     { refreshConnectionSchedule: vi.fn(), unschedulePolling: vi.fn() } as unknown as VcsPollingService,
     { record: vi.fn(), audited: vi.fn() } as unknown as AuditRecorder,
-    new AfterCommitService(),
     { providerFor: vi.fn(), urlsFor: vi.fn() } as unknown as VcsCredentialResolver,
   );
   return { service, findVcsConnectionForRepo, findVcsConnectionsByProjectId };

@@ -8,6 +8,8 @@ import { fixtureDb } from '../../helpers/action-context';
 import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
 import { seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
+import { encryptToken } from '../../../src/common/utils/encryption.util';
+import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { canRunDbTests } from '../../helpers/test-environment';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -28,7 +30,12 @@ describeIntegration('gated webhook and VCS routes', () => {
   const pending = (res: request.Response) => { expect(res.status).toBe(202); return data<Pending>(res); };
   const approve = async (id: string) => data<Settled>(await request(server()).post(`/api/approvals/${id}/decisions`).set(root()).send({ decision: 'approve' }).expect(200));
   const webhook = (projectId = p.id) => db.webhook.create({ data: { projectId, url: 'https://93.184.215.14/hook', secret: 'fixture-secret', events: '[]' } });
-  const createConnection = () => request(server()).post(`/api/projects/${p.slug}/vcs`).set(root()).send({ provider: 'github', repoOwner: 'acme', repoName: 'widgets', token: 'fixture-token', syncMode: 'off' }).expect(201);
+  /** US-012: the legacy record is seeded straight into the table — the PAT create route is gone. */
+  const seedConnection = () => seedVcsConnection(db, {
+    projectId: p.id, provider: 'github', repoOwner: 'acme', repoName: 'widgets',
+    encryptedToken: encryptToken('fixture-token', 'ab'.repeat(32)), syncMode: 'off',
+    allowedAuthors: '[]', pollingIntervalMs: 600000, webhookSecret: null, isActive: true,
+  });
 
   beforeAll(async () => {
     vi.stubEnv('VCS_ENCRYPTION_KEY', 'ab'.repeat(32));
@@ -82,14 +89,14 @@ describeIntegration('gated webhook and VCS routes', () => {
     expect(await db.approvalRequest.count()).toBe(0);
   });
   it('AC-5: VCS delete waits and approved execution removes the connection', async () => {
-    await createConnection();
+    await seedConnection();
     const summary = pending(await request(server()).delete(`/api/projects/${p.slug}/vcs`).set(auth()));
     expect(await db.vcsConnection.findFirst({ where: { projectId: p.id, fleetRepoId: null } })).not.toBeNull();
     expect((await approve(summary.id)).status).toBe('executed');
     expect(await db.vcsConnection.findFirst({ where: { projectId: p.id, fleetRepoId: null } })).toBeNull();
   });
   it.each([true, false])('AC-6: VCS test freezes only projectId and stores the service DTO (ok=%s)', async (ok) => {
-    await createConnection();
+    await seedConnection();
     const test = vi.spyOn(GitHubProvider.prototype, 'testConnection').mockResolvedValue(ok ? { ok: true } : { ok: false, error: 'Invalid token' });
     const summary = pending(await request(server()).post(`/api/projects/${p.slug}/vcs/test`).set(auth()));
     expect(summary.permissionKey).toBe('vcs.connection.test');
@@ -100,7 +107,7 @@ describeIntegration('gated webhook and VCS routes', () => {
     expect(test).toHaveBeenCalledOnce();
   });
   it('AC-8: approved VCS test settles when provider polling updates connection timestamps', async () => {
-    await createConnection();
+    await seedConnection();
     const test = vi.spyOn(GitHubProvider.prototype, 'testConnection').mockImplementation(async () => {
       await db.vcsConnection.updateMany({
         where: { projectId: p.id, fleetRepoId: null },
@@ -120,7 +127,7 @@ describeIntegration('gated webhook and VCS routes', () => {
   });
 
   it('AC-7: immediate root VCS test retains default POST 201 and opens no request', async () => {
-    await createConnection();
+    await seedConnection();
     const test = vi.spyOn(GitHubProvider.prototype, 'testConnection').mockResolvedValue({ ok: true });
     const res = await request(server()).post(`/api/projects/${p.slug}/vcs/test`).set(root()).expect(201);
     expect(data(res)).toEqual({ ok: true, latencyMs: expect.any(Number) });

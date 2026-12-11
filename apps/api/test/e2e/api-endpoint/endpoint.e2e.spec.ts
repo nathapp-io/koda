@@ -7385,7 +7385,13 @@ describeIntegration('VCS manual issue sync lifecycle', () => {
     resetThrottle(app);
     slug = `manual-sync-e2e-${++sequence}`;
     await request(server()).post('/api/projects').set(root()).send({ slug, key: `SYNC${String.fromCharCode(64 + sequence)}`, name: 'Manual sync' }).expect(201);
-    await request(server()).post(`/api/projects/${slug}/vcs`).set(root()).send({ provider: 'github', repoOwner: 'acme', repoName: 'manual', token: 'fixture-token', syncMode: 'off' }).expect(201);
+    // US-012 removed the PAT create route: the legacy record is seeded straight into the table.
+    const project = await fixtureDb(app).project.findUniqueOrThrow({ where: { slug } });
+    await seedVcsConnection(fixtureDb(app), {
+      projectId: project.id, provider: 'github', repoOwner: 'acme', repoName: 'manual',
+      encryptedToken: encryptToken('fixture-token', 'ab'.repeat(32)), syncMode: 'off',
+      allowedAuthors: '[]', pollingIntervalMs: 600000, webhookSecret: null, isActive: true,
+    });
   });
   afterEach(() => vi.restoreAllMocks());
   afterAll(async () => { await app?.close(); });

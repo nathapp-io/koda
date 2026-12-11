@@ -12,6 +12,8 @@ import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
+import { encryptToken } from '../../../src/common/utils/encryption.util';
+import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
 
 vi.mock('../../../src/vcs/factory', async (importOriginal) => {
@@ -97,10 +99,13 @@ describeIntegration('VCS PR-state audit entries', () => {
     rootId = (await db.user.findUniqueOrThrow({ where: { email: 'vcs-pr-audit-root@koda.test' } })).id;
     await request(server).post('/api/projects').set(auth()).send({ name: 'VCS PR audit', slug: SLUG, key: 'VPA' }).expect(201);
     projectId = (await db.project.findUniqueOrThrow({ where: { slug: SLUG } })).id;
-    const created = await request(server).post(BASE).set(auth()).send({
-      provider: 'github', repoOwner: 'acme', repoName: 'app', token: 'ghp_audit_token', syncMode: 'webhook',
-    }).expect(201);
-    webhookSecret = data<{ webhookSecret: string }>(created).webhookSecret;
+    // US-012 removed the PAT create route: the legacy record is seeded straight into the table.
+    const created = await seedVcsConnection(db, {
+      projectId, provider: 'github', repoOwner: 'acme', repoName: 'app',
+      encryptedToken: encryptToken('ghp_audit_token', 'ab'.repeat(32)), syncMode: 'webhook',
+      allowedAuthors: '[]', pollingIntervalMs: 600000, webhookSecret: 'ab'.repeat(16), isActive: true,
+    });
+    webhookSecret = created.webhookSecret ?? '';
   });
   beforeEach(async () => {
     resetThrottle(app);

@@ -1,7 +1,7 @@
 import { withCommittedEffects } from '../common/committed-effects';
 import type { Mock, Mocked } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
-import { HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import { VCS_CFG } from '../config/vcs.config';
 import { VcsConnectionService } from './vcs-connection.service';
@@ -24,8 +24,6 @@ it('findVcsConnection result has no @prisma/client type — plain object shape',
   };
   expect(conn.id).toBe('c1');
 });
-import { CreateVcsConnectionDto } from './dto/create-vcs-connection.dto';
-import { UpdateVcsConnectionDto } from './dto/update-vcs-connection.dto';
 
 vi.mock('../common/utils/encryption.util', () => ({
   encryptToken: vi.fn().mockReturnValue('encrypted-token'),
@@ -113,7 +111,6 @@ describe('VcsConnectionService', () => {
   let mockPolling: ReturnType<typeof createMockPollingService>;
   let mockResolver: { providerFor: Mock };
   let afterCommit: AfterCommitService;
-  const ENCRYPTION_KEY = 'test-key-32-chars-exactly-padded!!';
 
   it('prepares provider testing before settlement, then rejects a changed connection without more HTTP', async () => {
     mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection());
@@ -235,142 +232,6 @@ describe('VcsConnectionService', () => {
     });
   });
 
-  describe('create', () => {
-    const dto: CreateVcsConnectionDto = {
-      provider: 'github',
-      repoOwner: 'owner',
-      repoName: 'repo',
-      token: 'ghp_abc123',
-    } as CreateVcsConnectionDto;
-
-    it('should create a VCS connection and schedule polling', async () => {
-      mockRepo.findProjectById.mockResolvedValue({ id: 'proj-1' });
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(null);
-      mockRepo.createVcsConnection.mockResolvedValue(makeConnection());
-
-      const result = await service.create('proj-1', ENCRYPTION_KEY, dto);
-
-      expect(mockRepo.createVcsConnection).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: 'proj-1',
-          provider: 'github',
-          repoOwner: 'owner',
-          repoName: 'repo',
-          encryptedToken: 'encrypted-token',
-        }),
-      );
-      expect(mockPolling.refreshConnectionSchedule).toHaveBeenCalledWith('conn-1');
-      expect(result).toBeDefined();
-      expect(result.id).toBe('conn-1');
-    });
-
-    it('audits the created connection with a secret-free summary', async () => {
-      mockAuditRecorder.audited = vi.fn(async (fn: () => Promise<unknown>) => fn()) as typeof mockAuditRecorder.audited;
-      mockRepo.createVcsConnection.mockResolvedValue(makeConnection({ syncMode: 'webhook', repoOwner: 'owner', repoName: 'repo' }));
-
-      await service.create('proj-1', ENCRYPTION_KEY, { ...dto, syncMode: 'webhook' } as CreateVcsConnectionDto);
-
-      expect(mockAuditRecorder.audited).toHaveBeenCalledWith(expect.any(Function), expect.any(Function));
-      const entries = (mockAuditRecorder.audited as Mock).mock.calls[0][1](makeConnection({ syncMode: 'webhook' }));
-      expect(entries).toMatchObject({ key: 'vcs.connection.create', resourceType: 'vcs-connection', resourceId: 'conn-1', projectId: 'proj-1', summary: 'github owner/repo, sync webhook' });
-      expect(JSON.stringify(entries)).not.toContain('webhookSecret');
-    });
-
-    it('should throw NotFoundAppException when project does not exist', async () => {
-      mockRepo.findProjectById.mockResolvedValue(null);
-
-      await expect(service.create('missing-proj', ENCRYPTION_KEY, dto)).rejects.toThrow(
-        NotFoundAppException,
-      );
-    });
-
-    it('should throw HttpException with CONFLICT when connection already exists', async () => {
-      mockRepo.findProjectById.mockResolvedValue({ id: 'proj-1' });
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection());
-
-      await expect(service.create('proj-1', ENCRYPTION_KEY, dto)).rejects.toThrow(
-        new HttpException('VCS connection already exists for this project', HttpStatus.CONFLICT),
-      );
-    });
-
-    it('should parse repoOwner and repoName from repoUrl when provided', async () => {
-      mockRepo.findProjectById.mockResolvedValue({ id: 'proj-1' });
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(null);
-      mockRepo.createVcsConnection.mockResolvedValue(makeConnection({ repoOwner: 'parsed-owner', repoName: 'parsed-repo' }));
-
-      const dtoWithUrl: CreateVcsConnectionDto = {
-        provider: 'github',
-        token: 'ghp_abc123',
-        repoUrl: 'https://github.com/parsed-owner/parsed-repo',
-      } as CreateVcsConnectionDto;
-
-      await service.create('proj-1', ENCRYPTION_KEY, dtoWithUrl);
-
-      expect(mockRepo.createVcsConnection).toHaveBeenCalledWith(
-        expect.objectContaining({ repoOwner: 'parsed-owner', repoName: 'parsed-repo' }),
-      );
-    });
-
-    it('should throw ValidationAppException when repoUrl is invalid', async () => {
-      mockRepo.findProjectById.mockResolvedValue({ id: 'proj-1' });
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(null);
-
-      // Host-agnostic parsing accepts any host, so an invalid URL is one with
-      // fewer than two path segments.
-      const dtoWithBadUrl: CreateVcsConnectionDto = {
-        provider: 'github',
-        token: 'ghp_abc123',
-        repoUrl: 'https://github.com/only-owner',
-      } as CreateVcsConnectionDto;
-
-      await expect(service.create('proj-1', ENCRYPTION_KEY, dtoWithBadUrl)).rejects.toThrow(
-        ValidationAppException,
-      );
-    });
-
-    it('should generate a webhookSecret when created with syncMode off', async () => {
-      mockRepo.findProjectById.mockResolvedValue({ id: 'proj-1' });
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(null);
-      mockRepo.createVcsConnection.mockResolvedValue(makeConnection({ syncMode: 'off', webhookSecret: 'some-secret' }));
-
-      const offModeDto: CreateVcsConnectionDto = {
-        ...dto,
-        syncMode: 'off',
-      } as CreateVcsConnectionDto;
-
-      await service.create('proj-1', ENCRYPTION_KEY, offModeDto);
-
-      expect(mockRepo.createVcsConnection).toHaveBeenCalledWith(
-        expect.objectContaining({
-          syncMode: 'off',
-          webhookSecret: expect.any(String),
-        }),
-      );
-    });
-
-    it('AC-10: defers the polling refresh to the enclosing scope and runs it at once outside one', async () => {
-      const calls: string[] = [];
-      mockRepo.createVcsConnection.mockImplementation(async () => {
-        calls.push('create');
-        return makeConnection();
-      });
-      mockPolling.refreshConnectionSchedule.mockImplementation(async () => {
-        calls.push('refresh');
-      });
-
-      await afterCommit.scope(async () => {
-        await service.create('proj-1', ENCRYPTION_KEY, dto);
-        expect(calls).toEqual(['create']);
-      });
-      expect(calls).toEqual(['create', 'refresh']);
-
-      calls.length = 0;
-      await service.create('proj-1', ENCRYPTION_KEY, dto);
-      expect(calls).toEqual(['create', 'refresh']);
-      expect(mockPolling.refreshConnectionSchedule).toHaveBeenCalledTimes(2);
-    });
-  });
-
   describe('findByProject', () => {
     it('should return the VCS connection response DTO', async () => {
       mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection());
@@ -406,130 +267,7 @@ describe('VcsConnectionService', () => {
     });
   });
 
-  describe('update', () => {
-    it('should update connection and return updated DTO', async () => {
-      const existing = makeConnection({ syncMode: 'off' });
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(existing);
-      const updated = makeConnection({ syncMode: 'polling' });
-      mockRepo.updateVcsConnection.mockResolvedValue(updated);
-
-      const dto: UpdateVcsConnectionDto = { syncMode: 'polling' } as UpdateVcsConnectionDto;
-      const result = await service.update('proj-1', ENCRYPTION_KEY, dto);
-
-      expect(result.syncMode).toBe('polling');
-      expect(mockPolling.refreshConnectionSchedule).toHaveBeenCalledWith(updated.id);
-    });
-
-    it('should return existing DTO without calling updateVcsConnection when no fields changed', async () => {
-      (mockAuditRecorder.audited as Mock).mockClear();
-      const existing = makeConnection();
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(existing);
-
-      const emptyDto: UpdateVcsConnectionDto = {} as UpdateVcsConnectionDto;
-      await service.update('proj-1', ENCRYPTION_KEY, emptyDto);
-
-      expect(mockRepo.updateVcsConnection).not.toHaveBeenCalled();
-      expect(mockAuditRecorder.audited).not.toHaveBeenCalled();
-    });
-
-    it('should throw NotFoundAppException when no connection exists', async () => {
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(null);
-
-      await expect(service.update('proj-1', ENCRYPTION_KEY, {} as UpdateVcsConnectionDto)).rejects.toThrow(
-        NotFoundAppException,
-      );
-    });
-
-    it('AC-15: defers the polling refresh to the enclosing scope and survives its failure', async () => {
-      const calls: string[] = [];
-      const warn = vi.mocked(Logger.prototype.warn);
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection({ webhookSecret: null }));
-      mockRepo.updateVcsConnection.mockImplementation(async () => {
-        calls.push('update');
-        return makeConnection({ syncMode: 'webhook', webhookSecret: null });
-      });
-      mockPolling.refreshConnectionSchedule.mockImplementation(async () => {
-        calls.push('refresh');
-      });
-      warn.mockClear();
-
-      // Inside a scope the refresh waits for the transaction owner's callback to return.
-      const updated = await afterCommit.scope(async () => {
-        const inner = await service.update('proj-1', ENCRYPTION_KEY, { syncMode: 'webhook' } as UpdateVcsConnectionDto);
-        expect(calls).toEqual(['update']);
-        return inner;
-      });
-      expect(calls).toEqual(['update', 'refresh']);
-      expect(updated.webhookSecret).toEqual(expect.any(String));
-
-      // A deferred refresh that fails is a warning: the executed update, and the one-time secret it
-      // answers, are already durable.
-      calls.length = 0;
-      mockPolling.refreshConnectionSchedule.mockRejectedValue(new Error('scheduler down'));
-      const answered = await afterCommit.scope(
-        async () => service.update('proj-1', ENCRYPTION_KEY, { syncMode: 'webhook' } as UpdateVcsConnectionDto),
-      );
-
-      expect(calls).toEqual(['update']);
-      expect(answered.syncMode).toBe('webhook');
-      expect(answered.webhookSecret).toEqual(expect.any(String));
-      expect(warn).toHaveBeenCalledOnce();
-    });
-
-    it('AC-15: outside a scope the refresh stays inline and its failure propagates', async () => {
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection());
-      mockPolling.refreshConnectionSchedule.mockRejectedValue(new Error('scheduler down'));
-
-      await expect(
-        service.update('proj-1', ENCRYPTION_KEY, { syncMode: 'polling' } as UpdateVcsConnectionDto),
-      ).rejects.toThrow('scheduler down');
-    });
-
-    it('should retain webhookSecret when syncMode changes away from webhook', async () => {
-      const existing = makeConnection({ syncMode: 'webhook', webhookSecret: 'old-secret' });
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(existing);
-      mockRepo.updateVcsConnection.mockResolvedValue(makeConnection({ syncMode: 'polling', webhookSecret: 'old-secret' }));
-
-      await service.update('proj-1', ENCRYPTION_KEY, { syncMode: 'polling' } as UpdateVcsConnectionDto);
-
-      expect(mockRepo.updateVcsConnection).toHaveBeenCalledWith(
-        'proj-1',
-        expect.objectContaining({ syncMode: 'polling' }),
-      );
-      expect(mockRepo.updateVcsConnection.mock.calls[0][1]).not.toHaveProperty('webhookSecret');
-    });
-  });
-
   describe('connection pinning (US-003)', () => {
-    const dto = { syncMode: 'polling' } as UpdateVcsConnectionDto;
-
-    it('AC-10: update refuses a connection id that is not the project current connection', async () => {
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection({ id: 'c1' }));
-
-      await expect(service.update('p1', ENCRYPTION_KEY, dto, 'c-other')).rejects.toMatchObject({ prefix: 'vcs' });
-      await expect(service.update('p1', ENCRYPTION_KEY, dto, 'c-other')).rejects.toThrow(NotFoundAppException);
-      expect(mockRepo.updateVcsConnection).not.toHaveBeenCalled();
-    });
-
-    it('AC-10: update writes when the pinned connection is the current one, or when nothing is pinned', async () => {
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection({ id: 'c1' }));
-
-      await expect(service.update('p1', ENCRYPTION_KEY, dto, 'c1')).resolves.toBeDefined();
-      await expect(service.update('p1', ENCRYPTION_KEY, dto)).resolves.toBeDefined();
-
-      expect(mockRepo.updateVcsConnectionById).toHaveBeenCalledExactlyOnceWith('c1', 'p1', expect.objectContaining({ syncMode: 'polling' }));
-      expect(mockRepo.updateVcsConnection).toHaveBeenCalledTimes(1);
-    });
-
-    it('AC-10: a pinned write that finds the connection replaced answers 404 vcs', async () => {
-      mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection({ id: 'c1' }));
-      mockRepo.updateVcsConnectionById.mockResolvedValue(null);
-
-      await expect(service.update('p1', ENCRYPTION_KEY, dto, 'c1')).rejects.toMatchObject({ prefix: 'vcs' });
-      await expect(service.update('p1', ENCRYPTION_KEY, dto, 'c1')).rejects.toThrow(NotFoundAppException);
-      expect(mockRepo.updateVcsConnection).not.toHaveBeenCalled();
-    });
-
     it('AC-11: rotate refuses a connection id that is not the project current connection', async () => {
       mockRepo.findVcsConnectionByProjectId.mockResolvedValue(makeConnection({ id: 'c1' }));
 

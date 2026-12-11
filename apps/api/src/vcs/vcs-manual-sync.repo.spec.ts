@@ -146,10 +146,8 @@ function harness(over: { keyless?: boolean } = {}): Harness {
     .mockResolvedValue({ issues: [], cursor: null, capped: false });
   const connections = new VcsConnectionService(
     repo as unknown as IVcsRepository,
-    config,
     { refreshConnectionSchedule: vi.fn(), unschedulePolling: vi.fn() } as unknown as VcsPollingService,
     auditStub(),
-    new AfterCommitService(),
     credentials,
   );
   const sync = new VcsSyncService(repo as unknown as IVcsRepository, auditStub(), credentials);

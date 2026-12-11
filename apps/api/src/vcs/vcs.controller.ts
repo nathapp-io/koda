@@ -7,10 +7,8 @@ import {
   Controller,
   Post,
   Get,
-  Patch,
   Delete,
   Param,
-  Body,
   HttpCode,
   HttpStatus,
   Inject,
@@ -33,17 +31,18 @@ import { CurrentProject } from '../projects/current-project.decorator';
 import { ProjectContext } from '../projects/project-context';
 import { Requires } from '../permissions/requires.decorator';
 import { RequiresGuard } from '../permissions/requires.guard';
-import { CreateVcsConnectionDto } from './dto/create-vcs-connection.dto';
-import { UpdateVcsConnectionDto } from './dto/update-vcs-connection.dto';
 import {
   VcsConnectionResponseDto,
-  VcsConnectionCreatedResponseDto,
-  VcsConnectionUpdatedResponseDto,
   WebhookSecretResponseDto,
 } from './dto/vcs-connection-response.dto';
 import { TestConnectionResultDto } from './dto/test-connection-result.dto';
 import { SyncResultDto } from './dto/sync-result.dto';
 
+/**
+ * The legacy project-scoped VCS routes. US-012 removed `POST` and `PATCH`: a connection is no longer
+ * created or edited from a pasted PAT, so the project's legacy record is only read, tested, rotated,
+ * synced and deleted here. Repo-bound imports have their own routes (`vcs-repo-import.controller.ts`).
+ */
 @ApiTags('vcs')
 @ApiBearerAuth()
 @Controller('/projects/:slug/vcs')
@@ -59,43 +58,6 @@ export class VcsController {
 
   private throwEncryptionKeyNotConfigured(): never {
     throw new ValidationAppException({}, 'vcs');
-  }
-
-  /**
-   * POST /projects/:slug/vcs
-   * Create a new VCS connection for a project
-   */
-  @Post()
-  @Requires('vcs.connection.create')
-  @ApprovalGated({ redeem: true })
-  @ApiOperation({ summary: 'Create a VCS connection for a project' })
-  @ApiResponse({ status: 201, type: VcsConnectionCreatedResponseDto })
-  @ApiResponse({ status: 401, description: 'Unauthorized' })
-  @ApiResponse({ status: 403, description: 'Forbidden - project access and vcs.connection.create required' })
-  @HttpCode(HttpStatus.CREATED)
-  async createConnection(
-    @Param('slug') slug: string,
-    @Body() dto: CreateVcsConnectionDto,
-    @ApprovalRedeemHeader() redeem?: string,
-  ) {
-    // Get project by slug
-    const project = await this.projectsService.findBySlug(slug);
-
-    // The command encrypts with the key read when it runs; refusing here keeps a missing key a 400
-    // before a request is opened, so an approval cannot be granted for a call that cannot execute.
-    if (!this.vcsConfig.encryptionKey) {
-      this.throwEncryptionKeyNotConfigured();
-    }
-
-    const outcome = await this.routeGate.run<VcsConnectionCreatedResponseDto>({
-      key: 'vcs.connection.create',
-      variant: VCS_ROUTE_VARIANTS.create,
-      projectId: project.id,
-      input: { slug, projectId: project.id, connection: dto },
-      redeem,
-    });
-    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
-    return JsonResponse.Ok(outcome.result);
   }
 
   /**
@@ -115,47 +77,6 @@ export class VcsController {
     const project = await this.projectsService.findBySlug(slug);
 
     return JsonResponse.Ok(await this.vcsService.findByProject(project.id));
-  }
-
-  /**
-   * PATCH /projects/:slug/vcs
-   * Update VCS connection for a project
-   */
-  @Patch()
-  @Requires('vcs.connection.update')
-  @ApprovalGated({ redeem: true })
-  @ApiOperation({ summary: 'Update VCS connection for a project' })
-  @ApiResponse({ status: 200, type: VcsConnectionUpdatedResponseDto })
-  @ApiResponse({ status: 401, description: 'Unauthorized' })
-  @ApiResponse({ status: 403, description: 'Forbidden - project access and vcs.connection.update required' })
-  async updateConnection(
-    @Param('slug') slug: string,
-    @Body() dto: UpdateVcsConnectionDto,
-    @ApprovalRedeemHeader() redeem?: string,
-  ) {
-    // Get project by slug
-    const project = await this.projectsService.findBySlug(slug);
-
-    // The command encrypts with the key read when it runs; refusing here keeps a missing key a 400
-    // before a request is opened. Checked before the connection read, so a missing key answers 400
-    // ahead of a missing connection's 404.
-    if (!this.vcsConfig.encryptionKey) {
-      this.throwEncryptionKeyNotConfigured();
-    }
-
-    // `gate-secret` (US-003): the request pins this connection, so a connection deleted and recreated
-    // between approval and redemption answers a different id — a mismatch, never that row's update.
-    const connection = await this.vcsService.findByProject(project.id);
-
-    const outcome = await this.routeGate.run<VcsConnectionUpdatedResponseDto>({
-      key: 'vcs.connection.update',
-      variant: VCS_ROUTE_VARIANTS.update,
-      projectId: project.id,
-      input: { slug, projectId: project.id, connectionId: connection.id, patch: dto },
-      redeem,
-    });
-    if (outcome.status === 'pending') throw new ApprovalPending(outcome.request);
-    return JsonResponse.Ok(outcome.result);
   }
 
   /**

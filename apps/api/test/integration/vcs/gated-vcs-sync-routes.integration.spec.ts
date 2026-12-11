@@ -13,6 +13,8 @@ import { fixtureDb, withTestActor } from '../../helpers/action-context';
 import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
 import { seedFleetHttpAgent, seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 import { resetDb } from '../../helpers/reset-db';
+import { encryptToken } from '../../../src/common/utils/encryption.util';
+import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { canRunDbTests } from '../../helpers/test-environment';
 
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -58,7 +60,12 @@ describeIntegration('gated manual VCS sync', () => {
     p = data(await request(server()).post('/api/projects').set(root()).send({ slug: `sync-${sequence}`, key: `SYNC${String.fromCharCode(64 + sequence)}`, name: 'Sync project' }).expect(201));
     await grantKeys(db, { type: 'AGENT', id: agent.id }, ['project.read', 'vcs.sync.issue', 'vcs.sync.all'], p.id);
     await app.get(PermissionCache).invalidate();
-    await request(server()).post(`/api/projects/${p.slug}/vcs`).set(root()).send({ provider: 'github', repoOwner: 'acme', repoName: p.slug, token: 'fixture-token', syncMode: 'off' }).expect(201);
+    // US-012: the legacy record is seeded straight into the table — the PAT create route is gone.
+    await seedVcsConnection(db, {
+      projectId: p.id, provider: 'github', repoOwner: 'acme', repoName: p.slug,
+      encryptedToken: encryptToken('fixture-token', 'ab'.repeat(32)), syncMode: 'off',
+      allowedAuthors: '[]', pollingIntervalMs: 600000, webhookSecret: null, isActive: true,
+    });
     await seedWaitPolicy(db, 'vcs.sync.issue', p.id);
     await seedWaitPolicy(db, 'vcs.sync.all', p.id);
   });

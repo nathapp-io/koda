@@ -178,8 +178,7 @@ const gatedOperations = [
   ['post', '/api/threads/{id}/answer'],
   ['post', '/api/threads/{id}/approvals/{requestId}'],
   ['post', '/api/fleet/enrollments'],
-  ['post', '/api/projects/{slug}/vcs'],
-  ['patch', '/api/projects/{slug}/vcs'],
+  // US-012 removed the PAT create and update routes; the rotate route keeps its redeem.
   ['post', '/api/projects/{slug}/vcs/webhook-secret/rotate'],
   ['post', '/api/projects/{slug}/webhooks'],
   ['patch', '/api/projects/{slug}/webhooks/{id}'],
@@ -207,8 +206,6 @@ const REDEEM_PILOTS = [
 /** Newly gated routes plus the already-gated project patch, as [method, path] pairs. */
 const REDEEM_OPERATIONS = [
   ['post', '/api/fleet/enrollments'],
-  ['post', '/api/projects/{slug}/vcs'],
-  ['patch', '/api/projects/{slug}/vcs'],
   ['post', '/api/projects/{slug}/vcs/webhook-secret/rotate'],
   ['post', '/api/projects/{slug}/webhooks'],
   ['patch', '/api/projects/{slug}/webhooks/{id}'],
@@ -225,7 +222,7 @@ function operationsWith202(): string[] {
   ).sort();
 }
 
-describe('OpenAPI contract for 168 gated operations', () => {
+describe('OpenAPI contract for 166 gated operations', () => {
   it('AC-1: POST /api/roles has a 202 response', () => {
     expect(openapi.paths['/api/roles']?.post?.responses).toHaveProperty('202');
   });
@@ -283,7 +280,7 @@ describe('OpenAPI contract for 168 gated operations', () => {
     }
   });
 
-  it('AC-4: all nine secret-route operations have 202 and one optional approval header', () => {
+  it('AC-4: all seven secret-route operations have 202 and one optional approval header', () => {
     for (const [method, path] of REDEEM_OPERATIONS) {
       const operation = openapi.paths[path]?.[method];
       expect(operation?.responses, `${method} ${path} 202`).toHaveProperty('202');
@@ -332,9 +329,9 @@ describe('OpenAPI contract for 168 gated operations', () => {
    */
   const ACCEPTED_DELIVERY_202 = ['post /api/fleet/webhooks/github', 'post /api/fleet/webhooks/gitlab/{repoId}'];
 
-  it('AC-5: 202 responses exist on exactly the 168 gated operations, plus the accepted deliveries', () => {
+  it('AC-5: 202 responses exist on exactly the 166 gated operations, plus the accepted deliveries', () => {
     const expected = gatedOperations.map(([method, path]) => `${method} ${path}`).sort();
-    expect(expected).toHaveLength(168);
+    expect(expected).toHaveLength(166);
     expect(operationsWith202()).toEqual([...expected, ...ACCEPTED_DELIVERY_202].sort());
   });
 });

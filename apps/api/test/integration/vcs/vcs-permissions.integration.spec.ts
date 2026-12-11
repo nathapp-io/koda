@@ -3,17 +3,21 @@ import { createHmac } from 'node:crypto';
 import request from 'supertest';
 import type { NathApplication } from '@nathapp/nestjs-app';
 import { APPROVAL_REDEEM_HEADER } from '../../../src/approvals/route/approval-gated.decorator';
+import { encryptToken } from '../../../src/common/utils/encryption.util';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { resetDb } from '../../helpers/reset-db';
 import { createMemberWithToken } from '../../helpers/user-fixtures';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
+import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { createTestPrismaClient } from '../../helpers/test-prisma';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
 const BASE = '/api/projects/p1/vcs';
-const CREATE = {
-  provider: 'github', repoOwner: 'acme', repoName: 'widgets', token: 'ghp_test', syncMode: 'webhook',
+/** The project's legacy record, seeded straight into the table: US-012 removed the create route. */
+const LEGACY = {
+  provider: 'github', repoOwner: 'acme', repoName: 'widgets', syncMode: 'webhook',
+  allowedAuthors: '[]', pollingIntervalMs: 600000, webhookSecret: 'ab'.repeat(16), isActive: true,
 };
 
 describeIntegration('VCS permission keys over HTTP (binding-only principals)', () => {
@@ -87,7 +91,9 @@ describeIntegration('VCS permission keys over HTTP (binding-only principals)', (
     resetThrottle(app);
     await prisma.vcsSyncLog.deleteMany({ where: { vcsConnection: { projectId } } });
     await prisma.vcsConnection.deleteMany({ where: { projectId } });
-    await request(server).post(BASE).set(auth('root')).send(CREATE).expect(201);
+    await seedVcsConnection(prisma, {
+      ...LEGACY, projectId, encryptedToken: encryptToken('ghp_test', 'ab'.repeat(32)),
+    });
   });
 
   afterAll(async () => {
@@ -99,14 +105,6 @@ describeIntegration('VCS permission keys over HTTP (binding-only principals)', (
     else process.env.AGENT_PROJECT_SCOPING = previousScoping;
   });
 
-  it('AC-1: project-admin binding creates a connection and receives its secret', async () => {
-    await prisma.vcsConnection.deleteMany({ where: { projectId } });
-    const response = await request(server).post(BASE).set(auth('admin')).send(CREATE).expect(201);
-    const secret = data<{ webhookSecret: string }>(response).webhookSecret;
-    expect(secret).toMatch(/^[0-9a-f]{32}$/);
-    expect((await connection()).webhookSecret).toBe(secret);
-  });
-
   it('AC-2: viewer binding reads configuration without credentials', async () => {
     const response = await request(server).get(BASE).set(auth('viewer')).expect(200);
     const body = data<Record<string, unknown>>(response);
@@ -116,24 +114,13 @@ describeIntegration('VCS permission keys over HTTP (binding-only principals)', (
     expect(body).not.toHaveProperty('token');
   });
 
-  it('AC-3: developer cannot update, leaving stored sync mode unchanged', async () => {
-    const before = await connection();
-    refused(await request(server).patch(BASE).set(auth('developer')).send({ syncMode: 'polling' }).expect(403));
-    expect((await connection()).syncMode).toBe(before.syncMode);
-  });
-
-  it('AC-4: project-admin binding updates stored sync mode', async () => {
-    await request(server).patch(BASE).set(auth('admin')).send({ syncMode: 'polling' }).expect(200);
-    expect((await connection()).syncMode).toBe('polling');
-  });
-
   it('AC-5: developer cannot delete the connection', async () => {
     const before = await connection();
     refused(await request(server).delete(BASE).set(auth('developer')).expect(403));
     expect((await connection()).id).toBe(before.id);
   });
 
-  it('AC-6: project-admin binding deletes the connection', async () => {
+  it('AC-6: project-admin binding deletes the seeded legacy connection', async () => {
     await request(server).delete(BASE).set(auth('admin')).expect(204);
     expect(await prisma.vcsConnection.findFirst({ where: { projectId, fleetRepoId: null } })).toBeNull();
   });

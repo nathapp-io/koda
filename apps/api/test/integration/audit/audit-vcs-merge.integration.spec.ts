@@ -10,9 +10,11 @@ import { FleetPrStateRefresher } from '../../../src/fleet/tickets/fleet-pr-state
 import { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
 import type { TicketLinkData } from '../../../src/vcs/domain/vcs.repository';
 import type { VcsPrStatus } from '../../../src/vcs/types';
+import { encryptToken } from '../../../src/common/utils/encryption.util';
 import { canRunDbTests } from '../../helpers/test-environment';
-import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
+import { bootHttpApp, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
+import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
 import { seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
 
@@ -149,12 +151,13 @@ describeIntegration('PR merge step audit entries', () => {
     app = await bootHttpApp({ registrationEnabled: true });
     db = fixtureDb(app);
     world = await seedFleetHttpWorld(app.getHttpServer(), db);
-    const created = await request(app.getHttpServer())
-      .post(`/api/projects/${SLUG}/vcs`)
-      .set({ Authorization: `Bearer ${world.tokens.root}` })
-      .send({ provider: 'github', repoOwner: 'acme', repoName: 'app', token: 'ghp_merge_audit', syncMode: 'webhook' })
-      .expect(201);
-    webhookSecret = data<{ webhookSecret: string }>(created).webhookSecret;
+    // US-012: the record is seeded straight into the table; the PAT create route is gone.
+    const created = await seedVcsConnection(db, {
+      projectId: world.projectId, provider: 'github', repoOwner: 'acme', repoName: 'app',
+      encryptedToken: encryptToken('ghp_merge_audit', 'ab'.repeat(32)), syncMode: 'webhook', allowedAuthors: '[]', pollingIntervalMs: 600000,
+      webhookSecret: 'ab'.repeat(16), isActive: true,
+    });
+    webhookSecret = created.webhookSecret ?? '';
 
     prSync = app.get(VcsPrSyncService);
     const github = app.get(GitHubAppClient);

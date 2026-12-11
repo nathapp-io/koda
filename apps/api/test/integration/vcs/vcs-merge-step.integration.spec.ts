@@ -10,12 +10,14 @@ import { PrismaClient } from '../../../src/generated/prisma/client';
 import { resetDb } from '../../helpers/reset-db';
 import { expectGuardActive, fixtureDb, withTestActor } from '../../helpers/action-context';
 import { seedFleetHttpWorld, type FleetHttpWorld } from '../../helpers/fleet-fixtures';
+import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { bootHttpApp, data, resetThrottle } from '../../helpers/http-app';
 import { VcsPrSyncService } from '../../../src/vcs/vcs-pr-sync.service';
 import { PrismaVcsRepository } from '../../../src/vcs/prisma-vcs.repository';
 import type { TicketLinkData } from '../../../src/vcs/domain/vcs.repository';
 import type { VcsConnectionDomain } from '../../../src/vcs/domain/vcs.domain';
 import type { VcsPrStatus } from '../../../src/vcs/types';
+import { encryptToken } from '../../../src/common/utils/encryption.util';
 
 // The nax sandbox withholds host Postgres/Docker.
 const describeIntegration = canRunDbTests() ? describe : describe.skip;
@@ -38,10 +40,13 @@ describeIntegration('shared merge step (PG)', () => {
     app = await bootHttpApp({ registrationEnabled: true });
     prisma = fixtureDb(app);
     world = await seedFleetHttpWorld(server(), prisma);
-    const created = await request(server()).post('/api/projects/web/vcs').set(rootAuth()).send({
-      provider: 'github', repoOwner: 'acme', repoName: 'app', token: 'ghp_fixture', syncMode: 'webhook',
-    }).expect(201);
-    webhookSecret = data<{ webhookSecret: string }>(created).webhookSecret;
+    // US-012: seeded straight into the table — the PAT create route is gone.
+    const created = await seedVcsConnection(prisma, {
+      projectId: world.projectId, provider: 'github', repoOwner: 'acme', repoName: 'app',
+      encryptedToken: encryptToken('ghp_fixture', 'ab'.repeat(32)), syncMode: 'webhook', allowedAuthors: '[]', pollingIntervalMs: 600000,
+      webhookSecret: 'ab'.repeat(16), isActive: true,
+    });
+    webhookSecret = created.webhookSecret ?? '';
     prSync = app.get(VcsPrSyncService);
     vcsRepo = app.get(PrismaVcsRepository);
     const foundConnection = await vcsRepo.findVcsConnectionByProjectId(world.projectId);

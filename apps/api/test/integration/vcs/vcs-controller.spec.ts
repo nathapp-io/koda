@@ -6,12 +6,8 @@ import type { Mocked } from 'vitest';
  * VcsController REST Endpoints Tests (VCS-P1-003-C)
  *
  * Tests for VCS connection management endpoints:
- * - POST /projects/:slug/vcs (create) → 201
- * - POST /projects/:slug/vcs (conflict) → 409
- * - POST /projects/:slug/vcs (not found) → 404
  * - GET /projects/:slug/vcs (found) → 200
  * - GET /projects/:slug/vcs (not found) → 404
- * - PATCH /projects/:slug/vcs → 200
  * - DELETE /projects/:slug/vcs → 204
  * - DELETE /projects/:slug/vcs (not found) → 404
  * - POST /projects/:slug/vcs/test → 200
@@ -32,12 +28,8 @@ import { ProjectsService } from '../../../src/projects/projects.service';
 import { ProjectAccessService } from '../../../src/projects/project-access.service';
 import { ConfigService } from '@nestjs/config';
 import { VCS_CFG, IVcsConfig } from '../../../src/config/vcs.config';
-import { CreateVcsConnectionDto, VcsProviderType } from '../../../src/vcs/dto/create-vcs-connection.dto';
-import { UpdateVcsConnectionDto } from '../../../src/vcs/dto/update-vcs-connection.dto';
-import { VcsSyncModeType } from '../../../src/vcs/dto/create-vcs-connection.dto';
 import { VcsConnectionResponseDto } from '../../../src/vcs/dto/vcs-connection-response.dto';
 import { TestConnectionResultDto } from '../../../src/vcs/dto/test-connection-result.dto';
-import { HttpException, HttpStatus } from '@nestjs/common';
 import { NotFoundAppException } from '@nathapp/nestjs-common';
 
 describe('VcsController REST Endpoints (VCS-P1-003-C)', () => {
@@ -81,28 +73,16 @@ describe('VcsController REST Endpoints (VCS-P1-003-C)', () => {
     mockVcsConfig.encryptionKey = encryptionKey;
     // Create mock services
     const mockVcsServiceInstance = {
-      create: vi.fn(),
       findByProject: vi.fn().mockResolvedValue({ id: 'conn-1' }),
-      update: vi.fn(),
       delete: vi.fn(),
       testConnection: vi.fn(),
       getFullByProject: vi.fn(),
       rotateWebhookSecret: vi.fn().mockResolvedValue({ webhookSecret: 'c'.repeat(32) }),
     };
-    // `gate` stands in for the approval engine: the create/update/rotate routes are gated
-    // (`gate-secret` US-002/US-003), so their commands run the service exactly as the handlers used
-    // to, and the assertions below hold.
+    // `gate` stands in for the approval engine: the rotate route is gated, so its command runs the
+    // service exactly as the handler used to, and the assertions below hold.
     gate = {
-      run: vi.fn(async (call: {
-        variant?: string;
-        input: { projectId: string; connection: CreateVcsConnectionDto; patch: UpdateVcsConnectionDto };
-      }) => {
-        if (call.variant === 'rest:vcs.create') {
-          return { status: 'executed', result: await mockVcsServiceInstance.create(call.input.projectId, encryptionKey, call.input.connection) };
-        }
-        if (call.variant === 'rest:vcs.update') {
-          return { status: 'executed', result: await mockVcsServiceInstance.update(call.input.projectId, encryptionKey, call.input.patch) };
-        }
+      run: vi.fn(async (call: { variant?: string; input: { projectId: string } }) => {
         if (call.variant === 'rest:vcs.rotate-webhook-secret') {
           return { status: 'executed', result: await mockVcsServiceInstance.rotateWebhookSecret(call.input.projectId) };
         }
@@ -149,68 +129,6 @@ describe('VcsController REST Endpoints (VCS-P1-003-C)', () => {
   });
 
   // ─────────────────────────────────────────────────────────────────
-  // 1. POST /projects/:slug/vcs - CREATE CONNECTION
-  // ─────────────────────────────────────────────────────────────────
-
-  describe('POST /projects/:slug/vcs (createConnection)', () => {
-    it('AC1: returns 201 Created with VcsConnectionResponseDto when given valid CreateVcsConnectionDto', async () => {
-      const createDto: CreateVcsConnectionDto = {
-        provider: VcsProviderType.GITHUB,
-        token: 'ghp_test_token_123456',
-        repoOwner: 'owner',
-        repoName: 'repo',
-        syncMode: VcsSyncModeType.POLLING,
-      };
-
-      vcsService.create.mockResolvedValue({ ...mockVcsConnection, webhookSecret: 's'.repeat(32) });
-
-      const result = await controller.createConnection(projectSlug, createDto);
-
-      expect(projectsService.findBySlug).toHaveBeenCalledWith(projectSlug);
-      expect(vcsService.create).toHaveBeenCalledWith(projectId, encryptionKey, createDto);
-      expect(result.data).toEqual({ ...mockVcsConnection, webhookSecret: 's'.repeat(32) });
-      expect(result.data).toHaveProperty('id');
-      expect(result.data).toHaveProperty('projectId', projectId);
-      expect(result.data).toHaveProperty('provider', 'github');
-      expect(result.data).not.toHaveProperty('token');
-      expect(result.data).not.toHaveProperty('encryptedToken');
-    });
-
-    it('AC2: propagates 409 ConflictException when project already has a connection', async () => {
-      const createDto: CreateVcsConnectionDto = {
-        provider: VcsProviderType.GITHUB,
-        token: 'ghp_test_token',
-        repoOwner: 'owner',
-        repoName: 'repo',
-      };
-
-      vcsService.create.mockRejectedValue(new HttpException('VCS connection already exists', HttpStatus.CONFLICT));
-
-      let caught: unknown;
-      try {
-        await controller.createConnection(projectSlug, createDto);
-      } catch (error) {
-        caught = error;
-      }
-      expect(caught).toBeInstanceOf(HttpException);
-      expect((caught as HttpException).getStatus()).toBe(HttpStatus.CONFLICT);
-    });
-
-    it('AC3: propagates 404 NotFoundException when project slug is not found', async () => {
-      const createDto: CreateVcsConnectionDto = {
-        provider: VcsProviderType.GITHUB,
-        token: 'ghp_test_token',
-        repoOwner: 'owner',
-        repoName: 'repo',
-      };
-
-      projectsService.findBySlug.mockRejectedValue(new NotFoundAppException('Project not found', 'project_not_found'));
-
-      await expect(controller.createConnection(projectSlug, createDto)).rejects.toThrow(NotFoundAppException);
-    });
-  });
-
-  // ─────────────────────────────────────────────────────────────────
   // 2. GET /projects/:slug/vcs - READ CONNECTION
   // ─────────────────────────────────────────────────────────────────
 
@@ -232,60 +150,6 @@ describe('VcsController REST Endpoints (VCS-P1-003-C)', () => {
 
       await expect(controller.getConnection(projectSlug)).rejects.toThrow(NotFoundAppException);
       expect(projectsService.findBySlug).toHaveBeenCalledWith(projectSlug);
-    });
-  });
-
-  // ─────────────────────────────────────────────────────────────────
-  // 3. PATCH /projects/:slug/vcs - UPDATE CONNECTION
-  // ─────────────────────────────────────────────────────────────────
-
-  describe('PATCH /projects/:slug/vcs (updateConnection)', () => {
-    it('AC6: returns 200 with updated VcsConnectionResponseDto when updating syncMode', async () => {
-      const updateDto: UpdateVcsConnectionDto = { syncMode: VcsSyncModeType.WEBHOOK };
-      const updatedConnection = { ...mockVcsConnection, syncMode: 'webhook' };
-
-      vcsService.update.mockResolvedValue(updatedConnection);
-
-      const result = await controller.updateConnection(projectSlug, updateDto);
-
-      expect(projectsService.findBySlug).toHaveBeenCalledWith(projectSlug);
-      expect(vcsService.update).toHaveBeenCalledWith(projectId, encryptionKey, updateDto);
-      expect(result.data).toEqual(updatedConnection);
-      expect(result.data).toMatchObject({ syncMode: 'webhook' });
-      expect(result.data).not.toHaveProperty('token');
-    });
-
-    it('returns 200 when updating token', async () => {
-      const updateDto: UpdateVcsConnectionDto = { token: 'ghp_new_token' };
-
-      vcsService.update.mockResolvedValue(mockVcsConnection);
-
-      const result = await controller.updateConnection(projectSlug, updateDto);
-
-      expect(vcsService.update).toHaveBeenCalledWith(projectId, encryptionKey, updateDto);
-      expect(result.data).toBeTruthy();
-      expect(result.data).not.toHaveProperty('token');
-    });
-
-    it('returns 200 on update and never echoes the secret back (M9: clients cannot set webhookSecret)', async () => {
-      const updateDto: UpdateVcsConnectionDto = { syncMode: VcsSyncModeType.WEBHOOK };
-      const updatedConnection = { ...mockVcsConnection, syncMode: 'webhook', webhookSecretConfigured: true };
-
-      vcsService.update.mockResolvedValue(updatedConnection);
-
-      const result = await controller.updateConnection(projectSlug, updateDto);
-
-      expect(result.data).not.toHaveProperty('webhookSecret');
-      expect(result.data).toMatchObject({ webhookSecretConfigured: true });
-    });
-
-    it('returns 404 when no connection exists', async () => {
-      const updateDto: UpdateVcsConnectionDto = { syncMode: VcsSyncModeType.WEBHOOK };
-
-      // The handler reads the connection before the gate (US-003), so the miss answers from that read.
-      vcsService.findByProject.mockRejectedValue(new NotFoundAppException('No connection', 'vcs_not_found'));
-
-      await expect(controller.updateConnection(projectSlug, updateDto)).rejects.toThrow(NotFoundAppException);
     });
   });
 
@@ -426,39 +290,6 @@ describe('VcsController REST Endpoints (VCS-P1-003-C)', () => {
   // ─────────────────────────────────────────────────────────────────
 
   describe('Error Propagation', () => {
-    it('propagates NotFoundAppException (404) from service on create', async () => {
-      const createDto: CreateVcsConnectionDto = {
-        provider: VcsProviderType.GITHUB,
-        token: 'test',
-        repoOwner: 'owner',
-        repoName: 'repo',
-      };
-
-      projectsService.findBySlug.mockRejectedValue(new NotFoundAppException('Project not found'));
-
-      await expect(controller.createConnection(projectSlug, createDto)).rejects.toThrow(NotFoundAppException);
-    });
-
-    it('propagates HttpException (409) from service on create', async () => {
-      const createDto: CreateVcsConnectionDto = {
-        provider: VcsProviderType.GITHUB,
-        token: 'test',
-        repoOwner: 'owner',
-        repoName: 'repo',
-      };
-
-      vcsService.create.mockRejectedValue(new HttpException('Connection already exists', HttpStatus.CONFLICT));
-
-      let caught: unknown;
-      try {
-        await controller.createConnection(projectSlug, createDto);
-      } catch (error) {
-        caught = error;
-      }
-      expect(caught).toBeInstanceOf(HttpException);
-      expect((caught as HttpException).getStatus()).toBe(HttpStatus.CONFLICT);
-    });
-
     it('propagates NotFoundAppException (404) from service on get', async () => {
       vcsService.findByProject.mockRejectedValue(new NotFoundAppException('Connection not found'));
 
@@ -469,73 +300,6 @@ describe('VcsController REST Endpoints (VCS-P1-003-C)', () => {
       gate.run.mockRejectedValue(new NotFoundAppException('Connection not found'));
 
       await expect(controller.deleteConnection(projectSlug, projectContext())).rejects.toThrow(NotFoundAppException);
-    });
-  });
-
-  // ─────────────────────────────────────────────────────────────────
-  // 8. SERVICE DELEGATION
-  // ─────────────────────────────────────────────────────────────────
-
-  describe('Service Delegation', () => {
-    it('resolves project by slug and passes projectId to service', async () => {
-      const createDto: CreateVcsConnectionDto = {
-        provider: VcsProviderType.GITHUB,
-        token: 'test',
-        repoOwner: 'owner',
-        repoName: 'repo',
-      };
-
-      vcsService.create.mockResolvedValue({ ...mockVcsConnection, webhookSecret: 's'.repeat(32) });
-
-      await controller.createConnection(projectSlug, createDto);
-
-      expect(projectsService.findBySlug).toHaveBeenCalledWith(projectSlug);
-      expect(vcsService.create).toHaveBeenCalledWith(projectId, expect.any(String), createDto);
-    });
-
-    it('retrieves encryption key from VCS config for operations that need it', async () => {
-      vcsService.create.mockResolvedValue({ ...mockVcsConnection, webhookSecret: 's'.repeat(32) });
-
-      const createDto: CreateVcsConnectionDto = {
-        provider: VcsProviderType.GITHUB,
-        token: 'test',
-        repoOwner: 'owner',
-        repoName: 'repo',
-      };
-
-      await controller.createConnection(projectSlug, createDto);
-
-      // Verify encryption key was passed to service from VCS_CFG token
-      expect(vcsService.create).toHaveBeenCalledWith(projectId, encryptionKey, createDto);
-    });
-
-    it('passes correct DTO to service on create', async () => {
-      const createDto: CreateVcsConnectionDto = {
-        provider: VcsProviderType.GITHUB,
-        token: 'ghp_abc123',
-        repoOwner: 'test',
-        repoName: 'repo',
-        syncMode: VcsSyncModeType.WEBHOOK,
-      };
-
-      vcsService.create.mockResolvedValue({ ...mockVcsConnection, webhookSecret: 's'.repeat(32) });
-
-      await controller.createConnection(projectSlug, createDto);
-
-      expect(vcsService.create).toHaveBeenCalledWith(projectId, encryptionKey, createDto);
-    });
-
-    it('passes correct DTO to service on update', async () => {
-      const updateDto: UpdateVcsConnectionDto = {
-        token: 'new-token',
-        syncMode: VcsSyncModeType.WEBHOOK,
-      };
-
-      vcsService.update.mockResolvedValue(mockVcsConnection);
-
-      await controller.updateConnection(projectSlug, updateDto);
-
-      expect(vcsService.update).toHaveBeenCalledWith(projectId, encryptionKey, updateDto);
     });
   });
 
