@@ -39,6 +39,19 @@ const boardTitle = computed(() => projectRef.name.value || slug)
 const { $api } = useApi()
 const toast = useAppToast()
 
+// The legacy import endpoint is available only while the project still has a legacy VCS record.
+const { data: legacyVcsConnection } = useAsyncData(
+  `vcs-legacy-${slug}`,
+  async () => {
+    try {
+      return await $api.get(apiPath`/projects/${slug}/vcs`)
+    } catch {
+      return null
+    }
+  },
+)
+const hasLegacyVcsConnection = computed(() => legacyVcsConnection.value != null)
+
 const BOARD_PAGE_SIZE = 100
 
 const { data: ticketsData, pending, error, refresh } = useAsyncData(
@@ -119,7 +132,7 @@ function handleCreated() {
         <Button @click="showCreateDialog = true">
           {{ t('tickets.newTicket') }}
         </Button>
-        <Button variant="outline" @click="showImportDialog = true">
+        <Button v-if="hasLegacyVcsConnection" variant="outline" @click="showImportDialog = true">
           {{ t('vcs.importIssue.button') }}
         </Button>
       </template>
@@ -193,6 +206,7 @@ function handleCreated() {
     />
 
     <ImportIssueDialog
+      v-if="hasLegacyVcsConnection"
       :open="showImportDialog"
       :project-slug="slug"
       @update:open="showImportDialog = $event"

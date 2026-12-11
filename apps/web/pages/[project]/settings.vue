@@ -105,22 +105,6 @@ const { data: connectionData, pending: loadingConnection, error: connectionError
 
 const existingConnection = computed(() => connectionData.value ?? null)
 
-// M9: the API returns the webhook secret only on create, on a legacy row
-// switching to webhook mode, and on rotation. Show it until the page reloads.
-// The state lives in the page (not the card) so the box survives the
-// refreshConnection() loading swap instead of unmounting mid-interaction.
-const revealedSecret = ref<string | null>(null)
-
-async function copySecret() {
-  if (!revealedSecret.value) return
-  try {
-    await navigator.clipboard.writeText(revealedSecret.value)
-    toast.success(t('vcs.secret.copied'))
-  } catch {
-    toast.error(t('vcs.secret.copyFailed'))
-  }
-}
-
 const { data: projectData, pending: loadingProject, error: projectError, refresh: refreshProject } = useAsyncData(
   `project-${slug}`,
   () => $api.get(apiPath`/projects/${slug}`) as Promise<ProjectDetails>,
@@ -284,23 +268,7 @@ async function onThreadPrKodaLinkChange(value: boolean): Promise<void> {
             <SettingsVcsCard
               :connection="existingConnection"
               @changed="refreshConnection()"
-              @revealed="revealedSecret = $event"
             />
-          </div>
-
-          <div
-            v-if="revealedSecret"
-            data-testid="webhook-secret"
-            class="rounded-md border border-amber-500/50 bg-amber-500/10 p-4 space-y-2"
-          >
-            <p class="text-sm font-medium">{{ t('vcs.secret.title') }}</p>
-            <p class="text-xs text-muted-foreground">{{ t('vcs.secret.onceNotice') }}</p>
-            <div class="flex items-center gap-2">
-              <code class="flex-1 break-all rounded bg-muted px-2 py-1 text-sm">{{ revealedSecret }}</code>
-              <Button type="button" variant="outline" size="sm" @click="copySecret">
-                {{ t('vcs.secret.copy') }}
-              </Button>
-            </div>
           </div>
         </div>
       </TabsContent>

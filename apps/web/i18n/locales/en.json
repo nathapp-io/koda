@@ -1155,6 +1155,21 @@
     "tab": "VCS Integration",
     "title": "VCS Integration Settings",
     "description": "Configure your Version Control System integration",
+    "legacy": {
+      "none": "No legacy VCS integration is configured.",
+      "moved": "Repository issue imports are now configured on the Repositories page.",
+      "repositories": "Go to Repositories",
+      "provider": "Provider",
+      "repository": "Repository",
+      "syncMode": "Sync mode",
+      "modes": { "off": "Off", "polling": "Polling", "webhook": "Webhook" },
+      "lastSync": "Last sync",
+      "never": "Never",
+      "delete": "Delete",
+      "deleteConfirm": "Delete legacy VCS integration?",
+      "deleteConfirmBody": "This removes the remaining legacy integration for this project.",
+      "deleteFailed": "Could not delete the legacy VCS integration."
+    },
     "repoImport": {
       "column": "Issue import",
       "switchLabel": "Issue import for {repo}",

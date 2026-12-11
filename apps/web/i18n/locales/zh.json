@@ -1155,6 +1155,21 @@
     "tab": "VCS 集成",
     "title": "VCS 集成设置",
     "description": "配置您的版本控制系统集成",
+    "legacy": {
+      "none": "尚未配置旧版 VCS 集成。",
+      "moved": "现在可在仓库页面配置问题导入。",
+      "repositories": "前往仓库",
+      "provider": "提供商",
+      "repository": "仓库",
+      "syncMode": "同步模式",
+      "modes": { "off": "关闭", "polling": "轮询", "webhook": "Webhook" },
+      "lastSync": "上次同步",
+      "never": "从未",
+      "delete": "删除",
+      "deleteConfirm": "删除旧版 VCS 集成？",
+      "deleteConfirmBody": "这将移除此项目剩余的旧版集成。",
+      "deleteFailed": "无法删除旧版 VCS 集成。"
+    },
     "repoImport": {
       "column": "问题导入",
       "switchLabel": "导入 {repo} 的问题",
