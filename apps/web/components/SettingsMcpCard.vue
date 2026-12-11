@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import { pendingApproval } from '~/lib/approval-requests'
+import { FORM_FIELD_CLASS, FORM_LABEL_CLASS } from '~/lib/form-control'
 import SettingsMcpPendingTools from './SettingsMcpPendingTools.vue'
 
 const props = defineProps<{ slug: string }>()
@@ -27,8 +28,9 @@ const DEFAULT_TOKEN_SCHEME: TokenScheme = 'bearer'
 const schemeFrom = (value: string): TokenScheme => TOKEN_SCHEME.catch(DEFAULT_TOKEN_SCHEME).parse(value)
 
 /** The form's own shape: every field is text, a checkbox or the scheme selector; the tool filter is a name list. */
-interface McpForm { serverId: string; url: string; transport: 'http' | 'sse'; headers: string; tokenHeader: string; tokenScheme: TokenScheme; authKind: 'static' | 'oauth'; oauthGrant: 'authorization_code' | 'client_credentials'; oauthClientId: string; oauthScope: string; oauthIssuer: string; allTools: boolean; allowedTools: string[]; timeoutMs: string; enabled: boolean; instructions: string }
-const emptyForm = (): McpForm => ({ serverId:'', url:'', transport:'http', headers:'{}', tokenHeader:'', tokenScheme:DEFAULT_TOKEN_SCHEME, authKind:'static', oauthGrant:'authorization_code', oauthClientId:'', oauthScope:'', oauthIssuer:'', allTools:true, allowedTools:[], timeoutMs:'30000', enabled:true, instructions:'' })
+interface HeaderRow { name: string; value: string }
+interface McpForm { serverId: string; url: string; transport: 'http' | 'sse'; headers: HeaderRow[]; tokenHeader: string; tokenScheme: TokenScheme; authKind: 'static' | 'oauth'; oauthGrant: 'authorization_code' | 'client_credentials'; oauthClientId: string; oauthScope: string; oauthIssuer: string; allTools: boolean; allowedTools: string[]; timeoutSeconds: string; enabled: boolean; instructions: string }
+const emptyForm = (): McpForm => ({ serverId:'', url:'', transport:'http', headers:[], tokenHeader:'', tokenScheme:DEFAULT_TOKEN_SCHEME, authKind:'static', oauthGrant:'authorization_code', oauthClientId:'', oauthScope:'', oauthIssuer:'', allTools:true, allowedTools:[], timeoutSeconds:'30', enabled:true, instructions:'' })
 
 const servers = ref<McpServer[]>([])
 const busy = ref(false)
@@ -101,19 +103,31 @@ function edit(server: McpServer) {
   original.value = server
   editing.value = server.serverId
   form.value = {
-    serverId: server.serverId, url: server.url, transport: server.transport === 'sse' ? 'sse' : 'http', headers: JSON.stringify(server.headers ?? {}),
+    serverId: server.serverId, url: server.url, transport: server.transport === 'sse' ? 'sse' : 'http', headers: Object.entries(server.headers ?? {}).map(([name, value]) => ({ name, value })),
     tokenHeader: server.tokenHeader ?? '', tokenScheme: server.tokenScheme === 'raw' ? 'raw' : DEFAULT_TOKEN_SCHEME,
     authKind: server.authKind === 'oauth' ? 'oauth' : 'static',
     oauthGrant: server.oauthGrant === 'client_credentials' ? 'client_credentials' : 'authorization_code',
     oauthClientId: server.oauthClientId ?? '', oauthScope: server.oauthScope ?? '', oauthIssuer: server.oauthIssuer ?? '',
     allTools: server.allowedTools === null, allowedTools: [...(server.allowedTools ?? [])],
-    timeoutMs: String(server.timeoutMs), enabled: server.enabled, instructions: server.instructions ?? '',
+    timeoutSeconds: String(server.timeoutMs / 1000), enabled: server.enabled, instructions: server.instructions ?? '',
   }
   error.value = ''
   toolsEdited.value = false
 }
+function setHeader(index: number, field: 'name' | 'value', value: string) {
+  form.value.headers = form.value.headers.map((row, at) => at === index ? { ...row, [field]: value } : row)
+}
+function addHeader() { form.value.headers = [...form.value.headers, { name: '', value: '' }] }
+function removeHeader(index: number) { form.value.headers = form.value.headers.filter((_, at) => at !== index) }
 function headers(): Record<string, string> {
-  try { return JSON.parse(form.value.headers) as Record<string,string> } catch { throw new Error(t('projects.settings.mcp.headersInvalid')) }
+  return Object.fromEntries(form.value.headers.filter(row => row.name.trim()).map(row => [row.name.trim(), row.value]))
+}
+function timeoutMs(): number { return Number(form.value.timeoutSeconds) * 1000 }
+function timeoutIsUnchanged(): boolean { return !!original.value && form.value.timeoutSeconds === String(original.value.timeoutMs / 1000) }
+function validTimeout(): boolean { return /^\d+$/.test(form.value.timeoutSeconds) && Number(form.value.timeoutSeconds) >= 1 && Number(form.value.timeoutSeconds) <= 600 }
+function duplicateHeaders(): boolean {
+  const names = form.value.headers.map(row => row.name.trim().toLowerCase()).filter(Boolean)
+  return new Set(names).size !== names.length
 }
 /** The create body: the whole server, with the endpoint defaults spelled out. */
 function createBody() {
@@ -131,7 +145,7 @@ function createBody() {
       ...(form.value.oauthGrant === 'client_credentials' && form.value.oauthIssuer ? { oauthIssuer: form.value.oauthIssuer } : {}),
     } : {}),
     allowedTools: allowedTools(),
-    timeoutMs: Number(form.value.timeoutMs),
+    timeoutMs: timeoutMs(),
     enabled: form.value.enabled,
     instructions: form.value.instructions || null,
   }
@@ -172,7 +186,7 @@ function patchBody(server: McpServer) {
   if (form.value.transport !== (server.transport === 'sse' ? 'sse' : 'http')) patch.transport = form.value.transport
   if (form.value.tokenScheme !== (server.tokenScheme === 'raw' ? 'raw' : DEFAULT_TOKEN_SCHEME)) patch.tokenScheme = form.value.tokenScheme
   if (toolsEdited.value) patch.allowedTools = allowedTools()
-  if (Number(form.value.timeoutMs) !== server.timeoutMs) patch.timeoutMs = Number(form.value.timeoutMs)
+  if (!timeoutIsUnchanged() && timeoutMs() !== server.timeoutMs) patch.timeoutMs = timeoutMs()
   if (form.value.enabled !== server.enabled) patch.enabled = form.value.enabled
   if ((form.value.instructions || null) !== server.instructions) patch.instructions = form.value.instructions || null
   return patch
@@ -184,6 +198,8 @@ function sameHeaders(next: Record<string,string>, current: Record<string,string>
 }
 async function save() {
   error.value = ''; pending.value = false
+  if (!timeoutIsUnchanged() && !validTimeout()) { error.value = t('projects.settings.mcp.timeoutRange'); return }
+  if (duplicateHeaders()) { error.value = t('projects.settings.mcp.headerDuplicate'); return }
   if (form.value.authKind === 'oauth' && form.value.oauthGrant === 'client_credentials') {
     if (!form.value.oauthIssuer) { error.value = t('projects.settings.mcp.oauth.issuerRequired'); return }
     if (!form.value.oauthClientId) { error.value = t('projects.settings.mcp.oauth.clientIdRequired'); return }
@@ -296,40 +312,32 @@ async function disconnect(server: McpServer) {
       <p v-else-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'vault_off'" role="status">{{ t('projects.settings.mcp.vaultOff') }}</p>
       <template v-if="can('project.update')"><button type="button" data-testid="mcp-edit" @click="edit(server)">{{ t('projects.settings.mcp.edit') }}</button><button type="button" data-testid="mcp-remove" :disabled="busy" @click="remove(server)">{{ t('projects.settings.mcp.remove') }}</button></template>
     </article>
-    <form v-if="can('project.update')" :key="editing ?? 'new'" data-testid="mcp-add-form" class="space-y-2" @submit.prevent="save">
+    <form v-if="can('project.update')" :key="editing ?? 'new'" data-testid="mcp-add-form" class="space-y-4" @submit.prevent="save">
       <h3>{{ editing ? t('projects.settings.mcp.editTitle') : t('projects.settings.mcp.addTitle') }}</h3>
-      <label>{{ t('projects.settings.mcp.serverId') }}<input data-testid="mcp-server-id" :value="form.serverId" :disabled="!!editing || busy" @input="form.serverId = ($event.target as HTMLInputElement).value"></label>
-      <label>{{ t('projects.settings.mcp.url') }}<input data-testid="mcp-server-url" :value="form.url" type="url" :disabled="busy" @input="form.url = ($event.target as HTMLInputElement).value"></label>
-      <label>{{ t('projects.settings.mcp.headers') }}<textarea v-model="form.headers" :disabled="busy" /></label>
-      <label>{{ t('projects.settings.mcp.oauth.authentication') }}<select data-testid="mcp-auth-kind" :value="form.authKind" :disabled="busy" @change="form.authKind = ($event.target as HTMLSelectElement).value === 'oauth' ? 'oauth' : 'static'"><option value="static">{{ t('projects.settings.mcp.oauth.static') }}</option><option value="oauth">{{ t('projects.settings.mcp.oauth.oauth') }}</option></select></label>
-      <template v-if="form.authKind === 'oauth'">
-        <label>{{ t('projects.settings.mcp.oauth.grant') }}<select data-testid="mcp-oauth-grant" :value="form.oauthGrant" :disabled="busy" @change="form.oauthGrant = ($event.target as HTMLSelectElement).value === 'client_credentials' ? 'client_credentials' : 'authorization_code'"><option value="authorization_code">{{ t('projects.settings.mcp.oauth.authorizationCode') }}</option><option value="client_credentials">{{ t('projects.settings.mcp.oauth.clientCredentials') }}</option></select></label>
-        <label>{{ t('projects.settings.mcp.oauth.clientId') }}<input data-testid="mcp-oauth-client-id" :value="form.oauthClientId" :disabled="busy" @input="form.oauthClientId = ($event.target as HTMLInputElement).value"></label>
-        <label>{{ t('projects.settings.mcp.oauth.scope') }}<input data-testid="mcp-oauth-scope" :value="form.oauthScope" :disabled="busy" @input="form.oauthScope = ($event.target as HTMLInputElement).value"></label>
-        <template v-if="form.oauthGrant === 'client_credentials'">
-          <label>{{ t('projects.settings.mcp.oauth.issuer') }}<input data-testid="mcp-oauth-issuer" :value="form.oauthIssuer" :disabled="busy" @input="form.oauthIssuer = ($event.target as HTMLInputElement).value"></label>
-          <p class="text-sm text-muted-foreground">{{ t('projects.settings.mcp.oauth.clientSecretHint', { provider: `mcp-${form.serverId || '<serverId>'}` }) }}</p>
-        </template>
-      </template>
-      <label v-if="form.authKind === 'static'">{{ t('projects.settings.mcp.tokenHeader') }}<input data-testid="mcp-token-header" :value="form.tokenHeader" :disabled="busy" @input="form.tokenHeader = ($event.target as HTMLInputElement).value"></label>
-      <label>{{ t('projects.settings.mcp.transport') }}<select data-testid="mcp-transport" :value="form.transport" :disabled="busy" @change="form.transport = ($event.target as HTMLSelectElement).value === 'sse' ? 'sse' : 'http'"><option value="http">{{ t('projects.settings.mcp.transportValues.http') }}</option><option value="sse">{{ t('projects.settings.mcp.transportValues.sse') }}</option></select></label>
-      <label>{{ t('projects.settings.mcp.tokenScheme') }}<select data-testid="mcp-token-scheme" :value="form.tokenScheme" :disabled="busy" @change="form.tokenScheme = schemeFrom(($event.target as HTMLSelectElement).value)"><option v-for="scheme in TOKEN_SCHEMES" :key="scheme" :value="scheme">{{ t(`projects.settings.mcp.tokenSchemeValues.${scheme}`) }}</option></select></label>
+      <div class="space-y-2"><label for="mcp-server-id" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.serverId') }}</label><input id="mcp-server-id" data-testid="mcp-server-id" :class="FORM_FIELD_CLASS" :value="form.serverId" :disabled="!!editing || busy" @input="form.serverId = ($event.target as HTMLInputElement).value"></div>
+      <div class="space-y-2"><label for="mcp-server-url" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.url') }}</label><input id="mcp-server-url" data-testid="mcp-server-url" :class="FORM_FIELD_CLASS" :value="form.url" type="url" :disabled="busy" @input="form.url = ($event.target as HTMLInputElement).value"></div>
+      <fieldset class="space-y-2"><legend>{{ t('projects.settings.mcp.headers') }}</legend><div v-for="(row, index) in form.headers" :key="index" class="space-y-2">
+        <label :for="`mcp-header-name-${index}`" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.headerName') }}</label><input :id="`mcp-header-name-${index}`" data-testid="mcp-header-name" :data-index="String(index)" :class="FORM_FIELD_CLASS" :value="row.name" :disabled="busy" @input="setHeader(index, 'name', ($event.target as HTMLInputElement).value)">
+        <label :for="`mcp-header-value-${index}`" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.headerValue') }}</label><input :id="`mcp-header-value-${index}`" data-testid="mcp-header-value" :data-index="String(index)" :class="FORM_FIELD_CLASS" :value="row.value" :disabled="busy" @input="setHeader(index, 'value', ($event.target as HTMLInputElement).value)">
+        <button type="button" data-testid="mcp-header-remove" :data-index="String(index)" :disabled="busy" @click="removeHeader(index)">{{ t('projects.settings.mcp.removeHeader') }}</button>
+      </div><button type="button" data-testid="mcp-header-add" :disabled="busy" @click="addHeader">{{ t('projects.settings.mcp.addHeader') }}</button></fieldset>
+      <div class="space-y-2"><label for="mcp-auth-kind" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.oauth.authentication') }}</label><select id="mcp-auth-kind" data-testid="mcp-auth-kind" :class="FORM_FIELD_CLASS" :value="form.authKind" :disabled="busy" @change="form.authKind = ($event.target as HTMLSelectElement).value === 'oauth' ? 'oauth' : 'static'"><option value="static">{{ t('projects.settings.mcp.oauth.static') }}</option><option value="oauth">{{ t('projects.settings.mcp.oauth.oauth') }}</option></select></div>
+      <div v-if="form.authKind === 'oauth'" data-testid="mcp-oauth-group" class="ml-4 space-y-4">
+        <div class="space-y-2"><label for="mcp-oauth-grant" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.oauth.grant') }}</label><select id="mcp-oauth-grant" data-testid="mcp-oauth-grant" :class="FORM_FIELD_CLASS" :value="form.oauthGrant" :disabled="busy" @change="form.oauthGrant = ($event.target as HTMLSelectElement).value === 'client_credentials' ? 'client_credentials' : 'authorization_code'"><option value="authorization_code">{{ t('projects.settings.mcp.oauth.authorizationCode') }}</option><option value="client_credentials">{{ t('projects.settings.mcp.oauth.clientCredentials') }}</option></select></div>
+        <div class="space-y-2"><label for="mcp-oauth-client-id" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.oauth.clientId') }}</label><input id="mcp-oauth-client-id" data-testid="mcp-oauth-client-id" :class="FORM_FIELD_CLASS" :value="form.oauthClientId" :disabled="busy" @input="form.oauthClientId = ($event.target as HTMLInputElement).value"></div>
+        <div class="space-y-2"><label for="mcp-oauth-scope" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.oauth.scope') }}</label><input id="mcp-oauth-scope" data-testid="mcp-oauth-scope" :class="FORM_FIELD_CLASS" :value="form.oauthScope" :disabled="busy" @input="form.oauthScope = ($event.target as HTMLInputElement).value"></div>
+        <div v-if="form.oauthGrant === 'client_credentials'" class="space-y-2"><label for="mcp-oauth-issuer" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.oauth.issuer') }}</label><input id="mcp-oauth-issuer" data-testid="mcp-oauth-issuer" :class="FORM_FIELD_CLASS" :value="form.oauthIssuer" :disabled="busy" @input="form.oauthIssuer = ($event.target as HTMLInputElement).value"><p class="text-sm text-muted-foreground">{{ t('projects.settings.mcp.oauth.clientSecretHint', { provider: `mcp-${form.serverId || '<serverId>'}` }) }}</p></div>
+      </div>
+      <div v-if="form.authKind === 'static'" class="space-y-2"><label for="mcp-token-header" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.tokenHeader') }}</label><input id="mcp-token-header" data-testid="mcp-token-header" :class="FORM_FIELD_CLASS" :value="form.tokenHeader" :disabled="busy" @input="form.tokenHeader = ($event.target as HTMLInputElement).value"></div>
+      <div class="space-y-2"><label for="mcp-transport" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.transport') }}</label><select id="mcp-transport" data-testid="mcp-transport" :class="FORM_FIELD_CLASS" :value="form.transport" :disabled="busy" @change="form.transport = ($event.target as HTMLSelectElement).value === 'sse' ? 'sse' : 'http'"><option value="http">{{ t('projects.settings.mcp.transportValues.http') }}</option><option value="sse">{{ t('projects.settings.mcp.transportValues.sse') }}</option></select></div>
+      <div class="space-y-2"><label for="mcp-token-scheme" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.tokenScheme') }}</label><select id="mcp-token-scheme" data-testid="mcp-token-scheme" :class="FORM_FIELD_CLASS" :value="form.tokenScheme" :disabled="busy" @change="form.tokenScheme = schemeFrom(($event.target as HTMLSelectElement).value)"><option v-for="scheme in TOKEN_SCHEMES" :key="scheme" :value="scheme">{{ t(`projects.settings.mcp.tokenSchemeValues.${scheme}`) }}</option></select></div>
       <label class="flex items-center gap-2"><input data-testid="mcp-all-tools" type="checkbox" :checked="form.allTools" :disabled="busy" @change="setAllTools(($event.target as HTMLInputElement).checked)"><span>{{ t('projects.settings.mcp.offerAllTools') }}</span></label>
-      <fieldset class="space-y-2">
-        <legend>{{ t('projects.settings.mcp.allowedTools') }}</legend>
-        <div v-for="(toolName, index) in form.allowedTools" :key="index" class="flex items-center gap-2">
-          <input data-testid="mcp-tool-name" :data-index="String(index)" :value="toolName" :disabled="busy || form.allTools" @input="setToolName(index, ($event.target as HTMLInputElement).value)">
-          <button type="button" data-testid="mcp-tool-remove" :data-index="String(index)" :disabled="busy || form.allTools" @click="removeTool(index)">{{ t('projects.settings.mcp.removeTool') }}</button>
-        </div>
-        <button type="button" data-testid="mcp-tool-add" :disabled="busy || form.allTools" @click="addTool">{{ t('projects.settings.mcp.addTool') }}</button>
-        <span class="text-xs text-muted-foreground">{{ t('projects.settings.mcp.allowedToolsHint') }}</span>
-      </fieldset>
-      <label>{{ t('projects.settings.mcp.timeoutMs') }}<input v-model="form.timeoutMs" type="number" :disabled="busy"></label>
-      <label>{{ t('projects.settings.mcp.enabled') }}<input v-model="form.enabled" type="checkbox" :disabled="busy"></label>
-      <label>{{ t('projects.settings.mcp.instructions') }}<textarea v-model="form.instructions" :disabled="busy" /></label>
+      <fieldset class="space-y-2"><legend>{{ t('projects.settings.mcp.allowedTools') }}</legend><div v-for="(toolName, index) in form.allowedTools" :key="index" class="space-y-2"><label :for="`mcp-tool-name-${index}`" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.allowedTools') }}</label><div class="flex items-center gap-2"><input :id="`mcp-tool-name-${index}`" data-testid="mcp-tool-name" :data-index="String(index)" :class="FORM_FIELD_CLASS" :value="toolName" :disabled="busy || form.allTools" @input="setToolName(index, ($event.target as HTMLInputElement).value)"><button type="button" data-testid="mcp-tool-remove" :data-index="String(index)" :disabled="busy || form.allTools" @click="removeTool(index)">{{ t('projects.settings.mcp.removeTool') }}</button></div></div><button type="button" data-testid="mcp-tool-add" :disabled="busy || form.allTools" @click="addTool">{{ t('projects.settings.mcp.addTool') }}</button><span class="text-xs text-muted-foreground">{{ t('projects.settings.mcp.allowedToolsHint') }}</span></fieldset>
+      <div class="space-y-2"><label for="mcp-timeout-seconds" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.timeoutSeconds') }}</label><input id="mcp-timeout-seconds" data-testid="mcp-timeout-seconds" :class="FORM_FIELD_CLASS" :value="form.timeoutSeconds" :disabled="busy" @input="form.timeoutSeconds = ($event.target as HTMLInputElement).value"></div>
+      <label class="flex items-center gap-2"><input :checked="form.enabled" type="checkbox" :disabled="busy" @change="form.enabled = ($event.target as HTMLInputElement).checked"><span>{{ t('projects.settings.mcp.enabled') }}</span></label>
+      <div class="space-y-2"><label for="mcp-instructions" :class="FORM_LABEL_CLASS">{{ t('projects.settings.mcp.instructions') }}</label><textarea id="mcp-instructions" data-testid="mcp-instructions" :class="FORM_FIELD_CLASS" :value="form.instructions" :disabled="busy" @input="form.instructions = ($event.target as HTMLTextAreaElement).value" /></div>
       <p v-if="error" role="alert">{{ error }}</p>
-      <button type="submit" data-testid="mcp-submit" :disabled="busy">{{ editing ? t('projects.settings.mcp.save') : t('projects.settings.mcp.add') }}</button>
-      <button v-if="editing" type="button" @click="reset">{{ t('common.cancel') }}</button>
+      <button type="submit" data-testid="mcp-submit" :disabled="busy">{{ editing ? t('projects.settings.mcp.save') : t('projects.settings.mcp.add') }}</button><button v-if="editing" type="button" @click="reset">{{ t('common.cancel') }}</button>
     </form>
   </section>
 </template>

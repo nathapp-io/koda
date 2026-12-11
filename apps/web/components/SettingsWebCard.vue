@@ -5,6 +5,7 @@ import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
+import { FORM_FIELD_CLASS, FORM_LABEL_CLASS } from '~/lib/form-control'
 
 const props = defineProps<{ project: { slug: string; webEnabled: boolean; webSearchBackend: string | null; webSearchBaseUrl: string | null } }>()
 const emit = defineEmits<{ (e: 'saved'): void }>()
@@ -56,7 +57,7 @@ const saveBaseUrl = handleSubmit(async ({ baseUrl: value }) => {
     <header><h2 class="text-lg font-semibold">{{ t('projects.settings.web.title') }}</h2><p class="text-sm text-muted-foreground">{{ t('projects.settings.web.description') }}</p></header>
     <p class="text-sm text-muted-foreground">{{ t('projects.settings.web.exposure') }}</p>
     <label class="flex items-center gap-2"><input data-testid="web-enabled" type="checkbox" :checked="enabled" :disabled="!can('project.update') || busy" @change="update('webEnabled', ($event.target as HTMLInputElement).checked)"><span>{{ t('projects.settings.web.enabled') }}</span></label>
-    <label class="block space-y-2"><span>{{ t('projects.settings.web.backend') }}</span><select data-testid="web-backend" :value="backend ?? ''" :disabled="!can('project.update') || busy" @change="update('webSearchBackend', ($event.target as HTMLSelectElement).value || null)"><option value="">{{ t('projects.settings.web.none') }}</option><option value="tavily">Tavily</option><option value="brave">Brave</option><option value="exa">Exa</option><option value="searxng">SearXNG</option></select></label>
+    <div class="space-y-2"><label for="web-backend" :class="FORM_LABEL_CLASS">{{ t('projects.settings.web.backend') }}</label><select id="web-backend" data-testid="web-backend" :class="FORM_FIELD_CLASS" :value="backend ?? ''" :disabled="!can('project.update') || busy" @change="update('webSearchBackend', ($event.target as HTMLSelectElement).value || null)"><option value="">{{ t('projects.settings.web.none') }}</option><option value="tavily">Tavily</option><option value="brave">Brave</option><option value="exa">Exa</option><option value="searxng">SearXNG</option></select></div>
     <p v-if="statusBackend && status === 'available'" role="status">{{ t('projects.settings.web.keyAvailable') }}</p>
     <p v-else-if="statusBackend && status === 'missing'" role="status">{{ t('projects.settings.web.keyMissing') }} <a :href="`?tab=provider-keys`">{{ t('projects.settings.web.providerKeysLink') }}</a></p>
     <p v-else-if="statusBackend && status === 'vault_off'" role="status">{{ t('projects.settings.web.vaultOff') }}</p>
