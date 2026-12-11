@@ -3,7 +3,7 @@ import { loadSourceModule, mountSetup, webFile } from '../helpers/mount-sfc'
 
 describe('useRepoImports', () => {
   test('AC-1: load reads the project repo imports endpoint', async () => {
-    const get = jest.fn().mockResolvedValue({ records: [] })
+    const get = jest.fn().mockResolvedValue([])
     const useRepoImports = (loadSourceModule(webFile('composables', 'useRepoImports.ts'), {
       useApi: () => ({ $api: { get } }),
     }) as { useRepoImports: (slug: () => string) => { load: () => Promise<void> } }).useRepoImports

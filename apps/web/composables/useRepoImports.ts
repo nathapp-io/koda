@@ -8,24 +8,24 @@ export type RepoImportBody = Partial<Pick<RepoImport, 'syncMode' | 'pollingInter
 /** Project-scoped issue import records, keyed by the repository id they belong to. */
 export function useRepoImports(projectSlug: () => string) {
   const { $api } = useApi()
-  const imports = ref<RepoImport[]>([])
+  const imports = ref<Record<string, RepoImport>>({})
   let generation = 0
 
   watch(projectSlug, () => {
     generation += 1
-    imports.value = []
+    imports.value = {}
   }, { immediate: true, flush: 'sync' })
 
   async function load(): Promise<void> {
     const slug = projectSlug()
     const request = ++generation
     const records = await $api.get<RepoImport[]>(apiPath`/projects/${slug}/vcs/repo-imports`)
-    if (request === generation && slug === projectSlug()) imports.value = records
+    if (request === generation && slug === projectSlug()) imports.value = Object.fromEntries(records.map((record) => [record.fleetRepoId, record]))
   }
 
   function store(result: RepoImport, permissionKey: string): RepoImport {
     if (pendingApproval(result, permissionKey)) return result
-    imports.value = [...imports.value.filter((record) => record.fleetRepoId !== result.fleetRepoId), result]
+    imports.value = { ...imports.value, [result.fleetRepoId]: result }
     return result
   }
 

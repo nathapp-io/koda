@@ -21,7 +21,7 @@ type Config = {
 }
 async function flush() { await Vue.nextTick(); await Promise.resolve(); await Vue.nextTick(); await Promise.resolve(); await Vue.nextTick() }
 function mount(config: Config = {}) {
-  const imports = Vue.ref([...records])
+  const imports = Vue.ref(Object.fromEntries(records.map((record) => [record.fleetRepoId, record])))
   const calls: unknown[][] = []
   const toasts: string[] = []
   const load = jest.fn(async () => { if (config.importError) throw new Error('load failed') })
@@ -95,7 +95,7 @@ describe('repository issue imports', () => {
   test('AC-10: pending create toasts and leaves shared imports unchanged', async () => {
     const pending = { id: 'approval', permissionKey: 'vcs.connection.create', status: 'pending' }
     const { app, calls, imports, toasts } = mount({ held: ['vcs.connection.read', 'vcs.connection.create'], createResult: pending }); await flush()
-    const before = imports.value.slice(); switchFor(app, 'new')?.props.onClick(); await flush()
+    const before = { ...imports.value }; switchFor(app, 'new')?.props.onClick(); await flush()
     expect(toasts).toContain('vcs.repoImport.pending'); expect(imports.value).toEqual(before)
     expect(calls[0]).toEqual(['create', 'new', { syncMode: 'polling' }]); app.unmount()
   })
@@ -122,7 +122,7 @@ describe('repository issue imports', () => {
   test('AC-15: pending update toasts and leaves shared imports unchanged', async () => {
     const pending = { id: 'approval', permissionKey: 'vcs.connection.update', status: 'pending' }
     const { app, imports, toasts } = mount({ held: ['vcs.connection.read', 'vcs.connection.update'], updateResult: pending }); await flush()
-    const before = imports.value.slice(); switchFor(app, 'polling')?.props.onClick(); await flush()
+    const before = { ...imports.value }; switchFor(app, 'polling')?.props.onClick(); await flush()
     expect(toasts).toContain('vcs.repoImport.pending'); expect(imports.value).toEqual(before); app.unmount()
   })
 })

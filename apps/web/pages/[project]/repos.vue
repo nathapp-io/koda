@@ -20,7 +20,7 @@ const repoImports = useRepoImports(() => slug.value)
 const importsFailed = ref(false)
 const toast = useAppToast()
 let importsGeneration = 0
-const importFor = (repoId: string) => repoImports.imports.value.find((record) => record.fleetRepoId === repoId)
+const importFor = (repoId: string) => repoImports.imports.value[repoId]
 const importControlAllowed = (repoId: string) => {
   const record = importFor(repoId)
   return canReadImports.value && !importsFailed.value && projectPermissions.value.has(record ? 'vcs.connection.update' : 'vcs.connection.create')
