@@ -22,6 +22,7 @@ import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
 import { mockAuditRecorder } from '../../../src/common/test-helpers/global-stubs.module';
 import { VCS_CFG, type IVcsConfig } from '../../../src/config/vcs.config';
 import { VcsCredentialResolver } from '../../../src/vcs/vcs-credential.resolver';
+import { LEGACY_IMPORT_IDENTITY } from '../../../src/vcs/external-vcs-id';
 import type { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
 import type { GitLabRepoCredentials } from '../../../src/fleet/git-broker/gitlab-repo-credentials';
 
@@ -114,8 +115,10 @@ describe('VcsSyncService.syncIssue', () => {
 
       // Review-1119 US-006 (B1): the write takes a fifth argument, the per-write target revalidation a
       // deferred import supplies. A plain sync supplies none, so the repository receives `undefined`.
+      // B3: the fourth argument is the repository identity the write stores (`externalVcsRepo`), null for a
+      // record that binds no repository — this spec's `repoRef` carries none.
       expect(vcsRepo.createTicketFromIssue).toHaveBeenCalledWith(
-        mockProject, mockVcsIssue, 'owner/repo#42', expect.any(Function), undefined,
+        mockProject, mockVcsIssue, 'owner/repo#42', null, expect.any(Function), undefined,
       );
       expect(result.action).toBe('created');
     });
@@ -135,7 +138,7 @@ describe('VcsSyncService.syncIssue', () => {
 
         expect(result.action).toBe('created');
         expect(vcsRepo.createTicketFromIssue).toHaveBeenCalledWith(
-          mockProject, mockVcsIssue, 'owner/repo#42', expect.any(Function), undefined,
+          mockProject, mockVcsIssue, 'owner/repo#42', null, expect.any(Function), undefined,
         );
       }
     });
@@ -223,7 +226,9 @@ describe('VcsSyncService.syncIssue', () => {
 
       await service.syncIssue(mockProject as any, mockVcsIssue, 'manual', repoRef, 'vcs.sync.issue');
 
-      expect(vcsRepo.findExistingTicketByExternalId).toHaveBeenCalledWith(projectId, 'owner/repo#42');
+      expect(vcsRepo.findExistingTicketByExternalId).toHaveBeenCalledWith(
+        projectId, 'owner/repo#42', LEGACY_IMPORT_IDENTITY,
+      );
     });
 
     it('should not skip if externalVcsId exists in different project', async () => {
@@ -279,7 +284,7 @@ describe('VcsSyncService.syncIssue', () => {
       await service.syncIssue(mockProject as any, mockVcsIssue, 'manual', repoRef, 'vcs.sync.issue');
 
       expect(vcsRepo.createTicketFromIssue).toHaveBeenCalledWith(
-        mockProject, mockVcsIssue, 'owner/repo#42', expect.any(Function), undefined,
+        mockProject, mockVcsIssue, 'owner/repo#42', null, expect.any(Function), undefined,
       );
     });
 
@@ -300,7 +305,7 @@ describe('VcsSyncService.syncIssue', () => {
 
       expect(result.action).toBe('created');
       expect(vcsRepo.createTicketFromIssue).toHaveBeenCalledWith(
-        mockProject, issueWithoutDescription, 'owner/repo#42', expect.any(Function), undefined,
+        mockProject, issueWithoutDescription, 'owner/repo#42', null, expect.any(Function), undefined,
       );
     });
   });
@@ -317,7 +322,7 @@ describe('VcsSyncService.syncIssue', () => {
       const result = await service.syncIssue(mockProject as any, mockVcsIssue, 'manual', repoRef, 'vcs.sync.issue');
 
       expect(vcsRepo.createTicketFromIssue).toHaveBeenCalledWith(
-        mockProject, mockVcsIssue, 'owner/repo#42', expect.any(Function), undefined,
+        mockProject, mockVcsIssue, 'owner/repo#42', null, expect.any(Function), undefined,
       );
       expect(result.ticketNumber).toBe(6);
     });
@@ -369,6 +374,7 @@ describe('VcsSyncService.syncIssue', () => {
         expect(vcsRepo.findExistingTicketByExternalId).toHaveBeenCalledWith(
           projectId,
           `owner/repo#${issueNumber}`,
+          LEGACY_IMPORT_IDENTITY,
         );
       }
     });

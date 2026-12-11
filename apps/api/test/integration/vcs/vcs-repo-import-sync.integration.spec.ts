@@ -76,6 +76,9 @@ describeIntegration('per-repo issue import sync', () => {
   const logs = (connectionId: string) =>
     db.vcsSyncLog.findMany({ where: { vcsConnectionId: connectionId }, orderBy: { startedAt: 'asc' } });
 
+  /** The update time every forged issue carries: the fetch's polling cursor, and so the record's last sync. */
+  const ISSUE_UPDATED_AT = new Date('2026-01-02T00:00:00Z');
+
   const issue = (number: number, authorLogin = 'alice'): VcsIssue => ({
     number,
     title: `Issue ${number}`,
@@ -83,14 +86,25 @@ describeIntegration('per-repo issue import sync', () => {
     authorLogin,
     url: `https://github.com/acme/app/issues/${number}`,
     labels: [],
-    createdAt: new Date('2026-01-02T00:00:00Z'),
+    createdAt: ISSUE_UPDATED_AT,
   });
 
-  /** The forge the route reaches: only the issue fetch is exercised, so only that is answered. */
+  /**
+   * The forge the route reaches: only the issue fetch is exercised, so only that is answered.
+   *
+   * B2: the fetch also reports its polling cursor — the newest update among the issues it returned, which is
+   * what a real provider answers and the only value the record's `lastSyncedAt` may advance to (never the
+   * clock). A fetch with `cursor: null` happens only when it returned nothing, and then the record's last
+   * sync is deliberately left where it was.
+   */
   const forgeAnswering = (...issues: VcsIssue[]) => vi
     .spyOn(VcsCredentialResolver.prototype, 'providerFor')
     .mockResolvedValue({
-      fetchIssues: vi.fn(async () => ({ issues, cursor: null, capped: false })),
+      fetchIssues: vi.fn(async () => ({
+        issues,
+        cursor: issues.length === 0 ? null : new Date(Math.max(...issues.map((row) => row.createdAt.getTime()))),
+        capped: false,
+      })),
     } as unknown as IVcsProvider);
 
   const boundRecord = (fleetRepoId: string, over: Record<string, unknown> = {}, projectId = project.id) => seedVcsConnection(db, {
@@ -215,7 +229,8 @@ describeIntegration('per-repo issue import sync', () => {
     expect(written).toHaveLength(1);
     expect(written[0]).toMatchObject({ syncType: 'manual', issuesSynced: 1, issuesSkipped: 0, errorMessage: null });
     expect(written[0].completedAt).toBeInstanceOf(Date);
-    expect((await db.vcsConnection.findUniqueOrThrow({ where: { id: bound.id } })).lastSyncedAt).toBeInstanceOf(Date);
+    // B2: the last sync moves to the polling cursor the fetch reported, which is what the page shows.
+    expect((await db.vcsConnection.findUniqueOrThrow({ where: { id: bound.id } })).lastSyncedAt).toEqual(ISSUE_UPDATED_AT);
   });
 
   /**
@@ -296,7 +311,8 @@ describeIntegration('per-repo issue import sync', () => {
     expect(written).toHaveLength(1);
     expect(written[0]).toMatchObject({ syncType: 'manual', issuesSynced: 1, issuesSkipped: 0, errorMessage: null });
     expect(written[0].completedAt).toBeInstanceOf(Date);
-    expect((await db.vcsConnection.findUniqueOrThrow({ where: { id: bound.id } })).lastSyncedAt).toBeInstanceOf(Date);
+    // B2: the deferred pass reports the same polling cursor an immediate one does.
+    expect((await db.vcsConnection.findUniqueOrThrow({ where: { id: bound.id } })).lastSyncedAt).toEqual(ISSUE_UPDATED_AT);
   });
 
   it('refuses a caller without vcs.sync.all with 403 and imports nothing', async () => {

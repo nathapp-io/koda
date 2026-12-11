@@ -149,7 +149,10 @@ describeIntegration('H13: outbox ticket_event envelope drives memory extraction 
       mockAuditRecorder as never,
       // US-006: the transition's external effects defer through it; outside a scope it runs them.
       new AfterCommitService(),
-      undefined,
+      // ragService, webhookDispatcher, vcsConnectionService, ticketLinksService and vcsLinkExtractorService
+      // stay undefined: this spec asserts what a status transition records, not its VCS side effects.
+      // (The `VCS_CFG` slot US-005 removed sat between `vcsLinkExtractorService` and `ticketEventService`;
+      // passing a placeholder for it shifted both producers one slot right and recorded nothing.)
       undefined,
       undefined,
       undefined,

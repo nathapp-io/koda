@@ -13,6 +13,14 @@ describeDb('VCS repo lookups', () => {
   let tx: PrismaTransactionManager;
   let projectId: string;
   const projectIds: string[] = [];
+  /**
+   * `FleetRepo` is unique on `(provider, host, owner, name)` across the whole database, and every DB spec in
+   * a batch shares one database: another file's fixture already holds `github/acme/app` (the `web` project
+   * the HTTP worlds seed). Each repository here therefore gets its own name, so these lookups never collide
+   * with a row another file left behind.
+   */
+  const repoNameToken = randomUUID().slice(0, 8);
+  let repoSequence = 0;
   const repo = () => new PrismaVcsRepository(tx, {
     get client() { return tx.getClient<PrismaClient>() ?? db; },
   } as PrismaService<PrismaClient>);
@@ -22,7 +30,7 @@ describeDb('VCS repo lookups', () => {
     return project;
   };
   const fleetRepo = (data: Partial<Prisma.FleetRepoUncheckedCreateInput> = {}) => db.fleetRepo.create({ data: {
-    projectId, provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main', createdById: 'fixture', ...data,
+    projectId, provider: 'github', owner: 'acme', name: `app-${repoNameToken}-${++repoSequence}`, defaultBranch: 'main', createdById: 'fixture', ...data,
   } });
   const connection = (data: Partial<Prisma.VcsConnectionUncheckedCreateInput> = {}) => seedVcsConnection(db, {
     projectId, provider: 'github', repoOwner: 'acme', repoName: 'app', encryptedToken: 'pat',
@@ -38,7 +46,7 @@ describeDb('VCS repo lookups', () => {
     const fleet = await fleetRepo({ githubInstallationId: 9876543210123n, host: 'https://github.com' });
     const conn = await connection({ fleetRepoId: fleet.id, encryptedToken: null });
     expect(await repo().findVcsConnectionByRepoId(fleet.id)).toMatchObject({
-      id: conn.id, fleetRepo: { id: fleet.id, provider: 'github', owner: 'acme', name: 'app', host: 'https://github.com', githubInstallationId: 9876543210123n },
+      id: conn.id, fleetRepo: { id: fleet.id, provider: 'github', owner: 'acme', name: fleet.name, host: 'https://github.com', githubInstallationId: 9876543210123n },
     });
   });
 
@@ -73,7 +81,7 @@ describeDb('VCS repo lookups', () => {
 
   it('AC-7: lists all project connections ordered by createdAt then id', async () => {
     const later = await connection({ createdAt: new Date('2026-02-01T00:00:00Z') });
-    const fleet = await fleetRepo({ name: 'other' });
+    const fleet = await fleetRepo();
     const earlier = await connection({ fleetRepoId: fleet.id, encryptedToken: null, createdAt: new Date('2026-01-01T00:00:00Z') });
     expect((await repo().findVcsConnectionsByProjectId(projectId)).map((row) => row.id)).toEqual([earlier.id, later.id]);
   });
@@ -86,7 +94,7 @@ describeDb('VCS repo lookups', () => {
 
   it('AC-9: resolves a repo only within its project', async () => {
     const fleet = await fleetRepo({ githubInstallationId: 123n, host: 'https://github.com' });
-    expect(await repo().findProjectRepo(projectId, fleet.id)).toEqual({ id: fleet.id, provider: 'github', owner: 'acme', name: 'app', host: 'https://github.com', githubInstallationId: 123n });
+    expect(await repo().findProjectRepo(projectId, fleet.id)).toEqual({ id: fleet.id, provider: 'github', owner: 'acme', name: fleet.name, host: 'https://github.com', githubInstallationId: 123n });
   });
 
   it('AC-10: returns null when the repo belongs to a different project', async () => {
@@ -96,7 +104,7 @@ describeDb('VCS repo lookups', () => {
 
   it('AC-11: returns only the latest sync log for each requested connection', async () => {
     const a = await connection();
-    const otherRepo = await fleetRepo({ name: 'other' });
+    const otherRepo = await fleetRepo();
     const b = await connection({ fleetRepoId: otherRepo.id, encryptedToken: null });
     const start = (vcsConnectionId: string, date: string) => db.vcsSyncLog.create({ data: {
       vcsConnectionId, syncType: 'polling', issuesSynced: 0, issuesSkipped: 0, startedAt: new Date(date), completedAt: new Date(date),
