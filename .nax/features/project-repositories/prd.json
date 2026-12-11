@@ -3,7 +3,7 @@
   "feature": "project-repositories",
   "branchName": "feat/project-repositories",
   "createdAt": "2026-12-11T07:22:54.966Z",
-  "updatedAt": "2026-12-11T07:36:24.408Z",
+  "updatedAt": "2026-12-11T08:00:19.451Z",
   "userStories": [
     {
       "id": "US-001",
@@ -100,14 +100,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "New repository projection, cached orchestration, DTOs and controller cross persistence and forge modules; global authorization and credential non-disclosure require strict security TDD."
+        "reasoning": "New repository projection, cached orchestration, DTOs and controller cross persistence and forge modules; global authorization and credential non-disclosure require strict security TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/repos/project-fleet-repos.controller.ts",
@@ -143,7 +146,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "077dc371f5e2b2122c6925d0c8400cb233c05b51"
     },
     {
       "id": "US-003",
