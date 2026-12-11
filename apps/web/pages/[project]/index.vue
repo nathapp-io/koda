@@ -6,6 +6,7 @@ import { apiPath } from '~/lib/api-path'
 import { useTicketBoardPages, type TicketPage } from '~/composables/useTicketBoardPages'
 import { createDebouncer } from '~/lib/debounce'
 import { useProjectRef } from '~/composables/useProjectRef'
+import ProjectSetupChecklist from '~/components/ProjectSetupChecklist.vue'
 
 definePageMeta({ layout: 'default' })
 
@@ -112,6 +113,7 @@ function handleCreated() {
 
 <template>
   <div class="space-y-6">
+    <ProjectSetupChecklist :slug="slug" />
     <PageHeader :title="boardTitle">
       <template #actions>
         <Button @click="showCreateDialog = true">

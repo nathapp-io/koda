@@ -428,6 +428,10 @@
       }
     },
     "setup": {
+      "title": "项目设置",
+      "continue": "继续设置",
+      "dismiss": "关闭提示",
+      "runnerHint": "需要启用的 Runner 才能运行工作。",
       "items": {
         "repos": "代码仓库",
         "agents": "代理",

@@ -428,6 +428,10 @@
       }
     },
     "setup": {
+      "title": "Project setup",
+      "continue": "Continue setup",
+      "dismiss": "Dismiss",
+      "runnerHint": "An enabled runner is needed to run work.",
       "items": {
         "repos": "Repositories",
         "agents": "Agents",
