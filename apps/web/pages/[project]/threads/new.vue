@@ -230,6 +230,10 @@ const submit = handleSubmit(async (formValues: ThreadCreateFormValues) => {
           <FormMessage />
         </FormItem>
       </FormField>
+      <p v-if="options.repos.value.length === 0 && !isProject" class="text-sm text-muted-foreground" data-testid="thread-new-no-repos">
+        {{ t('fleet.threads.new.noRepos') }}
+        <NuxtLink :to="`/${slug}/repos`" class="text-link underline-offset-4 hover:underline" data-testid="thread-new-no-repos-link">{{ t('fleet.threads.new.noReposLink') }}</NuxtLink>
+      </p>
       <FormField v-if="!isProject" v-slot="{ componentField }" name="repoId">
         <FormItem>
           <FormLabel for="thread-new-repo">{{ t('fleet.threads.new.repo') }} <span aria-hidden="true">*</span></FormLabel>

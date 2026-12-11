@@ -163,7 +163,14 @@ const repoFilterOptions = computed(() => repoChoices(options.repos.value))
 
     <LoadingState v-if="pending" />
     <ErrorState v-else-if="loadFailed" @retry="reload()" />
-    <EmptyState v-else-if="jobsApi.jobs.value.length === 0" :message="t('fleet.jobs.empty')" />
+    <EmptyState v-else-if="jobsApi.jobs.value.length === 0" :message="t('fleet.jobs.empty')">
+      <template #action>
+        <div class="mt-4 flex flex-wrap justify-center gap-4 text-sm">
+          <NuxtLink :to="`/${slug}/repos`" class="text-link underline-offset-4 hover:underline" data-testid="fleet-jobs-empty-repos">{{ t('fleet.jobs.emptyRepos') }}</NuxtLink>
+          <NuxtLink v-if="canDispatch" :to="`/${slug}/fleet/dispatch`" class="text-link underline-offset-4 hover:underline" data-testid="fleet-jobs-empty-dispatch">{{ t('fleet.jobs.emptyDispatch') }}</NuxtLink>
+        </div>
+      </template>
+    </EmptyState>
     <template v-else>
       <div class="overflow-x-auto">
         <Table data-testid="fleet-jobs-table">
