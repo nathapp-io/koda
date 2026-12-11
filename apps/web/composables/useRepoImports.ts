@@ -10,9 +10,11 @@ export function useRepoImports(projectSlug: () => string) {
   const { $api } = useApi()
   const imports = ref<Record<string, RepoImport>>({})
   let generation = 0
+  let projectGeneration = 0
 
   watch(projectSlug, () => {
     generation += 1
+    projectGeneration += 1
     imports.value = {}
   }, { immediate: true, flush: 'sync' })
 
@@ -23,20 +25,28 @@ export function useRepoImports(projectSlug: () => string) {
     if (request === generation && slug === projectSlug()) imports.value = Object.fromEntries(records.map((record) => [record.fleetRepoId, record]))
   }
 
-  function store(result: RepoImport, permissionKey: string): RepoImport {
-    if (pendingApproval(result, permissionKey)) return result
+  function store(result: RepoImport, permissionKey: string, slug: string, scopeGeneration: number): RepoImport {
+    if (
+      pendingApproval(result, permissionKey) ||
+      slug !== projectSlug() ||
+      scopeGeneration !== projectGeneration
+    ) return result
     imports.value = { ...imports.value, [result.fleetRepoId]: result }
     return result
   }
 
   async function create(repoId: string, body: RepoImportBody): Promise<RepoImport> {
-    const result = await $api.post<RepoImport>(apiPath`/projects/${projectSlug()}/vcs/repo-imports/${repoId}`, body)
-    return store(result, 'vcs.connection.create')
+    const slug = projectSlug()
+    const scopeGeneration = projectGeneration
+    const result = await $api.post<RepoImport>(apiPath`/projects/${slug}/vcs/repo-imports/${repoId}`, body)
+    return store(result, 'vcs.connection.create', slug, scopeGeneration)
   }
 
   async function update(repoId: string, body: RepoImportBody): Promise<RepoImport> {
-    const result = await $api.patch<RepoImport>(apiPath`/projects/${projectSlug()}/vcs/repo-imports/${repoId}`, body)
-    return store(result, 'vcs.connection.update')
+    const slug = projectSlug()
+    const scopeGeneration = projectGeneration
+    const result = await $api.patch<RepoImport>(apiPath`/projects/${slug}/vcs/repo-imports/${repoId}`, body)
+    return store(result, 'vcs.connection.update', slug, scopeGeneration)
   }
 
   async function sync(repoId: string): Promise<unknown> {
