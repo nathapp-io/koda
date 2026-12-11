@@ -3,7 +3,7 @@
   "feature": "project-setup-wizard",
   "branchName": "feat/project-setup-wizard",
   "createdAt": "2026-12-11T10:50:14.161Z",
-  "updatedAt": "2026-12-11T10:50:14.161Z",
+  "updatedAt": "2026-12-11T10:57:23.268Z",
   "userStories": [
     {
       "id": "US-001",
@@ -31,14 +31,17 @@
         "validation"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Pure deterministic derivation and zod validation plus paired locale additions; no authorization implementation or new dependencies."
+        "reasoning": "Pure deterministic derivation and zod validation plus paired locale additions; no authorization implementation or new dependencies.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/CreateProjectDialog.vue",
@@ -61,7 +64,11 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "3234f0f89d85b480ec02fd80c152f3a3ca8d4016"
     },
     {
       "id": "US-002",
@@ -114,7 +121,10 @@
         "apps/web/tests/lib/project-wizard-step.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-003",
@@ -183,7 +193,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-004",
@@ -257,7 +270,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-005",
@@ -320,7 +336,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-006",
@@ -370,7 +389,10 @@
         "apps/web/tests/pages/project-wizard-frame.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-007",
@@ -418,7 +440,10 @@
         "apps/web/tests/pages/project-wizard-repos.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-008",
@@ -470,7 +495,10 @@
         "apps/web/tests/pages/project-wizard-people-ready.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-009",
@@ -517,7 +545,10 @@
         "apps/web/tests/pages/project-name-header.spec.ts"
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     },
     {
       "id": "US-010",
@@ -582,7 +613,10 @@
         }
       ],
       "workdir": "apps/web",
-      "workdirSource": "stated"
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1
     }
   ],
   "analysis": "Goal and done: close #605 by replacing the dashboard's create dialog with a resumable four-step /projects/new page, adding permission-aware first-run guidance to every project board, and resolving human-readable project names in board headers and project breadcrumbs. Preserve exactly US-001 through US-010 and their binding dependency graph. This is an enhancement to an existing application, not greenfield.\n\nDiscovery and architecture: codebase-memory MCP is unavailable in this session, so discovery used direct repository reads and searches. The supplied package detection saying Next.js is incorrect: apps/web/package.json:5-13 runs Nuxt build/dev/typecheck, apps/web/package.json:41-49 declares Nuxt 4.6.4, Vue, vee-validate and zod, and .nax/mono/apps/web/context.md:17-31 identifies the root-level Nuxt SSR layout. Use Vue SFC pages and existing Nuxt composables, not React or a generated client. All story code changes are web-only. API remains system of record, with no schema migrations, backend changes, OpenAPI export, or CLI regeneration. apps/api/src/projects/dto/create-project.dto.ts:4-43 already accepts a name of at least two characters, a strictly segmented lowercase slug, an uppercase 2-6-letter key, and optional description. apps/api/src/projects/projects.controller.ts:60-71 protects create with project.create and ApprovalGated. Existing reads and permission keys are reused.\n\nBaseline and migration: apps/web/components/CreateProjectDialog.vue:7-38 has only Name/Slug/Key, labels without explicit id/for links; :72-81 permits one-letter names and loose hyphen slugs; :90-108 derives only slug and normalizes key; :113-122 treats every resolved POST as created, emits, resets and toasts. apps/web/pages/index.vue:4-8 and :14-20 contain the two unconditional New Project triggers; :40-46 is the only production CreateProjectDialog usage found; :57 and :77-80 hold obsolete open/created state. US-003 first creates the wizard while preserving the dialog for the existing dashboard. US-004 switches both entries, removes state and refresh callback, deletes the component and its obsolete tests, and updates the e2e journey. apps/web/pages/projects.vue:1-4 currently performs the 301 to /; relocate its unchanged body to pages/projects/index.vue before adding /projects/new, otherwise Nuxt makes the redirecting file the wizard's parent. No persistent project migration is necessary: step 1 creates a real project immediately; steps 2-4 operate on it, are skippable, and resume through URL query state.\n\nPure rules and transport: new lib/project-create.ts owns ASCII slug/key derivation, schema, key constants and step selection. Split implementation across US-001 and US-002 as specified. Existing error-key vocabulary comes from the dialog. New nameMin and all wizard/setup text must be added to both web locale JSON files without changing existing entries. apps/web/lib/approval-requests.ts:236-251 explains why status-code success cannot discriminate a pending approval: use pendingApproval(answer, 'project.create'), which checks operation, pending status and a non-empty id. apps/web/composables/useAdminUsers.ts:85-96 provides the discriminated-outcome model. useCreateProject must trim name and optional description, preserve rejection identity, project only id/slug/name on created answers, and reject malformed successful bodies with the specified Error. Pending approval leaves the form intact, links to /approvals and cannot claim creation. API 409s remain authoritative; do not add availability checks.\n\nProject lookup compatibility: apps/web/composables/useProjectRef.ts:19-30 currently accepts a string, uses apiPath escaping, returns { id, load }, returns the id from load(), and lets failures escape. Extend additively to string-or-getter plus nullable name while retaining these semantics. Existing consumers found at apps/web/components/fleet/BudgetBanner.vue:44-62, apps/web/pages/[project]/memory.vue:6-36 and apps/web/pages/[project]/approvals.vue:3-12 pass strings. apps/web/tests/composables/useProjectRef.spec.ts:18-61 pins id resolution, path escaping, load's return and rejection behavior. Wizard reads through a getter on each project-query change; board reads once directly in setup, not via useAsyncData.\n\nPermission sequencing and status design: apps/web/composables/usePermissions.ts:93-95 and :122-176 expose fail-closed permissions while a reactive project scope loads, clear old keys, and discard stale scope answers. Both wizard and checklist must use useProjectPermissionsFor with a live slug getter; can(key) must dereference permissions.value on every call, never capture an initial has function. Status loads must wait until pending is false via an immediate permission-set watcher and re-run on permission changes. New useProjectSetupStatus issues four logical item reads concurrently (five HTTP requests because agent presence compares all-principal and user totals), gates each read by its route permission, isolates failures per item, assembles fixed repos/agents/runner/knowledge order, and suppresses writes after slug changes. Knowledge readiness means no status is 'never', not successful indexing: idle/running/failed/skipped count as done under this spec; omit disabled or empty knowledge. Runner readiness requires enabled AND online on the same runner. Do not infer agent presence from the first members page: apps/web/composables/useProjectMembers.ts:1-15 and :125-131 show agents follow users, so compare total counts with size=1 as specified. apps/web/composables/useProjectRunnerSummaries.ts:17-22 demonstrates project runners with a bounded size=100 page.\n\nExisting integration seams: apps/web/pages/[project]/repos.vue:10-20 shows reactive read/create gates and catches useProjectRepos.load rejection. Its :50-58 renders owner/name with GitLab host, and :68 fixes FleetAddRepoDialog to projects=[] and projectSlug. apps/web/composables/useProjectRepos.ts:7-59 already clears state on slug changes, rejects current failed loads, fences old generations and merges append() results even during a list load; reuse unchanged rather than duplicating or using the global registry. apps/web/components/fleet/AddRepoDialog.vue:12-20 hides the project selector when fixed and :34-49 already integrates RepoPicker. apps/web/components/ProjectMembersPanel.vue:29-39 requires slug/projectId and obtains its own project permission set; apps/web/components/ProjectInvitesPanel.vue:25-40 accepts slug and emits member-added with independent invite gates; reuse both unchanged. apps/web/components/SettingsKnowledgeCard.vue:40-46 gates update/reindex controls, while :65-85 and :92 perform its own knowledge read and retry. Important baseline discrepancy: the spec describes the Knowledge card as internally read-gated, but the current component unconditionally reads onMounted; do not silently expand this feature into a card refactor. The new setup-status composable must enforce its own fleet.knowledge.read gate, and the wizard must retain the specified SettingsKnowledgeCard rendering. Existing panels capture slug at setup, so evaluate remounting them when project query changes rather than passing another project's stale id; no new behavioral AC is invented for that hardening. ErrorState has no message prop (apps/web/components/ErrorState.vue:1-15); failed project lookups need the wizard's own localized failure block, while failed repo list loads use ErrorState with a caught retry.\n\nNaming propagation and layout regression: apps/web/components/ProjectSwitcher.vue:71-85 holds current/list and a reused loading$ promise; :108-125 loads /projects; :135-138 resolves its own name; :199-216 mounts and watches current without emitting names. US-009 adds current-name emissions for known slugs on list resolution/current changes; unknown current changes invalidate loading$ and refetch once, not recursively forever for deleted projects. apps/web/layouts/default.vue:167-190 and :268 currently use raw slug for shared projectBase, root and fallback crumbs, so all three paths need matching-slug name fallback. Bind the listener after :current at :307 and add only ref/handler state using already available helpers; no new auto-import. Preserve sidebar source order and inline links. apps/web/tests/layouts/default-breadcrumb-leaves.spec.ts:14-31 compiles script with fixed auto-imports and tests no emitted name, so old slug expectations remain. sidebar-groups.spec.ts pins ProjectSwitcher template ordering. apps/web/pages/[project]/index.vue:32-41 gets slug and tickets, :115-117 passes slug to PageHeader; preserve ticket fetching, filters, live events and actions while adding name lookup and the checklist above the board. docs/ux/redesign/MASTER-PLAN.md:28-35 pins template and additive board constraints; :40-64 and :141-149 require updating its Status table and Decisions log in the same PR as layout/board work (PR-level housekeeping, not an additional story or expanded story workdir).\n\nChecklist persistence and SSR: use only the prescribed browser-local key prefix plus slug. A storage read exception means not dismissed; a write exception must still hide the card for the visit. Browser storage access must be guarded for SSR and storage-property access can itself throw. Hide while status is loading, with no items, when all shown items are done or when dismissed. No API writes, no per-user persistence, no runner registration, no polling requirement. Deep links use existing settings tab ids: apps/web/lib/settings-tabs.ts:1-9 recognizes members and knowledge. Checklist applicability does not depend on wizard creation.\n\nTests and implementation seams: apps/web/tests/helpers/mount-sfc.ts:1-12 compiles real SFCs in a custom non-DOM renderer; :37-49 supports globals, component stubs and alias; :139-172 has a fixed auto-import list including permission helpers but not useProjectRef/useCreateProject/useProjectSetupStatus/useProjectRepos. Explicitly import these four new/reused composables in consuming pages/components; tests substitute them through alias, following apps/web/tests/pages/memory-retire-visibility.spec.ts:15-33. Stub permission helpers through globals with both permissions and pending. Assert can after permission resolution to catch captured fail-closed sets. apps/web/tests/pages/home-dashboard.spec.ts:58-79 and :116-131 have TWO mount sites needing global permission and navigateTo stubs while preserving every assertion. apps/web/tests/e2e/projects.spec.ts:24-36 currently opens and fills a dialog: replace only this journey with navigation to the wizard and filling the Name-labelled input; keep dashboard and board navigation tests. Existing apps/web/tests/pages/project-repos-page.spec.ts:15-41 and :45-110 model reactive permission gates, append without re-fetch, and rendered dialog props. apps/web/tests/components/board-layout.spec.ts:23-47 uses explicit component maps and counts controls; apps/web/tests/components/page-titles.spec.ts:97 onward returns no project name, preserving slug document title. Unmapped checklist remains inert in those old board mounts. New tests belong in the exact tests/lib, tests/composables, tests/pages and tests/components paths declared per story. Keep generated acceptance material outside Jest: apps/web/package.json:69-78 excludes .nax; web guidance uses bun test on the generated acceptance file filtered with AC ids and trailing colons. E2E cannot wait for networkidle because signed-in pages hold SSE streams.\n\nDependency order and risk allocation: US-001 pure rules precedes US-002 transport/lookup and US-005 status; US-003 shell precedes US-004 entry/submit and US-006 created-project frame; US-007 and US-008 fill that frame; US-009 names follows US-002; US-010 integrates status after US-005/US-009. Shared locale files and wizard page are intentional seams; merge additions without replacing prior story behavior. All stories are medium-scope changes using existing Vue, zod and composable patterns. Name propagation touches three presentation surfaces but introduces no new abstraction, so standard tdd-simple is sufficient. Stories involving permission checks or approval/access-control outcomes use three-session-tdd regardless of otherwise medium complexity. Pure rules also use tdd-simple. Validation is part of each code story, not a separate story or AC: run scoped Jest and relevant regressions, lint/typecheck/build, plus the updated project Playwright journey. Dialog retirement specifically needs static reference checks and Nuxt typecheck/build to catch unresolved component use. No commands were executed here; this artifact is planning only.\n\nFailure-table coverage: pending POST => US-002 outcome plus US-004 pending notice/link/no-navigation/value retention/no-created-toast; rejected POST => US-002 unchanged rejection plus US-004 inline extractApiError/value retention; failed project lookup => US-006 owned block/retry; failed repo GET => US-007 ErrorState/caught retry; malformed successful POST => US-002 specified Error plus US-004 same inline presentation; failed setup read => US-005 omission with remaining items preserved; stale setup read => US-005 no write; failed board lookup => US-009 slug fallback/no toast; blocked storage read/write => US-010 read fallback and in-visit dismissal. These explicit failure requirements are preserved, not relegated to suggested hardening.\n\nSecond-pass adversarial audit: re-read the repository spec and relevant lookup, switcher, permissions, layout, dashboard, settings and test-harness code. Enumerated all 129 numbered spec ACs and retained them in their original stories and order: US-001 AC-1 through AC-14; US-002 AC-1 through AC-13; US-003 AC-1 through AC-14; US-004 AC-1 through AC-12; US-005 AC-1 through AC-14; US-006 AC-1 through AC-13; US-007 AC-1 through AC-11; US-008 AC-1 through AC-13; US-009 AC-1 through AC-10; US-010 AC-1 through AC-15. This mapping is one-to-one for those original list positions, not a merge or reassignment. Qualifying clauses retained include ASCII digit splitting and initials/minimum bounds (US-001 AC-6/7/8), valid companion fields (US-001 AC-10/11/12/13), array-first-element/no-project/no-return-to-Basics semantics (US-002 AC-1/2/3), exact trimmed POST body and unchanged rejection identity (US-002 AC-5/9), table-driven labels and independent manual-edit behavior (US-003 AC-5/10/11/12), preserved typed values (US-004 AC-6/8), no second GET after append (US-007 AC-7), same-list/no-refetch and stale-name exclusion (US-009 AC-5/10). All assertions are observable via values, rejection identity/messages, API/navigation calls, emitted events, rendered props/text/attributes or storage writes; no quality gate is an AC. US-004 AC-13/14 retain explicit malformed-success and no-created-toast failure-table behaviors. Added US-002 AC-14 to protect existing string-slug load return behavior pinned by apps/web/tests/composables/useProjectRef.spec.ts:41-51, and US-003 AC-15 to protect the unchanged navigateTo('/', { redirectCode: 301 }) call at apps/web/pages/projects.vue:1-4 after relocation. These are regression obligations for specified interface extension and relocation, not new feature arcs. Final criterion counts are 14, 14, 15, 14, 14, 13, 11, 13, 10 and 15 (133 total). Each story already has an explicit negative path: US-001 invalid name/slug/key and non-ASCII derivation; US-002 rejected or malformed POST; US-003 denied create/invalid form; US-004 pending/rejected create and denied dashboard actions; US-005 failed/forbidden/stale reads; US-006 failed lookup and lack of global create permission; US-007 forbidden read/create and failed list; US-008 missing agent.create and pending permissions; US-009 failed lookup, missing project and mismatched cached name; US-010 empty/completed/dismissed state and blocked storage. All 12 feature-level exclusions match the spec verbatim, including the explicitly US-003-qualified availability-check deferral; no story-local exclusion was hoisted. Context lists now prioritize every spec-recommended file within the five-file limit, notably the form harness, retired dialog/approval helper, invites/settings integration and pinned layout tests. No current story output is listed as its own context, and upstream files remain valid context where retained. Dependencies and workdirs exactly match the binding table; every dependency id exists, so none can be minimized without violating that table. Reduced US-009 to medium/tdd-simple because it adds conventional presentation wiring across three existing SFCs, not a novel cross-module abstraction; retained mandatory three-session-tdd for permission/approval stories. No application source files were changed during this PRD audit.",
