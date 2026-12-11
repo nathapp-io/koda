@@ -8,12 +8,14 @@ const pendingRequest = { id: 'approval-1', permissionKey: 'project.create', stat
 
 function mountWizard(create: jest.Mock) {
   const replace = jest.fn()
+  const toastSuccess = jest.fn()
   const values = { query: {} }
   const mounted = mountSfc(page, {
     globals: {
       useRoute: () => values,
       useRouter: () => ({ replace, push: jest.fn() }),
       useI18n: () => ({ t: (key: string) => key }),
+      useAppToast: () => ({ success: toastSuccess, error: jest.fn() }),
       useGlobalPermissions: () => ({ permissions: { value: { has: (key: string) => key === 'project.create' } } }),
       definePageMeta: () => undefined,
     },
@@ -32,7 +34,7 @@ function mountWizard(create: jest.Mock) {
     },
     alias: { '~/composables/useCreateProject': { useCreateProject: () => ({ create }) } },
   })
-  return { mounted, replace }
+  return { mounted, replace, toastSuccess }
 }
 
 async function update(mounted: ReturnType<typeof mountWizard>['mounted'], id: string, value: string) {
@@ -136,10 +138,10 @@ describe('project wizard submit', () => {
     expect(mounted.textOf(errorNode)).toBe(extractApiError(error))
   })
 
-  test('AC-14 pending creation shows no created toast', async () => {
-    const { mounted } = mountWizard(jest.fn(async () => ({ kind: 'pending' as const, request: pendingRequest })))
+  test('AC-14 pending creation does not emit a success toast', async () => {
+    const { mounted, toastSuccess } = mountWizard(jest.fn(async () => ({ kind: 'pending' as const, request: pendingRequest })))
     await fillValidBasics(mounted)
     await submit(mounted)
-    expect(mounted.text()).not.toContain('projects.toast.created')
+    expect(toastSuccess).not.toHaveBeenCalled()
   })
 })
