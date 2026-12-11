@@ -3,7 +3,7 @@
   "feature": "ux-round4-quick-fixes",
   "branchName": "feat/ux-round4-quick-fixes",
   "createdAt": "2026-12-11T03:45:47.407Z",
-  "updatedAt": "2026-12-11T04:27:08.811Z",
+  "updatedAt": "2026-12-11T04:35:47.891Z",
   "userStories": [
     {
       "id": "US-001",
@@ -217,14 +217,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Existing pure chip rules and grid presentation gain bounded time/staleness logic with no new abstraction; credential-state presentation invokes the security override and deterministic clock tests."
+        "reasoning": "Existing pure chip rules and grid presentation gain bounded time/staleness logic with no new abstraction; credential-state presentation invokes the security override and deterministic clock tests.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/fleet/credentials/CredentialGrid.vue",
@@ -243,7 +246,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "73d51a238637b8aea4b070a69aad0db5f2d542b5"
     },
     {
       "id": "US-005",
