@@ -1170,7 +1170,9 @@
       "intervalInteger": "Enter a whole number of minutes",
       "intervalMin": "Interval must be at least 1 minute",
       "intervalMax": "Interval must be no more than 1440 minutes",
-      "authors": "Allowed authors (comma-separated, optional)"
+      "authors": "Allowed authors (comma-separated, optional)",
+      "tooManyAuthors": "Enter no more than 100 authors",
+      "authorTooLong": "Each author must be no more than 100 characters"
     },
     "form": {
       "provider": "Provider",

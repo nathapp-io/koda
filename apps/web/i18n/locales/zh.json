@@ -1170,7 +1170,9 @@
       "intervalInteger": "请输入整数分钟",
       "intervalMin": "间隔至少为 1 分钟",
       "intervalMax": "间隔不能超过 1440 分钟",
-      "authors": "允许的作者（逗号分隔，可选）"
+      "authors": "允许的作者（逗号分隔，可选）",
+      "tooManyAuthors": "作者数量不能超过 100 个",
+      "authorTooLong": "每个作者名称不能超过 100 个字符"
     },
     "form": {
       "provider": "提供商",

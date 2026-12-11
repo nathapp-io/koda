@@ -21,7 +21,15 @@ const schema = toTypedSchema(z.object({
       .int(t('vcs.repoImport.intervalInteger'))
       .min(1, t('vcs.repoImport.intervalMin'))
       .max(1440, t('vcs.repoImport.intervalMax'))),
-  authors: z.string(),
+  authors: z.string().superRefine((value, context) => {
+    const authors = value.split(',').map(author => author.trim()).filter(Boolean)
+    if (authors.length > 100) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: t('vcs.repoImport.tooManyAuthors') })
+    }
+    if (authors.some(author => author.length > 100)) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: t('vcs.repoImport.authorTooLong') })
+    }
+  }),
 }))
 const { handleSubmit, setValues, values, setFieldValue, errors } = useForm({
   validationSchema: schema,
