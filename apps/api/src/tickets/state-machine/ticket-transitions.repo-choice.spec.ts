@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import type { Mock } from 'vitest';
+import { ValidationAppException } from '@nathapp/nestjs-common';
 /**
  * US-005 (repo issue import): the classic auto-PR and its retry choose a repository and take that
  * repository's write credential from the resolver.
@@ -240,6 +241,29 @@ describe('US-005 — the classic auto-PR chooses a repository and its write cred
     expect(vcsConnectionService.findForTicket).toHaveBeenCalledExactlyOnceWith(PROJECT.id, null);
     expect(vcsConnectionService.providerFor).not.toHaveBeenCalled();
     expect(provider.createPullRequest).not.toHaveBeenCalled();
+  });
+
+  it('a legacy record with no key still yields no PR: the resolver refuses and the PR is skipped', async () => {
+    // US-005: the no-key no-PR outcome now belongs to legacy records only, and it comes from the resolver's
+    // own ValidationAppException — not from a gate in this service.
+    const legacy = legacyRecord({ encryptedToken: 'sealed-pat' });
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    warn.mockClear();
+    const { service, repo, provider, vcsConnectionService } = build({
+      findForTicket: vi.fn(async () => legacy),
+      providerFor: vi.fn(async () => {
+        throw new ValidationAppException({}, 'vcs');
+      }),
+    });
+
+    await expect(service.verify('koda', 'KODA-7', 'Verified', principal))
+      .resolves.toMatchObject({ ticket: { status: TicketStatus.VERIFIED } });
+
+    expect(vcsConnectionService.providerFor).toHaveBeenCalledExactlyOnceWith(legacy, 'write');
+    expect(provider.createPullRequest).not.toHaveBeenCalled();
+    expect(repo.createTicketLink).not.toHaveBeenCalled();
+    expect(warn.mock.calls.map(([message]) => String(message)))
+      .toEqual(expect.arrayContaining([expect.stringContaining('Failed to initiate PR creation')]));
   });
 
   describe('retryPrLink', () => {
