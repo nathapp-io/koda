@@ -22,6 +22,26 @@ describe('ThreadsController list status (US-004)', () => {
   it('AC-10: rejects OPEN with threads.input', async () => {
     await expect(c({ list: vi.fn() }).list({ status: 'OPEN' }, ctx)).rejects.toMatchObject({ prefix: 'threads.input' });
   });
+
+  it('US-001: parses q and mine into the repository filter only when provided', async () => {
+    const threads = { list: vi.fn().mockResolvedValue([]) };
+    await c(threads).list({ q: '  Foo  ', mine: 'true' }, ctx, principal);
+    expect(threads.list).toHaveBeenCalledWith('p1', undefined, 0, 20, { q: 'Foo', createdBy: { id: 'a1', type: 'AGENT' } });
+  });
+
+  it.each([
+    [{ q: 'x'.repeat(101) }, 'q'], [{ q: ['a', 'b'] }, 'q'], [{ mine: 'yes' }, 'mine'], [{ mine: ['1', 'true'] }, 'mine'],
+  ])('US-001 rejects invalid list query parameters', async (query, reason) => {
+    const list = vi.fn();
+    await expect(c({ list }).list(query as never, ctx, principal)).rejects.toMatchObject({ prefix: 'threads.input', response: expect.objectContaining({ args: { reason } }) });
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('US-001 preserves the four-argument service call when filters are absent', async () => {
+    const threads = { list: vi.fn().mockResolvedValue([]) };
+    await c(threads).list({}, ctx, principal);
+    expect(threads.list).toHaveBeenCalledExactlyOnceWith('p1', undefined, 0, 20);
+  });
 });
 
 describe('ThreadsController approval gate', () => {

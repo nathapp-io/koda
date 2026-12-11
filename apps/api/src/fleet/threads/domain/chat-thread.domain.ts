@@ -143,6 +143,8 @@ export interface ChatThreadRecord {
    * create a thread was a user's, and fixtures written before this field existed stay valid.
    */
   createdByType?: 'USER' | 'AGENT';
+  /** Display name resolved for list rows only; absent on detail and write-path records. */
+  createdByName?: string | null;
   runnerId: string | null; backend: ThreadBackend; status: string; archivedAt: Date | null;
   movedAt?: Date | null;
   movedAfterSeq?: number | null;
@@ -283,6 +285,7 @@ export interface ChatMessageRecord {
 /** Which threads a lookup may see: a project's REPO and PROJECT threads, or one user's WORKSPACE threads. */
 export type ThreadScope = { kind: 'project'; projectId: string } | { kind: 'workspace'; userId: string };
 export type ThreadListStatus = 'ACTIVE' | 'CLOSED' | 'ARCHIVED';
+export type ThreadListFilter = { q?: string; createdBy?: { id: string; type: 'USER' | 'AGENT' } };
 
 export interface ChatThreadRepository {
   lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord | null>;
@@ -296,7 +299,7 @@ export interface ChatThreadRepository {
    */
   threadServeMisfit(need: ThreadServeNeed): Promise<ThreadCapabilityMisfit | null>;
   create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string }): Promise<ChatThreadRecord>;
-  list(scope: ThreadScope, status: ThreadListStatus | undefined, skip: number, take: number): Promise<ChatThreadRecord[]>;
+  list(scope: ThreadScope, status: ThreadListStatus | undefined, skip: number, take: number, filter?: ThreadListFilter): Promise<ChatThreadRecord[]>;
   get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null>;
   /**
    * pr-commands US-011 (PUBLISH-ENH-3): can the thread's pinned runner open a draft PR? `true` when its stored

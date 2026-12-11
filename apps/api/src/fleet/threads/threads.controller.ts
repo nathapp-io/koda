@@ -5,7 +5,7 @@ import { ApprovalGated } from '../../approvals/route/approval-gated.decorator';
 import { ApprovalPending } from '../../approvals/route/approval-pending';
 import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
 import { THREAD_ROUTE_VARIANTS } from './thread-route.commands';
-import type { ChatThreadRecord, ChatThreadDetail, ThreadListStatus } from './domain/chat-thread.domain';
+import type { ChatThreadRecord, ChatThreadDetail, ThreadListStatus, ThreadListFilter } from './domain/chat-thread.domain';
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal } from '@nathapp/nestjs-auth';
@@ -74,22 +74,38 @@ export class ThreadsController {
   @ApiOperation({ summary: 'List project chat threads (thread.read)' })
   @ApiResponse({ status: 200, type: ThreadListDto })
   @ApiResponse({ status: 403, description: 'thread.read is missing' })
-  async list(@Query() query: Record<string, string | undefined>, @CurrentProject() ctx: ProjectContext) {
+  async list(@Query() query: Record<string, unknown>, @CurrentProject() ctx: ProjectContext, @Principal() principal?: KodaPrincipal) {
     const rawStatus = query.status;
     if (rawStatus !== undefined && rawStatus !== 'ACTIVE' && rawStatus !== 'CLOSED' && rawStatus !== 'ARCHIVED') throw new ValidationAppException({ reason: 'status' }, 'threads.input');
     const status = rawStatus as ThreadListStatus | undefined;
+    let filter: ThreadListFilter | undefined;
+    if (query.q !== undefined) {
+      if (typeof query.q !== 'string') throw new ValidationAppException({ reason: 'q' }, 'threads.input');
+      const q = query.q.trim();
+      if (q.length > 100) throw new ValidationAppException({ reason: 'q' }, 'threads.input');
+      if (q) filter = { q };
+    }
+    if (query.mine !== undefined) {
+      if (typeof query.mine !== 'string' || (query.mine !== '1' && query.mine !== 'true')) throw new ValidationAppException({ reason: 'mine' }, 'threads.input');
+      if (!principal) throw new ValidationAppException({ reason: 'mine' }, 'threads.input');
+      filter = { ...filter, createdBy: { id: principal.id, type: principal.actorType === 'agent' ? 'AGENT' : 'USER' } };
+    }
     // A query string is only digits here, so `Number('1e3')` or `Number('')` never become a page.
     const intParam = (raw: string | undefined, min: number, max: number): number | null => {
       if (raw === undefined || !/^\d+$/.test(raw)) return null;
       const value = Number(raw);
       return value >= min && value <= max ? value : null;
     };
-    const page = intParam(query.page, 1, Number.MAX_SAFE_INTEGER);
-    const size = intParam(query.size, 1, 100);
+    const pageRaw = typeof query.page === 'string' ? query.page : undefined;
+    const sizeRaw = typeof query.size === 'string' ? query.size : undefined;
+    const page = intParam(pageRaw, 1, Number.MAX_SAFE_INTEGER);
+    const size = intParam(sizeRaw, 1, 100);
     if ((query.page !== undefined && page === null) || (query.size !== undefined && size === null)) throw new ValidationAppException({ reason: query.page !== undefined && page === null ? 'page' : 'size' }, 'threads.input');
     const current = page ?? 1;
     const take = size ?? 20;
-    return JsonResponse.Ok(await this.threads.list(ctx.project.id, status, (current - 1) * take, take));
+    return JsonResponse.Ok(await (filter
+      ? this.threads.list(ctx.project.id, status, (current - 1) * take, take, filter)
+      : this.threads.list(ctx.project.id, status, (current - 1) * take, take)));
   }
 
   @Get(':id')

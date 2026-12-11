@@ -33,7 +33,8 @@ import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { cappedSpendUsd, sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
-import { allocateThreadSeq, readThreadTodos, repoThreadFields, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
+import { allocateThreadSeq, readThreadTodos, repoThreadFields, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadListFilter, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
+import { readPrincipalNames } from '../../common/utils/event-labels';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
 import type { ThreadSkillSource } from '../../skills/skill-catalog.domain';
@@ -284,17 +285,26 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return this.mapThread(row, null);
   }
 
-  async list(scope: ThreadScope, status: ThreadListStatus | undefined, skip: number, take: number): Promise<ChatThreadRecord[]> {
+  async list(scope: ThreadScope, status: ThreadListStatus | undefined, skip: number, take: number, filter?: ThreadListFilter): Promise<ChatThreadRecord[]> {
     const statusWhere = status === 'ACTIVE'
       ? { status: 'ACTIVE', OR: [{ session: { equals: Prisma.DbNull } }, { session: { path: ['state'], equals: 'live' } }] }
       : status === 'CLOSED'
         ? { status: 'ACTIVE', OR: [{ session: { path: ['state'], equals: 'closed' } }, { session: { path: ['state'], equals: 'failed' } }] }
         : status === 'ARCHIVED' ? { status: 'ARCHIVED' } : {};
-    const rows = await this.prisma.client.chatThread.findMany({ where: { ...scopeWhere(scope), ...statusWhere }, include: homeProjectInclude(scope), skip, take, orderBy: [{ lastActivityAt: 'desc' }, { id: 'desc' }] });
+    const where: Prisma.ChatThreadWhereInput = {
+      ...scopeWhere(scope), ...statusWhere,
+      ...(filter?.createdBy ? { createdById: filter.createdBy.id, createdByType: filter.createdBy.type } : {}),
+      ...(filter?.q ? { AND: [{ OR: [
+        { title: { contains: filter.q, mode: 'insensitive' } },
+        { feature: { contains: filter.q, mode: 'insensitive' } },
+      ] }] } : {}),
+    };
+    const rows = await this.prisma.client.chatThread.findMany({ where, include: homeProjectInclude(scope), skip, take, orderBy: [{ lastActivityAt: 'desc' }, { id: 'desc' }] });
     const jobs = rows.length ? await this.prisma.client.fleetJob.findMany({ where: { threadId: { in: rows.map((row) => row.id) }, command: 'THREAD', state: { notIn: TERMINAL_JOB_STATES } }, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }], select: { id: true, state: true, threadId: true, requestedById: true, requestedByType: true } }) : [];
     const active = new Map<string, (typeof jobs)[number]>();
     for (const job of jobs) if (job.threadId && !active.has(job.threadId)) active.set(job.threadId, job);
-    return rows.map((row) => this.mapThread(row, active.get(row.id) ?? null, { omitMcpCatalog: true }));
+    const names = await readPrincipalNames(this.prisma.client, rows.map((row) => row.createdById));
+    return rows.map((row) => ({ ...this.mapThread(row, active.get(row.id) ?? null, { omitMcpCatalog: true }), createdByName: names.get(row.createdById) ?? null }));
   }
 
   async get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null> {

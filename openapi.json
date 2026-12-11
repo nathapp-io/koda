@@ -28513,6 +28513,11 @@
           "createdById": {
             "type": "string"
           },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the creator on list rows; null when the user or agent no longer exists"
+          },
           "runnerId": {
             "type": "string",
             "nullable": true
@@ -29126,6 +29131,11 @@
           },
           "createdById": {
             "type": "string"
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the creator on list rows; null when the user or agent no longer exists"
           },
           "runnerId": {
             "type": "string",
@@ -29975,6 +29985,11 @@
           "createdById": {
             "type": "string"
           },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the creator on list rows; null when the user or agent no longer exists"
+          },
           "runnerId": {
             "type": "string",
             "nullable": true
@@ -30448,6 +30463,11 @@
           },
           "createdById": {
             "type": "string"
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the creator on list rows; null when the user or agent no longer exists"
           },
           "runnerId": {
             "type": "string",
