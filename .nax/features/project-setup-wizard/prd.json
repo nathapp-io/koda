@@ -3,7 +3,7 @@
   "feature": "project-setup-wizard",
   "branchName": "feat/project-setup-wizard",
   "createdAt": "2026-12-11T10:50:14.161Z",
-  "updatedAt": "2026-12-11T11:21:02.156Z",
+  "updatedAt": "2026-12-11T11:29:20.355Z",
   "userStories": [
     {
       "id": "US-001",
@@ -317,14 +317,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Bounded concurrent API aggregation with stale-slug fencing is localized, but permission-gated reads require the security override."
+        "reasoning": "Bounded concurrent API aggregation with stale-slug fencing is localized, but permission-gated reads require the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/composables/useProjectMembers.ts",
@@ -351,7 +354,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "f9ea197a73273b408b3a5dbb5407bc343bd3c4b6"
     },
     {
       "id": "US-006",
