@@ -3,7 +3,7 @@
   "feature": "repo-issue-import",
   "branchName": "feat/repo-issue-import",
   "createdAt": "2026-12-11T15:02:43.455Z",
-  "updatedAt": "2026-12-11T17:34:53.000Z",
+  "updatedAt": "2026-12-11T18:07:11.635Z",
   "userStories": [
     {
       "id": "US-001",
@@ -714,14 +714,17 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Repo targets extend the existing immediate/deferred import algorithm across controller, commands and services; approval pinning and authenticated per-write revalidation require strict security TDD."
+        "reasoning": "Repo targets extend the existing immediate/deferred import algorithm across controller, commands and services; approval pinning and authenticated per-write revalidation require strict security TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/vcs/vcs-manual-sync.service.ts",
@@ -768,7 +771,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "454eddc1a817c50a9eacebd37aa324bbca3b5586"
     },
     {
       "id": "US-009",
