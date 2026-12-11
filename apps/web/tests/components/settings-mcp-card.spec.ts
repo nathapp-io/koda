@@ -385,6 +385,14 @@ describe('SettingsMcpCard US-005', () => {
     const a = mount(); await input(a, 'mcp-timeout-seconds', value); await submit(a, 'mcp-add-form')
     expect(a.text()).toContain('projects.settings.mcp.timeoutRange'); expect(post).not.toHaveBeenCalled(); a.unmount()
   })
+  test.each(['0', '601', '1.5', '1e2', ''])('AC-9: rejects changed edit timeout %j without PATCH', async (value) => {
+    get.mockResolvedValue([{ ...server, timeoutMs: 30000 }])
+    const a = mount(); await tick(); a.one('[data-testid="mcp-edit"]')?.props.onClick?.(); await nextTick()
+    await input(a, 'mcp-timeout-seconds', value); await submit(a, 'mcp-add-form')
+    expect(a.text()).toContain('projects.settings.mcp.timeoutRange')
+    expect(patch).not.toHaveBeenCalled()
+    a.unmount()
+  })
   test('AC-10/11/12: header rows serialize, skip blanks and reject case-insensitive duplicates', async () => {
     const a = mount(); a.one('[data-testid="mcp-header-add"]')?.props.onClick?.(); await nextTick()
     await input(a, 'mcp-header-name', ' X-Team '); await input(a, 'mcp-header-value', 'core'); await submit(a, 'mcp-add-form')
