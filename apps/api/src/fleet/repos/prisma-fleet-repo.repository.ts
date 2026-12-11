@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { Paginate, PrismaService } from '@nathapp/nestjs-prisma';
 import type { IPageOption } from '@nathapp/nestjs-common';
@@ -12,6 +12,7 @@ import type {
   CommentCommandPatch,
   FleetRepoRecord,
   FleetRepoRuleOverrideRecord,
+  GithubComIdentity,
   GitLabCredentialView,
   FleetRepoProjectView,
   GitLabRemoteIdentity,
@@ -67,6 +68,14 @@ const REPO_WRITE_INCLUDE = {
  * identity the lookup asked for, so it can never hide a registered repo behind same-named rows.
  */
 export const MAX_GITLAB_REMOTE_CANDIDATES = 500;
+
+/**
+ * US-002: the bound of the GitHub identity projection. It is the list the available-repos answer marks
+ * against, so it is read in registration order: a bound that is ever reached still holds the oldest
+ * row of each identity, which is the row that owns it. A deployment that reaches this many registered
+ * GitHub repos logs the truncation instead of failing the listing.
+ */
+export const MAX_GITHUB_COM_IDENTITIES = 1000;
 
 /**
  * US-009: the bound of one capture page. A repository delete copies the cleanup targets of its terminal jobs
@@ -154,6 +163,8 @@ function toOverrideRecord(row: {
 
 @Injectable()
 export class PrismaFleetRepoRepository implements IFleetRepoRepository {
+  private readonly logger = new Logger(PrismaFleetRepoRepository.name);
+
   constructor(private readonly prisma: PrismaService<PrismaClient>) {}
 
   private get db() {
@@ -305,6 +316,53 @@ export class PrismaFleetRepoRepository implements IFleetRepoRepository {
     return ids.flatMap(({ id }) => {
       const row = byId.get(id);
       return row === undefined ? [] : [this.toDomain(row)];
+    });
+  }
+
+  /**
+   * US-002: the identity set an available-repos listing marks against — every GitHub repo of
+   * github.com, oldest first (`id` as the tiebreak), with the project that owns it.
+   *
+   * The host comparison is literal case-insensitive equality and never Prisma's `mode: 'insensitive'`
+   * (which compiles to `ILIKE`, where `_` is a wildcard): the stored host is either
+   * `https://github.com` or a hand-written `https://github.com/`, and both name the same host. GitHub
+   * Enterprise rows are another host, so they are not part of the answer.
+   *
+   * A project's soft delete does not filter its rows out: the row still holds the unique identity, so
+   * the listing must answer "registered, in a deleted project" rather than "free".
+   *
+   * The read is bounded (the API data rule) and ordered by registration, so a bound that is ever
+   * reached still holds the row that owns each identity — the oldest one wins, as it does in
+   * `findGithubByFullName`. Rows are replayed in that order after hydration, so the SQL order survives
+   * the second read.
+   */
+  async listGithubComIdentities(): Promise<GithubComIdentity[]> {
+    const ids = await this.db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id" FROM "FleetRepo"
+      WHERE "provider" = 'github'
+        AND (LOWER("host") = LOWER('https://github.com'::text) OR LOWER("host") = LOWER('https://github.com/'::text))
+      ORDER BY "createdAt" ASC, "id" ASC
+      LIMIT ${MAX_GITHUB_COM_IDENTITIES}
+    `);
+    if (ids.length === 0) return [];
+    if (ids.length === MAX_GITHUB_COM_IDENTITIES) {
+      this.logger.warn(`GitHub identity list reached its bound of ${MAX_GITHUB_COM_IDENTITIES} rows; a newer repo stays unmarked on the listing`);
+    }
+    const rows = await this.db.fleetRepo.findMany({
+      where: { id: { in: ids.map((row) => row.id) } },
+      take: MAX_GITHUB_COM_IDENTITIES,
+      select: { id: true, owner: true, name: true, project: { select: { slug: true, name: true, deletedAt: true } } },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.flatMap(({ id }) => {
+      const row = byId.get(id);
+      if (row === undefined) return [];
+      return [{
+        id: row.id,
+        owner: row.owner,
+        name: row.name,
+        project: { slug: row.project.slug, name: row.project.name, deleted: row.project.deletedAt !== null },
+      }];
     });
   }
 
