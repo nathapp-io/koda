@@ -3,7 +3,7 @@
   "feature": "project-setup-wizard",
   "branchName": "feat/project-setup-wizard",
   "createdAt": "2026-12-11T10:50:14.161Z",
-  "updatedAt": "2026-12-11T11:59:06.209Z",
+  "updatedAt": "2026-12-11T12:11:15.379Z",
   "userStories": [
     {
       "id": "US-001",
@@ -553,14 +553,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Three existing Vue surfaces reuse US-002's lookup and standard emit/ref/watch patterns; the bounded switcher refetch and pinned-template regressions need behavioral tests but no new abstraction or access-control change."
+        "reasoning": "Three existing Vue surfaces reuse US-002's lookup and standard emit/ref/watch patterns; the bounded switcher refetch and pinned-template regressions need behavioral tests but no new abstraction or access-control change.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/ProjectSwitcher.vue",
@@ -576,7 +579,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "d909970ffdd7bb7dc35021ad094a5b937d293aab"
     },
     {
       "id": "US-010",
