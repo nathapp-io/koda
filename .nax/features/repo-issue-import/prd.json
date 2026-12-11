@@ -3,7 +3,7 @@
   "feature": "repo-issue-import",
   "branchName": "feat/repo-issue-import",
   "createdAt": "2026-12-11T15:02:43.455Z",
-  "updatedAt": "2026-12-11T18:35:36.442Z",
+  "updatedAt": "2026-12-11T18:47:31.621Z",
   "userStories": [
     {
       "id": "US-001",
@@ -973,14 +973,17 @@
       "dependencies": [
         "US-010"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "A read-only card replaces existing form logic and two pages reuse legacy GET/delete patterns; credential UI retirement and destructive-action permissions require the security override."
+        "reasoning": "A read-only card replaces existing form logic and two pages reuse legacy GET/delete patterns; credential UI retirement and destructive-action permissions require the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/components/SettingsVcsCard.vue",
@@ -1051,7 +1054,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "23cc5c9ae4781fa15055711e61cbecfbe7746b14"
     },
     {
       "id": "US-012",
