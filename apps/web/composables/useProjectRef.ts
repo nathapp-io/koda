@@ -21,10 +21,13 @@ export function useProjectRef(slug: string | (() => string)) {
   const { $api } = useApi()
   const id = ref<string | null>(null)
   const name = ref<string | null>(null)
+  let latestRequest = 0
 
   async function load(): Promise<string | null> {
+    const request = ++latestRequest
     const currentSlug = typeof slug === 'function' ? slug() : slug
     const project = await $api.get<ProjectRefAnswer | null>(apiPath`/projects/${currentSlug}`)
+    if (request !== latestRequest) return id.value
     id.value = project?.id ?? null
     name.value = typeof project?.name === 'string' && project.name.length > 0 ? project.name : null
     return id.value

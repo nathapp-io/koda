@@ -85,14 +85,18 @@ const currentStep = computed(() => wizardStep(route.query.step, hasProject.value
 const { name: projectName, load } = useProjectRef(() => projectSlug.value)
 const loadFailed = ref(false)
 const router = useRouter()
+let latestProjectLoad = 0
 
 async function loadProject(): Promise<void> {
-  if (!projectSlug.value) return
+  const slug = projectSlug.value
+  if (!slug) return
+  const request = ++latestProjectLoad
   loadFailed.value = false
   try {
     await load()
+    if (request !== latestProjectLoad || slug !== projectSlug.value) return
   } catch {
-    loadFailed.value = true
+    if (request === latestProjectLoad && slug === projectSlug.value) loadFailed.value = true
   }
 }
 

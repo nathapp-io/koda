@@ -3,15 +3,23 @@ import { nextTick, reactive } from 'vue'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 
 const page = webFile('pages', 'projects', 'new.vue')
+type ProjectAnswer = { id: string; name: string }
 
-function harness(query: Record<string, unknown> = { project: 'pulse', step: 'people' }, projectCreate = false, fail = false) {
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined
+  let reject: (reason?: unknown) => void = () => undefined
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+function harness(query: Record<string, unknown> = { project: 'pulse', step: 'people' }, projectCreate = false, fail = false, getImplementation?: (path: string) => Promise<ProjectAnswer>) {
   const route = reactive({ query })
   const replace = jest.fn()
   const push = jest.fn()
-  const get = jest.fn(async (path: string) => {
+  const get = jest.fn(getImplementation ?? (async (path: string) => {
     if (fail) throw new Error('load failed')
     return { id: path.endsWith('/ops') ? 'ops-id' : 'pulse-id', name: path.endsWith('/ops') ? 'Ops' : 'Pulse' }
-  })
+  }))
   const mounted = mountSfc(page, {
     globals: {
       useRoute: () => route,
@@ -119,6 +127,39 @@ describe('Project wizard frame', () => {
     await nextTick()
     await nextTick()
     expect(get).toHaveBeenCalledWith('/projects/ops')
+  })
+
+  test('F2 a late old project response cannot overwrite the current project title', async () => {
+    const pulse = deferred<ProjectAnswer>()
+    const ops = deferred<ProjectAnswer>()
+    const { mounted, route } = harness({ project: 'pulse', step: 'people' }, false, false,
+      path => path.endsWith('/ops') ? ops.promise : pulse.promise)
+    await nextTick()
+    route.query = { project: 'ops', step: 'people' }
+    await nextTick()
+    ops.resolve({ id: 'ops-id', name: 'Ops' })
+    await settle()
+    pulse.resolve({ id: 'pulse-id', name: 'Pulse' })
+    await settle()
+    const header = mounted.one('[data-stub="page-header"]')
+    expect(header && mounted.textOf(header)).toBe('Ops')
+  })
+
+  test('F2 a late old project failure cannot fail the current project load', async () => {
+    const pulse = deferred<ProjectAnswer>()
+    const ops = deferred<ProjectAnswer>()
+    const { mounted, route } = harness({ project: 'pulse', step: 'people' }, false, false,
+      path => path.endsWith('/ops') ? ops.promise : pulse.promise)
+    await nextTick()
+    route.query = { project: 'ops', step: 'people' }
+    await nextTick()
+    ops.resolve({ id: 'ops-id', name: 'Ops' })
+    await settle()
+    pulse.reject(new Error('stale pulse request failed'))
+    await settle()
+    const header = mounted.one('[data-stub="page-header"]')
+    expect(header && mounted.textOf(header)).toBe('Ops')
+    expect(mounted.one('[data-testid="project-wizard-load-failed"]')).toBeUndefined()
   })
 
   test('AC-10 rejected project lookup shows the wizard failure block', async () => {
