@@ -7410,6 +7410,48 @@ describeIntegration('VCS manual issue sync lifecycle', () => {
   });
 });
 
+describeIntegration('per-repo issue import routes (US-006)', () => {
+  let app: NathApplication;
+  let db: PrismaClient;
+  let world: FleetHttpWorld;
+  const server = () => app.getHttpServer();
+  const root = () => ({ Authorization: `Bearer ${world.tokens.root}` });
+  const base = '/api/projects/web/vcs/repo-imports';
+
+  beforeAll(async () => {
+    await resetDb();
+    app = await bootHttpApp({ registrationEnabled: true, ownerEmail: null });
+    db = fixtureDb(app);
+    world = await seedFleetHttpWorld(server(), db);
+  }, 60_000);
+  afterAll(async () => { await app?.close(); });
+  beforeEach(() => { resetThrottle(app); });
+
+  it('lists the project imports and creates one for a repo, refusing a second for it', async () => {
+    expect(data(await request(server()).get(base).set(root()).expect(200))).toEqual([]);
+
+    const created = data<{ id: string; fleetRepoId: string; syncMode: string; pollingIntervalMs: number }>(
+      await request(server()).post(`${base}/${world.repoId}`).set(root()).send({}).expect(201),
+    );
+    expect(created).toMatchObject({ fleetRepoId: world.repoId, syncMode: 'polling' });
+
+    expect(data(await request(server()).get(base).set(root()).expect(200)))
+      .toMatchObject([{ id: created.id, fleetRepoId: world.repoId }]);
+    await request(server()).post(`${base}/${world.repoId}`).set(root()).send({}).expect(409);
+  });
+
+  it('refuses an unknown or foreign repo with 404 and an invalid body with 400', async () => {
+    await request(server()).post(`${base}/no-such-repo`).set(root()).send({}).expect(404);
+    await request(server()).post(`${base}/${world.foreignRepoId}`).set(root()).send({}).expect(404);
+    await request(server()).post(`${base}/${world.repoId}`).set(root()).send({ syncMode: 'webhook' }).expect(400);
+  });
+
+  it('refuses a caller without vcs.connection.create with 403', async () => {
+    await request(server()).post(`${base}/${world.repoId}`).set({ Authorization: `Bearer ${world.tokens.viewer}` })
+      .send({}).expect(403);
+  });
+});
+
 describeIntegration('fleet AGENT dispatch route (US-004)', () => {
   let app: NathApplication;
   let db: PrismaClient;

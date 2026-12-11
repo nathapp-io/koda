@@ -4,6 +4,7 @@ import { ApprovalCommandRegistry } from '../approvals/approval-command.registry'
 import type { ActorPrincipalLoader } from '../auth/principal/actor-principal.loader';
 import type { IVcsConfig } from '../config/vcs.config';
 import type { VcsConnectionService } from './vcs-connection.service';
+import type { VcsRepoImportService } from './vcs-repo-import.service';
 import { VcsRouteCommands, VCS_ROUTE_VARIANTS } from './vcs-route.commands';
 
 describe('VcsRouteCommands', () => {
@@ -17,14 +18,22 @@ describe('VcsRouteCommands', () => {
       update: vi.fn().mockResolvedValue({ id: 'c1', syncMode: 'polling' }),
       rotateWebhookSecret: vi.fn().mockResolvedValue({ webhookSecret: secret }),
     };
+    const repoImports = { create: vi.fn().mockResolvedValue({ id: 'ri1', fleetRepoId: 'repo1' }) };
     const config: IVcsConfig = { encryptionKey: 'k1', defaultPollingIntervalMs: 300000, githubApiUrl: '', gitlabApiUrl: '' };
     const loader = { forContext: vi.fn().mockResolvedValue({ id: 'a1' }) };
     const apply = vi.fn().mockResolvedValue({ issuesSynced: 1 });
     const manual = { startPrExtractions: vi.fn(), syncPr: vi.fn(), prepareSyncPr: vi.fn(), syncIssue: vi.fn().mockResolvedValue({ issuesSynced: 1 }), syncAll: vi.fn().mockResolvedValue({ issuesSynced: 1 }), prepareSyncIssue: vi.fn().mockResolvedValue(apply), prepareSyncAll: vi.fn().mockResolvedValue(apply) };
-    new VcsRouteCommands(registry, service as unknown as VcsConnectionService, loader as unknown as ActorPrincipalLoader, config, manual as unknown as VcsManualSync).onModuleInit();
+    new VcsRouteCommands(
+      registry,
+      service as unknown as VcsConnectionService,
+      loader as unknown as ActorPrincipalLoader,
+      config,
+      manual as unknown as VcsManualSync,
+      repoImports as unknown as VcsRepoImportService,
+    ).onModuleInit();
     const command = registry.get('vcs.connection.test', VCS_ROUTE_VARIANTS.test);
     if (!command) throw new Error('Missing test command');
-    return { registry, service, config, loader, command, manual, apply, secret };
+    return { registry, service, repoImports, config, loader, command, manual, apply, secret };
   }
   it.each([['vcs.sync.issue', 'rest:vcs.sync-issue'], ['vcs.sync.all', 'rest:vcs.sync-all']])('AC-9: registers prepared %s / %s', (key, variant) => {
     const { registry } = build();
@@ -225,6 +234,53 @@ describe('VcsRouteCommands', () => {
     if (!command) throw new Error('Missing rotate command');
 
     for (const value of [null, [], {}, { slug: 's', projectId: 'p1' }, { slug: 's', projectId: 'p1', connectionId: '' }]) {
+      expect(() => command.parse(value)).toThrow(ValidationAppException);
+    }
+  });
+
+  it('US-006: registers the per-repo create variant beside the legacy create, without a redeem', () => {
+    const { registry } = build();
+
+    const command = registry.get('vcs.connection.create', VCS_ROUTE_VARIANTS.repoImportCreate);
+
+    expect(VCS_ROUTE_VARIANTS.repoImportCreate).toBe('rest:vcs.repo-import.create');
+    expect(command).toMatchObject({ key: 'vcs.connection.create', variant: 'rest:vcs.repo-import.create' });
+    expect(command?.redeem).toBeUndefined();
+    // The legacy create keeps its own command, so a per-repo request never runs the token write.
+    expect(registry.get('vcs.connection.create', VCS_ROUTE_VARIANTS.create)).toBeDefined();
+  });
+
+  it('US-006: the per-repo create runs the repo-import service with the parsed settings', async () => {
+    const { registry, repoImports } = build();
+    const command = registry.get('vcs.connection.create', VCS_ROUTE_VARIANTS.repoImportCreate);
+    if (!command) throw new Error('Missing repo-import create command');
+
+    const input = command.parse({
+      slug: 's', projectId: 'p1', repoId: 'repo1',
+      settings: { syncMode: 'off', pollingIntervalMs: 60000, allowedAuthors: ['alice'], token: 'discard' },
+    });
+
+    // `whitelist` drops the field the DTO does not declare.
+    expect(input).toEqual({
+      slug: 's', projectId: 'p1', repoId: 'repo1',
+      settings: { syncMode: 'off', pollingIntervalMs: 60000, allowedAuthors: ['alice'] },
+    });
+    expect(await command.execute(input)).toEqual({ id: 'ri1', fleetRepoId: 'repo1' });
+    expect(repoImports.create).toHaveBeenCalledExactlyOnceWith('p1', 'repo1', input.settings);
+  });
+
+  it('US-006: an empty body parses as empty settings, and an out-of-bounds one is refused', () => {
+    const { registry } = build();
+    const command = registry.get('vcs.connection.create', VCS_ROUTE_VARIANTS.repoImportCreate);
+    if (!command) throw new Error('Missing repo-import create command');
+
+    expect(command.parse({ slug: 's', projectId: 'p1', repoId: 'repo1' })).toEqual({
+      slug: 's', projectId: 'p1', repoId: 'repo1', settings: {},
+    });
+    for (const settings of [{ syncMode: 'webhook' }, { pollingIntervalMs: 59999 }, { pollingIntervalMs: 86400001 }]) {
+      expect(() => command.parse({ slug: 's', projectId: 'p1', repoId: 'repo1', settings })).toThrow(ValidationAppException);
+    }
+    for (const value of [null, {}, { slug: 's', projectId: 'p1' }]) {
       expect(() => command.parse(value)).toThrow(ValidationAppException);
     }
   });

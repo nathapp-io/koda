@@ -19,13 +19,18 @@ import {
 } from './dto/vcs-connection-response.dto';
 import { SyncResultDto } from './dto/sync-result.dto';
 import { TestConnectionResultDto } from './dto/test-connection-result.dto';
+import { RepoImportSettingsDto, type RepoImportDto } from './dto/repo-import.dto';
+import { VcsRepoImportService } from './vcs-repo-import.service';
 
-export const VCS_ROUTE_VARIANTS = { create: 'rest:vcs.create', update: 'rest:vcs.update', delete: 'rest:vcs.delete', test: 'rest:vcs.test', rotateWebhookSecret: 'rest:vcs.rotate-webhook-secret', syncIssue: 'rest:vcs.sync-issue', syncAll: 'rest:vcs.sync-all', syncPr: 'rest:vcs.sync-pr' } as const;
+export const VCS_ROUTE_VARIANTS = { create: 'rest:vcs.create', update: 'rest:vcs.update', delete: 'rest:vcs.delete', test: 'rest:vcs.test', rotateWebhookSecret: 'rest:vcs.rotate-webhook-secret', syncIssue: 'rest:vcs.sync-issue', syncAll: 'rest:vcs.sync-all', syncPr: 'rest:vcs.sync-pr', repoImportCreate: 'rest:vcs.repo-import.create' } as const;
 
 /** What a gated update/rotate call pins: the connection the handler read before the gate. */
 interface ConnectionPinned { slug: string; projectId: string; connectionId: string }
 
 interface UpdateVcsInput extends ConnectionPinned { patch: UpdateVcsConnectionDto }
+
+/** US-006: the repo-bound record a per-repo create writes, and the settings it carries. */
+interface RepoImportCreateInput { slug: string; projectId: string; repoId: string; settings: RepoImportSettingsDto }
 
 @Injectable()
 export class VcsRouteCommands implements OnModuleInit {
@@ -35,6 +40,7 @@ export class VcsRouteCommands implements OnModuleInit {
     private readonly loader: ActorPrincipalLoader,
     @Inject(VCS_CFG) private readonly vcsConfig: IVcsConfig,
     private readonly manualSync: VcsManualSync,
+    private readonly repoImports: VcsRepoImportService,
   ) {}
 
   onModuleInit(): void {
@@ -131,6 +137,17 @@ export class VcsRouteCommands implements OnModuleInit {
         await this.vcs.delete(input.projectId);
         return null;
       },
+    }, this.loader));
+    // US-006: the per-repo create stores no secret, so it carries no `redeem`: an approved request
+    // executes this command, which re-checks the repo and the absent record inside the execution.
+    this.commands.register(routeCommand<RepoImportCreateInput, RepoImportDto>({
+      key: 'vcs.connection.create', variant: VCS_ROUTE_VARIANTS.repoImportCreate,
+      parse: (input) => {
+        const { slug, projectId, repoId } = parseRouteInput(input, ['slug', 'projectId', 'repoId']);
+        const source = input as Record<string, unknown>;
+        return { slug, projectId, repoId, settings: parseBody(RepoImportSettingsDto, source.settings ?? {}) };
+      },
+      run: (_principal, input) => this.repoImports.create(input.projectId, input.repoId, input.settings),
     }, this.loader));
     this.commands.register(routeCommand<{ projectId: string }, TestConnectionResultDto>({
       key: 'vcs.connection.test', variant: VCS_ROUTE_VARIANTS.test,

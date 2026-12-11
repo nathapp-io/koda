@@ -21,13 +21,15 @@ import { VCS_REPOSITORY } from './domain/vcs.repository';
 import { OutboxModule } from '../outbox/outbox.module';
 import { WebhookSecurityModule } from '../webhook-security/webhook-security.module';
 import { GitBrokerModule } from '../fleet/git-broker/git-broker.module';
+import { VcsRepoImportController } from './vcs-repo-import.controller';
+import { VcsRepoImportService } from './vcs-repo-import.service';
 
 @Module({
   // US-003: the credential resolver picks a forge client per connection, so it injects the App client and
   // the repo credential store from GitBrokerModule. GitBrokerModule imports nothing from this module
   // (its providers only `import type` from `vcs/`), so the edge runs one way and needs no `forwardRef`.
   imports: [ApprovalEngineModule, AuthRepositoryModule, ScheduleModule.forRoot(), RagModule, OutboxModule, ProjectsModule, WebhookSecurityModule, GitBrokerModule],
-  controllers: [VcsController, VcsWebhookController],
+  controllers: [VcsController, VcsWebhookController, VcsRepoImportController],
   providers: [
     VcsRouteCommands,
     VcsManualSync,
@@ -40,6 +42,8 @@ import { GitBrokerModule } from '../fleet/git-broker/git-broker.module';
     VcsPrSyncService,
     VcsLinkExtractorService,
     VcsCredentialResolver,
+    // US-006: the per-repo issue-import records.
+    VcsRepoImportService,
     // Review P2 remainder (US-002): a soft-deleted project's VCS polling stops.
     VcsProjectDeletionListener,
   ],
