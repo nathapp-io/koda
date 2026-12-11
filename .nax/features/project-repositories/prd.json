@@ -3,7 +3,7 @@
   "feature": "project-repositories",
   "branchName": "feat/project-repositories",
   "createdAt": "2026-12-11T07:22:54.966Z",
-  "updatedAt": "2026-12-11T08:16:19.165Z",
+  "updatedAt": "2026-12-11T08:30:56.288Z",
   "userStories": [
     {
       "id": "US-001",
@@ -261,14 +261,17 @@
       "dependencies": [
         "US-003"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The new table/composable and additive navigation entries reuse established Nuxt, permissions, pagination and dialog-event patterns without a new backend abstraction; separate project read and global create checks require the security TDD override."
+        "reasoning": "The new table/composable and additive navigation entries reuse established Nuxt, permissions, pagination and dialog-event patterns without a new backend abstraction; separate project read and global create checks require the security TDD override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/layouts/default.vue",
@@ -299,7 +302,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "9978b676da9955f0fe2bf1984a5bf198693a53fb"
     },
     {
       "id": "US-005",
