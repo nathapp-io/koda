@@ -1070,6 +1070,7 @@
       "roleLabel": "{project} 的角色",
       "rolePlaceholder": "选择角色",
       "pending": "新账号正在等待审批。其密钥会展示给完成该请求的人。",
+      "recovered": "该账号在对话框关闭前已创建，密钥当时未显示。请现在复制——密钥不会再显示。",
       "grantFailed": "无法添加到 {project}：{message}",
       "grantPending": "添加到 {project} 需要等待审批"
     },

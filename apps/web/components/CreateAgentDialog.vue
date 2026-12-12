@@ -100,6 +100,9 @@
       </div>
 
       <div v-if="step === 'key' && apiKey" data-testid="create-agent-key-step" class="space-y-4">
+        <p v-if="restoredKey" data-testid="create-agent-key-recovered" class="rounded-md border border-border bg-muted p-2 text-sm">
+          {{ t('agents.create.recovered') }}
+        </p>
         <div class="flex gap-2">
           <Input data-testid="create-agent-api-key" :value="apiKey" readonly class="flex-1 font-mono text-sm" />
           <Button data-testid="create-agent-copy-key" @click="copyToClipboard">{{ copyButtonText }}</Button>
@@ -235,6 +238,23 @@ const creating = ref(false)
  */
 let attempt = 0
 
+/** A created account whose one-time key arrived while no attempt was on screen to show it. */
+interface UnclaimedKey {
+  apiKey: string
+  agentSlug: string
+  grants: GrantResult[]
+}
+
+/**
+ * Keys nobody has seen yet. A parent can close the dialog while the create and its grants are still
+ * outstanding; the account and its grants exist either way and the key is shown exactly once, so the
+ * abandoned outcome is kept here — apart from the current attempt — instead of being dropped, and is
+ * offered again when the dialog is open and idle. Only Done on it retires it.
+ */
+const unclaimedKeys = ref<UnclaimedKey[]>([])
+/** The kept outcome currently shown on the Key step, so Done can retire exactly that one. */
+const restoredKey = ref<UnclaimedKey | null>(null)
+
 // Track if slug was manually edited (to preserve user changes).
 //
 // We derive this rather than wire a watcher to the slug ref so the flag only
@@ -347,9 +367,11 @@ watch(() => values.name, (name) => {
   }
 })
 
-// Closing the dialog drops everything the previous attempt held.
+// Closing the dialog drops everything the previous attempt held — except the keys of accounts whose
+// answer had not arrived yet: those are kept apart and offered again on the next opening.
 watch(() => props.open, (isOpen) => {
-  if (!isOpen) resetStep()
+  if (isOpen) offerUnclaimedKey()
+  else resetStep()
 })
 
 function resetStep() {
@@ -363,12 +385,50 @@ function resetStep() {
   apiKey.value = null
   agentSlug.value = null
   grantResults.value = []
+  restoredKey.value = null
   copiedSnippet.value = null
   pendingOutcome.value = false
   projects.value = []
   choicesLoaded.value = false
   choicesRequested = false
   resetForm()
+}
+
+/**
+ * Keeps the key of an account whose attempt nobody is looking at any more, and offers it straight
+ * away if the dialog is open and free. Returning the key is the whole point: the account and its
+ * grants exist whether or not the dialog stayed open.
+ */
+function keepUnclaimedKey(outcome: UnclaimedKey): void {
+  unclaimedKeys.value = [...unclaimedKeys.value, outcome]
+  offerUnclaimedKey()
+}
+
+/**
+ * Shows the most recently kept key on the Key step. Refused while the dialog is closed (nothing is
+ * shown or polled then), while a create is outstanding, and while a key or a pending request already
+ * owns the steps: an attempt made after the abandoned one always wins the screen. It also refuses
+ * while the Name step already holds text — a person typing a new account keeps the screen, and the
+ * kept key waits for the next opening instead.
+ */
+function offerUnclaimedKey(): void {
+  if (!props.open || creating.value || pendingOutcome.value || step.value === 'key') return
+  if (String(values.name ?? '').length > 0) return
+  const latest = unclaimedKeys.value[unclaimedKeys.value.length - 1]
+  if (latest === undefined) return
+  restoredKey.value = latest
+  apiKey.value = latest.apiKey
+  agentSlug.value = latest.agentSlug
+  grantResults.value = latest.grants
+  step.value = 'key'
+}
+
+/** Done on a kept key acknowledges it: it is not offered again from the next opening. */
+function retireRestoredKey(): void {
+  const restored = restoredKey.value
+  if (restored === null) return
+  restoredKey.value = null
+  unclaimedKeys.value = unclaimedKeys.value.filter((key) => key !== restored)
 }
 
 function deriveSlug(name: string): string {
@@ -465,8 +525,14 @@ async function createAccount(name: string, slug: string): Promise<void> {
       grants: grants.value.map(({ projectId, roleKey }) => ({ projectId, roleKey })),
     })
     // The attempt was abandoned while the write was open: its key belongs to no visible attempt and
-    // must neither fill the Key step nor restart the sign-in check.
-    if (!isCurrent()) return
+    // must neither fill the Key step nor restart the sign-in check by itself. It is still the only
+    // copy of that account's key, so it is kept for the next time the dialog is open and idle.
+    if (!isCurrent()) {
+      if (outcome.kind === 'created') {
+        keepUnclaimedKey({ apiKey: outcome.apiKey, agentSlug: outcome.agent.slug, grants: outcome.grants })
+      }
+      return
+    }
     if (outcome.kind === 'pending') {
       pendingOutcome.value = true
       return
@@ -529,7 +595,10 @@ async function copySnippet(id: SnippetId): Promise<void> {
  * closes the dialog, and its refresh is harmless for a pending request — nothing was created yet.
  */
 function handleDone() {
-  // The sign-in check watches this account only: Done ends it before the step is reset.
+  // A key recovered from an abandoned attempt is acknowledged here, so the next opening starts a new
+  // account instead of showing it again. The sign-in check watches this account only: Done ends it
+  // before the step is reset.
+  retireRestoredKey()
   stopSignIn()
   emit('created')
   emit('update:open', false)

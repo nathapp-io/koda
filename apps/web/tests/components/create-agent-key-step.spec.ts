@@ -98,6 +98,14 @@ const createdAnswer = (grants: unknown[] = []) => ({
   grants,
 })
 
+/** A created answer for a named account, so two abandoned attempts stay distinguishable. */
+const answerFor = (apiKey: string, slug: string) => ({
+  kind: 'created',
+  apiKey,
+  agent: { id: `a-${slug}`, slug, name: slug },
+  grants: [],
+})
+
 interface Options {
   keys: string[]
   create?: jest.Mock
@@ -557,6 +565,15 @@ function requestDialogClose(app: Mounted, open: boolean): void {
   handler(open)
 }
 
+/** The Key step's Done: the one control that acknowledges a shown key. */
+async function clickDone(m: Mount): Promise<void> {
+  const done = m.app.find('[data-stub="button"]', byId(m.app, 'create-agent-key-step'))
+    .find((node) => m.app.textOf(node) === enI18n().t('common.done'))
+  expect(done).toBeDefined()
+  call(done as FakeNode, 'onClick')
+  await flush()
+}
+
 describe('an outstanding create owns the dialog until its key is shown', () => {
   test('Cancel cannot dismiss it while the create is open, and the key still arrives', async () => {
     const { create, queue } = deferredCreate()
@@ -581,7 +598,7 @@ describe('an outstanding create owns the dialog until its key is shown', () => {
     expect(m.app.emitted('update:open')).toEqual([])
   })
 
-  test('a close the parent forces anyway drops the late answer and starts no poll', async () => {
+  test('a key whose dialog was closed before it arrived is handed over on the next opening', async () => {
     const { create, queue } = deferredCreate()
     const m = mountDialog({ keys: AGENT_READ, create })
     await reachProjectsStep(m)
@@ -593,15 +610,134 @@ describe('an outstanding create owns the dialog until its key is shown', () => {
     queue[0].resolve(createdAnswer())
     await flush()
 
+    // Nothing is shown and nothing is polled while the dialog is closed.
     expect(allById(m.app, 'create-agent-key-step')).toHaveLength(0)
     expect(allById(m.app, 'create-agent-api-key')).toHaveLength(0)
+    await tick(FIRST_SIGN_IN_POLL_MS * 3)
+    expect(agentReads(m.api)).toEqual([])
 
-    // Reopened, nothing polls the abandoned account's slug even after the first interval.
+    // Reopened, the key the close swallowed is offered instead of lost — and only then polled.
     m.app.setProps({ open: true })
     await flush()
-    await tick(FIRST_SIGN_IN_POLL_MS * 3)
 
+    expect(byId(m.app, 'create-agent-api-key').props.value).toBe(API_KEY)
+    expect(rawText(byId(m.app, 'create-agent-key-recovered'))).toBe(enI18n().t('agents.create.recovered'))
     expect(agentReads(m.api)).toEqual([])
+
+    await tick(FIRST_SIGN_IN_POLL_MS)
+
+    expect(agentReads(m.api)).toEqual(['/agents/bot'])
+  })
+
+  test('Done acknowledges a recovered key, so the next opening starts a new account', async () => {
+    const { create, queue } = deferredCreate()
+    const m = mountDialog({ keys: AGENT_READ, create })
+    await reachProjectsStep(m)
+    await startSubmit(m)
+    m.app.setProps({ open: false })
+    await flush()
+    queue[0].resolve(createdAnswer())
+    await flush()
+    m.app.setProps({ open: true })
+    await flush()
+    expect(byId(m.app, 'create-agent-api-key').props.value).toBe(API_KEY)
+
+    await clickDone(m)
+
+    expect(m.app.emitted('created')).toHaveLength(1)
+    m.app.setProps({ open: false })
+    await flush()
+    m.app.setProps({ open: true })
+    await flush()
+
+    // The acknowledged key is not offered a second time: the dialog is back at the Name step.
+    expect(allById(m.app, 'create-agent-key-step')).toHaveLength(0)
+    expect(form(m.app).props['data-step']).toBe('name')
+    // Acknowledged means the poll for it is over too.
+    await tick(FIRST_SIGN_IN_POLL_MS * 3)
+    expect(agentReads(m.api)).toEqual([])
+  })
+
+  test('two abandoned keys are both kept: the latest shows first and the older follows after Done', async () => {
+    const { create, queue } = deferredCreate()
+    const m = mountDialog({ keys: AGENT_READ, create })
+
+    // Attempt 1 is abandoned by a forced close, then attempt 2 the same way.
+    await reachProjectsStep(m)
+    await startSubmit(m)
+    m.app.setProps({ open: false })
+    await flush()
+    m.app.setProps({ open: true })
+    await flush()
+    await reachProjectsStep(m)
+    await startSubmit(m)
+    m.app.setProps({ open: false })
+    await flush()
+    expect(create).toHaveBeenCalledTimes(2)
+
+    queue[0].resolve(answerFor('koda_key_one', 'one'))
+    await flush()
+    queue[1].resolve(answerFor('koda_key_two', 'two'))
+    await flush()
+
+    // Nothing was written while closed; the latest key arrives first on reopening.
+    m.app.setProps({ open: true })
+    await flush()
+    expect(byId(m.app, 'create-agent-api-key').props.value).toBe('koda_key_two')
+
+    await clickDone(m)
+    m.app.setProps({ open: false })
+    await flush()
+    m.app.setProps({ open: true })
+    await flush()
+
+    // The earlier account's key was kept as well, so it is still recoverable.
+    expect(byId(m.app, 'create-agent-api-key').props.value).toBe('koda_key_one')
+  })
+
+  test('a key that arrives after the reopen is shown at once, without waiting for another opening', async () => {
+    const { create, queue } = deferredCreate()
+    const m = mountDialog({ keys: AGENT_READ, create })
+    await reachProjectsStep(m)
+    await startSubmit(m)
+    m.app.setProps({ open: false })
+    await flush()
+    m.app.setProps({ open: true })
+    await flush()
+    expect(allById(m.app, 'create-agent-key-step')).toHaveLength(0)
+
+    // The write was still outstanding when the dialog came back: its answer owns the screen now.
+    queue[0].resolve(createdAnswer())
+    await flush()
+
+    expect(byId(m.app, 'create-agent-api-key').props.value).toBe(API_KEY)
+    expect(allById(m.app, 'create-agent-key-recovered')).toHaveLength(1)
+  })
+
+  test('a key that arrives while a new name is being typed is kept, not pushed over the form', async () => {
+    const { create, queue } = deferredCreate()
+    const m = mountDialog({ keys: AGENT_READ, create })
+    await reachProjectsStep(m)
+    await startSubmit(m)
+    m.app.setProps({ open: false })
+    await flush()
+    m.app.setProps({ open: true })
+    await flush()
+    const inputs = m.app.find('input', form(m.app))
+    call(inputs[0] as FakeNode, 'onInput', { target: { value: 'Second' } })
+    await flush()
+
+    queue[0].resolve(createdAnswer())
+    await flush()
+
+    // The form is untouched, and the kept key is still there for the next opening.
+    expect(allById(m.app, 'create-agent-key-step')).toHaveLength(0)
+    expect(form(m.app).props['data-step']).toBe('name')
+    m.app.setProps({ open: false })
+    await flush()
+    m.app.setProps({ open: true })
+    await flush()
+    expect(byId(m.app, 'create-agent-api-key').props.value).toBe(API_KEY)
   })
 
   test('an old answer cannot overwrite the key a newer attempt returned', async () => {

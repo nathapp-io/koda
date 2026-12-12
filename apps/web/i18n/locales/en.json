@@ -1070,6 +1070,7 @@
       "roleLabel": "Role for {project}",
       "rolePlaceholder": "Select a role",
       "pending": "The new account waits for approval. Its key is shown to whoever completes the request.",
+      "recovered": "This account was created before the dialog closed, so its key was never shown. Copy it now — it is not shown again.",
       "grantFailed": "Could not add to {project}: {message}",
       "grantPending": "Adding to {project} waits for approval"
     },
