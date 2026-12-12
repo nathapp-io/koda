@@ -3,19 +3,24 @@ import { computed } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
-import { providerCredentialNameSchema, providerKeySchema } from '~/lib/provider-credentials'
+import { inactiveFieldText, providerCredentialNameSchema, providerKeySchema } from '~/lib/provider-credentials'
 
 interface RepoOption { value: string; label: string }
 defineProps<{ providers: string[]; repositories: RepoOption[]; busy: boolean }>()
 const emit = defineEmits<{ submit: [input: { providerId: string; name: string; key: string; repoId?: string }] }>()
 const { t } = useI18n()
 const schema = computed(() => toTypedSchema(z.object({
-  scope: z.enum(['PROJECT', 'REPO']), repoId: z.string(), provider: z.string().min(1, t('fleet.providerKeys.validation.invalid')),
+  scope: z.enum(['PROJECT', 'REPO']), repoId: inactiveFieldText(), provider: z.string().min(1, t('fleet.providerKeys.validation.invalid')),
   name: providerCredentialNameSchema(t), key: providerKeySchema(t),
 }).superRefine((form, ctx) => {
   if (form.scope === 'REPO' && !form.repoId) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['repoId'], message: t('fleet.providerKeys.validation.repoRequired') })
 })))
-const { handleSubmit, values, setFieldValue } = useForm({ validationSchema: schema, initialValues: { scope: 'PROJECT', repoId: '', provider: '', name: '', key: '' } })
+const { handleSubmit, values, setFieldValue } = useForm({
+  validationSchema: schema,
+  initialValues: { scope: 'PROJECT', repoId: '', provider: '', name: '', key: '' },
+  // The repository chooser unmounts on the way back to the project scope; keep what it held (B1).
+  keepValuesOnUnmount: true,
+})
 const scope = computed(() => values.scope)
 function chooseScope(next: 'PROJECT' | 'REPO') { setFieldValue('scope', next) }
 const submit = handleSubmit(form => emit('submit', { providerId: form.provider, name: form.name, key: form.key, ...(form.scope === 'REPO' ? { repoId: form.repoId } : {}) }))

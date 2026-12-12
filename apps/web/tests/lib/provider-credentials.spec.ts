@@ -54,4 +54,21 @@ describe('modelKeyFormSchema', () => {
     expect(issues(form({ name: '', key: 'short' })).map(issue => issue.message))
       .toEqual(['fleet.providerKeys.validation.nameLength', 'fleet.providerKeys.validation.keyLength'])
   })
+
+  /**
+   * B1: a conditional `FormField` unmounts when its choice stops holding and vee-validate drops the
+   * unmounted field's value. Neither inactive field may then be read as a missing required value.
+   */
+  test('a form whose inactive fields are absent still passes', () => {
+    const values: Record<string, string> = form()
+    delete values.repoId
+    delete values.providerOtherId
+    expect(issues(values)).toEqual([])
+  })
+
+  test('a REPO key whose repository field is absent is still refused', () => {
+    const values: Record<string, string> = form({ scope: 'REPO' })
+    delete values.repoId
+    expect(issues(values)).toEqual([{ path: 'repoId', message: 'fleet.providerKeys.validation.repoRequired' }])
+  })
 })

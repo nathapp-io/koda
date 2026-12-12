@@ -121,6 +121,8 @@ function report(err: unknown) { toast.error(extractApiError(err)) }
 const { handleSubmit, values, setFieldValue } = useForm({
   validationSchema: toTypedSchema(modelKeyFormSchema(t)),
   initialValues: { scope: 'PROJECT', repoId: '', provider: '', providerOtherId: '', name: '', key: '' },
+  // The repository and typed-id fields unmount when their choice stops holding; keep what they held (B1).
+  keepValuesOnUnmount: true,
 })
 const scope = computed(() => values.scope)
 const provider = computed(() => values.provider)

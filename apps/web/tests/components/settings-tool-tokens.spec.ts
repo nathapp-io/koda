@@ -49,6 +49,17 @@ describe('US-009 Tool tokens section', () => {
     set(app, 'tool-token-repo', 'r1'); set(app, 'tool-token-provider', 'mcp-github'); set(app, 'tool-token-name', 'GitHub token'); set(app, 'tool-token-secret', 'sk-live-0123456789abcdef'); await flush(); const form = node(app, 'tool-token-add-form'); await (form?.props.onSubmit as (event: { preventDefault: () => void }) => Promise<void>)({ preventDefault: () => undefined }); await flush()
     expect(post).toHaveBeenCalledWith('/projects/acme/provider-credentials', { providerId: 'mcp-github', name: 'GitHub token', key: 'sk-live-0123456789abcdef', repoId: 'r1' }); app.unmount()
   })
+  test('AC-5b: switching Repository back to Project still submits the tool token', async () => {
+    const { app, post } = setup({ servers: [{ serverId: 'docs', tokenHeader: 'Authorization' }] }); await flush()
+    // The repository field unmounts on the way back to the project scope; its dropped value must not block the submit.
+    ;(node(app, 'tool-token-scope-repo')?.props.onClick as () => void)(); await flush()
+    set(app, 'tool-token-repo', 'r1'); await flush()
+    ;(node(app, 'tool-token-scope-project')?.props.onClick as () => void)(); await flush()
+    expect(node(app, 'tool-token-repo')).toBeUndefined()
+    set(app, 'tool-token-provider', 'mcp-docs'); set(app, 'tool-token-name', 'Docs token'); set(app, 'tool-token-secret', 'sk-live-0123456789abcdef'); await flush()
+    const form = node(app, 'tool-token-add-form'); await (form?.props.onSubmit as (event: { preventDefault: () => void }) => Promise<void>)({ preventDefault: () => undefined }); await flush()
+    expect(post).toHaveBeenCalledWith('/projects/acme/provider-credentials', { providerId: 'mcp-docs', name: 'Docs token', key: 'sk-live-0123456789abcdef' }); app.unmount()
+  })
   test('AC-6: create permission gates the tool add form', async () => {
     const denied = setup({ keys: ['project.credential.read'] }); await flush(); expect(node(denied.app, 'tool-token-add-form')).toBeUndefined(); denied.app.unmount()
     const allowed = setup(); await flush(); expect(node(allowed.app, 'tool-token-add-form')).toBeDefined(); allowed.app.unmount()

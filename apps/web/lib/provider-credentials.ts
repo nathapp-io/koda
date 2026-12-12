@@ -60,6 +60,16 @@ export function providerCredentialFormSchema(t: Translate) {
 export const OTHER_PROVIDER = '__other__'
 
 /**
+ * The inactive value of a field that only exists while another choice holds, such as the repository
+ * of a REPO-scoped key. A conditional `FormField` unmounts when its condition stops holding and
+ * vee-validate drops an unmounted field's value, so the field can arrive at validation as `absent`
+ * — with a plain `z.string()` that reads as a missing required value on a field nobody can see, and
+ * an otherwise complete form stops submitting (B1). An inactive field therefore defaults to the
+ * empty string, and the form's `superRefine` is what requires it, only while the field is shown.
+ */
+export const inactiveFieldText = () => z.string().default('')
+
+/**
  * The project Model keys add form (US-008): a scope, a provider picked from the project's provider
  * list or typed, the display name and the key.
  *
@@ -70,9 +80,9 @@ export const OTHER_PROVIDER = '__other__'
 export function modelKeyFormSchema(t: Translate) {
   return z.object({
     scope: z.enum(['PROJECT', 'REPO']),
-    repoId: z.string(),
+    repoId: inactiveFieldText(),
     provider: z.string().min(1, t('fleet.providerKeys.validation.invalid')),
-    providerOtherId: z.string(),
+    providerOtherId: inactiveFieldText(),
     name: providerCredentialNameSchema(t),
     key: providerKeySchema(t),
   }).superRefine((values, ctx) => {

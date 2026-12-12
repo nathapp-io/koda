@@ -254,6 +254,55 @@ describe('US-008 the add form (AC-8, AC-9, AC-10, AC-11, AC-12, AC-13)', () => {
     app.unmount()
   })
 
+  /**
+   * B1: a conditional field unmounts when its condition stops holding, and vee-validate drops an
+   * unmounted field's value. The schema must not then refuse the submit over a field nobody can see.
+   */
+  test('AC-8b: switching Repository back to Project still submits the model key', async () => {
+    const { app, post } = mountCard({ providers: ['openai'] })
+    await flush()
+
+    await (node(app, 'provider-key-scope-repo')?.props.onClick as () => void)()
+    await flush()
+    setValue(app, 'model-key-repo', 'r1')
+    await flush()
+    await (node(app, 'provider-key-scope-project')?.props.onClick as () => void)()
+    await flush()
+    // The repository field is gone, so whatever it held must not keep the form from submitting.
+    expect(node(app, 'model-key-repo')).toBeUndefined()
+
+    await fillAddForm(app, { provider: 'openai', name: 'Team key', key: 'sk-live-0123456789abcdef' })
+    await flush()
+    await submitForm(app)
+    await flush()
+
+    expect(post).toHaveBeenCalledWith(CREDENTIALS, { providerId: 'openai', name: 'Team key', key: 'sk-live-0123456789abcdef' })
+    app.unmount()
+  })
+
+  test('AC-8c: switching Other back to a listed provider still submits the model key', async () => {
+    const { app, post } = mountCard({ providers: ['openai'] })
+    await flush()
+
+    setValue(app, 'model-key-provider', '__other__')
+    await flush()
+    // Deliberately not a provider id: left over from Other, it must not be validated at all once it is hidden.
+    setValue(app, 'model-key-provider-other', 'My-Provider')
+    await flush()
+    setValue(app, 'model-key-provider', 'openai')
+    await flush()
+    expect(node(app, 'model-key-provider-other')).toBeUndefined()
+
+    setValue(app, 'provider-key-name', 'Team key')
+    setValue(app, 'provider-key-secret', 'sk-live-0123456789abcdef')
+    await flush()
+    await submitForm(app)
+    await flush()
+
+    expect(post).toHaveBeenCalledWith(CREDENTIALS, { providerId: 'openai', name: 'Team key', key: 'sk-live-0123456789abcdef' })
+    app.unmount()
+  })
+
   test('AC-12: every add-form field is wrapped in a FormItem with a FormLabel', async () => {
     const { app } = mountCard({ providers: ['openai'] })
     await flush()
