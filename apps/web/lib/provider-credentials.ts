@@ -52,3 +52,40 @@ export function providerCredentialFormSchema(t: Translate) {
     key: providerKeySchema(t),
   })
 }
+
+/**
+ * The project Model keys form's "type the provider id yourself" item. A sentinel rather than an empty
+ * value, so a provider the API did not report is always an explicit choice.
+ */
+export const OTHER_PROVIDER = '__other__'
+
+/**
+ * The project Model keys add form (US-008): a scope, a provider picked from the project's provider
+ * list or typed, the display name and the key.
+ *
+ * `provider` holds a listed provider id or `OTHER_PROVIDER`; a typed id is validated as a provider id
+ * and refused when it names a tool provider, because an `mcp-*` server or a search backend is a tool
+ * token (US-009's section), never a model key.
+ */
+export function modelKeyFormSchema(t: Translate) {
+  return z.object({
+    scope: z.enum(['PROJECT', 'REPO']),
+    repoId: z.string(),
+    provider: z.string().min(1, t('fleet.providerKeys.validation.invalid')),
+    providerOtherId: z.string(),
+    name: providerCredentialNameSchema(t),
+    key: providerKeySchema(t),
+  }).superRefine((values, ctx) => {
+    if (values.scope === 'REPO' && values.repoId === '') {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['repoId'], message: t('fleet.providerKeys.validation.repoRequired') })
+    }
+    if (values.provider !== OTHER_PROVIDER) return
+    if (!PROVIDER_ID_PATTERN.test(values.providerOtherId)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['providerOtherId'], message: t('fleet.providerKeys.validation.providerId') })
+      return
+    }
+    if (isToolProvider(values.providerOtherId)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['providerOtherId'], message: t('fleet.providerKeys.validation.toolProvider') })
+    }
+  })
+}

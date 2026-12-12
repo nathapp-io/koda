@@ -540,7 +540,7 @@
       "tab": "常规",
       "tabs": {
         "members": "成员",
-        "providerKeys": "提供商密钥",
+        "providerKeys": "密钥与令牌",
         "memory": "记忆"
       },
       "detailsTitle": "项目详情",
@@ -2326,6 +2326,16 @@
       "projectScope": "项目",
       "repoScope": "代码库",
       "addTitle": "添加提供商密钥",
+      "modelKeys": {
+        "title": "模型密钥",
+        "description": "可选。此处的密钥仅在已启用密钥库的运行器上、且仅在运行器没有该提供商可用登录时使用。",
+        "vaultOff": "目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。",
+        "scope": "范围",
+        "repository": "代码库",
+        "provider": "提供商",
+        "other": "其他",
+        "otherId": "提供商 ID"
+      },
       "repoPlaceholder": "选择代码库",
       "unknownRepo": "未知代码库",
       "providerId": "提供商 ID",
@@ -2385,7 +2395,8 @@
         "providerId": "请使用小写字母、数字、点、短横线或下划线（最多 48 个字符）。",
         "nameLength": "名称长度为 1 到 64 个字符。",
         "keyLength": "密钥长度为 16 到 8192 个字符。",
-        "keyWhitespace": "密钥不能包含空格。"
+        "keyWhitespace": "密钥不能包含空格。",
+        "toolProvider": "这是工具令牌，请在“工具令牌”中添加"
       },
       "toast": {
         "created": "提供商密钥已添加。",

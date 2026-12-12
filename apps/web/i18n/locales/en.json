@@ -540,7 +540,7 @@
       "tab": "General",
       "tabs": {
         "members": "Members",
-        "providerKeys": "Provider keys",
+        "providerKeys": "Keys & tokens",
         "memory": "Memory"
       },
       "detailsTitle": "Project details",
@@ -2326,6 +2326,16 @@
       "projectScope": "Project",
       "repoScope": "Repository",
       "addTitle": "Add provider key",
+      "modelKeys": {
+        "title": "Model keys",
+        "description": "Optional. A key here is used only on runners with the vault enabled, and only for a provider the runner has no working login for.",
+        "vaultOff": "No runner uses koda keys yet. Run `koda-runner vault enable` on a runner.",
+        "scope": "Scope",
+        "repository": "Repository",
+        "provider": "Provider",
+        "other": "Other",
+        "otherId": "Provider ID"
+      },
       "repoPlaceholder": "Choose a repository",
       "unknownRepo": "Unknown repository",
       "providerId": "Provider ID",
@@ -2385,7 +2395,8 @@
         "providerId": "Use lowercase letters, digits, dots, dashes or underscores (up to 48 characters).",
         "nameLength": "Enter a name of 1 to 64 characters.",
         "keyLength": "A key is 16 to 8192 characters.",
-        "keyWhitespace": "A key cannot contain spaces."
+        "keyWhitespace": "A key cannot contain spaces.",
+        "toolProvider": "This is a tool token; add it under Tool tokens"
       },
       "toast": {
         "created": "Provider key added.",

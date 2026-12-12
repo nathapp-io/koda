@@ -5,12 +5,22 @@ import { join } from 'node:path'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { Mounted } from '../helpers/mount-sfc'
 import { uiStubs, i18nStub, toastRecorder } from '../helpers/fleet-harness'
+import { veeFormStubs, submitForm } from '../helpers/vee-form-harness'
 import * as apiModule from '../../composables/useApi'
 import { projectPermissionsStub } from '../helpers/permission-nav'
 
 const cardFile = webFile('components', 'SettingsProviderKeysCard.vue')
 const row = (overrides: Record<string, unknown> = {}) => ({ id: 'c1', scope: 'PROJECT', repoId: null, providerId: 'openrouter', name: 'Main', last4: '1234', fingerprint: 'abcdef012345', disabled: false, ...overrides })
-const get = jest.fn(async (path: string): Promise<unknown> => path.endsWith('/fleet/repos') ? { records: [{ id: 'r1', owner: 'acme', name: 'app' }] } : { records: [row(), row({ id: 'c2', scope: 'REPO', repoId: 'r1', name: 'Repo key' })] })
+/**
+ * US-008: the card also reads the project's providers, and answers it empty here — every add in this
+ * spec picks Other and types the provider id, which is the flow a project with no discovered provider has.
+ */
+const modelProviders = { providers: [], vaultRunners: 1, modelAvailable: true }
+const defaultGet = async (path: string): Promise<unknown> =>
+  path.endsWith('/fleet/model-providers') ? modelProviders
+    : path.endsWith('/fleet/repos') ? { records: [{ id: 'r1', owner: 'acme', name: 'app' }] }
+      : { records: [row(), row({ id: 'c2', scope: 'REPO', repoId: 'r1', name: 'Repo key' })] }
+const get = jest.fn(defaultGet)
 const post = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => row())
 const patch = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => row())
 const remove = jest.fn(async (_path: string): Promise<unknown> => ({}))
@@ -18,11 +28,25 @@ const toast = toastRecorder()
 const confirm = jest.fn(async () => false)
 async function flush() { for (let i = 0; i < 5; i++) await nextTick(); await new Promise(resolve => setTimeout(resolve, 0)); await nextTick() }
 async function mountCard(keys: readonly string[] = ['project.credential.read', 'project.credential.create']): Promise<Mounted> {
-  const app = mountSfc(cardFile, { props: { slug: 'web' }, components: uiStubs, alias: { '~/composables/useApi': apiModule }, globals: { useApi: () => ({ $api: { get, post, patch, delete: remove } }), useI18n: () => i18nStub(), useAppToast: () => toast, useProjectPermissions: () => projectPermissionsStub(keys), useConfirm: () => ({ confirm }) } })
+  const app = mountSfc(cardFile, { props: { slug: 'web' }, components: { ...uiStubs, ...veeFormStubs() }, alias: { '~/composables/useApi': apiModule }, globals: { useApi: () => ({ $api: { get, post, patch, delete: remove } }), useI18n: () => i18nStub(), useAppToast: () => toast, useProjectPermissions: () => projectPermissionsStub(keys), useConfirm: () => ({ confirm }) } })
   await flush(); return app
 }
 const node = (app: Mounted, id: string) => app.find(`[data-testid="${id}"]`)[0]
-afterEach(() => { get.mockReset().mockImplementation(async (path: string): Promise<unknown> => path.endsWith('/fleet/repos') ? { records: [{ id: 'r1', owner: 'acme', name: 'app' }] } : { records: [row(), row({ id: 'c2', scope: 'REPO', repoId: 'r1', name: 'Repo key' })] }); post.mockReset().mockImplementation(async (_path: string, _body?: unknown): Promise<unknown> => row()); patch.mockReset().mockImplementation(async (_path: string, _body?: unknown): Promise<unknown> => row()); remove.mockReset().mockImplementation(async (_path: string): Promise<unknown> => ({})); toast.errors.length = 0; confirm.mockReset().mockResolvedValue(false) })
+/**
+ * US-008: the add form is a provider list. A project with no discovered provider picks Other and types
+ * the id, so these interactions drive the select and then the typed field.
+ */
+function setFieldValue(app: Mounted, id: string, value: string): void {
+  const field = node(app, id)
+  if (!field) throw new Error(`no "${id}" in: ${app.text()}`)
+  ;(field.props['onUpdate:modelValue'] as (next: string) => void)(value)
+}
+async function chooseTypedProvider(app: Mounted, providerId: string): Promise<void> {
+  setFieldValue(app, 'model-key-provider', '__other__')
+  await flush()
+  setFieldValue(app, 'model-key-provider-other', providerId)
+}
+afterEach(() => { get.mockReset().mockImplementation(defaultGet); post.mockReset().mockImplementation(async (_path: string, _body?: unknown): Promise<unknown> => row()); patch.mockReset().mockImplementation(async (_path: string, _body?: unknown): Promise<unknown> => row()); remove.mockReset().mockImplementation(async (_path: string): Promise<unknown> => ({})); toast.errors.length = 0; confirm.mockReset().mockResolvedValue(false) })
 
 /**
  * web-ssr-data-loading US-002 (R2-15): the card shows its loading text until its first load settles,
@@ -93,11 +117,12 @@ describe('US-013 SettingsProviderKeysCard', () => {
   })
   test('AC-2: project add sends the expected payload without repoId', async () => {
     const app = await mountCard()
-    for (const [id, value] of [['provider-key-provider', 'openrouter'], ['provider-key-name', 'New key'], ['provider-key-secret', 'sk-live-0123456789abcdef']]) {
-      const field = node(app, id)
-      ;(field?.props['onUpdate:modelValue'] as (value: string) => void)(value)
+    await chooseTypedProvider(app, 'openrouter')
+    for (const [id, value] of [['provider-key-name', 'New key'], ['provider-key-secret', 'sk-live-0123456789abcdef']]) {
+      setFieldValue(app, id, value)
     }
-    await (node(app, 'provider-key-add')?.props.onClick as () => Promise<void>)()
+    await flush()
+    await submitForm(app)
     await flush()
     expect(post).toHaveBeenCalledWith('/projects/web/provider-credentials', { providerId: 'openrouter', name: 'New key', key: 'sk-live-0123456789abcdef' })
     app.unmount()
@@ -106,13 +131,13 @@ describe('US-013 SettingsProviderKeysCard', () => {
     const app = await mountCard()
     await (node(app, 'provider-key-scope-repo')?.props.onClick as () => void)()
     await flush()
-    const select = app.find('Select')[0]
-    ;(select?.props['onUpdate:modelValue'] as (value: string) => void)('r1')
-    for (const [id, value] of [['provider-key-provider', 'openrouter'], ['provider-key-name', 'Repo key'], ['provider-key-secret', 'sk-live-0123456789abcdef']]) {
-      const field = node(app, id)
-      ;(field?.props['onUpdate:modelValue'] as (value: string) => void)(value)
+    setFieldValue(app, 'model-key-repo', 'r1')
+    await chooseTypedProvider(app, 'openrouter')
+    for (const [id, value] of [['provider-key-name', 'Repo key'], ['provider-key-secret', 'sk-live-0123456789abcdef']]) {
+      setFieldValue(app, id, value)
     }
-    await (node(app, 'provider-key-add')?.props.onClick as () => Promise<void>)()
+    await flush()
+    await submitForm(app)
     await flush()
     expect(post).toHaveBeenCalledWith('/projects/web/provider-credentials', { providerId: 'openrouter', name: 'Repo key', key: 'sk-live-0123456789abcdef', repoId: 'r1' })
     app.unmount()
@@ -132,6 +157,7 @@ describe('US-013 SettingsProviderKeysCard', () => {
   test('AC-1: loads credential and repo entries after page one', async () => {
     get.mockImplementation(async (path: string, options?: { query?: Record<string, string> }): Promise<unknown> => {
       const page = options?.query?.current
+      if (path.endsWith('/fleet/model-providers')) return modelProviders
       if (path.endsWith('/fleet/repos')) return page === '2' ? { records: [{ id: 'r2', owner: 'acme', name: 'later-repo' }], hasNext: false } : { records: [{ id: 'r1', owner: 'acme', name: 'app' }], hasNext: true }
       return page === '2' ? { records: [row({ id: 'c2', scope: 'REPO', repoId: 'r2', name: 'later-key' })], current: 2, total: 2, hasNext: false, hasPrev: true } : { records: [row()], current: 1, total: 2, hasNext: true, hasPrev: false }
     })
@@ -225,18 +251,25 @@ describe('US-013 SettingsProviderKeysCard', () => {
   })
   test('B2: the add form is closed while its write is in flight and keeps a newer draft', async () => {
     let release: (value: unknown) => void = () => undefined
-    post.mockImplementationOnce(async () => new Promise((resolve) => { release = resolve }))
+    let startWrite: () => void = () => undefined
+    const writeStarted = new Promise<void>((resolve) => { startWrite = resolve })
+    post.mockImplementationOnce(async () => {
+      startWrite()
+      return new Promise((resolve) => { release = resolve })
+    })
     const app = await mountCard()
-    for (const [id, value] of [['provider-key-provider', 'openrouter'], ['provider-key-name', 'New key'], ['provider-key-secret', 'sk-live-0123456789abcdef']]) {
-      const field = node(app, id)
-      const setValue = field?.props['onUpdate:modelValue'] as (value: string) => void
-      setValue(value)
+    await chooseTypedProvider(app, 'openrouter')
+    for (const [id, value] of [['provider-key-name', 'New key'], ['provider-key-secret', 'sk-live-0123456789abcdef']]) {
+      setFieldValue(app, id, value)
     }
-    const inFlight = (node(app, 'provider-key-add')?.props.onClick as () => Promise<void>)()
+    await flush()
+    // vee-validate settles a submit over many ticks, so the test waits for the write itself to start
+    // rather than guessing how many.
+    const inFlight = submitForm(app)
+    await writeStarted
     await flush()
     expect(node(app, 'provider-key-add')?.props.disabled).toBe(true)
-    const secret = node(app, 'provider-key-secret')?.props['onUpdate:modelValue'] as (value: string) => void
-    secret('sk-next-0123456789abcdef')
+    setFieldValue(app, 'provider-key-secret', 'sk-next-0123456789abcdef')
     release(row())
     await inFlight
     await flush()
@@ -248,11 +281,12 @@ describe('US-013 SettingsProviderKeysCard', () => {
   test('AC-7: approval response shows pending without adding a credential row', async () => {
     post.mockResolvedValueOnce({ permissionKey: 'project.credential.create', id: 'approval' })
     const app = await mountCard()
-    for (const [id, value] of [['provider-key-provider', 'openrouter'], ['provider-key-name', 'New key'], ['provider-key-secret', 'sk-live-0123456789abcdef']]) {
-      const field = node(app, id)
-      ;(field?.props['onUpdate:modelValue'] as (value: string) => void)(value)
+    await chooseTypedProvider(app, 'openrouter')
+    for (const [id, value] of [['provider-key-name', 'New key'], ['provider-key-secret', 'sk-live-0123456789abcdef']]) {
+      setFieldValue(app, id, value)
     }
-    await (node(app, 'provider-key-add')?.props.onClick as () => Promise<void>)()
+    await flush()
+    await submitForm(app)
     await flush()
     expect(app.text()).toContain('fleet.providerKeys.pending')
     expect(app.text()).not.toContain('openrouter · New key')
@@ -261,11 +295,12 @@ describe('US-013 SettingsProviderKeysCard', () => {
   test('AC-9: structured write refusal is sent to the app toast', async () => {
     post.mockRejectedValueOnce(new apiModule.ApiError(403, 'Credential write refused'))
     const app = await mountCard()
-    for (const [id, value] of [['provider-key-provider', 'openrouter'], ['provider-key-name', 'New key'], ['provider-key-secret', 'sk-live-0123456789abcdef']]) {
-      const field = node(app, id)
-      ;(field?.props['onUpdate:modelValue'] as (value: string) => void)(value)
+    await chooseTypedProvider(app, 'openrouter')
+    for (const [id, value] of [['provider-key-name', 'New key'], ['provider-key-secret', 'sk-live-0123456789abcdef']]) {
+      setFieldValue(app, id, value)
     }
-    await (node(app, 'provider-key-add')?.props.onClick as () => Promise<void>)()
+    await flush()
+    await submitForm(app)
     await flush()
     expect(toast.errors).toContain('Credential write refused')
     app.unmount()

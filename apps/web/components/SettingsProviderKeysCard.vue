@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, defineComponent, h, ref, watch } from 'vue'
+import { useForm } from 'vee-validate'
+import { toTypedSchema } from '@vee-validate/zod'
 import { extractApiError } from '~/composables/useApi'
 import { useProviderCredentials, type ProviderCredentialRow } from '~/composables/useProviderCredentials'
-import { providerCredentialFormSchema, providerKeySchema } from '~/lib/provider-credentials'
+import { useModelProviders } from '~/composables/useModelProviders'
+import { OTHER_PROVIDER, isToolProvider, modelKeyFormSchema, providerKeySchema } from '~/lib/provider-credentials'
 import { repoChoices } from '~/lib/fleet-repo-choices'
 import { apiPath } from '~/lib/api-path'
 
@@ -13,13 +16,20 @@ const toast = useAppToast()
 const { $api } = useApi()
 const { permissions } = useProjectPermissions(props.slug)
 const vault = useProviderCredentials({ kind: 'project', slug: props.slug })
+/**
+ * US-008: the providers this project can reach and how many usable runners run with the vault on.
+ *
+ * The read is a convenience, not a requirement: `failed` leaves `data` null, the picker then offers
+ * Other alone and the section says nothing about the vault. It never toasts, because a project can
+ * add its first key without it.
+ */
+const modelProviders = useModelProviders(() => props.slug)
 interface Repo { id: string; owner: string; name: string; host?: string }
 const repos = ref<Repo[]>([])
 /** US-005: the REPO scope chooser labels a name two repos share with its host; `repoName` stays plain. */
 const repoScopeOptions = computed(() => repoChoices(repos.value))
 const can = (key: string) => permissions.value.has(key)
 const canRead = computed(() => can('project.credential.read'))
-const form = ref({ scope: 'PROJECT' as 'PROJECT' | 'REPO', repoId: '', providerId: '', name: '', key: '' })
 const rotateKeys = ref<Record<string, string>>({})
 const pendingNotice = ref(false)
 /**
@@ -43,6 +53,24 @@ function clearSubmittedDraft(id: string, submitted: string): void {
 const repoName = (id: string | null) => { const repo = repos.value.find(item => item.id === id); return repo ? `${repo.owner}/${repo.name}` : t('fleet.providerKeys.unknownRepo') }
 const projects = computed(() => vault.credentials.value.filter(row => row.scope === 'PROJECT'))
 const repoRows = computed(() => vault.credentials.value.filter(row => row.scope === 'REPO'))
+/**
+ * US-008: a tool token (an `mcp-*` server, or a search backend) is not a model key. The Model keys section
+ * keeps the rest, and the tool-provider rows render below it until US-009 gives them their own section.
+ */
+const modelRows = (rows: ProviderCredentialRow[]) => rows.filter(row => !isToolProvider(row.providerId))
+const toolRows = (rows: ProviderCredentialRow[]) => rows.filter(row => isToolProvider(row.providerId))
+function groupByRepo(rows: ProviderCredentialRow[]): { repoId: string; rows: ProviderCredentialRow[] }[] {
+  return [...new Set(rows.map(row => row.repoId ?? ''))].map(repoId => ({ repoId, rows: rows.filter(row => (row.repoId ?? '') === repoId) }))
+}
+const modelProjectRows = computed(() => modelRows(projects.value))
+const toolProjectRows = computed(() => toolRows(projects.value))
+const modelRepoGroups = computed(() => groupByRepo(modelRows(repoRows.value)))
+const toolRepoGroups = computed(() => groupByRepo(toolRows(repoRows.value)))
+const hasToolRows = computed(() => toolProjectRows.value.length > 0 || toolRepoGroups.value.length > 0)
+/** No usable runner runs with the vault on: a stored key would sit unused, so the section says how to change that. */
+const vaultOff = computed(() => modelProviders.data.value !== null && modelProviders.data.value.vaultRunners === 0)
+/** The provider picker's items: what the API reports this project can reach, in its order. */
+const providerChoices = computed(() => (modelProviders.data.value?.providers ?? []).map(provider => provider.providerId))
 const CredentialRows = defineComponent({
   props: { rows: { type: Array as () => ProviderCredentialRow[], required: true }, canUpdate: Boolean, canDelete: Boolean, saving: { type: Object as () => Record<string, boolean>, required: true } },
   emits: ['rotate', 'disable', 'enable', 'remove'],
@@ -77,28 +105,43 @@ const firstLoadSettled = ref(false)
 async function load(targetPage?: number): Promise<void> {
   if (!canRead.value) return
   try {
-    await Promise.all([vault.load(targetPage), loadRepositories()])
+    // `modelProviders.load()` resolves even when its read fails, so the convenience read can never fail the card.
+    await Promise.all([vault.load(targetPage), loadRepositories(), modelProviders.load()])
   } catch (err) { toast.error(extractApiError(err)) } finally { firstLoadSettled.value = true }
 }
 watch(canRead, (allowed) => { if (allowed) void load() }, { immediate: true })
 function report(err: unknown) { toast.error(extractApiError(err)) }
-async function create() {
+/**
+ * US-008: the add form is a provider-list form with a visible label per field. `provider` is the chosen
+ * provider id or `OTHER_PROVIDER`; the id is then typed into `providerOtherId`, which the schema refuses when
+ * it is not a provider id at all or when it names a tool provider (a token that belongs under Tool tokens).
+ */
+const { handleSubmit, values, setFieldValue } = useForm({
+  validationSchema: toTypedSchema(modelKeyFormSchema(t)),
+  initialValues: { scope: 'PROJECT', repoId: '', provider: '', providerOtherId: '', name: '', key: '' },
+})
+const scope = computed(() => values.scope)
+const provider = computed(() => values.provider)
+/** A scope change is a field change: the REPO repository chooser appears only for it. */
+function chooseScope(next: 'PROJECT' | 'REPO'): void {
+  setFieldValue('scope', next)
+}
+const onAdd = handleSubmit(async (form) => {
   if (adding.value) return
-  const parsed = providerCredentialFormSchema(t).safeParse({ providerId: form.value.providerId, name: form.value.name, key: form.value.key })
-  if (!parsed.success) { toast.error(parsed.error.issues[0]?.message ?? t('fleet.providerKeys.validation.invalid')); return }
-  if (form.value.scope === 'REPO' && !form.value.repoId) { toast.error(t('fleet.providerKeys.validation.repoRequired')); return }
-  const submitted = parsed.data.key
+  pendingNotice.value = false
   adding.value = true
   try {
-    const result = await vault.create({ ...parsed.data, ...(form.value.scope === 'REPO' ? { repoId: form.value.repoId } : {}) })
+    const providerId = form.provider === OTHER_PROVIDER ? form.providerOtherId : form.provider
+    const result = await vault.create({ providerId, name: form.name, key: form.key, ...(form.scope === 'REPO' ? { repoId: form.repoId } : {}) })
     if (result.kind === 'pending') pendingNotice.value = true
     else {
       pendingNotice.value = false
-      if (form.value.key === submitted) form.value.key = ''
+      // The key is write-only: a saved one leaves nothing to resubmit, unless the user typed a newer one meanwhile.
+      if (values.key === form.key) setFieldValue('key', '')
       await load()
     }
   } catch (err) { report(err) } finally { adding.value = false }
-}
+})
 async function rotate(row: ProviderCredentialRow) {
   if (isSaving(row.id)) return
   const key = rotateKeys.value[row.id] ?? ''
@@ -137,21 +180,90 @@ async function remove(row: ProviderCredentialRow) {
     <div v-if="canRead && !firstLoadSettled" class="text-sm text-muted-foreground">{{ t('common.loading') }}</div>
     <div v-else-if="!canRead" class="text-sm text-muted-foreground">{{ t('fleet.providerKeys.noReadPermission') }}</div>
     <template v-else>
-      <div v-if="projects.length" class="space-y-2"><h3 class="font-medium">{{ t('fleet.providerKeys.projectScope') }}</h3><CredentialRows :rows="projects" :saving="saving" :can-update="can('project.credential.update')" :can-delete="can('project.credential.delete')" @rotate="rotate" @disable="setDisabled($event, true)" @enable="setDisabled($event, false)" @remove="remove" /></div>
-      <div v-for="group in [...new Set(repoRows.map(row => row.repoId ?? ''))]" :key="group" class="space-y-2"><h3 class="font-medium">{{ repoName(group || null) }}</h3><CredentialRows :rows="repoRows.filter(row => row.repoId === group)" :saving="saving" :can-update="can('project.credential.update')" :can-delete="can('project.credential.delete')" @rotate="rotate" @disable="setDisabled($event, true)" @enable="setDisabled($event, false)" @remove="remove" /></div>
+      <!-- US-008: the model keys — every credential whose provider is not a tool provider. -->
+      <div class="space-y-3 border-t border-border pt-4" data-testid="model-keys-section">
+        <div>
+          <h3 class="font-medium">{{ t('fleet.providerKeys.modelKeys.title') }}</h3>
+          <p class="text-sm text-muted-foreground">{{ t('fleet.providerKeys.modelKeys.description') }}</p>
+        </div>
+        <p v-if="vaultOff" role="status" class="rounded-md border border-amber-500/50 p-3 text-sm" data-testid="model-keys-vault-off">{{ t('fleet.providerKeys.modelKeys.vaultOff') }}</p>
+        <div v-if="modelProjectRows.length" class="space-y-2"><h4 class="font-medium">{{ t('fleet.providerKeys.projectScope') }}</h4><CredentialRows :rows="modelProjectRows" :saving="saving" :can-update="can('project.credential.update')" :can-delete="can('project.credential.delete')" @rotate="rotate" @disable="setDisabled($event, true)" @enable="setDisabled($event, false)" @remove="remove" /></div>
+        <div v-for="group in modelRepoGroups" :key="group.repoId" class="space-y-2"><h4 class="font-medium">{{ repoName(group.repoId || null) }}</h4><CredentialRows :rows="group.rows" :saving="saving" :can-update="can('project.credential.update')" :can-delete="can('project.credential.delete')" @rotate="rotate" @disable="setDisabled($event, true)" @enable="setDisabled($event, false)" @remove="remove" /></div>
+        <form v-if="can('project.credential.create')" class="space-y-3 border-t border-border pt-4" data-testid="model-key-add-form" @submit="onAdd">
+          <h4 class="font-medium">{{ t('fleet.providerKeys.addTitle') }}</h4>
+          <FormField v-slot name="scope">
+            <FormItem>
+              <FormLabel>{{ t('fleet.providerKeys.modelKeys.scope') }}</FormLabel>
+              <FormControl>
+                <div class="flex flex-wrap gap-2">
+                  <Button type="button" data-testid="provider-key-scope-project" :variant="scope === 'PROJECT' ? 'default' : 'outline'" @click="chooseScope('PROJECT')">{{ t('fleet.providerKeys.projectScope') }}</Button>
+                  <Button type="button" data-testid="provider-key-scope-repo" :variant="scope === 'REPO' ? 'default' : 'outline'" @click="chooseScope('REPO')">{{ t('fleet.providerKeys.repoScope') }}</Button>
+                </div>
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          </FormField>
+          <FormField v-if="scope === 'REPO'" v-slot="{ componentField: repoField }" name="repoId">
+            <FormItem>
+              <FormLabel>{{ t('fleet.providerKeys.modelKeys.repository') }}</FormLabel>
+              <FormControl>
+                <Select v-bind="repoField" data-testid="model-key-repo"><SelectTrigger><SelectValue :placeholder="t('fleet.providerKeys.repoPlaceholder')" /></SelectTrigger><SelectContent><SelectItem v-for="repo in repoScopeOptions" :key="repo.value" :value="repo.value">{{ repo.label }}</SelectItem></SelectContent></Select>
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          </FormField>
+          <FormField v-slot="{ componentField: providerField }" name="provider">
+            <FormItem>
+              <FormLabel>{{ t('fleet.providerKeys.modelKeys.provider') }}</FormLabel>
+              <FormControl>
+                <Select v-bind="providerField" data-testid="model-key-provider"><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem v-for="choice in providerChoices" :key="choice" :value="choice">{{ choice }}</SelectItem><SelectItem :value="OTHER_PROVIDER">{{ t('fleet.providerKeys.modelKeys.other') }}</SelectItem></SelectContent></Select>
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          </FormField>
+          <FormField v-if="provider === OTHER_PROVIDER" v-slot="{ componentField: otherField }" name="providerOtherId">
+            <FormItem>
+              <FormLabel>{{ t('fleet.providerKeys.modelKeys.otherId') }}</FormLabel>
+              <FormControl>
+                <Input v-bind="otherField" data-testid="model-key-provider-other" autocomplete="off" :placeholder="t('fleet.providerKeys.form.providerIdPlaceholder')" />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          </FormField>
+          <FormField v-slot="{ componentField: nameField }" name="name">
+            <FormItem>
+              <FormLabel>{{ t('fleet.providerKeys.name') }}</FormLabel>
+              <FormControl>
+                <Input v-bind="nameField" data-testid="provider-key-name" autocomplete="off" :placeholder="t('fleet.providerKeys.form.namePlaceholder')" />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          </FormField>
+          <FormField v-slot="{ componentField: keyField }" name="key">
+            <FormItem>
+              <FormLabel>{{ t('fleet.providerKeys.key') }}</FormLabel>
+              <FormControl>
+                <Input v-bind="keyField" data-testid="provider-key-secret" type="password" autocomplete="new-password" :placeholder="t('fleet.providerKeys.form.keyPlaceholder')" />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          </FormField>
+          <div class="flex flex-wrap items-center gap-3">
+            <Button type="submit" data-testid="provider-key-add" :disabled="adding">{{ t('fleet.providerKeys.add') }}</Button>
+            <span class="text-xs text-muted-foreground">{{ t('fleet.providerKeys.form.writeOnly') }}</span>
+          </div>
+        </form>
+      </div>
+      <!-- US-009 replaces this plain list with the Tool tokens section. -->
+      <div v-if="hasToolRows" class="space-y-3 border-t border-border pt-4" data-testid="tool-keys-section">
+        <div v-if="toolProjectRows.length" class="space-y-2"><h4 class="font-medium">{{ t('fleet.providerKeys.projectScope') }}</h4><CredentialRows :rows="toolProjectRows" :saving="saving" :can-update="can('project.credential.update')" :can-delete="can('project.credential.delete')" @rotate="rotate" @disable="setDisabled($event, true)" @enable="setDisabled($event, false)" @remove="remove" /></div>
+        <div v-for="group in toolRepoGroups" :key="group.repoId" class="space-y-2"><h4 class="font-medium">{{ repoName(group.repoId || null) }}</h4><CredentialRows :rows="group.rows" :saving="saving" :can-update="can('project.credential.update')" :can-delete="can('project.credential.delete')" @rotate="rotate" @disable="setDisabled($event, true)" @enable="setDisabled($event, false)" @remove="remove" /></div>
+      </div>
       <div v-if="vault.hasPrev.value || vault.hasNext.value" class="flex items-center gap-2">
         <Button type="button" variant="outline" :disabled="vault.pending.value || !vault.hasPrev.value" data-testid="provider-keys-prev" @click="load(vault.current.value - 1)">{{ t('fleet.providerKeys.pager.prev') }}</Button>
         <span class="text-sm text-muted-foreground">{{ t('fleet.providerKeys.pager.info', { current: vault.current.value, total: vault.total.value }) }}</span>
         <Button type="button" variant="outline" :disabled="vault.pending.value || !vault.hasNext.value" data-testid="provider-keys-next" @click="load(vault.current.value + 1)">{{ t('fleet.providerKeys.pager.next') }}</Button>
       </div>
-      <div v-if="can('project.credential.create')" class="space-y-3 border-t border-border pt-4">
-        <h3 class="font-medium">{{ t('fleet.providerKeys.addTitle') }}</h3>
-        <div class="flex flex-wrap gap-2"><Button type="button" data-testid="provider-key-scope-project" :variant="form.scope === 'PROJECT' ? 'default' : 'outline'" @click="form.scope = 'PROJECT'">{{ t('fleet.providerKeys.projectScope') }}</Button><Button type="button" data-testid="provider-key-scope-repo" :variant="form.scope === 'REPO' ? 'default' : 'outline'" @click="form.scope = 'REPO'">{{ t('fleet.providerKeys.repoScope') }}</Button></div>
-        <Select v-if="form.scope === 'REPO'" v-model="form.repoId"><SelectTrigger><SelectValue :placeholder="t('fleet.providerKeys.repoPlaceholder')" /></SelectTrigger><SelectContent><SelectItem v-for="repo in repoScopeOptions" :key="repo.value" :value="repo.value">{{ repo.label }}</SelectItem></SelectContent></Select>
-        <Input v-model="form.providerId" data-testid="provider-key-provider" :placeholder="t('fleet.providerKeys.providerId')" /><Input v-model="form.name" data-testid="provider-key-name" :placeholder="t('fleet.providerKeys.name')" /><Input v-model="form.key" data-testid="provider-key-secret" type="password" :placeholder="t('fleet.providerKeys.key')" autocomplete="new-password" />
-        <Button type="button" data-testid="provider-key-add" :disabled="adding" @click="create">{{ t('fleet.providerKeys.add') }}</Button>
-      </div>
     </template>
   </section>
 </template>
-
