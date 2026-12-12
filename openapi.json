@@ -23694,6 +23694,15 @@
             "type": "string",
             "description": "USD spent across all attempts (costSpentUsd + costCarriedUsd)"
           },
+          "repoId": {
+            "type": "string",
+            "description": "The repository the job ran on (ticket-spec-step US-002)"
+          },
+          "threadId": {
+            "type": "string",
+            "nullable": true,
+            "description": "The thread the job was dispatched from; null for a job dispatched from the Dispatch form (ticket-spec-step US-002)"
+          },
           "queuedAt": {
             "type": "string"
           },
@@ -23708,6 +23717,7 @@
           "feature",
           "state",
           "costUsd",
+          "repoId",
           "queuedAt"
         ]
       },
@@ -29013,6 +29023,26 @@
           "title": {
             "type": "string"
           },
+          "ticket": {
+            "type": "object",
+            "nullable": true,
+            "description": "The ticket this thread was created for (ticket-spec-step US-001); null for a thread created without one, a non-REPO thread, and a soft-deleted ticket",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string",
+                "description": "Project key and ticket number, e.g. WEB-3"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            }
+          },
           "createdById": {
             "type": "string"
           },
@@ -29416,6 +29446,7 @@
           "baseRef",
           "feature",
           "title",
+          "ticket",
           "createdById",
           "runnerId",
           "movedAt",
@@ -29631,6 +29662,26 @@
           },
           "title": {
             "type": "string"
+          },
+          "ticket": {
+            "type": "object",
+            "nullable": true,
+            "description": "The ticket this thread was created for (ticket-spec-step US-001); null for a thread created without one, a non-REPO thread, and a soft-deleted ticket",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string",
+                "description": "Project key and ticket number, e.g. WEB-3"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            }
           },
           "createdById": {
             "type": "string"
@@ -30065,6 +30116,10 @@
             "nullable": true,
             "description": "Whether the thread's pinned runner can open a draft PR (threadPublishPr); null when no runner is pinned (US-011)"
           },
+          "ticketOpenPr": {
+            "type": "boolean",
+            "description": "Whether the thread's ticket already has an open VCS pull request (#231); false for a thread without a ticket, for a WORKSPACE thread, and when the ticket has none (ticket-spec-step US-002)"
+          },
           "homeProject": {
             "required": [
               "slug",
@@ -30090,6 +30145,7 @@
           "baseRef",
           "feature",
           "title",
+          "ticket",
           "createdById",
           "runnerId",
           "movedAt",
@@ -30125,7 +30181,8 @@
           "handoff",
           "pendingActions",
           "queuedTurn",
-          "publishPrSupported"
+          "publishPrSupported",
+          "ticketOpenPr"
         ]
       },
       "ChatMessageImageDto": {
@@ -30428,6 +30485,11 @@
           "baseRef": {
             "type": "string"
           },
+          "ticketRef": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "The ticket this REPO thread is created for, as `KEY-N` (ticket-spec-step US-001); refused on a PROJECT thread"
+          },
           "title": {
             "type": "string"
           },
@@ -30484,6 +30546,26 @@
           },
           "title": {
             "type": "string"
+          },
+          "ticket": {
+            "type": "object",
+            "nullable": true,
+            "description": "The ticket this thread was created for (ticket-spec-step US-001); null for a thread created without one, a non-REPO thread, and a soft-deleted ticket",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string",
+                "description": "Project key and ticket number, e.g. WEB-3"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            }
           },
           "createdById": {
             "type": "string"
@@ -30873,6 +30955,7 @@
           "baseRef",
           "feature",
           "title",
+          "ticket",
           "createdById",
           "runnerId",
           "movedAt",
@@ -30963,6 +31046,26 @@
           },
           "title": {
             "type": "string"
+          },
+          "ticket": {
+            "type": "object",
+            "nullable": true,
+            "description": "The ticket this thread was created for (ticket-spec-step US-001); null for a thread created without one, a non-REPO thread, and a soft-deleted ticket",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string",
+                "description": "Project key and ticket number, e.g. WEB-3"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            }
           },
           "createdById": {
             "type": "string"
@@ -31396,6 +31499,10 @@
             "type": "boolean",
             "nullable": true,
             "description": "Whether the thread's pinned runner can open a draft PR (threadPublishPr); null when no runner is pinned (US-011)"
+          },
+          "ticketOpenPr": {
+            "type": "boolean",
+            "description": "Whether the thread's ticket already has an open VCS pull request (#231); false for a thread without a ticket, for a WORKSPACE thread, and when the ticket has none (ticket-spec-step US-002)"
           }
         },
         "required": [
@@ -31407,6 +31514,7 @@
           "baseRef",
           "feature",
           "title",
+          "ticket",
           "createdById",
           "runnerId",
           "movedAt",
@@ -31442,7 +31550,8 @@
           "handoff",
           "pendingActions",
           "queuedTurn",
-          "publishPrSupported"
+          "publishPrSupported",
+          "ticketOpenPr"
         ]
       },
       "ChangeThreadModeDto": {
@@ -31506,6 +31615,9 @@
             "type": "string",
             "default": "raw",
             "description": "gated/escalate relay bash asks to the approvals inbox. Needs a runner with the approval relay."
+          },
+          "acknowledgeOpenPr": {
+            "type": "boolean"
           }
         }
       },

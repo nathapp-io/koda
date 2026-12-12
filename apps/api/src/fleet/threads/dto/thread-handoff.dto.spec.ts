@@ -10,6 +10,15 @@ describe('RunThreadDto validation (US-007)', () => {
     expect(await validate(runDto({}))).toHaveLength(0);
   });
 
+  it('AC-1: accepts acknowledgeOpenPr true', async () => {
+    expect(await validate(runDto({ acknowledgeOpenPr: true }))).toHaveLength(0);
+  });
+
+  it('AC-2: rejects a non-boolean acknowledgeOpenPr', async () => {
+    const errors = await validate(runDto({ acknowledgeOpenPr: 'yes' }));
+    expect(errors.map((e) => e.property)).toEqual(['acknowledgeOpenPr']);
+  });
+
   it('accepts each bashMode the dispatch form offers', async () => {
     for (const bashMode of ['raw', 'gated', 'escalate']) {
       expect(await validate(runDto({ bashMode }))).toHaveLength(0);

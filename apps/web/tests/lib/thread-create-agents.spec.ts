@@ -309,6 +309,29 @@ describe('toCreateThreadBody agent and mode (US-011 AC-9..AC-11)', () => {
     })
   })
 
+  test('US-008 AC-1: adds a ticketRef only to a REPO body when supplied', () => {
+    expect(toCreateThreadBody(repoValues(), 'WEB-3')).toMatchObject({ kind: 'REPO', ticketRef: 'WEB-3' })
+  })
+
+  test('US-008 AC-2: omitting a ticket keeps the exact existing REPO body', () => {
+    expect(toCreateThreadBody(repoValues())).toEqual({
+      kind: 'REPO',
+      repoId: 'r1',
+      feature: 'add-auth',
+      title: 'Auth spec',
+      maxCostUsd: 5,
+      backend: { kind: 'native', model: 'm1' },
+      mode: 'read',
+    })
+    expect(toCreateThreadBody(repoValues(), null)).not.toHaveProperty('ticketRef')
+  })
+
+  test('US-008 AC-3: never adds a ticketRef to a PROJECT body', () => {
+    const body = toCreateThreadBody(repoValues({ kind: 'PROJECT' }), 'WEB-3')
+    expect(body.kind).toBe('PROJECT')
+    expect(body).not.toHaveProperty('ticketRef')
+  })
+
   test('AC-10 support: Native keeps a native backend and an unchanged mode of read', () => {
     const body = toCreateThreadBody(repoValues())
 

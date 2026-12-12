@@ -10,7 +10,7 @@ import { costText, estimatedCostText, isUnmeteredThread, sessionLabel } from '~/
  * the runner summaries loaded with the page (no live-updating stream of its own), skills, money
  * exactly as received (`costText`, A7) and the total token spend.
  */
-const props = defineProps<{ thread: ThreadDetailDto; runners: FleetRunnerSummary[] }>()
+const props = defineProps<{ thread: ThreadDetailDto; runners: FleetRunnerSummary[]; projectSlug?: string }>()
 const { t } = useI18n()
 
 const runner = computed(() => props.runners.find(r => r.id === props.thread.runnerId) ?? null)
@@ -42,6 +42,12 @@ const featureLabel = computed(() => {
         <span>{{ runner.name }}</span>
         <span class="text-xs">{{ t(runner.online ? 'fleet.common.online' : 'fleet.common.offline') }}</span>
       </span>
+      <NuxtLink
+        v-if="props.projectSlug && props.thread.ticket"
+        :to="`/${props.projectSlug}/tickets/${props.thread.ticket.ref}`"
+        class="text-link underline-offset-4 hover:underline"
+        data-testid="thread-ticket-link"
+      >{{ props.thread.ticket.ref }}</NuxtLink>
       <span class="rounded bg-muted px-1.5 py-0.5 text-xs">{{ t(`fleet.threads.session.${sessionLabel(props.thread)}`) }}</span>
       <span
         v-if="isUnmeteredThread(props.thread) && estimatedCostText(props.thread) !== null"

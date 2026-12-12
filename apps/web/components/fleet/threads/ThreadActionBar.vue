@@ -23,6 +23,6 @@ function onSubmit(body:ThreadHandoffBody){handoffOpen.value=false;if(command.val
       </div>
     </template>
     <FleetThreadsThreadPublishDialog :open="publishOpen" :paths="props.thread.writtenPaths" :thread="props.thread" @update:open="publishOpen=$event" @confirm="onPublish" />
-    <FleetThreadsThreadHandoffDialog :open="handoffOpen" :command="command" @update:open="handoffOpen=$event" @submit="onSubmit" />
+    <FleetThreadsThreadHandoffDialog :open="handoffOpen" :command="command" :ticket="props.thread.ticket" :ticket-open-pr="props.thread.ticketOpenPr" @update:open="handoffOpen=$event" @submit="onSubmit" />
   </div>
 </template>

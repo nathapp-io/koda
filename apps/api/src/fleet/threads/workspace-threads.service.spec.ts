@@ -109,7 +109,7 @@ describe('workspace home project creation', () => {
 
   it('AC-4: Automatic chooses a member hostable project and persists a workspace thread', async () => {
     expect(await service.create(principal, input)).toMatchObject({ kind: 'WORKSPACE', projectId: 'a', homeProject: { slug: 'a', name: 'A' } });
-    expect(create).toHaveBeenCalledWith({ kind: 'WORKSPACE', projectId: 'a', repoId: null, feature: null, baseRef: null, title: 't', createdById: 'u', backend: input.backend, skills: [], maxCostUsd: '5' });
+    expect(create).toHaveBeenCalledWith({ kind: 'WORKSPACE', projectId: 'a', repoId: null, feature: null, baseRef: null, title: 't', createdById: 'u', backend: input.backend, skills: [], maxCostUsd: '5', ticketId: null });
     expect(snapshot).toHaveBeenCalledWith('a');
   });
   it('AC-8: skips projects without repos', async () => { anchors.delete('a'); expect(await service.create(principal, input)).toMatchObject({ projectId: 'b' }); });
@@ -215,11 +215,17 @@ describe('workspace read, cap and command scope', () => {
   });
 
   it('AC-5: reads the owned thread with its send refusal and handoff', async () => {
-    await expect(service.get('u', 't1')).resolves.toEqual({ ...record, sendRefusal: null, handoff: { plan: null, run: null }, pendingActions: [], queuedTurn: null, publishPrSupported: false, movable: false });
+    await expect(service.get('u', 't1')).resolves.toEqual({ ...record, sendRefusal: null, handoff: { plan: null, run: null }, pendingActions: [], queuedTurn: null, publishPrSupported: false, movable: false, ticketOpenPr: false });
     expect(repository.get).toHaveBeenCalledWith({ kind: 'workspace', userId: 'u' }, 't1');
     // The send refusal is judged against the thread's home project.
     expect(repository.sendRefusalOf).toHaveBeenCalledWith('p1', record);
     expect(repository.handoff).toHaveBeenCalledWith('t1');
+  });
+
+  /** ticket-spec-step US-002: a WORKSPACE thread never takes a ticket, so its detail never reports an open PR. */
+  it('US-002 AC-9: the workspace detail answers ticketOpenPr false', async () => {
+    const thread = await service.get('u', 't1');
+    expect(thread.ticketOpenPr).toBe(false);
   });
 
   it('US-004 AC-4: the workspace detail answers the repository\'s pending actions of that thread, unchanged', async () => {

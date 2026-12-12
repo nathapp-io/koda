@@ -41,13 +41,19 @@ export interface ThreadHandoffBody {
   maxCostUsd: number
   profiles?: string[]
   bashMode?: BashMode
+  acknowledgeOpenPr?: boolean
 }
 
 /** Form values -> request body. `bashMode` goes only with a RUN; `profiles` only when the list is non-empty. */
-export function toThreadHandoffBody(values: ThreadHandoffFormValues, command: 'PLAN' | 'RUN'): ThreadHandoffBody {
+export function toThreadHandoffBody(
+  values: ThreadHandoffFormValues,
+  command: 'PLAN' | 'RUN',
+  opts?: { acknowledgeOpenPr?: boolean },
+): ThreadHandoffBody {
   return {
     maxCostUsd: values.maxCostUsd,
     ...(values.profiles.length > 0 ? { profiles: [...values.profiles] } : {}),
     ...(command === 'RUN' ? { bashMode: values.bashMode } : {}),
+    ...(command === 'RUN' && opts?.acknowledgeOpenPr ? { acknowledgeOpenPr: true } : {}),
   }
 }

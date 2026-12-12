@@ -82,6 +82,15 @@ describe('ThreadRouteCommands', () => {
     expect(registry.get('thread.run', THREAD_ROUTE_VARIANTS.run)).toMatchObject({ key: 'thread.run', variant: 'rest:threads.run' });
   });
 
+  it('US-003 AC-10: thread.plan passes the principal and project slug as ticket actor', async () => {
+    const { registry, threads, permissions, principal } = build();
+    permissions.can.mockResolvedValue({ allowed: true });
+    const command = registry.get('thread.plan', THREAD_ROUTE_VARIANTS.plan);
+    if (!command) throw new Error('Missing plan command');
+    await command.execute(command.parse({ slug: 'web', projectId: 'p1', id: 't1', plan: {} }));
+    expect(threads.plan).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', {}, true, { principal, projectSlug: 'web' });
+  });
+
   it('AC-8: recomputes thread.run authority and passes the validated request to the service', async () => {
     const { registry, threads, permissions, principal } = build();
     permissions.can.mockResolvedValue({ allowed: true });
@@ -92,7 +101,7 @@ describe('ThreadRouteCommands', () => {
     expect(permissions.can).toHaveBeenCalledTimes(2);
     expect(permissions.can).toHaveBeenCalledWith(principal, 'fleet.job.dispatch', { projectId: 'p1' });
     expect(permissions.can).toHaveBeenCalledWith(principal, 'thread.run', { projectId: 'p1' });
-    expect(threads.run).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', { maxCostUsd: 3 }, true);
+    expect(threads.run).toHaveBeenCalledExactlyOnceWith('p1', 't1', 'a1', { maxCostUsd: 3 }, true, { principal, projectSlug: 'web' });
     expect(command.toResult?.(result)).toEqual({ job: { id: 'j2' } });
   });
 

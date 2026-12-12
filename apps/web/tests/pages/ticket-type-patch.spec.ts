@@ -1,6 +1,7 @@
 import { describe, expect, jest, test } from '@jest/globals'
 import { defineComponent, h, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 import { uiStubs } from '../helpers/fleet-harness'
 
 const inert = { render: () => null }
@@ -32,7 +33,8 @@ function mountTicketPage() {
       useAsyncData: (key: string) => ({ data: ref(key === 'ticket-koda-KODA-7' ? ticket : []), pending: ref(false), error: ref(null), refresh: async () => undefined }),
       useNuxtData: () => ({ data: ref(null) }),
       useProjectEvents: () => undefined,
-      useProjectPermissions: () => ({ permissions: ref({ has: () => false }) }),
+      // The page reads `pending` off this composable too (its next-step loader waits for the keys).
+      useProjectPermissions: () => projectPermissionsStub([]),
     },
     alias: {
       '~/components/TicketHeader.vue': header,

@@ -45,6 +45,9 @@ describeDb('thread modes migration over the preceding schema', () => {
     await applyMigration(db, '20261231090000_thread_cost_estimate');
     // And for the three move columns, which only the pr-commands thread_move migration adds.
     await applyMigration(db, '20261210000300_thread_move');
+    // And for `ticketId`, which only the ticket-spec-step chat_thread_ticket migration adds: the client selects every
+    // ChatThread scalar, so the reads below need it too.
+    await applyMigration(db, '20270114090000_chat_thread_ticket');
     expect(await db.chatThread.findUniqueOrThrow({ where: { id: 'old-thread' } })).toMatchObject({ mode: 'read', pendingApprovals: null });
     expect(await db.fleetThreadTurn.findUniqueOrThrow({ where: { jobId } })).toMatchObject({ mode: 'read' });
     const backfill = migrationStatements(MIGRATION).find((s) => s.startsWith('UPDATE "Role"'));

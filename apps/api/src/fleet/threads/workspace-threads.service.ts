@@ -83,7 +83,7 @@ export class WorkspaceThreadsService {
     // #399, US-001, again at execution: the fleet may have changed.
     await this.assertThreadServed({ backend: normalized.backend, kind: 'WORKSPACE', mode: 'read' });
     const skills = await this.skills.snapshotForProject(home.id);
-    const thread = await this.threads.create({ kind: 'WORKSPACE', projectId: home.id, repoId: null, baseRef: null, feature: null, title: normalized.title, createdById: principal.id, backend: normalized.backend, skills, maxCostUsd: normalized.maxCostUsd });
+    const thread = await this.threads.create({ kind: 'WORKSPACE', projectId: home.id, repoId: null, baseRef: null, feature: null, title: normalized.title, createdById: principal.id, backend: normalized.backend, skills, maxCostUsd: normalized.maxCostUsd, ticketId: null });
     return { ...thread, homeProject: { slug: home.slug, name: home.name } };
   }
 
@@ -129,7 +129,8 @@ export class WorkspaceThreadsService {
         : Promise.resolve(null),
       this.threads.publishPrSupported(thread), this.threads.movable(thread),
     ]);
-    return { ...thread, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable };
+    // ticket-spec-step US-002: a WORKSPACE thread never takes a ticket, so it never reports an open PR.
+    return { ...thread, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable, ticketOpenPr: false };
   }
 
   async messages(userId: string, id: string, afterSeq: number, limit: number): Promise<{ items: ChatMessageRecord[] }> {

@@ -2,6 +2,7 @@ import { expect, jest, test } from '@jest/globals'
 import { ref } from 'vue'
 import * as apiModule from '~/composables/useApi'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 
 const inertComponent = { render: () => null }
 const recorded: Array<{ name: string; props: Record<string, unknown> }> = []
@@ -32,7 +33,8 @@ function mountTicket(options: { data?: unknown; pending?: boolean; error?: unkno
       },
       useNuxtData: () => ({ data: ref(null) }),
       useProjectEvents: () => undefined,
-      useProjectPermissions: () => ({ permissions: ref({ has: () => false }) }),
+      // The page reads `pending` off this composable too (its next-step loader waits for the keys).
+      useProjectPermissions: () => projectPermissionsStub([]),
     },
     alias: {
       '~/composables/useApi': apiModule,

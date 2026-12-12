@@ -8,6 +8,11 @@ import type { ApprovalRequestStatus } from '../../../approvals/domain/approval.d
 import { THREAD_LIMITS } from '../common/thread-jobs';
 import { PrismaChatThreadRepository } from './prisma-chat-thread.repository';
 
+/** ticket-spec-step US-001: the ticket select every read that reaches `mapThread` merges into its include. */
+const ticketInclude = { ticket: { select: {
+  id: true, number: true, title: true, status: true, deletedAt: true, project: { select: { key: true } },
+} } };
+
 /** A ChatMessage row as Prisma returns it, including the fold-internal round columns. */
 const row = {
   id: 'm2', threadId: 'T', seq: 2, jobId: 'J', turnId: 't1', role: 'assistant', authorUserId: null,
@@ -486,11 +491,11 @@ describe('PrismaChatThreadRepository message mapping (US-003)', () => {
     const prisma = { client: { chatThread: { create } } } as never;
     const repo = new PrismaChatThreadRepository(prisma, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, mockAuditRecorder, new ThreadEventBus(), mockPermissionService);
 
-    await repo.create({ kind: 'PROJECT', projectId: 'P', repoId: null, baseRef: null, feature: null, title: 'x', createdById: 'U', backend: { kind: 'native' }, skills: [], maxCostUsd: '5' });
-    expect(create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null, specPath: null }) });
+    await repo.create({ kind: 'PROJECT', projectId: 'P', repoId: null, baseRef: null, feature: null, title: 'x', createdById: 'U', backend: { kind: 'native' }, skills: [], maxCostUsd: '5', ticketId: null });
+    expect(create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ kind: 'PROJECT', repoId: null, baseRef: null, feature: null, specPath: null }), include: ticketInclude });
 
-    await repo.create({ kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'add-auth', title: 'x', createdById: 'U', backend: { kind: 'native' }, skills: [], maxCostUsd: '5' });
-    expect(create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ kind: 'REPO', repoId: 'R', feature: 'add-auth', specPath: '.nax/features/add-auth/spec.md' }) });
+    await repo.create({ kind: 'REPO', projectId: 'P', repoId: 'R', baseRef: 'trunk', feature: 'add-auth', title: 'x', createdById: 'U', backend: { kind: 'native' }, skills: [], maxCostUsd: '5', ticketId: 'tk' });
+    expect(create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ kind: 'REPO', repoId: 'R', feature: 'add-auth', specPath: '.nax/features/add-auth/spec.md', ticketId: 'tk' }), include: ticketInclude });
   });
 
   it('US-002: get() maps a PROJECT row to kind PROJECT with null repo fields', async () => {

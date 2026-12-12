@@ -43,7 +43,7 @@ describe('ThreadsService.stop (#428)', () => {
     const service = new ThreadsService(
       threads as unknown as ChatThreadRepository, {} as never, {} as never,
       { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
-      { cancelBeforeRunner } as unknown as FleetJobsService, {} as never, new AfterCommitService(), {} as PermissionService, {} as never,
+      { cancelBeforeRunner } as unknown as FleetJobsService, {} as never, new AfterCommitService(), {} as PermissionService, {} as never, {} as never,
     );
     return { service, threads, cancelBeforeRunner };
   };

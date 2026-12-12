@@ -2044,6 +2044,9 @@
         "runDialog": {
           "title": "运行此线程"
         },
+        "ticketClosed": "{ref} 已关闭，因此此任务不会关联到该工单",
+        "openPrAck": "{ref} 已有一个开放的 PR。仍要再开一个吗？",
+        "openPrAckRequired": "运行此任务前，请确认已有的开放 PR。",
         "discardDialog": {
           "title": "丢弃未发布的更改？",
           "body": "丢弃此过期会话中的未发布更改？",
@@ -3444,7 +3447,13 @@
     "tickets": {
       "title": "集群运行",
       "dispatch": "派发",
-      "startThread": "开始线程",
+      "next": {
+        "writeSpec": "编写规格",
+        "openThread": "打开规格线程",
+        "implement": "开始实现",
+        "review": "审查 PR",
+        "fix": "修复 PR"
+      },
       "viaFleet": "来自集群",
       "pr": "PR",
       "unlink": "取消关联",

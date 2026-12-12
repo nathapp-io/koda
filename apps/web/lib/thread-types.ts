@@ -199,6 +199,8 @@ export interface ThreadPreApproval {
 
 export interface ThreadDto {
   id: string
+  /** US-005: linked ticket summary; optional for older workspace payloads. */
+  ticket?: { id: string; ref: string; title: string; status: string } | null
   kind: ChatThreadKind
   /**
    * The execution profile the thread's turns run with (thread-agents-modes US-004). The API always sends it; optional
@@ -257,6 +259,8 @@ export interface ThreadQueuedTurn {
 }
 
 export interface ThreadDetailDto extends ThreadDto {
+  /** US-005: whether this ticket has an open VCS pull request. */
+  ticketOpenPr?: boolean
   /** Thread's current draft pull request / merge request, when one has been reported. */
   prUrl?: string | null
   prNumber?: number | null

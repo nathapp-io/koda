@@ -26,6 +26,8 @@ export interface TicketJobRow {
   id: string; command: string; feature: string; state: string; stateReason: string | null; escalationReason: string | null;
   resultBranch: string | null; resultSha: string | null; resultPrUrl: string | null;
   costSpentUsd: string; costCarriedUsd: string; queuedAt: Date; finishedAt: Date | null;
+  /** ticket-spec-step US-002: the repository the job ran on, and the thread it was dispatched from (null from the form). */
+  repoId: string; threadId: string | null;
 }
 export interface RefreshRepo {
   id: string; projectId: string; provider: 'github' | 'gitlab'; owner: string; name: string; githubInstallationId: bigint | null;
@@ -213,6 +215,8 @@ export class PrismaFleetTicketsRepository {
         id: true, command: true, feature: true, state: true, stateReason: true, escalationReason: true,
         resultBranch: true, resultSha: true, resultPrUrl: true, costSpentUsd: true, costCarriedUsd: true,
         queuedAt: true, finishedAt: true,
+        // ticket-spec-step US-002: the page tells a thread's handoff from a Dispatch-form job by these two.
+        repoId: true, threadId: true,
       },
     });
     return rows.map((r) => ({ ...r, costSpentUsd: r.costSpentUsd.toString(), costCarriedUsd: r.costCarriedUsd.toString() }));

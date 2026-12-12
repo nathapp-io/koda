@@ -460,6 +460,7 @@ model Ticket {
   links           TicketLink[]
   watchers        TicketWatcher[]
   fleetFlows      FleetFlow[]
+  chatThreads     ChatThread[]
 
   @@unique([projectId, number])
   // Review P2 remainder (US-003): one ticket per imported issue per project; the import race is decided here.
@@ -1668,6 +1669,10 @@ model ChatThread {
   title           String
   createdById     String // a User or an Agent id (permissions P1 US-001: no foreign key, createdByType says which)
   createdByType   String    @default("USER") // USER | AGENT
+  /// ticket-spec-step US-001: the ticket this thread was created for, set once at create time and never
+  /// changed afterwards. Null for a PROJECT/WORKSPACE thread, a REPO thread created without one, and a
+  /// thread whose ticket was hard-deleted (the soft delete leaves the link and the read hides it).
+  ticketId        String?
   runnerId        String?
   movedAt         DateTime?
   movedFromRunnerId String? // historical id, retained if the old runner is deleted
@@ -1705,6 +1710,9 @@ model ChatThread {
   project        Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
   repo           FleetRepo?        @relation(fields: [repoId], references: [id], onDelete: Cascade)
   runner         Runner?           @relation("ChatThreadRunner", fields: [runnerId], references: [id], onDelete: SetNull)
+  // A ticket is soft-deleted, so the link outlives it and the read reports it as no ticket. A hard delete
+  // (a project purge) takes the link with the row instead of failing on the foreign key.
+  ticket         Ticket?           @relation(fields: [ticketId], references: [id], onDelete: SetNull)
   messages       ChatMessage[]
   images         ChatImage[]
   turns          FleetThreadTurn[]
@@ -1714,6 +1722,7 @@ model ChatThread {
   @@index([projectId, lastActivityAt])
   @@index([runnerId, status])
   @@index([createdById, kind, lastActivityAt])
+  @@index([ticketId])
 }
 
 /// Fleet S5a §1: one message in a chat thread. seq orders the transcript; clientMessageId dedups a retried send.

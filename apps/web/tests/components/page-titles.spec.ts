@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals'
 import { ref } from 'vue'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 
 const inert = { render: () => null }
 const recorded: Array<unknown> = []
@@ -38,7 +39,8 @@ function mountTicket(data: unknown, pending = false, error: unknown = null) {
       useAsyncData: (key: string) => ({ data: ref(key === 'ticket-web-WEB-7' ? data : []), pending: ref(key === 'ticket-web-WEB-7' && pending), error: ref(key === 'ticket-web-WEB-7' ? error : null), refresh: async () => undefined }),
       useNuxtData: () => ({ data: ref(null) }),
       useProjectEvents: () => undefined,
-      useProjectPermissions: () => ({ permissions: ref({ has: () => false }) }),
+      // The page reads `pending` off this composable too (its next-step loader waits for the keys).
+      useProjectPermissions: () => projectPermissionsStub([]),
     },
     alias: {
       '~/components/TicketHeader.vue': inert,

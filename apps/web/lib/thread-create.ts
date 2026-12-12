@@ -27,7 +27,7 @@ export interface ThreadCreateValues {
  * only a REPO thread carries `mode` (thread-agents-modes US-011).
  */
 export type CreateThreadBody =
-  | { kind: 'REPO'; repoId: string; feature: string; title: string; maxCostUsd: number; backend: ThreadBackend; mode: ThreadMode; baseRef?: string }
+  | { kind: 'REPO'; repoId: string; feature: string; title: string; maxCostUsd: number; backend: ThreadBackend; mode: ThreadMode; baseRef?: string; ticketRef?: string }
   | { kind: 'PROJECT'; title: string; maxCostUsd: number; backend: ThreadBackend }
 
 // ── Agents (thread-agents-modes US-011) ──────────────────────────────────────────────────────────
@@ -309,7 +309,7 @@ export function firstMessageBody(value: string, imageIds: string[] = []): { text
   }
 }
 
-export function toCreateThreadBody(values: ThreadCreateValues): CreateThreadBody {
+export function toCreateThreadBody(values: ThreadCreateValues, ticketRef?: string | null): CreateThreadBody {
   const baseRef = values.baseRef.trim()
   const backend = toThreadBackend(values)
   const title = values.title
@@ -326,6 +326,7 @@ export function toCreateThreadBody(values: ThreadCreateValues): CreateThreadBody
     backend,
     mode: threadModeOf(values.mode),
     ...(baseRef ? { baseRef } : {}),
+    ...(typeof ticketRef === 'string' && ticketRef.length > 0 ? { ticketRef } : {}),
   }
 }
 
