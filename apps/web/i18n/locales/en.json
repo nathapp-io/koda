@@ -172,6 +172,7 @@
     "projectFleetBudgets": "Budgets",
     "fleetCredentials": "Credential board",
     "fleetProviderKeys": "Provider keys",
+    "fleetModelAccess": "Model access",
     "switcher": {
       "label": "Switch project",
       "none": "Select a project",
@@ -2416,7 +2417,7 @@
         "disable": "Disable",
         "edit": "Edit",
         "delete": "Delete",
-        "credentials": "Credential board"
+        "credentials": "Model access"
       },
       "chip": {
         "sandboxOn": "sandbox",
@@ -3663,7 +3664,7 @@
         "credentialUnavailable": "{provider}: unavailable",
         "credentialServed": "{provider}",
         "credentialExpiredUndated": "{provider}: {kind}, expired",
-        "board": "Credential board"
+        "board": "Model access"
       },
       "recent": {
         "empty": "No runs in the last 24 hours",

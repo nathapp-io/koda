@@ -140,8 +140,7 @@ const adminCrumbLeaves: Record<string, string> = {
   'fleet/budgets': 'nav.fleetBudgets',
   'fleet/runners': 'nav.fleetRunners',
   'fleet/repos': 'nav.fleetRepos',
-  'fleet/credentials': 'nav.fleetCredentials',
-  'fleet/provider-keys': 'nav.fleetProviderKeys',
+  'fleet/model-access': 'nav.fleetModelAccess',
 }
 /** Workspace pages outside any project, keyed by the path without its leading slash. */
 const workspaceCrumbLeaves: Record<string, string> = {
@@ -357,9 +356,8 @@ const backTo = computed(() => {
 
         <NuxtLink v-if="canReadFleetBudgets" to="/admin/fleet/budgets" :class="navLinkClass" :active-class="activeClass"><Wallet class="h-4 w-4 shrink-0" />{{ t('nav.fleetBudgets') }}</NuxtLink>
 
-        <NuxtLink v-if="canReadFleetCredentials" to="/admin/fleet/credentials" :class="navLinkClass" :active-class="activeClass"><KeyRound class="h-4 w-4 shrink-0" />{{ t('nav.fleetCredentials') }}</NuxtLink>
+        <NuxtLink v-if="canReadFleetCredentials" to="/admin/fleet/model-access" :class="navLinkClass" :active-class="activeClass"><KeyRound class="h-4 w-4 shrink-0" />{{ t('nav.fleetModelAccess') }}</NuxtLink>
 
-        <NuxtLink v-if="canReadFleetCredentials" to="/admin/fleet/provider-keys" :class="navLinkClass" :active-class="activeClass"><KeyRound class="h-4 w-4 shrink-0" />{{ t('nav.fleetProviderKeys') }}</NuxtLink>
 
         <NuxtLink v-if="canReadFleetAnalytics" to="/admin/fleet/analytics" :class="navLinkClass" :active-class="activeClass"><BarChart3 class="h-4 w-4 shrink-0" />{{ t('nav.allFleetAnalytics') }}</NuxtLink>
 

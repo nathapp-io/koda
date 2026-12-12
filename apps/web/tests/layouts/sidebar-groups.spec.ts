@@ -64,10 +64,10 @@ describe('R3-11: schedules and budgets in the project group, credential board an
     expect(projectBlock).toContain(':to="`/${projectSlug}/fleet/budgets`"')
   })
 
-  test('the admin group links the credential board and provider keys behind fleet.credential.read', () => {
+  test('the admin group links Model access behind fleet.credential.read', () => {
     const group = between('data-testid="nav-group-admin"', '</details>')
-    expect(group).toMatch(/v-if="canReadFleetCredentials" to="\/admin\/fleet\/credentials"/)
-    expect(group).toMatch(/v-if="canReadFleetCredentials" to="\/admin\/fleet\/provider-keys"/)
+    expect(group).toMatch(/v-if="canReadFleetCredentials" to="\/admin\/fleet\/model-access"/)
+    expect(group).not.toMatch(/to="\/admin\/fleet\/(credentials|provider-keys)"/)
     expect(layout).toContain("globalPermissions.value.has('fleet.credential.read')")
   })
 })

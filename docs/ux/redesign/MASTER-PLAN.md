@@ -66,6 +66,7 @@ Principles:
 | 17 | Fleet Repos instance review timing | **Done** — US-007 adds the approval-aware instance timing card, webhook readiness details and once-per-mount settings load; explicit forge reachability checks remain unchanged |
 | 18 | Project Repositories page | **Done** — US-004 adds the project-scoped repository list, registration entry point and navigation |
 | 19 | Agent account terminology and project roster | **Implemented locally** — US-007 makes project rosters read-only and points access management to Settings → Members |
+| 20 | Fleet model access navigation | **Done** — US-006 redirects legacy admin paths and unifies gated sidebar, palette and fleet links at `/admin/fleet/model-access` |
 
 ## 4b. Effort estimate (2026-10-05, a guess from file sizes, not measured)
 
@@ -161,6 +162,7 @@ Update these in Slice 3 (or sooner if you touch the area):
 
 | Date | Decision | Why |
 |:-----|:---------|:----|
+| 2026-12-23 | Legacy fleet credentials and provider-key URLs redirect to `/admin/fleet/model-access`; navigation exposes one permission-gated Model access destination | Keep old bookmarks working while giving users one discoverable home for access, stored keys and profiles (US-006) |
 | 2026-12-04 | Fleet Repos gains an instance review-timing card above the registry, with approval-pending feedback and webhook readiness notes; per-repo timing remains in the repo dialog | US-007 owns the shared default and settings routes, while the later repo-dialog story owns per-repo overrides; mounting still makes no implicit forge checks |
 | 2026-12-11 | Each project gets a Repositories page as the first link in its Fleet section; list access uses project `fleet.repo.read`, while adding remains globally gated by `fleet.repo.create` | US-004 implements the #605/#606 owner ruling without adding a settings tab or changing create permission semantics |
 | 2026-12-22 | Project agent rosters are read-only and link to Settings → Members; account-facing navigation says “Agent accounts” while thread backend selection says “Coding agent” | US-007 centralizes project access management without changing routes or navigation order, and distinguishes account entities from execution backends |

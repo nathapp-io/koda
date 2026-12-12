@@ -172,6 +172,7 @@
     "projectFleetBudgets": "预算",
     "fleetCredentials": "凭据看板",
     "fleetProviderKeys": "提供商密钥",
+    "fleetModelAccess": "模型访问",
     "switcher": {
       "label": "切换项目",
       "none": "选择项目",
@@ -2416,7 +2417,7 @@
         "disable": "停用",
         "edit": "编辑",
         "delete": "删除",
-        "credentials": "凭据面板"
+        "credentials": "模型访问"
       },
       "chip": {
         "sandboxOn": "沙箱",
@@ -3663,7 +3664,7 @@
         "credentialUnavailable": "{provider}：不可用",
         "credentialServed": "{provider}",
         "credentialExpiredUndated": "{provider}：{kind}，已过期",
-        "board": "凭据面板"
+        "board": "模型访问"
       },
       "recent": {
         "empty": "最近 24 小时内没有运行",
