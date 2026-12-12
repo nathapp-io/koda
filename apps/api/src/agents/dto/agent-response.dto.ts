@@ -40,6 +40,13 @@ export class AgentResponseDto {
   @ApiProperty()
   updatedAt!: Date;
 
+  /**
+   * Agent accounts US-002: when the account's key last authenticated, as ISO 8601, or `null` when it
+   * never has. The guard writes it at most once a minute (US-001); nothing decides auth from it.
+   */
+  @ApiProperty({ type: String, nullable: true })
+  lastUsedAt!: string | null;
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   static from(agent: any): AgentResponseDto {
     return {
@@ -51,6 +58,8 @@ export class AgentResponseDto {
       capabilities: Array.isArray(agent.capabilities) ? agent.capabilities : [],
       createdAt: agent.createdAt,
       updatedAt: agent.updatedAt,
+      // A row that never authenticated, and every stub predating the column, answers null.
+      lastUsedAt: agent.lastUsedAt instanceof Date ? agent.lastUsedAt.toISOString() : null,
     };
   }
 

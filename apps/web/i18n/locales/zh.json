@@ -158,12 +158,12 @@
     }
   },
   "nav": {
-    "allAgents": "所有代理",
+    "allAgents": "所有代理账号",
     "allApprovals": "所有审批",
     "globalApprovalPolicies": "全局审批策略",
     "allFleetOverview": "集群概览（所有项目）",
     "allFleetAnalytics": "集群分析（所有项目）",
-    "projectAgents": "项目代理",
+    "projectAgents": "代理账号",
     "projectApprovals": "项目审批",
     "projectApprovalPolicies": "项目审批策略",
     "projectFleetOverview": "项目集群概览",
@@ -172,12 +172,20 @@
     "projectFleetBudgets": "预算",
     "fleetCredentials": "凭据看板",
     "fleetProviderKeys": "提供商密钥",
-    "switcher": {"label": "切换项目", "none": "选择项目", "search": "搜索项目", "recent": "最近", "all": "所有项目", "empty": "没有匹配的项目", "loading": "正在加载项目"},
+    "switcher": {
+      "label": "切换项目",
+      "none": "选择项目",
+      "search": "搜索项目",
+      "recent": "最近",
+      "all": "所有项目",
+      "empty": "没有匹配的项目",
+      "loading": "正在加载项目"
+    },
     "account": "账户",
     "dashboard": "仪表盘",
     "projects": "项目",
     "board": "看板",
-    "agents": "代理",
+    "agents": "代理账号",
     "kb": "知识库",
     "timeline": "时间线",
     "memory": "记忆",
@@ -245,10 +253,33 @@
         "byApprover": "按该审批人筛选",
         "byResource": "按该资源筛选"
       },
-      "column": { "time": "时间", "key": "操作键", "actor": "执行者", "project": "项目", "resource": "资源", "summary": "摘要" },
-      "actorType": { "USER": "用户", "AGENT": "智能体", "RUNNER": "运行器", "SYSTEM": "系统" },
-      "origin": { "rest": "REST", "mcp": "MCP", "thread": "线程", "runner": "运行器", "system": "系统" },
-      "approvalMode": { "none": "无需审批", "self": "本人", "agent": "智能体", "human": "人工" },
+      "column": {
+        "time": "时间",
+        "key": "操作键",
+        "actor": "执行者",
+        "project": "项目",
+        "resource": "资源",
+        "summary": "摘要"
+      },
+      "actorType": {
+        "USER": "用户",
+        "AGENT": "智能体",
+        "RUNNER": "运行器",
+        "SYSTEM": "系统"
+      },
+      "origin": {
+        "rest": "REST",
+        "mcp": "MCP",
+        "thread": "线程",
+        "runner": "运行器",
+        "system": "系统"
+      },
+      "approvalMode": {
+        "none": "无需审批",
+        "self": "本人",
+        "agent": "智能体",
+        "human": "人工"
+      },
       "onBehalfOf": "代表 {name}",
       "refresh": "刷新",
       "prev": "上一页",
@@ -286,11 +317,32 @@
       "adminOnly": "你没有查看角色的权限。",
       "deleteConfirm": "确定删除角色“{name}”？",
       "deleteConfirmBody": "此操作不可撤销。",
-      "table": { "name": "名称", "key": "标识", "scope": "范围", "members": "成员数" },
-      "scope": { "GLOBAL": "全局", "PROJECT": "项目" },
-      "badge": { "system": "系统", "locked": "已锁定" },
-      "risk": { "low": "低", "medium": "中", "high": "高", "critical": "严重" },
-      "matrix": { "none": "无", "own": "仅自己的", "any": "全部", "covered": "已覆盖" },
+      "table": {
+        "name": "名称",
+        "key": "标识",
+        "scope": "范围",
+        "members": "成员数"
+      },
+      "scope": {
+        "GLOBAL": "全局",
+        "PROJECT": "项目"
+      },
+      "badge": {
+        "system": "系统",
+        "locked": "已锁定"
+      },
+      "risk": {
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "critical": "严重"
+      },
+      "matrix": {
+        "none": "无",
+        "own": "仅自己的",
+        "any": "全部",
+        "covered": "已覆盖"
+      },
       "entries": {
         "title": "通配符与排除项",
         "hint": "*.read、prefix.* 或 !ticket.delete 这类条目会按原样、按此顺序保存。",
@@ -316,7 +368,10 @@
         "save": "保存角色",
         "saving": "保存中…"
       },
-      "toast": { "saved": "角色已保存", "deleted": "角色已删除" }
+      "toast": {
+        "saved": "角色已保存",
+        "deleted": "角色已删除"
+      }
     },
     "bindings": {
       "title": "{name} 的角色",
@@ -327,8 +382,13 @@
       "noRoles": "所有角色都已绑定",
       "permissionsUnavailable": "正在获取你的权限…",
       "remove": "移除 {name}",
-      "chip": { "allProjects": "{name}（全部项目）" },
-      "toast": { "added": "角色已添加", "removed": "角色已移除" }
+      "chip": {
+        "allProjects": "{name}（全部项目）"
+      },
+      "toast": {
+        "added": "角色已添加",
+        "removed": "角色已移除"
+      }
     },
     "users": {
       "title": "用户",
@@ -344,16 +404,34 @@
       "noRoles": "无角色",
       "prev": "上一页",
       "next": "下一页",
-      "table": { "email": "邮箱", "name": "姓名", "role": "角色", "status": "状态", "twoFactor": "双重认证" },
-      "status": { "active": "正常", "disabled": "已停用" },
+      "table": {
+        "email": "邮箱",
+        "name": "姓名",
+        "role": "角色",
+        "status": "状态",
+        "twoFactor": "双重认证"
+      },
+      "status": {
+        "active": "正常",
+        "disabled": "已停用"
+      },
       "twoFactorOn": "已开启",
       "twoFactorOff": "未开启",
       "resetTwoFactor": "重置双重认证",
       "resetTwoFactorTitle": "重置该用户的双重认证？",
       "resetTwoFactorBody": "该用户身份验证器应用和恢复码将立即失效，并在所有设备上退出登录。下次登录时需要重新设置。",
       "twoFactorResetPending": "{name} 的双重认证重置正在等待审批，目前尚未生效。",
-      "roles": { "MEMBER": "成员", "ADMIN": "管理员" },
-      "toast": { "created": "用户已创建", "disabled": "用户已停用", "enabled": "用户已启用", "roleChanged": "角色已更新", "twoFactorReset": "双重认证已重置" },
+      "roles": {
+        "MEMBER": "成员",
+        "ADMIN": "管理员"
+      },
+      "toast": {
+        "created": "用户已创建",
+        "disabled": "用户已停用",
+        "enabled": "用户已启用",
+        "roleChanged": "角色已更新",
+        "twoFactorReset": "双重认证已重置"
+      },
       "form": {
         "title": "新建用户",
         "email": "邮箱",
@@ -435,7 +513,7 @@
       "fix": "去设置",
       "items": {
         "repos": "代码仓库",
-        "agents": "代理",
+        "agents": "代理账号",
         "runner": "运行器",
         "knowledge": "知识库"
       },
@@ -459,7 +537,11 @@
     "settings": {
       "title": "项目设置",
       "tab": "常规",
-      "tabs": {"members": "成员", "providerKeys": "提供商密钥", "memory": "记忆"},
+      "tabs": {
+        "members": "成员",
+        "providerKeys": "提供商密钥",
+        "memory": "记忆"
+      },
       "detailsTitle": "项目详情",
       "dangerZone": {
         "title": "危险区域",
@@ -515,7 +597,10 @@
         "tokenHeader": "保险库令牌请求头",
         "tokenScheme": "令牌方案",
         "transport": "传输协议",
-        "transportValues": { "http": "HTTP", "sse": "SSE" },
+        "transportValues": {
+          "http": "HTTP",
+          "sse": "SSE"
+        },
         "tokenSchemeValues": {
           "bearer": "Bearer（请求头写入 'Bearer <令牌>'）",
           "raw": "原始（请求头直接写入令牌）"
@@ -568,7 +653,9 @@
           }
         },
         "pendingApproval": "此更改正在等待审批。",
-        "pending": { "none": "没有待审批或已批准的工具。" },
+        "pending": {
+          "none": "没有待审批或已批准的工具。"
+        },
         "approveTool": "批准工具",
         "approvedTool": "已批准",
         "readOnly": "只读",
@@ -651,14 +738,26 @@
       "body": "此项目中不存在 {ref}，或它已被删除。",
       "back": "返回看板"
     },
-    "filter": { "search": "按编号或标题筛选…", "priority": "优先级", "assignee": "负责人", "type": "类型", "label": "标签", "any": "全部", "unassigned": "未指派", "clear": "清除筛选", "showing": "显示 {n} / {total}" },
+    "filter": {
+      "search": "按编号或标题筛选…",
+      "priority": "优先级",
+      "assignee": "负责人",
+      "type": "类型",
+      "label": "标签",
+      "any": "全部",
+      "unassigned": "未指派",
+      "clear": "清除筛选",
+      "showing": "显示 {n} / {total}"
+    },
     "newTicket": "新建工单",
     "loadMore": "加载更多",
     "board": {
       "scrollRight": "显示更多列",
       "scrollLeft": "显示前面的列"
     },
-    "live": { "deleted": "此工单已被删除。" },
+    "live": {
+      "deleted": "此工单已被删除。"
+    },
     "status": {
       "CREATED": "已创建",
       "VERIFIED": "已验证",
@@ -679,7 +778,9 @@
       "TASK": "任务",
       "QUESTION": "问题"
     },
-    "fields": { "type": "类型" },
+    "fields": {
+      "type": "类型"
+    },
     "form": {
       "title": "创建工单",
       "titleLabel": "标题",
@@ -761,7 +862,8 @@
     },
     "assignee": {
       "change": "更改",
-      "assignMe": "指派给我", "searchPlaceholder": "搜索人员或代理",
+      "assignMe": "指派给我",
+      "searchPlaceholder": "搜索人员或代理",
       "group": {
         "people": "人员",
         "agents": "代理"
@@ -833,7 +935,10 @@
       "INCIDENT_PATTERN": "事件模式",
       "NOTE": "笔记"
     },
-    "subject": { "ticket": "工单", "agent": "代理" },
+    "subject": {
+      "ticket": "工单",
+      "agent": "代理"
+    },
     "settings": {
       "title": "代理记忆写入",
       "description": "选择代理的记忆写入是立即生效还是等待人工审批。",
@@ -855,8 +960,16 @@
       "all": "全部",
       "showStatusMirrors": "显示工单状态镜像"
     },
-    "status": { "active": "有效", "superseded": "已取代", "rejected": "已拒绝" },
-    "predicates": { "status": "状态", "assigned_to": "指派给", "related": "关联" },
+    "status": {
+      "active": "有效",
+      "superseded": "已取代",
+      "rejected": "已拒绝"
+    },
+    "predicates": {
+      "status": "状态",
+      "assigned_to": "指派给",
+      "related": "关联"
+    },
     "columns": {
       "subject": "关于",
       "predicate": "关系",
@@ -878,7 +991,11 @@
     }
   },
   "codeIntel": {
-    "status": { "notIndexed": "尚无已索引的代码仓库。", "symbols": "个符号", "lastIndexed": "最后索引时间：" },
+    "status": {
+      "notIndexed": "尚无已索引的代码仓库。",
+      "symbols": "个符号",
+      "lastIndexed": "最后索引时间："
+    },
     "prompt": "输入搜索关键词以查找符号。",
     "search": {
       "placeholder": "按名称搜索符号...",
@@ -930,10 +1047,46 @@
     }
   },
   "agents": {
-    "title": "代理",
-    "createAgent": "创建代理",
+    "title": "代理账号",
+    "createAgent": "新建代理账号",
     "empty": "暂无代理。",
     "noRoles": "无角色",
+    "allProjects": "所有项目",
+    "noProjects": "无项目",
+    "neverUsed": "从未使用",
+    "create": {
+      "title": "新建代理账号",
+      "steps": {
+        "name": "为账号命名",
+        "projects": "选择其项目",
+        "key": "复制其 API 密钥"
+      },
+      "next": "下一步",
+      "submit": "创建",
+      "submitting": "创建中...",
+      "projectsLater": "稍后可在各项目的 设置 → 成员 中添加",
+      "noProjects": "暂无项目 — 可先创建账号，稍后在各项目的 设置 → 成员 中添加",
+      "noProjectRoles": "没有可分配的项目角色，因此无法在此选择项目 — 请改为在各项目的 设置 → 成员 中添加该账号",
+      "roleLabel": "{project} 的角色",
+      "rolePlaceholder": "选择角色",
+      "pending": "新账号正在等待审批。其密钥会展示给完成该请求的人。",
+      "recovered": "该账号在对话框关闭前已创建，密钥当时未显示。请现在复制——密钥不会再显示。",
+      "grantFailed": "无法添加到 {project}：{message}",
+      "grantPending": "添加到 {project} 需要等待审批"
+    },
+    "connect": {
+      "title": "连接它",
+      "claudeCode": "Claude Code",
+      "codex": "Codex（~/.codex/config.toml）",
+      "cli": "命令行（CLI）",
+      "copy": "复制",
+      "copied": "已复制！",
+      "unavailable": "查看登录状态需要读取代理账号的权限",
+      "waiting": "正在等待首次登录…",
+      "signedIn": "已登录",
+      "stillWaiting": "尚未登录",
+      "checkAgain": "再次检查"
+    },
     "project": {
       "empty": "该项目暂无代理。",
       "openTickets": "未完成工单:{count}",
@@ -944,11 +1097,14 @@
       "added": "代理已添加到项目",
       "addFailed": "添加代理失败",
       "removed": "代理已从项目中移除",
-      "removeFailed": "移除代理失败"
+      "removeFailed": "移除代理失败",
+      "manageAccess": "项目访问权限请在 设置 → 成员 中管理"
     },
     "columns": {
       "name": "名称",
       "slug": "标识符",
+      "projects": "项目",
+      "lastUsed": "最后使用",
       "roles": "角色",
       "capabilities": "能力",
       "status": "状态",
@@ -984,6 +1140,9 @@
       "created": "代理创建成功",
       "createFailed": "创建代理失败",
       "statusUpdated": "代理状态已更新为 {status}",
+      "paused": "代理已暂停",
+      "resumed": "代理已恢复",
+      "statusPending": "代理状态变更正在等待审批",
       "statusFailed": "更新代理状态失败",
       "rolesUpdated": "代理角色更新成功",
       "updateRolesFailed": "更新代理角色失败",
@@ -1018,6 +1177,9 @@
     },
     "actions": {
       "menu": "操作",
+      "menuFor": "{name} 的操作",
+      "pause": "暂停",
+      "resume": "恢复",
       "editRoles": "编辑角色",
       "editCapabilities": "编辑能力",
       "rotateKey": "轮换密钥",
@@ -1162,7 +1324,11 @@
       "provider": "提供商",
       "repository": "仓库",
       "syncMode": "同步模式",
-      "modes": { "off": "关闭", "polling": "轮询", "webhook": "Webhook" },
+      "modes": {
+        "off": "关闭",
+        "polling": "轮询",
+        "webhook": "Webhook"
+      },
       "lastSync": "上次同步",
       "never": "从未",
       "delete": "删除",
@@ -1278,15 +1444,27 @@
   "slos": {
     "title": "SLO 仪表盘",
     "target": "目标",
-    "outcome": { "met": "达标", "missed": "未达标", "noData": "无数据", "noTarget": "无目标" },
+    "outcome": {
+      "met": "达标",
+      "missed": "未达标",
+      "noData": "无数据",
+      "noTarget": "无目标"
+    },
     "empty": "所选时间范围内没有可用的 SLO 指标。",
     "adminOnly": "仅限管理员操作",
     "window": {
       "from": "开始",
       "to": "结束"
     },
-    "units": { "queries": "次查询", "incidents": "起", "itemsPerDay": "条/天" },
-    "hint": { "samples": "基于 {count} 次查询", "noSamples": "此时间段没有查询" },
+    "units": {
+      "queries": "次查询",
+      "incidents": "起",
+      "itemsPerDay": "条/天"
+    },
+    "hint": {
+      "samples": "基于 {count} 次查询",
+      "noSamples": "此时间段没有查询"
+    },
     "metrics": {
       "retrievalLatencyP50": "检索延迟 p50",
       "retrievalLatencyP95": "检索延迟 p95",
@@ -1304,23 +1482,55 @@
     "error": "无法加载发件箱事件。",
     "adminOnly": "发件箱仅对管理员开放。",
     "showing": "显示 {count} / {total}",
-    "status": { "label": "状态", "dead": "已终止", "pending": "待处理", "processing": "处理中", "published": "已发布" },
-    "columns": { "type": "类型", "eventId": "事件 ID", "attempts": "尝试次数", "lastError": "上次错误" },
-    "retry": { "action": "重试", "done": "发件箱事件已安排重试。", "pending": "重试申请已提交审批。" }
+    "status": {
+      "label": "状态",
+      "dead": "已终止",
+      "pending": "待处理",
+      "processing": "处理中",
+      "published": "已发布"
+    },
+    "columns": {
+      "type": "类型",
+      "eventId": "事件 ID",
+      "attempts": "尝试次数",
+      "lastError": "上次错误"
+    },
+    "retry": {
+      "action": "重试",
+      "done": "发件箱事件已安排重试。",
+      "pending": "重试申请已提交审批。"
+    }
   },
   "home": {
     "subtitle": "跨项目的待办一览",
     "needsYou": "需要你处理",
     "needsYouEmpty": "暂无需要处理的事项",
-    "tickets": { "title": "我的工单", "empty": "没有分配给你的未完成工单" },
-    "approvals": { "title": "审批", "empty": "没有待审批项" },
-    "jobs": { "title": "异常任务", "empty": "近 7 天没有失败或受阻的任务" },
-    "projects": { "title": "项目", "open": "{n} 个进行中", "attention": "{n} 个需要关注" },
+    "tickets": {
+      "title": "我的工单",
+      "empty": "没有分配给你的未完成工单"
+    },
+    "approvals": {
+      "title": "审批",
+      "empty": "没有待审批项"
+    },
+    "jobs": {
+      "title": "异常任务",
+      "empty": "近 7 天没有失败或受阻的任务"
+    },
+    "projects": {
+      "title": "项目",
+      "open": "{n} 个进行中",
+      "attention": "{n} 个需要关注"
+    },
     "activity": {
       "title": "最近动态",
       "empty": "暂无最近动态",
       "deleted": "已删除",
-      "eventType": { "ticket_event": "工单", "agent_event": "代理", "decision_event": "决策" }
+      "eventType": {
+        "ticket_event": "工单",
+        "agent_event": "代理",
+        "decision_event": "决策"
+      }
     }
   },
   "fleet": {
@@ -1343,8 +1553,22 @@
         "human_stop": "由人员停止",
         "approval_rejected": "审批已拒绝"
       },
-      "list": { "title": "流程", "empty": "暂无流程", "state": "状态", "rowLabel": "{state}：{features}", "features": "功能", "spend": "花费 / 上限", "createdAt": "创建时间", "previous": "上一页", "next": "下一页", "pagination": "流程分页", "page": "第 {page} 页" },
-      "panel": { "title": "流程" },
+      "list": {
+        "title": "流程",
+        "empty": "暂无流程",
+        "state": "状态",
+        "rowLabel": "{state}：{features}",
+        "features": "功能",
+        "spend": "花费 / 上限",
+        "createdAt": "创建时间",
+        "previous": "上一页",
+        "next": "下一页",
+        "pagination": "流程分页",
+        "page": "第 {page} 页"
+      },
+      "panel": {
+        "title": "流程"
+      },
       "start": {
         "title": "启动流程",
         "button": "启动流程",
@@ -1362,7 +1586,12 @@
         "costCap": "费用上限（美元）",
         "submit": "启动流程",
         "openApprovals": "查看审批",
-        "tick": { "none": "未设置预批准；此流程将请求审批。", "notYours": "此预批准不属于你或线程创建者；可能需要请求审批。", "exceeded": "此流程超出预批准费用上限；可能需要请求审批。", "covers": "此预批准涵盖此流程，可直接启动。" },
+        "tick": {
+          "none": "未设置预批准；此流程将请求审批。",
+          "notYours": "此预批准不属于你或线程创建者；可能需要请求审批。",
+          "exceeded": "此流程超出预批准费用上限；可能需要请求审批。",
+          "covers": "此预批准涵盖此流程，可直接启动。"
+        },
         "validation": {
           "feature": "请输入有效的功能名称。",
           "featureDuplicate": "功能名称必须唯一。",
@@ -1402,7 +1631,10 @@
         "id": "ID",
         "overview": "流程详情",
         "entry": "入口",
-        "entryValue": { "THREAD": "线程", "NAX": "Nax" },
+        "entryValue": {
+          "THREAD": "线程",
+          "NAX": "Nax"
+        },
         "branch": "分支",
         "reviewer": "评审角色",
         "supervisor": "监督角色",
@@ -1419,7 +1651,10 @@
         "pendingApproval": "启动审批待处理",
         "openApprovals": "查看审批",
         "approvalMode": "审批方式",
-        "approvalModeValue": { "REQUEST": "请求审批", "PRE_APPROVED": "预先批准" },
+        "approvalModeValue": {
+          "REQUEST": "请求审批",
+          "PRE_APPROVED": "预先批准"
+        },
         "approver": "批准人",
         "approvedAt": "记录时间",
         "stop": "停止信息",
@@ -1441,7 +1676,11 @@
         "COMPLETED": "已完成",
         "STOPPED": "已停止"
       },
-      "feature": { "branch": "分支", "dependsOn": "依赖于", "pullRequest": "拉取请求" },
+      "feature": {
+        "branch": "分支",
+        "dependsOn": "依赖于",
+        "pullRequest": "拉取请求"
+      },
       "featureState": {
         "PENDING": "待处理",
         "RUNNING": "运行中",
@@ -1546,7 +1785,7 @@
         "maxCost": "费用上限（美元）",
         "backend": "后端",
         "agent": {
-          "label": "代理",
+          "label": "编码代理",
           "native": "原生",
           "claude": "Claude Code",
           "codex": "Codex",
@@ -1578,7 +1817,12 @@
         "model": "模型",
         "effortLabel": "推理强度",
         "effortDefault": "默认",
-        "effort": { "low": "低", "medium": "中", "high": "高", "xhigh": "极高" },
+        "effort": {
+          "low": "低",
+          "medium": "中",
+          "high": "高",
+          "xhigh": "极高"
+        },
         "noBackend": "没有在线且启用的执行机提供此代理的模型。",
         "noPermission": "你没有在此项目中创建线程的权限。",
         "skills": "已启用的项目技能",
@@ -1660,7 +1904,12 @@
           "total": "一条消息的图片总大小不得超过 15,728,640 字节。"
         }
       },
-      "costs": {"title": "费用", "spendingCap": "线程支出上限", "spent": "已花费 {amount}", "spendingCapHint": "此线程自身的运行在花费达到此金额后停止。线程创建者可以提高此上限。"},
+      "costs": {
+        "title": "费用",
+        "spendingCap": "线程支出上限",
+        "spent": "已花费 {amount}",
+        "spendingCapHint": "此线程自身的运行在花费达到此金额后停止。线程创建者可以提高此上限。"
+      },
       "controls": {
         "endSession": "结束会话",
         "raiseCap": "提高支出上限",
@@ -1760,13 +2009,46 @@
         }
       },
       "handoff": {
-        "actions": { "publish": "发布", "plan": "规划", "run": "运行", "discard": "丢弃", "submit": "提交" },
-        "blocked": { "nothingToPublish": "没有可发布的内容", "turnRunning": "有一轮正在运行", "handoffBusy": "交接任务正在运行", "notPublished": "请先发布规格", "sessionActive": "线程任务正在运行", "notPlanned": "请先规划规格", "planNotCompleted": "规划尚未完成" },
-        "publishDialog": { "title": "发布线程更改", "confirm": "发布", "noPaths": "本次发布会提交会话对工作区的所有更改。", "openPr": "推送并创建草稿 PR", "openPrExisting": "推送到草稿 PR", "openPrUnsupported": "该线程的运行器无法创建草稿 PR：运行器版本过旧。发布只会推送提交。" , "openPrNoRunner": "此线程未绑定运行器，因此发布无法创建草稿 PR。" },
-        "planDialog": { "title": "规划此线程" },
-        "runDialog": { "title": "运行此线程" },
-        "discardDialog": { "title": "丢弃未发布的更改？", "body": "丢弃此过期会话中的未发布更改？", "confirm": "丢弃" },
-        "stale": { "title": "此会话已过期", "body": "此会话启动后仓库已发生变化。" },
+        "actions": {
+          "publish": "发布",
+          "plan": "规划",
+          "run": "运行",
+          "discard": "丢弃",
+          "submit": "提交"
+        },
+        "blocked": {
+          "nothingToPublish": "没有可发布的内容",
+          "turnRunning": "有一轮正在运行",
+          "handoffBusy": "交接任务正在运行",
+          "notPublished": "请先发布规格",
+          "sessionActive": "线程任务正在运行",
+          "notPlanned": "请先规划规格",
+          "planNotCompleted": "规划尚未完成"
+        },
+        "publishDialog": {
+          "title": "发布线程更改",
+          "confirm": "发布",
+          "noPaths": "本次发布会提交会话对工作区的所有更改。",
+          "openPr": "推送并创建草稿 PR",
+          "openPrExisting": "推送到草稿 PR",
+          "openPrUnsupported": "该线程的运行器无法创建草稿 PR：运行器版本过旧。发布只会推送提交。",
+          "openPrNoRunner": "此线程未绑定运行器，因此发布无法创建草稿 PR。"
+        },
+        "planDialog": {
+          "title": "规划此线程"
+        },
+        "runDialog": {
+          "title": "运行此线程"
+        },
+        "discardDialog": {
+          "title": "丢弃未发布的更改？",
+          "body": "丢弃此过期会话中的未发布更改？",
+          "confirm": "丢弃"
+        },
+        "stale": {
+          "title": "此会话已过期",
+          "body": "此会话启动后仓库已发生变化。"
+        },
         "marker": {
           "published": "已发布 {count} 个路径，版本 {sha}",
           "publishFailed": "发布失败：{reason}",
@@ -1776,7 +2058,13 @@
         },
         "markerPaths": "路径",
         "markerIgnored": "已忽略",
-        "card": { "plan": "规划", "run": "运行", "openJob": "打开任务", "pr": "查看拉取请求", "needsYou": "需要你处理" }
+        "card": {
+          "plan": "规划",
+          "run": "运行",
+          "openJob": "打开任务",
+          "pr": "查看拉取请求",
+          "needsYou": "需要你处理"
+        }
       },
       "kodaTools": {
         "unavailable": "此运行器 {runner} 上无法使用 koda 工具；此会话无法读取 koda 数据。"
@@ -1854,7 +2142,12 @@
     "agentResult": {
       "title": "代理任务结果",
       "pending": "代理任务结果尚未生成。",
-      "status": { "completed": "已完成", "failed": "失败", "cancelled": "已取消", "timeout": "已超时" },
+      "status": {
+        "completed": "已完成",
+        "failed": "失败",
+        "cancelled": "已取消",
+        "timeout": "已超时"
+      },
       "model": "模型：{model}",
       "costUnknown": "费用未知",
       "output": "输出",
@@ -1893,8 +2186,19 @@
         "evidence": "请提供证据或理由",
         "tooLong": "裁定不得超过 2000 个字符"
       },
-      "disposition": { "fixed": "已修复", "waived": "已豁免", "overridden": "已覆盖", "confirmed": "已确认", "verified": "已验证" },
-      "state": { "pending": "待处理", "applied": "已应用", "skipped": "已跳过", "replaced": "已替换" },
+      "disposition": {
+        "fixed": "已修复",
+        "waived": "已豁免",
+        "overridden": "已覆盖",
+        "confirmed": "已确认",
+        "verified": "已验证"
+      },
+      "state": {
+        "pending": "待处理",
+        "applied": "已应用",
+        "skipped": "已跳过",
+        "replaced": "已替换"
+      },
       "skipReason": {
         "unknown-item": "此 PR 没有 nax 项目索引（发布时早于 nax 0.91.2）；请重新运行以重新发布索引",
         "stale-key": "事项标识已过期",
@@ -1966,18 +2270,38 @@
       "manageKeys": "提供商密钥",
       "empty": "尚未注册运行器",
       "loadFailed": "无法加载凭据面板",
-      "tabs": { "grid": "凭据", "profiles": "配置档" },
+      "tabs": {
+        "grid": "凭据",
+        "profiles": "配置档"
+      },
       "grid": {
-        "provider": "提供商", "unreadable": "能力信息无法读取", "expires": "至 {date}", "renew": "在 {runner} 上续期登录",
-        "lastReported": "最后报告", "neverReported": "从未报告", "asReported": "报告时状态",
-        "koda": "koda 密钥", "vaultOff": "密钥库未启用"
+        "provider": "提供商",
+        "unreadable": "能力信息无法读取",
+        "expires": "至 {date}",
+        "renew": "在 {runner} 上续期登录",
+        "lastReported": "最后报告",
+        "neverReported": "从未报告",
+        "asReported": "报告时状态",
+        "koda": "koda 密钥",
+        "vaultOff": "密钥库未启用"
       },
       "state": {
-        "ok": "正常", "expiring": "即将到期", "expired": "已过期", "unavailable": "不可用", "missing": "缺失", "unknown": "未知"
+        "ok": "正常",
+        "expiring": "即将到期",
+        "expired": "已过期",
+        "unavailable": "不可用",
+        "missing": "缺失",
+        "unknown": "未知"
       },
       "profiles": {
-        "profile": "配置档", "needs": "需求", "needsValue": "{protocol} · {providers}", "sandbox": "沙箱",
-        "differs": "各运行器不一致", "ready": "就绪", "absent": "未安装", "unknown": "未知"
+        "profile": "配置档",
+        "needs": "需求",
+        "needsValue": "{protocol} · {providers}",
+        "sandbox": "沙箱",
+        "differs": "各运行器不一致",
+        "ready": "就绪",
+        "absent": "未安装",
+        "unknown": "未知"
       }
     },
     "providerKeys": {
@@ -2007,9 +2331,16 @@
       "pending": "审批待处理，密钥列表未发生变化。",
       "deleteConfirm": "删除 {provider} 的提供商密钥？",
       "deleteConfirmBody": "已保存的密钥将被移除，且无法恢复。",
-      "state": { "enabled": "已启用", "disabled": "已禁用" },
+      "state": {
+        "enabled": "已启用",
+        "disabled": "已禁用"
+      },
       "table": {
-        "provider": "提供商", "name": "名称", "last4": "末四位", "fingerprint": "指纹", "state": "状态"
+        "provider": "提供商",
+        "name": "名称",
+        "last4": "末四位",
+        "fingerprint": "指纹",
+        "state": "状态"
       },
       "form": {
         "providerId": "提供商 ID",
@@ -2023,8 +2354,17 @@
         "saving": "保存中...",
         "writeOnly": "密钥加密保存，之后不再显示。"
       },
-      "actions": { "rotate": "轮换", "enable": "启用", "disable": "禁用", "delete": "删除" },
-      "pager": { "info": "第 {current} 页 · 共 {total} 条密钥", "prev": "上一页", "next": "下一页" },
+      "actions": {
+        "rotate": "轮换",
+        "enable": "启用",
+        "disable": "禁用",
+        "delete": "删除"
+      },
+      "pager": {
+        "info": "第 {current} 页 · 共 {total} 条密钥",
+        "prev": "上一页",
+        "next": "下一页"
+      },
       "validation": {
         "invalid": "请检查提供商密钥字段。",
         "repoRequired": "请选择代码库。",
@@ -2376,10 +2716,26 @@
       "title": "审批",
       "subtitleProject": "本项目的集群正在等待的决定。",
       "subtitleAdmin": "集群中的所有决定，包括全局和运行器预算。",
-      "tabs": { "pending": "待处理", "all": "全部" },
-      "filters": { "type": "类型", "allTypes": "全部类型" },
-      "type": { "budget_override_required": "预算超额", "nax_bash_escalate": "Shell 命令", "assistant_action": "助手操作" },
-      "status": { "pending": "待处理", "approved": "已批准", "rejected": "已拒绝", "expired": "已过期", "cancelled": "已取消" },
+      "tabs": {
+        "pending": "待处理",
+        "all": "全部"
+      },
+      "filters": {
+        "type": "类型",
+        "allTypes": "全部类型"
+      },
+      "type": {
+        "budget_override_required": "预算超额",
+        "nax_bash_escalate": "Shell 命令",
+        "assistant_action": "助手操作"
+      },
+      "status": {
+        "pending": "待处理",
+        "approved": "已批准",
+        "rejected": "已拒绝",
+        "expired": "已过期",
+        "cancelled": "已取消"
+      },
       "decision": {
         "allow": "允许一次",
         "allow_for_job": "本任务内允许",
@@ -2404,7 +2760,10 @@
         "bashCommand": "运行 {command}（{stage}）",
         "assistant": "助手请求运行 {tool}"
       },
-      "empty": { "pending": "没有等待决定的审批。", "all": "暂无审批。" },
+      "empty": {
+        "pending": "没有等待决定的审批。",
+        "all": "暂无审批。"
+      },
       "linked": "链接的审批",
       "more": "仅显示前 {n} 个待处理审批。",
       "noProject": "全局",
@@ -2491,7 +2850,10 @@
         "failed": "runner 未能将答复送达 nax（{detail}）。nax 会拒绝未获答复的命令。",
         "waiting": "runner 尚未确认。"
       },
-      "badge": { "label": "{count} 个审批等待处理", "waiting": "{count} 个待处理" },
+      "badge": {
+        "label": "{count} 个审批等待处理",
+        "waiting": "{count} 个待处理"
+      },
       "notifications": {
         "title": "审批待处理",
         "job": "任务 {job}",
@@ -2521,7 +2883,20 @@
       "title": "仓库",
       "subtitle": "koda 可为执行机任务克隆和推送的仓库。",
       "project": {
-        "title": "代码仓库", "add": "添加仓库", "askAdmin": "请联系管理员添加仓库。", "empty": "此项目尚无代码仓库。", "noPermission": "你没有查看此项目仓库的权限。", "more": "仓库每次最多列出 100 个。", "loadMore": "加载更多", "loadMoreFailed": "无法加载更多仓库。", "repository": "仓库", "defaultBranch": "默认分支", "autoReview": "自动审查", "on": "开启", "off": "关闭", "dispatch": "派发"
+        "title": "代码仓库",
+        "add": "添加仓库",
+        "askAdmin": "请联系管理员添加仓库。",
+        "empty": "此项目尚无代码仓库。",
+        "noPermission": "你没有查看此项目仓库的权限。",
+        "more": "仓库每次最多列出 100 个。",
+        "loadMore": "加载更多",
+        "loadMoreFailed": "无法加载更多仓库。",
+        "repository": "仓库",
+        "defaultBranch": "默认分支",
+        "autoReview": "自动审查",
+        "on": "开启",
+        "off": "关闭",
+        "dispatch": "派发"
       },
       "empty": "还没有注册仓库。",
       "deleteConfirm": "取消注册 {repo}？",
@@ -2535,11 +2910,54 @@
         "reachability": "可达性"
       },
       "reviewTiming": {
-        "title": "审查频率", "every": "每隔", "instant": "即时", "minutes": "分钟", "backup": "仓库仍会每 {minutes} 分钟检查一次，作为备用。", "githubUrl": "GitHub webhook URL", "copyUrl": "复制 URL", "urlCopied": "Webhook URL 已复制。", "githubEvents": "内容类型：application/json；事件：Pull requests", "githubSecret": "设置 GITHUB_APP_WEBHOOK_SECRET 以接收 GitHub 事件", "publicUrl": "即时触发需要公开的 webhook URL（FLEET_WEBHOOK_PUBLIC_URL，包含 /api）", "label": "触发频率", "followDefault": "沿用默认设置（{trigger}）", "everyMinutes": "每 {minutes} 分钟", "instantLabel": "即时", "intervalMinutes": "间隔分钟数", "intervalInvalid": "请输入 1 至 1440 的整数。", "publicUrlUnavailable": "请在实例审查频率设置中配置公开 webhook URL。", "createSecret": "创建密钥", "regenerateSecret": "重新生成密钥", "copySecret": "复制密钥", "secretInstructions": "粘贴到 GitLab > Settings > Webhooks > Secret token；选择 Merge request events。", "pendingSecret": "密钥设置正在等待审批，尚未创建密钥。", "save": "保存", "saving": "正在保存…", "saved": "审查频率已保存。", "pending": "审批待处理；已保存的默认值尚未更改。", "validation": "请输入 1 至 1440 的整数。"
+        "title": "审查频率",
+        "every": "每隔",
+        "instant": "即时",
+        "minutes": "分钟",
+        "backup": "仓库仍会每 {minutes} 分钟检查一次，作为备用。",
+        "githubUrl": "GitHub webhook URL",
+        "copyUrl": "复制 URL",
+        "urlCopied": "Webhook URL 已复制。",
+        "githubEvents": "内容类型：application/json；事件：Pull requests",
+        "githubSecret": "设置 GITHUB_APP_WEBHOOK_SECRET 以接收 GitHub 事件",
+        "publicUrl": "即时触发需要公开的 webhook URL（FLEET_WEBHOOK_PUBLIC_URL，包含 /api）",
+        "label": "触发频率",
+        "followDefault": "沿用默认设置（{trigger}）",
+        "everyMinutes": "每 {minutes} 分钟",
+        "instantLabel": "即时",
+        "intervalMinutes": "间隔分钟数",
+        "intervalInvalid": "请输入 1 至 1440 的整数。",
+        "publicUrlUnavailable": "请在实例审查频率设置中配置公开 webhook URL。",
+        "createSecret": "创建密钥",
+        "regenerateSecret": "重新生成密钥",
+        "copySecret": "复制密钥",
+        "secretInstructions": "粘贴到 GitLab > Settings > Webhooks > Secret token；选择 Merge request events。",
+        "pendingSecret": "密钥设置正在等待审批，尚未创建密钥。",
+        "save": "保存",
+        "saving": "正在保存…",
+        "saved": "审查频率已保存。",
+        "pending": "审批待处理；已保存的默认值尚未更改。",
+        "validation": "请输入 1 至 1440 的整数。"
       },
       "autoReview": {
-        "timing": { "label": "频率", "followDefault": "沿用默认值（{trigger}，{minutes} 分钟）", "interval": "每 {minutes} 分钟", "instant": "即时", "effective": "实际触发方式：{trigger}" },
-        "heading": "自动化", "label": "自动审查", "toggle": "启用自动审查", "edit": "编辑", "title": "自动审查设置", "profiles": "配置档案（逗号分隔）", "maxCost": "最高费用（美元）", "save": "保存", "pending": "审批待处理；已保存的设置尚未更改。", "profilesInvalid": "最多使用 8 个配置档案，每个不超过 64 个字符。", "maxCostInvalid": "请输入 0.0001 至 10000 且最多 4 位小数的费用。"
+        "timing": {
+          "label": "频率",
+          "followDefault": "沿用默认值（{trigger}，{minutes} 分钟）",
+          "interval": "每 {minutes} 分钟",
+          "instant": "即时",
+          "effective": "实际触发方式：{trigger}"
+        },
+        "heading": "自动化",
+        "label": "自动审查",
+        "toggle": "启用自动审查",
+        "edit": "编辑",
+        "title": "自动审查设置",
+        "profiles": "配置档案（逗号分隔）",
+        "maxCost": "最高费用（美元）",
+        "save": "保存",
+        "pending": "审批待处理；已保存的设置尚未更改。",
+        "profilesInvalid": "最多使用 8 个配置档案，每个不超过 64 个字符。",
+        "maxCostInvalid": "请输入 0.0001 至 10000 且最多 4 位小数的费用。"
       },
       "fixUnprotected": {
         "label": "在未保护分支上修复",
@@ -2561,7 +2979,20 @@
         "hint": "没有 nax 检查配置时，允许 FIX 任务运行从 package 脚本检测到的检查。"
       },
       "ruleOverride": {
-        "open": "规则覆盖（{files}）", "openEmpty": "配置规则覆盖", "title": "仓库规则覆盖", "path": "规则文件路径", "content": "规则文件内容", "remove": "移除文件", "addFile": "添加文件", "rulesMode": "规则模式", "context": "项目上下文", "contextMode": "上下文模式", "save": "保存", "clear": "清除", "close": "关闭", "pending": "审批待处理；已保存的覆盖尚未更改。"
+        "open": "规则覆盖（{files}）",
+        "openEmpty": "配置规则覆盖",
+        "title": "仓库规则覆盖",
+        "path": "规则文件路径",
+        "content": "规则文件内容",
+        "remove": "移除文件",
+        "addFile": "添加文件",
+        "rulesMode": "规则模式",
+        "context": "项目上下文",
+        "contextMode": "上下文模式",
+        "save": "保存",
+        "clear": "清除",
+        "close": "关闭",
+        "pending": "审批待处理；已保存的覆盖尚未更改。"
       },
       "reach": {
         "checking": "检查中…",
@@ -2629,7 +3060,11 @@
         "humanBadge": "人类账号",
         "none": "未保存令牌",
         "rotate": "轮换令牌",
-        "status": { "ok": "正常", "invalid": "无效", "expiring": "即将过期" },
+        "status": {
+          "ok": "正常",
+          "invalid": "无效",
+          "expiring": "即将过期"
+        },
         "dialog": {
           "title": "轮换 GitLab 令牌",
           "hint": "替换已保存的读取或写入令牌。只有填写的字段会被更改，令牌不会再显示。",
@@ -2643,7 +3078,9 @@
       }
     },
     "jobs": {
-      "ruleOverride": { "summary": "已分配的仓库规则覆盖：{files} 个文件，规则模式 {mode}，上下文 {context}，SHA-256 {sha256}。此记录表示已分配的内容，不代表执行机已应用。" },
+      "ruleOverride": {
+        "summary": "已分配的仓库规则覆盖：{files} 个文件，规则模式 {mode}，上下文 {context}，SHA-256 {sha256}。此记录表示已分配的内容，不代表执行机已应用。"
+      },
       "title": "集群任务",
       "subtitle": "派发到集群执行机的 nax run 与 nax plan",
       "dispatch": "派发",
@@ -2653,7 +3090,11 @@
       "approvals": "审批",
       "configFeature": "nax 配置",
       "threadFeature": "线程",
-      "approvalsSection": { "title": "审批", "empty": "尚无 Shell 命令询问。", "open": "打开" },
+      "approvalsSection": {
+        "title": "审批",
+        "empty": "尚无 Shell 命令询问。",
+        "open": "打开"
+      },
       "needsApproval": "待审批（{count}）",
       "empty": "还没有集群任务",
       "emptyRepos": "查看项目代码仓库",
@@ -2846,11 +3287,26 @@
     "logs": {
       "title": "日志",
       "back": "返回任务",
-      "streams": { "run": "运行日志", "stdout": "stdout", "stderr": "stderr" },
+      "streams": {
+        "run": "运行日志",
+        "stdout": "stdout",
+        "stderr": "stderr"
+      },
       "attempt": "尝试",
       "attemptOption": "第 {epoch} 次尝试",
-      "filters": { "level": "最低级别", "anyLevel": "任意级别", "story": "故事", "stage": "阶段", "role": "角色", "text": "文本", "clear": "清除筛选" },
-      "tags": { "unparsed": "未解析", "cut": "行被截断" },
+      "filters": {
+        "level": "最低级别",
+        "anyLevel": "任意级别",
+        "story": "故事",
+        "stage": "阶段",
+        "role": "角色",
+        "text": "文本",
+        "clear": "清除筛选"
+      },
+      "tags": {
+        "unparsed": "未解析",
+        "cut": "行被截断"
+      },
       "empty": "还没有日志行",
       "notReceived": "执行机没有上传任何日志。",
       "waiting": "正在等待执行机发送日志行。",
@@ -2859,7 +3315,11 @@
       "loadMore": "加载更多",
       "jumpToLatest": "跳到最新",
       "following": "跟随中",
-      "searching": { "forward": "已搜索到 {scanned} / {size}", "backward": "已向前搜索到 {scanned} / {size}", "keep": "继续搜索" },
+      "searching": {
+        "forward": "已搜索到 {scanned} / {size}",
+        "backward": "已向前搜索到 {scanned} / {size}",
+        "keep": "继续搜索"
+      },
       "rateLimited": "请求过于频繁，正在重试",
       "download": "下载",
       "notice": {
@@ -3210,10 +3670,26 @@
     },
     "config": {
       "title": "nax 配置",
-      "repos": { "title": "仓库", "open": "nax 配置" },
-      "tree": { "label": "nax 文件" },
-      "group": { "rules": "规则", "context": "上下文", "config": "配置", "profiles": "配置档", "constitution": "章程" },
-      "status": { "unchanged": "未修改", "modified": "已修改", "new": "新建", "deleted": "已删除" },
+      "repos": {
+        "title": "仓库",
+        "open": "nax 配置"
+      },
+      "tree": {
+        "label": "nax 文件"
+      },
+      "group": {
+        "rules": "规则",
+        "context": "上下文",
+        "config": "配置",
+        "profiles": "配置档",
+        "constitution": "章程"
+      },
+      "status": {
+        "unchanged": "未修改",
+        "modified": "已修改",
+        "new": "新建",
+        "deleted": "已删除"
+      },
       "editor": {
         "tooLarge": "文件过大或不是文本，只能只读查看，无法在此编辑。",
         "jsonError": "JSON 无效：{error}"
@@ -3272,7 +3748,11 @@
         "conflict": "上游已改动，请检查后标记为已解决"
       },
       "panel": {
-        "mode": { "edit": "配置修改", "regenerate": "重新生成 agent 文件", "drift": "漂移检查" },
+        "mode": {
+          "edit": "配置修改",
+          "regenerate": "重新生成 agent 文件",
+          "drift": "漂移检查"
+        },
         "outcome": {
           "ok": "已创建 PR",
           "no_changes": "无改动（文件已一致）",
@@ -3283,7 +3763,11 @@
           "pr_failed": "分支已推送，但无法创建 PR（请手动创建）",
           "timeout": "超时"
         },
-        "files": { "ok": "已提交", "conflict": "加载后上游已改动", "drift": "将会改变的生成文件" },
+        "files": {
+          "ok": "已提交",
+          "conflict": "加载后上游已改动",
+          "drift": "将会改变的生成文件"
+        },
         "edited": "修改的文件",
         "pending": "尚无结果",
         "noDrift": "生成的 agent 文件与上下文一致。",
@@ -3346,7 +3830,9 @@
     }
   },
   "notifications": {
-    "mentions": { "pickerLabel": "提及项目成员" },
+    "mentions": {
+      "pickerLabel": "提及项目成员"
+    },
     "title": "通知",
     "subtitle": "你关注的工单以及需要你处理的集群任务。",
     "empty": "没有新通知。",
@@ -3357,8 +3843,14 @@
     "settings": "通知设置",
     "prev": "上一页",
     "next": "下一页",
-    "filter": { "all": "全部", "unread": "未读" },
-    "bell": { "label": "通知，{count} 条未读", "title": "通知" },
+    "filter": {
+      "all": "全部",
+      "unread": "未读"
+    },
+    "bell": {
+      "label": "通知，{count} 条未读",
+      "title": "通知"
+    },
     "browser": {
       "title": "浏览器通知",
       "approvals": "有待我处理的审批时显示浏览器通知",
@@ -3385,11 +3877,26 @@
       "flow_questions": "流程 {feature} 需要 {count} 个回答"
     },
     "categories": {
-      "ASSIGNED": { "label": "分配给我", "description": "有工单分配给你。" },
-      "MENTIONED": { "label": "提及", "description": "有人在工单或评论中提到你。" },
-      "WATCHED_ACTIVITY": { "label": "关注的工单", "description": "你关注的工单有新评论或状态变化。" },
-      "FLEET_NEEDS_YOU": { "label": "集群需要你", "description": "你发起的集群任务异常结束或创建了 PR；审批请求（管理员）。" },
-      "FLEET_HEALTH": { "label": "集群健康", "description": "预算告警、Runner 离线和凭据即将过期（管理员）。" }
+      "ASSIGNED": {
+        "label": "分配给我",
+        "description": "有工单分配给你。"
+      },
+      "MENTIONED": {
+        "label": "提及",
+        "description": "有人在工单或评论中提到你。"
+      },
+      "WATCHED_ACTIVITY": {
+        "label": "关注的工单",
+        "description": "你关注的工单有新评论或状态变化。"
+      },
+      "FLEET_NEEDS_YOU": {
+        "label": "集群需要你",
+        "description": "你发起的集群任务异常结束或创建了 PR；审批请求（管理员）。"
+      },
+      "FLEET_HEALTH": {
+        "label": "集群健康",
+        "description": "预算告警、Runner 离线和凭据即将过期（管理员）。"
+      }
     },
     "preferences": {
       "title": "通知设置",
@@ -3472,7 +3979,10 @@
     "panel": {
       "input": "冻结的输入",
       "rawInput": "原始 JSON",
-      "decision": { "approve": "已批准", "reject": "已拒绝" },
+      "decision": {
+        "approve": "已批准",
+        "reject": "已拒绝"
+      },
       "decisions": "决策记录",
       "comment": "评论",
       "commentPlaceholder": "可选评论或原因",
@@ -3559,8 +4069,16 @@
       "title": "审批",
       "subtitle": "等待决策的请求，以及已决策请求的历史。",
       "subtitleProject": "本项目等待决策的请求，以及已决策请求的历史。",
-      "tabs": { "pending": "待处理", "all": "全部" },
-      "row": { "requester": "请求者", "project": "项目", "expiresIn": "剩余时间", "requested": "请求时间" },
+      "tabs": {
+        "pending": "待处理",
+        "all": "全部"
+      },
+      "row": {
+        "requester": "请求者",
+        "project": "项目",
+        "expiresIn": "剩余时间",
+        "requested": "请求时间"
+      },
       "status": {
         "pending": "待处理",
         "approved": "已批准",
@@ -3570,19 +4088,28 @@
         "executed": "已执行",
         "failed": "已失败"
       },
-      "pager": { "prev": "上一页", "next": "下一页" },
+      "pager": {
+        "prev": "上一页",
+        "next": "下一页"
+      },
       "noProject": "无项目",
       "linked": "不在当前页，由所打开的链接进入。",
       "forbidden": "你没有查看这些审批的权限。",
       "loadFailed": "无法加载审批。",
       "stale": "刷新审批失败，显示上次加载的列表。",
-      "empty": { "pending": "暂无待处理的请求。", "all": "暂无审批。" }
+      "empty": {
+        "pending": "暂无待处理的请求。",
+        "all": "暂无审批。"
+      }
     },
     "policies": {
       "title": "审批策略",
       "tableRegion": "审批策略",
       "subtitle": "哪些操作需要等待决策，以及谁可以做出决策。",
-      "project": { "title": "项目审批策略", "inherited": "继承" },
+      "project": {
+        "title": "项目审批策略",
+        "inherited": "继承"
+      },
       "create": "新建策略",
       "forbidden": "你没有管理审批策略的权限。",
       "loadFailed": "无法加载审批策略。",
@@ -3593,9 +4120,22 @@
         "agent": "由 Agent 批准",
         "human": "由人工批准"
       },
-      "scope": { "global": "全局", "project": "项目", "any": "不限" },
-      "risk": { "low": "低", "medium": "中", "high": "高", "critical": "严重" },
-      "principal": { "USER": "用户", "AGENT": "Agent", "ASSISTANT": "助手" },
+      "scope": {
+        "global": "全局",
+        "project": "项目",
+        "any": "不限"
+      },
+      "risk": {
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "critical": "严重"
+      },
+      "principal": {
+        "USER": "用户",
+        "AGENT": "Agent",
+        "ASSISTANT": "助手"
+      },
       "subject": {
         "all": "所有人",
         "type": "所有 {type}",
@@ -3639,7 +4179,11 @@
         "pattern": "权限模式",
         "patternHint": "可以是精确的键（如 label.create），也可以是前缀（如 label.*），覆盖其下的所有键。",
         "subject": "适用对象",
-        "subjectKind": { "all": "所有人", "type": "某一主体类型", "role": "某个角色" },
+        "subjectKind": {
+          "all": "所有人",
+          "type": "某一主体类型",
+          "role": "某个角色"
+        },
         "principalType": "主体类型",
         "role": "角色",
         "chooseRole": "选择角色",
@@ -3678,7 +4222,9 @@
       "title": "Koda 暂时无法使用",
       "body": "无法验证您的会话，请重试。"
     },
-    "generic": { "title": "发生错误（{statusCode}）" },
+    "generic": {
+      "title": "发生错误（{statusCode}）"
+    },
     "retry": "重试",
     "home": "返回首页"
   }

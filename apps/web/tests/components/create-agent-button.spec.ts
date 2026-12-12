@@ -103,13 +103,9 @@ describe("US-002-4 AC3: When dialog emits 'created' event, refresh() is called",
 describe("US-002-4 AC4: Dialog closes after 'created' event is emitted", () => {
   test('CreateAgentDialog receives update:open to close the dialog', () => {
     const source = getSource()
-    // CreateAgentDialog should receive update:open event
-    // This is typically handled by the dialog itself emitting update:open(false)
-    // The page just needs to pass the open state reactively
-    const hasUpdateOpenBinding =
-      source.includes('@update:open=') ||
-      source.includes('v-on:update:open=')
-    expect(hasUpdateOpenBinding).toBe(true)
+    // The page owns `open`, so the dialog's own close request (Cancel, Esc, the overlay) only lands
+    // when this binding sits on CreateAgentDialog itself — not merely on the wrapping Dialog.
+    expect(source).toMatch(/<CreateAgentDialog[\s\S]{0,200}@update:open="isCreateDialogOpen = \$event"/)
   })
 
   test('open state is reactive (ref or computed)', () => {

@@ -20,6 +20,8 @@ export interface AgentProfileRecord {
   capabilities: unknown[];
   createdAt: Date;
   updatedAt: Date;
+  /** Agent accounts US-002: absent on stubs that predate the column; the DTO answers null then. */
+  lastUsedAt?: Date | null;
 }
 
 /**

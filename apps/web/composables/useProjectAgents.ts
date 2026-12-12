@@ -15,6 +15,7 @@ export interface ProjectAgent {
   capabilities: string[]
   openTicketCount: number
   openTicketRefs: string[]
+  lastUsedAt: string | null
   addedAt: string
   addedBy: { id: string; name: string | null } | null
 }
@@ -49,9 +50,5 @@ export function useProjectAgents(slug: string) {
     await load()
   }
 
-  async function changeStatus(agentSlug: string, status: string): Promise<void> {
-    await $api.patch(apiPath`/projects/${slug}/agents/${agentSlug}`, { status })
-  }
-
-  return { items, pending, error, load, refresh, changeStatus }
+  return { items, pending, error, load, refresh }
 }

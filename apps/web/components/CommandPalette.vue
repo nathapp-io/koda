@@ -3,6 +3,7 @@ import { Search, Ticket, LayoutDashboard, Bot, Activity, Kanban, Tag, BookOpen, 
 import type { Component } from 'vue'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
+import { paletteMatches } from '~/lib/palette-search'
 import { PALETTE_TICKET_SEARCH_DEBOUNCE_MS, PALETTE_TICKET_SEARCH_MIN, PALETTE_TICKET_SEARCH_SIZE, parseTicketRefQuery } from '~/lib/palette-tickets'
 
 interface Project { id: string | number; name: string; slug: string; key: string }
@@ -157,9 +158,9 @@ const refCommand = computed<Command | null>(() => {
 })
 
 const results = computed(() => {
-  const q = query.value.trim().toLowerCase()
+  const q = query.value.trim()
   if (!q) return commands.value
-  const matches = commands.value.filter((c) => `${c.label} ${c.hint ?? ''}`.toLowerCase().includes(q))
+  const matches = commands.value.filter((c) => paletteMatches(`${c.label} ${c.hint ?? ''}`, q))
   return [...(refCommand.value ? [refCommand.value] : []), ...matches, ...ticketResults.value]
 })
 

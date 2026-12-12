@@ -1,5 +1,5 @@
 import { describe, expect, test, jest } from '@jest/globals'
-import { computed, nextTick, ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 
 function expectHeightAndNoLegacy(select: { props: Record<string, unknown> } | undefined, legacy: string): void {
@@ -112,38 +112,5 @@ describe('remaining raw select heights', () => {
     const invites = mountSfc(webFile('components', 'ProjectInvitesPanel.vue'), { props: { slug: 'web' }, globals, alias, components: componentStubs() })
     await nextTick()
     expectHeightAndNoLegacy(invites.one('[data-testid="invite-role"]'), 'h-9'); invites.unmount()
-  })
-
-  test('roster status select restores ACTIVE after a rejected mutation and refresh', async () => {
-    const row = { slug: 'bot', name: 'Bot', status: 'ACTIVE', capabilities: [], openTicketCount: 0 }
-    const items = ref([row])
-    const refresh = jest.fn(async () => { items.value = [row] })
-    const changeStatus = jest.fn(async () => { throw new Error('rejected') })
-    const mounted = mountSfc(webFile('pages', '[project]', 'agents.vue'), {
-      globals: {
-        computed, ref, definePageMeta: () => undefined,
-        useRoute: () => ({ params: { project: 'web' } }), useI18n: () => ({ t: (key: string) => key }),
-        useAppToast: () => ({ error: jest.fn() }), useGlobalPermissions: () => ({ permissions: ref({ has: () => true }) }),
-        useProjectAgents: () => ({ pending: ref(false), error: ref(null), items, refresh, changeStatus }),
-      },
-      alias: {
-        '~/composables/useApi': { extractApiError: String },
-        '~/composables/useProjectAgents': { useProjectAgents: () => ({ pending: ref(false), error: ref(null), items, refresh, changeStatus }) },
-      },
-      components: { ...componentStubs(), PageHeader: { template: '<header />' } },
-    })
-    const select = mounted.one('select')
-    expectHeightAndNoLegacy(select, 'h-8')
-    expect(String(select?.props.class)).toContain('disabled:opacity-50')
-    const onChange = select?.props.onChange as ((event: { target: { value: string } }) => void) | undefined
-    if (!select) throw new Error('roster status select did not render')
-    select.value = 'PAUSED'
-    onChange?.({ target: select })
-    await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); await nextTick()
-    expect(changeStatus).toHaveBeenCalledWith('bot', 'PAUSED')
-    expect(refresh).toHaveBeenCalled()
-    // R3-55: the control names only the transitions, so a refused change resets it to the placeholder.
-    expect(select?.value).toBe('')
-    mounted.unmount()
   })
 })

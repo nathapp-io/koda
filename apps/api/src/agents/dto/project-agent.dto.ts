@@ -44,6 +44,10 @@ export class ProjectAgentDto {
   @ApiProperty({ type: ProjectAgentAddedByDto, nullable: true })
   addedBy!: ProjectAgentAddedByDto | null;
 
+  /** Agent accounts US-002: the account's last use, ISO 8601, or null when it never authenticated. */
+  @ApiProperty({ type: String, nullable: true })
+  lastUsedAt!: string | null;
+
   static from(record: ProjectAgentRecord): ProjectAgentDto {
     return {
       id: record.id,
@@ -57,6 +61,7 @@ export class ProjectAgentDto {
       addedBy: record.addedById
         ? { id: record.addedById, name: record.addedByName }
         : null,
+      lastUsedAt: record.lastUsedAt instanceof Date ? record.lastUsedAt.toISOString() : null,
     };
   }
 
@@ -77,6 +82,8 @@ export interface ProjectAgentRecord {
   addedAt: Date;
   addedById: string | null;
   addedByName: string | null;
+  /** Agent accounts US-002: null when the account never authenticated. */
+  lastUsedAt: Date | null;
 }
 
 export class ProjectAgentListDto {

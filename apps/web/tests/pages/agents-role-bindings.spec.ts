@@ -22,6 +22,7 @@ import { useRoleBindings } from '../../composables/useRoleBindings'
 import type { Permissions } from '../../composables/usePermissions'
 import type { Role } from '../../composables/useRoles'
 import type { RoleBinding } from '../../composables/useRoleBindings'
+import { formatDateTime } from '../../lib/format-date-time'
 
 const pagePath = webFile('pages', 'agents.vue')
 
@@ -49,6 +50,9 @@ const agent = (id: string, over: Record<string, unknown> = {}) => ({
   name: `Agent ${id.toUpperCase()}`,
   slug: `agent-${id}`,
   capabilities: [{ capability: 'code.write' }],
+  projects: [],
+  allProjects: false,
+  lastUsedAt: null,
   status: 'ACTIVE',
   ...over,
 })
@@ -174,9 +178,15 @@ async function mountPage(options: MountOptions = {}): Promise<Mount> {
       ...uiStubs,
       FormField,
       Input,
-      EditAgentCapabilitiesDialog: inert('StubEditAgentCapabilitiesDialog'),
       RotateKeyDialog: inert('StubRotateKeyDialog'),
       DeleteAgentDialog: inert('StubDeleteAgentDialog'),
+      // The create dialog's Projects step renders the shadcn role select; registered so mounting it
+      // does not leave Vue warning about unresolved components.
+      Select: uiStubs.Button,
+      SelectTrigger: uiStubs.Button,
+      SelectValue: uiStubs.Button,
+      SelectContent: uiStubs.Button,
+      SelectItem: uiStubs.Button,
     },
     globals,
   })
@@ -186,6 +196,11 @@ async function mountPage(options: MountOptions = {}): Promise<Mount> {
 
 const rowFor = (app: Mounted, id: string): FakeNode =>
   allById(app, 'agent-row').find((row) => row.props['data-agent'] === id) as FakeNode
+
+function testIdsIn(node: FakeNode): string[] {
+  const own = typeof node.props['data-testid'] === 'string' ? [node.props['data-testid']] : []
+  return [...own, ...node.children.flatMap(testIdsIn)]
+}
 
 /** The copy a chip shows, read from the real en.json tree so the assertion is i18n-driven. */
 const allProjectsCopy = (name: string): string => {
@@ -209,6 +224,38 @@ const ROLE_MANAGER_KEYS = ['role.read', 'role.binding.global']
 
 const bindingListCalls = (api: FakeApi): number =>
   api.get.mock.calls.filter(([path]) => path === '/role-bindings').length
+
+/** Submitting the create form is what the dialog's Next/ Create button does, one step at a time. */
+async function submitCreateForm(app: Mounted): Promise<void> {
+  const form = byId(app, 'create-agent-form')
+  await (form.props.onSubmit as (event: Event) => Promise<void>)({ preventDefault: () => undefined } as unknown as Event)
+  await settle()
+}
+
+/** The Name step: type the two fields and press Next, which lands on Projects. */
+async function fillNameStep(m: Mount, name: string, slug: string): Promise<void> {
+  const inputs = m.app.find('input', byId(m.app, 'create-agent-form'))
+  expect(inputs).toHaveLength(2)
+  call(inputs[0] as FakeNode, 'onInput', { target: { value: name } })
+  call(inputs[1] as FakeNode, 'onInput', { target: { value: slug } })
+  await settle()
+  await submitCreateForm(m.app)
+}
+
+/** Name, then Projects, then Create. */
+async function driveCreateForm(m: Mount, name: string, slug: string): Promise<void> {
+  await fillNameStep(m, name, slug)
+  await submitCreateForm(m.app)
+}
+
+/** The key step's Done: it emits `created`, which is what reloads the page. */
+async function clickDone(m: Mount): Promise<void> {
+  const done = m.app.find('[data-stub="button"]')
+    .find((button) => m.app.textOf(button) === enI18n().t('common.done'))
+  expect(done).toBeDefined()
+  call(done as FakeNode, 'onClick')
+  await settle()
+}
 
 // The auto-imports are installed on both the mount globals and (for the Jest-imported composables)
 // the global object; these hooks keep a leaked global from masking a missing one.
@@ -244,7 +291,7 @@ describe('AC-1: the roles column comes from the global AGENT bindings', () => {
     // Permissions P1 US-011: `roles` is gone from the response, so the column may only be the
     // binding join. The rows below carry the exact fields `GET /agents` sends today.
     const rows = [
-      { id: 'a1', name: 'Agent A1', slug: 'agent-a1', capabilities: [{ capability: 'code.write' }], status: 'ACTIVE' },
+      { id: 'a1', name: 'Agent A1', slug: 'agent-a1', projects: [], allProjects: false, lastUsedAt: null, capabilities: [{ capability: 'code.write' }], status: 'ACTIVE' },
     ]
     const m = await mountPage({
       keys: ROLE_MANAGER_KEYS,
@@ -293,6 +340,96 @@ describe('AC-1: the roles column comes from the global AGENT bindings', () => {
     expect(m.toast.error).toHaveBeenCalledWith(extractApiError(err))
     expect(allById(m.app, 'agent-role-chip')).toHaveLength(0)
     expect(m.app.textOf(byId(m.app, 'agent-roles-error', rowFor(m.app, 'a1')))).toBe(extractApiError(err))
+  })
+})
+
+describe('US-003 account row columns', () => {
+  test('AC-1: without role permissions, headers are in the specified order', async () => {
+    const m = await mountPage()
+    expect(testIdsIn(byId(m.app, 'agent-header-row')).map((id) => id)).toEqual(['agent-header-row'])
+    expect(m.app.textOf(byId(m.app, 'agent-header-row'))).toBe('NameSlugProjectsStatusLast usedActions')
+    const withRoles = await mountPage({ keys: ROLE_MANAGER_KEYS })
+    expect(withRoles.app.textOf(byId(withRoles.app, 'agent-header-row'))).toBe('NameSlugProjectsRolesStatusLast usedActions')
+  })
+
+  test('AC-2: project names render as one badge each; AC-3: all-projects copy; AC-4: empty-project copy', async () => {
+    const records = [
+      agent('a1', { projects: [{ name: 'Web' }, { name: 'Api' }] }),
+      agent('a2', { allProjects: true }),
+      agent('a3'),
+    ]
+    const m = await mountPage({ api: { get: jest.fn(async (path: string) => path === '/agents' ? records : path === '/roles' ? [...ROLES] : bindingsPage()) } })
+    // One badge per project — not plain text, not one combined badge: the cell renders the list.
+    const projectsCell = byId(m.app, 'agent-projects-cell', rowFor(m.app, 'a1'))
+    const badges = m.app.find('[data-stub="badge"]', projectsCell)
+    expect(badges).toHaveLength(2)
+    expect(badges.map((badge) => m.app.textOf(badge))).toEqual(['Web', 'Api'])
+    expect(m.app.textOf(byId(m.app, 'agent-projects-cell', rowFor(m.app, 'a2')))).toBe('All projects')
+    expect(m.app.textOf(byId(m.app, 'agent-projects-cell', rowFor(m.app, 'a3')))).toBe('No projects')
+  })
+
+  test('AC-5 and AC-6: last-used value is Never or locale-formatted date and time', async () => {
+    const timestamp = '2026-10-01T12:34:00.000Z'
+    const records = [agent('a1'), agent('a2', { lastUsedAt: timestamp })]
+    const m = await mountPage({ api: { get: jest.fn(async (path: string) => path === '/agents' ? records : path === '/roles' ? [...ROLES] : bindingsPage()) } })
+    const rows = m.app.find('[data-testid="agent-row"]')
+    expect(m.app.textOf(rows[0] as FakeNode)).toContain('Never')
+    expect(m.app.textOf(rows[1] as FakeNode)).toContain(formatDateTime(timestamp, 'en'))
+  })
+
+  test('AC-1: with every agent and role key, an ACTIVE menu shows exactly Rotate key, Pause, Edit roles and Delete', async () => {
+    const m = await mountPage({ keys: ['agent.key.rotate', 'agent.update', 'agent.delete', ...ROLE_MANAGER_KEYS] })
+    const row = rowFor(m.app, 'a1')
+    const expected = ['agent-rotate-key', 'agent-action-pause', 'agent-edit-roles', 'agent-delete']
+    const items = testIdsIn(row).filter((id) => ['agent-rotate-key', 'agent-action-pause', 'agent-action-resume', 'agent-edit-roles', 'agent-delete', 'agent-edit-capabilities'].includes(id))
+    expect(items).toEqual(expected)
+    expect(expected.map((id) => m.app.textOf(byId(m.app, id, row)))).toEqual([
+      enI18n().t('agents.actions.rotateKey'),
+      enI18n().t('agents.actions.pause'),
+      enI18n().t('agents.actions.editRoles'),
+      enI18n().t('agents.actions.delete'),
+    ])
+  })
+
+  test.each([
+    ['ACTIVE', 'agent-action-pause', ['agent-rotate-key', 'agent-action-pause', 'agent-edit-roles', 'agent-delete']],
+    ['PAUSED', 'agent-action-resume', ['agent-rotate-key', 'agent-action-resume', 'agent-edit-roles', 'agent-delete']],
+  ])('AC-8/9: %s menu has its exact item order', async (status, actionId, expected) => {
+    const records = [agent('a1', { status })]
+    const m = await mountPage({ keys: ['agent.key.rotate', 'agent.update', 'agent.delete', ...ROLE_MANAGER_KEYS], api: { get: jest.fn(async (path: string) => path === '/agents' ? records : path === '/roles' ? [...ROLES] : bindingsPage()) } })
+    const row = rowFor(m.app, 'a1')
+    expect(allById(m.app, actionId, row)).toHaveLength(1)
+    expect(testIdsIn(row).filter((id) => ['agent-rotate-key', 'agent-action-pause', 'agent-action-resume', 'agent-edit-roles', 'agent-delete'].includes(id))).toEqual(expected)
+    expect(testIdsIn(row).indexOf('agent-projects-cell')).toBeLessThan(testIdsIn(row).indexOf('agent-roles-cell'))
+  })
+
+  test('AC-11/13: resuming OFFLINE PATCHes ACTIVE and toasts resumed', async () => {
+    const records = [agent('a1', { status: 'OFFLINE' })]
+    const patch = jest.fn(async () => agent('a1', { status: 'ACTIVE' }))
+    const m = await mountPage({ keys: ['agent.update'], api: { patch, get: jest.fn(async (path: string) => path === '/agents' ? records : path === '/roles' ? [...ROLES] : bindingsPage()) } })
+    call(byId(m.app, 'agent-action-resume', rowFor(m.app, 'a1')), 'onClick')
+    await settle()
+    expect(patch).toHaveBeenCalledWith('/agents/agent-a1', { status: 'ACTIVE' })
+    expect(m.toast.success).toHaveBeenCalledWith(enI18n().t('agents.toast.resumed'))
+  })
+
+  test('AC-12: successful Pause toasts paused', async () => {
+    const patch = jest.fn(async () => agent('a1', { status: 'PAUSED' }))
+    const m = await mountPage({ keys: ['agent.update'], api: { patch } })
+    call(byId(m.app, 'agent-action-pause', rowFor(m.app, 'a1')), 'onClick')
+    await settle()
+    expect(patch).toHaveBeenCalledWith('/agents/agent-a1', { status: 'PAUSED' })
+    expect(m.toast.success).toHaveBeenCalledWith(enI18n().t('agents.toast.paused'))
+  })
+
+  test('AC-14: pending Resume approval toasts statusPending', async () => {
+    const records = [agent('a1', { status: 'OFFLINE' })]
+    const patch = jest.fn(async () => ({ id: 'approval-1', permissionKey: 'agent.update', status: 'pending' }))
+    const m = await mountPage({ keys: ['agent.update'], api: { patch, get: jest.fn(async (path: string) => path === '/agents' ? records : path === '/roles' ? [...ROLES] : bindingsPage()) } })
+    call(byId(m.app, 'agent-action-resume', rowFor(m.app, 'a1')), 'onClick')
+    await settle()
+    expect(patch).toHaveBeenCalledWith('/agents/agent-a1', { status: 'ACTIVE' })
+    expect(m.toast.success).toHaveBeenCalledWith(enI18n().t('agents.toast.statusPending'))
   })
 })
 
@@ -349,8 +486,8 @@ describe('AC-4: every action needs its own global key', () => {
     expect(allById(m.app, 'agent-row')).toHaveLength(2)
     expect(allById(m.app, 'agent-create')).toHaveLength(0)
     for (const id of [
-      'agent-edit-roles', 'agent-edit-capabilities', 'agent-rotate-key', 'agent-delete',
-      'agent-status-ACTIVE', 'agent-status-PAUSED', 'agent-status-OFFLINE',
+      'agent-edit-roles', 'agent-rotate-key', 'agent-delete',
+      'agent-action-pause', 'agent-action-resume',
     ]) {
       expect(allById(m.app, id)).toHaveLength(0)
     }
@@ -370,10 +507,9 @@ describe('AC-4: every action needs its own global key', () => {
   })
 
   test.each([
-    ['agent.capabilities.update', 'agent-edit-capabilities', ['agent-delete', 'agent-rotate-key']],
-    ['agent.key.rotate', 'agent-rotate-key', ['agent-delete', 'agent-edit-capabilities']],
-    ['agent.delete', 'agent-delete', ['agent-rotate-key', 'agent-edit-capabilities']],
-    ['agent.update', 'agent-status-ACTIVE', ['agent-delete', 'agent-rotate-key']],
+    ['agent.key.rotate', 'agent-rotate-key', ['agent-delete', 'agent-action-pause']],
+    ['agent.delete', 'agent-delete', ['agent-rotate-key', 'agent-action-pause']],
+    ['agent.update', 'agent-action-pause', ['agent-delete', 'agent-rotate-key']],
   ])('%s alone renders %s only', async (key, testId, withheld) => {
     const m = await mountPage({ keys: [key] })
 
@@ -416,16 +552,14 @@ describe('AC-4: every action needs its own global key', () => {
     })
 
     for (const id of [
-      'agent-create', 'agent-edit-roles', 'agent-edit-capabilities', 'agent-rotate-key', 'agent-delete',
-      'agent-status-ACTIVE', 'agent-status-PAUSED', 'agent-status-OFFLINE',
+      'agent-create', 'agent-edit-roles', 'agent-rotate-key', 'agent-delete', 'agent-action-pause',
     ]) {
       expect(allById(m.app, id).length).toBeGreaterThan(0)
     }
 
     // The trigger names the menu, not one of its items: it holds edit/rotate/delete as well as the
     // three statuses, and it is the only label a caller without agent.update would see.
-    const menuLabel = (enLocale.agents as Record<string, Record<string, string>>).actions.menu
-    expect(m.app.textOf(allById(m.app, 'agent-actions')[0])).toBe(menuLabel)
+    expect(allById(m.app, 'agent-actions')[0]?.props['aria-label']).toBe('Actions for Agent A1')
   })
 })
 
@@ -433,21 +567,13 @@ describe('AC-5: the create dialog is role-less', () => {
   test('submitting a name and slug posts /agents with no roles property', async () => {
     const m = await mountPage({ keys: ['agent.create'] })
 
-    const form = byId(m.app, 'create-agent-form')
-    const inputs = m.app.find('input', form)
-    expect(inputs).toHaveLength(4)
-    call(inputs[0], 'onInput', { target: { value: 'New Bot' } })
-    call(inputs[1], 'onInput', { target: { value: 'new-bot' } })
-    await settle()
-
-    await (form.props.onSubmit as (event: Event) => Promise<void>)({ preventDefault: () => undefined } as unknown as Event)
-    await settle()
+    await driveCreateForm(m, 'New Bot', 'new-bot')
 
     expect(m.api.post).toHaveBeenCalledTimes(1)
     const [path, body] = m.api.post.mock.calls[0] as [string, Record<string, unknown>]
     expect(path).toBe('/agents')
     expect(body).not.toHaveProperty('roles')
-    expect(body).toEqual({ name: 'New Bot', slug: 'new-bot', capabilities: [], maxConcurrentTickets: 3 })
+    expect(body).toEqual({ name: 'New Bot', slug: 'new-bot' })
   })
 
   test('the form renders no roles field at all', async () => {
@@ -457,6 +583,16 @@ describe('AC-5: the create dialog is role-less', () => {
     // The legacy field was a list of raw checkboxes labelled with the AGENT_ROLES values.
     expect(m.app.find('input', form).filter((input) => input.props.type === 'checkbox')).toHaveLength(0)
     expect(m.app.textOf(form)).not.toContain(enI18n().t('agents.form.roles'))
+  })
+
+  test('a caller without the role keys gets no project list on the Projects step', async () => {
+    const m = await mountPage({ keys: ['agent.create'] })
+
+    await fillNameStep(m, 'New Bot', 'new-bot')
+
+    expect(m.app.textOf(byId(m.app, 'create-agent-projects-later'))).toBe(enI18n().t('agents.create.projectsLater'))
+    expect(allById(m.app, 'create-agent-project-switch')).toHaveLength(0)
+    expect(m.api.get.mock.calls.filter(([path]) => path === '/projects')).toHaveLength(0)
   })
 })
 
@@ -492,6 +628,64 @@ describe('AC-6: a refused binding write', () => {
 // Fix round 1
 // ─────────────────────────────────────────────────────────────────────────────
 
+describe('a role change re-reads the account reach', () => {
+  /**
+   * A PROJECT-scope binding with `projectId` null applies in every project, so granting or removing
+   * one moves `allProjects` — and with it the Projects cell. The dialog's `changed` must therefore
+   * refresh the account listing as well as the role data, or the cell keeps the reach it had before
+   * the write until the admin navigates away and back.
+   */
+  test('adding then removing an all-projects binding updates the Projects cell in place', async () => {
+    let allProjects = false
+    let records: RoleBinding[] = [binding('b1')]
+    const cellOf = (id: string) => m.app.textOf(byId(m.app, 'agent-projects-cell', rowFor(m.app, id)))
+
+    const m = await mountPage({
+      keys: ROLE_MANAGER_KEYS,
+      api: {
+        get: jest.fn(async (path: string) => {
+          if (path === '/agents') return [{ ...agent('a1'), allProjects }]
+          if (path === '/roles') return [...ROLES]
+          if (path === '/role-bindings') return bindingsPage(records)
+          throw new Error(`unexpected GET ${path}`)
+        }),
+        // The write answers the binding it created; the next /agents read already sees its effect.
+        post: jest.fn(async () => {
+          records = [...records, binding('b2', { roleId: DEVELOPER.id, roleKey: DEVELOPER.key })]
+          allProjects = true
+          return records[records.length - 1]
+        }),
+        delete: jest.fn(async () => {
+          records = [binding('b1')]
+          allProjects = false
+          return undefined
+        }),
+      },
+    })
+
+    expect(cellOf('a1')).toBe('No projects')
+
+    // Grant the project-scoped role with no project: it applies everywhere.
+    call(byId(m.app, 'agent-edit-roles', rowFor(m.app, 'a1')), 'onClick')
+    await settle()
+    call(byId(m.app, 'binding-role-select'), 'onChange', { target: { value: DEVELOPER.key } })
+    await settle()
+    call(byId(m.app, 'binding-add'), 'onClick')
+    await settle()
+
+    expect(cellOf('a1')).toBe('All projects')
+
+    // Remove it again: the same refresh has to bring the cell back.
+    const developerChip = allById(m.app, 'binding-chip', byId(m.app, 'principal-roles-body'))
+      .find((chip) => chip.props['data-role'] === DEVELOPER.key) as FakeNode
+    expect(developerChip).toBeDefined()
+    call(byId(m.app, 'binding-remove', developerChip), 'onClick')
+    await settle()
+
+    expect(cellOf('a1')).toBe('No projects')
+  })
+})
+
 describe('F1: a created agent shows the baseline binding the API granted', () => {
   test('creating reloads the bindings, so the new row carries the agent role', async () => {
     const rows = [...AGENTS]
@@ -511,25 +705,15 @@ describe('F1: a created agent shows the baseline binding the API granted', () =>
           // AgentsService.generateApiKey binds the baseline 'agent' role inside the create
           // transaction, so the new principal already holds a global binding.
           bindings.push(binding('b9', { principalId: 'a9', roleId: AGENT_ROLE.id, roleKey: AGENT_ROLE.key }))
-          return { apiKey: 'koda_key_123', ...created }
+          return { apiKey: 'koda_key_123', agent: { id: created.id, slug: created.slug, name: created.name } }
         }),
       },
     })
 
-    const form = byId(m.app, 'create-agent-form')
-    const inputs = m.app.find('input', form)
-    call(inputs[0], 'onInput', { target: { value: 'New Bot' } })
-    call(inputs[1], 'onInput', { target: { value: 'new-bot' } })
-    await settle()
-    await (form.props.onSubmit as (event: Event) => Promise<void>)({ preventDefault: () => undefined } as unknown as Event)
-    await settle()
+    await driveCreateForm(m, 'New Bot', 'new-bot')
 
     // The dialog reveals the key; dismissing it is what emits `created` and puts the row on the page.
-    const done = m.app.find('[data-stub="button"]')
-      .find((button) => m.app.textOf(button) === enI18n().t('common.done'))
-    expect(done).toBeDefined()
-    call(done as FakeNode, 'onClick')
-    await settle()
+    await clickDone(m)
 
     // The binding listing is re-read after the create, so the new row is joined like any other.
     expect(bindingListCalls(m.api)).toBe(2)
@@ -550,24 +734,20 @@ describe('F2: every gated agent action shows the API refusal', () => {
     const err = new ApiError(40003, 'You may not create agents')
     const m = await mountPage({ keys: ['agent.create'], api: { post: jest.fn(async () => { throw err }) } })
 
-    const form = byId(m.app, 'create-agent-form')
-    const inputs = m.app.find('input', form)
-    call(inputs[0], 'onInput', { target: { value: 'New Bot' } })
-    call(inputs[1], 'onInput', { target: { value: 'new-bot' } })
-    await settle()
-    await (form.props.onSubmit as (event: Event) => Promise<void>)({ preventDefault: () => undefined } as unknown as Event)
-    await settle()
+    await driveCreateForm(m, 'New Bot', 'new-bot')
 
     expect(m.toast.error).toHaveBeenCalledWith(extractApiError(err))
-    // The form stays up so the admin can retry, and the key is never revealed.
+    // The form stays up on its Projects step so the admin can retry, and the key is never revealed.
     expect(allById(m.app, 'create-agent-form')).toHaveLength(1)
+    expect(byId(m.app, 'create-agent-form').props['data-step']).toBe('projects')
+    expect(allById(m.app, 'create-agent-api-key')).toHaveLength(0)
   })
 
   test('a refused status change toasts the extracted API error', async () => {
     const err = new ApiError(40003, 'You may not change this agent')
     const m = await mountPage({ keys: ['agent.update'], api: { patch: jest.fn(async () => { throw err }) } })
 
-    call(byId(m.app, 'agent-status-PAUSED', rowFor(m.app, 'a1')), 'onClick')
+    call(byId(m.app, 'agent-action-pause', rowFor(m.app, 'a1')), 'onClick')
     await settle()
 
     expect(m.api.patch).toHaveBeenCalledWith('/agents/agent-a1', { status: 'PAUSED' })

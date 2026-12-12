@@ -44,7 +44,7 @@ test.describe('Session outage page', () => {
     await webLogin(page);
     await page.goto('/agents');
     await waitForHydration(page);
-    await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Agent accounts', exact: true })).toBeVisible();
 
     const probes = await failBrowserAuthProbes(page);
 
@@ -93,7 +93,7 @@ test.describe('Session outage page', () => {
     // way (which is why the page renders instead of showing the outage page again).
     await expect(retry).toHaveCount(0);
     await expect(page).toHaveURL(/\/agents#staff$/);
-    await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Agent accounts', exact: true })).toBeVisible();
     // A fragment is never sent on the wire, so the request carries the path without it.
     expect(documentRequests).toEqual([expect.stringMatching(/\/agents$/)]);
     await expect.poll(upstreamProbes).toBeGreaterThan(beforeRetry);

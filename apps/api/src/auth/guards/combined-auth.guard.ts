@@ -5,6 +5,9 @@ import { AppException, AuthException, ForbiddenAppException } from '@nathapp/nes
 import { createHmac } from 'crypto';
 import { AgentAuthProvider } from '../agent-auth.provider';
 import { PrismaAuthRepository } from '../prisma-auth.repository';
+import { AGENT_LAST_USED_WRITE_INTERVAL_MS } from '../agent-last-used';
+import { runWithActionContext } from '../../action-context/action-context';
+import { bookkeeping } from '../../action-context/audit-coverage';
 import { AUTH_CFG, IAuthConfig } from '../../config/auth.config';
 import { RUNNER_KEY_PREFIX, RUNNER_ROUTE_KEY, RUNNER_USER_FORBIDDEN_KEY } from './runner-route.decorator';
 import type { RunnerDomain } from '../domain/auth.domain';
@@ -54,10 +57,13 @@ export class CombinedAuthGuard extends JwtAuthGuard {
     }
 
     // Try API Key first (deterministic: no JWT structure = potential API key)
+    let apiKeyResult: boolean | 'paused' = false;
     try {
-      const isAgent = await this.tryApiKey(context);
-      this.combinedLogger.debug(`tryApiKey result: ${isAgent}`);
-      if (isAgent) {
+      apiKeyResult = await this.tryApiKey(context);
+      this.combinedLogger.debug(`tryApiKey result: ${apiKeyResult}`);
+      // Only `true` is an authenticated agent here; `'paused'` is answered below, after the catch that
+      // turns a lookup throw into the 503 — a paused key must never be the reason a request is retried.
+      if (apiKeyResult === true) {
         const userId = (request['user'] as { id?: string } | undefined)?.id ?? 'unknown';
         this.combinedLogger.debug(`API key auth succeeded, userId=${userId}`);
         return true;
@@ -76,6 +82,12 @@ export class CombinedAuthGuard extends JwtAuthGuard {
       );
     }
 
+    // US-001: a paused agent is refused here, before a principal exists and before the JWT fallback, so a
+    // key whose agent an admin paused can never reach a route.
+    if (apiKeyResult === 'paused') {
+      throw new AppException(HttpStatus.FORBIDDEN, {}, 'auth.agentPaused', HttpStatus.FORBIDDEN);
+    }
+
     // Fall back to JWT
     this.combinedLogger.debug('Falling back to JWT auth...');
     try {
@@ -91,7 +103,7 @@ export class CombinedAuthGuard extends JwtAuthGuard {
     }
   }
 
-  private async tryApiKey(context: ExecutionContext): Promise<boolean> {
+  private async tryApiKey(context: ExecutionContext): Promise<boolean | 'paused'> {
     const request = context.switchToHttp().getRequest<Record<string, unknown>>();
     const rawKey = this.bearerToken(request);
     if (!rawKey) return false;
@@ -110,9 +122,31 @@ export class CombinedAuthGuard extends JwtAuthGuard {
     const agent = await this.authRepo.findAgentByKeyHash(keyHash);
 
     if (!agent) return false;
-    // OFFLINE means decommissioned — no longer allowed to authenticate.
-    // PAUSED agents may still authenticate (they are operationally paused, not decommissioned).
+    // OFFLINE means decommissioned — no longer allowed to authenticate, so the request falls back to the
+    // JWT path and answers 401.
     if (agent.status === 'OFFLINE') return false;
+    // PAUSED is a deliberate admin stop, not a decommission: answer 403 `auth.agentPaused` and build no
+    // principal (US-001). No last-used write either — a refused request is not a use.
+    if (agent.status === 'PAUSED') return 'paused';
+
+    const now = new Date();
+    const lastUsedAt = agent.lastUsedAt ?? null;
+    if (lastUsedAt === null || now.getTime() - lastUsedAt.getTime() >= AGENT_LAST_USED_WRITE_INTERVAL_MS) {
+      try {
+        // A guard write precedes the request interceptor, so it has no action context of its own and the
+        // Prisma client would refuse it: open the anonymous public-route context explicitly, as the 2FA
+        // challenge guard does, and mark the row update as bookkeeping.
+        await runWithActionContext(
+          { actor: { type: 'SYSTEM', id: 'anonymous' }, origin: 'rest' },
+          () => bookkeeping('auth.agent-last-used', () => this.authRepo.touchAgentLastUsed(agent.id, now)),
+        );
+      } catch (error: unknown) {
+        // Fail open: last used is a display value, not an auth decision, so a write error must not refuse a
+        // key that the lookup just proved valid.
+        const message = error instanceof Error ? error.message : String(error);
+        this.combinedLogger.warn(`Could not record last used for agent ${agent.id}: ${message}`);
+      }
+    }
 
     request['user'] = await this.agentAuthProvider.buildPrincipal(agent);
 

@@ -53,11 +53,14 @@ interface MountOptions {
   agentsResponse?: Array<{ slug: string; name: string; status: string }>
   role?: 'ADMIN' | 'MEMBER'
   globalAdmin?: boolean
+  /** The project the page is mounted on — the route param the page reads its roster with. */
+  slug?: string
   /** The global key set `useGlobalPermissions` answers; the status select needs `agent.update`. */
   globalKeys?: string[]
   rejectAdd?: Error
   rejectDelete?: Error
   rejectPatch?: Error
+  rejectRoster?: Error
   confirm?: boolean
   dialogStub?: DialogStub
 }
@@ -128,6 +131,7 @@ function mountPage(options: MountOptions = {}): PageHandle {
   ;(globalThis as { confirm?: unknown }).confirm = confirm
   const rosterResponse = options.rosterResponse ?? makeRoster()
   const agentsResponse = options.agentsResponse ?? []
+  const slug = options.slug ?? 'acme'
 
   const api = {
     get: jest.fn(async (path: string) => {
@@ -135,10 +139,11 @@ function mountPage(options: MountOptions = {}): PageHandle {
       if (path === '/agents') {
         return agentsResponse
       }
-      if (path === '/projects/acme/members') {
+      if (path === `/projects/${slug}/members`) {
         return { canManage: options.role === 'ADMIN' || options.globalAdmin === true, viewerRole: options.role ?? null }
       }
-      if (path === '/projects/acme/agents') {
+      if (path === `/projects/${slug}/agents`) {
+        if (options.rejectRoster) throw options.rejectRoster
         return rosterResponse
       }
       return null
@@ -172,7 +177,9 @@ function mountPage(options: MountOptions = {}): PageHandle {
       useAppToast: () => toast,
       useApi: () => ({ $api: api }),
       extractApiError,
-      useProjectAgents: () => useProjectAgents('acme'),
+      // The page imports `useProjectAgents` itself, so this auto-import is only a fallback: the slug
+      // both paths read is the route param below, and the stub forwards whatever it is handed.
+      useProjectAgents: (pageSlug: string) => useProjectAgents(pageSlug),
       useProjectViewerRole: () => ({
         data: ref({ canManage: options.role === 'ADMIN' || options.globalAdmin === true, viewerRole: options.role ?? null }),
         pending: ref(false),
@@ -187,7 +194,7 @@ function mountPage(options: MountOptions = {}): PageHandle {
       }),
       // Permissions P1 US-007: the per-agent status menu is gated by the GLOBAL `agent.update` key.
       useGlobalPermissions: () => globalPermissionsStub(options.globalKeys ?? ['agent.update']),
-      useRoute: () => ({ params: { project: 'acme' }, path: '/acme/agents' }),
+      useRoute: () => ({ params: { project: slug }, path: `/${slug}/agents` }),
       definePageMeta: () => undefined,
     },
   })
@@ -266,8 +273,6 @@ describe('US-006 project agent roster page', () => {
     const rowText = m.app.textOf(rows[0])
     expect(rowText).toContain('Build Agent')
     expect(rowText).toContain('builder')
-    expect(rowText).toContain('code.write')
-    expect(rowText).toContain('lint.run')
     // R3-55: the status reads in words; the chip is translated, not the raw enum.
     expect(rowText).toContain('Active')
     expect(rowText).not.toContain('ACTIVE')
@@ -277,8 +282,6 @@ describe('US-006 project agent roster page', () => {
   /** The header cells the table renders without the retired Roles column (Permissions P1 US-011). */
   const headers = (m: PageHandle): string[] =>
     m.app.find('[data-stub="th"]').map(cell => m.app.textOf(cell))
-  const columns = (): string[] => ['name', 'slug', 'capabilities', 'status', 'openTickets'].map(key => enI18n().t(`agents.columns.${key}`))
-
   test('AC-3: the scoping-off note is not rendered', async () => {
     const m = mountPage({ rosterResponse: makeRoster({ items: [item] }) })
     await m.settle()
@@ -298,16 +301,40 @@ describe('US-006 project agent roster page', () => {
     expect(m.app.find('[data-testid="project-agents-scoping-off"]')).toHaveLength(0)
   })
 
-  test('AC-4: the header cells are name, slug, capabilities, status and open tickets, plus actions with agent.update', async () => {
-    const withKey = mountPage({ rosterResponse: makeRoster({ items: [item] }), globalKeys: ['agent.update'] })
-    await withKey.settle()
-    expect(headers(withKey)).toEqual([...columns(), enI18n().t('agents.columns.actions')])
+  test('AC-1: read-only roster shows requested columns and never exposes controls', async () => {
+    const rosterItem = { ...item, status: 'PAUSED' as const, lastUsedAt: null }
+    const m = mountPage({ rosterResponse: makeRoster({ items: [rosterItem] }), globalKeys: ['agent.update'] })
+    await m.settle()
+    expect(headers(m)).toEqual(['Name', 'Slug', 'Status', 'Open tickets', 'Last used'])
+    expect(m.app.find('select')).toHaveLength(0)
+    expect(m.app.textOf(m.rows()[0])).toContain('Never')
+    expect(m.app.textOf(m.rows()[0])).toContain('Paused')
+    const accessLink = m.app.find('[data-stub="nuxt-link"]').find(link => link.props.to === '/acme/settings?tab=members')
+    expect(accessLink).toBeDefined()
+    if (accessLink) expect(m.app.textOf(accessLink)).toBe('Project access is managed in Settings → Members')
+  })
 
-    const withoutKey = mountPage({ rosterResponse: makeRoster({ items: [item] }), globalKeys: [] })
-    await withoutKey.settle()
-    expect(headers(withoutKey)).toEqual(columns())
-    // A row with no action cell follows the same gate.
-    expect(withoutKey.app.find('select')).toHaveLength(0)
+  test('AC-2: agent.update does not enable any roster mutation controls', async () => {
+    const m = mountPage({ rosterResponse: makeRoster({ items: [item] }), globalKeys: ['agent.update'] })
+    await m.settle()
+    expect(headers(m)).toEqual(['Name', 'Slug', 'Status', 'Open tickets', 'Last used'])
+    expect(m.app.find('select')).toHaveLength(0)
+  })
+
+  test('AC-10: a rejected initial roster load renders ErrorState and retries the request', async () => {
+    // Mounted on `web`, not the harness default: the route param must be what both reads target.
+    const m = mountPage({ slug: 'web', rejectRoster: new Error('roster unavailable') })
+    await m.settle()
+    const errorState = m.app.find('[data-stub="error-state"]')[0]
+    expect(errorState).toBeDefined()
+    const rosterReads = (): FetchCall[] =>
+      m.calls.filter(call => call.method === 'GET' && call.url === '/projects/web/agents')
+    expect(rosterReads()).toHaveLength(1)
+    const retry = errorState?.props.onRetry
+    expect(retry).toBeDefined()
+    if (typeof retry === 'function') (retry as () => void)()
+    await m.settle()
+    expect(rosterReads()).toHaveLength(2)
   })
 
   test('AC10: an empty roster renders the "No agents on this project yet." empty state', async () => {
@@ -330,36 +357,5 @@ describe('US-006 project agent roster page', () => {
     expect(m.app.find('[data-testid="project-agents-added-at"]')).toHaveLength(0)
   })
 
-  test('WEB-1: a failed status PATCH reverts the select to the row status and toasts', async () => {
-    const error = Object.assign(new Error('Status refused'), { statusCode: 409 })
-    const m = mountPage({ rosterResponse: makeRoster({ items: [item] }), role: 'ADMIN', rejectPatch: error })
-    await m.settle()
-    const select = m.app.one('select')
-    expect(select).toBeDefined()
-    // The user picks PAUSED; the PATCH fails. The page must put the refused
-    // value back: refresh() alone cannot, because the reloaded items carry
-    // the same status and Vue never re-patches the select.
-    const target = { value: 'PAUSED' } as unknown as HTMLSelectElement
-    ;(select?.props.onChange as (e: Event) => void)({ target } as unknown as Event)
-    await m.settle()
-    expect(m.api.patch).toHaveBeenCalledWith('/projects/acme/agents/builder', { status: 'PAUSED' })
-    // R3-55: the control holds only the placeholder after a refusal, not the stored status.
-    expect(target.value).toBe('')
-    expect(m.toast.error).toHaveBeenCalledWith('Status refused')
-  })
-
-  test('WEB-5: while a status PATCH is in flight the row controls are disabled', async () => {
-    let release: (value: unknown) => void = () => undefined
-    const m = mountPage({ rosterResponse: makeRoster({ items: [item] }), role: 'ADMIN' })
-    await m.settle()
-    m.api.patch.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
-    const select = m.app.one('select')
-    ;(select?.props.onChange as (e: Event) => void)({ target: { value: 'PAUSED' } } as unknown as Event)
-    await Vue.nextTick()
-    expect(m.app.one('select')?.props.disabled).toBe(true)
-    release(undefined)
-    await m.settle()
-    expect(m.app.one('select')?.props.disabled).toBe(false)
-  })
 
 })

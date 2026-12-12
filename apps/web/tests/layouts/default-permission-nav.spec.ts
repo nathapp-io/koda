@@ -42,6 +42,7 @@ const ALL_ADMIN_KEYS = ADMIN_LINKS.map(([, key]) => key)
 
 interface SetupOptions {
   keys?: readonly string[]
+  locale?: 'en' | 'zh'
   role?: string
   /** True while the /me/permissions fetch is outstanding (the set is then the empty one). */
   pending?: boolean
@@ -64,7 +65,7 @@ function layoutBindings(options: SetupOptions = {}): Record<string, unknown> {
     onMounted: (): undefined => undefined,
     onBeforeUnmount: (): undefined => undefined,
     nextTick: (fn?: () => unknown): void => { if (fn) fn() },
-    useI18n: () => i18nStub(),
+    useI18n: () => ({ t: (key: string) => options.locale === 'zh' && key === 'nav.allAgents' ? '所有代理账号' : i18nStub().t(key) }),
     useAuth: () => ({
       user: { value: { email: 'a@k.t', role: options.role ?? 'MEMBER' } },
       logout: (): undefined => undefined,
@@ -109,7 +110,7 @@ function layoutIconNames(source: string): string[] {
 }
 
 /** SSR-renders the real layout template with the real script bindings for one global key set. */
-function renderLayout(options: SetupOptions = {}): Promise<string> {
+export function renderLayout(options: SetupOptions = {}): Promise<string> {
   const app = VueFull.createSSRApp({
     template: layoutTemplate,
     // Spread into a fresh object: `<script setup>`'s return value is marked `__isScriptSetup`, which
@@ -134,7 +135,7 @@ function renderLayout(options: SetupOptions = {}): Promise<string> {
 }
 
 /** The primary nav markup (the sidebar's own `<nav>`), where every link must live. */
-function primaryNav(html: string): string {
+export function primaryNav(html: string): string {
   const nav = /<nav[^>]*id="primary-nav"[^>]*>([\s\S]*?)<\/nav>/.exec(html)
   if (!nav) throw new Error(`no primary nav in the rendered layout: ${html.slice(0, 400)}`)
   return nav[0]

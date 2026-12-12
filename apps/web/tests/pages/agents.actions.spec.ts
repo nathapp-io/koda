@@ -26,51 +26,46 @@ describe('US-012 AC1: refresh() and the binding reload follow the edit dialogs',
     expect(source).toContain('PrincipalRolesDialog')
   })
 
-  test('source imports EditAgentCapabilitiesDialog component', () => {
+  test('the capabilities dialog is gone from the page (agent-accounts US-003)', () => {
     const source = readFileSync(pagePath, 'utf-8')
-    expect(source).toContain('EditAgentCapabilitiesDialog')
+    expect(source).not.toContain('EditAgentCapabilitiesDialog')
   })
 
-  test('source has @updated handler that calls refresh', () => {
+  test('the roles dialog answers `changed`, which reloads both listings and the account rows', () => {
     const source = readFileSync(pagePath, 'utf-8')
-    // Check for @updated listener that calls handleRolesUpdated or handleCapabilitiesUpdated
-    // which in turn call refresh()
-    expect(source).toMatch(/@updated="handle(Roles|Capabilities)Updated"/)
+    expect(source).toMatch(/<PrincipalRolesDialog[\s\S]{0,600}@changed="handleRolesChanged"/)
+    // A role change can grant or withdraw a PROJECT-scope binding that applies in every project, so
+    // the Projects cell is stale unless the account listing is re-read too.
+    expect(source).toMatch(/function\s+handleRolesChanged[\s\S]{0,200}reloadRoleData[\s\S]{0,120}refresh/)
   })
 
-  test('source has EditAgentCapabilitiesDialog with @updated listener', () => {
+  test('the create dialog answers `created`, which refreshes and reloads the listings', () => {
     const source = readFileSync(pagePath, 'utf-8')
-    expect(source).toContain('@updated')
+    expect(source).toMatch(/function\s+handleAgentCreated[\s\S]{0,300}reloadRoleData/)
   })
 })
 
 // ──────────────────────────────────────────────────────────────────────────────
 // AC2 — When the actions dropdown is opened for an agent row,
-//        it contains 'Edit Roles' and 'Edit Capabilities' items
+//        it contains 'Edit Roles' and no 'Edit Capabilities' item
 // ──────────────────────────────────────────────────────────────────────────────
 
-describe('US-003-3 AC2: dropdown contains Edit Roles and Edit Capabilities items', () => {
+describe('US-003-3 AC2: dropdown contains Edit Roles and no Edit Capabilities item', () => {
   test('source uses DropdownMenuItem for Edit Roles', () => {
     const source = readFileSync(pagePath, 'utf-8')
     expect(source).toContain('Edit Roles')
   })
 
-  test('source uses DropdownMenuItem for Edit Capabilities', () => {
+  test('source offers no Edit Capabilities item (agent-accounts US-003)', () => {
     const source = readFileSync(pagePath, 'utf-8')
-    expect(source).toContain('Edit Capabilities')
+    expect(source).not.toContain('Edit Capabilities')
+    expect(source).not.toContain('agent-edit-capabilities')
   })
 
-  test('source opens PrincipalRolesDialog (or the capabilities dialog) via dropdown menu items', () => {
+  test('source opens PrincipalRolesDialog via the dropdown menu item', () => {
     const source = readFileSync(pagePath, 'utf-8')
-    // Should have a ref for roles dialog and it should be opened
     expect(source).toMatch(/openRolesDialog/)
     expect(source).toContain('PrincipalRolesDialog')
-  })
-
-  test('source opens EditAgentCapabilitiesDialog via dropdown menu item', () => {
-    const source = readFileSync(pagePath, 'utf-8')
-    // Should have a ref for capabilities dialog and it should be opened
-    expect(source).toMatch(/EditAgentCapabilitiesDialog/)
   })
 
   test('source has ref to track which agent is being edited for roles', () => {
@@ -78,9 +73,9 @@ describe('US-003-3 AC2: dropdown contains Edit Roles and Edit Capabilities items
     expect(source).toMatch(/rolesDialogAgent|isRolesDialogOpen|selectedAgent/)
   })
 
-  test('source has ref to track which agent is being edited for capabilities', () => {
+  test('source has no capabilities dialog state left behind', () => {
     const source = readFileSync(pagePath, 'utf-8')
-    expect(source).toMatch(/capabilitiesDialogAgent|isCapabilitiesDialogOpen|selectedAgent/)
+    expect(source).not.toMatch(/capabilitiesDialogAgent|isCapabilitiesDialogOpen/)
   })
 })
 

@@ -1,6 +1,11 @@
+/**
+ * agent-accounts US-005: the Name step keeps the two rules the legacy single form had — a name is
+ * required and the slug is lowercase-alphanumeric-hyphen — and the dialog no longer validates a
+ * capabilities array or a concurrency limit. The refusal itself is driven for real in
+ * create-agent-dialog-steps.spec.ts (AC-2).
+ */
 import { describe, test, expect } from '@jest/globals'
-import { readFileSync } from 'fs'
-import { existsSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 
 const webDir = join(__dirname, '../..')
@@ -51,15 +56,13 @@ describe('US-002-1 AC2: name field is required', () => {
     expect(source).toMatch(/FormField\s+name="name"/)
   })
 
-  test('source defines name field in z.object schema with min(1) or non-optional', () => {
+  test('source defines name field in z.object schema with min(1) and the i18n message', () => {
     const source = readFileSync(componentPath, 'utf-8')
-    // Look for z.object with name field defined
-    expect(source).toMatch(/name:\s*z\.string\(\)\.min\(1/)
+    expect(source).toMatch(/name:\s*z\.string\(\)\.min\(1,\s*t\('agents\.form\.validation\.nameRequired'\)\)/)
   })
 
   test('source includes FormMessage for name field error display', () => {
     const source = readFileSync(componentPath, 'utf-8')
-    // FormMessage should appear within the name FormField context
     const nameFieldMatch = source.match(/FormField\s+name="name"[\s\S]*?<\/FormField>/)
     expect(nameFieldMatch).not.toBeNull()
     expect(nameFieldMatch?.[0] ?? '').toContain('FormMessage')
@@ -78,7 +81,6 @@ describe('US-002-1 AC3: slug field validates against pattern /^[a-z0-9-]+$/', ()
 
   test('source defines slug field with regex pattern validation', () => {
     const source = readFileSync(componentPath, 'utf-8')
-    // Should have .regex() with the lowercase alphanumeric dash pattern
     expect(source).toContain("regex(/^[a-z0-9-]+$/")
   })
 
@@ -91,9 +93,7 @@ describe('US-002-1 AC3: slug field validates against pattern /^[a-z0-9-]+$/', ()
 })
 
 // ──────────────────────────────────────────────────────────────────────────────
-// AC4 — US-012 replaced the roles field: an agent is created role-less and roles
-//        are bound afterwards through PrincipalRolesDialog. AGENT_ROLES (still in
-//        lib/agent-roles.ts for US-015's deletion) no longer reaches this dialog.
+// US-012 — the create form has no roles field
 // ──────────────────────────────────────────────────────────────────────────────
 
 describe('US-012: the create form has no roles field', () => {
@@ -120,75 +120,44 @@ describe('US-012: the create form has no roles field', () => {
 })
 
 // ──────────────────────────────────────────────────────────────────────────────
-// AC5 — capabilities is an optional tag input field
+// agent-accounts US-005 — capabilities and the concurrency limit are gone
 // ──────────────────────────────────────────────────────────────────────────────
 
-describe('US-002-1 AC5: capabilities is an optional tag input field', () => {
-  test('source contains FormField with name="capabilities"', () => {
+describe('agent-accounts US-005: the dialog validates no capabilities and no concurrency limit', () => {
+  test('source contains no FormField with name="capabilities"', () => {
     const source = readFileSync(componentPath, 'utf-8')
-    expect(source).toMatch(/FormField\s+name="capabilities"/)
+    expect(source).not.toMatch(/FormField\s+name="capabilities"/)
   })
 
-  test('source defines capabilities field as optional', () => {
+  test('the schema defines no capabilities array', () => {
     const source = readFileSync(componentPath, 'utf-8')
-    // Capabilities should be optional - z.array(z.string()).default([]) is implicitly optional
-    const capabilitiesFieldMatch = source.match(/capabilities:\s*z\.array\s*\(\s*z\.string\(\)\s*\)\s*\.default\s*\(\s*\[\s*\]\s*\)/)
-    expect(capabilitiesFieldMatch).not.toBeNull()
+    expect(source).not.toMatch(/capabilities:\s*z\./)
   })
 
-  test('source includes FormMessage for capabilities field error display', () => {
+  test('source contains no FormField with name="maxConcurrentTickets"', () => {
     const source = readFileSync(componentPath, 'utf-8')
-    const capabilitiesFieldMatch = source.match(/FormField\s+name="capabilities"[\s\S]*?<\/FormField>/)
-    expect(capabilitiesFieldMatch).not.toBeNull()
-    expect(capabilitiesFieldMatch?.[0] ?? '').toContain('FormMessage')
+    expect(source).not.toMatch(/FormField\s+name="maxConcurrentTickets"/)
+  })
+
+  test('the schema defines no maxConcurrentTickets number', () => {
+    const source = readFileSync(componentPath, 'utf-8')
+    expect(source).not.toMatch(/maxConcurrentTickets:\s*z\./)
+    expect(source).not.toContain('.int()')
   })
 })
 
 // ──────────────────────────────────────────────────────────────────────────────
-// AC6 — maxConcurrentTickets defaults to 3, validates integer ≥ 1
+// AC7 — Validation errors are shown inline for the fields the step renders
 // ──────────────────────────────────────────────────────────────────────────────
 
-describe('US-002-1 AC6: maxConcurrentTickets defaults to 3, validates integer ≥ 1', () => {
-  test('source contains FormField with name="maxConcurrentTickets"', () => {
+describe('US-002-1 AC7: validation errors are shown inline on submission attempt', () => {
+  test('each Name-step FormField contains a FormMessage for inline error display', () => {
     const source = readFileSync(componentPath, 'utf-8')
-    expect(source).toMatch(/FormField\s+name="maxConcurrentTickets"/)
-  })
-
-  test('source defines maxConcurrentTickets field with default value of 3', () => {
-    const source = readFileSync(componentPath, 'utf-8')
-    // Should have .default(3) for the default value
-    // Note: using [\s\S]* to match across method calls like .int().min(1)
-    expect(source).toMatch(/maxConcurrentTickets:\s*z\.number\(\)[\s\S]*?\.default\s*\(\s*3\s*\)/)
-  })
-
-  test('source defines maxConcurrentTickets field with integer ≥ 1 validation', () => {
-    const source = readFileSync(componentPath, 'utf-8')
-    // Should have .int() and .min(1) for integer and >= 1 validation
-    expect(source).toMatch(/\.int\(\)[^)]*\.min\(1\)/)
-    expect(source).toContain('maxConcurrentTickets: z.number()')
-  })
-
-  test('source includes FormMessage for maxConcurrentTickets field error display', () => {
-    const source = readFileSync(componentPath, 'utf-8')
-    const maxConcurrentFieldMatch = source.match(/FormField\s+name="maxConcurrentTickets"[\s\S]*?<\/FormField>/)
-    expect(maxConcurrentFieldMatch).not.toBeNull()
-    expect(maxConcurrentFieldMatch?.[0] ?? '').toContain('FormMessage')
-  })
-})
-
-// ──────────────────────────────────────────────────────────────────────────────
-// AC7 — Validation errors are shown inline for each field on submission attempt
-// ──────────────────────────────────────────────────────────────────────────────
-
-describe('US-002-1 AC7: Validation errors are shown inline for each field on submission attempt', () => {
-  test('each FormField contains FormMessage component for inline error display', () => {
-    const source = readFileSync(componentPath, 'utf-8')
-    // Count FormMessage occurrences - should have one for each field
     const formMessageMatches = source.match(/<FormMessage\s*\/?>/g)
-    // We have 4 fields: name, slug, capabilities, maxConcurrentTickets
-    // Each should have a FormMessage
+    // The Name step has two fields; the Projects step renders no FormField at all.
     expect(formMessageMatches).not.toBeNull()
-    expect(formMessageMatches?.length ?? 0).toBeGreaterThanOrEqual(4)
+    expect(formMessageMatches?.length ?? 0).toBeGreaterThanOrEqual(2)
+    expect(source.match(/<FormField\s+name=/g)).toHaveLength(2)
   })
 
   test('form uses handleSubmit for submission', () => {
@@ -196,9 +165,9 @@ describe('US-002-1 AC7: Validation errors are shown inline for each field on sub
     expect(source).toMatch(/handleSubmit/)
   })
 
-  test('submit button triggers validation on click', () => {
+  test('the Next and Create controls are the same submit button', () => {
     const source = readFileSync(componentPath, 'utf-8')
-    // The form should have a submit button
     expect(source).toMatch(/<Button[^>]*type="submit"/)
+    expect(source).toContain("step.value === 'name'")
   })
 })

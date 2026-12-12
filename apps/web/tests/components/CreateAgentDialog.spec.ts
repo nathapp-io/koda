@@ -1,3 +1,9 @@
+/**
+ * agent-accounts US-005: the create dialog is a three-step form — Name, Projects, then the key — so
+ * the pins here describe the Name step's fields and the dialog's contract (props, emits, the
+ * useCreateAgent write path). The steps themselves are driven for real in
+ * create-agent-dialog-steps.spec.ts.
+ */
 import { describe, test, expect } from '@jest/globals'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
@@ -61,38 +67,58 @@ describe('CreateAgentDialog: form validation with vee-validate', () => {
     const source = getSource()
     expect(source).toMatch(/toTypedSchema\s*\(\s*z\.object\s*\(/)
   })
+
+  test('keepValuesOnUnmount is set so a step change does not drop the other step values', () => {
+    const source = getSource()
+    expect(source).toContain('keepValuesOnUnmount: true')
+  })
 })
 
-describe('CreateAgentDialog: form fields', () => {
-  test('source has name field with required validation', () => {
+describe('CreateAgentDialog: the three steps', () => {
+  test('source declares the name, projects and key steps', () => {
+    const source = getSource()
+    expect(source).toMatch(/type Step = 'name' \| 'projects' \| 'key'/)
+    expect(source).toMatch(/const step = ref<Step>\('name'\)/)
+  })
+
+  test('source renders the two Name-step fields', () => {
     const source = getSource()
     expect(source).toMatch(/FormField\s+name="name"/)
-    expect(source).toMatch(/name\s*:\s*z\.string\(\)\.min\(1/)
-  })
-
-  test('source has slug field with regex pattern validation', () => {
-    const source = getSource()
     expect(source).toMatch(/FormField\s+name="slug"/)
-    expect(source).toContain("regex(/^[a-z0-9-]+$/")
   })
 
-  test('source has no roles field (US-012: agents are created role-less)', () => {
+  test('source has no capabilities field (the tag input moved out of this dialog)', () => {
     const source = getSource()
-    expect(source).not.toMatch(/FormField\s+name="roles"/)
-    expect(source).not.toContain('z.array(z.string()).min(1')
-    expect(source).not.toMatch(/roles:\s*z\.array/)
+    expect(source).not.toMatch(/FormField\s+name="capabilities"/)
+    expect(source).not.toMatch(/capabilities:\s*z\.array/)
+    expect(source).not.toContain('capabilitiesTags')
+    expect(source).not.toContain('normalizeCapabilities')
   })
 
-  test('source has capabilities field as optional array', () => {
+  test('source has no Max Concurrent Tickets field', () => {
     const source = getSource()
-    expect(source).toMatch(/FormField\s+name="capabilities"/)
-    expect(source).toMatch(/capabilities:\s*z\.array\s*\(\s*z\.string\(\)\s*\)\s*\.default\s*\(\s*\[\s*\]\s*\)/)
+    expect(source).not.toMatch(/FormField\s+name="maxConcurrentTickets"/)
+    expect(source).not.toMatch(/maxConcurrentTickets:\s*z\.number/)
   })
 
-  test('source has maxConcurrentTickets field defaulting to 3', () => {
+  test('source holds the switched-on projects as a grants array field', () => {
     const source = getSource()
-    expect(source).toMatch(/FormField\s+name="maxConcurrentTickets"/)
-    expect(source).toMatch(/maxConcurrentTickets:\s*z\.number\(\)[\s\S]*?\.default\s*\(\s*3\s*\)/)
+    expect(source).toMatch(/grants:\s*z\.array\s*\(\s*z\.object\s*\(\s*\{\s*projectId:\s*z\.string\(\),\s*roleKey:\s*z\.string\(\)\.min\(1\)\s*\}/)
+    expect(source).toMatch(/setFieldValue\('grants'/)
+  })
+
+  test('the Projects step is gated on both role keys', () => {
+    const source = getSource()
+    expect(source).toContain("permissions.value.has('role.read')")
+    expect(source).toContain("permissions.value.has('role.binding.global')")
+  })
+
+  test('the Projects step lists GET /projects with a Switch and a Select per switched-on project', () => {
+    const source = getSource()
+    expect(source).toContain("$api.get<ProjectChoice[]>('/projects')")
+    expect(source).toMatch(/<Switch\b/)
+    expect(source).toMatch(/<Select\b/)
+    expect(source).toContain("role.scope === 'PROJECT'")
   })
 })
 
@@ -129,28 +155,6 @@ describe('CreateAgentDialog: slug auto-derivation', () => {
   })
 })
 
-describe('CreateAgentDialog: capabilities tag input', () => {
-  test('source uses a capabilitiesTags ref for tag state', () => {
-    const source = getSource()
-    expect(source).toContain('capabilitiesTags')
-  })
-
-  test('source has addCapability function', () => {
-    const source = getSource()
-    expect(source).toContain('function addCapability(')
-  })
-
-  test('source has removeCapability function', () => {
-    const source = getSource()
-    expect(source).toContain('function removeCapability(')
-  })
-
-  test('source handles backspace to remove last tag', () => {
-    const source = getSource()
-    expect(source).toContain('handleBackspace')
-  })
-})
-
 describe('CreateAgentDialog: the legacy role list is gone (Permissions P1 US-012)', () => {
   test('source does not import AGENT_ROLES from lib/agent-roles', () => {
     const source = getSource()
@@ -164,10 +168,17 @@ describe('CreateAgentDialog: the legacy role list is gone (Permissions P1 US-012
   })
 })
 
-describe('CreateAgentDialog: API submission', () => {
-  test('source uses $api.post to create an agent', () => {
+describe('CreateAgentDialog: the writes go through useCreateAgent', () => {
+  test('source calls the create composable', () => {
     const source = getSource()
-    expect(source).toMatch(/\$api\.post\s*\(\s*['"]\/agents['"]/)
+    expect(source).toContain("import { DEFAULT_AGENT_PROJECT_ROLE, useCreateAgent } from '~/composables/useCreateAgent'")
+    expect(source).toMatch(/const \{ create \} = createAgent/)
+  })
+
+  test('source does not post /agents itself (no bypass around the composable)', () => {
+    const source = getSource()
+    expect(source).not.toMatch(/\$api\.post\s*\(\s*['"]\/agents['"]/)
+    expect(source).not.toMatch(/\$api\.post\s*\(\s*['"]\/role-bindings['"]/)
   })
 
   test('source shows success toast after creation', () => {
@@ -182,10 +193,16 @@ describe('CreateAgentDialog: API submission', () => {
     expect(source).toContain("import { extractApiError } from '~/composables/useApi'")
   })
 
-  test('source wraps API call in try-catch', () => {
+  test('source wraps the create call in try-catch', () => {
     const source = getSource()
     expect(source).toContain('try {')
     expect(source).toContain('catch')
+  })
+
+  test('the pending outcome renders its own message and no key', () => {
+    const source = getSource()
+    expect(source).toContain("t('agents.create.pending')")
+    expect(source).toMatch(/outcome\.kind === 'pending'/)
   })
 })
 
@@ -196,9 +213,10 @@ describe('CreateAgentDialog: API key reveal', () => {
     expect(source).toContain('ref(')
   })
 
-  test('source shows a key-reveal view when apiKey is set', () => {
+  test('source shows a read-only key-reveal view on the key step', () => {
     const source = getSource()
-    expect(source).toContain('v-if="apiKey"')
+    expect(source).toMatch(/v-if="step === 'key' && apiKey"/)
+    expect(source).toContain('readonly')
   })
 
   test('source has a copyToClipboard function', () => {

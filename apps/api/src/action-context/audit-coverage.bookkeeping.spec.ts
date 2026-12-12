@@ -51,6 +51,7 @@ const EXPECTED_REASON_IDS = [
   'auth.session-start',
   'auth.session-rotate',
   'auth.two-factor-verify',
+  'auth.agent-last-used',
   'auth.two-factor-challenge',
   'auth.two-factor-setup',
   'auth.password-reset-request',

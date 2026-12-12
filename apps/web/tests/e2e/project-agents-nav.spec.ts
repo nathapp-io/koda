@@ -54,6 +54,6 @@ test.describe('Project agents nav (issue #252)', () => {
     const projectCrumb = breadcrumb.getByRole('link', { name: PROJECT_NAME })
     await expect(projectCrumb).toBeVisible()
     await expect(projectCrumb).toHaveAttribute('href', `/${slug}`)
-    await expect(breadcrumb.locator('span.font-medium')).toHaveText('Agents')
+    await expect(breadcrumb.locator('span.font-medium')).toHaveText('Agent accounts')
   })
 })

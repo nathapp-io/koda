@@ -44,8 +44,8 @@ test.describe('Command palette', () => {
     await input.fill('agents')
     // The global registry entry also matches "agents" and comes first in the list,
     // so select the project entry by its slug hint rather than pressing Enter.
-    await expect(dialog.getByRole('option', { name: `Agents ${slug}` })).toBeVisible()
-    await dialog.getByRole('option', { name: `Agents ${slug}` }).click()
+    await expect(dialog.getByRole('option', { name: `Agent accounts ${slug}` })).toBeVisible()
+    await dialog.getByRole('option', { name: `Agent accounts ${slug}` }).click()
     await expect(page).toHaveURL(new RegExp(`/${slug}/agents$`))
     await expect(page.getByRole('dialog')).toBeHidden()
   })

@@ -237,6 +237,14 @@ describeIntegration('Agents API E2E', () => {
     expect(data.name).toBe('Agents E2E Bot Updated');
     expect(data.status).toBe('PAUSED');
     expect(data.maxConcurrentTickets).toBe(4);
+
+    // US-001: a paused agent's key is refused by the auth guard, so the shared account has to be resumed
+    // before the later tests use it (rotate-key checks `GET /agents/me` with it).
+    await request(httpServer)
+      .patch(`/api/agents/${agentSlug}`)
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .send({ status: 'ACTIVE' })
+      .expect(200);
   });
 
   it('PATCH /api/agents/:slug/update-capabilities — replaces capabilities and removes duplicates', async () => {

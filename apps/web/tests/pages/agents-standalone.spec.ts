@@ -1,10 +1,48 @@
 import { describe, test, expect } from '@jest/globals'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
+import { computed, defineComponent, h, ref } from 'vue'
+import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { enI18n, uiStubs } from '../helpers/fleet-harness'
 
 const webDir = join(__dirname, '../..')
 const standaloneAgentsPagePath = join(webDir, 'pages', 'agents.vue')
 const layoutPath = join(webDir, 'layouts', 'default.vue')
+
+describe('US-007 AC-7 global agent account heading', () => {
+  test('mounts the global page with English copy', async () => {
+    const EmptyChild = defineComponent({ setup: () => () => h('span') })
+    const app = mountSfc(webFile('pages', 'agents.vue'), {
+      components: { ...uiStubs, PageHeader: defineComponent({ props: ['title'], setup: (props: { title: string }) => () => h('h1', props.title) }) },
+      globals: {
+        computed, ref, watch: () => undefined,
+        useI18n: () => enI18n(), useLocalDates: () => ({ dateTime: String }),
+        useApi: () => ({ $api: { get: async () => [], patch: async () => ({}), post: async () => ({}), delete: async () => ({}) } }),
+        useAppToast: () => ({ error: () => undefined, success: () => undefined }),
+        useGlobalPermissions: () => ({ permissions: ref({ has: () => false }) }),
+        useRoles: () => ({ load: async () => [] }), useRoleBindings: () => ({ listGlobal: async () => [] }),
+        useAsyncData: () => ({ data: ref([]), pending: ref(false), error: ref(null), refresh: async () => undefined }),
+        definePageMeta: () => undefined,
+      },
+      alias: {
+        '~/components/CreateAgentDialog.vue': { __esModule: true, default: EmptyChild },
+        '~/components/PrincipalRolesDialog.vue': { __esModule: true, default: EmptyChild },
+        '~/components/RotateKeyDialog.vue': { __esModule: true, default: EmptyChild },
+        '~/components/DeleteAgentDialog.vue': { __esModule: true, default: EmptyChild },
+        '~/composables/useApi': { extractApiError: String },
+        '~/lib/api-path': { apiPath: (strings: TemplateStringsArray, ...values: string[]) => strings.reduce((out, part, i) => out + (values[i - 1] ?? '') + part) },
+        '~/lib/role-bindings': { bindingChips: () => [], chipLabel: String },
+        '~/lib/ticket-chips': { TICKET_CHIP_CLASS: '', TICKET_DOT_CLASS: '' },
+        '~/composables/useRoles': { useRoles: () => ({ load: async () => [] }) },
+        '~/composables/useRoleBindings': { useRoleBindings: () => ({ listGlobal: async () => [] }) },
+        '~/lib/local-dates': { useLocalDates: () => ({ dateTime: String }) },
+        '~/lib/approval-requests': { pendingApproval: () => false },
+      },
+    })
+    expect(app.text()).toContain('Agent accounts')
+    app.unmount()
+  })
+})
 
 // ──────────────────────────────────────────────────────────────────────────────
 // AC1 — pages/agents.vue exists and fetches from GET /agents (no project slug)

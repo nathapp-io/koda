@@ -3,6 +3,7 @@ import { createMock } from '@golevelup/ts-vitest';
 import { ITransactionManager } from '@nathapp/nestjs-data';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { PrismaAuthRepository } from './prisma-auth.repository';
+import { AGENT_LAST_USED_WRITE_INTERVAL_MS } from './agent-last-used';
 
 describe('PrismaAuthRepository agent methods', () => {
   const mockAgent = { id: 'a1', slug: 'bot', status: 'ACTIVE', apiKeyHash: 'hash123' };
@@ -31,6 +32,36 @@ describe('PrismaAuthRepository agent methods', () => {
 
     await expect(repository.findAgentByKeyHash('hash123')).resolves.toBeNull();
     expect(findFirst).toHaveBeenCalledExactlyOnceWith({ where: { apiKeyHash: 'hash123', deletedAt: null } });
+  });
+
+  it('AC-2: findAgentByKeyHash answers the row lastUsedAt', async () => {
+    const lastUsedAt = new Date('2027-01-13T09:15:00.000Z');
+    const findFirst = vi.fn().mockResolvedValue({ ...mockAgent, lastUsedAt });
+    const db = createMock<PrismaService>({ client: { agent: { findFirst } } as any });
+    const repository = new PrismaAuthRepository(db as any, txManager);
+
+    await expect(repository.findAgentByKeyHash('hash123')).resolves.toEqual({ ...mockAgent, lastUsedAt });
+  });
+
+  it('AC-3/4/5/6 predicate: touchAgentLastUsed writes only live rows older than the interval', async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const db = createMock<PrismaService>({ client: { agent: { updateMany } } as any });
+    const repository = new PrismaAuthRepository(db as any, txManager);
+    const now = new Date('2027-01-13T10:00:00.000Z');
+
+    await repository.touchAgentLastUsed('a1', now);
+
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        id: 'a1',
+        deletedAt: null,
+        OR: [
+          { lastUsedAt: null },
+          { lastUsedAt: { lte: new Date(now.getTime() - AGENT_LAST_USED_WRITE_INTERVAL_MS) } },
+        ],
+      },
+      data: { lastUsedAt: now },
+    });
   });
 
   it('findAgentCapabilities returns capability strings', async () => {
