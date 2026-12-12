@@ -3,7 +3,7 @@
   "feature": "model-access",
   "branchName": "feat/model-access",
   "createdAt": "2026-12-12T08:37:29.191Z",
-  "updatedAt": "2026-12-12T09:38:42.921Z",
+  "updatedAt": "2026-12-12T10:01:20.210Z",
   "userStories": [
     {
       "id": "US-001",
@@ -570,14 +570,17 @@
       "dependencies": [
         "US-007"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Reworks validated credential creation, discovery failure states and grouped management without losing concurrency/permission behavior; secret handling and access checks require strict TDD."
+        "reasoning": "Reworks validated credential creation, discovery failure states and grouped management without losing concurrency/permission behavior; secret handling and access checks require strict TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/components/SettingsProviderKeysCard.vue",
@@ -611,7 +614,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "370c6e804bf9401406def152d9c527039423a5f9"
     },
     {
       "id": "US-009",
