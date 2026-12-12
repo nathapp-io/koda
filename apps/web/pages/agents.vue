@@ -70,8 +70,6 @@ const canManageRoles = computed(() => can('role.read') && can('role.binding.glob
 const hasRowActions = computed(() =>
   canManageRoles.value || canUpdateStatus.value || canRotateKey.value || canDeleteAgent.value)
 
-const showsRoleActions = computed(() => canManageRoles.value)
-
 const isCreateDialogOpen = ref(false)
 
 // Dialog state for Edit Roles (the shared principal-roles dialog)
