@@ -3,7 +3,7 @@
   "feature": "model-access",
   "branchName": "feat/model-access",
   "createdAt": "2026-12-12T08:37:29.191Z",
-  "updatedAt": "2026-12-12T09:25:05.730Z",
+  "updatedAt": "2026-12-12T09:34:35.842Z",
   "userStories": [
     {
       "id": "US-001",
@@ -390,14 +390,17 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The broad consumer list consists of literal destination changes, two standard awaited Nuxt redirects and retained permission predicates, not a new routing abstraction; permission-gated credential navigation still requires strict TDD."
+        "reasoning": "The broad consumer list consists of literal destination changes, two standard awaited Nuxt redirects and retained permission predicates, not a new routing abstraction; permission-gated credential navigation still requires strict TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/model-access-tabs.ts",
@@ -469,6 +472,7 @@
       "priorErrors": [],
       "priorFailures": [],
       "storyPoints": 1,
+      "storyGitRef": "d945bd51443269ae407b67168f328a795fe68d03",
       "outOfScope": [
         "Rendering the redirect pages under `Suspense` in tests; their specs assert the `navigateTo` call only."
       ]
