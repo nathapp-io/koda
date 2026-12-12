@@ -58,6 +58,7 @@ interface MountOptions {
   rejectAdd?: Error
   rejectDelete?: Error
   rejectPatch?: Error
+  rejectRoster?: Error
   confirm?: boolean
   dialogStub?: DialogStub
 }
@@ -139,6 +140,7 @@ function mountPage(options: MountOptions = {}): PageHandle {
         return { canManage: options.role === 'ADMIN' || options.globalAdmin === true, viewerRole: options.role ?? null }
       }
       if (path === '/projects/acme/agents') {
+        if (options.rejectRoster) throw options.rejectRoster
         return rosterResponse
       }
       return null
@@ -312,6 +314,19 @@ describe('US-006 project agent roster page', () => {
     await m.settle()
     expect(headers(m)).toEqual(['Name', 'Slug', 'Status', 'Open tickets', 'Last used'])
     expect(m.app.find('select')).toHaveLength(0)
+  })
+
+  test('AC-10: a rejected initial roster load renders ErrorState and retries the request', async () => {
+    const m = mountPage({ rejectRoster: new Error('roster unavailable') })
+    await m.settle()
+    const errorState = m.app.find('[data-stub="error-state"]')[0]
+    expect(errorState).toBeDefined()
+    expect(m.calls.filter(call => call.method === 'GET' && call.url === '/projects/acme/agents')).toHaveLength(1)
+    const retry = errorState?.props.onRetry
+    expect(retry).toBeDefined()
+    if (typeof retry === 'function') (retry as () => void)()
+    await m.settle()
+    expect(m.calls.filter(call => call.method === 'GET' && call.url === '/projects/acme/agents')).toHaveLength(2)
   })
 
   test('AC10: an empty roster renders the "No agents on this project yet." empty state', async () => {

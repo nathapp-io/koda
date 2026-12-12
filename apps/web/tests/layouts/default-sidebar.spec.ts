@@ -1,9 +1,16 @@
-import { describe, test, expect } from '@jest/globals'
+import { describe, test, expect, jest } from '@jest/globals'
 import { readFileSync } from 'fs'
 import { join } from 'path'
+const { primaryNav, renderLayout } = jest.requireActual<typeof import('./default-permission-nav.spec')>('./default-permission-nav.spec')
 
 const webDir = join(__dirname, '../..')
 const layoutPath = join(webDir, 'layouts', 'default.vue')
+
+test('US-007 AC-8 mounts the layout with Chinese copy for the global agents link', async () => {
+  const nav = primaryNav(await renderLayout({ locale: 'zh' }))
+  expect(nav).toContain('href="/agents"')
+  expect(nav).toContain('所有代理账号')
+})
 
 // ──────────────────────────────────────────────────────────────────────────────
 // AC9 — Agents navigation link added to sidebar under the current project context
