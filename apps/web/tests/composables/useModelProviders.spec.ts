@@ -32,6 +32,29 @@ describe('useModelProviders', () => {
     expect(providers.data.value).toBeNull()
   })
 
+  test('clears a successful answer on failed reload and recovers on the next success', async () => {
+    const toast = jest.fn()
+    g.useAppToast = () => ({ error: toast })
+    const get = jest.fn<() => Promise<ModelProviders>>()
+      .mockResolvedValueOnce(ANSWER)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(ANSWER)
+    const providers = await load(get)
+
+    await providers.load()
+    expect(providers.data.value).toEqual(ANSWER)
+    expect(providers.failed.value).toBe(false)
+
+    await providers.load()
+    expect(providers.failed.value).toBe(true)
+    expect(providers.data.value).toBeNull()
+    expect(toast).not.toHaveBeenCalled()
+
+    await providers.load()
+    expect(providers.failed.value).toBe(false)
+    expect(providers.data.value).toEqual(ANSWER)
+  })
+
   test('AC-8: does not toast when the read rejects', async () => {
     const toast = jest.fn()
     g.useAppToast = () => ({ error: toast })

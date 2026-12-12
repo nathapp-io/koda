@@ -18,6 +18,8 @@ export function useModelProviders(slug: () => string): {
       failed.value = false
     }
     catch {
+      // Discovery is optional: discard stale choices and vault warnings on every failed read.
+      data.value = null
       failed.value = true
     }
   }

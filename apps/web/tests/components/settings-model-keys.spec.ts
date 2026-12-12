@@ -39,6 +39,7 @@ interface Options {
   vaultRunners?: number
   /** The model-providers read rejects when true; the card must stay silent about it. */
   providersUnavailable?: boolean
+  hasNext?: boolean
   keys?: readonly string[]
 }
 
@@ -46,6 +47,7 @@ interface MountedCard {
   app: Mounted
   get: jest.Mock
   post: jest.Mock
+  patch: jest.Mock
   errors: string[]
 }
 
@@ -56,24 +58,25 @@ function mountCard(options: Options = {}): MountedCard {
       return modelProvidersAnswer(options.providers ?? [], options.vaultRunners ?? 1)
     }
     if (path.endsWith('/fleet/repos')) return { records: [{ id: 'r1', owner: 'acme', name: 'app' }] }
-    if (path === CREDENTIALS) return { records: options.rows ?? [] }
+    if (path === CREDENTIALS) return { records: options.rows ?? [], hasNext: options.hasNext ?? false }
     throw new Error(`unexpected GET ${path}`)
   })
   const post = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => row({ id: 'c2' }))
+  const patch = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => row())
   const toast = toastRecorder()
   const app = mountSfc(cardFile, {
     props: { slug: 'acme' },
     components: { ...uiStubs, ...veeFormStubs() },
     alias: { '~/composables/useApi': apiModule },
     globals: {
-      useApi: () => ({ $api: { get, post, patch: jest.fn(), delete: jest.fn() } }),
+      useApi: () => ({ $api: { get, post, patch, delete: jest.fn() } }),
       useI18n: () => i18nStub(),
       useAppToast: () => toast,
       useProjectPermissions: () => projectPermissionsStub(options.keys ?? ['project.credential.read', 'project.credential.create']),
       useConfirm: () => ({ confirm: jest.fn(async () => false) }),
     },
   })
-  return { app, get, post, errors: toast.errors }
+  return { app, get, post, patch, errors: toast.errors }
 }
 
 const node = (app: Mounted, id: string): FakeNode | undefined => app.find(`[data-testid="${id}"]`)[0]
@@ -148,6 +151,52 @@ describe('US-008 provider discovery and the vault-off warning (AC-3, AC-6, AC-7)
     expect(node(app, 'model-keys-vault-off')).toBeUndefined()
     expect(errors).toEqual([])
     app.unmount()
+  })
+
+  test.each(['create', 'rotate', 'paginate'] as const)('a failed discovery reload after %s clears stale choices and warning silently', async (action) => {
+    const options: Options = {
+      providers: ['openai'], vaultRunners: 0, rows: [row()], hasNext: true,
+      keys: ['project.credential.read', 'project.credential.create', 'project.credential.update'],
+    }
+    const { app, get, post, patch, errors } = mountCard(options)
+    const choices = () => app.find('SelectItem', node(app, 'model-key-provider') as FakeNode).map(item => item.props.value)
+    try {
+      await flush()
+      expect(choices()).toEqual(['openai', '__other__'])
+      expect(node(app, 'model-keys-vault-off')).toBeDefined()
+      options.providersUnavailable = true
+
+      if (action === 'create') {
+        await fillAddForm(app, { provider: 'openai' })
+        await flush()
+        await submitForm(app)
+        await flush()
+        expect(post).toHaveBeenCalledWith(CREDENTIALS, { providerId: 'openai', name: 'Team key', key: 'sk-live-0123456789abcdef' })
+      } else if (action === 'rotate') {
+        const key = 'sk-rotated-0123456789abcdef'
+        ;(node(app, 'provider-key-rotate-input-c1')?.props.onInput as (event: unknown) => void)({ target: { value: key } })
+        await (node(app, 'provider-key-rotate-c1')?.props.onClick as () => Promise<void>)()
+        expect(patch).toHaveBeenCalledWith(`${CREDENTIALS}/c1`, { key })
+      } else {
+        await (node(app, 'provider-keys-next')?.props.onClick as () => Promise<void>)()
+        expect(get).toHaveBeenCalledWith(CREDENTIALS, { query: { size: '100', current: '2' } })
+      }
+      await flush()
+
+      expect(get.mock.calls.filter(([path]) => path === MODEL_PROVIDERS)).toHaveLength(2)
+      expect(choices()).toEqual(['__other__'])
+      expect(node(app, 'model-keys-vault-off')).toBeUndefined()
+      expect(errors).toEqual([])
+      expect(app.text()).toContain('openai · Main')
+
+      // A later successful discovery can restore both choices and the vault warning.
+      options.providersUnavailable = false
+      await (node(app, 'provider-keys-next')?.props.onClick as () => Promise<void>)()
+      await flush()
+      expect(choices()).toEqual(['openai', '__other__'])
+      expect(node(app, 'model-keys-vault-off')).toBeDefined()
+      expect(errors).toEqual([])
+    } finally { app.unmount() }
   })
 
   test('AC-6: vaultRunners 0 renders the vault-off warning', async () => {
