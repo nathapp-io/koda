@@ -3,7 +3,7 @@
   "feature": "ticket-spec-step",
   "branchName": "feat/ticket-spec-step",
   "createdAt": "2026-12-12T12:49:51.421Z",
-  "updatedAt": "2026-12-12T14:32:58.172Z",
+  "updatedAt": "2026-12-12T14:39:11.297Z",
   "userStories": [
     {
       "id": "US-001",
@@ -677,14 +677,17 @@
         "US-001",
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "tdd-simple",
-        "reasoning": "Additive form-body propagation and conditional header rendering follow existing patterns without changing permission enforcement or introducing abstractions. Extend existing pure-helper, real prefill page and workspace-header tests first."
+        "reasoning": "Additive form-body propagation and conditional header rendering follow existing patterns without changing permission enforcement or introducing abstractions. Extend existing pure-helper, real prefill page and workspace-header tests first.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/thread-create.ts",
@@ -727,7 +730,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "e09afdc29c474f15653ee8961cc541213e7d8c79"
     },
     {
       "id": "US-009",
