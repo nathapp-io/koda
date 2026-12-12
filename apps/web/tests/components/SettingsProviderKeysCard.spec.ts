@@ -19,7 +19,8 @@ const modelProviders = { providers: [], vaultRunners: 1, modelAvailable: true }
 const defaultGet = async (path: string): Promise<unknown> =>
   path.endsWith('/fleet/model-providers') ? modelProviders
     : path.endsWith('/fleet/repos') ? { records: [{ id: 'r1', owner: 'acme', name: 'app' }] }
-      : { records: [row(), row({ id: 'c2', scope: 'REPO', repoId: 'r1', name: 'Repo key' })] }
+      : path.endsWith('/mcp-servers') ? []
+        : { records: [row(), row({ id: 'c2', scope: 'REPO', repoId: 'r1', name: 'Repo key' })] }
 const get = jest.fn(defaultGet)
 const post = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => row())
 const patch = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => row())

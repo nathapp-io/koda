@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, defineComponent, h, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
+import SettingsToolTokenForm from './SettingsToolTokenForm.vue'
 import { toTypedSchema } from '@vee-validate/zod'
 import { extractApiError } from '~/composables/useApi'
 import { useProviderCredentials, type ProviderCredentialRow } from '~/composables/useProviderCredentials'
 import { useModelProviders } from '~/composables/useModelProviders'
+import { useToolTokenProviders } from '~/composables/useToolTokenProviders'
 import { OTHER_PROVIDER, isToolProvider, modelKeyFormSchema, providerKeySchema } from '~/lib/provider-credentials'
 import { repoChoices } from '~/lib/fleet-repo-choices'
 import { apiPath } from '~/lib/api-path'
@@ -24,6 +26,7 @@ const vault = useProviderCredentials({ kind: 'project', slug: props.slug })
  * add its first key without it.
  */
 const modelProviders = useModelProviders(() => props.slug)
+const toolTokenProviders = useToolTokenProviders(() => props.slug)
 interface Repo { id: string; owner: string; name: string; host?: string }
 const repos = ref<Repo[]>([])
 /** US-005: the REPO scope chooser labels a name two repos share with its host; `repoName` stays plain. */
@@ -66,7 +69,6 @@ const modelProjectRows = computed(() => modelRows(projects.value))
 const toolProjectRows = computed(() => toolRows(projects.value))
 const modelRepoGroups = computed(() => groupByRepo(modelRows(repoRows.value)))
 const toolRepoGroups = computed(() => groupByRepo(toolRows(repoRows.value)))
-const hasToolRows = computed(() => toolProjectRows.value.length > 0 || toolRepoGroups.value.length > 0)
 /** No usable runner runs with the vault on: a stored key would sit unused, so the section says how to change that. */
 const vaultOff = computed(() => modelProviders.data.value !== null && modelProviders.data.value.vaultRunners === 0)
 /** The provider picker's items: what the API reports this project can reach, in its order. */
@@ -106,7 +108,7 @@ async function load(targetPage?: number): Promise<void> {
   if (!canRead.value) return
   try {
     // `modelProviders.load()` resolves even when its read fails, so the convenience read can never fail the card.
-    await Promise.all([vault.load(targetPage), loadRepositories(), modelProviders.load()])
+    await Promise.all([vault.load(targetPage), loadRepositories(), modelProviders.load(), toolTokenProviders.load()])
   } catch (err) { toast.error(extractApiError(err)) } finally { firstLoadSettled.value = true }
 }
 watch(canRead, (allowed) => { if (allowed) void load() }, { immediate: true })
@@ -131,17 +133,27 @@ const onAdd = handleSubmit(async (form) => {
   pendingNotice.value = false
   adding.value = true
   try {
-    const providerId = form.provider === OTHER_PROVIDER ? form.providerOtherId : form.provider
-    const result = await vault.create({ providerId, name: form.name, key: form.key, ...(form.scope === 'REPO' ? { repoId: form.repoId } : {}) })
+    const result = await vault.create({ providerId: form.provider === '__other__' ? form.providerOtherId : form.provider, name: form.name, key: form.key, ...(form.scope === 'REPO' ? { repoId: form.repoId } : {}) })
     if (result.kind === 'pending') pendingNotice.value = true
     else {
       pendingNotice.value = false
-      // The key is write-only: a saved one leaves nothing to resubmit, unless the user typed a newer one meanwhile.
       if (values.key === form.key) setFieldValue('key', '')
       await load()
     }
   } catch (err) { report(err) } finally { adding.value = false }
 })
+// Separate child form keeps its vee-validate state independent from the Model keys form.
+const addToolToken = ref(false)
+async function onAddToolToken(input: { providerId: string; name: string; key: string; repoId?: string }): Promise<void> {
+  if (addToolToken.value) return
+  pendingNotice.value = false
+  addToolToken.value = true
+  try {
+    const result = await vault.create(input)
+    if (result.kind === 'pending') pendingNotice.value = true
+    else { pendingNotice.value = false; await load() }
+  } catch (err) { report(err) } finally { addToolToken.value = false }
+}
 async function rotate(row: ProviderCredentialRow) {
   if (isSaving(row.id)) return
   const key = rotateKeys.value[row.id] ?? ''
@@ -254,10 +266,11 @@ async function remove(row: ProviderCredentialRow) {
           </div>
         </form>
       </div>
-      <!-- US-009 replaces this plain list with the Tool tokens section. -->
-      <div v-if="hasToolRows" class="space-y-3 border-t border-border pt-4" data-testid="tool-keys-section">
+      <div class="space-y-3 border-t border-border pt-4" data-testid="tool-tokens-section">
+        <div><h3 class="font-medium">{{ t('fleet.providerKeys.toolTokens.title') }}</h3><p class="text-sm text-muted-foreground">{{ t('fleet.providerKeys.toolTokens.description') }}</p></div>
         <div v-if="toolProjectRows.length" class="space-y-2"><h4 class="font-medium">{{ t('fleet.providerKeys.projectScope') }}</h4><CredentialRows :rows="toolProjectRows" :saving="saving" :can-update="can('project.credential.update')" :can-delete="can('project.credential.delete')" @rotate="rotate" @disable="setDisabled($event, true)" @enable="setDisabled($event, false)" @remove="remove" /></div>
         <div v-for="group in toolRepoGroups" :key="group.repoId" class="space-y-2"><h4 class="font-medium">{{ repoName(group.repoId || null) }}</h4><CredentialRows :rows="group.rows" :saving="saving" :can-update="can('project.credential.update')" :can-delete="can('project.credential.delete')" @rotate="rotate" @disable="setDisabled($event, true)" @enable="setDisabled($event, false)" @remove="remove" /></div>
+        <SettingsToolTokenForm v-if="can('project.credential.create')" :providers="toolTokenProviders.providers.value" :repositories="repoScopeOptions" :busy="addToolToken" @submit="onAddToolToken" />
       </div>
       <div v-if="vault.hasPrev.value || vault.hasNext.value" class="flex items-center gap-2">
         <Button type="button" variant="outline" :disabled="vault.pending.value || !vault.hasPrev.value" data-testid="provider-keys-prev" @click="load(vault.current.value - 1)">{{ t('fleet.providerKeys.pager.prev') }}</Button>

@@ -621,6 +621,7 @@
         "removeConfirmBody": "线程将无法再使用此服务器。",
         "tokenAvailable": "保险库密钥 mcp-{serverId} 已就绪。",
         "tokenMissing": "缺少保险库密钥 {provider}。",
+        "addToken": "在“密钥与令牌”中添加令牌",
         "vaultOff": "凭据保险库不可用。",
         "oauth": {
           "authentication": "身份验证",
@@ -2335,6 +2336,11 @@
         "provider": "提供商",
         "other": "其他",
         "otherId": "提供商 ID"
+      },
+      "toolTokens": {
+        "title": "工具令牌",
+        "description": "MCP 服务器和网页搜索的令牌。由 koda 直接提供给线程，无需运行器密钥库。",
+        "provider": "工具"
       },
       "repoPlaceholder": "选择代码库",
       "unknownRepo": "未知代码库",

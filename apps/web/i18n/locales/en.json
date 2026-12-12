@@ -621,6 +621,7 @@
         "removeConfirmBody": "Threads will no longer be able to use this server.",
         "tokenAvailable": "Vault key mcp-{serverId} is available.",
         "tokenMissing": "Vault key {provider} is missing.",
+        "addToken": "Add the token in Keys & tokens",
         "vaultOff": "The credential vault is unavailable.",
         "oauth": {
           "authentication": "Authentication",
@@ -2335,6 +2336,11 @@
         "provider": "Provider",
         "other": "Other",
         "otherId": "Provider ID"
+      },
+      "toolTokens": {
+        "title": "Tool tokens",
+        "description": "Tokens for MCP servers and web search. koda hands them to threads itself; the runner vault is not needed.",
+        "provider": "Tool"
       },
       "repoPlaceholder": "Choose a repository",
       "unknownRepo": "Unknown repository",
