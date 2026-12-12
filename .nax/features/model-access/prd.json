@@ -3,7 +3,7 @@
   "feature": "model-access",
   "branchName": "feat/model-access",
   "createdAt": "2026-12-12T08:37:29.191Z",
-  "updatedAt": "2026-12-12T09:15:56.551Z",
+  "updatedAt": "2026-12-12T09:25:05.730Z",
   "userStories": [
     {
       "id": "US-001",
@@ -317,14 +317,17 @@
         "US-003",
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "One new page composes already-built grid, key-management and tab helpers using the existing loader; query/error states are standard, while credential administration requires the security override."
+        "reasoning": "One new page composes already-built grid, key-management and tab helpers using the existing loader; query/error states are standard, while credential administration requires the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/admin/fleet/credentials.vue",
@@ -355,7 +358,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "923122b82baf1fdb5c408a40a5fb5e0a432c8c6c"
     },
     {
       "id": "US-006",
