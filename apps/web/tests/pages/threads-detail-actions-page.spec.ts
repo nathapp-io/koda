@@ -80,6 +80,7 @@ const ActionBarStub = defineComponent({
   emits: ['publish', 'plan', 'run'],
   setup(_props, { attrs, emit }) { return () => h('div', { ...attrs }, [
     h('button', { 'data-testid': 'handoff-plan', onClick: () => emit('plan', { maxCostUsd: 5 }) }),
+    h('button', { 'data-testid': 'handoff-run', onClick: () => emit('run', { maxCostUsd: 5, bashMode: 'raw' }) }),
     h('button', { 'data-testid': 'handoff-publish', onClick: () => emit('publish', { openPr: true }) }),
   ]) },
 })
@@ -112,13 +113,15 @@ function mountPage(over: {
   send?: jest.Mock
   plan?: jest.Mock
   publish?: jest.Mock
+  run?: jest.Mock
   /** The transcript ref the page renders; the real controller writes into it when a test drives one. */
   messages?: Ref<ChatMessageDto[]>
   /** The translator the page and its children read; `i18nStub` unless a test asserts rendered copy. */
   i18n?: () => { t: (key: string, named?: Record<string, unknown>) => string; te: (key: string) => boolean }
   creatorId?: string
+  linkedTicket?: boolean
 } = {}): MountedPage {
-  const thread = ref<ThreadDetailDto | null>(threadDetail({ createdById: over.creatorId ?? 'u1', prUrl: 'https://github.com/o/r/pull/7', prNumber: 7 }))
+  const thread = ref<ThreadDetailDto | null>(threadDetail({ createdById: over.creatorId ?? 'u1', prUrl: 'https://github.com/o/r/pull/7', prNumber: 7, ...(over.linkedTicket ? { ticket: { id: 'ticket-1', ref: 'WEB-3', title: 'Ticket', status: 'CREATED' }, ticketOpenPr: false } : {}) }))
   const messages = over.messages ?? ref<ChatMessageDto[]>([])
   const i18n = over.i18n ?? ((): ReturnType<typeof i18nStub> => i18nStub())
   const Composer = composerFor(i18n)
@@ -127,6 +130,7 @@ function mountPage(over: {
   const endSession = jest.fn(async () => ({ ok: true }))
   const plan = over.plan ?? jest.fn(async () => ({ ok: true }))
   const publish = over.publish ?? jest.fn(async () => ({ ok: true }))
+  const run = over.run ?? jest.fn(async () => ({ ok: true }))
   const app = mountSfc(pageFile, {
     components: {
       ...uiStubs,
@@ -182,7 +186,7 @@ function mountPage(over: {
         archive: jest.fn(async () => ({ ok: true })),
         plan,
         publish,
-        run: jest.fn(async () => ({ ok: true })),
+        run,
         discard: jest.fn(async () => ({ ok: true })),
       }),
       useHead: () => undefined,
@@ -207,7 +211,7 @@ function mountPage(over: {
       await Vue.nextTick()
     }
   }
-  return { app, messages, send, plan, publish, endSession, toasts, settle }
+  return { app, messages, send, plan, publish, run, endSession, toasts, settle }
 }
 
 /** Types into the page's composer textarea and presses Enter, exactly as a user would. */
@@ -278,6 +282,20 @@ describe('US-007 AC5, AC12, AC15: pages/[project]/threads/[id].vue', () => {
     if (button?.props.onClick) (button.props.onClick as () => void)()
     await m.settle()
     expect(m.plan).toHaveBeenCalledWith({ maxCostUsd: 5 })
+    m.app.unmount()
+  })
+
+  test('US-009: a stale-detail Run 409 is surfaced through the generic API error toast', async () => {
+    const error = new ApiError(409, 'An open PR already exists')
+    const run = jest.fn(async () => ({ ok: false as const, error }))
+    const m = mountPage({ run, linkedTicket: true })
+    await m.settle()
+    const button = m.app.one('[data-testid="handoff-run"]')
+    expect(button).toBeDefined()
+    if (button?.props.onClick) (button.props.onClick as () => void)()
+    await m.settle()
+    expect(m.run).toHaveBeenCalledWith({ maxCostUsd: 5, bashMode: 'raw' })
+    expect(m.toasts.errors).toEqual([extractApiError(error)])
     m.app.unmount()
   })
 

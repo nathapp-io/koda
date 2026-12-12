@@ -40,6 +40,21 @@ describe('US-002 toThreadHandoffBody', () => {
     expect(body).toEqual({ maxCostUsd: 3, bashMode: 'escalate' })
     expect(body).not.toHaveProperty('profiles')
   })
+
+  test('US-009 AC-1: RUN opts add open-PR acknowledgement', () => {
+    expect(toThreadHandoffBody(valid(), 'RUN', { acknowledgeOpenPr: true })).toEqual({ maxCostUsd: 5, bashMode: 'raw', acknowledgeOpenPr: true })
+  })
+
+  test('US-009 AC-2: PLAN opts never add open-PR acknowledgement', () => {
+    const body = toThreadHandoffBody(valid(), 'PLAN', { acknowledgeOpenPr: true })
+    expect(body).toEqual({ maxCostUsd: 5 })
+    expect(body).not.toHaveProperty('acknowledgeOpenPr')
+  })
+
+  test('US-009 guard: two-argument PLAN and RUN defaults stay byte-for-byte shaped as before', () => {
+    expect(toThreadHandoffBody(valid(), 'PLAN')).toEqual({ maxCostUsd: 5 })
+    expect(toThreadHandoffBody(valid(), 'RUN')).toEqual({ maxCostUsd: 5, bashMode: 'raw' })
+  })
 })
 
 describe('US-002 buildThreadHandoffSchema', () => {
