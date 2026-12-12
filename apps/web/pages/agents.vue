@@ -2,7 +2,6 @@
 import type { Ref } from 'vue'
 import CreateAgentDialog from '~/components/CreateAgentDialog.vue'
 import PrincipalRolesDialog from '~/components/PrincipalRolesDialog.vue'
-import EditAgentCapabilitiesDialog from '~/components/EditAgentCapabilitiesDialog.vue'
 import RotateKeyDialog from '~/components/RotateKeyDialog.vue'
 import DeleteAgentDialog from '~/components/DeleteAgentDialog.vue'
 import { extractApiError } from '~/composables/useApi'
@@ -12,6 +11,9 @@ import { TICKET_CHIP_CLASS, TICKET_DOT_CLASS } from '~/lib/ticket-chips'
 import type { BindingChip } from '~/lib/role-bindings'
 import type { Role } from '~/composables/useRoles'
 import type { RoleBinding } from '~/composables/useRoleBindings'
+import { MoreHorizontal } from 'lucide-vue-next'
+import { formatDateTime } from '~/lib/format-date-time'
+import { pendingApproval } from '~/lib/approval-requests'
 
 definePageMeta({ layout: 'default' })
 
@@ -19,7 +21,9 @@ interface AgentRow {
   id: string
   name: string
   slug: string
-  capabilities: (string | { capability: string })[]
+  projects: { id?: string; slug?: string; name: string }[]
+  allProjects: boolean
+  lastUsedAt: string | null
   status: 'ACTIVE' | 'PAUSED' | 'OFFLINE'
 }
 
@@ -27,20 +31,14 @@ interface Agent {
   id: string
   name: string
   slug: string
-  capabilities: string[]
+  projects: { id?: string; slug?: string; name: string }[]
+  allProjects: boolean
+  lastUsedAt: string | null
   status: 'ACTIVE' | 'PAUSED' | 'OFFLINE'
 }
 
-// The API returns capabilities as entry objects ({ capability }); older mocks/tests may still use
-// plain strings. Normalize once at fetch so the table and the edit dialogs all work with plain
-// strings. Roles are not on the row at all (Permissions P1 US-011): the roles column joins the
-// agent's role bindings against the role listing.
-function capabilityLabel(capability: string | { capability: string }) {
-  return typeof capability === 'string' ? capability : capability.capability
-}
-
 const { $api } = useApi()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const toast = useAppToast()
 const { permissions } = useGlobalPermissions()
 const { load: loadRoles } = useRoles()
@@ -51,12 +49,7 @@ const { data: agentsData, pending, error, refresh } = useAsyncData(
   () => $api.get('/agents') as Promise<AgentRow[]>,
 )
 
-const agents = computed<Agent[]>(() =>
-  (agentsData.value ?? []).map((agent) => ({
-    ...agent,
-    capabilities: agent.capabilities.map(capabilityLabel),
-  })),
-)
+const agents = computed<Agent[]>(() => (agentsData.value ?? []) as Agent[])
 
 /**
  * US-012: every control on this page is gated on the global key its API route requires. Roles are
@@ -68,28 +61,21 @@ const can = (key: string): boolean => permissions.value.has(key)
 
 const canCreateAgent = computed(() => can('agent.create'))
 const canUpdateStatus = computed(() => can('agent.update'))
-const canUpdateCapabilities = computed(() => can('agent.capabilities.update'))
 const canRotateKey = computed(() => can('agent.key.rotate'))
 const canDeleteAgent = computed(() => can('agent.delete'))
 const canManageRoles = computed(() => can('role.read') && can('role.binding.global'))
 
 /** Whether the row's actions menu has anything in it at all (an empty menu is not a control). */
 const hasRowActions = computed(() =>
-  canManageRoles.value || canUpdateStatus.value || canUpdateCapabilities.value
-  || canRotateKey.value || canDeleteAgent.value)
+  canManageRoles.value || canUpdateStatus.value || canRotateKey.value || canDeleteAgent.value)
 
-/** The role-editing half of the menu (roles, capabilities), which is also where its dividers go. */
-const showsRoleActions = computed(() => canManageRoles.value || canUpdateCapabilities.value)
+const showsRoleActions = computed(() => canManageRoles.value)
 
 const isCreateDialogOpen = ref(false)
 
 // Dialog state for Edit Roles (the shared principal-roles dialog)
 const isRolesDialogOpen = ref(false)
 const rolesDialogAgent = ref<Agent | null>(null)
-
-// Dialog state for Edit Capabilities
-const isCapabilitiesDialogOpen = ref(false)
-const capabilitiesDialogAgent = ref<Agent | null>(null)
 
 // Dialog state for Rotate Key
 const isRotateDialogOpen = ref(false)
@@ -194,11 +180,6 @@ function openRolesDialog(agent: Agent) {
   if (roleColumnError.value !== '') void reloadRoleData()
 }
 
-function openCapabilitiesDialog(agent: Agent) {
-  capabilitiesDialogAgent.value = agent
-  isCapabilitiesDialogOpen.value = true
-}
-
 function openRotateKeyDialog(agent: Agent) {
   rotateDialogAgent.value = agent
   isRotateDialogOpen.value = true
@@ -207,11 +188,6 @@ function openRotateKeyDialog(agent: Agent) {
 function openDeleteDialog(agent: Agent) {
   deleteDialogAgent.value = agent
   isDeleteDialogOpen.value = true
-}
-
-function handleCapabilitiesUpdated() {
-  refresh()
-  isCapabilitiesDialogOpen.value = false
 }
 
 function handleRotated() {
@@ -237,15 +213,13 @@ function agentStatusDot(status: string) {
   return AGENT_STATUS_DOT[status] ?? 'bg-muted-foreground'
 }
 
-const AGENT_STATUSES = ['ACTIVE', 'PAUSED', 'OFFLINE'] as const
-
-async function changeStatus(agent: Agent, newStatus: 'ACTIVE' | 'PAUSED' | 'OFFLINE') {
+async function changeStatus(agent: Agent, newStatus: 'ACTIVE' | 'PAUSED') {
   try {
-    await $api.patch(apiPath`/agents/${agent.slug}`, { status: newStatus })
-    toast.success(t('agents.toast.statusUpdated', { status: newStatus }))
+    const result = await $api.patch(apiPath`/agents/${agent.slug}`, { status: newStatus })
+    if (pendingApproval(result, 'agent.update')) toast.success(t('agents.toast.statusPending'))
+    else toast.success(t(newStatus === 'PAUSED' ? 'agents.toast.paused' : 'agents.toast.resumed'))
     refresh()
   } catch (err: unknown) {
-    // The API owns the rules (who may update an agent, and what a status change needs); show what it said.
     toast.error(extractApiError(err))
   }
 }
@@ -283,9 +257,10 @@ async function handleAgentCreated() {
         <TableRow>
           <TableHead>{{ t('agents.columns.name') }}</TableHead>
           <TableHead>{{ t('agents.columns.slug') }}</TableHead>
+          <TableHead>{{ t('agents.columns.projects') }}</TableHead>
           <TableHead v-if="canManageRoles">{{ t('agents.columns.roles') }}</TableHead>
-          <TableHead>{{ t('agents.columns.capabilities') }}</TableHead>
           <TableHead>{{ t('agents.columns.status') }}</TableHead>
+          <TableHead>{{ t('agents.columns.lastUsed') }}</TableHead>
           <TableHead>{{ t('agents.columns.actions') }}</TableHead>
         </TableRow>
       </TableHeader>
@@ -313,17 +288,14 @@ async function handleAgentCreated() {
               {{ t('agents.noRoles') }}
             </span>
           </TableCell>
-          <TableCell>
-            <div class="flex flex-wrap gap-1">
-              <Badge
-                v-for="cap in agent.capabilities"
-                :key="cap"
-                variant="outline"
-                class="text-xs"
-              >
-                {{ cap }}
+          <TableCell data-testid="agent-projects-cell">
+            <span v-if="agent.allProjects">{{ t('agents.allProjects') }}</span>
+            <div v-else-if="agent.projects.length" class="flex flex-wrap gap-1">
+              <Badge v-for="project in agent.projects" :key="project.id ?? project.slug ?? project.name" variant="outline">
+                {{ project.name }}
               </Badge>
             </div>
+            <span v-else class="text-muted-foreground">{{ t('agents.noProjects') }}</span>
           </TableCell>
           <TableCell>
             <span :class="TICKET_CHIP_CLASS">
@@ -331,10 +303,13 @@ async function handleAgentCreated() {
               {{ t(`agents.status.${agent.status}`) }}
             </span>
           </TableCell>
+          <TableCell>{{ agent.lastUsedAt ? formatDateTime(agent.lastUsedAt, locale) : t('agents.neverUsed') }}</TableCell>
           <TableCell>
             <DropdownMenu v-if="hasRowActions">
               <DropdownMenuTrigger as-child>
-                <Button variant="ghost" size="sm" data-testid="agent-actions">{{ t('agents.actions.menu') }}</Button>
+                <Button variant="ghost" size="icon" data-testid="agent-actions" :aria-label="t('agents.actions.menuFor', { name: agent.name })">
+                  <MoreHorizontal />
+                </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent>
                 <DropdownMenuItem v-if="canRotateKey" data-testid="agent-rotate-key" @click="openRotateKeyDialog(agent)">
@@ -347,19 +322,18 @@ async function handleAgentCreated() {
                 <DropdownMenuItem v-if="canManageRoles" data-testid="agent-edit-roles" @click="openRolesDialog(agent)">
                   {{ t('agents.actions.editRoles') }}
                 </DropdownMenuItem>
-                <DropdownMenuItem v-if="canUpdateCapabilities" data-testid="agent-edit-capabilities" @click="openCapabilitiesDialog(agent)">
-                  {{ t('agents.actions.editCapabilities') }}
-                </DropdownMenuItem>
-                <template v-if="canUpdateStatus">
+                <template v-if="canUpdateStatus && (agent.status === 'ACTIVE' || agent.status === 'PAUSED' || agent.status === 'OFFLINE')">
                   <DropdownMenuSeparator v-if="showsRoleActions || canRotateKey || canDeleteAgent" />
                   <DropdownMenuItem
-                    v-for="status in AGENT_STATUSES"
-                    :key="status"
-                    :data-testid="`agent-status-${status}`"
-                    @click="changeStatus(agent, status)"
-                  >
-                    {{ t(`agents.status.${status}`) }}
-                  </DropdownMenuItem>
+                    v-if="agent.status === 'ACTIVE'"
+                    data-testid="agent-action-pause"
+                    @click="changeStatus(agent, 'PAUSED')"
+                  >{{ t('agents.actions.pause') }}</DropdownMenuItem>
+                  <DropdownMenuItem
+                    v-else
+                    data-testid="agent-action-resume"
+                    @click="changeStatus(agent, 'ACTIVE')"
+                  >{{ t('agents.actions.resume') }}</DropdownMenuItem>
                 </template>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -377,14 +351,6 @@ async function handleAgentCreated() {
       :load-error="roleColumnError"
       :blocked="roleDataBlocked"
       @changed="reloadRoleData"
-    />
-
-    <EditAgentCapabilitiesDialog
-      v-if="capabilitiesDialogAgent"
-      :open="isCapabilitiesDialogOpen"
-      :agent="capabilitiesDialogAgent"
-      @update:open="isCapabilitiesDialogOpen = $event"
-      @updated="handleCapabilitiesUpdated"
     />
 
     <RotateKeyDialog

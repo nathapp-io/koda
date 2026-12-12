@@ -49,6 +49,9 @@ const agent = (id: string, over: Record<string, unknown> = {}) => ({
   name: `Agent ${id.toUpperCase()}`,
   slug: `agent-${id}`,
   capabilities: [{ capability: 'code.write' }],
+  projects: [],
+  allProjects: false,
+  lastUsedAt: null,
   status: 'ACTIVE',
   ...over,
 })
@@ -424,8 +427,7 @@ describe('AC-4: every action needs its own global key', () => {
 
     // The trigger names the menu, not one of its items: it holds edit/rotate/delete as well as the
     // three statuses, and it is the only label a caller without agent.update would see.
-    const menuLabel = (enLocale.agents as Record<string, Record<string, string>>).actions.menu
-    expect(m.app.textOf(allById(m.app, 'agent-actions')[0])).toBe(menuLabel)
+    expect(allById(m.app, 'agent-actions')[0]?.props['aria-label']).toBe('Actions for Agent A1')
   })
 })
 
