@@ -937,6 +937,22 @@
     "allProjects": "All projects",
     "noProjects": "No projects",
     "neverUsed": "Never",
+    "create": {
+      "title": "New agent account",
+      "steps": {
+        "name": "Name the account",
+        "projects": "Choose its projects",
+        "key": "Copy its API key"
+      },
+      "next": "Next",
+      "submit": "Create",
+      "submitting": "Creating...",
+      "projectsLater": "Add it to projects later in each project's Settings → Members",
+      "noProjects": "No projects yet — create the account and add it later in each project's Settings → Members",
+      "roleLabel": "Role for {project}",
+      "rolePlaceholder": "Select a role",
+      "pending": "The new account waits for approval. Its key is shown to whoever completes the request."
+    },
     "project": {
       "empty": "No agents on this project yet.",
       "openTickets": "Open tickets: {count}",

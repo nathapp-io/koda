@@ -4,14 +4,9 @@ import { join } from 'path'
 
 const webDir = join(__dirname, '../..')
 const utilsPath = join(webDir, 'lib', 'utils.ts')
-const createDialogPath = join(webDir, 'components', 'CreateAgentDialog.vue')
 
 function getUtilsSource(): string {
   return readFileSync(utilsPath, 'utf-8')
-}
-
-function getCreateDialogSource(): string {
-  return readFileSync(createDialogPath, 'utf-8')
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -125,33 +120,5 @@ describe('US-003-A AC5: normalizeCapabilities combines trim, remove empty, and c
     const original = ['Read-Code', 'read-code']
     utils.normalizeCapabilities(original)
     expect(original).toEqual(['Read-Code', 'read-code'])
-  })
-})
-
-// ──────────────────────────────────────────────────────────────────────────────
-// AC6 — CreateAgentDialog addCapability does not add empty/whitespace input
-// ──────────────────────────────────────────────────────────────────────────────
-
-describe('US-003-A AC6: CreateAgentDialog addCapability does not add empty trimmed input', () => {
-  test('source addCapability function trims input before checking', () => {
-    const source = getCreateDialogSource()
-    const addCapabilityMatch = source.match(/function addCapability\([\s\S]*?^\}/m)
-    expect(addCapabilityMatch).not.toBeNull()
-    expect(addCapabilityMatch?.[0] ?? '').toContain('.trim()')
-  })
-
-  test('source addCapability checks for empty string after trim', () => {
-    const source = getCreateDialogSource()
-    const hasEmptyCheck = source.match(/if\s*\(\s*value\s*&&\s*!.*capabilitiesTags.*\.some\(/)
-    expect(hasEmptyCheck).not.toBeNull()
-  })
-
-  test('source addCapability does not add to capabilitiesTags when trimmed value is empty', () => {
-    const source = getCreateDialogSource()
-    const addCapabilityMatch = source.match(/function addCapability\([\s\S]*?^\}/m)
-    expect(addCapabilityMatch).not.toBeNull()
-    const funcBody = addCapabilityMatch?.[0] ?? ''
-    expect(funcBody).toContain('if (value')
-    expect(funcBody).toContain('!capabilitiesTags.value.some(')
   })
 })

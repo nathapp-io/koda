@@ -56,10 +56,9 @@ describe('US-001-B AC9: CreateAgentDialog key-reveal done button uses t("common.
 
   test('source does not contain hardcoded "Done" string in done button', () => {
     const source = getSource()
-    const doneButtonMatch = source.match(/<Button[^>]*@click=["']handleDone["'][^>]*>.*?Done.*?<\/Button>/s)
-    if (doneButtonMatch) {
-      const hasHardcodedDone = /Done(?!\w)/.test(doneButtonMatch[0])
-      expect(hasHardcodedDone).toBe(false)
-    }
+    // The dialog's Done controls are labelled from `common.done`; a literal label in the markup is
+    // what this pins. (A regex over the whole button tag would also match `handleDone`.)
+    const literalDone = />\s*Done\s*</.test(source)
+    expect(literalDone).toBe(false)
   })
 })

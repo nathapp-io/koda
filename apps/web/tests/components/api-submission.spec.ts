@@ -1,3 +1,9 @@
+/**
+ * agent-accounts US-005: the dialog no longer posts `/agents` itself. Its Create control hands
+ * `{ name, slug, grants }` to `useCreateAgent().create`, which owns the write (and the grants), and a
+ * refusal is still shown as the API worded it. The request bodies are driven for real in
+ * create-agent-dialog-steps.spec.ts and useCreateAgent.spec.ts; this file pins the wiring.
+ */
 import { describe, test, expect } from '@jest/globals'
 import { readFileSync } from 'fs'
 import { join } from 'path'
@@ -5,267 +11,115 @@ import { join } from 'path'
 const webDir = join(__dirname, '../..')
 const componentPath = join(webDir, 'components', 'CreateAgentDialog.vue')
 
-// Helper function to get the source once
 function getSource(): string {
   return readFileSync(componentPath, 'utf-8')
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// AC1 — On valid form submission, calls $api.post('/agents', { name, slug, roles, capabilities, maxConcurrentTickets })
+// AC1 — On a valid Create, the dialog calls useCreateAgent().create
 // ──────────────────────────────────────────────────────────────────────────────
 
-describe('US-002-5 AC1: On valid form submission, calls $api.post with correct payload', () => {
-  test('source has onSubmit handler that calls $api.post', () => {
+describe('agent-accounts US-005 AC-12: Create goes through useCreateAgent().create', () => {
+  test('source imports and calls the create composable', () => {
     const source = getSource()
-    // Should have onSubmit function that calls $api.post
-    const hasOnSubmit = source.includes('onSubmit')
-    const hasApiPost = !!source.match(/\$api\.post\s*\(\s*['"]\/agents['"]/)
-    expect(hasOnSubmit && hasApiPost).toBe(true)
+    expect(source).toContain("from '~/composables/useCreateAgent'")
+    expect(source).toMatch(/const \{ create \} = createAgent/)
+    expect(source).toMatch(/await create\(\{/)
   })
 
-  test('source passes form values to $api.post call', () => {
+  test('source passes the name, the slug and the form grants', () => {
     const source = getSource()
-    // The POST call should pass formValues as the second argument
-    // Look for: $api.post('/agents', formValues)
-    const passesFormValues =
-      source.match(/\$api\.post\s*\(\s*['"]\/agents['"]\s*,\s*formValues/)
-    expect(passesFormValues).not.toBeNull()
+    const call = source.match(/await create\(\{[\s\S]*?\}\)/)
+    expect(call).not.toBeNull()
+    const body = call?.[0] ?? ''
+    expect(body).toContain('name,')
+    expect(body).toContain('slug,')
+    expect(body).toContain('grants:')
+  })
+
+  test('source keeps the same submit button state as before', () => {
+    const source = getSource()
+    expect(source).toContain('isSubmitting')
+    expect(source).toMatch(/:disabled=["']isSubmitting["']/)
   })
 
   test('source uses handleSubmit from vee-validate', () => {
     const source = getSource()
-    // Should use handleSubmit to wrap the async submit handler
-    expect(source).toMatch(/handleSubmit\s*\(/);
+    expect(source).toMatch(/handleSubmit\s*\(/)
   })
 
-  test('source destructures isSubmitting from useForm', () => {
+  test('source reads the created apiKey from the composable outcome', () => {
     const source = getSource()
-    // isSubmitting should be used to disable the submit button during submission
-    expect(source).toContain('isSubmitting')
-  })
-
-  test('submit button is disabled when isSubmitting is true', () => {
-    const source = getSource()
-    // The submit button should have :disabled="isSubmitting"
-    const hasDisabledAttr = !!source.match(/:disabled=["']isSubmitting["']/)
-    expect(hasDisabledAttr).toBe(true)
-  })
-
-  test('source captures the response from $api.post', () => {
-    const source = getSource()
-    // The POST call should capture the response
-    // Look for: const response = await $api.post or similar
-    const capturesResponse =
-      source.match(/const\s+\w+\s*=\s*await\s+\$api\.post\s*\(\s*['"]\/agents['"]/)
-    expect(capturesResponse).not.toBeNull()
-  })
-
-  test('source extracts apiKey from the response', () => {
-    const source = getSource()
-    // After capturing response, should extract apiKey from it
-    // Look for: .apiKey or response.apiKey
-    const extractsApiKey =
-      source.match(/\.apiKey/) ||
-      source.match(/['"]apiKey['"]/)
-    expect(extractsApiKey).not.toBeNull()
-  })
-
-  test('source stores the extracted apiKey in state', () => {
-    const source = getSource()
-    // After extracting apiKey, should store it: apiKey.value = ...
-    const storesApiKey =
-      source.match(/apiKey\.value\s*=/) ||
-      source.match(/apiKey\s*=\s*/)
-    expect(storesApiKey).not.toBeNull()
+    expect(source).toMatch(/apiKey\.value = outcome\.apiKey/)
   })
 })
 
 // ──────────────────────────────────────────────────────────────────────────────
-// AC2 — On API failure, error message is displayed and dialog remains in form view
+// AC2 — On refusal, the dialog toasts the extracted API error and stays on Projects
 // ──────────────────────────────────────────────────────────────────────────────
 
-describe('US-002-5 AC2: On API failure, error message is displayed and dialog remains in form view', () => {
-  test('source wraps $api.post in try-catch', () => {
+describe('agent-accounts US-005 AC-13/AC-14: a refused create toasts and stays on Projects', () => {
+  test('source wraps the create call in try-catch', () => {
     const source = getSource()
-    // The onSubmit should have try-catch block
-    const hasTryCatch =
-      source.includes('try {') &&
-      source.includes('catch')
-    expect(hasTryCatch).toBe(true)
+    expect(source).toMatch(/try \{[\s\S]*?await create\(\{[\s\S]*?\n {2}\}\n {2}catch \(err: unknown\)/)
   })
 
-  test('source calls toast.error on API failure', () => {
+  test('the catch toasts extractApiError of the rejection', () => {
     const source = getSource()
-    // In the catch block, should call toast.error
-    const hasToastError =
-      source.includes('catch') &&
-      source.match(/toast\.error/)
-    expect(hasToastError).not.toBeNull()
+    expect(source).toMatch(/toast\.error\(extractApiError\(err\)\)/)
   })
 
-  test('source does NOT set apiKey on error (apiKey remains null)', () => {
-    const source = getSource()
-    // In the catch block, should NOT set apiKey.value
-    // Extract the catch block content
-    const catchBlockMatch = source.match(/catch\s*(?:\([^)]*\))?\s*\{([\s\S]*?)\}/)
-    expect(catchBlockMatch).not.toBeNull()
-    const catchBlock = catchBlockMatch?.[1] ?? ''
-    // The catch block should NOT set apiKey
-    const setsApiKeyInCatch = catchBlock.includes('apiKey.value =')
-    expect(setsApiKeyInCatch).toBe(false)
-  })
-
-  test('form remains visible when API fails (apiKey is not set)', () => {
-    const source = getSource()
-    // The form has v-if="!apiKey" - so if apiKey is not set, form stays visible
-    // This is verified by ensuring catch block does NOT set apiKey
-    const catchBlockMatch = source.match(/catch\s*(?:\([^)]*\))?\s*\{([\s\S]*?)\}/)
-    expect(catchBlockMatch).not.toBeNull()
-    const catchBlock = catchBlockMatch?.[1] ?? ''
-    // apiKey should not be modified in catch block
-    expect(catchBlock).not.toMatch(/apiKey\.value\s*=/)
-  })
-
-  test('dialog remains open after API failure (no emit close)', () => {
-    const source = getSource()
-    // The catch block should NOT emit update:open(false)
-    // It should only show the error toast
-    const catchBlockMatch = source.match(/catch\s*(?:\([^)]*\))?\s*\{([\s\S]*?)\}/)
-    expect(catchBlockMatch).not.toBeNull()
-    const catchBlock = catchBlockMatch?.[1] ?? ''
-    // Should NOT close the dialog in catch block
-    const closesDialogInCatch = catchBlock.includes("emit('update:open'")
-    expect(closesDialogInCatch).toBe(false)
+  test('the catch does not move the step, so the dialog stays on Projects', () => {
+    const catchBlock = getSource().match(/catch \(err: unknown\) \{([\s\S]*?)\n {2}\}/)
+    expect(catchBlock).not.toBeNull()
+    const body = catchBlock?.[1] ?? ''
+    expect(body).not.toMatch(/step\.value\s*=/)
+    expect(body).not.toMatch(/apiKey\.value\s*=/)
+    expect(body).not.toMatch(/emit\('update:open'/)
   })
 })
 
 // ──────────────────────────────────────────────────────────────────────────────
-// AC3 — On API success, dialog switches to key-reveal view with returned apiKey
+// AC3 — On success, the dialog moves to the key step with the returned apiKey
 // ──────────────────────────────────────────────────────────────────────────────
 
-describe('US-002-5 AC3: On API success, dialog switches to key-reveal view with returned apiKey', () => {
-  test('source shows success toast on API success', () => {
+describe('agent-accounts US-005: a created answer reveals the key', () => {
+  test('source shows a success toast', () => {
     const source = getSource()
-    // After successful POST, should call toast.success
-    const hasToastSuccess =
-      source.match(/toast\.success/)
-    expect(hasToastSuccess).not.toBeNull()
+    expect(source).toMatch(/toast\.success/)
   })
 
-  test('source sets apiKey value from response in try block', () => {
+  test('the key-reveal view is conditioned on the key step and the key', () => {
     const source = getSource()
-    // In the try block (before toast.success), should set apiKey.value
-    // Extract the try block content
-    const tryBlockMatch = source.match(/try\s*\{([\s\S]*?)catch/)
-    expect(tryBlockMatch).not.toBeNull()
-    const tryBlock = tryBlockMatch?.[1] ?? ''
-    // Should set apiKey in try block
-    expect(tryBlock).toMatch(/apiKey\.value\s*=/)
+    expect(source).toContain(`v-if="step === 'key' && apiKey"`)
   })
 
-  test('key-reveal view is shown when apiKey is not null', () => {
+  test('the form is not rendered on the key step', () => {
     const source = getSource()
-    // The key-reveal section has v-if="apiKey"
-    // When apiKey is set (not null), key-reveal view is shown
-    const hasKeyRevealConditional =
-      source.includes('v-if="apiKey') ||
-      source.includes("v-if='apiKey")
-    expect(hasKeyRevealConditional).toBe(true)
-  })
-
-  test('form is hidden when apiKey is set (v-if="!apiKey")', () => {
-    const source = getSource()
-    // The form has v-if="!apiKey" which means when apiKey is set, form is hidden
-    const formHasConditional =
-      source.includes('v-if="!apiKey') ||
-      source.includes("v-if='!apiKey")
-    expect(formHasConditional).toBe(true)
+    expect(source).toContain(`<form v-if="!pendingOutcome && step !== 'key'"`)
   })
 })
 
 // ──────────────────────────────────────────────────────────────────────────────
-// AC4 — On a validation failure, $api.post is NOT called
-// (US-012 removed the roles field: the required-field case is now a missing name)
+// AC4 — the pending outcome never reaches a key
 // ──────────────────────────────────────────────────────────────────────────────
 
-describe('US-012 AC4: on a validation failure, $api.post is NOT called', () => {
-  test('source uses vee-validate handleSubmit which validates before calling onSubmit', () => {
+describe('agent-accounts US-005 AC-15: a pending answer shows no key', () => {
+  test('the pending branch returns before the key is stored', () => {
     const source = getSource()
-    // handleSubmit from vee-validate only calls the async function if validation passes
-    // This is the key mechanism that prevents API call on validation failure
-    const usesHandleSubmit = source.match(/handleSubmit\s*\(/)
-    expect(usesHandleSubmit).not.toBeNull()
-  })
-
-  test('source has a validation schema that requires a name and no roles list', () => {
-    const source = getSource()
-    const hasNameRequirement = source.includes('name: z.string().min(1,')
-    expect(hasNameRequirement).toBe(true)
-    expect(source).not.toContain('roles: z.array(z.string()).min(1,')
-  })
-
-  test('source does NOT call $api.post outside of valid form submission', () => {
-    const source = getSource()
-    // $api.post should only be called inside the onSubmit callback
-    // Check that $api.post is called within handleSubmit's callback
-    // The onSubmit is defined as: const onSubmit = handleSubmit(async (formValues) => { ... $api.post ... })
-    const handleSubmitRegion = source.match(/const\s+onSubmit\s*=\s*handleSubmit\s*\([\s\S]*?\}\s*\)\s*;?\s*\$?/);
-    // Within that region, $api.post should be called
-    const hasApiPostInHandler = handleSubmitRegion && handleSubmitRegion[0].includes('$api.post');
-    expect(hasApiPostInHandler).toBe(true)
-  })
-
-  test('form has validation errors displayed via FormMessage', () => {
-    const source = getSource()
-    // Each FormField should have FormMessage to display validation errors
-    // This ensures validation errors are shown to user
-    const hasFormMessage =
-      source.includes('FormMessage')
-    expect(hasFormMessage).toBe(true)
+    const pendingBranch = source.match(/if \(outcome\.kind === 'pending'\) \{([\s\S]*?)\n {4}\}/)
+    expect(pendingBranch).not.toBeNull()
+    const body = pendingBranch?.[1] ?? ''
+    expect(body).toContain('pendingOutcome.value = true')
+    expect(body).not.toContain('apiKey.value =')
   })
 })
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Integration: Full API submission flow
+// Quality: no console.log
 // ──────────────────────────────────────────────────────────────────────────────
 
-describe('US-002-5: Full API submission flow integration', () => {
-  test('onSubmit function is connected to form via @submit handler', () => {
-    const source = getSource()
-    // The form should have @submit="onSubmit"
-    const hasOnSubmitBinding =
-      source.includes('@submit="onSubmit"') ||
-      source.includes("@submit=\"onSubmit\"")
-    expect(hasOnSubmitBinding).toBe(true)
-  })
-
-  test('form submission is prevented when validation fails', () => {
-    const source = getSource()
-    // With vee-validate and handleSubmit, native form submission is prevented
-    // The form uses @submit which calls handleSubmit's wrapped handler
-    // This ensures validation runs before submission
-    const formHasSubmitHandler =
-      source.match(/<form[^>]*@submit=["']onSubmit["']/)
-    expect(formHasSubmitHandler).not.toBeNull()
-  })
-
-  test('all required form fields are validated', () => {
-    const source = getSource()
-    // All required fields should have FormMessage for error display:
-    // - name (required)
-    // - slug (required, pattern)
-    // - roles (min 1)
-    // - maxConcurrentTickets (min 1)
-    const formFieldCount = (source.match(/<FormField\s+name=/g) || []).length
-    expect(formFieldCount).toBeGreaterThanOrEqual(4)
-  })
-})
-
-// ──────────────────────────────────────────────────────────────────────────────
-// Quality: No console.log
-// ──────────────────────────────────────────────────────────────────────────────
-
-describe('US-002-5: CreateAgentDialog.vue has no console.log statements', () => {
+describe('CreateAgentDialog.vue has no console.log statements', () => {
   test('source does not contain console.log', () => {
     const source = getSource()
     expect(source).not.toContain('console.log')

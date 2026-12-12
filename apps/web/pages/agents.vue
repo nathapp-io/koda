@@ -12,7 +12,7 @@ import type { BindingChip } from '~/lib/role-bindings'
 import type { Role } from '~/composables/useRoles'
 import type { RoleBinding } from '~/composables/useRoleBindings'
 import { MoreHorizontal } from 'lucide-vue-next'
-import { formatDateTime } from '~/lib/format-date-time'
+import { useLocalDates } from '~/lib/local-dates'
 import { pendingApproval } from '~/lib/approval-requests'
 
 definePageMeta({ layout: 'default' })
@@ -39,7 +39,10 @@ interface Agent {
 }
 
 const { $api } = useApi()
-const { t, locale } = useI18n()
+const i18n = useI18n()
+const { t } = i18n
+/** Dates render in the reader's zone and language; the shared rule keeps every page off the raw zone. */
+const dates = useLocalDates(i18n)
 const toast = useAppToast()
 const { permissions } = useGlobalPermissions()
 const { load: loadRoles } = useRoles()
@@ -243,7 +246,11 @@ async function handleAgentCreated() {
           <DialogTrigger as-child>
             <Button data-testid="agent-create">{{ t('agents.createAgent') }}</Button>
           </DialogTrigger>
-          <CreateAgentDialog :open="isCreateDialogOpen" @created="handleAgentCreated" />
+          <CreateAgentDialog
+            :open="isCreateDialogOpen"
+            @update:open="isCreateDialogOpen = $event"
+            @created="handleAgentCreated"
+          />
         </Dialog>
       </template>
     </PageHeader>
@@ -302,7 +309,7 @@ async function handleAgentCreated() {
               {{ t(`agents.status.${agent.status}`) }}
             </span>
           </TableCell>
-          <TableCell>{{ agent.lastUsedAt ? formatDateTime(agent.lastUsedAt, locale) : t('agents.neverUsed') }}</TableCell>
+          <TableCell>{{ agent.lastUsedAt ? dates.dateTime(agent.lastUsedAt) : t('agents.neverUsed') }}</TableCell>
           <TableCell>
             <DropdownMenu v-if="hasRowActions">
               <DropdownMenuTrigger as-child>

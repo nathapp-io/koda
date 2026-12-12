@@ -178,29 +178,28 @@ describe('US-004-3: Dialog wiring in pages/agents.vue', () => {
 // ──────────────────────────────────────────────────────────────────────────────
 
 describe('US-004-3: Full agents page integration for RotateKeyDialog and DeleteAgentDialog', () => {
-  test('page has all four dialog imports (CreateAgentDialog, PrincipalRolesDialog, EditAgentCapabilitiesDialog, RotateKeyDialog, DeleteAgentDialog)', () => {
+  test('page imports the four dialogs its rows and header open', () => {
     const source = readFileSync(pagePath, 'utf-8')
     expect(source).toContain('CreateAgentDialog')
     expect(source).toContain('PrincipalRolesDialog')
-    expect(source).toContain('EditAgentCapabilitiesDialog')
     expect(source).toContain('RotateKeyDialog')
     expect(source).toContain('DeleteAgentDialog')
+    // agent-accounts US-003 removed the capabilities control; US-008 deletes its component.
+    expect(source).not.toContain('EditAgentCapabilitiesDialog')
   })
 
-  test('page handles created, updated, rotated, and deleted events', () => {
+  test('page handles created, rotated, and deleted events', () => {
     const source = readFileSync(pagePath, 'utf-8')
     expect(source).toContain('@created')
-    expect(source).toContain('@updated')
     expect(source).toContain('@rotated')
     expect(source).toContain('@deleted')
   })
 
   test('all dialog handlers call refresh() to reload the agent list', () => {
     const source = readFileSync(pagePath, 'utf-8')
-    // Count refresh() calls - should be at least 4 (created, updated, rotated, deleted)
     const refreshMatches = source.match(/refresh\s*\(\)/g)
     expect(refreshMatches).not.toBeNull()
-    expect(refreshMatches?.length ?? 0).toBeGreaterThanOrEqual(4)
+    expect(refreshMatches?.length ?? 0).toBeGreaterThanOrEqual(3)
   })
 })
 

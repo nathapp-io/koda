@@ -937,6 +937,22 @@
     "allProjects": "所有项目",
     "noProjects": "无项目",
     "neverUsed": "从未使用",
+    "create": {
+      "title": "新建代理账号",
+      "steps": {
+        "name": "为账号命名",
+        "projects": "选择其项目",
+        "key": "复制其 API 密钥"
+      },
+      "next": "下一步",
+      "submit": "创建",
+      "submitting": "创建中...",
+      "projectsLater": "稍后可在各项目的 设置 → 成员 中添加",
+      "noProjects": "暂无项目 — 可先创建账号，稍后在各项目的 设置 → 成员 中添加",
+      "roleLabel": "{project} 的角色",
+      "rolePlaceholder": "选择角色",
+      "pending": "新账号正在等待审批。其密钥会展示给完成该请求的人。"
+    },
     "project": {
       "empty": "该项目暂无代理。",
       "openTickets": "未完成工单:{count}",

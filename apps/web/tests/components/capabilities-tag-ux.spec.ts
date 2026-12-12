@@ -1,15 +1,15 @@
+/**
+ * agent-accounts US-005: the create dialog no longer asks for capabilities or a concurrency limit, so
+ * the cases that pinned `CreateAgentDialog`'s tag input are gone with it. What is left pins
+ * `EditAgentCapabilitiesDialog`, which still owns that editor until US-008 deletes it.
+ */
 import { describe, test, expect } from '@jest/globals'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
 const webDir = join(__dirname, '../..')
-const createDialogPath = join(webDir, 'components', 'CreateAgentDialog.vue')
 const editDialogPath = join(webDir, 'components', 'EditAgentCapabilitiesDialog.vue')
 const utilsPath = join(webDir, 'lib', 'utils.ts')
-
-function getCreateDialogSource(): string {
-  return readFileSync(createDialogPath, 'utf-8')
-}
 
 function getEditDialogSource(): string {
   return readFileSync(editDialogPath, 'utf-8')
@@ -18,36 +18,6 @@ function getEditDialogSource(): string {
 function getUtilsSource(): string {
   return readFileSync(utilsPath, 'utf-8')
 }
-
-// ──────────────────────────────────────────────────────────────────────────────
-// US-003-B AC1: CreateAgentDialog addCapability rejects case-insensitive duplicates
-// ──────────────────────────────────────────────────────────────────────────────
-
-describe('US-003-B AC1: CreateAgentDialog addCapability rejects case-insensitive duplicates', () => {
-  test('normalizeCapabilities is imported in CreateAgentDialog.vue', () => {
-    const source = getCreateDialogSource()
-    const importsNormalize = source.includes("normalizeCapabilities") || source.match(/import\s*\{[^}]*normalizeCapabilities[^}]*\}\s*from\s*['"]~\/lib\/utils['"]/)
-    expect(importsNormalize).toBeTruthy()
-  })
-
-  test('addCapability function uses normalizeCapabilities for deduplication', () => {
-    const source = getCreateDialogSource()
-    const addCapabilityMatch = source.match(/function addCapability\([\s\S]*?^\}/m)
-    expect(addCapabilityMatch).not.toBeNull()
-    const addCapabilityBody = addCapabilityMatch?.[0] ?? ''
-    const usesNormalize = addCapabilityBody.includes('normalizeCapabilities')
-    expect(usesNormalize).toBe(true)
-  })
-
-  test('addCapability does NOT use case-sensitive includes for duplicate check', () => {
-    const source = getCreateDialogSource()
-    const addCapabilityMatch = source.match(/function addCapability\([\s\S]*?^\}/m)
-    expect(addCapabilityMatch).not.toBeNull()
-    const addCapabilityBody = addCapabilityMatch?.[0] ?? ''
-    const usesCaseSensitiveIncludes = addCapabilityBody.match(/capabilitiesTags\.value\.includes\s*\(\s*value\s*\)/)
-    expect(usesCaseSensitiveIncludes).toBeNull()
-  })
-})
 
 // ──────────────────────────────────────────────────────────────────────────────
 // US-003-B AC2: EditAgentCapabilitiesDialog addCapability rejects empty trimmed input
@@ -88,7 +58,7 @@ describe('US-003-B AC2: EditAgentCapabilitiesDialog addCapability rejects empty 
 describe('US-003-B AC3: EditAgentCapabilitiesDialog addCapability rejects case-insensitive duplicates', () => {
   test('normalizeCapabilities is imported in EditAgentCapabilitiesDialog.vue', () => {
     const source = getEditDialogSource()
-    const importsNormalize = source.includes("normalizeCapabilities") || source.match(/import\s*\{[^}]*normalizeCapabilities[^}]*\}\s*from\s*['"]~\/lib\/utils['"]/)
+    const importsNormalize = source.includes('normalizeCapabilities') || source.match(/import\s*\{[^}]*normalizeCapabilities[^}]*\}\s*from\s*['"]~\/lib\/utils['"]/)
     expect(importsNormalize).toBeTruthy()
   })
 
@@ -108,51 +78,6 @@ describe('US-003-B AC3: EditAgentCapabilitiesDialog addCapability rejects case-i
     const addCapabilityBody = addCapabilityMatch?.[0] ?? ''
     const usesCaseSensitiveIncludes = addCapabilityBody.match(/capabilitiesTags\.value\.includes\s*\(\s*value\s*\)/)
     expect(usesCaseSensitiveIncludes).toBeNull()
-  })
-})
-
-// ──────────────────────────────────────────────────────────────────────────────
-// US-003-B AC4: CreateAgentDialog removeCapability updates tags and onSubmit payload
-// ──────────────────────────────────────────────────────────────────────────────
-
-describe('US-003-B AC4: CreateAgentDialog removeCapability updates tags and onSubmit payload', () => {
-  test('removeCapability function removes tag at given index', () => {
-    const source = getCreateDialogSource()
-    const removeCapabilityMatch = source.match(/function removeCapability\([\s\S]*?^\}/m)
-    expect(removeCapabilityMatch).not.toBeNull()
-    const removeCapabilityBody = removeCapabilityMatch?.[0] ?? ''
-    const usesFilter = removeCapabilityBody.includes('filter')
-    const passesIndex = removeCapabilityBody.includes('i !== index') || removeCapabilityBody.includes('i !== index')
-    expect(usesFilter && passesIndex).toBe(true)
-  })
-
-  test('capabilitiesTags is watched and synced to form capabilities field', () => {
-    const source = getCreateDialogSource()
-    const hasWatch = source.includes('watch(capabilitiesTags')
-    const syncsToField = source.includes('setFieldValue')
-    expect(hasWatch && syncsToField).toBe(true)
-  })
-
-  test('watch syncs capabilitiesTags to setFieldValue("capabilities")', () => {
-    const source = getCreateDialogSource()
-    const watchMatch = source.match(/watch\s*\(\s*capabilitiesTags[\s\S]*?\}\s*,\s*\{[^}]*\}\s*\)/m)
-    expect(watchMatch).not.toBeNull()
-    const watchBody = watchMatch?.[0] ?? ''
-    const syncsToField = watchBody.includes('setFieldValue') && watchBody.includes('capabilities')
-    expect(syncsToField).toBe(true)
-  })
-
-  test('onSubmit passes form values with capabilities to $api.post', () => {
-    const source = getCreateDialogSource()
-    const hasOnSubmit = source.includes('const onSubmit = handleSubmit')
-    const passesFormValues = source.match(/\$api\.post\s*\(\s*['"]\/agents['"]\s*,\s*formValues/)
-    expect(hasOnSubmit && passesFormValues).toBeTruthy()
-  })
-
-  test('formSchema defines capabilities as z.array(z.string())', () => {
-    const source = getCreateDialogSource()
-    const hasCapabilitiesSchema = source.match(/capabilities:\s*z\.array\s*\(\s*z\.string\(\)\s*\)/)
-    expect(hasCapabilitiesSchema).not.toBeNull()
   })
 })
 

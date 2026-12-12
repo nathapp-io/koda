@@ -181,6 +181,13 @@ async function mountPage(options: MountOptions = {}): Promise<Mount> {
       EditAgentCapabilitiesDialog: inert('StubEditAgentCapabilitiesDialog'),
       RotateKeyDialog: inert('StubRotateKeyDialog'),
       DeleteAgentDialog: inert('StubDeleteAgentDialog'),
+      // The create dialog's Projects step renders the shadcn role select; registered so mounting it
+      // does not leave Vue warning about unresolved components.
+      Select: uiStubs.Button,
+      SelectTrigger: uiStubs.Button,
+      SelectValue: uiStubs.Button,
+      SelectContent: uiStubs.Button,
+      SelectItem: uiStubs.Button,
     },
     globals,
   })
@@ -218,6 +225,38 @@ const ROLE_MANAGER_KEYS = ['role.read', 'role.binding.global']
 
 const bindingListCalls = (api: FakeApi): number =>
   api.get.mock.calls.filter(([path]) => path === '/role-bindings').length
+
+/** Submitting the create form is what the dialog's Next/ Create button does, one step at a time. */
+async function submitCreateForm(app: Mounted): Promise<void> {
+  const form = byId(app, 'create-agent-form')
+  await (form.props.onSubmit as (event: Event) => Promise<void>)({ preventDefault: () => undefined } as unknown as Event)
+  await settle()
+}
+
+/** The Name step: type the two fields and press Next, which lands on Projects. */
+async function fillNameStep(m: Mount, name: string, slug: string): Promise<void> {
+  const inputs = m.app.find('input', byId(m.app, 'create-agent-form'))
+  expect(inputs).toHaveLength(2)
+  call(inputs[0] as FakeNode, 'onInput', { target: { value: name } })
+  call(inputs[1] as FakeNode, 'onInput', { target: { value: slug } })
+  await settle()
+  await submitCreateForm(m.app)
+}
+
+/** Name, then Projects, then Create. */
+async function driveCreateForm(m: Mount, name: string, slug: string): Promise<void> {
+  await fillNameStep(m, name, slug)
+  await submitCreateForm(m.app)
+}
+
+/** The key step's Done: it emits `created`, which is what reloads the page. */
+async function clickDone(m: Mount): Promise<void> {
+  const done = m.app.find('[data-stub="button"]')
+    .find((button) => m.app.textOf(button) === enI18n().t('common.done'))
+  expect(done).toBeDefined()
+  call(done as FakeNode, 'onClick')
+  await settle()
+}
 
 // The auto-imports are installed on both the mount globals and (for the Jest-imported composables)
 // the global object; these hooks keep a leaked global from masking a missing one.
@@ -512,21 +551,13 @@ describe('AC-5: the create dialog is role-less', () => {
   test('submitting a name and slug posts /agents with no roles property', async () => {
     const m = await mountPage({ keys: ['agent.create'] })
 
-    const form = byId(m.app, 'create-agent-form')
-    const inputs = m.app.find('input', form)
-    expect(inputs).toHaveLength(4)
-    call(inputs[0], 'onInput', { target: { value: 'New Bot' } })
-    call(inputs[1], 'onInput', { target: { value: 'new-bot' } })
-    await settle()
-
-    await (form.props.onSubmit as (event: Event) => Promise<void>)({ preventDefault: () => undefined } as unknown as Event)
-    await settle()
+    await driveCreateForm(m, 'New Bot', 'new-bot')
 
     expect(m.api.post).toHaveBeenCalledTimes(1)
     const [path, body] = m.api.post.mock.calls[0] as [string, Record<string, unknown>]
     expect(path).toBe('/agents')
     expect(body).not.toHaveProperty('roles')
-    expect(body).toEqual({ name: 'New Bot', slug: 'new-bot', capabilities: [], maxConcurrentTickets: 3 })
+    expect(body).toEqual({ name: 'New Bot', slug: 'new-bot' })
   })
 
   test('the form renders no roles field at all', async () => {
@@ -536,6 +567,16 @@ describe('AC-5: the create dialog is role-less', () => {
     // The legacy field was a list of raw checkboxes labelled with the AGENT_ROLES values.
     expect(m.app.find('input', form).filter((input) => input.props.type === 'checkbox')).toHaveLength(0)
     expect(m.app.textOf(form)).not.toContain(enI18n().t('agents.form.roles'))
+  })
+
+  test('a caller without the role keys gets no project list on the Projects step', async () => {
+    const m = await mountPage({ keys: ['agent.create'] })
+
+    await fillNameStep(m, 'New Bot', 'new-bot')
+
+    expect(m.app.textOf(byId(m.app, 'create-agent-projects-later'))).toBe(enI18n().t('agents.create.projectsLater'))
+    expect(allById(m.app, 'create-agent-project-switch')).toHaveLength(0)
+    expect(m.api.get.mock.calls.filter(([path]) => path === '/projects')).toHaveLength(0)
   })
 })
 
@@ -590,25 +631,15 @@ describe('F1: a created agent shows the baseline binding the API granted', () =>
           // AgentsService.generateApiKey binds the baseline 'agent' role inside the create
           // transaction, so the new principal already holds a global binding.
           bindings.push(binding('b9', { principalId: 'a9', roleId: AGENT_ROLE.id, roleKey: AGENT_ROLE.key }))
-          return { apiKey: 'koda_key_123', ...created }
+          return { apiKey: 'koda_key_123', agent: { id: created.id, slug: created.slug, name: created.name } }
         }),
       },
     })
 
-    const form = byId(m.app, 'create-agent-form')
-    const inputs = m.app.find('input', form)
-    call(inputs[0], 'onInput', { target: { value: 'New Bot' } })
-    call(inputs[1], 'onInput', { target: { value: 'new-bot' } })
-    await settle()
-    await (form.props.onSubmit as (event: Event) => Promise<void>)({ preventDefault: () => undefined } as unknown as Event)
-    await settle()
+    await driveCreateForm(m, 'New Bot', 'new-bot')
 
     // The dialog reveals the key; dismissing it is what emits `created` and puts the row on the page.
-    const done = m.app.find('[data-stub="button"]')
-      .find((button) => m.app.textOf(button) === enI18n().t('common.done'))
-    expect(done).toBeDefined()
-    call(done as FakeNode, 'onClick')
-    await settle()
+    await clickDone(m)
 
     // The binding listing is re-read after the create, so the new row is joined like any other.
     expect(bindingListCalls(m.api)).toBe(2)
@@ -629,17 +660,13 @@ describe('F2: every gated agent action shows the API refusal', () => {
     const err = new ApiError(40003, 'You may not create agents')
     const m = await mountPage({ keys: ['agent.create'], api: { post: jest.fn(async () => { throw err }) } })
 
-    const form = byId(m.app, 'create-agent-form')
-    const inputs = m.app.find('input', form)
-    call(inputs[0], 'onInput', { target: { value: 'New Bot' } })
-    call(inputs[1], 'onInput', { target: { value: 'new-bot' } })
-    await settle()
-    await (form.props.onSubmit as (event: Event) => Promise<void>)({ preventDefault: () => undefined } as unknown as Event)
-    await settle()
+    await driveCreateForm(m, 'New Bot', 'new-bot')
 
     expect(m.toast.error).toHaveBeenCalledWith(extractApiError(err))
-    // The form stays up so the admin can retry, and the key is never revealed.
+    // The form stays up on its Projects step so the admin can retry, and the key is never revealed.
     expect(allById(m.app, 'create-agent-form')).toHaveLength(1)
+    expect(byId(m.app, 'create-agent-form').props['data-step']).toBe('projects')
+    expect(allById(m.app, 'create-agent-api-key')).toHaveLength(0)
   })
 
   test('a refused status change toasts the extracted API error', async () => {
