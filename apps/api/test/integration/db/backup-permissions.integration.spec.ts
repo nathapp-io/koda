@@ -81,6 +81,15 @@ function compose(work: string, project: string, args: string[]): string {
  * the unique project name holds whichever of the two Compose reads first. Both services use the PostgreSQL
  * image the rest of the suite already has locally — it carries `sh` and GNU `tar`, which is all the archive
  * step needs, and a fixture that had to reach a registry would fail on an offline host for the wrong reason.
+ *
+ * The postgres healthcheck probes `127.0.0.1` (TCP) on purpose. `docker compose up --wait` returns the moment
+ * the healthcheck passes, and while the image initialises its data directory it runs a temporary server that
+ * answers `pg_isready` on the unix socket for a moment, then stops it and starts the server the container keeps
+ * (`docker_temp_server_start` runs the temporary one with `listen_addresses=''`). A unix-socket probe is
+ * therefore satisfied during that handover, and a seeding `exec psql` landing in the gap dies with
+ * `connection to server on socket "/var/run/postgresql/.s.PGSQL.5432" failed: No such file or directory`
+ * (CI integration shard 4/4). The temporary server listens on no TCP address, so only the server that stays up
+ * can answer this one.
  */
 function composeManifest(project: string): string {
   return `name: ${project}
@@ -92,7 +101,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 1s
       timeout: 3s
       retries: 60
