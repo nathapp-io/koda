@@ -14,7 +14,7 @@ import AgentReadinessNotice from '~/components/fleet/threads/AgentReadinessNotic
 import ThreadImageAttach from '~/components/fleet/threads/ThreadImageAttach.vue'
 import ThreadModeHints from '~/components/fleet/threads/ThreadModeHints.vue'
 import { useAgentRecheck } from '~/composables/useAgentRecheck'
-import { normalizeTicketRef, ticketFeatureSlug } from '~/lib/fleet-ticket-links'
+import { isLinkableTicket, normalizeTicketRef, ticketFeatureSlug } from '~/lib/fleet-ticket-links'
 import { ticketFirstMessage, ticketThreadTitle } from '~/lib/ticket-thread-start'
 import type { TicketForThread } from '~/lib/ticket-thread-start'
 
@@ -132,6 +132,7 @@ function recheckAgent(agent: AgentChoiceKey): void {
 
 const ticketPrefillStarted = ref(false)
 const ticketPrefillNote = ref('')
+const linkableTicketRef = ref<string | null>(null)
 onMounted(() => {
   watch(canCreate, async (allowed) => {
     if (!allowed || ticketPrefillStarted.value) return
@@ -145,6 +146,7 @@ onMounted(() => {
     }
     try {
       const ticket = await $api.get<TicketForThread>(apiPath`/projects/${slug}/tickets/${ticketRef}`)
+      if (isLinkableTicket(ticket.status ?? '')) linkableTicketRef.value = ticket.ref
       if (values.title === '') setFieldValue('title', ticketThreadTitle(ticket.ref, ticket.title))
       if (values.firstMessage === '') {
         const ticketUrl = `${window.location.origin}/${slug}/tickets/${ticket.ref}`
@@ -195,7 +197,7 @@ async function sendFirstMessage(threadId: string, value: string): Promise<void> 
 const submit = handleSubmit(async (formValues: ThreadCreateFormValues) => {
   submitError.value = ''
   try {
-    const answer = await $api.post<unknown>(apiPath`/projects/${slug}/threads`, { ...toCreateThreadBody(formValues) })
+    const answer = await $api.post<unknown>(apiPath`/projects/${slug}/threads`, { ...toCreateThreadBody(formValues, linkableTicketRef.value) })
     // The create route is approval-gated: a 202 answers an approval request, not a thread. There is no thread
     // to message or open yet, so say so and open the inbox at that request.
     if (pendingApproval(answer, 'thread.create')) {
