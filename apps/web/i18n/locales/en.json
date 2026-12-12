@@ -949,6 +949,7 @@
       "submitting": "Creating...",
       "projectsLater": "Add it to projects later in each project's Settings → Members",
       "noProjects": "No projects yet — create the account and add it later in each project's Settings → Members",
+      "noProjectRoles": "No project role is available to assign, so projects cannot be chosen here — add the account in each project's Settings → Members instead",
       "roleLabel": "Role for {project}",
       "rolePlaceholder": "Select a role",
       "pending": "The new account waits for approval. Its key is shown to whoever completes the request."

@@ -949,6 +949,7 @@
       "submitting": "创建中...",
       "projectsLater": "稍后可在各项目的 设置 → 成员 中添加",
       "noProjects": "暂无项目 — 可先创建账号，稍后在各项目的 设置 → 成员 中添加",
+      "noProjectRoles": "没有可分配的项目角色，因此无法在此选择项目 — 请改为在各项目的 设置 → 成员 中添加该账号",
       "roleLabel": "{project} 的角色",
       "rolePlaceholder": "选择角色",
       "pending": "新账号正在等待审批。其密钥会展示给完成该请求的人。"

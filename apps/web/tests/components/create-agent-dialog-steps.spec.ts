@@ -335,6 +335,35 @@ describe(`AC-5: a newly switched-on project defaults to ${DEFAULT_AGENT_PROJECT_
   })
 })
 
+describe('F1: a roles listing with no PROJECT role cannot produce a grant', () => {
+  test('the switches are disabled, the step says no role is available, and Create sends no grants', async () => {
+    // Only a GLOBAL role is listed, so no project binding is possible.
+    const m = mountDialog({ keys: PROJECT_KEYS, roles: [MEMBER] })
+    await openProjects(m.app)
+
+    expect(m.app.textOf(byId(m.app, 'create-agent-projects-no-roles'))).toBe(enI18n().t('agents.create.noProjectRoles'))
+    expect(switches(m.app)).toHaveLength(2)
+    for (const node of switches(m.app)) expect([node.props['data-project'], node.props.disabled]).toEqual([node.props['data-project'], true])
+
+    // Driving the switch anyway must not invent a role nobody was offered.
+    call(byId(m.app, 'create-agent-project-switch', projectRow(m.app, 'P1')), 'onUpdate:checked', true)
+    await settle()
+    expect(allById(m.app, 'create-agent-project-role')).toHaveLength(0)
+
+    await submit(m.app)
+    expect(m.create).toHaveBeenCalledWith({ name: 'Bot', slug: 'bot', grants: [] })
+  })
+
+  test('an empty roles listing behaves the same way', async () => {
+    const m = mountDialog({ keys: PROJECT_KEYS, roles: [] })
+    await openProjects(m.app)
+
+    expect(m.app.textOf(byId(m.app, 'create-agent-projects-no-roles'))).toBe(enI18n().t('agents.create.noProjectRoles'))
+    await submit(m.app)
+    expect(m.create).toHaveBeenCalledWith({ name: 'Bot', slug: 'bot', grants: [] })
+  })
+})
+
 describe('AC-6: without both keys the step points at Settings → Members', () => {
   test('role.read alone shows the projectsLater text and no project list', async () => {
     const m = mountDialog({ keys: ['role.read'] })
@@ -478,7 +507,7 @@ describe('the new copy is bilingual', () => {
 
   test.each(locales)('%s defines every agents.create key as a non-empty string or subtree', (locale) => {
     const create = copy(locale)
-    for (const key of ['title', 'next', 'submit', 'submitting', 'projectsLater', 'noProjects', 'roleLabel', 'rolePlaceholder', 'pending']) {
+    for (const key of ['title', 'next', 'submit', 'submitting', 'projectsLater', 'noProjects', 'noProjectRoles', 'roleLabel', 'rolePlaceholder', 'pending']) {
       expect([key, typeof create[key], String(create[key]).trim().length > 0]).toEqual([key, 'string', true])
     }
     // The subtitle is looked up dynamically (`agents.create.steps.${step}`), so it is pinned here.

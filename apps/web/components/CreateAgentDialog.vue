@@ -48,6 +48,7 @@
                   :data-project="project.id"
                   :aria-label="project.name"
                   :checked="isSwitchedOn(project.id)"
+                  :disabled="!canAssignRole"
                   @update:checked="toggleProject(project.id, $event)"
                 />
               </div>
@@ -67,6 +68,9 @@
                 </SelectContent>
               </Select>
             </div>
+            <p v-if="!canAssignRole" data-testid="create-agent-projects-no-roles" class="text-sm text-muted-foreground">
+              {{ t('agents.create.noProjectRoles') }}
+            </p>
           </div>
           <p v-else-if="choicesLoaded" data-testid="create-agent-projects-empty" class="text-sm text-muted-foreground">
             {{ t('agents.create.noProjects') }}
@@ -182,6 +186,12 @@ const canGrantProjects = computed(() =>
 /** The roles a project binding may use: `GET /roles` rows that are project-scoped. */
 const projectRoles = computed<Role[]>(() => (roles.value ?? []).filter((role) => role.scope === 'PROJECT'))
 
+/**
+ * Whether a project can be switched on at all. A grant needs a role the listing actually offers: the
+ * API refuses a role nobody was shown, and inventing one would only fail after the account exists.
+ */
+const canAssignRole = computed(() => projectRoles.value.length > 0)
+
 /** The switched-on projects and their roles travel as the form's own `grants` field. */
 const grants = computed<AgentGrant[]>(() => (Array.isArray(values.grants) ? values.grants : []))
 
@@ -243,7 +253,8 @@ function deriveSlug(name: string): string {
 function defaultRoleKey(): string {
   const keys = projectRoles.value.map((role) => role.key)
   if (keys.includes(DEFAULT_AGENT_PROJECT_ROLE)) return DEFAULT_AGENT_PROJECT_ROLE
-  return keys[0] ?? DEFAULT_AGENT_PROJECT_ROLE
+  // No listed role means no grant: the caller of this function guards on `canAssignRole`.
+  return keys[0] ?? ''
 }
 
 function grantFor(projectId: string): AgentGrant | undefined {
@@ -259,6 +270,9 @@ function roleOf(projectId: string): string {
 }
 
 function toggleProject(projectId: string, on: boolean): void {
+  // Switching on is refused outright while the roles listing offers no PROJECT role: there is no
+  // role to bind, so the only grant possible would name a role the caller never saw.
+  if (on && !canAssignRole.value) return
   const rest = grants.value.filter((grant) => grant.projectId !== projectId)
   setFieldValue('grants', on ? [...rest, { projectId, roleKey: defaultRoleKey() }] : rest)
 }
