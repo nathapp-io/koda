@@ -511,11 +511,13 @@
       "continue": "继续设置",
       "dismiss": "关闭提示",
       "runnerHint": "需要启用的 Runner 才能运行工作。",
+      "modelHint": "运行器需要可用的模型登录，或 koda 密钥并启用密钥库。",
       "fix": "去设置",
       "items": {
         "repos": "代码仓库",
         "agents": "代理账号",
         "runner": "运行器",
+        "model": "模型访问",
         "knowledge": "知识库"
       },
       "done": "已完成",

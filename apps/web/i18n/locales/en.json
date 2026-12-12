@@ -511,11 +511,13 @@
       "continue": "Continue setup",
       "dismiss": "Dismiss",
       "runnerHint": "An enabled runner is needed to run work.",
+      "modelHint": "A runner needs a working model login, or a koda key and the vault enabled.",
       "fix": "Set up",
       "items": {
         "repos": "Repositories",
         "agents": "Agent accounts",
         "runner": "Runner",
+        "model": "Model access",
         "knowledge": "Knowledge base"
       },
       "done": "Done",

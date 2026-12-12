@@ -2,6 +2,7 @@ import { describe, test, expect } from '@jest/globals'
 import { computed, ref, nextTick, watch } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import { enI18n } from '../helpers/fleet-harness'
+import zhLocale from '../../i18n/locales/zh.json'
 
 const file = webFile('components', 'ProjectSetupChecklist.vue')
 const rows = [
@@ -25,14 +26,14 @@ const nuxtLinkStub = {
     },
   },
 }
-function mount(items = ref(rows), options: { storage?: Storage; permissions?: ReturnType<typeof ref>; pending?: ReturnType<typeof ref>; load?: jest.Mock } = {}) {
+function mount(items = ref(rows), options: { storage?: Storage; permissions?: ReturnType<typeof ref>; pending?: ReturnType<typeof ref>; load?: jest.Mock; slug?: string } = {}) {
   const storage = options.storage ?? { getItem: () => null, setItem: jest.fn() } as unknown as Storage
   const permissions = options.permissions ?? ref({ has: () => true })
   const permissionPending = options.pending ?? ref(false)
   const load = options.load ?? jest.fn(async () => undefined)
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
   return { app: mountSfc(file, {
-    props: { slug: 'pulse' }, components: { NuxtLink: nuxtLinkStub },
+    props: { slug: options.slug ?? 'pulse' }, components: { NuxtLink: nuxtLinkStub },
     globals: { useI18n: () => enI18n(), watch, computed,
       useProjectPermissionsFor: () => ({ permissions, pending: permissionPending }) },
     alias: { '~/composables/usePermissions': { useProjectPermissionsFor: () => ({ permissions, pending: permissionPending }) },
@@ -41,6 +42,9 @@ function mount(items = ref(rows), options: { storage?: Storage; permissions?: Re
 }
 
 describe('ProjectSetupChecklist', () => {
+  test('AC-11: Chinese model setup label is translated', () => {
+    expect(zhLocale.projects.setup.items.model).toBe('模型访问')
+  })
   test('AC-1: renders one row per setup item', () => {
     const { app } = mount(); expect(app.one('[data-testid="project-setup-checklist"]')).toBeDefined()
     expect(app.find('[data-testid="project-setup-item-repos"]')).toHaveLength(1)
@@ -57,6 +61,21 @@ describe('ProjectSetupChecklist', () => {
     expect(link).toBeDefined()
     if (!link) throw new Error('Expected the repos row action')
     expect(app.textOf(link)).toBe('Set up')
+    app.unmount()
+  })
+  test('AC-8: undone model links to project provider keys', () => {
+    const { app } = mount(ref([{ key: 'model', done: false }]), { slug: 'acme' })
+    expect(app.find('a').some(a => a.props.href === '/acme/settings?tab=provider-keys')).toBe(true)
+    app.unmount()
+  })
+  test('AC-9: undone model displays the model access hint', () => {
+    const { app } = mount(ref([{ key: 'model', done: false }]), { slug: 'acme' })
+    expect(app.text()).toContain('A runner needs a working model login, or a koda key and the vault enabled.')
+    app.unmount()
+  })
+  test('AC-12: adding model preserves the repositories destination', () => {
+    const { app } = mount(ref([{ key: 'repos', done: false }, { key: 'model', done: false }]), { slug: 'acme' })
+    expect(app.find('a').some(a => a.props.href === '/acme/repos')).toBe(true)
     app.unmount()
   })
   test('AC-5: unfinished runner shows hint without a link', () => {

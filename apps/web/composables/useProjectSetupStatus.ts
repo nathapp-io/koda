@@ -2,7 +2,7 @@ import { ref, watch } from 'vue'
 import type { Ref } from 'vue'
 import { apiPath } from '~/lib/api-path'
 
-export type SetupItemKey = 'repos' | 'agents' | 'runner' | 'knowledge'
+export type SetupItemKey = 'repos' | 'agents' | 'runner' | 'model' | 'knowledge'
 export interface SetupItem {
   key: SetupItemKey
   done: boolean
@@ -13,6 +13,7 @@ interface MembersPage { total?: number }
 interface Runner { enabled?: boolean; online?: boolean }
 interface KnowledgeRepo { status?: string }
 interface KnowledgeState { enabled?: boolean; repos?: KnowledgeRepo[] }
+interface ModelProvidersState { modelAvailable?: boolean }
 
 /** How many runners a setup read asks for at a time (the API's page size), and how many pages it walks. */
 const RUNNER_PAGE_SIZE = 100
@@ -78,6 +79,12 @@ export function useProjectSetupStatus(
           .catch(() => null))
       }
 
+      if (can('project.credential.read')) {
+        reads.push($api.get<ModelProvidersState>(apiPath`/projects/${requestedSlug}/fleet/model-providers`)
+          .then((response) => ({ key: 'model' as const, done: response.modelAvailable === true }))
+          .catch(() => null))
+      }
+
       if (can('fleet.knowledge.read')) {
         reads.push($api.get<KnowledgeState>(apiPath`/projects/${requestedSlug}/knowledge/repos`).then((response) => {
           const repos = response.repos ?? []
@@ -89,7 +96,7 @@ export function useProjectSetupStatus(
       const results = await Promise.all(reads)
       if (generation !== loadGeneration || slug() !== requestedSlug || slugRevision !== requestedRevision) return
       const byKey = new Map(results.filter((item): item is SetupItem => item !== null).map((item) => [item.key, item]))
-      items.value = (['repos', 'agents', 'runner', 'knowledge'] as const)
+      items.value = (['repos', 'agents', 'runner', 'model', 'knowledge'] as const)
         .flatMap((key) => {
           const item = byKey.get(key)
           return item ? [item] : []
