@@ -11,7 +11,7 @@ const wait = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(reso
 const settle = (): Promise<void> => wait(350)
 
 const run = (id: string, over: Partial<TicketFleetJobDto> = {}): TicketFleetJobDto => ({
-  id, command: 'RUN', feature: `feat-${id}`, state: 'COMPLETED', stateReason: null, escalationReason: null,
+  id, command: 'RUN', repoId: 'repo-1', threadId: null, feature: `feat-${id}`, state: 'COMPLETED', stateReason: null, escalationReason: null,
   resultBranch: null, resultSha: null, resultPrUrl: null, costUsd: '0.4200',
   queuedAt: '2026-10-07T00:00:00.000Z', finishedAt: '2026-10-07T00:10:00.000Z', ...over,
 })
