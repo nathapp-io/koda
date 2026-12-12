@@ -275,8 +275,6 @@ describe('US-006 project agent roster page', () => {
   /** The header cells the table renders without the retired Roles column (Permissions P1 US-011). */
   const headers = (m: PageHandle): string[] =>
     m.app.find('[data-stub="th"]').map(cell => m.app.textOf(cell))
-  const columns = (): string[] => ['name', 'slug', 'capabilities', 'status', 'openTickets'].map(key => enI18n().t(`agents.columns.${key}`))
-
   test('AC-3: the scoping-off note is not rendered', async () => {
     const m = mountPage({ rosterResponse: makeRoster({ items: [item] }) })
     await m.settle()
@@ -306,7 +304,7 @@ describe('US-006 project agent roster page', () => {
     expect(m.app.textOf(m.rows()[0])).toContain('Paused')
     const accessLink = m.app.find('[data-stub="nuxt-link"]').find(link => link.props.to === '/acme/settings?tab=members')
     expect(accessLink).toBeDefined()
-    expect(m.app.textOf(accessLink!)).toBe('Project access is managed in Settings → Members')
+    if (accessLink) expect(m.app.textOf(accessLink)).toBe('Project access is managed in Settings → Members')
   })
 
   test('AC-2: agent.update does not enable any roster mutation controls', async () => {
