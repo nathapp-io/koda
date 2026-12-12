@@ -3,7 +3,7 @@
   "feature": "agent-accounts",
   "branchName": "feat/agent-accounts",
   "createdAt": "2026-12-12T03:13:43.568Z",
-  "updatedAt": "2026-12-12T04:19:45.266Z",
+  "updatedAt": "2026-12-12T04:53:06.553Z",
   "userStories": [
     {
       "id": "US-001",
@@ -360,14 +360,17 @@
         "US-003",
         "US-004"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Stateful multi-step form integrates permissions, role grants, partial loading failures and approval/credential outcomes; security-sensitive access setup requires strict three-session TDD."
+        "reasoning": "Stateful multi-step form integrates permissions, role grants, partial loading failures and approval/credential outcomes; security-sensitive access setup requires strict three-session TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/web/components/CreateAgentDialog.vue",
@@ -434,7 +437,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "3a1871ad9aa4405d3fdf0eb2311bef1da3cd9106"
     },
     {
       "id": "US-006",
