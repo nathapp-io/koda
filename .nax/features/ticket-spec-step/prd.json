@@ -3,7 +3,7 @@
   "feature": "ticket-spec-step",
   "branchName": "feat/ticket-spec-step",
   "createdAt": "2026-12-12T12:49:51.421Z",
-  "updatedAt": "2026-12-12T14:26:03.882Z",
+  "updatedAt": "2026-12-12T14:32:58.172Z",
   "userStories": [
     {
       "id": "US-001",
@@ -594,14 +594,17 @@
       "dependencies": [
         "US-006"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "This wires an upstream-tested composable into one existing page, adds the specified watcher/refetch hook and removes an old prop/key without creating new infrastructure; medium reflects that bounded integration, while per-step permission checks require security-isolated TDD."
+        "reasoning": "This wires an upstream-tested composable into one existing page, adds the specified watcher/refetch hook and removes an old prop/key without creating new infrastructure; medium reflects that bounded integration, while per-step permission checks require security-isolated TDD.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/[project]/tickets/[ref].vue",
@@ -645,7 +648,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "bbe0f3f879c63888c60bc1952651019d76ea4368"
     },
     {
       "id": "US-008",
