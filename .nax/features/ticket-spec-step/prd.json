@@ -3,7 +3,7 @@
   "feature": "ticket-spec-step",
   "branchName": "feat/ticket-spec-step",
   "createdAt": "2026-12-12T12:49:51.421Z",
-  "updatedAt": "2026-12-12T14:20:09.324Z",
+  "updatedAt": "2026-12-12T14:26:03.882Z",
   "userStories": [
     {
       "id": "US-001",
@@ -517,14 +517,17 @@
       "dependencies": [
         "US-005"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "The loader reuses TicketFleetRuns' existing sequence-number pattern, with two conditional reads and an additive header prop rather than a new concurrency abstraction; medium is sufficient, while permission-controlled read gating retains the security-required isolated TDD strategy."
+        "reasoning": "The loader reuses TicketFleetRuns' existing sequence-number pattern, with two conditional reads and an additive header prop rather than a new concurrency abstraction; medium is sufficient, while permission-controlled read gating retains the security-required isolated TDD strategy.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/lib/ticket-next-step.ts",
@@ -560,7 +563,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "a3593f30d4e765598632542221311856ea49f285"
     },
     {
       "id": "US-007",
