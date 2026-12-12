@@ -18,6 +18,14 @@ export const PROVIDER_CREDENTIAL_KEY_MIN_LENGTH = 16
 export const PROVIDER_CREDENTIAL_KEY_MAX_LENGTH = 8192
 export const NO_WHITESPACE_PATTERN = /^\S+$/
 
+export const TOOL_SEARCH_PROVIDERS = ['tavily', 'brave', 'exa', 'searxng'] as const
+
+const toolSearchProviders: ReadonlySet<string> = new Set(TOOL_SEARCH_PROVIDERS)
+
+export function isToolProvider(providerId: string): boolean {
+  return providerId.startsWith('mcp-') || toolSearchProviders.has(providerId)
+}
+
 /** What the schemas need from `useI18n()`: a translated message for a key. */
 export type Translate = (key: string) => string
 
