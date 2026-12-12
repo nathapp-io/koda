@@ -13,7 +13,8 @@ export function paletteMatches(searchText: string, query: string): boolean {
   const text = searchText.toLowerCase()
   return words.every((word) => {
     if (text.includes(word)) return true
-    // "agents" -> "agent", "projects" -> "project"; short words stay exact so "as" is not "a".
-    return word.length > 2 && word.endsWith('s') && text.includes(word.slice(0, -1))
+    if (word.length <= 2 || !word.endsWith('s')) return false
+    // Match the singular as a whole word so "PRs" finds "PR" but not "Project".
+    return text.split(/[^\p{L}\p{M}\p{N}_]+/u).includes(word.slice(0, -1))
   })
 }

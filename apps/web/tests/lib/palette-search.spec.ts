@@ -22,6 +22,14 @@ describe('paletteMatches', () => {
     expect(paletteMatches('Project tickets', 'tickets')).toBe(true)
   })
 
+  test('only the plural fallback requires a whole word', () => {
+    expect(paletteMatches('Acme Project', 'PRs')).toBe(false)
+    expect(paletteMatches('Subagent', 'agents')).toBe(false)
+    expect(paletteMatches('Acme Project', 'pr')).toBe(true)
+    expect(paletteMatches('Review (PR)', 'PRs')).toBe(true)
+    expect(paletteMatches('Agent accounts', 'agents')).toBe(true)
+  })
+
   test('AC-4: every word of the query must match', () => {
     expect(paletteMatches(agents(), 'agent accounts')).toBe(true)
     expect(paletteMatches(agents(), 'agents acme')).toBe(true)
