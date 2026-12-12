@@ -3,7 +3,7 @@
   "feature": "ticket-spec-step",
   "branchName": "feat/ticket-spec-step",
   "createdAt": "2026-12-12T12:49:51.421Z",
-  "updatedAt": "2026-12-12T13:53:28.793Z",
+  "updatedAt": "2026-12-12T13:59:41.358Z",
   "userStories": [
     {
       "id": "US-001",
@@ -277,14 +277,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Small standard extension to two production files, but carrying a permission-bearing principal into workflow effects and approval execution is security-critical. Unit tests assert exact dispatch shapes and route-to-service sixth-argument seams without changing unlinked behavior."
+        "reasoning": "Small standard extension to two production files, but carrying a permission-bearing principal into workflow effects and approval execution is security-critical. Unit tests assert exact dispatch shapes and route-to-service sixth-argument seams without changing unlinked behavior.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/threads/threads.service.ts",
@@ -319,7 +322,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "a390b0093a8a479e0e5b2c85afa782fb8b192668"
     },
     {
       "id": "US-004",
