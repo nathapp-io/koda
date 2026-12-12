@@ -352,15 +352,18 @@ describe('US-003 account row columns', () => {
     expect(withRoles.app.textOf(byId(withRoles.app, 'agent-header-row'))).toBe('NameSlugProjectsRolesStatusLast usedActions')
   })
 
-  test('AC-2: project names render as badges; AC-3: all-projects copy; AC-4: empty-project copy', async () => {
+  test('AC-2: project names render as one badge each; AC-3: all-projects copy; AC-4: empty-project copy', async () => {
     const records = [
       agent('a1', { projects: [{ name: 'Web' }, { name: 'Api' }] }),
       agent('a2', { allProjects: true }),
       agent('a3'),
     ]
     const m = await mountPage({ api: { get: jest.fn(async (path: string) => path === '/agents' ? records : path === '/roles' ? [...ROLES] : bindingsPage()) } })
-    expect(m.app.textOf(byId(m.app, 'agent-projects-cell', rowFor(m.app, 'a1')))).toContain('Web')
-    expect(m.app.textOf(byId(m.app, 'agent-projects-cell', rowFor(m.app, 'a1')))).toContain('Api')
+    // One badge per project — not plain text, not one combined badge: the cell renders the list.
+    const projectsCell = byId(m.app, 'agent-projects-cell', rowFor(m.app, 'a1'))
+    const badges = m.app.find('[data-stub="badge"]', projectsCell)
+    expect(badges).toHaveLength(2)
+    expect(badges.map((badge) => m.app.textOf(badge))).toEqual(['Web', 'Api'])
     expect(m.app.textOf(byId(m.app, 'agent-projects-cell', rowFor(m.app, 'a2')))).toBe('All projects')
     expect(m.app.textOf(byId(m.app, 'agent-projects-cell', rowFor(m.app, 'a3')))).toBe('No projects')
   })
@@ -624,6 +627,64 @@ describe('AC-6: a refused binding write', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // Fix round 1
 // ─────────────────────────────────────────────────────────────────────────────
+
+describe('a role change re-reads the account reach', () => {
+  /**
+   * A PROJECT-scope binding with `projectId` null applies in every project, so granting or removing
+   * one moves `allProjects` — and with it the Projects cell. The dialog's `changed` must therefore
+   * refresh the account listing as well as the role data, or the cell keeps the reach it had before
+   * the write until the admin navigates away and back.
+   */
+  test('adding then removing an all-projects binding updates the Projects cell in place', async () => {
+    let allProjects = false
+    let records: RoleBinding[] = [binding('b1')]
+    const cellOf = (id: string) => m.app.textOf(byId(m.app, 'agent-projects-cell', rowFor(m.app, id)))
+
+    const m = await mountPage({
+      keys: ROLE_MANAGER_KEYS,
+      api: {
+        get: jest.fn(async (path: string) => {
+          if (path === '/agents') return [{ ...agent('a1'), allProjects }]
+          if (path === '/roles') return [...ROLES]
+          if (path === '/role-bindings') return bindingsPage(records)
+          throw new Error(`unexpected GET ${path}`)
+        }),
+        // The write answers the binding it created; the next /agents read already sees its effect.
+        post: jest.fn(async () => {
+          records = [...records, binding('b2', { roleId: DEVELOPER.id, roleKey: DEVELOPER.key })]
+          allProjects = true
+          return records[records.length - 1]
+        }),
+        delete: jest.fn(async () => {
+          records = [binding('b1')]
+          allProjects = false
+          return undefined
+        }),
+      },
+    })
+
+    expect(cellOf('a1')).toBe('No projects')
+
+    // Grant the project-scoped role with no project: it applies everywhere.
+    call(byId(m.app, 'agent-edit-roles', rowFor(m.app, 'a1')), 'onClick')
+    await settle()
+    call(byId(m.app, 'binding-role-select'), 'onChange', { target: { value: DEVELOPER.key } })
+    await settle()
+    call(byId(m.app, 'binding-add'), 'onClick')
+    await settle()
+
+    expect(cellOf('a1')).toBe('All projects')
+
+    // Remove it again: the same refresh has to bring the cell back.
+    const developerChip = allById(m.app, 'binding-chip', byId(m.app, 'principal-roles-body'))
+      .find((chip) => chip.props['data-role'] === DEVELOPER.key) as FakeNode
+    expect(developerChip).toBeDefined()
+    call(byId(m.app, 'binding-remove', developerChip), 'onClick')
+    await settle()
+
+    expect(cellOf('a1')).toBe('No projects')
+  })
+})
 
 describe('F1: a created agent shows the baseline binding the API granted', () => {
   test('creating reloads the bindings, so the new row carries the agent role', async () => {

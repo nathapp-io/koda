@@ -227,6 +227,16 @@ async function changeStatus(agent: Agent, newStatus: 'ACTIVE' | 'PAUSED') {
 }
 
 /**
+ * A role change also rewrites which projects the account reaches: a PROJECT-scope binding with
+ * `projectId` null applies in every project (`allProjects`), and binding or removing one moves the
+ * Projects cell without touching the roles column. So the account listing is re-read with the role
+ * data — otherwise the cell keeps claiming the reach it had before the write.
+ */
+async function handleRolesChanged() {
+  await Promise.all([reloadRoleData(), refresh()])
+}
+
+/**
  * US-012 (fix round 1, F1): `POST /agents` also binds the agent's baseline role
  * (`MembershipService.bindBaseline` — the global `agent` role) inside the create transaction, so the
  * binding listing has to be re-read too. Without it the new row would claim "No roles" and its
@@ -352,7 +362,7 @@ async function handleAgentCreated() {
       :roles="roles"
       :load-error="roleColumnError"
       :blocked="roleDataBlocked"
-      @changed="reloadRoleData"
+      @changed="handleRolesChanged"
     />
 
     <RotateKeyDialog

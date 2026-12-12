@@ -92,11 +92,24 @@ export class PrismaAgentRepository {
       );
     }
 
+    // Invert the bindings once (project → the agents bound to it) so distributing the project rows
+    // costs one pass over the name-ordered list instead of scanning that whole list once per agent.
+    const agentsByProject = new Map<string, string[]>();
     for (const [agentId, bound] of boundProjectIds) {
-      const entry = access.get(agentId);
-      if (!entry) continue;
-      // `projects` is already name-ordered, so filtering preserves that order per agent.
-      entry.projects = projects.filter((project) => bound.has(project.id));
+      for (const projectId of bound) {
+        const owners = agentsByProject.get(projectId);
+        if (owners) owners.push(agentId);
+        else agentsByProject.set(projectId, [agentId]);
+      }
+    }
+
+    for (const project of projects) {
+      const owners = agentsByProject.get(project.id);
+      if (!owners) continue;
+      for (const agentId of owners) {
+        // `projects` is walked in name order, so each agent's list keeps that order.
+        access.get(agentId)?.projects.push({ id: project.id, slug: project.slug, name: project.name });
+      }
     }
     return access;
   }

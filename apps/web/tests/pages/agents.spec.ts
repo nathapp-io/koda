@@ -53,6 +53,8 @@ interface MountOptions {
   agentsResponse?: Array<{ slug: string; name: string; status: string }>
   role?: 'ADMIN' | 'MEMBER'
   globalAdmin?: boolean
+  /** The project the page is mounted on — the route param the page reads its roster with. */
+  slug?: string
   /** The global key set `useGlobalPermissions` answers; the status select needs `agent.update`. */
   globalKeys?: string[]
   rejectAdd?: Error
@@ -129,6 +131,7 @@ function mountPage(options: MountOptions = {}): PageHandle {
   ;(globalThis as { confirm?: unknown }).confirm = confirm
   const rosterResponse = options.rosterResponse ?? makeRoster()
   const agentsResponse = options.agentsResponse ?? []
+  const slug = options.slug ?? 'acme'
 
   const api = {
     get: jest.fn(async (path: string) => {
@@ -136,10 +139,10 @@ function mountPage(options: MountOptions = {}): PageHandle {
       if (path === '/agents') {
         return agentsResponse
       }
-      if (path === '/projects/acme/members') {
+      if (path === `/projects/${slug}/members`) {
         return { canManage: options.role === 'ADMIN' || options.globalAdmin === true, viewerRole: options.role ?? null }
       }
-      if (path === '/projects/acme/agents') {
+      if (path === `/projects/${slug}/agents`) {
         if (options.rejectRoster) throw options.rejectRoster
         return rosterResponse
       }
@@ -174,7 +177,9 @@ function mountPage(options: MountOptions = {}): PageHandle {
       useAppToast: () => toast,
       useApi: () => ({ $api: api }),
       extractApiError,
-      useProjectAgents: () => useProjectAgents('acme'),
+      // The page imports `useProjectAgents` itself, so this auto-import is only a fallback: the slug
+      // both paths read is the route param below, and the stub forwards whatever it is handed.
+      useProjectAgents: (pageSlug: string) => useProjectAgents(pageSlug),
       useProjectViewerRole: () => ({
         data: ref({ canManage: options.role === 'ADMIN' || options.globalAdmin === true, viewerRole: options.role ?? null }),
         pending: ref(false),
@@ -189,7 +194,7 @@ function mountPage(options: MountOptions = {}): PageHandle {
       }),
       // Permissions P1 US-007: the per-agent status menu is gated by the GLOBAL `agent.update` key.
       useGlobalPermissions: () => globalPermissionsStub(options.globalKeys ?? ['agent.update']),
-      useRoute: () => ({ params: { project: 'acme' }, path: '/acme/agents' }),
+      useRoute: () => ({ params: { project: slug }, path: `/${slug}/agents` }),
       definePageMeta: () => undefined,
     },
   })
@@ -317,16 +322,19 @@ describe('US-006 project agent roster page', () => {
   })
 
   test('AC-10: a rejected initial roster load renders ErrorState and retries the request', async () => {
-    const m = mountPage({ rejectRoster: new Error('roster unavailable') })
+    // Mounted on `web`, not the harness default: the route param must be what both reads target.
+    const m = mountPage({ slug: 'web', rejectRoster: new Error('roster unavailable') })
     await m.settle()
     const errorState = m.app.find('[data-stub="error-state"]')[0]
     expect(errorState).toBeDefined()
-    expect(m.calls.filter(call => call.method === 'GET' && call.url === '/projects/acme/agents')).toHaveLength(1)
+    const rosterReads = (): FetchCall[] =>
+      m.calls.filter(call => call.method === 'GET' && call.url === '/projects/web/agents')
+    expect(rosterReads()).toHaveLength(1)
     const retry = errorState?.props.onRetry
     expect(retry).toBeDefined()
     if (typeof retry === 'function') (retry as () => void)()
     await m.settle()
-    expect(m.calls.filter(call => call.method === 'GET' && call.url === '/projects/acme/agents')).toHaveLength(2)
+    expect(rosterReads()).toHaveLength(2)
   })
 
   test('AC10: an empty roster renders the "No agents on this project yet." empty state', async () => {

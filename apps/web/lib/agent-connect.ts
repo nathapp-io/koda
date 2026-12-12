@@ -14,7 +14,10 @@ export function connectSnippets(origin: string, apiKey: string): ConnectSnippets
       'bearer_token_env_var = "KODA_API_KEY"',
     ].join('\n'),
     cli: [
-      `export KODA_API_URL=${base}/api`,
+      // The bare origin, not `<origin>/api`: the CLI's generated request paths already start with
+      // `/api`, and `KODA_API_URL` becomes the client's `baseUrl`, so a `/api` suffix here would
+      // send every command to `/api/api/...`.
+      `export KODA_API_URL=${base}`,
       `export KODA_API_KEY=${apiKey}`,
     ].join('\n'),
   }

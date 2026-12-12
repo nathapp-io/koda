@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { useProjectAgents } from '~/composables/useProjectAgents'
 import { TICKET_CHIP_CLASS, TICKET_DOT_CLASS } from '~/lib/ticket-chips'
-import { formatDateTime } from '~/lib/format-date-time'
+import { useLocalDates } from '~/lib/local-dates'
 
 definePageMeta({ layout: 'default' })
 
 const route = useRoute()
 const slug = route.params.project as string
-const { t, locale } = useI18n()
+const i18n = useI18n()
+const { t } = i18n
+/** Dates render in the reader's zone and language; the shared boundary keeps every page off the raw zone. */
+const dates = useLocalDates(i18n)
 const agents = useProjectAgents(slug)
 const pending = agents.pending
 const error = agents.error
@@ -41,7 +44,7 @@ function agentStatusDot(status: string) { return AGENT_STATUS_DOT[status] ?? 'bg
         <TableCell>{{ agent.slug }}</TableCell>
         <TableCell><span :class="TICKET_CHIP_CLASS"><span :class="[TICKET_DOT_CLASS, agentStatusDot(agent.status)]" aria-hidden="true"></span>{{ t(`agents.status.${agent.status}`) }}</span></TableCell>
         <TableCell><span class="text-sm tabular-nums">{{ agent.openTicketCount }}</span></TableCell>
-        <TableCell>{{ agent.lastUsedAt ? formatDateTime(agent.lastUsedAt, locale) : t('agents.neverUsed') }}</TableCell>
+        <TableCell>{{ agent.lastUsedAt ? dates.dateTime(agent.lastUsedAt) : t('agents.neverUsed') }}</TableCell>
       </TableRow></TableBody>
     </Table>
   </div>

@@ -1,5 +1,5 @@
 <template>
-  <Dialog :open="open" @update:open="$emit('update:open', $event)">
+  <Dialog :open="open" @update:open="requestClose">
     <DialogContent class="sm:max-w-[500px]">
       <DialogHeader>
         <DialogTitle>{{ t('agents.create.title') }}</DialogTitle>
@@ -78,7 +78,7 @@
         </template>
 
         <div class="flex justify-end gap-2">
-          <Button type="button" variant="outline" @click="$emit('update:open', false)">
+          <Button type="button" variant="outline" :disabled="creating" data-testid="create-agent-cancel" @click="requestClose(false)">
             {{ t('common.cancel') }}
           </Button>
           <Button v-if="step === 'projects'" type="button" variant="outline" data-testid="create-agent-back" @click="step = 'name'">
@@ -222,6 +222,18 @@ const agentSlug = ref<string | null>(null)
 const grantResults = ref<GrantResult[]>([])
 /** Which snippet's Copy ran last, so each block's button reports its own copy. */
 const copiedSnippet = ref<SnippetId | null>(null)
+/**
+ * True while `create` and its role grants are outstanding. The dialog cannot be dismissed in that
+ * window: the answer carries a key that is shown once, and a reset would either lose it or — worse —
+ * let the old answer land on a newer attempt. `requestClose` refuses the close instead.
+ */
+const creating = ref(false)
+/**
+ * The attempt the outstanding `create` belongs to. Every submission and every reset bumps it, so an
+ * answer that lands after its attempt was abandoned (the parent closed the dialog, a later attempt
+ * started) is dropped rather than writing a stale key, slug or step over the current attempt.
+ */
+let attempt = 0
 
 // Track if slug was manually edited (to preserve user changes).
 //
@@ -263,11 +275,12 @@ const grants = computed<AgentGrant[]>(() => (Array.isArray(values.grants) ? valu
 const canCheckSignIn = computed(() => permissions.value.has('agent.read'))
 
 /**
- * The account the check polls — only while its key is on screen, so an earlier account is never
- * polled from a later step or a reopened dialog, and a missing key polls nothing at all.
+ * The account the check polls — only while its key is on screen and the dialog is open, so an
+ * earlier account is never polled from a later step, a closed dialog or a reopened one, and a
+ * missing key polls nothing at all.
  */
 const pollSlug = computed<string | null>(() =>
-  (step.value === 'key' && canCheckSignIn.value ? agentSlug.value : null))
+  (props.open && step.value === 'key' && canCheckSignIn.value ? agentSlug.value : null))
 
 const { state: signInState, restart: restartSignIn, stop: stopSignIn } = useFirstSignIn(pollSlug)
 
@@ -342,6 +355,10 @@ watch(() => props.open, (isOpen) => {
 function resetStep() {
   // The check belongs to one created account: closing the dialog disposes its timer as well.
   stopSignIn()
+  // Any write still open belongs to an attempt that no longer exists: bumping the generation drops
+  // its answer, and clearing the flag lets the next attempt run (and the dialog close).
+  attempt += 1
+  creating.value = false
   step.value = 'name'
   apiKey.value = null
   agentSlug.value = null
@@ -427,13 +444,29 @@ watch([canGrantProjects, step], ([allowed, current]) => {
 
 const { create } = createAgent
 
+/**
+ * Closing the dialog is refused while a create is outstanding: its answer carries the one-time key,
+ * and the reset that follows a close would discard it (and a later reopen would let the old answer
+ * land on the new attempt). A parent that closes the dialog anyway is handled by `attempt` below.
+ */
+function requestClose(next: boolean): void {
+  if (!next && creating.value) return
+  emit('update:open', next)
+}
+
 async function createAccount(name: string, slug: string): Promise<void> {
+  const current = ++attempt
+  const isCurrent = (): boolean => current === attempt
+  creating.value = true
   try {
     const outcome = await create({
       name,
       slug,
       grants: grants.value.map(({ projectId, roleKey }) => ({ projectId, roleKey })),
     })
+    // The attempt was abandoned while the write was open: its key belongs to no visible attempt and
+    // must neither fill the Key step nor restart the sign-in check.
+    if (!isCurrent()) return
     if (outcome.kind === 'pending') {
       pendingOutcome.value = true
       return
@@ -445,20 +478,26 @@ async function createAccount(name: string, slug: string): Promise<void> {
     toast.success(t('agents.toast.created'))
   }
   catch (err: unknown) {
+    if (!isCurrent()) return
     // The API owns the rules (who may create an account, slug uniqueness); the dialog stays on
     // Projects so the caller can correct it and retry.
     toast.error(extractApiError(err))
+  }
+  finally {
+    // Only the attempt that owns the flag clears it: a newer attempt has already set it again.
+    if (isCurrent()) creating.value = false
   }
 }
 
 const onSubmit = handleSubmit(async (formValues) => {
   // Next advances a step (the watch above reads the listings when Projects opens); Create is the
-  // one write, and only from the Projects step.
+  // one write, and only from the Projects step. A second submit while the first is outstanding
+  // would create a second account, so it is ignored.
   if (step.value === 'name') {
     step.value = 'projects'
     return
   }
-  if (step.value !== 'projects') return
+  if (step.value !== 'projects' || creating.value) return
   await createAccount(formValues.name, formValues.slug)
 })
 

@@ -31,9 +31,12 @@ describe('US-012 AC1: refresh() and the binding reload follow the edit dialogs',
     expect(source).not.toContain('EditAgentCapabilitiesDialog')
   })
 
-  test('the roles dialog answers `changed`, which reloads both listings', () => {
+  test('the roles dialog answers `changed`, which reloads both listings and the account rows', () => {
     const source = readFileSync(pagePath, 'utf-8')
-    expect(source).toMatch(/<PrincipalRolesDialog[\s\S]{0,600}@changed="reloadRoleData"/)
+    expect(source).toMatch(/<PrincipalRolesDialog[\s\S]{0,600}@changed="handleRolesChanged"/)
+    // A role change can grant or withdraw a PROJECT-scope binding that applies in every project, so
+    // the Projects cell is stale unless the account listing is re-read too.
+    expect(source).toMatch(/function\s+handleRolesChanged[\s\S]{0,200}reloadRoleData[\s\S]{0,120}refresh/)
   })
 
   test('the create dialog answers `created`, which refreshes and reloads the listings', () => {

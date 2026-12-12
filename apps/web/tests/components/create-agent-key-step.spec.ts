@@ -287,7 +287,8 @@ describe('AC-1: the Key step shows the Claude Code, Codex and CLI snippets', () 
       'bearer_token_env_var = "KODA_API_KEY"',
     ])
     expect(snippetText(m.app, 'cli').split('\n')).toEqual([
-      `export KODA_API_URL=${ORIGIN}/api`,
+      // The bare origin: the CLI's generated paths already start with /api.
+      `export KODA_API_URL=${ORIGIN}`,
       `export KODA_API_KEY=${API_KEY}`,
     ])
   })
@@ -515,5 +516,120 @@ describe('AC-13: Done closes the dialog and stops the poll', () => {
     await tick(FIRST_SIGN_IN_POLL_MS * 6)
 
     expect(agentReads(m.api)).toEqual(['/agents/bot'])
+  })
+})
+
+// ──────────────────────────────────────────────────────────────────────────────
+// An outstanding create: the one-time key decides who may dismiss or re-attempt
+// ──────────────────────────────────────────────────────────────────────────────
+
+/** A `create` whose answer the test chooses when to deliver, so "still outstanding" is reachable. */
+function deferredCreate() {
+  const queue: Array<{ resolve: (value: unknown) => void }> = []
+  const create = jest.fn(() => new Promise((resolve) => { queue.push({ resolve }) }))
+  return { create, queue }
+}
+
+/** Name → Next: the Projects step, where Create is the only write left. */
+async function reachProjectsStep(m: Mount): Promise<void> {
+  const inputs = m.app.find('input', form(m.app))
+  call(inputs[0] as FakeNode, 'onInput', { target: { value: 'Bot' } })
+  call(inputs[1] as FakeNode, 'onInput', { target: { value: 'bot' } })
+  await flush()
+  await submit(m.app)
+  expect(form(m.app).props['data-step']).toBe('projects')
+}
+
+/**
+ * Submits without waiting for the call to settle: with a deferred `create` the write is still
+ * outstanding, which is exactly the state these cases assert from.
+ */
+async function startSubmit(m: Mount): Promise<void> {
+  void (form(m.app).props.onSubmit as (event: Event) => Promise<void>)(
+    { preventDefault: () => undefined } as unknown as Event).catch(() => undefined)
+  await flush()
+}
+
+/** The Dialog's own close request — Escape, the overlay, a close button. */
+function requestDialogClose(app: Mounted, open: boolean): void {
+  const dialog = app.one('[data-stub="dialog"]') as FakeNode
+  const handler = dialog.props['onUpdate:open'] as (value: boolean) => void
+  handler(open)
+}
+
+describe('an outstanding create owns the dialog until its key is shown', () => {
+  test('Cancel cannot dismiss it while the create is open, and the key still arrives', async () => {
+    const { create, queue } = deferredCreate()
+    const m = mountDialog({ keys: AGENT_READ, create })
+    await reachProjectsStep(m)
+
+    await startSubmit(m)
+    expect(create).toHaveBeenCalledTimes(1)
+
+    // Both exits are refused: the Cancel button reports it, and a close request is dropped.
+    expect(byId(m.app, 'create-agent-cancel').props.disabled).toBe(true)
+    call(byId(m.app, 'create-agent-cancel'), 'onClick')
+    requestDialogClose(m.app, false)
+    await flush()
+    expect(m.app.emitted('update:open')).toEqual([])
+
+    queue[0].resolve(createdAnswer())
+    await flush()
+
+    // The dialog is still open, on the Key step, with the key the answer carried.
+    expect(byId(m.app, 'create-agent-api-key').props.value).toBe(API_KEY)
+    expect(m.app.emitted('update:open')).toEqual([])
+  })
+
+  test('a close the parent forces anyway drops the late answer and starts no poll', async () => {
+    const { create, queue } = deferredCreate()
+    const m = mountDialog({ keys: AGENT_READ, create })
+    await reachProjectsStep(m)
+    await startSubmit(m)
+
+    // The page can still close the dialog itself (prop-driven): the attempt is abandoned.
+    m.app.setProps({ open: false })
+    await flush()
+    queue[0].resolve(createdAnswer())
+    await flush()
+
+    expect(allById(m.app, 'create-agent-key-step')).toHaveLength(0)
+    expect(allById(m.app, 'create-agent-api-key')).toHaveLength(0)
+
+    // Reopened, nothing polls the abandoned account's slug even after the first interval.
+    m.app.setProps({ open: true })
+    await flush()
+    await tick(FIRST_SIGN_IN_POLL_MS * 3)
+
+    expect(agentReads(m.api)).toEqual([])
+  })
+
+  test('an old answer cannot overwrite the key a newer attempt returned', async () => {
+    const { create, queue } = deferredCreate()
+    const m = mountDialog({ keys: AGENT_READ, create })
+    await reachProjectsStep(m)
+    await startSubmit(m)
+
+    // Attempt 1 is abandoned by a forced close, then attempt 2 runs to a created answer.
+    m.app.setProps({ open: false })
+    await flush()
+    m.app.setProps({ open: true })
+    await flush()
+    await reachProjectsStep(m)
+    await startSubmit(m)
+    expect(create).toHaveBeenCalledTimes(2)
+    queue[1].resolve({ ...createdAnswer(), apiKey: 'koda_key_new', agent: { id: 'a2', slug: 'bot2', name: 'Bot 2' } })
+    await flush()
+    expect(byId(m.app, 'create-agent-api-key').props.value).toBe('koda_key_new')
+
+    // The old attempt answers last: its key and slug belong to no visible attempt.
+    queue[0].resolve(createdAnswer())
+    await flush()
+
+    expect(byId(m.app, 'create-agent-api-key').props.value).toBe('koda_key_new')
+    await tick(FIRST_SIGN_IN_POLL_MS)
+
+    // Only the newer account is polled.
+    expect(agentReads(m.api)).toEqual(['/agents/bot2'])
   })
 })

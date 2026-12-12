@@ -240,6 +240,25 @@ describe('PrismaAgentRepository.findProjectAccess (US-002)', () => {
     expect(access.get('a2')).toEqual({ projects: [], allProjects: false });
   });
 
+  it('gives each agent only its own projects, in the order the project query answered', async () => {
+    bindingFindMany.mockResolvedValue([
+      { principalId: 'a1', projectId: 'p2' },
+      { principalId: 'a1', projectId: 'p1' },
+      { principalId: 'a2', projectId: 'p2' },
+    ]);
+    // The query orders by name; the distribution must not reorder or leak rows across agents.
+    projectFindMany.mockResolvedValue([
+      { id: 'p1', slug: 'api', name: 'Api' },
+      { id: 'p2', slug: 'web', name: 'Web' },
+    ]);
+
+    const access = await repository.findProjectAccess(['a1', 'a2', 'a3']);
+
+    expect(access.get('a1')?.projects.map((project) => project.name)).toEqual(['Api', 'Web']);
+    expect(access.get('a2')?.projects.map((project) => project.name)).toEqual(['Web']);
+    expect(access.get('a3')).toEqual({ projects: [], allProjects: false });
+  });
+
   it('skips the project query when no binding names a project', async () => {
     bindingFindMany.mockResolvedValue([{ principalId: 'a1', projectId: null }]);
 
