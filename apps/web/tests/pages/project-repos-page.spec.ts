@@ -18,8 +18,10 @@ function mountInteractive(options: { get: jest.Mock; route?: { params: { project
   const projectScopes: string[] = []
   const wrap = (tag: string) => ({ setup: (_props: unknown, { slots, attrs }: { slots: Record<string, (() => unknown) | undefined>; attrs: Record<string, unknown> }) => () => Vue.h(tag, attrs, slots.default?.() as never) })
   const app = mountSfc(webFile('pages', '[project]', 'repos.vue'), {
+    alias: { '~/composables/useRepoImports': { useRepoImports: () => ({ imports: Vue.ref([]), load: jest.fn(), create: jest.fn(), update: jest.fn(), sync: jest.fn() }) } },
     globals: {
       useI18n: () => ({ t: (key: string) => key }),
+      useAppToast: () => ({ error: jest.fn() }),
       useRoute: () => route,
       useProjectPermissionsFor: (getSlug: () => string) => {
         Vue.watch(getSlug, (slug) => projectScopes.push(slug), { immediate: true })
@@ -35,9 +37,10 @@ function mountInteractive(options: { get: jest.Mock; route?: { params: { project
       ErrorState: { setup: (_props: unknown, { attrs }: { attrs: Record<string, unknown> }) => () => Vue.h('error-state', { onRetry: attrs.onRetry }) },
       EmptyState: { props: ['message'], setup: (props: { message: string }, { slots }: { slots: Record<string, (() => unknown) | undefined> }) => () => Vue.h('empty-state', [props.message, slots.action?.()] as never) },
       Table: wrap('table'), TableHeader: wrap('thead'), TableBody: wrap('tbody'),
-      TableRow: wrap('tr'), TableHead: wrap('th'), TableCell: wrap('td'),
+      TableRow: wrap('tr'), TableHead: wrap('th'), TableCell: wrap('td'), Switch: 'switch',
       NuxtLink: { props: ['to'], setup: (props: { to: string }, { slots }: { slots: { default?: () => unknown } }) => () => Vue.h('a', { href: props.to }, slots.default?.() as never) },
       FleetAddRepoDialog: { props: ['open', 'projects', 'projectSlug'], setup: (props: { projectSlug: string; open: boolean }, { attrs }: { attrs: Record<string, unknown> }) => () => Vue.h('dialog-stub', { 'data-project-slug': props.projectSlug, 'data-open': String(props.open), onCreated: attrs.onCreated }) },
+      FleetRepoImportDialog: { render: () => null },
     },
   })
   return { app, projectScopes }
@@ -51,8 +54,10 @@ describe('project repositories page', () => {
     ], hasNext: false })
     const wrap = (tag: string) => ({ setup: (_props: unknown, { slots }: { slots: Record<string, (() => unknown) | undefined> }) => () => Vue.h(tag, slots.default?.() as never) })
     const app = mountSfc(webFile('pages', '[project]', 'repos.vue'), {
+      alias: { '~/composables/useRepoImports': { useRepoImports: () => ({ imports: Vue.ref([]), load: jest.fn(), create: jest.fn(), update: jest.fn(), sync: jest.fn() }) } },
       globals: {
         useI18n: () => ({ t: (key: string) => key }),
+        useAppToast: () => ({ error: jest.fn() }),
         useRoute: () => ({ params: { project: 'koda' } }),
         useProjectPermissionsFor: () => ({ permissions: Vue.ref({ has: (key: string) => key === 'fleet.repo.read' }) }),
         useGlobalPermissions: () => ({ permissions: Vue.ref({ has: () => false }) }),
@@ -62,9 +67,9 @@ describe('project repositories page', () => {
         PageHeader: wrap('header'), Button: wrap('button'), LoadingState: 'loading-state',
         ErrorState: 'error-state', EmptyState: wrap('empty-state'),
         Table: wrap('table'), TableHeader: wrap('thead'), TableBody: wrap('tbody'),
-        TableRow: wrap('tr'), TableHead: wrap('th'), TableCell: wrap('td'),
+        TableRow: wrap('tr'), TableHead: wrap('th'), TableCell: wrap('td'), Switch: 'switch',
         NuxtLink: { props: ['to'], setup: (props: { to: string }, { slots }: { slots: { default?: () => unknown } }) => () => Vue.h('a', { href: props.to }, slots.default?.() as never) },
-        FleetAddRepoDialog: { render: () => null },
+        FleetAddRepoDialog: { render: () => null }, FleetRepoImportDialog: { render: () => null },
       },
     })
     await Vue.nextTick()

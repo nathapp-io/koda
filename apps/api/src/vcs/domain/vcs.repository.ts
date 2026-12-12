@@ -1,5 +1,6 @@
 import type { ConnectionRepo } from '../connection-pr-match';
-import type { VcsConnectionDomain, VcsConnectionWithProjectDomain, VcsSyncLogDomain, VcsTicketDomain } from './vcs.domain';
+import type { VcsImportIdentity } from '../external-vcs-id';
+import type { VcsBoundRepoDomain, VcsConnectionDomain, VcsConnectionWithProjectDomain, VcsSyncLogDomain, VcsTicketDomain } from './vcs.domain';
 
 export const VCS_REPOSITORY = Symbol('VCS_REPOSITORY');
 
@@ -58,7 +59,8 @@ export interface CreateVcsConnectionData {
   provider: string;
   repoOwner: string;
   repoName: string;
-  encryptedToken: string;
+  encryptedToken: string | null;
+  fleetRepoId?: string | null;
   syncMode: string;
   allowedAuthors: string;
   pollingIntervalMs: number;
@@ -116,12 +118,26 @@ export interface PrStateWriteOutcome {
 
 export interface IVcsRepository {
   // Ticket + Issue operations
-  findExistingTicketByExternalId(projectId: string, externalVcsId: string): Promise<VcsTicketDomain | null>;
+  /**
+   * The project's ticket for an issue, under the identity the importing record uses (B3).
+   *
+   * Exact identity first. A repo-bound record whose repository is the project's only one for that owner
+   * and name also adopts the unqualified rows (`externalVcsRepo` NULL) that every import wrote before the
+   * identity existed — otherwise binding a record would import its whole history a second time.
+   */
+  findExistingTicketByExternalId(
+    projectId: string,
+    externalVcsId: string,
+    identity?: VcsImportIdentity,
+  ): Promise<VcsTicketDomain | null>;
   /**
    * Review P2 remainder (US-003): the import insert. Null means another import of the same
    * (projectId, externalVcsId) won the race while this call ran outside any transaction — the caller
    * reports `skipped`. Inside an enclosing transaction the violation is rethrown, because that
    * transaction is already aborted.
+   *
+   * B3: the row carries the importing record's repository identity (`externalVcsRepo`, null for a legacy
+   * record), so two repositories that share `owner/name` hold their own ticket for the same issue number.
    *
    * Review-1119 (US-006, B1): `beforeInsert` revalidates the caller's captured target inside this
    * attempt's transaction, so the target cannot change between the check and the write.
@@ -130,6 +146,7 @@ export interface IVcsRepository {
     project: { id: string },
     issue: { number: number; title: string; body: string | null },
     externalVcsId: string,
+    externalVcsRepo: string | null,
     onCreated?: OnTicketCreated,
     beforeInsert?: BeforeTicketInsert,
   ): Promise<CreateTicketFromIssueResult | null>;
@@ -161,6 +178,14 @@ export interface IVcsRepository {
   findProjectById(projectId: string): Promise<{ id: string } | null>;
   /** lock requires an active caller-owned transaction and holds the row through its commit. */
   findVcsConnectionByProjectId(projectId: string, options?: { lock: boolean }): Promise<VcsConnectionDomain | null>;
+  /** The repo-bound connection, optionally locked inside the caller's transaction. */
+  findVcsConnectionByRepoId(fleetRepoId: string, options?: { lock: boolean }): Promise<VcsConnectionDomain | null>;
+  /** Every record of a live project, ordered by creation time then id. */
+  findVcsConnectionsByProjectId(projectId: string): Promise<VcsConnectionDomain[]>;
+  /** Project record matching this repo identity; bound record wins over legacy. */
+  findVcsConnectionForRepo(projectId: string, owner: string, name: string): Promise<VcsConnectionDomain | null>;
+  /** A project's FleetRepo projection, or null when repo is not in that project. */
+  findProjectRepo(projectId: string, repoId: string): Promise<VcsBoundRepoDomain | null>;
   /** The connection by id while its project lives; null for a deleted project's connection (US-002). */
   findVcsConnectionById(connectionId: string): Promise<VcsConnectionWithProjectDomain | null>;
   /** The connection of a live (not soft-deleted) project by slug; null for any miss. */
@@ -190,6 +215,10 @@ export interface IVcsRepository {
 
   // VcsSyncLog operations
   createVcsSyncLog(data: CreateVcsSyncLogData): Promise<VcsSyncLogDomain>;
+  /** One newest sync log for each requested connection id. */
+  findLatestSyncLogs(connectionIds: string[]): Promise<VcsSyncLogDomain[]>;
+  /** Delete exactly the connection addressed, scoped to its owning project. */
+  deleteVcsConnectionById(connectionId: string, projectId: string): Promise<boolean>;
 
   // Outbox dedup (cross-instance push deduplication)
   findPendingOutboxEvents(query: OutboxDedupQuery): Promise<{ id: string }[]>;

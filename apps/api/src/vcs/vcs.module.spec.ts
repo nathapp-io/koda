@@ -10,6 +10,9 @@ import { VcsWebhookService } from './vcs-webhook.service';
 import { VcsPollingService } from './vcs-polling.service';
 import { VcsPrSyncService } from './vcs-pr-sync.service';
 import { VcsLinkExtractorService } from './vcs-link-extractor.service';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
+import { VcsRepoImportController } from './vcs-repo-import.controller';
+import { VcsRepoImportService } from './vcs-repo-import.service';
 import { VCS_REPOSITORY } from './domain/vcs.repository';
 import { vcsConfig } from '../config/vcs.config';
 import { GlobalStubsModule } from '../common/test-helpers/global-stubs.module';
@@ -72,6 +75,15 @@ describe('VcsModule (DI wiring)', () => {
 
     it('registers VcsLinkExtractorService', () => {
       expect(moduleRef.get(VcsLinkExtractorService)).toBeInstanceOf(VcsLinkExtractorService);
+    });
+
+    it('AC-14: resolves VcsCredentialResolver as an instance of that class', () => {
+      expect(moduleRef.get(VcsCredentialResolver)).toBeInstanceOf(VcsCredentialResolver);
+    });
+
+    it('US-006: registers the per-repo issue-import controller and service', () => {
+      expect(moduleRef.get(VcsRepoImportController)).toBeInstanceOf(VcsRepoImportController);
+      expect(moduleRef.get(VcsRepoImportService)).toBeInstanceOf(VcsRepoImportService);
     });
 
     it('aliases VCS_REPOSITORY token to the Prisma-backed implementation', () => {

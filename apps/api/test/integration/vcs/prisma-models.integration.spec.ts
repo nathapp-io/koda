@@ -88,7 +88,7 @@ describeIntegration('VCS Prisma Models', () => {
       await prisma.project.delete({ where: { id: project.id } });
     });
 
-    it('should enforce unique constraint on projectId', async () => {
+    it('should enforce unique constraint on legacy projectId', async () => {
       const project = await prisma.project.create({
         data: {
           name: 'Test Project 2',
@@ -112,7 +112,7 @@ describeIntegration('VCS Prisma Models', () => {
         },
       });
 
-      // Attempting to create a second VcsConnection for the same project should fail
+      // A second legacy connection for the same project must still fail
       await expect(
         prisma.vcsConnection.create({
           data: {
@@ -466,7 +466,7 @@ describeIntegration('VCS Prisma Models', () => {
   });
 
   describe('Project model extensions', () => {
-    it('should have optional one-to-one vcsConnection relation', async () => {
+    it('should have vcsConnections list relation', async () => {
       const project = await prisma.project.create({
         data: {
           name: 'Test Project 11',
@@ -478,10 +478,10 @@ describeIntegration('VCS Prisma Models', () => {
       // Initially, project should have no vcsConnection
       const projectWithoutVcs = await prisma.project.findUnique({
         where: { id: project.id },
-        include: { vcsConnection: true },
+        include: { vcsConnections: true },
       });
 
-      expect(projectWithoutVcs.vcsConnection).toBeNull();
+      expect(projectWithoutVcs.vcsConnections).toEqual([]);
 
       // Create a VcsConnection for the project
       const vcsConnection = await prisma.vcsConnection.create({
@@ -502,11 +502,11 @@ describeIntegration('VCS Prisma Models', () => {
       // Now project should include vcsConnection
       const projectWithVcs = await prisma.project.findUnique({
         where: { id: project.id },
-        include: { vcsConnection: true },
+        include: { vcsConnections: true },
       });
 
-      expect(projectWithVcs.vcsConnection).toBeDefined();
-      expect(projectWithVcs.vcsConnection.id).toBe(vcsConnection.id);
+      expect(projectWithVcs.vcsConnections).toBeDefined();
+      expect(projectWithVcs.vcsConnections[0].id).toBe(vcsConnection.id);
 
       // Cleanup
       await prisma.vcsConnection.delete({ where: { id: vcsConnection.id } });

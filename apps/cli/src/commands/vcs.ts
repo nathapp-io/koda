@@ -11,13 +11,10 @@ import { handleApiError } from '../utils/error';
 import { unwrap } from '../utils/api';
 import { withContext } from '../utils/context';
 import { parsePositiveInt } from '../utils/parse-positive-int';
-import { resolveSecret, VCS_TOKEN_SECRET, SecretInputError } from '../utils/secret-input';
 import { VCS_MESSAGES } from './vcs-messages';
 import {
-  vcsControllerCreateConnection,
   vcsControllerGetConnection,
   vcsControllerDeleteConnection,
-  vcsControllerUpdateConnection,
   vcsControllerRotateWebhookSecret,
   vcsControllerTestConnection,
   vcsControllerSyncAll,
@@ -82,67 +79,6 @@ export function vcsCommand(program: Command): void {
   const vcs = program.command('vcs');
 
   vcs
-    .command('connect')
-    .option('--provider <provider>', 'VCS provider (github or gitlab)')
-    .option('--owner <owner>', 'Repository owner')
-    .option('--repo <repo>', 'Repository name')
-    .option('--token [token]', 'Provider API token (- reads stdin; omit the value to be prompted; or set KODA_VCS_TOKEN)')
-    .option('--project <slug>', 'Project slug (uses config if not provided)')
-    .option('--sync-mode <mode>', 'Sync mode (off, polling, webhook)')
-    .option('--json', 'Output as JSON')
-    .action(async (options) => {
-      try {
-        const token = await resolveSecret(options.token, VCS_TOKEN_SECRET);
-        if (!options.provider || !options.owner || !options.repo || !token) {
-          error(VCS_MESSAGES.MISSING_REQUIRED_OPTIONS);
-          process.exit(3);
-          return;
-        }
-
-        const ctx = await withContext({ projectSlug: options.project });
-
-        const requestBody = {
-          provider: options.provider,
-          repoOwner: options.owner,
-          repoName: options.repo,
-          token,
-          syncMode: options.syncMode || 'off',
-        };
-
-        const response = await vcsControllerCreateConnection({
-  body: requestBody,
-  path: { slug: ctx.projectSlug }
-  });
-
-        // CLI-01: route through unwrap() so the JSON envelope is unwrapped
-        // consistently with the rest of the generated-client surface.
-        const data = unwrap<ConnectionRecord>(response);
-
-        if (options.json) {
-          console.log(JSON.stringify(data, null, 2));
-        } else {
-          const rows = formatConnection(data);
-          console.log(VCS_MESSAGES.CONNECTED(ctx.projectSlug));
-          table(['Field', 'Value'], rows);
-          // GitLab is polling-only (the API refuses webhook mode), so its stored
-          // secret is not usable and is not surfaced.
-          if (data.provider !== 'gitlab' && typeof data.webhookSecret === 'string') {
-            console.log(VCS_MESSAGES.WEBHOOK_SECRET_ONCE(data.webhookSecret));
-          }
-        }
-
-        return finishSuccess();
-      } catch (err: unknown) {
-        if (err instanceof SecretInputError) {
-          error(err.message);
-          process.exit(3);
-          return;
-        }
-        handleApiError(err);
-      }
-    });
-
-  vcs
     .command('status')
     .option('--project <slug>', 'Project slug (uses config if not provided)')
     .option('--json', 'Output as JSON')
@@ -186,47 +122,6 @@ export function vcsCommand(program: Command): void {
         await vcsControllerDeleteConnection({ path: { slug: ctx.projectSlug }});
 
         console.log(VCS_MESSAGES.DISCONNECTED(ctx.projectSlug));
-
-        return finishSuccess();
-      } catch (err: unknown) {
-        handleApiError(err);
-      }
-    });
-
-  vcs
-    .command('update')
-    .option('--sync-mode <mode>', 'Sync mode (off, polling, webhook)')
-    .option('--authors <authors>', 'Comma-separated list of allowed authors')
-    .option('--polling-interval-ms <ms>', 'Polling interval in milliseconds', parsePositiveInt)
-    .option('--project <slug>', 'Project slug (uses config if not provided)')
-    .action(async (options) => {
-      try {
-        const ctx = await withContext({ projectSlug: options.project });
-
-        const requestBody: Record<string, unknown> = {};
-        if (options.syncMode) {
-          requestBody.syncMode = options.syncMode;
-        }
-        if (options.authors) {
-          requestBody.allowedAuthors = String(options.authors)
-            .split(',')
-            .map((author) => author.trim())
-            .filter(Boolean);
-        }
-        if (options.pollingIntervalMs !== undefined) {
-          requestBody.pollingIntervalMs = options.pollingIntervalMs;
-        }
-
-        const response = await vcsControllerUpdateConnection({
-  body: requestBody,
-  path: { slug: ctx.projectSlug }
-  });
-        const data = unwrap<ConnectionRecord>(response);
-
-        console.log(VCS_MESSAGES.SETTINGS_UPDATED(ctx.projectSlug));
-        if (data.provider !== 'gitlab' && typeof data.webhookSecret === 'string') {
-          console.log(VCS_MESSAGES.WEBHOOK_SECRET_ONCE(data.webhookSecret));
-        }
 
         return finishSuccess();
       } catch (err: unknown) {

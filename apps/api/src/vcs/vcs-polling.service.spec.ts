@@ -4,7 +4,10 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { VcsPollingService } from './vcs-polling.service';
 import { currentContext, type ActionContext } from '../action-context/action-context';
 import { currentBookkeepingReason } from '../action-context/audit-coverage';
-import { VCS_CFG } from '../config/vcs.config';
+import type { IVcsConfig } from '../config/vcs.config';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
+import type { GitHubAppClient } from '../fleet/git-broker/github-app-client';
+import type { GitLabRepoCredentials } from '../fleet/git-broker/gitlab-repo-credentials';
 import { IVcsRepository, VCS_REPOSITORY } from './domain/vcs.repository';
 import { VcsSyncService } from './vcs-sync.service';
 import { VcsPrSyncService } from './vcs-pr-sync.service';
@@ -22,6 +25,7 @@ import { createVcsProvider } from './factory';
 
 function makeConnection(overrides?: Partial<VcsConnectionWithProjectDomain>): VcsConnectionWithProjectDomain {
   return {
+    fleetRepoId: null, fleetRepo: null,
     id: 'conn-1',
     projectId: 'proj-1',
     provider: 'github',
@@ -48,8 +52,14 @@ function createMockRepo(): Mocked<IVcsRepository> {
     findVcsConnectionByProjectSlug: vi.fn().mockResolvedValue(null),
     updateVcsConnectionLastSynced: vi.fn().mockResolvedValue(undefined),
     createVcsSyncLog: vi.fn().mockResolvedValue({} as never),
+    findLatestSyncLogs: vi.fn().mockResolvedValue([]),
+    deleteVcsConnectionById: vi.fn().mockResolvedValue(false),
     findProjectById: vi.fn().mockResolvedValue(null),
     findVcsConnectionByProjectId: vi.fn().mockResolvedValue(null),
+    findVcsConnectionByRepoId: vi.fn().mockResolvedValue(null),
+    findVcsConnectionsByProjectId: vi.fn().mockResolvedValue([]),
+    findVcsConnectionForRepo: vi.fn().mockResolvedValue(null),
+    findProjectRepo: vi.fn().mockResolvedValue(null),
     createVcsConnection: vi.fn(),
     updateVcsConnection: vi.fn(),
     deleteVcsConnection: vi.fn(),
@@ -80,6 +90,8 @@ describe('VcsPollingService', () => {
 
     mockSyncService = {
       filterByAllowedAuthors: vi.fn().mockReturnValue([]),
+      // B3: the poller reads the import identity once for the whole pass.
+      importIdentity: vi.fn(async () => ({ externalVcsRepo: null, legacyFallback: true })),
       syncIssue: vi.fn().mockResolvedValue({ action: 'created', ticketId: 't-1', ticketNumber: 1, ticketTitle: 'Issue' }),
     };
 
@@ -94,7 +106,15 @@ describe('VcsPollingService', () => {
         { provide: SchedulerRegistry, useValue: mockSchedulerRegistry },
         { provide: VcsSyncService, useValue: mockSyncService },
         { provide: VcsPrSyncService, useValue: mockPrSyncService },
-        { provide: VCS_CFG, useValue: { encryptionKey: 'test-encryption-key-32-chars-padded', defaultPollingIntervalMs: 600000, githubApiUrl: 'https://api.github.com' } },
+        // US-004: the polling reader resolves its forge client (and the key it may need) through the resolver.
+        {
+          provide: VcsCredentialResolver,
+          useValue: new VcsCredentialResolver(
+            { mintIssueReadToken: vi.fn(), mintInstallationToken: vi.fn() } as unknown as GitHubAppClient,
+            { resolve: vi.fn() } as unknown as GitLabRepoCredentials,
+            { encryptionKey: 'test-encryption-key-32-chars-padded', defaultPollingIntervalMs: 600000, githubApiUrl: 'https://api.github.com' } as IVcsConfig,
+          ),
+        },
       ],
     }).compile();
 

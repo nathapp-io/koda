@@ -590,14 +590,15 @@ export class VcsWebhookService implements OnModuleDestroy {
     // Call extractLinksFromPr to capture new commits
     // The head.ref contains the branch name that was pushed
     if (this.vcsLinkExtractorService) {
-      const encryptionKey = this.vcsConfig.encryptionKey;
-      if (encryptionKey) {
+      // US-004 legacy-only: the legacy webhook still needs the configured key to open the record's PAT,
+      // so it keeps skipping the extraction without one. It no longer hands the key to the extractor,
+      // which takes the record's credential from the resolver.
+      if (this.vcsConfig.encryptionKey) {
         try {
           await this.vcsLinkExtractorService.extractLinksFromPr(
             { id: fullTicket.project.id, key: fullTicket.project.key },
             fullTicket,
             connection,
-            encryptionKey,
             pr.head.ref,
             pr.number,
           );

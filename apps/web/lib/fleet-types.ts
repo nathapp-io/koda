@@ -208,6 +208,22 @@ export interface FleetRepo {
   createdAt: string
 }
 
+export interface RepoImport {
+  id: string
+  fleetRepoId: string
+  syncMode: 'off' | 'polling'
+  pollingIntervalMs: number
+  allowedAuthors: string[]
+  lastSyncedAt: string | null
+  lastSync: {
+    startedAt: string
+    completedAt: string | null
+    issuesSynced: number
+    issuesSkipped: number
+    errorMessage: string | null
+  } | null
+}
+
 export interface NewFleetRepo {
   projectSlug: string
   provider: FleetProvider

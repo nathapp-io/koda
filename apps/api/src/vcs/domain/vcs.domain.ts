@@ -1,10 +1,21 @@
+export interface VcsBoundRepoDomain {
+  id: string;
+  provider: string;
+  owner: string;
+  name: string;
+  host: string;
+  githubInstallationId: bigint | null;
+}
+
 export interface VcsConnectionDomain {
   id: string;
   projectId: string;
   provider: string;
   repoOwner: string;
   repoName: string;
-  encryptedToken: string;
+  encryptedToken: string | null;
+  fleetRepoId: string | null;
+  fleetRepo: VcsBoundRepoDomain | null;
   syncMode: string;
   allowedAuthors: string;
   pollingIntervalMs: number;
@@ -40,4 +51,6 @@ export interface VcsTicketDomain {
   id: string;
   number: number;
   externalVcsId: string | null;
+  /** B3: the repository identity the issue was imported from; null for a row imported without one. */
+  externalVcsRepo?: string | null;
 }

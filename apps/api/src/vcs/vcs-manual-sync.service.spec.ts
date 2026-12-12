@@ -7,12 +7,9 @@ import type { VcsConnectionService } from './vcs-connection.service';
 import type { VcsPrSyncService } from './vcs-pr-sync.service';
 import type { VcsSyncService } from './vcs-sync.service';
 import type { VcsConnectionDomain } from './domain/vcs.domain';
-import type { IVcsConfig } from '../config/vcs.config';
 import { AfterCommitService } from '../permissions/after-commit.service';
 
 const provider = vi.hoisted(() => ({ fetchIssues: vi.fn(), fetchIssue: vi.fn() }));
-vi.mock('./provider-for-connection', () => ({ providerForConnection: vi.fn(() => provider) }));
-vi.mock('../common/utils/encryption.util', () => ({ decryptToken: vi.fn(() => 'plain') }));
 
 describe('VcsManualSync', () => {
   const issue = { number: 7, title: 'Issue seven', body: null, authorLogin: 'alice', url: 'https://github.com/acme/repo/issues/7', labels: [], createdAt: new Date() };
@@ -20,37 +17,35 @@ describe('VcsManualSync', () => {
   let sync: { syncIssues: ReturnType<typeof vi.fn>; syncIssue: ReturnType<typeof vi.fn>; fullSync: ReturnType<typeof vi.fn>; filterByAllowedAuthors: ReturnType<typeof vi.fn> };
   let service: VcsManualSync;
   const prSync = { syncPrStatus: vi.fn(), fetchPrStatuses: vi.fn(), applyPrStatuses: vi.fn(), startExtractions: vi.fn() };
-  let connections: { getFullByProject: ReturnType<typeof vi.fn> };
-  let config: IVcsConfig;
+  let connections: { getFullByProject: ReturnType<typeof vi.fn>; providerFor: ReturnType<typeof vi.fn> };
   let afterCommit: AfterCommitService;
   beforeEach(() => {
     vi.resetAllMocks();
     prSync.fetchPrStatuses.mockResolvedValue([]);
     prSync.applyPrStatuses.mockResolvedValue({ updated: 1, skipped: 0, extractions: [] });
     prSync.syncPrStatus.mockResolvedValue({ updated: 1, skipped: 0 });
-    connection = { id: 'c', projectId: 'p', provider: 'github', repoOwner: 'acme', repoName: 'repo', encryptedToken: 'enc', allowedAuthors: '[]', syncMode: 'off', pollingIntervalMs: 300000, webhookSecret: null, lastSyncedAt: null, isActive: true, createdAt: new Date(), updatedAt: new Date() };
+    connection = { fleetRepoId: null, fleetRepo: null, id: 'c', projectId: 'p', provider: 'github', repoOwner: 'acme', repoName: 'repo', encryptedToken: 'enc', allowedAuthors: '[]', syncMode: 'off', pollingIntervalMs: 300000, webhookSecret: null, lastSyncedAt: null, isActive: true, createdAt: new Date(), updatedAt: new Date() };
     provider.fetchIssues.mockResolvedValue({ issues: [issue], cursor: null, capped: false });
     provider.fetchIssue.mockResolvedValue(issue);
     sync = { syncIssues: vi.fn().mockResolvedValue({ issuesSynced: 1, issuesSkipped: 0, createdTickets: [{ number: 3, title: issue.title }], errors: [] }), syncIssue: vi.fn().mockResolvedValue({ action: 'created', ticketNumber: 3 }), fullSync: vi.fn(), filterByAllowedAuthors: vi.fn((issues) => issues) };
-    connections = { getFullByProject: vi.fn(async () => ({ ...connection })) };
-    config = { encryptionKey: 'key' } as IVcsConfig;
+    // US-004: the connection service is the resolver-backed facade the manual sync goes through.
+    connections = { getFullByProject: vi.fn(async () => ({ ...connection })), providerFor: vi.fn(async () => provider) };
     afterCommit = new AfterCommitService();
     service = new VcsManualSync(
       { findBySlug: vi.fn().mockResolvedValue({ id: 'p', key: 'ALPHA' }) } as unknown as ProjectsService,
       connections as unknown as VcsConnectionService,
       sync as unknown as VcsSyncService,
-      config,
       prSync as unknown as VcsPrSyncService,
       afterCommit,
     );
   });
   it('PR prepare fetches before strict apply and leaves extraction to afterCommit', async () => {
     const apply = await service.prepareSyncPr('alpha');
-    expect(prSync.fetchPrStatuses).toHaveBeenCalledExactlyOnceWith({ id: 'p', key: 'ALPHA' }, connection, 'key');
+    expect(prSync.fetchPrStatuses).toHaveBeenCalledExactlyOnceWith({ id: 'p', key: 'ALPHA' }, connection);
     expect(prSync.applyPrStatuses).not.toHaveBeenCalled();
     const result = await apply();
     expect(connections.getFullByProject).toHaveBeenLastCalledWith('p', { lock: true });
-    expect(prSync.applyPrStatuses).toHaveBeenCalledExactlyOnceWith({ id: 'p', key: 'ALPHA' }, connection, 'key', [], 'vcs.sync.pr', { isolate: false });
+    expect(prSync.applyPrStatuses).toHaveBeenCalledExactlyOnceWith({ id: 'p', key: 'ALPHA' }, connection, [], 'vcs.sync.pr', { isolate: false });
     expect(prSync.startExtractions).not.toHaveBeenCalled();
     await service.startPrExtractions(result);
     expect(prSync.startExtractions).toHaveBeenCalledExactlyOnceWith(result.extractions);
@@ -63,7 +58,7 @@ describe('VcsManualSync', () => {
   });
   it('immediate PR sync uses the best effort service without scheduling twice', async () => {
     expect(await service.syncPr('alpha')).toEqual({ updated: 1, skipped: 0, extractions: [] });
-    expect(prSync.syncPrStatus).toHaveBeenCalledExactlyOnceWith({ id: 'p', key: 'ALPHA' }, connection, 'key', 'vcs.sync.pr');
+    expect(prSync.syncPrStatus).toHaveBeenCalledExactlyOnceWith({ id: 'p', key: 'ALPHA' }, connection, 'vcs.sync.pr');
     expect(prSync.startExtractions).not.toHaveBeenCalled();
   });
   it('a deleted connection is target drift during apply', async () => {
@@ -72,8 +67,11 @@ describe('VcsManualSync', () => {
     await expect(apply()).rejects.toThrow(ValidationAppException);
     expect(sync.syncIssues).not.toHaveBeenCalled();
   });
-  it('missing runtime key refuses manual service preparation', async () => {
-    config.encryptionKey = null;
+  it('US-004: a credential the resolver refuses surfaces from preparation, before any fetch', async () => {
+    // The manual sync holds no key of its own any more: a record the resolver cannot serve (a legacy PAT
+    // with no deployment key, a repository without its credential) rejects from the facade it uses.
+    connections.providerFor.mockRejectedValue(new ValidationAppException({}, 'vcs'));
+
     await expect(service.prepareSyncAll('alpha')).rejects.toThrow(ValidationAppException);
     expect(provider.fetchIssues).not.toHaveBeenCalled();
   });
@@ -243,13 +241,13 @@ describe('VcsManualSync', () => {
   it('immediate full sync keeps the fullSync best-effort path and project-key refs', async () => {
     sync.fullSync.mockResolvedValue({ issuesSynced: 1, issuesSkipped: 1, createdTickets: [{ number: 4, title: 'Four' }], errors: ['Issue 9: failed'] });
     expect(await service.syncAll('alpha')).toEqual({ syncType: 'manual', issuesSynced: 1, issuesSkipped: 1, tickets: [{ ref: 'ALPHA-4', title: 'Four' }] });
-    expect(sync.fullSync).toHaveBeenCalledWith({ id: 'p', key: 'ALPHA' }, connection, 'key');
+    expect(sync.fullSync).toHaveBeenCalledWith({ id: 'p', key: 'ALPHA' }, connection);
     expect(provider.fetchIssues).not.toHaveBeenCalled();
   });
   it('Review f-ee6758e4: an immediate full sync surfaces a failed fetch instead of an empty import', async () => {
     sync.fullSync.mockRejectedValue(new Error('Invalid next page in the Link header'));
     await expect(service.syncAll('alpha')).rejects.toThrow('Invalid next page in the Link header');
-    expect(sync.fullSync).toHaveBeenCalledWith({ id: 'p', key: 'ALPHA' }, connection, 'key');
+    expect(sync.fullSync).toHaveBeenCalledWith({ id: 'p', key: 'ALPHA' }, connection);
   });
   it('single prepare applies without fetching twice and ignores authors drift', async () => {
     const apply = await service.prepareSyncIssue('alpha', '7');

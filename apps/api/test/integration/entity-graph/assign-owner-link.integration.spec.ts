@@ -56,7 +56,10 @@ describeDb('TicketsService assignment to entity graph owner link (DB contract)',
     const transitions = new TicketTransitionsService(ticketRepo, txManager,
       { can: vi.fn().mockResolvedValue({ allowed: true, reason: 'granted' }) } as never,
       { record: vi.fn().mockResolvedValue(undefined) } as never, new AfterCommitService(),
-      undefined, undefined, undefined, undefined, undefined, undefined, eventService, outbox);
+      // ragService, webhookDispatcher, vcsConnectionService, ticketLinksService, vcsLinkExtractorService —
+      // then the event producers. (`VCS_CFG` used to sit between them; US-005 removed it, so the producers
+      // start here.)
+      undefined, undefined, undefined, undefined, undefined, eventService, outbox);
     tickets = new TicketsService(ticketRepo, txManager, eventService, outbox, transitions,
       { can: vi.fn().mockResolvedValue({ allowed: true, reason: 'granted' }), effectiveKeys: vi.fn().mockResolvedValue(new Set(['project.read'])) } as never,
       { record: vi.fn().mockResolvedValue(undefined) } as never);

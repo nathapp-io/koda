@@ -35,12 +35,10 @@ function envelope<T>(data: T): { ret: 0; data: T } {
 
 // Mock generated API client
 jest.mock('../generated', () => ({
-  vcsControllerUpdateConnection: jest.fn(),
   vcsControllerTestConnection: jest.fn(),
   vcsControllerSyncAll: jest.fn(),
   vcsControllerSyncIssue: jest.fn(),
   vcsControllerSyncPr: jest.fn(),
-  vcsControllerCreateConnection: jest.fn(),
   vcsControllerGetConnection: jest.fn(),
   vcsControllerDeleteConnection: jest.fn(),
 }));
@@ -68,13 +66,12 @@ jest.mock('../config', () => ({
 import { Command } from 'commander';
 import { vcsCommand } from './vcs';
 import {
-  vcsControllerUpdateConnection,
   vcsControllerTestConnection,
   vcsControllerSyncAll,
   vcsControllerSyncIssue,
 } from '../generated';
 
-describe('vcsCommand - update, test, sync, import', () => {
+describe('vcsCommand - test, sync, import', () => {
   let program: Command;
   let exitSpy: jest.SpyInstance;
   let logSpy: jest.SpyInstance;
@@ -102,7 +99,6 @@ describe('vcsCommand - update, test, sync, import', () => {
     errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
 
     jest.clearAllMocks();
-    (vcsControllerUpdateConnection as jest.Mock).mockReset();
     (vcsControllerTestConnection as jest.Mock).mockReset();
     (vcsControllerSyncAll as jest.Mock).mockReset();
     (vcsControllerSyncIssue as jest.Mock).mockReset();
@@ -110,181 +106,6 @@ describe('vcsCommand - update, test, sync, import', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
-  });
-
-  describe('vcs update', () => {
-    it('calls PATCH /projects/:slug/vcs with sync-mode and authors flags', async () => {
-      const mockConnection = {
-        id: 'conn-1',
-        projectId: 'proj-1',
-        provider: 'github',
-        repoOwner: 'octocat',
-        repoName: 'Hello-World',
-        syncMode: 'webhook',
-        allowedAuthors: ['user1', 'user2'],
-        pollingIntervalMs: 3600000,
-        isActive: true,
-        createdAt: new Date('2026-04-06T10:00:00Z'),
-        updatedAt: new Date('2026-04-06T10:00:00Z'),
-      };
-
-      (vcsControllerUpdateConnection as jest.Mock).mockResolvedValue(envelope(mockConnection));
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const updateCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'update');
-
-      await updateCmd?.parseAsync([
-        'node',
-        'test',
-        '--sync-mode',
-        'webhook',
-        '--authors',
-        'user1,user2',
-      ]);
-
-      expect(vcsControllerUpdateConnection).toHaveBeenCalledWith(
-        expect.objectContaining({ body: expect.objectContaining({
-            syncMode: 'webhook',
-            allowedAuthors: ['user1', 'user2'],
-          }), path: expect.objectContaining({ slug: 'my-project' })})
-      );
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('VCS settings updated'));
-    });
-
-    it('calls PATCH with only sync-mode when authors not provided', async () => {
-      const mockConnection = {
-        id: 'conn-1',
-        projectId: 'proj-1',
-        provider: 'github',
-        repoOwner: 'octocat',
-        repoName: 'Hello-World',
-        syncMode: 'webhook',
-        allowedAuthors: [],
-        pollingIntervalMs: 3600000,
-        isActive: true,
-        createdAt: new Date('2026-04-06T10:00:00Z'),
-        updatedAt: new Date('2026-04-06T10:00:00Z'),
-      };
-
-      (vcsControllerUpdateConnection as jest.Mock).mockResolvedValue(envelope(mockConnection));
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const updateCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'update');
-
-      await updateCmd?.parseAsync(['node', 'test', '--sync-mode', 'webhook']);
-
-      expect(vcsControllerUpdateConnection).toHaveBeenCalledWith(
-        expect.objectContaining({ body: expect.objectContaining({
-            syncMode: 'webhook',
-          }), path: expect.objectContaining({ slug: 'my-project' })})
-      );
-    });
-
-    it('calls PATCH with only authors when sync-mode not provided', async () => {
-      const mockConnection = {
-        id: 'conn-1',
-        projectId: 'proj-1',
-        provider: 'github',
-        repoOwner: 'octocat',
-        repoName: 'Hello-World',
-        syncMode: 'polling',
-        allowedAuthors: ['user1', 'user2'],
-        pollingIntervalMs: 3600000,
-        isActive: true,
-        createdAt: new Date('2026-04-06T10:00:00Z'),
-        updatedAt: new Date('2026-04-06T10:00:00Z'),
-      };
-
-      (vcsControllerUpdateConnection as jest.Mock).mockResolvedValue(envelope(mockConnection));
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const updateCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'update');
-
-      await updateCmd?.parseAsync(['node', 'test', '--authors', 'user1,user2']);
-
-      expect(vcsControllerUpdateConnection).toHaveBeenCalledWith(
-        expect.objectContaining({ body: expect.objectContaining({
-            allowedAuthors: ['user1', 'user2'],
-          }), path: expect.objectContaining({ slug: 'my-project' })})
-      );
-    });
-
-    it('resolves project slug from --project flag', async () => {
-      const mockConnection = {
-        id: 'conn-1',
-        projectId: 'proj-1',
-        provider: 'github',
-        repoOwner: 'octocat',
-        repoName: 'Hello-World',
-        syncMode: 'webhook',
-        allowedAuthors: ['user1', 'user2'],
-        pollingIntervalMs: 3600000,
-        isActive: true,
-        createdAt: new Date('2026-04-06T10:00:00Z'),
-        updatedAt: new Date('2026-04-06T10:00:00Z'),
-      };
-
-      (vcsControllerUpdateConnection as jest.Mock).mockResolvedValue(envelope(mockConnection));
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const updateCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'update');
-
-      await updateCmd?.parseAsync([
-        'node',
-        'test',
-        '--project',
-        'another-project',
-        '--sync-mode',
-        'webhook',
-        '--authors',
-        'user1,user2',
-      ]);
-
-      expect(vcsControllerUpdateConnection).toHaveBeenCalledWith(
-        expect.objectContaining({ path: expect.objectContaining({ slug: 'another-project' })})
-      );
-    });
-
-    it('handles network errors and exits with code 1', async () => {
-      const mockError = new Error('Network error');
-      (mockError as any).response = { status: 500 };
-
-      (vcsControllerUpdateConnection as jest.Mock).mockRejectedValue(mockError);
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const updateCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'update');
-
-      await updateCmd?.parseAsync([
-        'node',
-        'test',
-        '--sync-mode',
-        'webhook',
-        '--authors',
-        'user1,user2',
-      ]);
-
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(errorSpy).toHaveBeenCalled();
-    });
-
-    it('exits 2 when API key is not configured', async () => {
-      mockData.apiKey = '';
-      mockData.apiUrl = '';
-
-      const vcsCmd = program.commands.find((cmd) => cmd.name() === 'vcs');
-      const updateCmd = vcsCmd?.commands.find((cmd) => cmd.name() === 'update');
-
-      await updateCmd?.parseAsync([
-        'node',
-        'test',
-        '--sync-mode',
-        'webhook',
-        '--authors',
-        'user1,user2',
-      ]);
-
-      expect(exitSpy).toHaveBeenCalledWith(2);
-    });
   });
 
   describe('vcs test', () => {

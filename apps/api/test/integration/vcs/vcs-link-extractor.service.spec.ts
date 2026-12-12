@@ -30,6 +30,26 @@ vi.mock('../../../src/common/utils/encryption.util', () => ({
 import { VcsLinkExtractorService } from '../../../src/vcs/vcs-link-extractor.service';
 import { PrismaVcsRepository } from '../../../src/vcs/prisma-vcs.repository';
 import { mockAuditRecorder } from '../../../src/common/test-helpers/global-stubs.module';
+import { type IVcsConfig } from '../../../src/config/vcs.config';
+import { VcsCredentialResolver } from '../../../src/vcs/vcs-credential.resolver';
+import type { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
+import type { GitLabRepoCredentials } from '../../../src/fleet/git-broker/gitlab-repo-credentials';
+
+/**
+ * US-004: the extractor takes its forge client — and the urls its links are built with — from the resolver.
+ * These records are legacy ones, so the resolver opens their PAT with the configured key.
+ */
+const RESOLVER_CONFIG: IVcsConfig = {
+  encryptionKey: 'aa'.repeat(32),
+  defaultPollingIntervalMs: 300000,
+  githubApiUrl: 'https://api.github.com',
+  gitlabApiUrl: 'https://gitlab.com/api/v4',
+};
+const stubCredentials = (): VcsCredentialResolver => new VcsCredentialResolver(
+  { mintIssueReadToken: vi.fn(), mintInstallationToken: vi.fn() } as unknown as GitHubAppClient,
+  { resolve: vi.fn() } as unknown as GitLabRepoCredentials,
+  RESOLVER_CONFIG,
+);
 
 // Test data
 const mockProject = {
@@ -61,6 +81,7 @@ const mockTicket = {
 };
 
 const mockVcsConnection = {
+  fleetRepoId: null, fleetRepo: null,
   id: 'vcs-conn-1',
   projectId: 'project-1',
   provider: 'github',
@@ -164,7 +185,7 @@ describe('VcsLinkExtractorService', () => {
 
     const mockTxManager = { run: vi.fn(), getClient: vi.fn(), isInTransaction: vi.fn(() => false) };
     const repo = new PrismaVcsRepository(mockTxManager as any, mockPrismaService as any);
-    service = new VcsLinkExtractorService(repo, mockAuditRecorder);
+    service = new VcsLinkExtractorService(repo, mockAuditRecorder, stubCredentials());
   });
 
   afterEach(() => {
@@ -188,7 +209,6 @@ describe('VcsLinkExtractorService', () => {
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );
@@ -221,7 +241,6 @@ mockPrStatus.number,
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );
@@ -249,7 +268,6 @@ mockPrStatus.number,
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );
@@ -295,7 +313,6 @@ mockPrStatus.number,
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );
@@ -333,7 +350,6 @@ mockPrStatus.number,
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );
@@ -359,7 +375,6 @@ mockPrStatus.number,
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );
@@ -394,7 +409,6 @@ mockPrStatus.number,
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );
@@ -431,7 +445,6 @@ mockPrStatus.number,
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );
@@ -463,8 +476,7 @@ mockPrStatus.number,
           mockProject,
           mockTicket as any,
           mockVcsConnection,
-          'encryption-key',
-mockBranchName,
+  mockBranchName,
 mockPrStatus.number,
         ),
       ).resolves.toBeUndefined();
@@ -493,7 +505,6 @@ mockPrStatus.number,
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );
@@ -520,7 +531,6 @@ mockPrStatus.number,
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );
@@ -545,12 +555,12 @@ mockPrStatus.number,
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );
 
-      expect(decryptToken).toHaveBeenCalledWith(mockVcsConnection.encryptedToken, 'encryption-key');
+      // US-004: the key is the resolver's, which opens the record's PAT before building the provider.
+      expect(decryptToken).toHaveBeenCalledWith(mockVcsConnection.encryptedToken, RESOLVER_CONFIG.encryptionKey);
     });
 
     it('calls provider.listPrCommits with the PR number', async () => {
@@ -568,7 +578,6 @@ mockPrStatus.number,
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );
@@ -610,7 +619,6 @@ mockPrStatus.number,
         mockProject,
         mockTicket as any,
         mockVcsConnection,
-        'encryption-key',
 mockBranchName,
 mockPrStatus.number,
       );

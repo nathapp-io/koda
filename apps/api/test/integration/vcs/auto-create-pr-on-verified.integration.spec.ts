@@ -1,5 +1,4 @@
 import { mockAuditRecorder } from '../../../src/common/test-helpers/global-stubs.module';
-import type { Mock } from 'vitest';
 /**
  * Auto-create PR on VERIFIED Transition Integration Tests
  *
@@ -25,23 +24,13 @@ import { VcsConnectionService } from '../../../src/vcs/vcs-connection.service';
 import { TicketStatus, ActivityType } from '../../../src/common/enums';
 import { IVcsProvider, VcsPullRequest, CreatePrParams } from '../../../src/vcs';
 import { buildBranchName } from '../../../src/vcs/branch-name.util';
-import { createVcsProvider } from '../../../src/vcs/factory';
 import enVcsMessages from '../../../src/i18n/en/vcs.json';
 import zhVcsMessages from '../../../src/i18n/zh/vcs.json';
-
-// Module-level reference for factory mock that can be updated
-let mockVcsProviderInstance: any;
-
-vi.mock('../../../src/vcs/factory', () => ({
-  createVcsProvider: vi.fn(),
-}));
 
 vi.mock('../../../src/common/utils/encryption.util', () => ({
   decryptToken: vi.fn().mockReturnValue('fake-decrypted-token'),
   encryptToken: vi.fn().mockReturnValue('fake:encrypted:token'),
 }));
-
-const mockCreateVcsProvider = vi.mocked(createVcsProvider) as Mock;
 
 describe('Auto-create PR on VERIFIED Transition', () => {
   let transitionsService: TicketTransitionsService;
@@ -98,6 +87,18 @@ describe('Auto-create PR on VERIFIED Transition', () => {
     isActive: true,
   };
 
+  /**
+   * US-005: the ticket's repository chooses the record, and the record's own credential builds the
+   * provider — so the auto-PR asks `findForTicket`/`findForRepo` and then `providerFor(record, 'write')`.
+   */
+  const vcsStub = () => ({
+    findForTicket: vi.fn().mockResolvedValue(testVcsConnection),
+    findForRepo: vi.fn().mockResolvedValue(testVcsConnection),
+    getFullByProject: vi.fn().mockResolvedValue(testVcsConnection),
+    findByProject: vi.fn(),
+    providerFor: vi.fn().mockResolvedValue(mockVcsProvider as IVcsProvider),
+  });
+
   beforeEach(() => {
     mockPrismaService = {
       client: {
@@ -140,10 +141,7 @@ describe('Auto-create PR on VERIFIED Transition', () => {
       create: vi.fn(),
     };
 
-    mockVcsConnectionService = {
-      getFullByProject: vi.fn(),
-      findByProject: vi.fn(),
-    };
+    mockVcsConnectionService = vcsStub();
 
     mockVcsProvider = {
       fetchIssues: vi.fn(),
@@ -166,6 +164,10 @@ describe('Auto-create PR on VERIFIED Transition', () => {
       // US-006: the real post-commit seam; no scope is open here, so the PR runs immediately.
       new AfterCommitService(),
       undefined,
+      undefined,
+      mockVcsConnectionService as any,
+      mockTicketLinksService as any,
+      { extractLinksFromPr: vi.fn().mockResolvedValue(undefined) } as any,
     );
   });
 
@@ -271,7 +273,7 @@ describe('Auto-create PR on VERIFIED Transition', () => {
   });
 
   describe('AC9: No PR creation when project has no VCS connection', () => {
-    it('skips PR creation when VCS connection not found', async () => {
+    it('skips PR creation when no record answers the ticket’s repository', async () => {
       mockPrismaService.client.project.findUnique.mockResolvedValue(testProject);
       mockPrismaService.client.ticket.findUnique.mockResolvedValue(testTicket);
       mockPrismaService.client.ticket.update.mockResolvedValue({
@@ -280,14 +282,15 @@ describe('Auto-create PR on VERIFIED Transition', () => {
       });
       mockPrismaService.client.comment.create.mockResolvedValue({});
       mockPrismaService.client.ticketActivity.create.mockResolvedValue({});
-      mockVcsConnectionService.getFullByProject.mockRejectedValue(new Error('VCS connection not found'));
-
-      const createPrSpy = vi.fn();
-      vi.spyOn(mockVcsProvider, 'createPullRequest').mockImplementation(createPrSpy);
+      // US-005: the resolver answers null — no record for the ticket's repository, or none unambiguous.
+      mockVcsConnectionService.findForTicket.mockResolvedValue(null);
 
       await transitionsService.verify('test-project', 'KODA-42', 'Verified', testUser);
 
-      expect(createPrSpy).not.toHaveBeenCalled();
+      expect(mockVcsConnectionService.findForTicket).toHaveBeenCalled();
+      expect(mockVcsConnectionService.providerFor).not.toHaveBeenCalled();
+      expect(mockVcsProvider.createPullRequest).not.toHaveBeenCalled();
+      expect(mockPrismaService.client.ticketLink.create).not.toHaveBeenCalled();
     });
   });
 
@@ -379,10 +382,7 @@ describe('AC14: prNumber and prState persisted on TicketLink after successful PR
         create: vi.fn(),
       };
 
-      mockVcsConnectionService = {
-        getFullByProject: vi.fn().mockResolvedValue(testVcsConnection),
-        findByProject: vi.fn(),
-      };
+      mockVcsConnectionService = vcsStub();
 
       mockVcsProvider = {
         fetchIssues: vi.fn(),
@@ -392,14 +392,11 @@ describe('AC14: prNumber and prState persisted on TicketLink after successful PR
         findOpenPullRequestByBranch: vi.fn().mockResolvedValue(null),
         createPullRequest: vi.fn(),
       };
-
-      // Update the module-level factory mock to return our mock provider
-      mockVcsProviderInstance = mockVcsProvider;
-      mockCreateVcsProvider.mockReturnValue(mockVcsProvider);
+      // The stub was built before this provider existed: it now hands this one back.
+      mockVcsConnectionService.providerFor.mockResolvedValue(mockVcsProvider);
 
       const mockTxManager2 = { run: (fn: () => Promise<unknown>) => fn(), getClient: vi.fn(), isInTransaction: vi.fn(() => false) };
       const mockVcsLinkExtractorService = { extractLinksFromPr: vi.fn().mockResolvedValue(undefined) };
-      const mockVcsConfig = { encryptionKey: 'a'.repeat(64), defaultPollingIntervalMs: 300000, githubApiUrl: 'https://api.github.com' };
 
       transitionsService = new TicketTransitionsService(
         new PrismaTicketsRepository(mockPrismaService as any),
@@ -415,7 +412,6 @@ describe('AC14: prNumber and prState persisted on TicketLink after successful PR
         mockVcsConnectionService as any,
         mockTicketLinksService as any,
         mockVcsLinkExtractorService as any,
-        mockVcsConfig as any,
       );
     });
 
@@ -429,7 +425,7 @@ describe('AC14: prNumber and prState persisted on TicketLink after successful PR
       };
 
       // Reset mock call counts for this specific test
-      mockCreateVcsProvider.mockClear();
+      mockVcsConnectionService.providerFor.mockClear();
       mockVcsProvider.createPullRequest.mockResolvedValue(mockPrResponse);
       mockPrismaService.client.ticketLink.create.mockResolvedValue({
         id: 'link-1',
@@ -532,7 +528,7 @@ describe('AC14: prNumber and prState persisted on TicketLink after successful PR
       });
 
       it('AC-19: never calls createPullRequest', async () => {
-        mockCreateVcsProvider.mockClear();
+        mockVcsConnectionService.findForTicket.mockClear();
         mockVcsProvider.createPullRequest.mockResolvedValue({
           number: 999,
           url: 'https://github.com/test-owner/test-repo/pull/999',
@@ -541,8 +537,8 @@ describe('AC14: prNumber and prState persisted on TicketLink after successful PR
         await transitionsService.verify('test-project', 'KODA-42', 'Verified', testUser);
 
         expect(mockVcsProvider.createPullRequest).not.toHaveBeenCalled();
-        // Not even a provider is built: the guard answers before any VCS work starts.
-        expect(mockCreateVcsProvider).not.toHaveBeenCalled();
+        // Not even a record is chosen: the guard answers before any VCS work starts.
+        expect(mockVcsConnectionService.findForTicket).not.toHaveBeenCalled();
       });
     });
   });

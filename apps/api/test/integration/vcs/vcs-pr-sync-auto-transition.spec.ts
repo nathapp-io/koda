@@ -37,6 +37,13 @@ import { AuditRecorder } from '../../../src/audit/audit-recorder.service';
 import { mockAuditRecorder } from '../../../src/common/test-helpers/global-stubs.module';
 import { VCS_REPOSITORY } from '../../../src/vcs/domain/vcs.repository';
 import { PrismaVcsRepository } from '../../../src/vcs/prisma-vcs.repository';
+import { VCS_CFG, type IVcsConfig } from '../../../src/config/vcs.config';
+import { VcsCredentialResolver } from '../../../src/vcs/vcs-credential.resolver';
+import type { GitHubAppClient } from '../../../src/fleet/git-broker/github-app-client';
+import type { GitLabRepoCredentials } from '../../../src/fleet/git-broker/gitlab-repo-credentials';
+
+/** US-004: the record below is a legacy one, so the resolver opens its PAT with this key. */
+const TEST_KEY = 'aa'.repeat(32);
 
 describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
   let service: VcsPrSyncService;
@@ -139,6 +146,18 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
         VcsPrSyncService,
         { provide: AuditRecorder, useValue: mockAuditRecorder },
         {
+          provide: VCS_CFG,
+          useValue: { encryptionKey: TEST_KEY, defaultPollingIntervalMs: 300000, githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as IVcsConfig,
+        },
+        {
+          provide: VcsCredentialResolver,
+          useValue: new VcsCredentialResolver(
+            { mintIssueReadToken: vi.fn(), mintInstallationToken: vi.fn() } as unknown as GitHubAppClient,
+            { resolve: vi.fn() } as unknown as GitLabRepoCredentials,
+            { encryptionKey: TEST_KEY, defaultPollingIntervalMs: 300000, githubApiUrl: 'https://api.github.com', gitlabApiUrl: 'https://gitlab.com/api/v4' } as IVcsConfig,
+          ),
+        },
+        {
           provide: VCS_REPOSITORY,
           useValue: {
             findExistingTicketByExternalId: vi.fn(),
@@ -182,7 +201,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
       vcsRepo.applyMergedPrTransition.mockResolvedValueOnce(true);
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // Should call applyMergedPrTransition for IN_PROGRESS ticket
       expect(vcsRepo.applyMergedPrTransition).toHaveBeenCalledWith(
@@ -207,7 +226,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
 
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // The candidate snapshot is stale; the repository decides using current ticket status.
       expect(vcsRepo.updateTicketLinkWithPrState).toHaveBeenCalledWith('link-2', 'merged', { expectedState: 'open' });
@@ -234,7 +253,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
 
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // Updates the PR state and delegates ticket eligibility to the live repository condition
       expect(vcsRepo.updateTicketLinkWithPrState).toHaveBeenCalled();
@@ -252,7 +271,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
       vcsRepo.applyMergedPrTransition.mockResolvedValueOnce(true);
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       expect(vcsRepo.applyMergedPrTransition).toHaveBeenCalledWith({
         ticketId: 'ticket-1',
@@ -271,7 +290,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
 
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // Delegates eligibility to the repository's live conditional update (no comment, no activity)
       expect(vcsRepo.applyMergedPrTransition).toHaveBeenCalledTimes(1);
@@ -292,7 +311,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
       vcsRepo.applyMergedPrTransition.mockResolvedValueOnce(true);
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // applyMergedPrTransition is the repository method that internally creates
       // the VERIFY_FIX status update, FIX_REPORT comment, and VCS_PR_MERGED activity
@@ -307,7 +326,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
 
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // Delegates eligibility to the repository's live conditional update
       expect(vcsRepo.applyMergedPrTransition).toHaveBeenCalledTimes(1);
@@ -323,7 +342,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
 
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // Should update TicketLink prState to merged
       expect(vcsRepo.updateTicketLinkWithPrState).toHaveBeenCalledWith('link-2', 'merged', { expectedState: 'open' });
@@ -348,7 +367,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
 
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // Should update prState
       expect(vcsRepo.updateTicketLinkWithPrState).toHaveBeenCalled();
@@ -373,7 +392,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
 
       // Should not throw - prState update should still happen
       await expect(
-        service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr'),
+        service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr'),
       ).resolves.not.toThrow();
 
       // prState should still be updated despite transition failure
@@ -392,7 +411,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
 
       // Should not throw - should continue
       await expect(
-        service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr'),
+        service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr'),
       ).resolves.not.toThrow();
     });
   });
@@ -409,7 +428,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
       );
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // prState should still be updated
       expect(vcsRepo.updateTicketLinkWithPrState).toHaveBeenCalledWith('link-1', 'merged', { expectedState: 'open' });
@@ -446,7 +465,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
         .mockResolvedValueOnce({ result: 'updated', previousState: null }) // link-1: still updated despite transition failure
         .mockResolvedValueOnce({ result: 'updated', previousState: null }); // link-3
 
-      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      const result = await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // Should still process the second PR
       expect(result.updated).toBeGreaterThanOrEqual(1);
@@ -469,7 +488,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
 
       // Should not throw - ticket lookup returns null → no transition attempted
       await expect(
-        service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr'),
+        service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr'),
       ).resolves.not.toThrow();
 
       // No ticket relation means there is no transition target.
@@ -495,7 +514,7 @@ describe('VcsPrSyncService Auto-Transition on PR Merge (VCS-P3-002-B)', () => {
       vcsRepo.applyMergedPrTransition.mockResolvedValueOnce(true);
       vcsRepo.updateTicketLinkWithPrState.mockResolvedValueOnce({ result: 'updated', previousState: null });
 
-      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'encryption-key', 'vcs.sync.pr');
+      await service.syncPrStatus(mockProject as any, mockVcsConnection as any, 'vcs.sync.pr');
 
       // Should still call applyMergedPrTransition with null values
       expect(vcsRepo.applyMergedPrTransition).toHaveBeenCalledWith({

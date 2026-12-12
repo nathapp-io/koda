@@ -13,6 +13,7 @@ import type { VcsConnectionWithProjectDomain } from './domain/vcs.domain';
 
 function makeTarget(overrides?: Partial<VcsConnectionWithProjectDomain>): VcsConnectionWithProjectDomain {
   return {
+    fleetRepoId: null, fleetRepo: null,
     id: 'conn-1',
     projectId: 'proj-1',
     provider: 'github',

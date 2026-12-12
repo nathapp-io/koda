@@ -1,27 +1,19 @@
 import { isDeepStrictEqual } from 'node:util';
 import { committedEffect } from '../common/committed-effects';
-import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { bookkeeping } from '../action-context/audit-coverage';
+import { Inject, Injectable } from '@nestjs/common';
 import { NotFoundAppException, ValidationAppException } from '@nathapp/nestjs-common';
 import type { VcsConnectionDomain, VcsConnectionWithProjectDomain } from './domain/vcs.domain';
 import { generateWebhookSecret } from './webhook-secret';
-import { encryptToken, decryptToken } from '../common/utils/encryption.util';
-import { CreateVcsConnectionDto } from './dto/create-vcs-connection.dto';
-import { UpdateVcsConnectionDto } from './dto/update-vcs-connection.dto';
-import {
-  VcsConnectionResponseDto,
-  VcsConnectionCreatedResponseDto,
-  VcsConnectionUpdatedResponseDto,
-  WebhookSecretResponseDto,
-} from './dto/vcs-connection-response.dto';
+import { VcsConnectionResponseDto, WebhookSecretResponseDto } from './dto/vcs-connection-response.dto';
 import { TestConnectionResultDto } from './dto/test-connection-result.dto';
-import { providerForConnection } from './provider-for-connection';
-import { parseRepoPath } from './factory';
+import { VcsCredentialResolver } from './vcs-credential.resolver';
+import type { VcsCredentialPurpose } from './vcs-credential.resolver';
+import type { IVcsProvider } from './vcs-provider';
+import { repoRefFromExternalVcsId, externalVcsRepoFor } from './external-vcs-id';
 import { VcsPollingService } from './vcs-polling.service';
 import { IVcsRepository, VCS_REPOSITORY } from './domain/vcs.repository';
-import { VCS_CFG, IVcsConfig } from '../config/vcs.config';
 import { AuditRecorder } from '../audit/audit-recorder.service';
-import { fieldsSummary } from '../audit/audit-summary';
-import { AfterCommitService } from '../permissions/after-commit.service';
 
 export function vcsTestTarget(connection: VcsConnectionDomain): Pick<
   VcsConnectionDomain,
@@ -36,94 +28,86 @@ export function vcsTestTarget(connection: VcsConnectionDomain): Pick<
   };
 }
 
+/**
+ * What one manual import leaves behind on its record: the counts and start of the pass, and what its fetch
+ * learned (B2). `cursor` is the newest issue update the fetch saw, never a completion timestamp.
+ */
+export interface ManualImportOutcome {
+  issuesSynced: number;
+  issuesSkipped: number;
+  startedAt: Date;
+  /** The newest issue update the fetch saw; null when it saw none. */
+  cursor: Date | null;
+  /** True when the fetch stopped at `MAX_ISSUE_PAGES` with more remaining. */
+  capped: boolean;
+  /** The per-issue write failures the pass collected. */
+  errors: string[];
+  /** Why the pass stopped before the last fetched issue (a target-drift refusal), when it did. */
+  stopped?: string;
+}
+
+/**
+ * B2: the only value a manual import may move the polling cursor to.
+ *
+ * A capped fetch never saw the rest of the repository, a stopped pass left issues unprocessed, and a pass
+ * with failed writes did not import every issue it read: in each case the next poll must still start from
+ * the old cursor, or the issues it had not reached are skipped for good.
+ */
+function advanceableCursor(outcome: ManualImportOutcome): Date | null {
+  if (outcome.capped || outcome.stopped !== undefined || outcome.errors.length > 0) return null;
+  return outcome.cursor;
+}
+
 @Injectable()
 export class VcsConnectionService {
-  private readonly logger = new Logger(VcsConnectionService.name);
-
   constructor(
     @Inject(VCS_REPOSITORY) private readonly vcsRepo: IVcsRepository,
-    @Inject(VCS_CFG) private readonly vcsConfig: IVcsConfig,
     private readonly vcsPollingService: VcsPollingService,
     private readonly audit: AuditRecorder,
-    private readonly afterCommit: AfterCommitService,
+    private readonly credentials: VcsCredentialResolver,
   ) {}
 
   /**
-   * Create a new VCS connection for a project
+   * US-003 (repo issue import): the forge client for a connection a caller already chose, read or write.
+   * Delegating keeps modules that use this service (the ticket state machine) free of a new dependency.
    */
-  async create(
+  providerFor(connection: VcsConnectionDomain, purpose: VcsCredentialPurpose): Promise<IVcsProvider> {
+    return this.credentials.providerFor(connection, purpose);
+  }
+
+  /**
+   * US-005 (repo issue import): the record a ticket's classic auto-PR works on, or null when the project
+   * has no unambiguous one — which means no classic PR, never a guess between two repositories.
+   *
+   * B3: a ticket that carries the identity of its repository (`externalVcsRepo`) resolves exactly that
+   * repository's record, so two repositories that share `owner/name` — GitHub beside GitLab, or two GitLab
+   * hosts — are told apart even when a record of each exists. A ticket with no identity (imported before
+   * one was recorded, or created by a human) keeps the earlier rules: a repo-qualified external id
+   * (`owner/repo#N`) answers the record for that repository, an id that names no repository answers the
+   * project's only active record, and nothing is guessed when it holds none or several.
+   */
+  async findForTicket(
     projectId: string,
-    encryptionKey: string,
-    dto: CreateVcsConnectionDto,
-  ): Promise<VcsConnectionCreatedResponseDto> {
-    // Verify project exists
-    const project = await this.vcsRepo.findProjectById(projectId);
-
-    if (!project) {
-      throw new NotFoundAppException({}, 'projects');
+    externalVcsId: string | null,
+    externalVcsRepo: string | null = null,
+  ): Promise<VcsConnectionDomain | null> {
+    if (externalVcsRepo !== null) {
+      const records = await this.vcsRepo.findVcsConnectionsByProjectId(projectId);
+      return records.find(
+        (record) => record.isActive && externalVcsRepoFor(record) === externalVcsRepo,
+      ) ?? null;
     }
 
-    // Check if connection already exists
-    const existingConnection = await this.vcsRepo.findVcsConnectionByProjectId(projectId);
+    const repo = repoRefFromExternalVcsId(externalVcsId);
+    if (repo !== null) return this.findForRepo(projectId, repo.repoOwner, repo.repoName);
 
-    if (existingConnection) {
-      throw new HttpException('VCS connection already exists for this project', HttpStatus.CONFLICT);
-    }
+    const active = (await this.vcsRepo.findVcsConnectionsByProjectId(projectId)).filter((record) => record.isActive);
+    return active.length === 1 ? active[0] : null;
+  }
 
-    // Resolve repoOwner and repoName - either from separate fields or parsed from repoUrl
-    let repoOwner = dto.repoOwner;
-    let repoName = dto.repoName;
-
-    if (dto.repoUrl) {
-      const parsed = parseRepoPath(dto.provider, dto.repoUrl);
-      if (!parsed) {
-        throw new ValidationAppException({}, 'vcs');
-      }
-      repoOwner = parsed.repoOwner;
-      repoName = parsed.repoName;
-    }
-
-    if (!repoOwner || !repoName) {
-      throw new ValidationAppException({}, 'vcs');
-    }
-
-    // Encrypt the token
-    const encryptedToken = encryptToken(dto.token, encryptionKey);
-
-    const syncMode = dto.syncMode ?? 'off';
-    this.assertSyncModeSupported(dto.provider, syncMode);
-    const pollingIntervalMs = dto.pollingIntervalMs ?? this.vcsConfig.defaultPollingIntervalMs;
-
-    // Keep a secret in every mode so late webhook deliveries can be
-    // authenticated before the controller acknowledges them as ignored.
-    const webhookSecret = generateWebhookSecret();
-
-    const connection = await this.audit.audited(
-      () => this.vcsRepo.createVcsConnection({
-        projectId,
-        provider: dto.provider.toLowerCase(),
-        repoOwner,
-        repoName,
-        encryptedToken,
-        syncMode,
-        allowedAuthors: JSON.stringify(dto.allowedAuthors ?? []),
-        pollingIntervalMs,
-        webhookSecret,
-        isActive: true,
-      }),
-      (created) => ({
-        key: 'vcs.connection.create',
-        resourceType: 'vcs-connection',
-        resourceId: created.id,
-        projectId,
-        summary: `${created.provider} ${created.repoOwner}/${created.repoName}, sync ${created.syncMode}`,
-      }),
-    );
-
-    await this.refreshAfterCommit(connection.id);
-
-    // M9: besides a rotation, the only time the secret leaves the server.
-    return { ...this.mapToResponseDto(connection), webhookSecret };
+  /** US-005: the project's record for one repository, or null when it holds none. */
+  async findForRepo(projectId: string, owner: string, name: string): Promise<VcsConnectionDomain | null> {
+    return this.vcsRepo.findVcsConnectionForRepo(projectId, owner, name);
   }
 
   /**
@@ -137,127 +121,6 @@ export class VcsConnectionService {
     }
 
     return this.mapToResponseDto(connection);
-  }
-
-  /**
-   * Update VCS connection
-   *
-   * `connectionId` pins the call to the connection its caller read: a redemption re-reads the project's
-   * connection before the gate, so a connection deleted and recreated between approval and redemption
-   * answers the new id and never reaches this write (the hashes already differ). This check is the
-   * narrower window — a swap between that read and the execution.
-   */
-  async update(
-    projectId: string,
-    encryptionKey: string,
-    dto: UpdateVcsConnectionDto,
-    connectionId?: string,
-  ): Promise<VcsConnectionUpdatedResponseDto> {
-    // Verify connection exists
-    const connection = await this.vcsRepo.findVcsConnectionByProjectId(projectId);
-
-    if (!connection) {
-      throw new NotFoundAppException({}, 'vcs');
-    }
-
-    if (connectionId !== undefined && connection.id !== connectionId) {
-      throw new NotFoundAppException({}, 'vcs');
-    }
-
-    if (dto.syncMode) {
-      this.assertSyncModeSupported(connection.provider, dto.syncMode);
-    }
-
-    const updateData: {
-      encryptedToken?: string;
-      syncMode?: string;
-      allowedAuthors?: string;
-      pollingIntervalMs?: number;
-      webhookSecret?: string | null;
-    } = {};
-
-    // If token is provided, encrypt it
-    if (dto.token) {
-      updateData.encryptedToken = encryptToken(dto.token, encryptionKey);
-    }
-
-    // Update syncMode if provided
-    if (dto.syncMode) {
-      updateData.syncMode = dto.syncMode;
-    }
-
-    if (dto.allowedAuthors !== undefined) {
-      updateData.allowedAuthors = JSON.stringify(dto.allowedAuthors);
-    }
-
-    if (dto.pollingIntervalMs !== undefined) {
-      updateData.pollingIntervalMs = dto.pollingIntervalMs;
-    }
-
-    // Generate a secret when enabling webhooks on a legacy row, and keep it
-    // when switching away so senders can sign in-flight deliveries while sync
-    // is off or polling. A generated secret is returned once (M9).
-    const generatedSecret = dto.syncMode === 'webhook' && !connection.webhookSecret
-      ? generateWebhookSecret()
-      : undefined;
-    if (generatedSecret) {
-      updateData.webhookSecret = generatedSecret;
-    }
-
-    // Only update if there are changes
-    if (Object.keys(updateData).length === 0) {
-      return this.mapToResponseDto(connection);
-    }
-
-    const { encryptedToken: token, ...updateFields } = updateData;
-    const updated = await this.audit.audited(
-      // `gate-secret` (US-003, F1): a pinned call writes the connection it read, in the same statement
-      // that proves it is still the project's row. A replacement answered null, and the audited
-      // callback throws so neither the audit entry nor the write survives the refusal.
-      async () => {
-        const row = connectionId === undefined
-          ? await this.vcsRepo.updateVcsConnection(projectId, updateData)
-          : await this.vcsRepo.updateVcsConnectionById(connectionId, projectId, updateData);
-        if (row === null) throw new NotFoundAppException({}, 'vcs');
-        return row;
-      },
-      (result) => ({
-        key: 'vcs.connection.update',
-        resourceType: 'vcs-connection',
-        resourceId: result.id,
-        projectId,
-        summary: fieldsSummary({ ...updateFields, ...(token === undefined ? {} : { token }) }),
-      }),
-    );
-
-    await this.refreshAfterCommit(updated.id);
-
-    const response = this.mapToResponseDto(updated);
-    return generatedSecret ? { ...response, webhookSecret: generatedSecret } : response;
-  }
-
-  /**
-   * `gate-secret` (US-002): schedules the connection's polling after the write that produced it committed.
-   *
-   * Inside an approval redemption the write runs in the engine's transaction, and the scheduler reads the
-   * row through its own connection: refreshing before the commit schedules a row nobody can see yet. So the
-   * refresh is deferred to the transaction owner's after-commit queue, exactly as a permission-cache
-   * invalidation is. Outside any scope (`defer` answers false) there is nothing to wait for and today's
-   * inline refresh — and today's error propagation — stands.
-   *
-   * The deferred task is warning-only: the connection is already durable, and a failed schedule refresh must
-   * not turn an executed redemption into a 500 that loses the one-time `webhookSecret`.
-   */
-  private async refreshAfterCommit(connectionId: string): Promise<void> {
-    const deferred = this.afterCommit.defer(async () => {
-      try {
-        await this.vcsPollingService.refreshConnectionSchedule(connectionId);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        this.logger.warn(`VCS polling refresh failed for connection ${connectionId}: ${message}`);
-      }
-    });
-    if (!deferred) await this.vcsPollingService.refreshConnectionSchedule(connectionId);
   }
 
   /**
@@ -288,8 +151,8 @@ export class VcsConnectionService {
    * M9: replace the inbound webhook secret and return the new one, once.
    * Deliveries signed with the old secret are rejected from now on.
    *
-   * `connectionId` pins the rotation to the connection its caller read before the gate, the same way
-   * `update` does: a recreated connection answers a different stored input and is never touched.
+   * `connectionId` pins the rotation to the connection its caller read before the gate: a recreated
+   * connection answers a different stored input and is never touched.
    */
   async rotateWebhookSecret(projectId: string, connectionId?: string): Promise<WebhookSecretResponseDto> {
     const connection = await this.vcsRepo.findVcsConnectionByProjectId(projectId);
@@ -325,10 +188,10 @@ export class VcsConnectionService {
   }
 
   /** Provider HTTP is outside the approval transaction; settlement rechecks the tested target. */
-  async prepareTestConnection(projectId: string, encryptionKey: string): Promise<() => Promise<TestConnectionResultDto>> {
+  async prepareTestConnection(projectId: string): Promise<() => Promise<TestConnectionResultDto>> {
     const connection = await this.vcsRepo.findVcsConnectionByProjectId(projectId);
     if (!connection) throw new NotFoundAppException({}, 'vcs');
-    const result = await this.testTarget(connection, encryptionKey);
+    const result = await this.testTarget(connection);
     return async () => {
       const current = await this.vcsRepo.findVcsConnectionByProjectId(projectId);
       if (!isDeepStrictEqual(current && vcsTestTarget(current), vcsTestTarget(connection))) {
@@ -343,7 +206,6 @@ export class VcsConnectionService {
    */
   async testConnection(
     projectId: string,
-    encryptionKey: string,
   ): Promise<TestConnectionResultDto> {
     const connection = await this.vcsRepo.findVcsConnectionByProjectId(projectId);
 
@@ -351,24 +213,19 @@ export class VcsConnectionService {
       throw new NotFoundAppException({}, 'vcs');
     }
 
-    return this.testTarget(connection, encryptionKey);
+    return this.testTarget(connection);
   }
 
-  private async testTarget(connection: VcsConnectionDomain, encryptionKey: string): Promise<TestConnectionResultDto> {
+  /**
+   * US-004: the credential, and the provider built from it, come from the resolver — so this method needs
+   * no encryption key of its own. A record the resolver cannot serve (a legacy PAT with no key, a repository
+   * without its credential) keeps its own refusal; only a failed probe is reported as `{ ok: false }`.
+   */
+  private async testTarget(connection: VcsConnectionDomain): Promise<TestConnectionResultDto> {
     const startTime = Date.now();
+    const provider = await this.credentials.providerFor(connection, 'read');
 
-    // Decrypt the token
-    let decryptedToken: string;
     try {
-      decryptedToken = decryptToken(connection.encryptedToken, encryptionKey);
-    } catch {
-      throw new ValidationAppException({}, 'vcs');
-    }
-
-    // Create provider and test connection
-    try {
-      const provider = providerForConnection(connection, decryptedToken, this.vcsConfig);
-
       const result = await provider.testConnection();
       const latencyMs = Date.now() - startTime;
       return result.ok
@@ -399,6 +256,63 @@ export class VcsConnectionService {
     }
 
     return connection;
+  }
+
+  /**
+   * US-008: the target of a per-repo sync — the record `repoId` names, of this project, and the one the
+   * caller pinned. A missing record, a record of another project, a record that is not repo-bound, and a
+   * record deleted and recreated since the read all answer the same 404, so nothing of another project is
+   * read or synced through a project's routes.
+   *
+   * `lock` holds the row inside the caller's transaction: that is how a deferred import's per-write
+   * revalidation reads the captured target under the same lock as the write it guards.
+   */
+  async getRepoRecord(
+    projectId: string,
+    repoId: string,
+    connectionId: string,
+    options?: { lock: boolean },
+  ): Promise<VcsConnectionDomain> {
+    const record = options?.lock
+      ? await this.vcsRepo.findVcsConnectionByRepoId(repoId, options)
+      : await this.vcsRepo.findVcsConnectionByRepoId(repoId);
+
+    if (record === null || record.fleetRepoId !== repoId || record.projectId !== projectId || record.id !== connectionId) {
+      throw new NotFoundAppException({}, 'vcs');
+    }
+
+    return record;
+  }
+
+  /**
+   * US-008: what one manual import of a repo-bound record leaves behind — the single `manual` VcsSyncLog
+   * the Repositories page reads as its last sync, and the record's polling cursor.
+   *
+   * B2: `lastSyncedAt` is that cursor — the next poll fetches the issues updated since it — so it may only
+   * move to the newest issue update the fetch actually saw (`outcome.cursor`), and only once every fetched
+   * issue was processed. The completion time is recorded in the sync log and nowhere else: writing it to
+   * the cursor, as this used to, moved the next poll past every issue older than the click — silently
+   * skipped when the fetch was capped or an issue failed.
+   *
+   * The manual sync holds no repository of its own (its target comes from this service), so the record's
+   * own two rows are written here. `bookkeeping` is the poller's reason for the same two rows: an import
+   * that imported nothing changes no ticket and records no audit entry, and these rows must not make it
+   * read as an unaudited write.
+   */
+  async recordManualImport(connectionId: string, outcome: ManualImportOutcome): Promise<void> {
+    const completedAt = new Date();
+    const cursor = advanceableCursor(outcome);
+    await bookkeeping('vcs.poll-log', async () => {
+      await this.vcsRepo.createVcsSyncLog({
+        vcsConnectionId: connectionId,
+        syncType: 'manual',
+        issuesSynced: outcome.issuesSynced,
+        issuesSkipped: outcome.issuesSkipped,
+        startedAt: outcome.startedAt,
+        completedAt,
+      });
+      if (cursor !== null) await this.vcsRepo.updateVcsConnectionLastSynced(connectionId, cursor);
+    });
   }
 
   /**
@@ -443,14 +357,4 @@ export class VcsConnectionService {
     }
   }
 
-  /**
-   * BUG-14: GitLab is polling + outbound only. Inbound GitLab webhooks are out of
-   * scope (Track 3 ruling 2026-09-27), so webhook mode is refused up front
-   * rather than accepted and then ignored on every delivery.
-   */
-  private assertSyncModeSupported(provider: string, syncMode: string): void {
-    if (provider.toLowerCase() === 'gitlab' && syncMode === 'webhook') {
-      throw new ValidationAppException({}, 'vcs.gitlabWebhook');
-    }
-  }
 }

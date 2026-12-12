@@ -1,8 +1,9 @@
 import { canRunDbTests } from '../../helpers/test-environment';
 /**
- * Track 3 Slice 4 (M9): the webhook secret is shown on create and on rotate,
- * never on read. Rotation requires the rotate permission: legacy project/global
- * admins and project-admin-bound agents may rotate; developers and viewers cannot.
+ * Track 3 Slice 4 (M9): the webhook secret is shown on rotate, never on read. US-012
+ * removed the create route, so the fixture record is seeded straight into the table.
+ * Rotation requires the rotate permission: legacy project/global admins and
+ * project-admin-bound agents may rotate; developers and viewers cannot.
  *
  * Run: cd apps/api && bun run test:db:up && bun run test:scoped test/integration/vcs/vcs-webhook-secret.integration.spec.ts
  */
@@ -11,6 +12,7 @@ import { NathApplication } from '@nathapp/nestjs-app';
 import { APPROVAL_REDEEM_HEADER } from '../../../src/approvals/route/approval-gated.decorator';
 import { resetDb } from '../../helpers/reset-db';
 import { bootHttpApp, data, loginToken, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
+import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { createTestPrismaClient } from '../../helpers/test-prisma';
 import type { PrismaClient } from '../../../src/generated/prisma/client';
 import { expectBindingOnlyFixtures } from '../../../src/permissions/test-helpers/permission-fixtures';
@@ -27,7 +29,6 @@ describeIntegration('VCS webhook secret (M9)', () => {
   let prisma: PrismaClient;
   const tokens: Record<string, string> = {};
   const ids: Record<string, string> = {};
-  let createdSecret: string;
   const previousKey = process.env.VCS_ENCRYPTION_KEY;
   const previousScoping = process.env.AGENT_PROJECT_SCOPING;
 
@@ -89,10 +90,12 @@ describeIntegration('VCS webhook secret (M9)', () => {
     resetThrottle(app);
     // Rotation cases must not change the connection observed by another case.
     await prisma.vcsConnection.deleteMany({ where: { project: { slug: 'hooks' } } });
-    const created = await request(server).post('/api/projects/hooks/vcs').set(auth('root'))
-      .send({ provider: 'github', repoOwner: 'acme', repoName: 'widgets', token: 'ghp_test', syncMode: 'webhook' })
-      .expect(201);
-    createdSecret = data<{ webhookSecret: string }>(created).webhookSecret;
+    const project = await prisma.project.findUniqueOrThrow({ where: { slug: 'hooks' } });
+    await seedVcsConnection(prisma, {
+      projectId: project.id, provider: 'github', repoOwner: 'acme', repoName: 'widgets',
+      encryptedToken: 'ghp_test', syncMode: 'webhook', allowedAuthors: '[]', pollingIntervalMs: 600000,
+      webhookSecret: 'ab'.repeat(16), isActive: true,
+    });
   });
 
   afterAll(async () => {
@@ -129,11 +132,6 @@ describeIntegration('VCS webhook secret (M9)', () => {
         ],
       },
     );
-  });
-
-  it('create returned the stored secret', async () => {
-    expect(createdSecret).toMatch(HEX_32);
-    expect(await storedSecret()).toBe(createdSecret);
   });
 
   it('a read never returns the secret', async () => {

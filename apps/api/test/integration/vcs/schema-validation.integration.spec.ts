@@ -79,7 +79,7 @@ describeIntegration('VCS Schema Validation', () => {
       await prisma.project.delete({ where: { id: project.id } });
     });
 
-    it('AC1: projectId is unique (one-to-one relationship)', async () => {
+    it('AC1: legacy projectId is unique (partial index)', async () => {
       const project = await prisma.project.create({
         data: { name: 'UniqueTest', slug: 'unique-test', key: 'UNIQ' },
       });
@@ -99,7 +99,7 @@ describeIntegration('VCS Schema Validation', () => {
         },
       });
 
-      // Attempting second VcsConnection for same project should fail
+      // A second legacy connection for the same project must still fail
       await expect(
         prisma.vcsConnection.create({
           data: {
@@ -118,8 +118,8 @@ describeIntegration('VCS Schema Validation', () => {
       ).rejects.toThrow();
 
       // Cleanup
-      const vcs = await prisma.vcsConnection.findUnique({
-        where: { projectId: project.id },
+      const vcs = await prisma.vcsConnection.findFirst({
+        where: { projectId: project.id, fleetRepoId: null },
       });
       if (vcs) {
         await prisma.vcsConnection.delete({ where: { id: vcs.id } });
@@ -448,7 +448,7 @@ describeIntegration('VCS Schema Validation', () => {
   });
 
   describe('Project model extensions validation', () => {
-    it('AC4: has one-to-one optional vcsConnection relation with cascade delete', async () => {
+    it('AC4: has vcsConnections list relation with cascade delete', async () => {
       const project = await prisma.project.create({
         data: { name: 'ProjectVcsTest', slug: 'project-vcs-test', key: 'PVCS' },
       });
@@ -456,9 +456,9 @@ describeIntegration('VCS Schema Validation', () => {
       // Initially no vcsConnection
       let proj = await prisma.project.findUnique({
         where: { id: project.id },
-        include: { vcsConnection: true },
+        include: { vcsConnections: true },
       });
-      expect(proj.vcsConnection).toBeNull();
+      expect(proj.vcsConnections).toEqual([]);
 
       // Create VcsConnection
       const vc = await prisma.vcsConnection.create({
@@ -479,10 +479,10 @@ describeIntegration('VCS Schema Validation', () => {
       // Now project has vcsConnection
       proj = await prisma.project.findUnique({
         where: { id: project.id },
-        include: { vcsConnection: true },
+        include: { vcsConnections: true },
       });
-      expect(proj.vcsConnection).toBeDefined();
-      expect(proj.vcsConnection.id).toBe(vc.id);
+      expect(proj.vcsConnections).toBeDefined();
+      expect(proj.vcsConnections[0].id).toBe(vc.id);
 
       // Cleanup
       await prisma.vcsConnection.delete({ where: { id: vc.id } });

@@ -16,6 +16,8 @@ import { VcsSyncService } from '../../../src/vcs/vcs-sync.service';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
+import { encryptToken } from '../../../src/common/utils/encryption.util';
+import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
 
 // The provider is stubbed; the rest of the factory (`parseRepoPath`) is used by the connection routes.
@@ -122,10 +124,13 @@ describeIntegration('VCS issue import audit (real AppModule)', () => {
     await request(server).post('/api/projects').set(auth())
       .send({ name: 'VCS Issue Audit', slug: SLUG, key: KEY }).expect(201);
     projectId = (await db.project.findUniqueOrThrow({ where: { slug: SLUG } })).id;
-    const created = await request(server).post(BASE).set(auth()).send({
-      provider: 'github', repoOwner: 'acme', repoName: 'app', token: 'ghp_audit_token', syncMode: 'webhook',
-    }).expect(201);
-    webhookSecret = data<{ webhookSecret: string }>(created).webhookSecret;
+    // US-012 removed the PAT create route: the legacy record is seeded straight into the table.
+    const created = await seedVcsConnection(db, {
+      projectId, provider: 'github', repoOwner: 'acme', repoName: 'app',
+      encryptedToken: encryptToken('ghp_audit_token', 'ab'.repeat(32)), syncMode: 'webhook',
+      allowedAuthors: '[]', pollingIntervalMs: 600000, webhookSecret: 'ab'.repeat(16), isActive: true,
+    });
+    webhookSecret = created.webhookSecret ?? '';
   });
 
   beforeEach(() => {
@@ -243,7 +248,7 @@ describeIntegration('VCS issue import audit (real AppModule)', () => {
   it('AC-9/AC-10: the poller key imports issue 11 as SYSTEM/vcs', async () => {
     const sync = app.get(VcsSyncService);
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+    const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
 
     const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
       sync.syncIssue(project, issue(11), 'polling', connection, POLL_KEY));
@@ -284,7 +289,7 @@ describeIntegration('VCS issue import audit (real AppModule)', () => {
   it('AC-15/AC-16/AC-17: ten concurrent poll imports all record once with distinct numbers', async () => {
     const sync = app.get(VcsSyncService);
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+    const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
     const issues = Array.from({ length: 10 }, (_, index) => issue(20 + index));
 
     const results = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
@@ -348,7 +353,7 @@ describeIntegration('VCS issue import audit (real AppModule)', () => {
     const entriesBefore = await db.auditEntry.count({ where: { key: POLL_KEY } });
     const sync = app.get(VcsSyncService);
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+    const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
 
     const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
       sync.syncIssue(project, issue(30), 'polling', connection, POLL_KEY));

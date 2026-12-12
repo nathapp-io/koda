@@ -12,4 +12,6 @@ export const PARTIAL_UNIQUE_INDEXES: readonly string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS "ChatThread_active_repo_feature_key" ON "ChatThread" ("repoId", "feature") WHERE "status" = 'ACTIVE'`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "RoleBinding_principalId_roleId_projectId_key" ON "RoleBinding" ("principalType", "principalId", "roleId", "projectId") WHERE "projectId" IS NOT NULL`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "RoleBinding_principalId_roleId_global_key" ON "RoleBinding" ("principalType", "principalId", "roleId") WHERE "projectId" IS NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "VcsConnection_legacy_project_key" ON "VcsConnection" ("projectId") WHERE "fleetRepoId" IS NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "Ticket_projectId_externalVcsId_legacy_key" ON "Ticket" ("projectId", "externalVcsId") WHERE "externalVcsRepo" IS NULL`,
 ];

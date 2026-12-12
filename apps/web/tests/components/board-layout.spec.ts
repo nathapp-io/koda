@@ -25,7 +25,7 @@ function mountProjectPage() {
     globals: {
       useRoute: () => ({ params: { project: 'acme' } }), useRouter: () => ({ push: () => undefined }),
       useI18n: () => enI18n(), useApi: () => ({ $api: { get: async () => ({ records: [], page: { hasNext: false } }) } }),
-      useAppToast: () => ({ error: () => undefined }), useAsyncData: (_key: string, load: () => Promise<unknown>) => ({ data: ref({ records: [], page: { hasNext: false } }), pending: ref(false), error: ref(null), refresh: load }),
+      useAppToast: () => ({ error: () => undefined }), useAsyncData: (key: string, load: () => Promise<unknown>) => ({ data: ref(key.startsWith('vcs-legacy-') ? { provider: 'github', repoOwner: 'acme', repoName: 'app' } : { records: [], page: { hasNext: false } }), pending: ref(false), error: ref(null), refresh: load }),
       useTicketBoardPages: () => ({ tickets: ref([]), hasNext: ref(false), loadingMore: ref(false), loadMoreTickets: () => undefined, reloadLoaded: async () => undefined }),
       useProjectEvents: () => undefined, createDebouncer: () => ({ trigger: () => undefined, cancel: () => undefined }),
       definePageMeta: () => undefined,

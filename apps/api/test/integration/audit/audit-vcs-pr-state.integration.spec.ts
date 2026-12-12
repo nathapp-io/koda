@@ -12,6 +12,8 @@ import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { canRunDbTests } from '../../helpers/test-environment';
 import { bootHttpApp, data, resetThrottle, TEST_PASSWORD } from '../../helpers/http-app';
 import { resetDb } from '../../helpers/reset-db';
+import { encryptToken } from '../../../src/common/utils/encryption.util';
+import { seedVcsConnection } from '../../helpers/seed-vcs-connection';
 import { fixtureDb, withTestActor } from '../../helpers/action-context';
 
 vi.mock('../../../src/vcs/factory', async (importOriginal) => {
@@ -97,10 +99,13 @@ describeIntegration('VCS PR-state audit entries', () => {
     rootId = (await db.user.findUniqueOrThrow({ where: { email: 'vcs-pr-audit-root@koda.test' } })).id;
     await request(server).post('/api/projects').set(auth()).send({ name: 'VCS PR audit', slug: SLUG, key: 'VPA' }).expect(201);
     projectId = (await db.project.findUniqueOrThrow({ where: { slug: SLUG } })).id;
-    const created = await request(server).post(BASE).set(auth()).send({
-      provider: 'github', repoOwner: 'acme', repoName: 'app', token: 'ghp_audit_token', syncMode: 'webhook',
-    }).expect(201);
-    webhookSecret = data<{ webhookSecret: string }>(created).webhookSecret;
+    // US-012 removed the PAT create route: the legacy record is seeded straight into the table.
+    const created = await seedVcsConnection(db, {
+      projectId, provider: 'github', repoOwner: 'acme', repoName: 'app',
+      encryptedToken: encryptToken('ghp_audit_token', 'ab'.repeat(32)), syncMode: 'webhook',
+      allowedAuthors: '[]', pollingIntervalMs: 600000, webhookSecret: 'ab'.repeat(16), isActive: true,
+    });
+    webhookSecret = created.webhookSecret ?? '';
   });
   beforeEach(async () => {
     resetThrottle(app);
@@ -159,9 +164,9 @@ describeIntegration('VCS PR-state audit entries', () => {
     const { link } = await newLink('draft');
     provider.getPullRequestStatus.mockResolvedValue(prStatus(prNumberOf(link.prNumber), 'open'));
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+    const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
     await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
-      app.get(VcsPrSyncService).syncPrStatus(project, connection, 'ab'.repeat(32), 'system.vcs.poll-issues'));
+      app.get(VcsPrSyncService).syncPrStatus(project, connection, 'system.vcs.poll-issues'));
     expect(await rows(link.id)).toMatchObject([{
       key: 'system.vcs.poll-issues', actorType: 'SYSTEM', actorId: 'vcs', summary: 'pr draft -> open',
     }]);
@@ -205,9 +210,9 @@ describeIntegration('VCS PR-state audit entries', () => {
       await original(input);
     });
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+    const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
     const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
-      app.get(VcsPrSyncService).syncPrStatus(project, connection, 'ab'.repeat(32), describeKey));
+      app.get(VcsPrSyncService).syncPrStatus(project, connection, describeKey));
     spy.mockRestore();
     expect(result.skipped).toBe(1);
     expect((await db.ticketLink.findUniqueOrThrow({ where: { id: first.link.id } })).prState).toBe('draft');
@@ -222,7 +227,7 @@ describeIntegration('VCS PR-state audit entries', () => {
     const repo = app.get(VcsPrSyncService);
     // A deleted row is reported by the repository's conditional write as not-found.
     await db.ticketLink.delete({ where: { id: vanished.link.id } });
-    const terminalResult = await repo.syncPrStatus(project, connection, 'ab'.repeat(32), describeKey);
+    const terminalResult = await repo.syncPrStatus(project, connection, describeKey);
     expect(terminalResult.updated).toBe(0);
     expect(await rows(terminal.link.id)).toHaveLength(0);
   });
@@ -238,9 +243,9 @@ describeIntegration('VCS PR-state audit entries', () => {
     });
     try {
       const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-      const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+      const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
       const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
-        app.get(VcsPrSyncService).syncPrStatus(project, connection, 'ab'.repeat(32), describeKey));
+        app.get(VcsPrSyncService).syncPrStatus(project, connection, describeKey));
       expect(result).toEqual({ updated: 0, skipped: 0 });
       expect(await db.ticketLink.findUnique({ where: { id: link.id } })).toBeNull();
       expect(await rows(link.id)).toHaveLength(0);
@@ -263,9 +268,9 @@ describeIntegration('VCS PR-state audit entries', () => {
     const warning = vi.mocked(Logger.prototype.warn);
     warning.mockClear();
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
-    const connection = await db.vcsConnection.findUniqueOrThrow({ where: { projectId } });
+    const connection = await db.vcsConnection.findFirstOrThrow({ where: { projectId, fleetRepoId: null }, include: { fleetRepo: true } });
     const result = await withTestActor({ type: 'SYSTEM', id: 'vcs' }, () =>
-      app.get(VcsPrSyncService).syncPrStatus(project, connection, 'ab'.repeat(32), describeKey));
+      app.get(VcsPrSyncService).syncPrStatus(project, connection, describeKey));
     spy.mockRestore();
     expect(result.skipped).toBe(1);
     expect(warning.mock.calls.map(([message]) => String(message)).join(' ')).toContain('audit down');

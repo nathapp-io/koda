@@ -123,6 +123,15 @@ export class GitHubAppClient {
   }
 
   /**
+   * US-003 (repo issue import): the least-privilege read grant an issue import needs — issues, contents,
+   * pull_requests and metadata read. A project importing from a repo-bound record holds nothing that could
+   * push, so an import can never write to the repository it reads from.
+   */
+  async mintIssueReadToken(installationId: bigint, repoName: string): Promise<{ token: string; expiresAt: Date }> {
+    return this.mintScopedToken(installationId, repoName, { issues: 'read', contents: 'read', pull_requests: 'read', metadata: 'read' });
+  }
+
+  /**
    * US-007: the PR, repository and comment authors of one review thread, read through GitHub's GraphQL API.
    * Null when the id is not a review-thread node (or the node is gone), which the caller reads as "unverified".
    */

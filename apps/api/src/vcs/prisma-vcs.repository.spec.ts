@@ -32,6 +32,7 @@ describe('PrismaVcsRepository', () => {
       ticketActivity: { create: mockActivityCreate },
       vcsConnection: {
         update: vi.fn(),
+        updateMany: vi.fn(),
         findFirst: mockVcsFindFirst,
         findMany: mockVcsFindMany,
         updateManyAndReturn: mockVcsUpdateManyAndReturn,
@@ -60,7 +61,7 @@ describe('PrismaVcsRepository', () => {
     mockQueryRaw.mockResolvedValue([]);
     expect(await repo.findVcsConnectionByProjectId('p1', { lock: true })).toBeNull();
     const [sql, projectId] = mockQueryRaw.mock.calls[0];
-    expect(sql.join('?')).toContain('SELECT * FROM "VcsConnection" WHERE "projectId" = ? FOR UPDATE');
+    expect(sql.join('?')).toContain('SELECT * FROM "VcsConnection" WHERE "projectId" = ? AND "fleetRepoId" IS NULL FOR UPDATE');
     expect(projectId).toBe('p1');
     expect(mockRun).not.toHaveBeenCalled();
   });
@@ -72,7 +73,7 @@ describe('PrismaVcsRepository', () => {
     const onCreated = vi.fn();
     await expect(repo.createTicketFromIssue(
       { id: 'p1' }, { number: 99, title: 'late issue', body: null, url: 'http://gh/99' } as never,
-      'acme/widgets#99', onCreated,
+      'acme/widgets#99', null, onCreated,
     )).rejects.toThrow(NotFoundAppException);
     expect(mockRun).toHaveBeenCalledTimes(1);
     expect(mockFindFirst).not.toHaveBeenCalled();
@@ -88,6 +89,7 @@ describe('PrismaVcsRepository', () => {
       { id: 'p1' } as never,
       { number: 99, title: 'Issue title', body: 'Issue body', url: 'http://gh/issue/99' } as never,
       'acme/widgets#99',
+      null,
     );
 
     expect(mockRun).toHaveBeenCalledTimes(1);
@@ -97,6 +99,8 @@ describe('PrismaVcsRepository', () => {
           projectId: 'p1',
           number: 8,
           externalVcsId: 'acme/widgets#99',
+          // B3: the repository identity the importing record imports under; null for a legacy record.
+          externalVcsRepo: null,
           externalVcsUrl: 'http://gh/issue/99',
         }),
       }),
@@ -118,6 +122,7 @@ describe('PrismaVcsRepository', () => {
       { id: 'p1' } as never,
       { number: 99, title: 'Issue title', body: null, url: 'http://gh/issue/99' } as never,
       'acme/widgets#99',
+      null,
       onCreated,
     );
 
@@ -138,6 +143,7 @@ describe('PrismaVcsRepository', () => {
         { id: 'p1' } as never,
         { number: 99, title: 'Issue title', body: null, url: 'http://gh/issue/99' } as never,
         'acme/widgets#99',
+        null,
         onCreated,
       ),
     ).rejects.toThrow('audit down');
@@ -163,6 +169,7 @@ describe('PrismaVcsRepository', () => {
       { id: 'p1' } as never,
       { number: 99, title: 'Issue title', body: null, url: 'http://gh/issue/99' } as never,
       'acme/widgets#99',
+      null,
       undefined,
       beforeInsert,
     );
@@ -183,6 +190,7 @@ describe('PrismaVcsRepository', () => {
       { id: 'p1' } as never,
       { number: 99, title: 'Issue title', body: null, url: 'http://gh/issue/99' } as never,
       'acme/widgets#99',
+      null,
       undefined,
       beforeInsert,
     )).rejects.toThrow('target changed');
@@ -384,7 +392,7 @@ describe('PrismaVcsRepository', () => {
 
       expect(mockVcsFindFirst).toHaveBeenCalledWith({
         where: { id: 'c1', project: { deletedAt: null } },
-        include: { project: true },
+        include: { project: true, fleetRepo: true },
       });
     });
 
@@ -395,7 +403,7 @@ describe('PrismaVcsRepository', () => {
 
       expect(mockVcsFindMany).toHaveBeenCalledWith({
         where: { syncMode: 'polling', isActive: true, project: { deletedAt: null } },
-        include: { project: true },
+        include: { project: true, fleetRepo: true },
       });
     });
   });
@@ -403,7 +411,7 @@ describe('PrismaVcsRepository', () => {
   describe('updateVcsConnectionById (US-003 F1)', () => {
     const pinnedUpdate = mockPrisma.client.vcsConnection.update;
     const row = {
-      id: 'c1', projectId: 'p1', provider: 'github', repoOwner: 'o', repoName: 'r', encryptedToken: 'e',
+      id: 'c1', projectId: 'p1', fleetRepoId: null, fleetRepo: null, provider: 'github', repoOwner: 'o', repoName: 'r', encryptedToken: 'e',
       syncMode: 'polling', allowedAuthors: '[]', pollingIntervalMs: 600000, webhookSecret: null,
       isActive: true, lastSyncedAt: null, createdAt: new Date(), updatedAt: new Date(),
     };
@@ -420,6 +428,7 @@ describe('PrismaVcsRepository', () => {
       expect(pinnedUpdate).toHaveBeenCalledExactlyOnceWith({
         where: { id: 'c1', projectId: 'p1' },
         data: { syncMode: 'polling' },
+        include: { fleetRepo: true },
       });
       expect(written?.id).toBe('c1');
     });
@@ -439,12 +448,15 @@ describe('PrismaVcsRepository', () => {
         .rejects.toThrow('connection reset');
     });
 
-    it('leaves the legacy project-scoped write unchanged', async () => {
-      pinnedUpdate.mockResolvedValue(row);
+    it('updates only the legacy record and re-reads its hydrated domain', async () => {
+      mockPrisma.client.vcsConnection.updateMany.mockResolvedValue({ count: 1 });
+      mockVcsFindFirst.mockResolvedValue(row);
 
       await repo.updateVcsConnection('p1', { syncMode: 'polling' });
 
-      expect(pinnedUpdate).toHaveBeenCalledExactlyOnceWith({ where: { projectId: 'p1' }, data: { syncMode: 'polling' } });
+      expect(mockPrisma.client.vcsConnection.updateMany).toHaveBeenCalledExactlyOnceWith({ where: { projectId: 'p1', fleetRepoId: null }, data: { syncMode: 'polling' } });
+      expect(mockVcsFindFirst).toHaveBeenCalledExactlyOnceWith({ where: { projectId: 'p1', fleetRepoId: null }, include: { fleetRepo: true } });
+      expect(pinnedUpdate).not.toHaveBeenCalled();
     });
   });
 });
