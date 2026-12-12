@@ -3,7 +3,7 @@
   "feature": "agent-accounts",
   "branchName": "feat/agent-accounts",
   "createdAt": "2026-12-12T03:13:43.568Z",
-  "updatedAt": "2026-12-12T03:56:39.823Z",
+  "updatedAt": "2026-12-12T04:12:35.267Z",
   "userStories": [
     {
       "id": "US-001",
@@ -204,14 +204,17 @@
       "dependencies": [
         "US-002"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "medium",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Existing page and locale/test changes use standard UI patterns, but permission gates, key actions and approval-aware status controls invoke the security override."
+        "reasoning": "Existing page and locale/test changes use standard UI patterns, but permission gates, key actions and approval-aware status controls invoke the security override.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/web/pages/agents.vue",
@@ -255,7 +258,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "4fed43c06c5f0c3c3fbdd8dfa99e8b976bfe5794"
     },
     {
       "id": "US-004",
