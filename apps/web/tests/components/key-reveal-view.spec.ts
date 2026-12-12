@@ -1,8 +1,9 @@
 /**
- * agent-accounts US-005: the key reveal is unchanged by the three-step rewrite — it now follows a
- * created `useCreateAgent` answer instead of the dialog's own POST, and until US-006 adds the setup
- * snippets it is still a read-only key with Copy and Done. The reveal is driven for real in
- * create-agent-dialog-steps.spec.ts.
+ * agent-accounts US-005/US-006: the key reveal survived the three-step rewrite and the Key step's
+ * setup instructions — it now also carries the snippets, the grant outcomes and the sign-in check.
+ * What this file pins is that the reveal itself is intact: a read-only key with Copy, the one-time
+ * warning, and Done. The reveal is driven for real in create-agent-dialog-steps.spec.ts and
+ * create-agent-key-step.spec.ts.
  */
 import { describe, test, expect } from '@jest/globals'
 import { readFileSync } from 'fs'
@@ -13,6 +14,27 @@ const componentPath = join(webDir, 'components', 'CreateAgentDialog.vue')
 
 function getSource(): string {
   return readFileSync(componentPath, 'utf-8')
+}
+
+/**
+ * The Key step's own markup: from the `<div>` carrying its `v-if` to the `</div>` that closes it
+ * (nesting counted). US-006 made the block long enough that "within N characters of the marker" is
+ * no longer a statement about what the key view renders, so the anchors below are scoped to it.
+ */
+function keyStep(source: string): string {
+  const marker = source.indexOf('v-if="step === \'key\' && apiKey"')
+  expect(marker).toBeGreaterThanOrEqual(0)
+  const from = source.lastIndexOf('<div', marker)
+  const region = source.slice(from)
+  let depth = 0
+  for (let i = 0; i < region.length; i += 1) {
+    if (region.startsWith('<div', i)) depth += 1
+    else if (region.startsWith('</div>', i)) {
+      depth -= 1
+      if (depth === 0) return region.slice(0, i + '</div>'.length)
+    }
+  }
+  throw new Error('unterminated key-step block')
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -53,9 +75,7 @@ describe('US-002-3 AC1: a created answer switches the dialog to the key-reveal v
 
 describe('US-002-3 AC2: the key shows in a read-only Input', () => {
   test('source has an Input in the key-reveal section', () => {
-    const source = getSource()
-    const hasInputNearApiKey = source.match(/v-if="step === 'key' && apiKey"[\s\S]{0,500}<Input/)
-    expect(hasInputNearApiKey).not.toBeNull()
+    expect(keyStep(getSource())).toMatch(/<Input/)
   })
 
   test('source binds the Input value to the apiKey', () => {
@@ -68,9 +88,7 @@ describe('US-002-3 AC2: the key shows in a read-only Input', () => {
   })
 
   test('source marks the Input as readonly', () => {
-    const source = getSource()
-    const hasReadonlyNearApiKey = source.match(/apiKey[\s\S]{0,200}readonly/)
-    expect(hasReadonlyNearApiKey).not.toBeNull()
+    expect(keyStep(getSource())).toMatch(/apiKey[\s\S]{0,200}readonly/)
   })
 })
 
@@ -80,9 +98,7 @@ describe('US-002-3 AC2: the key shows in a read-only Input', () => {
 
 describe('US-002-3 AC3: Copy writes the key through the clipboard API', () => {
   test('source has a Button with a click handler in the key-reveal view', () => {
-    const source = getSource()
-    const hasButtonWithClickNearApiKey = source.match(/v-if="step === 'key' && apiKey"[\s\S]{0,800}@click/)
-    expect(hasButtonWithClickNearApiKey).not.toBeNull()
+    expect(keyStep(getSource())).toContain('@click="copyToClipboard"')
   })
 
   test('source uses navigator.clipboard.writeText to copy apiKey', () => {
@@ -169,17 +185,14 @@ describe('US-002-3 AC5: the key-reveal warning uses its i18n key', () => {
   })
 
   test('source shows the warning inside the key-reveal section', () => {
-    const source = getSource()
-    const keyRevealSection = source.match(/v-if="step === 'key' && apiKey"[\s\S]*?<\/template>/)
-    expect(keyRevealSection).not.toBeNull()
-    const hasWarningInSection = (keyRevealSection?.[0] ?? '').includes("t('agents.rotateKey.apiKeyReveal.message')")
-    expect(hasWarningInSection).toBe(true)
+    expect(keyStep(getSource())).toContain("t('agents.rotateKey.apiKeyReveal.message')")
   })
 
   test('the warning is in the same block as the key input', () => {
-    const source = getSource()
-    const warningPattern = /v-if="step === 'key' && apiKey"[\s\S]{0,1000}t\s*\(\s*['"]agents\.rotateKey\.apiKeyReveal\.message['"]/
-    expect(source.match(warningPattern)).not.toBeNull()
+    const region = keyStep(getSource())
+    const input = region.indexOf('<Input')
+    expect(input).toBeGreaterThanOrEqual(0)
+    expect(region.indexOf("t('agents.rotateKey.apiKeyReveal.message')")).toBeGreaterThan(input)
   })
 })
 
@@ -189,9 +202,7 @@ describe('US-002-3 AC5: the key-reveal warning uses its i18n key', () => {
 
 describe("US-002-3 AC6: Done emits 'created' and closes the dialog", () => {
   test('the key-reveal section has a Done button', () => {
-    const source = getSource()
-    const doneButtonInKeyReveal = source.match(/v-if="step === 'key' && apiKey"[\s\S]{0,600}t\('common\.done'\)/)
-    expect(doneButtonInKeyReveal).not.toBeNull()
+    expect(keyStep(getSource())).toContain("t('common.done')")
   })
 
   test('Done emits created', () => {

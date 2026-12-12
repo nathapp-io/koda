@@ -99,14 +99,57 @@
         </div>
       </div>
 
-      <div v-if="step === 'key' && apiKey" class="space-y-4">
+      <div v-if="step === 'key' && apiKey" data-testid="create-agent-key-step" class="space-y-4">
         <div class="flex gap-2">
           <Input data-testid="create-agent-api-key" :value="apiKey" readonly class="flex-1 font-mono text-sm" />
-          <Button @click="copyToClipboard">{{ copyButtonText }}</Button>
+          <Button data-testid="create-agent-copy-key" @click="copyToClipboard">{{ copyButtonText }}</Button>
         </div>
         <p class="text-sm text-muted-foreground">
           {{ t('agents.rotateKey.apiKeyReveal.message') }}
         </p>
+
+        <div class="space-y-3">
+          <p class="text-sm font-medium">{{ t('agents.connect.title') }}</p>
+          <div v-for="snippet in snippetBlocks" :key="snippet.id" class="space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-medium text-muted-foreground">{{ t(snippet.label) }}</span>
+              <Button variant="outline" :data-testid="`create-agent-copy-${snippet.id}`" @click="copySnippet(snippet.id)">
+                {{ copiedSnippet === snippet.id ? t('agents.connect.copied') : t('agents.connect.copy') }}
+              </Button>
+            </div>
+            <pre :data-testid="`create-agent-snippet-${snippet.id}`" class="overflow-x-auto rounded-md border border-border bg-muted p-2 font-mono text-xs">{{ snippet.text }}</pre>
+          </div>
+        </div>
+
+        <ul v-if="failedGrants.length > 0" data-testid="create-agent-grant-failed" class="space-y-1 text-sm text-status-rejected">
+          <li v-for="grant in failedGrants" :key="`failed-${grant.projectId}`">
+            {{ t('agents.create.grantFailed', { project: projectNameOf(grant.projectId), message: grant.message }) }}
+          </li>
+        </ul>
+        <ul v-if="pendingGrants.length > 0" data-testid="create-agent-grant-pending" class="space-y-1 text-sm text-muted-foreground">
+          <li v-for="grant in pendingGrants" :key="`pending-${grant.projectId}`">
+            {{ t('agents.create.grantPending', { project: projectNameOf(grant.projectId) }) }}
+          </li>
+        </ul>
+
+        <p v-if="!canCheckSignIn" data-testid="create-agent-signin-unavailable" class="text-sm text-muted-foreground">
+          {{ t('agents.connect.unavailable') }}
+        </p>
+        <div v-else-if="signInState === 'signedIn'" data-testid="create-agent-signin-signed-in" class="flex items-center gap-2 text-sm">
+          <span class="h-2 w-2 shrink-0 rounded-full bg-status-done" aria-hidden="true" />
+          {{ t('agents.connect.signedIn') }}
+        </div>
+        <div v-else-if="signInState === 'stopped'" data-testid="create-agent-signin-stopped" class="flex items-center gap-2 text-sm text-muted-foreground">
+          {{ t('agents.connect.stillWaiting') }}
+          <Button variant="outline" data-testid="create-agent-signin-again" @click="restartSignIn">
+            {{ t('agents.connect.checkAgain') }}
+          </Button>
+        </div>
+        <div v-else data-testid="create-agent-signin-waiting" class="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 class="h-3.5 w-3.5 animate-spin" />
+          {{ t('agents.connect.waiting') }}
+        </div>
+
         <div class="flex justify-end">
           <Button @click="handleDone">{{ t('common.done') }}</Button>
         </div>
@@ -119,10 +162,13 @@
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import * as z from 'zod'
+import { Loader2 } from 'lucide-vue-next'
 import { ref, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { DEFAULT_AGENT_PROJECT_ROLE, useCreateAgent } from '~/composables/useCreateAgent'
-import type { AgentGrant } from '~/composables/useCreateAgent'
+import type { AgentGrant, GrantResult } from '~/composables/useCreateAgent'
+import { useFirstSignIn } from '~/composables/useFirstSignIn'
+import { connectSnippets } from '~/lib/agent-connect'
 import type { Role } from '~/composables/useRoles'
 
 const props = defineProps<{
@@ -144,6 +190,16 @@ interface ProjectChoice {
 /** The three steps: what to call it, which projects it may reach, then its one-time key. */
 type Step = 'name' | 'projects' | 'key'
 
+/** The three connect snippets the Key step shows, one block each. */
+type SnippetId = 'claude' | 'codex' | 'cli'
+
+/** One snippet as the step renders it: the id keys its Copy button, `label` is an i18n key. */
+interface SnippetBlock {
+  id: SnippetId
+  label: string
+  text: string
+}
+
 const { t } = useI18n()
 const toast = useAppToast()
 const { $api } = useApi()
@@ -161,6 +217,11 @@ const pendingOutcome = ref(false)
 // Key-reveal state
 const apiKey = ref<string | null>(null)
 const copyButtonText = ref(t('agents.rotateKey.apiKeyReveal.copy'))
+/** The created account: its key is revealed, so these are only set for a created answer. */
+const agentSlug = ref<string | null>(null)
+const grantResults = ref<GrantResult[]>([])
+/** Which snippet's Copy ran last, so each block's button reports its own copy. */
+const copiedSnippet = ref<SnippetId | null>(null)
 
 // Track if slug was manually edited (to preserve user changes).
 //
@@ -194,6 +255,52 @@ const canAssignRole = computed(() => projectRoles.value.length > 0)
 
 /** The switched-on projects and their roles travel as the form's own `grants` field. */
 const grants = computed<AgentGrant[]>(() => (Array.isArray(values.grants) ? values.grants : []))
+
+/**
+ * The sign-in check re-reads the account through `GET /agents/:slug`, which itself needs the global
+ * `agent.read` key. Without it the step says so instead of requesting a route that would refuse.
+ */
+const canCheckSignIn = computed(() => permissions.value.has('agent.read'))
+
+/**
+ * The account the check polls — only while its key is on screen, so an earlier account is never
+ * polled from a later step or a reopened dialog, and a missing key polls nothing at all.
+ */
+const pollSlug = computed<string | null>(() =>
+  (step.value === 'key' && canCheckSignIn.value ? agentSlug.value : null))
+
+const { state: signInState, restart: restartSignIn, stop: stopSignIn } = useFirstSignIn(pollSlug)
+
+/**
+ * The two grant outcomes the step reports. A `bound` grant is silent: it needs no fixing, so saying
+ * anything about it would only add noise to the instructions the person came for.
+ */
+const failedGrants = computed(() => grantResults.value.filter((grant) => grant.kind === 'failed'))
+const pendingGrants = computed(() => grantResults.value.filter((grant) => grant.kind === 'pending'))
+
+/**
+ * `window.location.origin` is the origin the person's own agent will reach, which is why the snippets
+ * cannot be built at build time. Read lazily and never on the server: the Key step only exists after
+ * a created answer, which is a client-side interaction.
+ */
+function clientOrigin(): string {
+  return typeof window === 'undefined' ? '' : window.location.origin
+}
+
+/** The three snippets, each with the i18n key of its label. */
+const snippetBlocks = computed<SnippetBlock[]>(() => {
+  const snippets = connectSnippets(clientOrigin(), apiKey.value ?? '')
+  return [
+    { id: 'claude', label: 'agents.connect.claudeCode', text: snippets.claudeCode },
+    { id: 'codex', label: 'agents.connect.codex', text: snippets.codex },
+    { id: 'cli', label: 'agents.connect.cli', text: snippets.cli },
+  ]
+})
+
+/** A grant names its project by name when the Projects step read the listing, by id otherwise. */
+function projectNameOf(projectId: string): string {
+  return projects.value.find((project) => project.id === projectId)?.name ?? projectId
+}
 
 const formSchema = toTypedSchema(
   z.object({
@@ -233,8 +340,13 @@ watch(() => props.open, (isOpen) => {
 })
 
 function resetStep() {
+  // The check belongs to one created account: closing the dialog disposes its timer as well.
+  stopSignIn()
   step.value = 'name'
   apiKey.value = null
+  agentSlug.value = null
+  grantResults.value = []
+  copiedSnippet.value = null
   pendingOutcome.value = false
   projects.value = []
   choicesLoaded.value = false
@@ -327,6 +439,8 @@ async function createAccount(name: string, slug: string): Promise<void> {
       return
     }
     apiKey.value = outcome.apiKey
+    agentSlug.value = outcome.agent.slug
+    grantResults.value = outcome.grants
     step.value = 'key'
     toast.success(t('agents.toast.created'))
   }
@@ -359,11 +473,25 @@ function revertCopyButton() {
   copyButtonText.value = t('agents.rotateKey.apiKeyReveal.copy')
 }
 
+/** Each snippet copies on its own: three commands for three different tools, pasted one at a time. */
+async function copySnippet(id: SnippetId): Promise<void> {
+  const block = snippetBlocks.value.find((snippet) => snippet.id === id)
+  if (!block) return
+  await navigator.clipboard.writeText(block.text)
+  copiedSnippet.value = id
+  // Only the block that was copied reports it, and only until another copy replaces it.
+  setTimeout(() => {
+    if (copiedSnippet.value === id) copiedSnippet.value = null
+  }, 2000)
+}
+
 /**
  * Done closes the dialog in both outcomes and announces the account. `created` is also how the page
  * closes the dialog, and its refresh is harmless for a pending request — nothing was created yet.
  */
 function handleDone() {
+  // The sign-in check watches this account only: Done ends it before the step is reset.
+  stopSignIn()
   emit('created')
   emit('update:open', false)
   resetStep()

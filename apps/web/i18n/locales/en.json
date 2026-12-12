@@ -952,7 +952,22 @@
       "noProjectRoles": "No project role is available to assign, so projects cannot be chosen here — add the account in each project's Settings → Members instead",
       "roleLabel": "Role for {project}",
       "rolePlaceholder": "Select a role",
-      "pending": "The new account waits for approval. Its key is shown to whoever completes the request."
+      "pending": "The new account waits for approval. Its key is shown to whoever completes the request.",
+      "grantFailed": "Could not add to {project}: {message}",
+      "grantPending": "Adding to {project} waits for approval"
+    },
+    "connect": {
+      "title": "Connect it",
+      "claudeCode": "Claude Code",
+      "codex": "Codex (~/.codex/config.toml)",
+      "cli": "CLI",
+      "copy": "Copy",
+      "copied": "Copied!",
+      "unavailable": "Sign-in check needs permission to read agent accounts",
+      "waiting": "Waiting for the first sign-in…",
+      "signedIn": "Signed in",
+      "stillWaiting": "No sign-in yet",
+      "checkAgain": "Check again"
     },
     "project": {
       "empty": "No agents on this project yet.",
