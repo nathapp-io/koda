@@ -367,6 +367,7 @@ describe('fleet OpenAPI contract', () => {
       ['/api/projects/{slug}/fleet/analytics/ingest', 'get', 'fleet.analytics.read'],
       ['/api/projects/{slug}/fleet/jobs/{id}/analytics', 'get', 'fleet.analytics.read'],
       ['/api/projects/{slug}/fleet/dashboard', 'get', 'fleet.dashboard.read'],
+      ['/api/projects/{slug}/fleet/model-providers', 'get', 'project.credential.read'],
       ['/api/projects/{slug}/fleet/runners', 'get', 'fleet.runner.read'],
       ['/api/projects/{slug}/fleet/repos', 'get', 'fleet.repo.read'],
     ];
@@ -450,6 +451,23 @@ describe('fleet OpenAPI contract', () => {
       .toContain('#/components/schemas/KodaKeyDto');
     expect(Object.keys(spec.components.schemas['CredentialBoardRunnerDto']?.properties ?? {}))
       .toEqual(expect.arrayContaining(['providerVault']));
+  });
+
+  /**
+   * Fleet model access US-002: the project's model-providers read. AC-9 and AC-10 are the two halves
+   * the project fleet read table above asserts for every migrated route; this case names them apart so
+   * a regression in either one reads as the AC it breaks.
+   */
+  it('US-002 AC-9/AC-10: documents the model-providers read under project.credential.read with its 403', () => {
+    const operation = (spec.paths['/api/projects/{slug}/fleet/model-providers']?.['get'] ?? {}) as {
+      summary?: string;
+      responses?: Record<string, unknown>;
+    };
+
+    // AC-9: the refusal is a documented response, not only a guard.
+    expect(operation.responses?.['403']).toBeDefined();
+    // AC-10: the summary names the catalog key the route enforces.
+    expect(operation.summary).toContain('(project.credential.read');
   });
 });
 

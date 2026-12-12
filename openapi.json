@@ -14146,6 +14146,45 @@
         ]
       }
     },
+    "/api/projects/{slug}/fleet/model-providers": {
+      "get": {
+        "operationId": "ProjectModelProvidersController_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelProvidersDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "project.credential.read is missing in this project"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Known model providers, how each is covered, and whether a model is available (project.credential.read)",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/threads": {
       "post": {
         "operationId": "WorkspaceThreadsController_create",
@@ -28744,6 +28783,53 @@
           "runners",
           "providers",
           "profiles"
+        ]
+      },
+      "ModelProviderRowDto": {
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": "string",
+            "description": "The provider id a runner profile or a koda key names"
+          },
+          "runnerLogin": {
+            "type": "boolean",
+            "description": "An enabled, online runner reports an available login for this provider"
+          },
+          "kodaKey": {
+            "type": "boolean",
+            "description": "koda's vault holds an active GLOBAL or PROJECT key for this provider"
+          }
+        },
+        "required": [
+          "providerId",
+          "runnerLogin",
+          "kodaKey"
+        ]
+      },
+      "ModelProvidersDto": {
+        "type": "object",
+        "properties": {
+          "providers": {
+            "description": "Model providers only: tool providers are excluded",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelProviderRowDto"
+            }
+          },
+          "vaultRunners": {
+            "type": "number",
+            "description": "Enabled, online runners whose capabilities report the provider vault"
+          },
+          "modelAvailable": {
+            "type": "boolean",
+            "description": "A runner login covers some provider, or a koda key does and a vault runner can serve it"
+          }
+        },
+        "required": [
+          "providers",
+          "vaultRunners",
+          "modelAvailable"
         ]
       },
       "CreateWorkspaceThreadDto": {
