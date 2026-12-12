@@ -423,6 +423,10 @@ export interface FleetJobTicketDto {
 export interface TicketFleetJobDto {
   id: string
   command: 'RUN' | 'PLAN'
+  /** US-005: source repo for next-step dispatch links. */
+  repoId: string
+  /** US-005: originating thread, when the ticket job came from one. */
+  threadId: string | null
   feature: string
   state: FleetJobState
   stateReason: string | null

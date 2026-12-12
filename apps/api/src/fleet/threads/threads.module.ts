@@ -10,6 +10,7 @@ import { FleetReposModule } from '../repos/fleet-repos.module';
 import { GitBrokerModule } from '../git-broker/git-broker.module';
 import { ThreadStoreModule } from './thread-store.module';
 import { FleetJobsModule } from '../jobs/fleet-jobs.module';
+import { FleetTicketsModule } from '../tickets/fleet-tickets.module';
 import { ThreadsController } from './threads.controller';
 import { ThreadEventsController, ThreadEventsGuard } from './thread-events.controller';
 import { ProjectBriefService } from './project-brief.service';
@@ -36,7 +37,9 @@ import { ThreadWaitingSweeper } from './thread-waiting.sweeper';
 @Module({
   // GitBrokerModule exports GitHubAppClient, which ProjectBriefService reads the repository context with (1c-D3).
   // FleetReviewsModule (thread-publish-pr US-005) exports the dispatch access check the PR review listener asks.
-  imports: [ApprovalEngineModule, AuthRepositoryModule, ProjectsModule, ProjectAccessModule, SkillsModule, FleetReposModule, ThreadStoreModule, FleetJobsModule, GitBrokerModule, AuthModule, LiveModule, ArtifactStoreModule, SyncModule, FleetReviewsModule],
+  // FleetTicketsModule (ticket-spec-step US-001) exports the create-time ticket lookup; FleetJobsModule does not
+  // re-export FleetTicketsService, and FleetTicketsModule does not import this module, so no cycle is added.
+  imports: [ApprovalEngineModule, AuthRepositoryModule, ProjectsModule, ProjectAccessModule, SkillsModule, FleetReposModule, ThreadStoreModule, FleetJobsModule, GitBrokerModule, AuthModule, LiveModule, ArtifactStoreModule, SyncModule, FleetReviewsModule, FleetTicketsModule],
   controllers: [WorkspaceThreadsController, WorkspaceThreadEventsController, ThreadsController, ThreadEventsController, ThreadImagesController, ThreadImageReadController, RunnerThreadImagesController],
   // CHAT_IMAGE_REPOSITORY is module-internal on purpose: the image service (US-004) is provided here too,
   // and no other module may read images through the repository (`api-data.md`). ThreadImageRetentionProcessor

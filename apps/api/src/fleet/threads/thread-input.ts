@@ -14,16 +14,22 @@ export function validateCreateWorkspaceThread(value: CreateWorkspaceThreadInput)
   return { ...normalized, kind: 'WORKSPACE', ...(present(value.homeProject) ? { homeProject: value.homeProject } : {}) };
 }
 
-export interface CreateThreadInput { mode?: ThreadMode; kind?: ChatThreadKind; repoId?: string; feature?: string; baseRef?: string; title: string; maxCostUsd?: number; backend: ThreadBackend }
+export interface CreateThreadInput { mode?: ThreadMode; kind?: ChatThreadKind; repoId?: string; feature?: string; baseRef?: string; title: string; maxCostUsd?: number; backend: ThreadBackend; ticketRef?: string | null }
 
 /**
  * The validated create input (fleet S5b §1a-R4): a REPO thread carries the repo, the branch and the nax feature; a
  * PROJECT thread (fleet S5b-R3) carries none of them. Every kind takes a native or an ACP backend (thread-agents-modes
  * US-001, which lifts the 1a-R2 native-only rule for PROJECT and WORKSPACE).
+ *
+ * ticket-spec-step US-001: a REPO thread also carries the ticket it was created for — the canonical upper-case ref, or
+ * null for none. Only REPO threads take one, and it is set once, at create time.
  */
 export type NormalizedCreateThread =
-  | { kind: 'REPO'; mode: ThreadMode; repoId: string; feature: string; baseRef: string; title: string; maxCostUsd: string; backend: ThreadBackend }
+  | { kind: 'REPO'; mode: ThreadMode; repoId: string; feature: string; baseRef: string; title: string; maxCostUsd: string; backend: ThreadBackend; ticketRef: string | null }
   | { kind: 'PROJECT'; title: string; maxCostUsd: string; backend: ThreadBackend };
+
+/** US-001: `KEY-N` as a project key (2..6 letters) and a ticket number (1..9 digits, no leading zero). */
+const TICKET_REF_RE = /^[A-Z]{2,6}-[1-9]\d{0,8}$/;
 
 /** The native effort ids a create backend accepts (unchanged by thread-agents-modes). */
 const NATIVE_EFFORT_RE = /^[a-z]{1,16}$/;
@@ -43,6 +49,20 @@ function fail(reason: string): never { throw new ValidationAppException({ reason
 function present(value: unknown): boolean { return value !== undefined && value !== null; }
 
 /**
+ * US-001: the create-time ticket ref, canonicalized. A missing key, a JSON null and a blank string all mean "no
+ * ticket"; anything else must be a `KEY-N` string once trimmed and upper-cased. A value of another type is refused
+ * here, before it could reach the ticket lookup.
+ */
+function normalizeTicketRef(value: unknown): string | null {
+  if (!present(value)) return null;
+  if (typeof value !== 'string') fail('ticketRef');
+  const ref = value.trim().toUpperCase();
+  if (ref.length === 0) return null;
+  if (!TICKET_REF_RE.test(ref)) fail('ticketRef');
+  return ref;
+}
+
+/**
  * Validates the create body and normalizes it to a discriminated value. Checks run in the documented order and the
  * first failure wins; `defaultBranch` is the repo's branch for a REPO thread (create re-runs the second pass with the
  * resolved repo) and is unused for PROJECT.
@@ -59,14 +79,19 @@ export function validateCreateThread(value: CreateThreadInput, defaultBranch: st
   if (!['read', 'ask', 'full'].includes(mode) || (kind !== 'REPO' && mode !== 'read')) fail('mode');
   // Checked before the shared tail so the order stays repoId/feature/baseRef → title → maxCostUsd → backend.
   let repo: { repoId: string; feature: string; baseRef: string } | null = null;
+  // US-001: set only on the REPO branch; a PROJECT body that carries one is refused by the PROJECT branch below.
+  let ticketRef: string | null = null;
   if (kind === 'REPO') {
     if (typeof value.repoId !== 'string') fail('repoId');
     if (typeof value.feature !== 'string' || !FEATURE_RE.test(value.feature) || value.feature.includes('..') || !GIT_REF_RE.test(`feat/${value.feature}`)) fail('feature');
     const baseRef = value.baseRef ?? defaultBranch;
     if (typeof baseRef !== 'string' || !GIT_REF_RE.test(baseRef)) fail('baseRef');
+    ticketRef = normalizeTicketRef(value.ticketRef);
     repo = { repoId: value.repoId, feature: value.feature, baseRef };
-  } else if (present(value.repoId) || present(value.feature) || present(value.baseRef)) {
-    fail('projectFields');
+  } else {
+    if (present(value.repoId) || present(value.feature) || present(value.baseRef)) fail('projectFields');
+    // A PROJECT thread has no repository and no ticket scope: a ticket belongs to a repo thread's work.
+    if (present(value.ticketRef)) fail('ticketRef');
   }
   if (typeof value.title !== 'string' || value.title.length < 1 || value.title.length > 200 || [...value.title].some((character) => { const code = character.charCodeAt(0); return code < 32 || code === 127; })) fail('title');
   const max = value.maxCostUsd ?? 5;
@@ -82,6 +107,6 @@ export function validateCreateThread(value: CreateThreadInput, defaultBranch: st
   const isAcp = b.kind === 'acp';
   if (b.model !== undefined && (typeof b.model !== 'string' || !(isAcp ? ACP_MODEL_ID_RE : MODEL_ID_RE).test(b.model))) fail('backend');
   if (b.effort !== undefined && (typeof b.effort !== 'string' || !(isAcp ? ACP_EFFORT_RE : NATIVE_EFFORT_RE).test(b.effort))) fail('backend');
-  if (repo) return { kind: 'REPO', mode, repoId: repo.repoId, feature: repo.feature, baseRef: repo.baseRef, title: value.title, maxCostUsd: String(max), backend: value.backend };
+  if (repo) return { kind: 'REPO', mode, repoId: repo.repoId, feature: repo.feature, baseRef: repo.baseRef, title: value.title, maxCostUsd: String(max), backend: value.backend, ticketRef };
   return { kind: 'PROJECT', title: value.title, maxCostUsd: String(max), backend: value.backend };
 }

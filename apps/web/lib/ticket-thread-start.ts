@@ -5,7 +5,7 @@ export const THREAD_MESSAGE_MAX_BYTES = 32768
 
 export interface TicketThreadStartLink { path: string; query: { ticket: string } }
 export interface TicketMessageCopy { link: (url: string) => string; shortened: string }
-export interface TicketForThread { ref: string; title: string; description?: string | null }
+export interface TicketForThread { ref: string; title: string; description?: string | null; status?: string }
 
 /** `('web', 'WEB-3')` -> `{ path: '/web/threads/new', query: { ticket: 'WEB-3' } }`. */
 export function ticketThreadStartLink(slug: string, ref: string): TicketThreadStartLink {

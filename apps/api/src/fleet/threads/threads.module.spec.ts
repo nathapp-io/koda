@@ -17,6 +17,7 @@ import { ThreadPrReviewListener } from './thread-pr-review.listener';
 import { ThreadWaitingListener } from './thread-waiting.listener';
 import { ThreadWaitingSweeper } from './thread-waiting.sweeper';
 import { PrDispatchAccessService } from '../reviews/pr-dispatch-access.service';
+import { FleetTicketsService } from '../tickets/fleet-tickets.service';
 
 /**
  * DI guard, as approval-store.module.spec.ts: a missing provider or an import cycle fails
@@ -38,6 +39,9 @@ describe('ThreadsModule', () => {
       expect(moduleRef.get(ThreadEventsController)).toBeDefined();
       expect(moduleRef.get(ThreadEventsGuard)).toBeDefined();
       expect(moduleRef.get(ThreadsService)).toBeDefined();
+      // ticket-spec-step US-001: ThreadsService's create-time ticket lookup. It resolves only because the module
+      // imports FleetTicketsModule, which exports the service (FleetJobsModule does not re-export it).
+      expect(moduleRef.get(FleetTicketsService)).toBeInstanceOf(FleetTicketsService);
       expect(moduleRef.get(ThreadRouteCommands)).toBeInstanceOf(ThreadRouteCommands);
       expect(moduleRef.get(WorkspaceThreadRouteCommands)).toBeInstanceOf(WorkspaceThreadRouteCommands);
       expect(moduleRef.get(CHAT_THREAD_REPOSITORY)).toBeDefined();

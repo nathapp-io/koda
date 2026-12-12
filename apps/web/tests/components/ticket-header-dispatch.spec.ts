@@ -16,6 +16,40 @@ function mountHeader(props: Record<string, unknown>) {
   })
 }
 
+describe('TicketHeader next-step actions', () => {
+  const nextStep = { labelKey: 'fleet.tickets.next.writeSpec', href: { path: '/web/threads/new', query: { ticket: 'WEB-3' } } }
+  const reviewStep = { labelKey: 'fleet.tickets.next.review', href: { path: '/web/fleet/dispatch', query: { command: 'REVIEW' } }, fixHref: { path: '/web/fleet/dispatch', query: { command: 'FIX' } } }
+
+  test('AC-8 and AC-9 renders the translated primary action and its target', () => {
+    const app = mountHeader({ nextStep })
+    const link = app.one('[data-testid="ticket-primary-action"]')
+    expect(link?.props.to).toEqual(nextStep.href)
+    expect(link && app.textOf(link).trim()).toBe('Write a spec')
+    app.unmount()
+  })
+
+  test('AC-10 renders the Fix PR action when a fix target exists', () => {
+    const app = mountHeader({ nextStep: reviewStep })
+    const link = app.one('[data-testid="ticket-fix-pr"]')
+    expect(link && app.textOf(link).trim()).toBe('Fix PR')
+    expect(link?.props.to).toEqual(reviewStep.fixHref)
+    app.unmount()
+  })
+
+  test('AC-11 and AC-12 null next step hides the primary action but preserves dispatch', () => {
+    const app = mountHeader({ nextStep: null, dispatchHref: href })
+    expect(app.one('[data-testid="ticket-primary-action"]')).toBeUndefined()
+    expect(app.one('[data-testid="ticket-fleet-dispatch"]')).toBeDefined()
+    app.unmount()
+  })
+
+  test('AC-13 editing mode hides next-step actions', () => {
+    const app = mountHeader({ nextStep, editing: true })
+    expect(app.one('[data-testid="ticket-primary-action"]')).toBeUndefined()
+    app.unmount()
+  })
+})
+
 describe('TicketHeader Dispatch link (C9 §4, D461)', () => {
   test('renders the link with the given target', () => {
     const app = mountHeader({ dispatchHref: href })

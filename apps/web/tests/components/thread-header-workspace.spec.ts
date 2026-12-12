@@ -66,12 +66,35 @@ const runner = (over: Record<string, unknown> = {}): FleetRunnerSummary => ({
   ...over,
 })
 
-const mountHeader = (thread: ThreadDetailDto, runners: FleetRunnerSummary[] = []): Mounted =>
+const mountHeader = (thread: ThreadDetailDto, runners: FleetRunnerSummary[] = [], projectSlug?: string): Mounted =>
   mountSfc(headerFile, {
-    props: { thread, runners },
+    props: { thread, runners, ...(projectSlug ? { projectSlug } : {}) },
     components: uiStubs,
     globals: { useI18n: () => i18nStub() },
   })
+
+describe('US-008: ThreadHeader ticket link', () => {
+  test('AC-7 and AC-8: a project header links the ticket ref to its project ticket route', () => {
+    const app = mountHeader(threadDetail({ ticket: { id: 't1', ref: 'WEB-3', title: 'Export', status: 'CREATED' } }), [], 'web')
+    const link = app.one('[data-testid="thread-ticket-link"]')
+    expect(link).toBeDefined()
+    expect(app.text()).toContain('WEB-3')
+    expect(link?.props.to).toBe('/web/tickets/WEB-3')
+    app.unmount()
+  })
+
+  test('AC-9: a thread without a ticket has no ticket link', () => {
+    const app = mountHeader(threadDetail({ ticket: null }), [], 'web')
+    expect(app.one('[data-testid="thread-ticket-link"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('AC-10: a workspace header without projectSlug has no ticket link', () => {
+    const app = mountHeader(threadDetail({ ticket: { id: 't1', ref: 'WEB-3', title: 'Export', status: 'CREATED' } }))
+    expect(app.one('[data-testid="thread-ticket-link"]')).toBeUndefined()
+    app.unmount()
+  })
+})
 
 describe('US-006 AC-11: ThreadHeader scope label', () => {
   test('AC-11: a WORKSPACE thread whose home project name is Sandbox shows Sandbox and no feat/ text', () => {

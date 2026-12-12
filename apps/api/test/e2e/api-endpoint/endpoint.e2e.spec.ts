@@ -4774,6 +4774,71 @@ describeIntegration('API Integration Tests', () => {
       expect(await db().chatThread.count({ where: { feature: 'endpoint-full-denied' } })).toBe(0);
     });
 
+    /**
+     * ticket-spec-step US-001: the create body's `ticketRef` and the `ticket` the thread answers with. One open ticket
+     * and one CLOSED ticket are written here, so the accepted and refused classes are both real rows.
+     */
+    describe('the create-time ticket (ticket-spec-step US-001)', () => {
+      // The number is per project and never reused: another suite's tickets are already in this project, so the
+      // block hands out its own ascending numbers from the current maximum.
+      let next = 0;
+      const takeNumber = (): number => next++;
+      const createWithTicket = (ticketRef: string) => request(httpServer)
+        .post(`/api/projects/${projectSlug}/threads`).set('Authorization', `Bearer ${world.tokens.dev}`)
+        .send({ repoId: world.repoId, feature: `ticket-${takeNumber()}`, title: 'Ticket thread', backend: { kind: 'native', model: 'm1' }, ticketRef });
+
+      beforeAll(async () => {
+        const highest = await db().ticket.aggregate({ where: { projectId: world.projectId }, _max: { number: true } });
+        next = (highest._max.number ?? 0) + 1;
+      });
+
+      it('links an open ticket and answers its ref, title and status', async () => {
+        const row = await db().ticket.create({ data: {
+          projectId: world.projectId, number: takeNumber(), type: 'TASK', title: 'Login on mobile', status: 'IN_PROGRESS',
+        } });
+        const project = await db().project.findUniqueOrThrow({ where: { id: world.projectId }, select: { key: true } });
+        const res = await createWithTicket(`${project.key}-${row.number}`).expect(201);
+        const thread = body<{ id: string; ticket: { id: string; ref: string; title: string; status: string } | null }>(res);
+        expect(thread.ticket).toEqual({ id: row.id, ref: `${project.key}-${row.number}`, title: 'Login on mobile', status: 'IN_PROGRESS' });
+        expect(await db().chatThread.findUniqueOrThrow({ where: { id: thread.id }, select: { ticketId: true } })).toEqual({ ticketId: row.id });
+      });
+
+      it('normalizes a lower-case, padded ref and answers the ticket', async () => {
+        const row = await db().ticket.create({ data: {
+          projectId: world.projectId, number: takeNumber(), type: 'TASK', title: 'Padded ref', status: 'CREATED',
+        } });
+        const key = (await db().project.findUniqueOrThrow({ where: { id: world.projectId }, select: { key: true } })).key;
+        const res = await createWithTicket(` ${key.toLowerCase()}-${row.number} `).expect(201);
+        expect(body<{ ticket: { ref: string } }>(res).ticket.ref).toBe(`${key}-${row.number}`);
+      });
+
+      it('answers ticket null for a thread created without a ticketRef', async () => {
+        const res = await createThread(`no-ticket-${takeNumber()}`).expect(201);
+        expect(body<{ ticket: unknown }>(res).ticket).toBeNull();
+      });
+
+      it('refuses a ticketRef that is not a ticket ref with threads.input naming ticketRef', async () => {
+        refusal(await createWithTicket('not a ref').expect(400), 'threads.input.400', { reason: 'ticketRef' });
+      });
+
+      it('refuses a PROJECT thread carrying a ticketRef with threads.input naming ticketRef', async () => {
+        const res = await request(httpServer).post(`/api/projects/${projectSlug}/threads`)
+          .set('Authorization', `Bearer ${world.tokens.dev}`)
+          .send({ kind: 'PROJECT', title: 'Project with ticket', backend: { kind: 'native', model: 'm1' }, ticketRef: 'KT-1' }).expect(400);
+        refusal(res, 'threads.input.400', { reason: 'ticketRef' });
+      });
+
+      it('refuses a CLOSED ticket with the dispatch refusal and creates no thread', async () => {
+        const row = await db().ticket.create({ data: {
+          projectId: world.projectId, number: takeNumber(), type: 'TASK', title: 'Closed already', status: 'CLOSED',
+        } });
+        const key = (await db().project.findUniqueOrThrow({ where: { id: world.projectId }, select: { key: true } })).key;
+        const before = await db().chatThread.count({ where: { projectId: world.projectId } });
+        refusal(await createWithTicket(`${key}-${row.number}`).expect(400), 'fleet.dispatchInput.-2', { reason: `ticket ${key}-${row.number}` });
+        expect(await db().chatThread.count({ where: { projectId: world.projectId } })).toBe(before);
+      });
+    });
+
     it('US-003 AC2: snapshots only enabled skills with the source SHA', async () => {
       await db().projectSkill.deleteMany({ where: { projectId: world.projectId } });
       const source = await db().skillSource.create({ data: {
@@ -5077,7 +5142,7 @@ describeIntegration('API Integration Tests', () => {
         state: 'COMPLETED',
       } });
       const response = body<{ job: { id: string } }>(await request(httpServer).post(`/api/projects/${projectSlug}/threads/${thread.id}/run`)
-        .set('Authorization', `Bearer ${world.tokens.dev}`).send({ bashMode: 'escalate', profiles: ['native'] }).expect(201));
+        .set('Authorization', `Bearer ${world.tokens.dev}`).send({ bashMode: 'escalate', profiles: ['native'], acknowledgeOpenPr: true }).expect(201));
       const job = await db().fleetJob.findUniqueOrThrow({ where: { id: response.job.id } });
       expect({ bashMode: job.bashMode, profiles: job.profiles }).toEqual({ bashMode: 'escalate', profiles: ['native'] });
     });
@@ -6833,6 +6898,103 @@ describeIntegration('API Integration Tests', () => {
       const list = body<{ records: Array<{ id: string; resolvedAt?: string | null }> }>(res);
       expect(list.records.map((item) => item.id)).toContain(notification.id);
       expect(list.records.every((item) => Object.hasOwn(item, 'resolvedAt'))).toBe(true);
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────────
+  // ticket-spec-step US-002 — the ticket reads the ticket page needs
+  // ─────────────────────────────────────────────────────────────────
+
+  describe('ticket-spec-step US-002 ticket reads', () => {
+    let projectId: string;
+    let projectKey: string;
+    let repoId: string;
+    /** The block's own ticket numbers: the project's earlier sections already wrote theirs. */
+    let nextNumber = 901;
+
+    const seedTicket = async () => prismaClient().ticket.create({ data: {
+      projectId, number: nextNumber++, type: 'TASK', title: `Ticket reads ${nextNumber}`, status: 'IN_PROGRESS',
+    } });
+
+    /** A REPO thread row of the e2e project, linked to `ticketId` when one is given (the create path is US-001's cover). */
+    const seedThread = async (feature: string, ticketId?: string) => prismaClient().chatThread.create({ data: {
+      projectId, repoId, baseRef: 'main', feature, title: feature, createdById: adminUserId,
+      backend: { kind: 'native', model: 'm1' }, skills: [], specPath: `.nax/features/${feature}/spec.md`,
+      ...(ticketId === undefined ? {} : { ticketId }),
+    } });
+
+    /** A fleet job of the e2e project, dispatched from `threadId` when one is given. */
+    const seedJob = async (feature: string, threadId?: string) => prismaClient().fleetJob.create({ data: {
+      projectId, repoId, ref: `feat/${feature}`, command: 'RUN', feature, profiles: [], maxCostUsd: 5,
+      selectorLabels: [], requestedById: adminUserId, ...(threadId === undefined ? {} : { threadId }),
+    } });
+
+    const listThreads = (ticket: string) => request(httpServer)
+      .get(`/api/projects/${projectSlug}/threads?size=100&ticket=${encodeURIComponent(ticket)}`)
+      .set('Authorization', `Bearer ${userAccessToken}`);
+    const threadDetail = (id: string) => request(httpServer)
+      .get(`/api/projects/${projectSlug}/threads/${id}`).set('Authorization', `Bearer ${userAccessToken}`);
+    const ticketRef = (number: number) => `${projectKey}-${number}`;
+
+    beforeAll(async () => {
+      const project = await prismaClient().project.findUniqueOrThrow({ where: { slug: projectSlug } });
+      projectId = project.id;
+      projectKey = project.key;
+      repoId = (await prismaClient().fleetRepo.create({ data: {
+        projectId, provider: 'github', owner: 'acme', name: 'ticket-reads', defaultBranch: 'main',
+        githubInstallationId: BigInt(77), createdById: adminUserId,
+      } })).id;
+    });
+
+    it('US-002: ?ticket= answers only the linked threads, normalizes the ref and refuses a non-ref', async () => {
+      const ticket = await seedTicket();
+      const linked = await seedThread('reads-linked', ticket.id);
+      await seedThread('reads-unlinked');
+
+      const upper = await listThreads(ticketRef(ticket.number)).expect(200);
+      const lower = await listThreads(ticketRef(ticket.number).toLowerCase()).expect(200);
+      expect(body<{ items: Array<{ id: string }> }>(upper).items.map((item) => item.id)).toEqual([linked.id]);
+      expect(body<{ items: unknown[] }>(lower).items).toEqual(body<{ items: unknown[] }>(upper).items);
+
+      refusal(await listThreads(`${projectKey}-0`).expect(400), 'threads.input.400', { reason: 'ticket' });
+    });
+
+    it('US-002: the thread detail reports ticketOpenPr from the ticket\'s open VCS PR links', async () => {
+      const ticket = await seedTicket();
+      const thread = await seedThread('reads-open-pr', ticket.id);
+      const unlinked = await seedThread('reads-no-ticket');
+      const flag = async (id: string) => body<{ ticketOpenPr: boolean }>(await threadDetail(id).expect(200)).ticketOpenPr;
+
+      expect(await flag(thread.id)).toBe(false);
+      // A fleet-opened PR never counts: only a `vcs` link triggers the ticket page's open-PR rule (#231).
+      await prismaClient().ticketLink.create({ data: {
+        ticketId: ticket.id, url: 'https://github.com/acme/app/pull/91', provider: 'github', linkType: 'pr', source: 'fleet', prNumber: 91,
+      } });
+      expect(await flag(thread.id)).toBe(false);
+      // A null prState counts as open, exactly as the #231 check does.
+      await prismaClient().ticketLink.create({ data: {
+        ticketId: ticket.id, url: 'https://github.com/acme/app/pull/92', provider: 'github', linkType: 'pr', source: 'vcs', prNumber: 92,
+      } });
+      expect(await flag(thread.id)).toBe(true);
+      expect(await flag(unlinked.id)).toBe(false);
+    });
+
+    it('US-002: a ticket fleet job answers repoId and the thread it was dispatched from', async () => {
+      const ticket = await seedTicket();
+      const thread = await seedThread('reads-job-thread', ticket.id);
+      const fromThread = await seedJob('reads-from-thread', thread.id);
+      const fromForm = await seedJob('reads-from-form');
+      await prismaClient().fleetJobTicket.createMany({ data: [
+        { jobId: fromThread.id, ticketId: ticket.id }, { jobId: fromForm.id, ticketId: ticket.id },
+      ] });
+
+      const rows = body<Array<{ id: string; repoId: string; threadId: string | null }>>(
+        await request(httpServer).get(`/api/projects/${projectSlug}/tickets/${ticketRef(ticket.number)}/fleet-jobs`)
+          .set('Authorization', `Bearer ${userAccessToken}`).expect(200),
+      );
+
+      expect(rows.find((row) => row.id === fromThread.id)).toMatchObject({ repoId, threadId: thread.id });
+      expect(rows.find((row) => row.id === fromForm.id)).toMatchObject({ repoId, threadId: null });
     });
   });
 

@@ -2044,6 +2044,9 @@
         "runDialog": {
           "title": "Run this thread"
         },
+        "ticketClosed": "{ref} is closed, so this job will not be linked to it",
+        "openPrAck": "{ref} already has an open PR. Open another one anyway",
+        "openPrAckRequired": "Acknowledge the open PR before running this job.",
         "discardDialog": {
           "title": "Discard unpublished changes?",
           "body": "Discard the unpublished changes from this stale session?",
@@ -3444,7 +3447,13 @@
     "tickets": {
       "title": "Fleet runs",
       "dispatch": "Dispatch",
-      "startThread": "Start thread",
+      "next": {
+        "writeSpec": "Write a spec",
+        "openThread": "Open spec thread",
+        "implement": "Implement",
+        "review": "Review PR",
+        "fix": "Fix PR"
+      },
       "viaFleet": "via fleet",
       "pr": "PR",
       "unlink": "Unlink",

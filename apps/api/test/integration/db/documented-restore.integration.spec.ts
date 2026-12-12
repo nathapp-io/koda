@@ -126,6 +126,14 @@ function psql(work: string, project: string, database: string, sql: string): str
  * A deployment shaped like the shipped one for the services recovery touches: the postgres service the dump
  * comes from, and an `api` service whose `DATABASE_URL` is derived from `POSTGRES_DB` — the setting the
  * cutover flips — plus the `web` service the cutover recreates alongside it.
+ *
+ * The postgres healthcheck probes `127.0.0.1` (TCP) on purpose: `docker compose up --wait` returns the moment
+ * it passes, and while the image initialises the data directory a temporary server answers `pg_isready` on the
+ * unix socket before it is stopped and the server the container keeps is started (`docker_temp_server_start`
+ * runs the temporary one with `listen_addresses=''`). A unix-socket probe is satisfied during that handover, so
+ * the first `psql` could land in the gap and fail with `connection to server on socket
+ * "/var/run/postgresql/.s.PGSQL.5432" failed: No such file or directory`. The temporary server listens on no TCP
+ * address, so only the server that stays up answers this one.
  */
 function composeManifest(): string {
   return `name: \${COMPOSE_PROJECT_NAME}
@@ -139,7 +147,7 @@ services:
     volumes:
       - koda_pg:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d \${POSTGRES_DB:-${ORIGINAL_DB}}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d \${POSTGRES_DB:-${ORIGINAL_DB}}"]
       interval: 1s
       timeout: 3s
       retries: 60

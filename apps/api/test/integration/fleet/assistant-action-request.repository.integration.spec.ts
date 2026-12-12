@@ -43,6 +43,8 @@ describeDb('AssistantActionRequest committed migration (PG)', () => {
     await applyMigration(scratch.db, '20261231090000_thread_cost_estimate');
     // And the move columns, which only the pr-commands thread_move migration adds.
     await applyMigration(scratch.db, '20261210000300_thread_move');
+    // And `ticketId`, which only the ticket-spec-step chat_thread_ticket migration adds (the client selects it).
+    await applyMigration(scratch.db, '20270114090000_chat_thread_ticket');
   }, 120_000);
   afterAll(async () => { await scratch?.drop(); });
 

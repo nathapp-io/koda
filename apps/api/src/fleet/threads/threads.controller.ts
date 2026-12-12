@@ -5,7 +5,7 @@ import { ApprovalGated } from '../../approvals/route/approval-gated.decorator';
 import { ApprovalPending } from '../../approvals/route/approval-pending';
 import { ApprovalRouteGate } from '../../approvals/route/approval-route-gate';
 import { THREAD_ROUTE_VARIANTS } from './thread-route.commands';
-import type { ChatThreadRecord, ChatThreadDetail, ThreadListStatus, ThreadListFilter } from './domain/chat-thread.domain';
+import { THREAD_TICKET_REF_PATTERN, type ChatThreadRecord, type ChatThreadDetail, type ThreadListStatus, type ThreadListFilter } from './domain/chat-thread.domain';
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal } from '@nathapp/nestjs-auth';
@@ -89,6 +89,15 @@ export class ThreadsController {
       if (typeof query.mine !== 'string' || (query.mine !== '1' && query.mine !== 'true')) throw new ValidationAppException({ reason: 'mine' }, 'threads.input');
       if (!principal) throw new ValidationAppException({ reason: 'mine' }, 'threads.input');
       filter = { ...filter, createdBy: { id: principal.id, type: principal.actorType === 'agent' ? 'AGENT' : 'USER' } };
+    }
+    // ticket-spec-step US-002: `?ticket=KEY-N` narrows the list to the threads linked to that ticket. The value is
+    // trimmed and upper-cased first, so `web-3` and ` WEB-3 ` are the same filter; anything that is not a ref is a 400
+    // rather than a silent empty list.
+    if (query.ticket !== undefined) {
+      if (typeof query.ticket !== 'string') throw new ValidationAppException({ reason: 'ticket' }, 'threads.input');
+      const ticketRef = query.ticket.trim().toUpperCase();
+      if (!THREAD_TICKET_REF_PATTERN.test(ticketRef)) throw new ValidationAppException({ reason: 'ticket' }, 'threads.input');
+      filter = { ...filter, ticketRef };
     }
     // A query string is only digits here, so `Number('1e3')` or `Number('')` never become a page.
     const intParam = (raw: string | undefined, min: number, max: number): number | null => {

@@ -22,6 +22,7 @@ import { THREAD_HANDOFF_DEFAULT_MAX_COST_USD } from './thread-handoff';
 import { decisionPayload, validateAnswerRequestId, validateApprovalDecision } from './thread-decision';
 import { FleetCommandType } from '../../common/enums';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
+import { FleetTicketsService, type TicketActor } from '../tickets/fleet-tickets.service';
 import { cancelUnstartedTurn } from './thread-stop';
 import { PlacementService } from '../jobs/placement.service';
 import type { ThreadMode } from '../common/thread-jobs';
@@ -40,6 +41,11 @@ export class ThreadsService {
     private readonly afterCommit: AfterCommitService,
     private readonly permissions: PermissionService,
     private readonly placement: PlacementService,
+    /**
+     * ticket-spec-step US-001: the create-time ticket lookup. Appended last so every existing positional construction
+     * keeps its meaning; the module imports FleetTicketsModule (FleetJobsModule does not re-export the service).
+     */
+    private readonly fleetTickets: FleetTicketsService,
   ) {}
 
   /** Check before opening approval and again at execution: approval never substitutes for possession of the mode key. */
@@ -83,7 +89,7 @@ export class ThreadsService {
       // #399, US-001, again at execution: the fleet may have changed.
       await this.assertThreadServed({ backend: normalized.backend, kind: 'PROJECT', mode: 'read' });
       const skills = await this.skills.snapshotForProject(projectId);
-      return this.threads.create({ kind: 'PROJECT', projectId, repoId: null, baseRef: null, feature: null, title: normalized.title, createdById: userId, backend: normalized.backend, skills, maxCostUsd: normalized.maxCostUsd });
+      return this.threads.create({ kind: 'PROJECT', projectId, repoId: null, baseRef: null, feature: null, title: normalized.title, createdById: userId, backend: normalized.backend, skills, maxCostUsd: normalized.maxCostUsd, ticketId: null });
     }
     const repo = await this.repos.findById(normalized.repoId);
     if (!repo || repo.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.repos');
@@ -91,9 +97,12 @@ export class ThreadsService {
     await this.assertThreadServed({ backend: normalized.backend, kind: 'REPO', mode: normalized.mode });
     // Today's two-pass flow: the repo's own default branch replaces the placeholder of the first pass.
     const resolved = validateCreateThread({ ...input, kind: 'REPO' }, repo.defaultBranch);
+    // ticket-spec-step US-001: the ticket is resolved before the thread is written, through the same lookup a dispatch
+    // uses — so an unknown, deleted, CLOSED or REJECTED ticket answers its 400 and no thread is created.
+    const ticketId = resolved.ticketRef === null ? null : (await this.fleetTickets.resolveForDispatch(projectId, [resolved.ticketRef]))[0]?.id ?? null;
     const skills = await this.skills.snapshotForProject(projectId);
     try {
-      return await this.threads.create({ kind: 'REPO', mode: resolved.mode, projectId, repoId: repo.id, baseRef: resolved.baseRef, feature: resolved.feature, title: resolved.title, createdById: userId, backend: resolved.backend, skills, maxCostUsd: resolved.maxCostUsd });
+      return await this.threads.create({ kind: 'REPO', mode: resolved.mode, projectId, repoId: repo.id, baseRef: resolved.baseRef, feature: resolved.feature, title: resolved.title, createdById: userId, backend: resolved.backend, skills, maxCostUsd: resolved.maxCostUsd, ticketId });
     } catch (error) {
       if (isUniqueViolation(error, 'repo_feature')) throw new ConflictAppException({ feature: resolved.feature }, 'threads.featureTaken');
       throw error;
@@ -107,14 +116,24 @@ export class ThreadsService {
     const scope = { kind: 'project', projectId } as const;
     const result = await this.threads.get(scope, id);
     if (!result) throw new NotFoundAppException({}, 'threads.notFound');
-    const [sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable] = await Promise.all([
+    const [sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable, ticketOpenPr] = await Promise.all([
       this.threads.sendRefusalOf(projectId, result), this.threads.handoff(result.id), this.threads.pendingActions(scope, result.id),
       result.activeJob?.state === 'QUEUED'
         ? this.placement.queuedVerdict(result.activeJob.id, new Date(), this.config.jobQueuedWarnSec)
         : Promise.resolve(null),
-      this.threads.publishPrSupported(result), this.threads.movable(result),
+      this.threads.publishPrSupported(result), this.threads.movable(result), this.openTicketPr(result),
     ]);
-    return { ...result, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable };
+    return { ...result, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable, ticketOpenPr };
+  }
+
+  /**
+   * ticket-spec-step US-002: the ticket's open VCS pull requests, counted with the same rule #231 applies to a
+   * dispatch — a PR link whose state is null or not merged/closed, and only a `vcs`-sourced link, so a fleet-opened PR
+   * never makes the page ask. A thread without a ticket (a soft-deleted ticket reads as one) asks nothing.
+   */
+  private async openTicketPr(thread: ChatThreadRecord): Promise<boolean> {
+    if (thread.ticket == null) return false;
+    return (await this.fleetTickets.findOpenVcsPrLinks([thread.ticket.id])).length > 0;
   }
   async messages(projectId: string, id: string, afterSeq: number, limit: number): Promise<{ items: ChatMessageRecord[] }> {
     const thread = await this.threads.get({ kind: 'project', projectId }, id);
@@ -224,7 +243,7 @@ export class ThreadsService {
     if (!this.afterCommit.defer(deferred)) await cancel();
   }
 
-  async plan(projectId: string, threadId: string, userId: string, input: PlanThreadDto, canOperate = false): Promise<import('../jobs/dto/fleet-job.dto').DispatchResultDto> {
+  async plan(projectId: string, threadId: string, userId: string, input: PlanThreadDto, canOperate = false, ticketActor?: TicketActor): Promise<import('../jobs/dto/fleet-job.dto').DispatchResultDto> {
     const thread = await this.threads.get({ kind: 'project', projectId }, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
     // 1a-R3: Plan is REPO-only, and the guard runs before the creator check so a PROJECT thread answers 409.
@@ -236,15 +255,18 @@ export class ThreadsService {
     if (thread.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
     if (!thread.specPublished) throw new ConflictAppException({}, 'threads.notPublished');
     if (!thread.runnerId) throw new ConflictAppException({}, 'threads.runnerMissing');
+    const ticket = thread.ticket;
+    const linkableTicket = ticket && ticket.status !== 'CLOSED' && ticket.status !== 'REJECTED' ? ticket : null;
     return this.fleetJobs.dispatch(userId, projectId, {
       repoId, command: 'PLAN', ref: `feat/${feature}`, feature,
       planFrom: specPath, profiles: input.profiles, maxCostUsd: input.maxCostUsd ?? THREAD_HANDOFF_DEFAULT_MAX_COST_USD,
       pinnedRunnerId: thread.runnerId ?? undefined,
-    }, { threadId, auditKey: 'thread.plan' });
+      ...(linkableTicket ? { ticketRefs: [linkableTicket.ref] } : {}),
+    }, { threadId, auditKey: 'thread.plan', ...(linkableTicket && ticketActor ? { ticketActor } : {}) });
   }
 
   /** US-007: dispatches the thread's RUN after its latest PLAN completed. Same gates and cap default as Plan. */
-  async run(projectId: string, threadId: string, userId: string, input: RunThreadDto, canOperate = false): Promise<import('../jobs/dto/fleet-job.dto').DispatchResultDto> {
+  async run(projectId: string, threadId: string, userId: string, input: RunThreadDto, canOperate = false, ticketActor?: TicketActor): Promise<import('../jobs/dto/fleet-job.dto').DispatchResultDto> {
     const thread = await this.threads.get({ kind: 'project', projectId }, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
     // 1a-R3: Run is REPO-only, and the guard runs before the creator check so a PROJECT thread answers 409.
@@ -256,11 +278,15 @@ export class ThreadsService {
     const { plan } = await this.threads.handoff(thread.id);
     if (plan?.state !== 'COMPLETED') throw new ConflictAppException({}, 'threads.notPlanned');
     if (!thread.runnerId) throw new ConflictAppException({}, 'threads.runnerMissing');
+    const ticket = thread.ticket;
+    const linkableTicket = ticket && ticket.status !== 'CLOSED' && ticket.status !== 'REJECTED' ? ticket : null;
     return this.fleetJobs.dispatch(userId, projectId, {
       repoId, command: 'RUN', ref: `feat/${feature}`, feature,
       profiles: input.profiles, maxCostUsd: input.maxCostUsd ?? THREAD_HANDOFF_DEFAULT_MAX_COST_USD,
       bashMode: input.bashMode, pinnedRunnerId: thread.runnerId ?? undefined,
-    }, { threadId, auditKey: 'thread.run' });
+      ...(linkableTicket ? { ticketRefs: [linkableTicket.ref] } : {}),
+      ...(input.acknowledgeOpenPr === true ? { acknowledgeOpenPr: true } : {}),
+    }, { threadId, auditKey: 'thread.run', ...(linkableTicket && ticketActor ? { ticketActor } : {}) });
   }
 
   publish(projectId: string, threadId: string, userId: string, canOperate = false, openPr = false): Promise<{ jobId: string | null }> {

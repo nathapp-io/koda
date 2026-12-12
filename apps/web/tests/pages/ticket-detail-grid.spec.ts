@@ -1,6 +1,7 @@
 import { expect, test, jest } from '@jest/globals'
 import { ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
+import { projectPermissionsStub } from '../helpers/permission-nav'
 import { uiStubs } from '../helpers/fleet-harness'
 
 const inertComponent = { render: () => null }
@@ -19,7 +20,8 @@ test('mounting the ticket detail page with a loaded ticket renders the two-row d
       useAsyncData: (key: string) => ({ data: ref(key.startsWith('ticket-web-') ? ticket : []), pending: ref(false), error: ref(null), refresh: async () => undefined }),
       useNuxtData: () => ({ data: ref(null) }),
       useProjectEvents: () => undefined,
-      useProjectPermissions: () => ({ permissions: ref({ has: () => false }) }),
+      // The page reads `pending` off this composable too (its next-step loader waits for the keys).
+      useProjectPermissions: () => projectPermissionsStub([]),
     },
     alias: {
       '~/components/TicketHeader.vue': inertComponent,
