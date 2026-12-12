@@ -5142,7 +5142,7 @@ describeIntegration('API Integration Tests', () => {
         state: 'COMPLETED',
       } });
       const response = body<{ job: { id: string } }>(await request(httpServer).post(`/api/projects/${projectSlug}/threads/${thread.id}/run`)
-        .set('Authorization', `Bearer ${world.tokens.dev}`).send({ bashMode: 'escalate', profiles: ['native'] }).expect(201));
+        .set('Authorization', `Bearer ${world.tokens.dev}`).send({ bashMode: 'escalate', profiles: ['native'], acknowledgeOpenPr: true }).expect(201));
       const job = await db().fleetJob.findUniqueOrThrow({ where: { id: response.job.id } });
       expect({ bashMode: job.bashMode, profiles: job.profiles }).toEqual({ bashMode: 'escalate', profiles: ['native'] });
     });

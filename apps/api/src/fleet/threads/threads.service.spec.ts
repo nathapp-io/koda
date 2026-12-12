@@ -389,6 +389,28 @@ describe('ThreadsService.run (US-007)', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it('AC-3: forwards acknowledgeOpenPr only when explicitly true', async () => {
+    const dispatch = vi.fn().mockResolvedValue({ job: { id: 'j1' } });
+    const service = runService({
+      get: vi.fn().mockResolvedValue({ ...record, runnerId: 'runner-1' }),
+      handoff: vi.fn().mockResolvedValue(completedPlan),
+    }, dispatch);
+
+    await service.run('p1', 't1', 'u1', { acknowledgeOpenPr: true });
+    expect(dispatch).toHaveBeenCalledWith('u1', 'p1', expect.objectContaining({ acknowledgeOpenPr: true }), { threadId: 't1', auditKey: 'thread.run' });
+  });
+
+  it('AC-4: omits acknowledgeOpenPr when it is not provided', async () => {
+    const dispatch = vi.fn().mockResolvedValue({ job: { id: 'j1' } });
+    const service = runService({
+      get: vi.fn().mockResolvedValue({ ...record, runnerId: 'runner-1' }),
+      handoff: vi.fn().mockResolvedValue(completedPlan),
+    }, dispatch);
+
+    await service.run('p1', 't1', 'u1', {});
+    expect(dispatch.mock.calls[0]?.[2]).not.toHaveProperty('acknowledgeOpenPr');
+  });
+
   it('AC-4: forwards the bashMode and profiles the caller chose', async () => {
     const dispatch = vi.fn().mockResolvedValue({ job: { id: 'j1' } });
     const service = runService({

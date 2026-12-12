@@ -285,6 +285,7 @@ export class ThreadsService {
       profiles: input.profiles, maxCostUsd: input.maxCostUsd ?? THREAD_HANDOFF_DEFAULT_MAX_COST_USD,
       bashMode: input.bashMode, pinnedRunnerId: thread.runnerId ?? undefined,
       ...(linkableTicket ? { ticketRefs: [linkableTicket.ref] } : {}),
+      ...(input.acknowledgeOpenPr === true ? { acknowledgeOpenPr: true } : {}),
     }, { threadId, auditKey: 'thread.run', ...(linkableTicket && ticketActor ? { ticketActor } : {}) });
   }
 

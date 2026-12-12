@@ -31615,6 +31615,9 @@
             "type": "string",
             "default": "raw",
             "description": "gated/escalate relay bash asks to the approvals inbox. Needs a runner with the approval relay."
+          },
+          "acknowledgeOpenPr": {
+            "type": "boolean"
           }
         }
       },
