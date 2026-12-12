@@ -2264,6 +2264,10 @@
       "gitlab_project_mismatch": "The GitLab token belongs to another project"
     },
     "credentials": {
+      "source": {
+        "runner": "Runner login",
+        "koda": "koda key"
+      },
       "title": "Credential board",
       "subtitle": "Provider credentials and profiles on every runner. OAuth credentials expiring within {days} days are flagged.",
       "refresh": "Refresh",

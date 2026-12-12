@@ -2264,6 +2264,10 @@
       "gitlab_project_mismatch": "该 GitLab 令牌属于另一个项目"
     },
     "credentials": {
+      "source": {
+        "runner": "运行器登录",
+        "koda": "koda 密钥"
+      },
       "title": "凭据面板",
       "subtitle": "所有运行器上的提供商凭据与配置档。{days} 天内到期的 OAuth 凭据会被标记。",
       "refresh": "刷新",
