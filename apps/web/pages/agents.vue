@@ -255,7 +255,7 @@ async function handleAgentCreated() {
     <EmptyState v-else-if="agents.length === 0" :message="t('agents.empty')" />
     <Table v-else>
       <TableHeader>
-        <TableRow>
+        <TableRow data-testid="agent-header-row">
           <TableHead>{{ t('agents.columns.name') }}</TableHead>
           <TableHead>{{ t('agents.columns.slug') }}</TableHead>
           <TableHead>{{ t('agents.columns.projects') }}</TableHead>
@@ -269,6 +269,15 @@ async function handleAgentCreated() {
         <TableRow v-for="agent in agents" :key="agent.id" data-testid="agent-row" :data-agent="agent.id">
           <TableCell>{{ agent.name }}</TableCell>
           <TableCell>{{ agent.slug }}</TableCell>
+          <TableCell data-testid="agent-projects-cell">
+            <span v-if="agent.allProjects">{{ t('agents.allProjects') }}</span>
+            <div v-else-if="agent.projects.length" class="flex flex-wrap gap-1">
+              <Badge v-for="project in agent.projects" :key="project.id ?? project.slug ?? project.name" variant="outline">
+                {{ project.name }}
+              </Badge>
+            </div>
+            <span v-else class="text-muted-foreground">{{ t('agents.noProjects') }}</span>
+          </TableCell>
           <TableCell v-if="canManageRoles" data-testid="agent-roles-cell">
             <span v-if="roleColumnError" class="text-sm text-status-rejected" data-testid="agent-roles-error">
               {{ roleColumnError }}
@@ -289,15 +298,6 @@ async function handleAgentCreated() {
               {{ t('agents.noRoles') }}
             </span>
           </TableCell>
-          <TableCell data-testid="agent-projects-cell">
-            <span v-if="agent.allProjects">{{ t('agents.allProjects') }}</span>
-            <div v-else-if="agent.projects.length" class="flex flex-wrap gap-1">
-              <Badge v-for="project in agent.projects" :key="project.id ?? project.slug ?? project.name" variant="outline">
-                {{ project.name }}
-              </Badge>
-            </div>
-            <span v-else class="text-muted-foreground">{{ t('agents.noProjects') }}</span>
-          </TableCell>
           <TableCell>
             <span :class="TICKET_CHIP_CLASS">
               <span :class="[TICKET_DOT_CLASS, agentStatusDot(agent.status)]" aria-hidden="true"></span>
@@ -316,26 +316,22 @@ async function handleAgentCreated() {
                 <DropdownMenuItem v-if="canRotateKey" data-testid="agent-rotate-key" @click="openRotateKeyDialog(agent)">
                   {{ t('agents.actions.rotateKey') }}
                 </DropdownMenuItem>
-                <DropdownMenuItem v-if="canDeleteAgent" data-testid="agent-delete" @click="openDeleteDialog(agent)">
-                  {{ t('agents.actions.delete') }}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator v-if="showsRoleActions && (canRotateKey || canDeleteAgent)" />
+                <DropdownMenuItem
+                  v-if="canUpdateStatus && agent.status === 'ACTIVE'"
+                  data-testid="agent-action-pause"
+                  @click="changeStatus(agent, 'PAUSED')"
+                >{{ t('agents.actions.pause') }}</DropdownMenuItem>
+                <DropdownMenuItem
+                  v-if="canUpdateStatus && (agent.status === 'PAUSED' || agent.status === 'OFFLINE')"
+                  data-testid="agent-action-resume"
+                  @click="changeStatus(agent, 'ACTIVE')"
+                >{{ t('agents.actions.resume') }}</DropdownMenuItem>
                 <DropdownMenuItem v-if="canManageRoles" data-testid="agent-edit-roles" @click="openRolesDialog(agent)">
                   {{ t('agents.actions.editRoles') }}
                 </DropdownMenuItem>
-                <template v-if="canUpdateStatus && (agent.status === 'ACTIVE' || agent.status === 'PAUSED' || agent.status === 'OFFLINE')">
-                  <DropdownMenuSeparator v-if="showsRoleActions || canRotateKey || canDeleteAgent" />
-                  <DropdownMenuItem
-                    v-if="agent.status === 'ACTIVE'"
-                    data-testid="agent-action-pause"
-                    @click="changeStatus(agent, 'PAUSED')"
-                  >{{ t('agents.actions.pause') }}</DropdownMenuItem>
-                  <DropdownMenuItem
-                    v-else
-                    data-testid="agent-action-resume"
-                    @click="changeStatus(agent, 'ACTIVE')"
-                  >{{ t('agents.actions.resume') }}</DropdownMenuItem>
-                </template>
+                <DropdownMenuItem v-if="canDeleteAgent" data-testid="agent-delete" @click="openDeleteDialog(agent)">
+                  {{ t('agents.actions.delete') }}
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </TableCell>

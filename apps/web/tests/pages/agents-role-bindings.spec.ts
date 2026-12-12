@@ -22,6 +22,7 @@ import { useRoleBindings } from '../../composables/useRoleBindings'
 import type { Permissions } from '../../composables/usePermissions'
 import type { Role } from '../../composables/useRoles'
 import type { RoleBinding } from '../../composables/useRoleBindings'
+import { formatDateTime } from '../../lib/format-date-time'
 
 const pagePath = webFile('pages', 'agents.vue')
 
@@ -190,6 +191,11 @@ async function mountPage(options: MountOptions = {}): Promise<Mount> {
 const rowFor = (app: Mounted, id: string): FakeNode =>
   allById(app, 'agent-row').find((row) => row.props['data-agent'] === id) as FakeNode
 
+function testIdsIn(node: FakeNode): string[] {
+  const own = typeof node.props['data-testid'] === 'string' ? [node.props['data-testid']] : []
+  return [...own, ...node.children.flatMap(testIdsIn)]
+}
+
 /** The copy a chip shows, read from the real en.json tree so the assertion is i18n-driven. */
 const allProjectsCopy = (name: string): string => {
   const template = (enLocale.admin as Record<string, Record<string, Record<string, string>>>).bindings.chip.allProjects
@@ -296,6 +302,79 @@ describe('AC-1: the roles column comes from the global AGENT bindings', () => {
     expect(m.toast.error).toHaveBeenCalledWith(extractApiError(err))
     expect(allById(m.app, 'agent-role-chip')).toHaveLength(0)
     expect(m.app.textOf(byId(m.app, 'agent-roles-error', rowFor(m.app, 'a1')))).toBe(extractApiError(err))
+  })
+})
+
+describe('US-003 account row columns', () => {
+  test('AC-1: without role permissions, headers are in the specified order', async () => {
+    const m = await mountPage()
+    expect(testIdsIn(byId(m.app, 'agent-header-row')).map((id) => id)).toEqual(['agent-header-row'])
+    expect(m.app.textOf(byId(m.app, 'agent-header-row'))).toBe('NameSlugProjectsStatusLast usedActions')
+    const withRoles = await mountPage({ keys: ROLE_MANAGER_KEYS })
+    expect(withRoles.app.textOf(byId(withRoles.app, 'agent-header-row'))).toBe('NameSlugProjectsRolesStatusLast usedActions')
+  })
+
+  test('AC-2: project names render as badges; AC-3: all-projects copy; AC-4: empty-project copy', async () => {
+    const records = [
+      agent('a1', { projects: [{ name: 'Web' }, { name: 'Api' }] }),
+      agent('a2', { allProjects: true }),
+      agent('a3'),
+    ]
+    const m = await mountPage({ api: { get: jest.fn(async (path: string) => path === '/agents' ? records : path === '/roles' ? [...ROLES] : bindingsPage()) } })
+    expect(m.app.textOf(byId(m.app, 'agent-projects-cell', rowFor(m.app, 'a1')))).toContain('Web')
+    expect(m.app.textOf(byId(m.app, 'agent-projects-cell', rowFor(m.app, 'a1')))).toContain('Api')
+    expect(m.app.textOf(byId(m.app, 'agent-projects-cell', rowFor(m.app, 'a2')))).toBe('All projects')
+    expect(m.app.textOf(byId(m.app, 'agent-projects-cell', rowFor(m.app, 'a3')))).toBe('No projects')
+  })
+
+  test('AC-5 and AC-6: last-used value is Never or locale-formatted date and time', async () => {
+    const timestamp = '2026-10-01T12:34:00.000Z'
+    const records = [agent('a1'), agent('a2', { lastUsedAt: timestamp })]
+    const m = await mountPage({ api: { get: jest.fn(async (path: string) => path === '/agents' ? records : path === '/roles' ? [...ROLES] : bindingsPage()) } })
+    const rows = m.app.find('[data-testid="agent-row"]')
+    expect(m.app.textOf(rows[0] as FakeNode)).toContain('Never')
+    expect(m.app.textOf(rows[1] as FakeNode)).toContain(formatDateTime(timestamp, 'en'))
+  })
+
+  test.each([
+    ['ACTIVE', 'agent-action-pause', ['agent-rotate-key', 'agent-action-pause', 'agent-edit-roles', 'agent-delete']],
+    ['PAUSED', 'agent-action-resume', ['agent-rotate-key', 'agent-action-resume', 'agent-edit-roles', 'agent-delete']],
+  ])('AC-8/9: %s menu has its exact item order', async (status, actionId, expected) => {
+    const records = [agent('a1', { status })]
+    const m = await mountPage({ keys: ['agent.key.rotate', 'agent.update', 'agent.delete', ...ROLE_MANAGER_KEYS], api: { get: jest.fn(async (path: string) => path === '/agents' ? records : path === '/roles' ? [...ROLES] : bindingsPage()) } })
+    const row = rowFor(m.app, 'a1')
+    expect(allById(m.app, actionId, row)).toHaveLength(1)
+    expect(testIdsIn(row).filter((id) => ['agent-rotate-key', 'agent-action-pause', 'agent-action-resume', 'agent-edit-roles', 'agent-delete'].includes(id))).toEqual(expected)
+    expect(testIdsIn(row).indexOf('agent-projects-cell')).toBeLessThan(testIdsIn(row).indexOf('agent-roles-cell'))
+  })
+
+  test('AC-11/13: resuming OFFLINE PATCHes ACTIVE and toasts resumed', async () => {
+    const records = [agent('a1', { status: 'OFFLINE' })]
+    const patch = jest.fn(async () => agent('a1', { status: 'ACTIVE' }))
+    const m = await mountPage({ keys: ['agent.update'], api: { patch, get: jest.fn(async (path: string) => path === '/agents' ? records : path === '/roles' ? [...ROLES] : bindingsPage()) } })
+    call(byId(m.app, 'agent-action-resume', rowFor(m.app, 'a1')), 'onClick')
+    await settle()
+    expect(patch).toHaveBeenCalledWith('/agents/agent-a1', { status: 'ACTIVE' })
+    expect(m.toast.success).toHaveBeenCalledWith(enI18n().t('agents.toast.resumed'))
+  })
+
+  test('AC-12: successful Pause toasts paused', async () => {
+    const patch = jest.fn(async () => agent('a1', { status: 'PAUSED' }))
+    const m = await mountPage({ keys: ['agent.update'], api: { patch } })
+    call(byId(m.app, 'agent-action-pause', rowFor(m.app, 'a1')), 'onClick')
+    await settle()
+    expect(patch).toHaveBeenCalledWith('/agents/agent-a1', { status: 'PAUSED' })
+    expect(m.toast.success).toHaveBeenCalledWith(enI18n().t('agents.toast.paused'))
+  })
+
+  test('AC-14: pending Resume approval toasts statusPending', async () => {
+    const records = [agent('a1', { status: 'OFFLINE' })]
+    const patch = jest.fn(async () => ({ id: 'approval-1', permissionKey: 'agent.update', status: 'pending' }))
+    const m = await mountPage({ keys: ['agent.update'], api: { patch, get: jest.fn(async (path: string) => path === '/agents' ? records : path === '/roles' ? [...ROLES] : bindingsPage()) } })
+    call(byId(m.app, 'agent-action-resume', rowFor(m.app, 'a1')), 'onClick')
+    await settle()
+    expect(patch).toHaveBeenCalledWith('/agents/agent-a1', { status: 'ACTIVE' })
+    expect(m.toast.success).toHaveBeenCalledWith(enI18n().t('agents.toast.statusPending'))
   })
 })
 
