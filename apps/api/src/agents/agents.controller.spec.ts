@@ -72,6 +72,7 @@ describe('AgentsController', () => {
     generateApiKey: vi.fn(),
     findAll: vi.fn(),
     findBySlug: vi.fn(),
+    findAccountBySlug: vi.fn(),
     findMe: vi.fn(),
     update: vi.fn(),
     updateCapabilities: vi.fn(),
@@ -337,16 +338,16 @@ describe('AgentsController', () => {
 
   describe('GET /api/agents/:slug', () => {
     it('should return agent by slug', async () => {
-      mockAgentsService.findBySlug.mockResolvedValue(mockAgent);
+      mockAgentsService.findAccountBySlug.mockResolvedValue(mockAgent);
 
       const result = await controller.getBySlug('test-agent');
 
       expect(result).toEqual(mockAgent);
-      expect(service.findBySlug).toHaveBeenCalledWith('test-agent');
+      expect(service.findAccountBySlug).toHaveBeenCalledWith('test-agent');
     });
 
     it('US-006: includes capabilities and no roles', async () => {
-      mockAgentsService.findBySlug.mockResolvedValue(mockAgent);
+      mockAgentsService.findAccountBySlug.mockResolvedValue(mockAgent);
 
       const result = await controller.getBySlug('test-agent');
 
@@ -355,18 +356,32 @@ describe('AgentsController', () => {
     });
 
     it('should return 404 when agent not found', async () => {
-      mockAgentsService.findBySlug.mockRejectedValue(new ForbiddenAppException());
+      mockAgentsService.findAccountBySlug.mockRejectedValue(new ForbiddenAppException());
 
       await expect(controller.getBySlug('nonexistent')).rejects.toThrow(ForbiddenAppException);
     });
 
     it('should NOT return raw API key', async () => {
-      mockAgentsService.findBySlug.mockResolvedValue(mockAgent);
+      mockAgentsService.findAccountBySlug.mockResolvedValue(mockAgent);
 
       const result = await controller.getBySlug('test-agent');
 
       expect((result as any).apiKeyHash).toBeDefined();
       expect((result as any).apiKeyHash).not.toMatch(/^[a-f0-9]{64}$/);
+    });
+
+    // US-002: the create dialog's first sign-in check reads this route every 5 s (12 a minute), so the
+    // read overrides the controller's 10-a-minute agent-credential limit while the writes keep it.
+    it('AC-12: allows 30 reads a minute on GET /agents/:slug', () => {
+      const handler = AgentsController.prototype.findBySlug;
+
+      expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(30);
+      expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60000);
+    });
+
+    it('AC-12: leaves the controller-wide limit at 10 a minute', () => {
+      expect(Reflect.getMetadata('THROTTLER:LIMITdefault', AgentsController)).toBe(10);
+      expect(Reflect.getMetadata('THROTTLER:TTLdefault', AgentsController)).toBe(60000);
     });
   });
 
@@ -723,12 +738,12 @@ describe('AgentsController', () => {
     });
 
     it('GET /agents/:slug is public', async () => {
-      mockAgentsService.findBySlug.mockResolvedValue(mockAgent);
+      mockAgentsService.findAccountBySlug.mockResolvedValue(mockAgent);
 
       const result = await controller.getBySlug('test-agent');
 
       expect(result).toBeDefined();
-      expect(service.findBySlug).toHaveBeenCalled();
+      expect(service.findAccountBySlug).toHaveBeenCalled();
     });
 
     it('PATCH /agents/:slug requires JWT auth with ADMIN role', async () => {

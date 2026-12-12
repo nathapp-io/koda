@@ -5,7 +5,9 @@ import { NotFoundAppException, ValidationAppException, ForbiddenAppException } f
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { createHmac, randomBytes } from 'crypto';
 import { AgentResponseDto } from './dto/agent-response.dto';
+import { AgentAccountDto } from './dto/agent-account.dto';
 import { AgentMeResponseDto } from './dto/agent-me-response.dto';
+import { noProjectAccess } from './domain/agent.domain';
 import { ProjectAgentListDto } from './dto/project-agent.dto';
 import { TicketResponseDto } from '../tickets/dto/ticket-response.dto';
 import { KodaPrincipal } from '../auth/principal/koda-principal.types';
@@ -161,8 +163,12 @@ export class AgentsService {
     }
   }
 
-  async findAll(): Promise<AgentResponseDto[]> {
-    return AgentResponseDto.fromMany(await this.agentRepo.findAll());
+  async findAll(): Promise<AgentAccountDto[]> {
+    const agents = await this.agentRepo.findAll();
+    if (agents.length === 0) return [];
+    // One project-access read for the whole list, not one per agent.
+    const access = await this.agentRepo.findProjectAccess(agents.map((agent) => agent.id));
+    return AgentAccountDto.fromMany(agents, access);
   }
 
   async findBySlug(slug: string): Promise<AgentResponseDto> {
@@ -173,6 +179,23 @@ export class AgentsService {
     }
 
     return AgentResponseDto.from(agent);
+  }
+
+  /**
+   * Agent accounts US-002: the detail read — the agent plus the projects its bindings reach.
+   *
+   * Kept apart from `findBySlug` on purpose: the update, capabilities, delete and rotate-key routes
+   * resolve their target with that method, and they must not pay for a project-access query.
+   */
+  async findAccountBySlug(slug: string): Promise<AgentAccountDto> {
+    const agent = await this.agentRepo.findBySlug(slug);
+
+    if (!agent) {
+      throw new NotFoundAppException({}, 'agents');
+    }
+
+    const access = await this.agentRepo.findProjectAccess([agent.id]);
+    return AgentAccountDto.from(agent, access.get(agent.id) ?? noProjectAccess());
   }
 
   async findMe(agentId: string): Promise<AgentMeResponseDto> {

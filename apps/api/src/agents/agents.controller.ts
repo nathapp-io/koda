@@ -5,6 +5,7 @@ import { ApprovalRouteGate } from '../approvals/route/approval-route-gate';
 import { AGENT_ROUTE_VARIANTS } from './agent-route.commands';
 import { Controller, Post, Get, Patch, Delete, Body, Param, Query, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
 import { AgentResponseDto } from './dto/agent-response.dto';
+import { AgentAccountDto } from './dto/agent-account.dto';
 import { AgentsService } from './agents.service';
 import { CreateAgentDto } from './dto/create-agent.dto';
 import { UpdateAgentDto } from './dto/update-agent.dto';
@@ -55,7 +56,7 @@ export class AgentsController {
   }
 
   async getBySlug(slug: string) {
-    return this.agentsService.findBySlug(slug);
+    return this.agentsService.findAccountBySlug(slug);
   }
 
   async pickupTicket(slug: string, project: string, principal: KodaPrincipal) {
@@ -113,7 +114,7 @@ export class AgentsController {
   @UseGuards(RequiresGuard)
   @Requires('agent.read')
   @ApiOperation({ summary: 'List all agents' })
-  @ApiResponse({ status: 200, description: 'Agents retrieved successfully' })
+  @ApiResponse({ status: 200, type: AgentAccountDto, isArray: true, description: 'Agents retrieved successfully' })
   @ApiResponse({ status: 403, description: 'agent.read is missing' })
   async findAll() {
     const data = await this.listAll();
@@ -135,8 +136,11 @@ export class AgentsController {
   @Get(':slug')
   @UseGuards(RequiresGuard)
   @Requires('agent.read')
+  // US-002: a read, and the create dialog's first sign-in check polls it every 5 s (12 a minute), so
+  // this route overrides the controller's 10-a-minute agent-credential limit. The writes keep it.
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   @ApiOperation({ summary: 'Get agent by slug' })
-  @ApiResponse({ status: 200, description: 'Agent retrieved successfully' })
+  @ApiResponse({ status: 200, type: AgentAccountDto, description: 'Agent retrieved successfully' })
   @ApiResponse({ status: 403, description: 'agent.read is missing' })
   @ApiResponse({ status: 404, description: 'Agent not found' })
   async findBySlug(@Param('slug') slug: string) {

@@ -14,9 +14,10 @@ import type { Mock } from 'vitest';
  * test/integration/agents/agent-soft-delete.integration.spec.ts.
  */
 import { Test, TestingModule } from '@nestjs/testing';
+import { Logger } from '@nestjs/common';
 import { PrismaService, createMockPrismaService } from '@nathapp/nestjs-prisma';
 import { TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
-import { PrismaAgentRepository } from './prisma-agent.repository';
+import { AGENT_PROJECT_ACCESS_READ_CAP, PrismaAgentRepository } from './prisma-agent.repository';
 
 type MockPrismaService = ReturnType<typeof createMockPrismaService>;
 
@@ -158,5 +159,113 @@ describe('PrismaAgentRepository.createCapabilities (US-005)', () => {
     await expect(repository.createCapabilities('agent-1', ['typescript'])).rejects.toBe(failure);
 
     expect(prisma.client.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Agent accounts US-002 — the shape of the batched project-access read. The database half (PROJECT
+ * scope, a null `projectId`, soft-deleted projects, ordering) is
+ * test/integration/agents/agent-project-access.integration.spec.ts; here the assertions are about what
+ * a listing costs (two queries for the whole list, each capped) and about the truncation warning.
+ */
+describe('PrismaAgentRepository.findProjectAccess (US-002)', () => {
+  let testingModule: TestingModule;
+  let repository: PrismaAgentRepository;
+  let prisma: MockPrismaService;
+  let bindingFindMany: Mock;
+  let projectFindMany: Mock;
+  let warn: Mock;
+
+  beforeEach(async () => {
+    prisma = createMockPrismaService({ fn: vi.fn });
+    bindingFindMany = vi.fn().mockResolvedValue([]);
+    projectFindMany = vi.fn().mockResolvedValue([]);
+    prisma.client.roleBinding = { findMany: bindingFindMany };
+    prisma.client.project = { findMany: projectFindMany };
+    // `test-setup.ts` no-ops Logger.prototype.warn for the whole run; assert on that same spy, cleared.
+    warn = vi.spyOn(Logger.prototype, 'warn').mockClear();
+
+    testingModule = await Test.createTestingModule({
+      providers: [
+        PrismaAgentRepository,
+        { provide: PrismaService, useValue: prisma },
+        {
+          provide: TRANSACTION_MANAGER,
+          useValue: { run: vi.fn((fn: () => Promise<unknown>) => fn()), getClient: vi.fn(), isInTransaction: vi.fn(() => false) },
+        },
+      ],
+    }).compile();
+
+    repository = testingModule.get(PrismaAgentRepository);
+  });
+
+  afterEach(async () => {
+    await testingModule.close();
+    vi.clearAllMocks();
+  });
+
+  it('reads the whole list with one binding query and one project query, both capped', async () => {
+    bindingFindMany.mockResolvedValue([
+      { principalId: 'a1', projectId: 'p1' },
+      { principalId: 'a2', projectId: 'p1' },
+    ]);
+    projectFindMany.mockResolvedValue([{ id: 'p1', slug: 'web', name: 'Web' }]);
+
+    await repository.findProjectAccess(['a1', 'a2']);
+
+    expect(bindingFindMany).toHaveBeenCalledExactlyOnceWith({
+      where: { principalType: 'AGENT', principalId: { in: ['a1', 'a2'] }, role: { scope: 'PROJECT' } },
+      select: { principalId: true, projectId: true },
+      take: AGENT_PROJECT_ACCESS_READ_CAP,
+    });
+    // One project with two bindings is read once, not once per agent.
+    expect(projectFindMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: { in: ['p1'] }, deletedAt: null },
+      select: { id: true, slug: true, name: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      take: AGENT_PROJECT_ACCESS_READ_CAP,
+    });
+    // Both agents share the project the two bindings name.
+    expect(projectFindMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers an entry for every listed agent, including one with no binding', async () => {
+    bindingFindMany.mockResolvedValue([{ principalId: 'a1', projectId: 'p1' }]);
+    projectFindMany.mockResolvedValue([{ id: 'p1', slug: 'web', name: 'Web' }]);
+
+    const access = await repository.findProjectAccess(['a1', 'a2']);
+
+    expect([...access.keys()]).toEqual(['a1', 'a2']);
+    expect(access.get('a1')).toEqual({ projects: [{ id: 'p1', slug: 'web', name: 'Web' }], allProjects: false });
+    expect(access.get('a2')).toEqual({ projects: [], allProjects: false });
+  });
+
+  it('skips the project query when no binding names a project', async () => {
+    bindingFindMany.mockResolvedValue([{ principalId: 'a1', projectId: null }]);
+
+    const access = await repository.findProjectAccess(['a1']);
+
+    expect(access.get('a1')).toEqual({ projects: [], allProjects: true });
+    expect(projectFindMany).not.toHaveBeenCalled();
+  });
+
+  it('an empty list answers an empty map without querying', async () => {
+    const access = await repository.findProjectAccess([]);
+
+    expect(access.size).toBe(0);
+    expect(bindingFindMany).not.toHaveBeenCalled();
+    expect(projectFindMany).not.toHaveBeenCalled();
+  });
+
+  it('warns once, naming the cap, when the binding read fills it', async () => {
+    bindingFindMany.mockResolvedValue(
+      Array.from({ length: AGENT_PROJECT_ACCESS_READ_CAP }, () => ({ principalId: 'a1', projectId: 'p1' })),
+    );
+    projectFindMany.mockResolvedValue([{ id: 'p1', slug: 'web', name: 'Web' }]);
+
+    await repository.findProjectAccess(['a1']);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain(String(AGENT_PROJECT_ACCESS_READ_CAP));
   });
 });

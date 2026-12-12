@@ -1676,7 +1676,17 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Agents retrieved successfully"
+            "description": "Agents retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentAccountDto"
+                  }
+                }
+              }
+            }
           },
           "403": {
             "description": "agent.read is missing"
@@ -1734,7 +1744,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Agent retrieved successfully"
+            "description": "Agent retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentAccountDto"
+                }
+              }
+            }
           },
           "403": {
             "description": "agent.read is missing"
@@ -21224,6 +21241,104 @@
           "slug"
         ]
       },
+      "AgentCapabilityDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "agentId": {
+            "type": "string"
+          },
+          "capability": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "capability"
+        ]
+      },
+      "AgentProjectDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ]
+      },
+      "AgentAccountDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "maxConcurrentTickets": {
+            "type": "number"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentCapabilityDto"
+            }
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentProjectDto"
+            }
+          },
+          "allProjects": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "status",
+          "maxConcurrentTickets",
+          "capabilities",
+          "createdAt",
+          "updatedAt",
+          "lastUsedAt",
+          "projects",
+          "allProjects"
+        ]
+      },
       "UpdateAgentDto": {
         "type": "object",
         "properties": {
@@ -21829,6 +21944,10 @@
                 "$ref": "#/components/schemas/ProjectAgentAddedByDto"
               }
             ]
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -21840,7 +21959,8 @@
           "openTicketCount",
           "openTicketRefs",
           "addedAt",
-          "addedBy"
+          "addedBy",
+          "lastUsedAt"
         ]
       },
       "ProjectAgentListDto": {

@@ -47,6 +47,8 @@ describe('AgentsService', () => {
     ],
     createdAt: mockAgent.createdAt,
     updatedAt: mockAgent.updatedAt,
+    // Agent accounts US-002: fixtures predating the column answer null.
+    lastUsedAt: null,
   };
 
   it('updates by immutable id and defers its auth eviction until commit', async () => {
@@ -73,7 +75,8 @@ describe('AgentsService', () => {
     expect(replacement).toMatchObject({ name: 'Test Agent', status: 'ACTIVE', maxConcurrentTickets: 3 });
   });
 
-  const mockAgentsDto = [mockAgentDto];
+  /** `findAll` answers account rows: the agent fields plus its project reach (US-002). */
+  const mockAgentsDto = [{ ...mockAgentDto, projects: [], allProjects: false }];
 
   const mockAgentWithRelations = {
     ...mockAgent,
@@ -104,6 +107,7 @@ describe('AgentsService', () => {
     updateById: vi.fn(),
     findRosterProjects: vi.fn(),
     findProjectRoster: vi.fn(),
+    findProjectAccess: vi.fn(),
   };
 
   const mockAuthConfig: IAuthConfig = {
@@ -172,6 +176,9 @@ describe('AgentsService', () => {
     // S4c US-001: GET /agents/me always carries the roster projects, and a
     // rostered target agent is the default for the pickup tests.
     mockAgentRepo.findRosterProjects.mockResolvedValue([]);
+    // Agent accounts US-002: the account reads ask for project access for the whole list at once; an
+    // agent with no entry answers no projects, which is the default these cases expect.
+    mockAgentRepo.findProjectAccess.mockResolvedValue(new Map());
     mockAgentRepo.isOnProjectRoster.mockResolvedValue(true);
     // Permissions P1 (US-009): the pickup target holds `agent.pickup` unless a test says otherwise.
     mockPermissions.effectiveKeys.mockResolvedValue(new Set<string>(['agent.pickup']));
@@ -477,6 +484,32 @@ describe('AgentsService', () => {
 
       expect(agentRepo.findAll).toHaveBeenCalled();
     });
+
+    // US-002: one batched project read for the whole list, and every row carries its own projects.
+    it('answers account rows with each agent project reach', async () => {
+      mockAgentRepo.findAll.mockResolvedValue([
+        mockAgentWithRelations,
+        { ...mockAgentWithRelations, id: 'agent-456', slug: 'other-agent', capabilities: [] },
+      ]);
+      mockAgentRepo.findProjectAccess.mockResolvedValue(new Map([
+        [mockAgent.id, { projects: [{ id: 'project-1', slug: 'koda', name: 'Koda' }], allProjects: false }],
+        ['agent-456', { projects: [], allProjects: true }],
+      ]));
+
+      const result = await service.findAll();
+
+      expect(agentRepo.findProjectAccess).toHaveBeenCalledExactlyOnceWith([mockAgent.id, 'agent-456']);
+      expect(result[0]).toMatchObject({ projects: [{ id: 'project-1', slug: 'koda', name: 'Koda' }], allProjects: false });
+      expect(result[1]).toMatchObject({ projects: [], allProjects: true });
+    });
+
+    it('answers no agents without a project read', async () => {
+      mockAgentRepo.findAll.mockResolvedValue([]);
+
+      await expect(service.findAll()).resolves.toEqual([]);
+
+      expect(agentRepo.findProjectAccess).not.toHaveBeenCalled();
+    });
   });
 
   describe('findBySlug', () => {
@@ -510,6 +543,54 @@ describe('AgentsService', () => {
 
       expect(result.capabilities).toBeDefined();
       expect(Array.isArray(result.capabilities)).toBe(true);
+    });
+
+    // US-002: the update, capabilities, delete and rotate-key routes read their target with this
+    // method, so it must stay a single agent lookup — the project-access query belongs to the account
+    // reads (findAll, findAccountBySlug).
+    it('AC-14: does not call findProjectAccess', async () => {
+      mockAgentRepo.findBySlug.mockResolvedValue(mockAgentWithRelations);
+      mockAgentRepo.findProjectAccess.mockResolvedValue(new Map([
+        [mockAgent.id, { projects: [], allProjects: false }],
+      ]));
+
+      await service.findBySlug('test-agent');
+
+      expect(agentRepo.findProjectAccess).not.toHaveBeenCalled();
+      // The same double is wired to the account read, so the assertion above is about `findBySlug`
+      // and not about a mock nothing reaches.
+      await service.findAccountBySlug('test-agent');
+      expect(agentRepo.findProjectAccess).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('findAccountBySlug', () => {
+    it('answers the account with its projects and allProjects', async () => {
+      mockAgentRepo.findBySlug.mockResolvedValue(mockAgentWithRelations);
+      mockAgentRepo.findProjectAccess.mockResolvedValue(new Map([
+        [mockAgent.id, { projects: [{ id: 'project-1', slug: 'koda', name: 'Koda' }], allProjects: false }],
+      ]));
+
+      const result = await service.findAccountBySlug('test-agent');
+
+      expect(result).toMatchObject({
+        id: mockAgent.id,
+        lastUsedAt: null,
+        projects: [{ id: 'project-1', slug: 'koda', name: 'Koda' }],
+        allProjects: false,
+      });
+      expect(agentRepo.findProjectAccess).toHaveBeenCalledWith([mockAgent.id]);
+    });
+
+    it('AC-15: answers 404 agents for an unknown slug', async () => {
+      mockAgentRepo.findBySlug.mockResolvedValue(null);
+
+      const error = await service.findAccountBySlug('missing-agent').catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(NotFoundAppException);
+      expect((error as NotFoundAppException).httpStatus).toBe(404);
+      expect((error as NotFoundAppException).prefix).toBe('agents');
+      expect(agentRepo.findProjectAccess).not.toHaveBeenCalled();
     });
   });
 
