@@ -3445,6 +3445,13 @@
       "title": "Fleet runs",
       "dispatch": "Dispatch",
       "startThread": "Start thread",
+      "next": {
+        "writeSpec": "Write a spec",
+        "openThread": "Open spec thread",
+        "implement": "Implement",
+        "review": "Review PR",
+        "fix": "Fix PR"
+      },
       "viaFleet": "via fleet",
       "pr": "PR",
       "unlink": "Unlink",

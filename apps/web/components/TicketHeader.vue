@@ -29,6 +29,7 @@ const props = defineProps<{
   dispatchHref?: { path: string; query: Record<string, string> } | null
   /** Where Start thread leads; null hides it when permission is missing or the ticket is closed. */
   threadHref?: { path: string; query: Record<string, string> } | null
+  nextStep?: { labelKey: string; href: { path: string; query?: Record<string, string> }; fixHref?: { path: string; query: Record<string, string> } } | null
 }>()
 
 const emit = defineEmits<{
@@ -113,6 +114,22 @@ function onTitleInput(value: string | number): void {
         @update:model-value="onTitleInput"
       />
       <div class="flex shrink-0 gap-2">
+        <NuxtLink
+          v-if="!editing && nextStep"
+          :to="nextStep.href"
+          class="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          data-testid="ticket-primary-action"
+        >
+          {{ t(nextStep.labelKey) }}
+        </NuxtLink>
+        <NuxtLink
+          v-if="!editing && nextStep?.fixHref"
+          :to="nextStep.fixHref"
+          class="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm hover:bg-muted"
+          data-testid="ticket-fix-pr"
+        >
+          {{ t('fleet.tickets.next.fix') }}
+        </NuxtLink>
         <NuxtLink
           v-if="!editing && dispatchHref"
           :to="dispatchHref"
