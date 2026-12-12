@@ -29013,6 +29013,26 @@
           "title": {
             "type": "string"
           },
+          "ticket": {
+            "type": "object",
+            "nullable": true,
+            "description": "The ticket this thread was created for (ticket-spec-step US-001); null for a thread created without one, a non-REPO thread, and a soft-deleted ticket",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string",
+                "description": "Project key and ticket number, e.g. WEB-3"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            }
+          },
           "createdById": {
             "type": "string"
           },
@@ -29416,6 +29436,7 @@
           "baseRef",
           "feature",
           "title",
+          "ticket",
           "createdById",
           "runnerId",
           "movedAt",
@@ -29631,6 +29652,26 @@
           },
           "title": {
             "type": "string"
+          },
+          "ticket": {
+            "type": "object",
+            "nullable": true,
+            "description": "The ticket this thread was created for (ticket-spec-step US-001); null for a thread created without one, a non-REPO thread, and a soft-deleted ticket",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string",
+                "description": "Project key and ticket number, e.g. WEB-3"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            }
           },
           "createdById": {
             "type": "string"
@@ -30090,6 +30131,7 @@
           "baseRef",
           "feature",
           "title",
+          "ticket",
           "createdById",
           "runnerId",
           "movedAt",
@@ -30428,6 +30470,11 @@
           "baseRef": {
             "type": "string"
           },
+          "ticketRef": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "The ticket this REPO thread is created for, as `KEY-N` (ticket-spec-step US-001); refused on a PROJECT thread"
+          },
           "title": {
             "type": "string"
           },
@@ -30484,6 +30531,26 @@
           },
           "title": {
             "type": "string"
+          },
+          "ticket": {
+            "type": "object",
+            "nullable": true,
+            "description": "The ticket this thread was created for (ticket-spec-step US-001); null for a thread created without one, a non-REPO thread, and a soft-deleted ticket",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string",
+                "description": "Project key and ticket number, e.g. WEB-3"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            }
           },
           "createdById": {
             "type": "string"
@@ -30873,6 +30940,7 @@
           "baseRef",
           "feature",
           "title",
+          "ticket",
           "createdById",
           "runnerId",
           "movedAt",
@@ -30963,6 +31031,26 @@
           },
           "title": {
             "type": "string"
+          },
+          "ticket": {
+            "type": "object",
+            "nullable": true,
+            "description": "The ticket this thread was created for (ticket-spec-step US-001); null for a thread created without one, a non-REPO thread, and a soft-deleted ticket",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string",
+                "description": "Project key and ticket number, e.g. WEB-3"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            }
           },
           "createdById": {
             "type": "string"
@@ -31407,6 +31495,7 @@
           "baseRef",
           "feature",
           "title",
+          "ticket",
           "createdById",
           "runnerId",
           "movedAt",

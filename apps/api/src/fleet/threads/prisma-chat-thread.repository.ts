@@ -144,6 +144,23 @@ const scopeWhere = (scope: ThreadScope): Prisma.ChatThreadWhereInput => scope.ki
 const homeProjectInclude = (scope: ThreadScope) => scope.kind === 'workspace'
   ? { project: { select: { slug: true, name: true } } } as const : undefined;
 
+/**
+ * ticket-spec-step US-001: the ticket columns a thread read needs. The project key is joined because the ticket's
+ * human ref is `KEY-NUMBER` and the number is only unique inside its project.
+ */
+const ticketInclude = { ticket: { select: {
+  id: true, number: true, title: true, status: true, deletedAt: true, project: { select: { key: true } },
+} } } as const;
+
+/** One thread's ticket row, exactly as `ticketInclude` reads it. */
+type ThreadTicketRow = { id: string; number: number; title: string; status: string; deletedAt: Date | null; project: { key: string } };
+
+/**
+ * The include a query whose row reaches `mapThread` passes: the ticket columns always, plus whatever else the read
+ * needs. Merging here is what keeps a write response from dropping the thread's ticket.
+ */
+const threadInclude = <T extends object>(extra?: T) => ({ ...extra, ...ticketInclude });
+
 /** A close remains effective until acknowledged; rejected closes can be retried on that exact lease. */
 const effectiveCloseWhere = (jobId: string, leaseEpoch: number) => ({
   jobId,
@@ -253,7 +270,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return (runner?.capabilities as unknown as RunnerCapabilities | null)?.threadPublishPr === true;
   }
 
-  async create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string }): Promise<ChatThreadRecord> {
+  async create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string; ticketId: string | null }): Promise<ChatThreadRecord> {
     const row = await this.audit.audited(
       () => this.prisma.client.chatThread.create({ data: {
       kind: input.kind,
@@ -267,13 +284,15 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       // Permissions P1 US-001: the creator's type comes from the action context, so an agent's request (whose context
       // the global interceptor set) creates an AGENT thread; anything else is a user's.
       createdByType: actorTypeFor(input.createdById),
+      // ticket-spec-step US-001: the ticket resolved before this write, or null for a thread created without one.
+      ticketId: input.ticketId,
       backend: input.backend as Prisma.InputJsonValue,
       skills: input.skills as unknown as Prisma.InputJsonValue,
       // 1a-R4: a REPO thread's spec lives at .nax/features/<feature>/spec.md; a PROJECT thread has no repo, no feature
       // and no spec.
       specPath: input.kind === 'PROJECT' || input.feature === null ? null : `.nax/features/${input.feature}/spec.md`,
       maxCostUsd: input.maxCostUsd,
-      } }),
+      }, include: ticketInclude }),
       (created) => ({
         key: threadAuditKey('create', input.kind === 'WORKSPACE'),
         resourceType: 'thread',
@@ -301,7 +320,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         { feature: { contains: queryText, mode: 'insensitive' } },
       ] }] } : {}),
     };
-    const rows = await this.prisma.client.chatThread.findMany({ where, include: homeProjectInclude(scope), skip, take, orderBy: [{ lastActivityAt: 'desc' }, { id: 'desc' }] });
+    const rows = await this.prisma.client.chatThread.findMany({ where, include: threadInclude(homeProjectInclude(scope)), skip, take, orderBy: [{ lastActivityAt: 'desc' }, { id: 'desc' }] });
     const jobs = rows.length ? await this.prisma.client.fleetJob.findMany({ where: { threadId: { in: rows.map((row) => row.id) }, command: 'THREAD', state: { notIn: TERMINAL_JOB_STATES } }, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }], select: { id: true, state: true, threadId: true, requestedById: true, requestedByType: true } }) : [];
     const active = new Map<string, (typeof jobs)[number]>();
     for (const job of jobs) if (job.threadId && !active.has(job.threadId)) active.set(job.threadId, job);
@@ -310,7 +329,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   async get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null> {
-    const row = await this.prisma.client.chatThread.findFirst({ where: { id, ...scopeWhere(scope) }, include: homeProjectInclude(scope) });
+    const row = await this.prisma.client.chatThread.findFirst({ where: { id, ...scopeWhere(scope) }, include: threadInclude(homeProjectInclude(scope)) });
     if (!row) return null;
     const job = await this.prisma.client.fleetJob.findFirst({ where: { threadId: id, command: 'THREAD', state: { notIn: TERMINAL_JOB_STATES } }, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }], select: { id: true, state: true, requestedById: true, requestedByType: true } });
     return this.mapThread(row, job);
@@ -390,7 +409,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
 
   async lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord | null> {
     await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
-    const row = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } } });
+    const row = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } }, include: ticketInclude });
     return row ? this.mapThread(row, null) : null;
   }
 
@@ -400,7 +419,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const before = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, projectId, kind: { not: 'WORKSPACE' } } });
       if (!before) throw new NotFoundAppException({}, 'threads.notFound');
       if (before.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
-      const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { preApproval: preApproval as unknown as Prisma.InputJsonValue } });
+      const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { preApproval: preApproval as unknown as Prisma.InputJsonValue }, include: ticketInclude });
       await this.audit.record({ key: 'fleet.thread.preapprove', resourceType: 'thread', resourceId: row.id, projectId, summary: 'pre-approval set' });
       return this.mapThread(row, null);
     });
@@ -435,7 +454,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...scopeWhere(scope) } });
       if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
       if (!canOperate && thread.createdById !== userId) throw new ForbiddenAppException({}, 'permissions');
-      const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { maxCostUsd } });
+      const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { maxCostUsd }, include: ticketInclude });
       await this.audit.record({ key: threadAuditKey('cap', scope.kind === 'workspace'), resourceType: 'thread', resourceId: row.id, projectId: row.projectId, summary: 'fields: maxCostUsd' });
       return this.mapThread(row, job);
     });
@@ -458,7 +477,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       const current = await this.activeThreadJob(threadId);
       if (current) await this.jobs.lockById(current.id);
       await this.prisma.client.$queryRaw`SELECT "id" FROM "ChatThread" WHERE "id" = ${threadId} FOR UPDATE`;
-      const thread = await this.prisma.client.chatThread.findFirst({ where });
+      const thread = await this.prisma.client.chatThread.findFirst({ where, include: ticketInclude });
       if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
       assertOwner(thread);
       if (mapThreadKind(thread.kind) !== 'REPO' && mode !== 'read') throw new ValidationAppException({ reason: 'mode' }, 'threads.input');
@@ -484,7 +503,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         runnerId = active.runnerId;
       }
       const from = thread.mode;
-      const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { mode, lastActivityAt: new Date() } });
+      const row = await this.prisma.client.chatThread.update({ where: { id: threadId }, data: { mode, lastActivityAt: new Date() }, include: ticketInclude });
       const displayName = actor.type === 'AGENT'
         ? (await this.prisma.client.agent.findUnique({ where: { id: actor.id }, select: { name: true, slug: true } }))
         : (await this.prisma.client.user.findUnique({ where: { id: actor.id }, select: { name: true, email: true } }));
@@ -592,7 +611,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   private async moveCandidate(scope: ThreadScope, threadId: string, userId: string, canOperate: boolean) {
     // Unlike workspace reads (404), Move explicitly refuses a non-creator with 403, even with an any-row grant.
     const where = scope.kind === 'project' ? scopeWhere(scope) : { kind: 'WORKSPACE' };
-    const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...where } });
+    const thread = await this.prisma.client.chatThread.findFirst({ where: { id: threadId, ...where }, include: ticketInclude });
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
     const owns = thread.createdById === userId && thread.createdByType === actorTypeFor(userId);
     if ((scope.kind === 'workspace' && (scope.userId !== userId || !owns)) || (!canOperate && !owns)) {
@@ -1642,7 +1661,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
   }
 
   private mapThread(
-    row: Prisma.ChatThreadGetPayload<object> & { project?: { slug: string; name: string } },
+    row: Prisma.ChatThreadGetPayload<object> & { project?: { slug: string; name: string }; ticket: ThreadTicketRow | null },
     activeJob: { id: string; state: string; requestedByType: string; requestedById: string } | null,
     options: { omitMcpCatalog?: boolean } = {},
   ): ChatThreadRecord {
@@ -1655,7 +1674,13 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
       id: row.id, kind: mapThreadKind(row.kind), projectId: row.projectId,
       ...(row.project ? { homeProject: row.project } : {}),
       repoId: row.repoId, baseRef: row.baseRef, feature: row.feature,
-      title: row.title, createdById: row.createdById, createdByType: row.createdByType as 'USER' | 'AGENT', runnerId: row.runnerId,
+      title: row.title,
+      // ticket-spec-step US-001: a soft-deleted ticket reads as no ticket, so a page never links a ticket the project
+      // has already removed from its lists.
+      ticket: row.ticket && row.ticket.deletedAt === null
+        ? { id: row.ticket.id, ref: `${row.ticket.project.key}-${row.ticket.number}`, title: row.ticket.title, status: row.ticket.status }
+        : null,
+      createdById: row.createdById, createdByType: row.createdByType as 'USER' | 'AGENT', runnerId: row.runnerId,
       backend: row.backend as unknown as ThreadBackend, status: row.status, archivedAt: row.archivedAt,
       movedAt: row.movedAt ?? null, movedAfterSeq: row.movedAfterSeq ?? null,
       skills: row.skills as unknown as ThreadSkillSource[], maxCostUsd: row.maxCostUsd.toString(),

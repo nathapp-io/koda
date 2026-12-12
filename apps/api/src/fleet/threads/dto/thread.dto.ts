@@ -1,9 +1,9 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Allow } from 'class-validator';
 import type { ThreadSkillSource } from '../../../skills/skill-catalog.domain';
 import type { ChatThreadKind, ThreadMode, ThreadBackend } from '../../common/thread-jobs';
 import { THREAD_IMAGE_LIMITS } from '../../common/thread-jobs';
-import type { ChatMessageInputExpansion, ThreadSession, ThreadTodos, ThreadWriteResult } from '../domain/chat-thread.domain';
+import type { ChatMessageInputExpansion, ChatThreadTicket, ThreadSession, ThreadTodos, ThreadWriteResult } from '../domain/chat-thread.domain';
 import type { ThreadSendRefusal } from '../thread-send-rules';
 import type { ChatThreadHandoff } from '../domain/chat-thread.domain';
 import { UNPLACEABLE_VERDICTS } from '../../jobs/unplaceable-verdict';
@@ -46,6 +46,15 @@ export class ThreadDto {
   @ApiProperty({ nullable: true }) baseRef: string | null;
   @ApiProperty({ nullable: true }) feature: string | null;
   @ApiProperty() title: string;
+  @ApiProperty({
+    nullable: true,
+    type: 'object',
+    description: 'The ticket this thread was created for (ticket-spec-step US-001); null for a thread created without one, a non-REPO thread, and a soft-deleted ticket',
+    properties: {
+      id: { type: 'string' }, ref: { type: 'string', description: 'Project key and ticket number, e.g. WEB-3' },
+      title: { type: 'string' }, status: { type: 'string' },
+    },
+  }) ticket: ChatThreadTicket | null;
   @ApiProperty() createdById: string;
   @ApiProperty({ nullable: true, required: false, description: 'Display name of the creator on list rows; null when the user or agent no longer exists' }) createdByName?: string | null;
   @ApiProperty({ nullable: true }) runnerId: string | null;
@@ -263,6 +272,7 @@ export class CreateThreadDto {
   @Allow() @ApiProperty({ required: false }) repoId?: string;
   @Allow() @ApiProperty({ required: false }) feature?: string;
   @Allow() @ApiProperty({ required: false }) baseRef?: string;
+  @Allow() @ApiPropertyOptional({ maxLength: 16, description: 'The ticket this REPO thread is created for, as `KEY-N` (ticket-spec-step US-001); refused on a PROJECT thread' }) ticketRef?: string;
   @Allow() @ApiProperty() title: string;
   @Allow() @ApiProperty({ required: false }) maxCostUsd?: number;
   @Allow() @ApiProperty({ type: 'object', additionalProperties: true }) backend: ThreadBackend;

@@ -83,7 +83,7 @@ export class WorkspaceThreadsService {
     // #399, US-001, again at execution: the fleet may have changed.
     await this.assertThreadServed({ backend: normalized.backend, kind: 'WORKSPACE', mode: 'read' });
     const skills = await this.skills.snapshotForProject(home.id);
-    const thread = await this.threads.create({ kind: 'WORKSPACE', projectId: home.id, repoId: null, baseRef: null, feature: null, title: normalized.title, createdById: principal.id, backend: normalized.backend, skills, maxCostUsd: normalized.maxCostUsd });
+    const thread = await this.threads.create({ kind: 'WORKSPACE', projectId: home.id, repoId: null, baseRef: null, feature: null, title: normalized.title, createdById: principal.id, backend: normalized.backend, skills, maxCostUsd: normalized.maxCostUsd, ticketId: null });
     return { ...thread, homeProject: { slug: home.slug, name: home.name } };
   }
 

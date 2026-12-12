@@ -133,10 +133,27 @@ export function readThreadTodos(json: unknown): ThreadTodos | null {
   return stored as ThreadTodos;
 }
 
+/**
+ * ticket-spec-step US-001: a thread's create-time ticket, summarized. `ref` is the project key and the ticket number
+ * (`WEB-3`) — the form every other surface names a ticket by — and no field here is anything a thread reader may not
+ * see: a project member who can read the thread can read the project's tickets.
+ */
+export interface ChatThreadTicket {
+  id: string;
+  ref: string;
+  title: string;
+  status: string;
+}
+
 export interface ChatThreadRecord {
   id: string; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null;
   mode: ThreadMode;
   title: string;
+  /**
+   * ticket-spec-step US-001: the ticket the thread was created for, summarized for whoever may read the thread. Null
+   * for a thread created without one, a non-REPO thread, and a thread whose ticket was soft-deleted.
+   */
+  ticket: ChatThreadTicket | null;
   createdById: string;
   /**
    * The creator's principal type (permissions P1 US-001). Absent means a user: every row written before an agent could
@@ -298,7 +315,7 @@ export interface ChatThreadRepository {
    * enrolled at all (the fleet is not set up yet, so there is nothing to judge).
    */
   threadServeMisfit(need: ThreadServeNeed): Promise<ThreadCapabilityMisfit | null>;
-  create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string }): Promise<ChatThreadRecord>;
+  create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string; ticketId: string | null }): Promise<ChatThreadRecord>;
   list(scope: ThreadScope, status: ThreadListStatus | undefined, skip: number, take: number, filter?: ThreadListFilter): Promise<ChatThreadRecord[]>;
   get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null>;
   /**

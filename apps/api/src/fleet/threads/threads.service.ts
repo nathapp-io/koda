@@ -22,6 +22,7 @@ import { THREAD_HANDOFF_DEFAULT_MAX_COST_USD } from './thread-handoff';
 import { decisionPayload, validateAnswerRequestId, validateApprovalDecision } from './thread-decision';
 import { FleetCommandType } from '../../common/enums';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
+import { FleetTicketsService } from '../tickets/fleet-tickets.service';
 import { cancelUnstartedTurn } from './thread-stop';
 import { PlacementService } from '../jobs/placement.service';
 import type { ThreadMode } from '../common/thread-jobs';
@@ -40,6 +41,11 @@ export class ThreadsService {
     private readonly afterCommit: AfterCommitService,
     private readonly permissions: PermissionService,
     private readonly placement: PlacementService,
+    /**
+     * ticket-spec-step US-001: the create-time ticket lookup. Appended last so every existing positional construction
+     * keeps its meaning; the module imports FleetTicketsModule (FleetJobsModule does not re-export the service).
+     */
+    private readonly fleetTickets: FleetTicketsService,
   ) {}
 
   /** Check before opening approval and again at execution: approval never substitutes for possession of the mode key. */
@@ -83,7 +89,7 @@ export class ThreadsService {
       // #399, US-001, again at execution: the fleet may have changed.
       await this.assertThreadServed({ backend: normalized.backend, kind: 'PROJECT', mode: 'read' });
       const skills = await this.skills.snapshotForProject(projectId);
-      return this.threads.create({ kind: 'PROJECT', projectId, repoId: null, baseRef: null, feature: null, title: normalized.title, createdById: userId, backend: normalized.backend, skills, maxCostUsd: normalized.maxCostUsd });
+      return this.threads.create({ kind: 'PROJECT', projectId, repoId: null, baseRef: null, feature: null, title: normalized.title, createdById: userId, backend: normalized.backend, skills, maxCostUsd: normalized.maxCostUsd, ticketId: null });
     }
     const repo = await this.repos.findById(normalized.repoId);
     if (!repo || repo.projectId !== projectId) throw new NotFoundAppException({}, 'fleet.repos');
@@ -91,9 +97,12 @@ export class ThreadsService {
     await this.assertThreadServed({ backend: normalized.backend, kind: 'REPO', mode: normalized.mode });
     // Today's two-pass flow: the repo's own default branch replaces the placeholder of the first pass.
     const resolved = validateCreateThread({ ...input, kind: 'REPO' }, repo.defaultBranch);
+    // ticket-spec-step US-001: the ticket is resolved before the thread is written, through the same lookup a dispatch
+    // uses — so an unknown, deleted, CLOSED or REJECTED ticket answers its 400 and no thread is created.
+    const ticketId = resolved.ticketRef === null ? null : (await this.fleetTickets.resolveForDispatch(projectId, [resolved.ticketRef]))[0]?.id ?? null;
     const skills = await this.skills.snapshotForProject(projectId);
     try {
-      return await this.threads.create({ kind: 'REPO', mode: resolved.mode, projectId, repoId: repo.id, baseRef: resolved.baseRef, feature: resolved.feature, title: resolved.title, createdById: userId, backend: resolved.backend, skills, maxCostUsd: resolved.maxCostUsd });
+      return await this.threads.create({ kind: 'REPO', mode: resolved.mode, projectId, repoId: repo.id, baseRef: resolved.baseRef, feature: resolved.feature, title: resolved.title, createdById: userId, backend: resolved.backend, skills, maxCostUsd: resolved.maxCostUsd, ticketId });
     } catch (error) {
       if (isUniqueViolation(error, 'repo_feature')) throw new ConflictAppException({ feature: resolved.feature }, 'threads.featureTaken');
       throw error;

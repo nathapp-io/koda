@@ -4774,6 +4774,71 @@ describeIntegration('API Integration Tests', () => {
       expect(await db().chatThread.count({ where: { feature: 'endpoint-full-denied' } })).toBe(0);
     });
 
+    /**
+     * ticket-spec-step US-001: the create body's `ticketRef` and the `ticket` the thread answers with. One open ticket
+     * and one CLOSED ticket are written here, so the accepted and refused classes are both real rows.
+     */
+    describe('the create-time ticket (ticket-spec-step US-001)', () => {
+      // The number is per project and never reused: another suite's tickets are already in this project, so the
+      // block hands out its own ascending numbers from the current maximum.
+      let next = 0;
+      const takeNumber = (): number => next++;
+      const createWithTicket = (ticketRef: string) => request(httpServer)
+        .post(`/api/projects/${projectSlug}/threads`).set('Authorization', `Bearer ${world.tokens.dev}`)
+        .send({ repoId: world.repoId, feature: `ticket-${takeNumber()}`, title: 'Ticket thread', backend: { kind: 'native', model: 'm1' }, ticketRef });
+
+      beforeAll(async () => {
+        const highest = await db().ticket.aggregate({ where: { projectId: world.projectId }, _max: { number: true } });
+        next = (highest._max.number ?? 0) + 1;
+      });
+
+      it('links an open ticket and answers its ref, title and status', async () => {
+        const row = await db().ticket.create({ data: {
+          projectId: world.projectId, number: takeNumber(), type: 'TASK', title: 'Login on mobile', status: 'IN_PROGRESS',
+        } });
+        const project = await db().project.findUniqueOrThrow({ where: { id: world.projectId }, select: { key: true } });
+        const res = await createWithTicket(`${project.key}-${row.number}`).expect(201);
+        const thread = body<{ id: string; ticket: { id: string; ref: string; title: string; status: string } | null }>(res);
+        expect(thread.ticket).toEqual({ id: row.id, ref: `${project.key}-${row.number}`, title: 'Login on mobile', status: 'IN_PROGRESS' });
+        expect(await db().chatThread.findUniqueOrThrow({ where: { id: thread.id }, select: { ticketId: true } })).toEqual({ ticketId: row.id });
+      });
+
+      it('normalizes a lower-case, padded ref and answers the ticket', async () => {
+        const row = await db().ticket.create({ data: {
+          projectId: world.projectId, number: takeNumber(), type: 'TASK', title: 'Padded ref', status: 'CREATED',
+        } });
+        const key = (await db().project.findUniqueOrThrow({ where: { id: world.projectId }, select: { key: true } })).key;
+        const res = await createWithTicket(` ${key.toLowerCase()}-${row.number} `).expect(201);
+        expect(body<{ ticket: { ref: string } }>(res).ticket.ref).toBe(`${key}-${row.number}`);
+      });
+
+      it('answers ticket null for a thread created without a ticketRef', async () => {
+        const res = await createThread(`no-ticket-${takeNumber()}`).expect(201);
+        expect(body<{ ticket: unknown }>(res).ticket).toBeNull();
+      });
+
+      it('refuses a ticketRef that is not a ticket ref with threads.input naming ticketRef', async () => {
+        refusal(await createWithTicket('not a ref').expect(400), 'threads.input.400', { reason: 'ticketRef' });
+      });
+
+      it('refuses a PROJECT thread carrying a ticketRef with threads.input naming ticketRef', async () => {
+        const res = await request(httpServer).post(`/api/projects/${projectSlug}/threads`)
+          .set('Authorization', `Bearer ${world.tokens.dev}`)
+          .send({ kind: 'PROJECT', title: 'Project with ticket', backend: { kind: 'native', model: 'm1' }, ticketRef: 'KT-1' }).expect(400);
+        refusal(res, 'threads.input.400', { reason: 'ticketRef' });
+      });
+
+      it('refuses a CLOSED ticket with the dispatch refusal and creates no thread', async () => {
+        const row = await db().ticket.create({ data: {
+          projectId: world.projectId, number: takeNumber(), type: 'TASK', title: 'Closed already', status: 'CLOSED',
+        } });
+        const key = (await db().project.findUniqueOrThrow({ where: { id: world.projectId }, select: { key: true } })).key;
+        const before = await db().chatThread.count({ where: { projectId: world.projectId } });
+        refusal(await createWithTicket(`${key}-${row.number}`).expect(400), 'fleet.dispatchInput.-2', { reason: `ticket ${key}-${row.number}` });
+        expect(await db().chatThread.count({ where: { projectId: world.projectId } })).toBe(before);
+      });
+    });
+
     it('US-003 AC2: snapshots only enabled skills with the source SHA', async () => {
       await db().projectSkill.deleteMany({ where: { projectId: world.projectId } });
       const source = await db().skillSource.create({ data: {

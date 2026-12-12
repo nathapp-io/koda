@@ -9,6 +9,7 @@ import { fleetConfig } from '../../config/fleet.config';
 import { SkillsService } from '../../skills/skills.service';
 import type { IFleetRepoRepository, FleetRepoRecord } from '../repos/domain/fleet-repo.domain';
 import type { FleetJobsService } from '../jobs/fleet-jobs.service';
+import type { FleetTicketsService } from '../tickets/fleet-tickets.service';
 import type { ChatThreadRecord, ChatMessageRecord, ChatThreadRepository, ThreadPrContext } from './domain/chat-thread.domain';
 import type { ProjectBriefService } from './project-brief.service';
 import { ThreadsService } from './threads.service';
@@ -22,10 +23,12 @@ const briefStub = (section = 'Repository context: unavailable (no repository)') 
 
 const principal = { id: 'u1', actorType: 'user', role: 'MEMBER', email: 'u@test', name: 'User', blacklisted: false, revoked: false, authorities: [] } satisfies UserPrincipal;
 const permissionStub = () => ({ can: vi.fn().mockResolvedValue({ allowed: false }) }) as unknown as PermissionService;
+/** ticket-spec-step US-001: the create-time ticket lookup; every construction that does not test it refuses nothing. */
+const ticketsStub = () => ({ resolveForDispatch: vi.fn(async () => []) }) as unknown as FleetTicketsService;
 
 const record: ChatThreadRecord = {
   mode: 'read',
-  id: 't1', kind: 'REPO', projectId: 'p1', repoId: 'r1', baseRef: 'main', feature: 'auth', title: 'T', createdById: 'u1', runnerId: null,
+  id: 't1', kind: 'REPO', projectId: 'p1', repoId: 'r1', baseRef: 'main', feature: 'auth', title: 'T', ticket: null, createdById: 'u1', runnerId: null,
   backend: { kind: 'native', model: 'm1' }, status: 'ACTIVE', archivedAt: null, skills: [],
   maxCostUsd: '5', costUsd: '0', tokens: null, specPath: '.nax/features/auth/spec.md', pendingQuestion: null,
   session: null, lastActivityAt: new Date('2026-10-01T00:00:00.000Z'), createdAt: new Date('2026-10-01T00:00:00.000Z'),
@@ -36,7 +39,7 @@ describe('ThreadsService.prepareSendMessage', () => {
   function build() {
     const threads = { get: vi.fn().mockResolvedValue(record), sendMessage: vi.fn().mockResolvedValue({ message: { id: 'm1' }, jobId: 'j1', deduplicated: false }) };
     const brief = briefStub('ctx');
-    const service = new ThreadsService(threads as unknown as ChatThreadRepository, {} as IFleetRepoRepository, {} as SkillsService, {} as ConfigType<typeof fleetConfig>, {} as FleetJobsService, brief, new AfterCommitService(), permissionStub());
+    const service = new ThreadsService(threads as unknown as ChatThreadRepository, {} as IFleetRepoRepository, {} as SkillsService, {} as ConfigType<typeof fleetConfig>, {} as FleetJobsService, brief, new AfterCommitService(), permissionStub(), {} as never, ticketsStub());
     return { service, threads, brief };
   }
   it('message AC-7: rejects invalid text before reading repository context', async () => {
@@ -67,7 +70,7 @@ describe('ThreadsService.list', () => {
       config,
       {} as unknown as FleetJobsService,
       briefStub(),
-      new AfterCommitService(), permissionStub(),
+      new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
     );
 
     const open = await service.list('p1', undefined, 0, 20);
@@ -100,7 +103,7 @@ describe('ThreadsService.get (US-003 AC-12)', () => {
       { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
       {} as unknown as FleetJobsService,
       briefStub(),
-      new AfterCommitService(), permissionStub(),
+      new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
     );
 
     const thread = await service.get('p1', 't1');
@@ -126,7 +129,7 @@ describe('ThreadsService.get queued turn', () => {
     } as unknown as ChatThreadRepository;
     const placement = { queuedVerdict: vi.fn().mockResolvedValue(verdict) };
     const service = new ThreadsService(threads, {} as never, {} as never, { threadsEnabled: true, jobQueuedWarnSec: 60 } as never, {} as never,
-      briefStub(), new AfterCommitService(), permissionStub(), placement as never);
+      briefStub(), new AfterCommitService(), permissionStub(), placement as never, ticketsStub());
     return { service, placement };
   };
 
@@ -166,7 +169,7 @@ describe('ThreadsService.get pending actions (S5b US-004)', () => {
       { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
       {} as unknown as FleetJobsService,
       briefStub(),
-      new AfterCommitService(), permissionStub(),
+      new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
     );
 
     const thread = await service.get('p1', 't1');
@@ -187,7 +190,7 @@ describe('ThreadsService.plan (US-006)', () => {
       { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
       { dispatch } as unknown as FleetJobsService,
       briefStub(),
-      new AfterCommitService(), permissionStub(),
+      new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
     );
 
     await service.plan('p1', 't1', 'u1', {});
@@ -201,7 +204,7 @@ describe('ThreadsService.plan (US-006)', () => {
     const dispatch = vi.fn();
     const threads = { get: vi.fn().mockResolvedValue({ ...record, specPublished: true, runnerId: null }) } as unknown as ChatThreadRepository;
     const service = new ThreadsService(threads, {} as unknown as IFleetRepoRepository, {} as unknown as SkillsService,
-      { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>, { dispatch } as unknown as FleetJobsService, briefStub(), new AfterCommitService(), permissionStub());
+      { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>, { dispatch } as unknown as FleetJobsService, briefStub(), new AfterCommitService(), permissionStub(), {} as never, ticketsStub());
     await expect(service.plan('p1', 't1', 'u1', {})).rejects.toMatchObject({ code: 409, prefix: 'threads.runnerMissing' });
     expect(dispatch).not.toHaveBeenCalled();
   });
@@ -216,7 +219,7 @@ describe('ThreadsService.plan (US-006)', () => {
       { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
       { dispatch } as unknown as FleetJobsService,
       briefStub(),
-      new AfterCommitService(), permissionStub(),
+      new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
     );
     await expect(service.plan('p1', 't1', 'u1', {})).rejects.toMatchObject({ code: 409, prefix: 'threads.notPublished', httpStatus: 409 });
     expect(dispatch).not.toHaveBeenCalled();
@@ -232,7 +235,7 @@ describe('ThreadsService.run (US-007)', () => {
     { threadsEnabled: enabled } as unknown as ConfigType<typeof fleetConfig>,
     { dispatch } as unknown as FleetJobsService,
     briefStub(),
-    new AfterCommitService(), permissionStub(),
+    new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
   );
 
   it('AC-1: dispatches a RUN on the feature branch pinned to the thread runner, with the default cap and thread id', async () => {
@@ -337,11 +340,13 @@ describe('ThreadsService.create (US-003)', () => {
     threads?: Partial<ChatThreadRepository>;
     snapshot?: ReturnType<typeof vi.fn>;
     permissions?: PermissionService;
+    resolveForDispatch?: ReturnType<typeof vi.fn>;
   } = {}) => {
     const create = vi.fn().mockImplementation(async (input: Record<string, unknown>) => ({ ...record, ...input }));
     const findAnchor = vi.fn().mockResolvedValue({ id: 'r-anchor' });
     const findById = vi.fn().mockResolvedValue({ id: 'r1', projectId: 'p1', defaultBranch: 'trunk' });
     const snapshotForProject = over.snapshot ?? vi.fn().mockResolvedValue([]);
+    const resolveForDispatch = over.resolveForDispatch ?? vi.fn().mockResolvedValue([]);
     const service = new ThreadsService(
       { create, threadServeMisfit: vi.fn().mockResolvedValue(null), ...over.threads } as unknown as ChatThreadRepository,
       { findAnchor, findById, ...over.repos } as unknown as IFleetRepoRepository,
@@ -349,9 +354,10 @@ describe('ThreadsService.create (US-003)', () => {
       { threadsEnabled: true, ...over.config } as unknown as ConfigType<typeof fleetConfig>,
       {} as unknown as FleetJobsService,
       briefStub(),
-      new AfterCommitService(), over.permissions ?? permissionStub(),
+      new AfterCommitService(), over.permissions ?? permissionStub(), {} as never,
+      { resolveForDispatch } as unknown as FleetTicketsService,
     );
-    return { service, create, findAnchor, findById, snapshotForProject };
+    return { service, create, findAnchor, findById, snapshotForProject, resolveForDispatch };
   };
 
   it('AC-11/12: creates a PROJECT thread against the project anchor with no repo lookup and null repo fields', async () => {
@@ -362,7 +368,7 @@ describe('ThreadsService.create (US-003)', () => {
     expect(findById).not.toHaveBeenCalled();
     expect(create).toHaveBeenCalledWith({
       kind: 'PROJECT', projectId: 'p1', repoId: null, baseRef: null, feature: null, title: 'Brainstorm',
-      createdById: 'u1', backend: { kind: 'native', model: 'm1' }, skills: [], maxCostUsd: '5',
+      createdById: 'u1', backend: { kind: 'native', model: 'm1' }, skills: [], maxCostUsd: '5', ticketId: null,
     });
   });
 
@@ -440,6 +446,62 @@ describe('ThreadsService.create (US-003)', () => {
     expect(findAnchor).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
   });
+
+  /**
+   * ticket-spec-step US-001: a REPO create resolves the ticket the thread was created for and stores its id, once.
+   */
+  describe('the create-time ticket (ticket-spec-step US-001)', () => {
+    const ticket = { id: 't1', ref: 'WEB-3', title: 'Login', status: 'CREATED' };
+    const repoBody = { repoId: 'r1', feature: 'web-3-login', title: 'T', backend: { kind: 'native', model: 'm1' } } as const;
+
+    it('AC-6: resolves the ticket and creates the thread with its id', async () => {
+      const resolveForDispatch = vi.fn().mockResolvedValue([ticket]);
+      const { service, create } = createService({ resolveForDispatch });
+
+      await service.create('p1', principal, { ...repoBody, ticketRef: 'WEB-3' });
+
+      expect(resolveForDispatch).toHaveBeenCalledExactlyOnceWith('p1', ['WEB-3']);
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'REPO', feature: 'web-3-login', ticketId: 't1' }));
+    });
+
+    it('AC-7: a REPO create with no ticketRef creates the thread with ticketId null and resolves nothing', async () => {
+      const resolveForDispatch = vi.fn().mockResolvedValue([]);
+      const { service, create } = createService({ resolveForDispatch });
+
+      await service.create('p1', principal, repoBody);
+
+      expect(resolveForDispatch).not.toHaveBeenCalled();
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'REPO', ticketId: null }));
+    });
+
+    it('AC-8: a ticket the dispatch lookup refuses fails the create and writes nothing', async () => {
+      const resolveForDispatch = vi.fn().mockRejectedValue(new ValidationAppException({ reason: 'ticket WEB-9' }, 'fleet.dispatchInput'));
+      const { service, create } = createService({ resolveForDispatch });
+
+      await expect(service.create('p1', principal, { ...repoBody, ticketRef: 'WEB-9' }))
+        .rejects.toMatchObject({ prefix: 'fleet.dispatchInput', args: { reason: 'ticket WEB-9' } });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('normalizes the ref before the lookup, so a lower-case and padded ref resolves as its canonical form', async () => {
+      const resolveForDispatch = vi.fn().mockResolvedValue([ticket]);
+      const { service } = createService({ resolveForDispatch });
+
+      await service.create('p1', principal, { ...repoBody, ticketRef: ' web-3 ' });
+
+      expect(resolveForDispatch).toHaveBeenCalledExactlyOnceWith('p1', ['WEB-3']);
+    });
+
+    it('a PROJECT thread never resolves a ticket and stores null', async () => {
+      const resolveForDispatch = vi.fn().mockResolvedValue([ticket]);
+      const { service, create } = createService({ resolveForDispatch });
+
+      await service.create('p1', principal, { kind: 'PROJECT', title: 'Brainstorm', backend: { kind: 'native', model: 'm1' } });
+
+      expect(resolveForDispatch).not.toHaveBeenCalled();
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'PROJECT', ticketId: null }));
+    });
+  });
 });
 
 describe('ThreadsService.discard (US-004)', () => {
@@ -450,7 +512,7 @@ describe('ThreadsService.discard (US-004)', () => {
     { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
     {} as unknown as FleetJobsService,
     briefStub(),
-    new AfterCommitService(), permissionStub(),
+    new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
   );
 
   it('AC-1: passes the project, thread and user to the repository and returns its { jobId }', async () => {
@@ -503,7 +565,7 @@ describe('ThreadsService.sendMessage repository context (S5b US-003)', () => {
       { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
       {} as unknown as FleetJobsService,
       { resolveRepoContext } as unknown as ProjectBriefService,
-      new AfterCommitService(), permissionStub(),
+      new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
     );
     return { service, order, resolveRepoContext, findAnchor, sendMessage, get };
   };
@@ -578,7 +640,7 @@ describe('ThreadsService canOperate (US-002)', () => {
     { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
     { dispatch: vi.fn() } as unknown as FleetJobsService,
     briefStub(),
-    new AfterCommitService(), permissionStub(),
+    new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
   );
 
   it('forwards canOperate to updateCap, stop, endSession, answer, publish and sendMessage', async () => {
@@ -636,7 +698,7 @@ describe('ThreadsService canOperate (US-002)', () => {
       { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
       { dispatch } as unknown as FleetJobsService,
       briefStub(),
-      new AfterCommitService(), permissionStub(),
+      new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
     );
 
     await service.plan('p1', 't1', 'u1', {}, true);
@@ -653,7 +715,7 @@ describe('ThreadsService canOperate (US-002)', () => {
       { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
       { dispatch } as unknown as FleetJobsService,
       briefStub(),
-      new AfterCommitService(), permissionStub(),
+      new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
     );
 
     await expect(service.plan('p1', 't1', 'u1', {})).rejects.toMatchObject({ status: 403, prefix: 'permissions' });
@@ -668,7 +730,7 @@ describe('ThreadsService archive after commit', () => {
     const cancel = vi.fn().mockResolvedValue(undefined);
     const service = new ThreadsService({ archive } as unknown as ChatThreadRepository,
       {} as IFleetRepoRepository, {} as SkillsService, {} as ConfigType<typeof fleetConfig>,
-      { cancel } as unknown as FleetJobsService, briefStub(), afterCommit, permissionStub());
+      { cancel } as unknown as FleetJobsService, briefStub(), afterCommit, permissionStub(), {} as never, ticketsStub());
     return { afterCommit, archive, cancel, service };
   }
 
@@ -729,7 +791,7 @@ describe('ThreadsService.assertModeServed (US-001)', () => {
     const service = new ThreadsService(
       { get, threadServeMisfit } as unknown as ChatThreadRepository,
       {} as IFleetRepoRepository, {} as SkillsService, {} as ConfigType<typeof fleetConfig>, {} as FleetJobsService,
-      briefStub(), new AfterCommitService(), permissionStub(),
+      briefStub(), new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
     );
     return { service, get, threadServeMisfit };
   };
@@ -785,7 +847,7 @@ describe('ThreadsService.sendMessage serve check (#436)', () => {
       { findAnchor: vi.fn() } as unknown as IFleetRepoRepository,
       {} as unknown as SkillsService,
       { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
-      {} as unknown as FleetJobsService, briefStub(), new AfterCommitService(), permissionStub(),
+      {} as unknown as FleetJobsService, briefStub(), new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
     );
     return { service, sendMessage, threadServeMisfit };
   };
@@ -830,7 +892,7 @@ describe('ThreadsService.prContext / recordPrReview (thread-publish-pr US-005)',
       {} as unknown as IFleetRepoRepository,
       {} as unknown as SkillsService,
       { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
-      {} as unknown as FleetJobsService, briefStub(), new AfterCommitService(), permissionStub(),
+      {} as unknown as FleetJobsService, briefStub(), new AfterCommitService(), permissionStub(), {} as never, ticketsStub(),
     );
     return { service, threads };
   }

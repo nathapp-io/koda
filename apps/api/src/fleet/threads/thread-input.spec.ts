@@ -54,7 +54,7 @@ describe('validateCreateThread — PROJECT threads (fleet S5b US-003)', () => {
   it('AC-8: an absent kind with a repoId, a valid feature and a native backend validates as kind REPO', () => {
     const normalized = validateCreateThread(raw({ repoId: 'r1', feature: 'add-auth' }), 'trunk');
     expect(normalized.kind).toBe('REPO');
-    expect(normalized).toEqual({ kind: 'REPO', mode: 'read', repoId: 'r1', feature: 'add-auth', baseRef: 'trunk', title: 'Brainstorm', maxCostUsd: '5', backend: { kind: 'native', model: 'm1' } });
+    expect(normalized).toEqual({ kind: 'REPO', mode: 'read', repoId: 'r1', feature: 'add-auth', baseRef: 'trunk', title: 'Brainstorm', maxCostUsd: '5', backend: { kind: 'native', model: 'm1' }, ticketRef: null });
   });
 });
 
@@ -119,5 +119,46 @@ describe('validateCreateThread — REPO behaviour is unchanged (fleet S5b US-003
     expect(reasonOf(() => validateCreateThread(raw({ repoId: 'r1', feature: 'add-auth', title: '' }), 'main'))).toBe('title');
     expect(reasonOf(() => validateCreateThread(raw({ repoId: 'r1', feature: 'add-auth', maxCostUsd: 0 }), 'main'))).toBe('maxCostUsd');
     expect(reasonOf(() => validateCreateThread(raw({ repoId: 'r1', feature: 'add-auth', backend: { kind: 'acp', agent: 'gemini' } }), 'main'))).toBe('backend');
+  });
+});
+
+/**
+ * US-001 (ticket-spec-step): a REPO thread stores at most one ticket, set at create time. The ref is normalized to
+ * the canonical upper-case `KEY-N` here, so the service hands `resolveForDispatch` exactly one shape.
+ */
+describe('validateCreateThread — the create-time ticket (ticket-spec-step US-001)', () => {
+  const repo = { kind: 'REPO', repoId: 'r1', feature: 'web-3-login', title: 'T', backend: { kind: 'native', model: 'm1' } } as const;
+
+  it('AC-1: a REPO input with ticketRef WEB-3 normalizes to a REPO value carrying ticketRef WEB-3', () => {
+    const normalized = validateCreateThread(raw({ ...repo, ticketRef: 'WEB-3' }), 'main');
+    expect(normalized.kind).toBe('REPO');
+    expect(normalized).toMatchObject({ kind: 'REPO', ticketRef: 'WEB-3' });
+  });
+
+  it('AC-2: a REPO input with ticketRef " web-3 " normalizes to ticketRef WEB-3', () => {
+    expect(validateCreateThread(raw({ ...repo, ticketRef: ' web-3 ' }), 'main')).toMatchObject({ ticketRef: 'WEB-3' });
+  });
+
+  it('AC-3: a REPO input with ticketRef null stores no ticket', () => {
+    expect(validateCreateThread(raw({ ...repo, ticketRef: null }), 'main')).toMatchObject({ ticketRef: null });
+  });
+
+  it('AC-4: a REPO input whose ticketRef is not a ticket ref is refused with reason ticketRef', () => {
+    expect(reasonOf(() => validateCreateThread(raw({ ...repo, ticketRef: 'web 3' }), 'main'))).toBe('ticketRef');
+  });
+
+  it('AC-5: a PROJECT input carrying a ticketRef is refused with reason ticketRef', () => {
+    expect(reasonOf(() => validateCreateThread(raw({ kind: 'PROJECT', title: 'Brainstorm', backend: { kind: 'native', model: 'm1' }, ticketRef: 'WEB-3' }), 'main'))).toBe('ticketRef');
+  });
+
+  it('treats an absent key and a blank string as no ticket, and refuses anything else the ref format excludes', () => {
+    expect(validateCreateThread(raw(repo), 'main')).toMatchObject({ ticketRef: null });
+    expect(validateCreateThread(raw({ ...repo, ticketRef: '   ' }), 'main')).toMatchObject({ ticketRef: null });
+    for (const bad of ['W-3', 'WEB-0', 'WEB-3x', 'WEBTOOLONG-3', 7, true]) {
+      expect(reasonOf(() => validateCreateThread(raw({ ...repo, ticketRef: bad }), 'main'))).toBe('ticketRef');
+    }
+    // The boundaries the pattern admits: two to six key letters, and a number from 1 to nine digits.
+    expect(validateCreateThread(raw({ ...repo, ticketRef: 'AB-1' }), 'main')).toMatchObject({ ticketRef: 'AB-1' });
+    expect(validateCreateThread(raw({ ...repo, ticketRef: 'ABCDEF-123456789' }), 'main')).toMatchObject({ ticketRef: 'ABCDEF-123456789' });
   });
 });
