@@ -3,7 +3,7 @@
   "feature": "model-access",
   "branchName": "feat/model-access",
   "createdAt": "2026-12-12T08:37:29.191Z",
-  "updatedAt": "2026-12-12T08:49:22.102Z",
+  "updatedAt": "2026-12-12T09:04:00.648Z",
   "userStories": [
     {
       "id": "US-001",
@@ -88,14 +88,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Connects dashboard and credential services, project RBAC, HTTP DTOs and generated contracts; access control and credential metadata require strict isolated TDD."
+        "reasoning": "Connects dashboard and credential services, project RBAC, HTTP DTOs and generated contracts; access control and credential metadata require strict isolated TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/fleet/dashboard/model-providers.ts",
@@ -130,6 +133,7 @@
       "priorErrors": [],
       "priorFailures": [],
       "storyPoints": 1,
+      "storyGitRef": "7fb9f205cdf7ff51403b1a8cd9a0f14e09affd8c",
       "outOfScope": [
         "caching and paging (the feature Out of Scope `US-002 only` bullets)."
       ]
