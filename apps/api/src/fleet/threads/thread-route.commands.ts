@@ -133,7 +133,7 @@ export class ThreadRouteCommands implements OnModuleInit {
           throw new ForbiddenAppException({}, 'permissions');
         }
         const canOperate = (await this.permissions.can(principal, 'thread.plan', { projectId: input.projectId })).allowed;
-        return this.threads.plan(input.projectId, input.id, principal.id, input.plan, canOperate);
+        return this.threads.plan(input.projectId, input.id, principal.id, input.plan, canOperate, { principal, projectSlug: input.slug });
       },
       toResult: (result) => result,
     }, this.loader));
@@ -151,7 +151,7 @@ export class ThreadRouteCommands implements OnModuleInit {
           throw new ForbiddenAppException({}, 'permissions');
         }
         const canOperate = (await this.permissions.can(principal, 'thread.run', { projectId: input.projectId })).allowed;
-        return this.threads.run(input.projectId, input.id, principal.id, input.run, canOperate);
+        return this.threads.run(input.projectId, input.id, principal.id, input.run, canOperate, { principal, projectSlug: input.slug });
       },
       toResult: (result) => result,
     }, this.loader));

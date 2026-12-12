@@ -22,7 +22,7 @@ import { THREAD_HANDOFF_DEFAULT_MAX_COST_USD } from './thread-handoff';
 import { decisionPayload, validateAnswerRequestId, validateApprovalDecision } from './thread-decision';
 import { FleetCommandType } from '../../common/enums';
 import { FleetJobsService } from '../jobs/fleet-jobs.service';
-import { FleetTicketsService } from '../tickets/fleet-tickets.service';
+import { FleetTicketsService, type TicketActor } from '../tickets/fleet-tickets.service';
 import { cancelUnstartedTurn } from './thread-stop';
 import { PlacementService } from '../jobs/placement.service';
 import type { ThreadMode } from '../common/thread-jobs';
@@ -243,7 +243,7 @@ export class ThreadsService {
     if (!this.afterCommit.defer(deferred)) await cancel();
   }
 
-  async plan(projectId: string, threadId: string, userId: string, input: PlanThreadDto, canOperate = false): Promise<import('../jobs/dto/fleet-job.dto').DispatchResultDto> {
+  async plan(projectId: string, threadId: string, userId: string, input: PlanThreadDto, canOperate = false, ticketActor?: TicketActor): Promise<import('../jobs/dto/fleet-job.dto').DispatchResultDto> {
     const thread = await this.threads.get({ kind: 'project', projectId }, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
     // 1a-R3: Plan is REPO-only, and the guard runs before the creator check so a PROJECT thread answers 409.
@@ -255,15 +255,18 @@ export class ThreadsService {
     if (thread.status === 'ARCHIVED') throw new ConflictAppException({}, 'threads.archived');
     if (!thread.specPublished) throw new ConflictAppException({}, 'threads.notPublished');
     if (!thread.runnerId) throw new ConflictAppException({}, 'threads.runnerMissing');
+    const ticket = thread.ticket;
+    const linkableTicket = ticket && ticket.status !== 'CLOSED' && ticket.status !== 'REJECTED' ? ticket : null;
     return this.fleetJobs.dispatch(userId, projectId, {
       repoId, command: 'PLAN', ref: `feat/${feature}`, feature,
       planFrom: specPath, profiles: input.profiles, maxCostUsd: input.maxCostUsd ?? THREAD_HANDOFF_DEFAULT_MAX_COST_USD,
       pinnedRunnerId: thread.runnerId ?? undefined,
-    }, { threadId, auditKey: 'thread.plan' });
+      ...(linkableTicket ? { ticketRefs: [linkableTicket.ref] } : {}),
+    }, { threadId, auditKey: 'thread.plan', ...(linkableTicket && ticketActor ? { ticketActor } : {}) });
   }
 
   /** US-007: dispatches the thread's RUN after its latest PLAN completed. Same gates and cap default as Plan. */
-  async run(projectId: string, threadId: string, userId: string, input: RunThreadDto, canOperate = false): Promise<import('../jobs/dto/fleet-job.dto').DispatchResultDto> {
+  async run(projectId: string, threadId: string, userId: string, input: RunThreadDto, canOperate = false, ticketActor?: TicketActor): Promise<import('../jobs/dto/fleet-job.dto').DispatchResultDto> {
     const thread = await this.threads.get({ kind: 'project', projectId }, threadId);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
     // 1a-R3: Run is REPO-only, and the guard runs before the creator check so a PROJECT thread answers 409.
@@ -275,11 +278,14 @@ export class ThreadsService {
     const { plan } = await this.threads.handoff(thread.id);
     if (plan?.state !== 'COMPLETED') throw new ConflictAppException({}, 'threads.notPlanned');
     if (!thread.runnerId) throw new ConflictAppException({}, 'threads.runnerMissing');
+    const ticket = thread.ticket;
+    const linkableTicket = ticket && ticket.status !== 'CLOSED' && ticket.status !== 'REJECTED' ? ticket : null;
     return this.fleetJobs.dispatch(userId, projectId, {
       repoId, command: 'RUN', ref: `feat/${feature}`, feature,
       profiles: input.profiles, maxCostUsd: input.maxCostUsd ?? THREAD_HANDOFF_DEFAULT_MAX_COST_USD,
       bashMode: input.bashMode, pinnedRunnerId: thread.runnerId ?? undefined,
-    }, { threadId, auditKey: 'thread.run' });
+      ...(linkableTicket ? { ticketRefs: [linkableTicket.ref] } : {}),
+    }, { threadId, auditKey: 'thread.run', ...(linkableTicket && ticketActor ? { ticketActor } : {}) });
   }
 
   publish(projectId: string, threadId: string, userId: string, canOperate = false, openPr = false): Promise<{ jobId: string | null }> {

@@ -288,6 +288,49 @@ describe('ThreadsService.plan (US-006)', () => {
   });
 });
 
+describe('ThreadsService.plan ticket handoff (US-003)', () => {
+  const ticketActor = { principal, projectSlug: 'web' };
+  const runLinkedCase = async (ticket: NonNullable<ChatThreadRecord['ticket']> | null, action: 'plan' | 'run') => {
+    const dispatch = vi.fn().mockResolvedValue({ job: { id: 'j1' } });
+    const thread = { ...record, id: 'th1', specPublished: true, runnerId: 'runner-1', ticket };
+    const threads = { get: vi.fn().mockResolvedValue(thread), handoff: vi.fn().mockResolvedValue({ plan: { state: 'COMPLETED' }, run: null }) } as unknown as ChatThreadRepository;
+    const service = new ThreadsService(threads, {} as never, {} as never, { threadsEnabled: true } as never,
+      { dispatch } as unknown as FleetJobsService, briefStub(), new AfterCommitService(), permissionStub(), {} as never, ticketsStub());
+    if (action === 'plan') await service.plan('p1', 'th1', 'u1', {}, false, ticketActor);
+    else await service.run('p1', 'th1', 'u1', {}, false, ticketActor);
+    return dispatch.mock.calls[0];
+  };
+
+  it('AC-1/2: plan links an eligible ticket and passes the ticket actor', async () => {
+    const [,, dto, options] = await runLinkedCase({ id: 'tk1', ref: 'WEB-3', title: 'Login', status: 'CREATED' }, 'plan');
+    expect(dto.ticketRefs).toEqual(['WEB-3']);
+    expect(options).toEqual({ threadId: 'th1', auditKey: 'thread.plan', ticketActor });
+  });
+
+  it.each(['CLOSED', 'REJECTED'] as const)('AC-3/4/5: plan omits %s ticket keys', async (status) => {
+    const [,, dto, options] = await runLinkedCase({ id: 'tk1', ref: 'WEB-3', title: 'Login', status }, 'plan');
+    expect(dto).not.toHaveProperty('ticketRefs');
+    expect(options).not.toHaveProperty('ticketActor');
+  });
+
+  it('AC-6/12: plan leaves ticket-null handoff exact and does not attach an actor', async () => {
+    const [,, dto, options] = await runLinkedCase(null, 'plan');
+    expect(dto).not.toHaveProperty('ticketRefs');
+    expect(options).toEqual({ threadId: 'th1', auditKey: 'thread.plan' });
+  });
+
+  it('AC-7/8: run links an eligible ticket and passes the ticket actor', async () => {
+    const [,, dto, options] = await runLinkedCase({ id: 'tk1', ref: 'WEB-3', title: 'Login', status: 'VERIFIED' }, 'run');
+    expect(dto.ticketRefs).toEqual(['WEB-3']);
+    expect(options).toEqual({ threadId: 'th1', auditKey: 'thread.run', ticketActor });
+  });
+
+  it('AC-9: run omits a CLOSED ticket', async () => {
+    const [,, dto] = await runLinkedCase({ id: 'tk1', ref: 'WEB-3', title: 'Login', status: 'CLOSED' }, 'run');
+    expect(dto).not.toHaveProperty('ticketRefs');
+  });
+});
+
 describe('ThreadsService.run (US-007)', () => {
   const completedPlan = { plan: { jobId: 'plan-1', state: 'COMPLETED', stateReason: null }, run: null };
   const runService = (threads: Partial<ChatThreadRepository>, dispatch: ReturnType<typeof vi.fn>, enabled = true) => new ThreadsService(
