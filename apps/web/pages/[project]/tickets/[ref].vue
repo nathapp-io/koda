@@ -7,7 +7,8 @@ import TicketProperties from '~/components/TicketProperties.vue'
 import TicketFleetRuns from '~/components/TicketFleetRuns.vue'
 import TicketWatchButton from '~/components/TicketWatchButton.vue'
 import { isLinkableTicket, ticketDispatchQuery } from '~/lib/fleet-ticket-links'
-import { ticketThreadStartLink } from '~/lib/ticket-thread-start'
+import { ticketFixHref, ticketNextStepHref } from '~/lib/ticket-next-step'
+import { useTicketNextStep } from '~/composables/useTicketNextStep'
 import { createDebouncer } from '~/lib/debounce'
 import { apiPath } from '~/lib/api-path'
 import { isNotFoundError } from '~/lib/not-found'
@@ -235,7 +236,10 @@ async function saveEdit() {
 // offering actions that would 403). `useProjectPermissions` is SSR-friendly, so the gates are
 // populated before hydration — no flash of "no controls" → "controls appear" on first paint — and a
 // pending or failed fetch leaves every key absent, which hides the control (fail closed).
-const { permissions } = useProjectPermissions(slug)
+const { permissions, pending: permissionsPending } = useProjectPermissions(slug)
+const { step: ticketStep, load: loadTicketStep } = useTicketNextStep(slug, ref)
+const canReadRuns = computed(() => permissions.value.has('fleet.ticket-job.read'))
+const canReadThreads = computed(() => permissions.value.has('thread.read'))
 const canAssign = computed(() => permissions.value.has('ticket.assign'))
 const canLabel = computed(() => permissions.value.has('ticket.label.assign'))
 const canUnlabel = computed(() => permissions.value.has('ticket.label.remove'))
@@ -272,10 +276,29 @@ const dispatchHref = computed(() => {
   return { path: `/${slug}/fleet/dispatch`, query: ticketDispatchQuery(current) }
 })
 
-const threadHref = computed(() => {
+const nextStep = computed(() => {
   const current = ticket.value
-  if (!current || !canCreateThread.value || !isLinkableTicket(current.status)) return null
-  return ticketThreadStartLink(slug, current.ref)
+  const step = ticketStep.value
+  if (!current || !step || !isLinkableTicket(current.status)) return null
+
+  const allowed = step.kind === 'writeSpec'
+    ? canCreateThread.value
+    : step.kind === 'openThread' || (step.kind === 'implement' && step.threadId !== null)
+      ? permissions.value.has('thread.read')
+      : canDispatch.value && hasFleetRepo.value
+  if (!allowed) return null
+
+  return {
+    labelKey: `fleet.tickets.next.${step.kind}`,
+    href: ticketNextStepHref(step, slug, current.ref),
+    ...(step.kind === 'review' ? { fixHref: ticketFixHref(step, slug) } : {}),
+  }
+})
+
+onMounted(() => {
+  watch([ticketLinks, canReadRuns, canReadThreads, permissionsPending], () => {
+    if (!permissionsPending.value) void loadTicketStep(ticketLinks.value, { runs: canReadRuns.value, threads: canReadThreads.value })
+  }, { immediate: true })
 })
 
 async function refetchAll() {
@@ -283,6 +306,7 @@ async function refetchAll() {
   // LoadingState, unmounting the properties rail mid-interaction.
   // R3-16: the caller's own transition or assignment shows in the feed even if the live stream lags.
   await Promise.all([reloadTicketSilently(), reloadLinksSilently(), reloadLabelsSilently(), reloadHistorySilently()])
+  await loadTicketStep(ticketLinks.value, { runs: canReadRuns.value, threads: canReadThreads.value })
 }
 
 async function onTransition() {
@@ -335,7 +359,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           :edit-priority="editState.priority"
           :edit-type="editState.type"
           :dispatch-href="dispatchHref"
-          :thread-href="threadHref"
+          :next-step="nextStep"
           @start-edit="startEdit"
           @cancel-edit="cancelEdit"
           @save="saveEdit"

@@ -3444,7 +3444,6 @@
     "tickets": {
       "title": "集群运行",
       "dispatch": "派发",
-      "startThread": "开始线程",
       "next": {
         "writeSpec": "编写规格",
         "openThread": "打开规格线程",

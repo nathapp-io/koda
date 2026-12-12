@@ -3444,7 +3444,6 @@
     "tickets": {
       "title": "Fleet runs",
       "dispatch": "Dispatch",
-      "startThread": "Start thread",
       "next": {
         "writeSpec": "Write a spec",
         "openThread": "Open spec thread",
