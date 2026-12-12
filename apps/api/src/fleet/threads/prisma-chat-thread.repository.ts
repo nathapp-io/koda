@@ -33,7 +33,7 @@ import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { cappedSpendUsd, sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
-import { allocateThreadSeq, readThreadTodos, repoThreadFields, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadListFilter, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
+import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, repoThreadFields, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadListFilter, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
 import { readPrincipalNames } from '../../common/utils/event-labels';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
@@ -312,9 +312,14 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
         : status === 'ARCHIVED' ? { status: 'ARCHIVED' } : {};
     // Prisma's contains uses SQL LIKE semantics; escape LIKE metacharacters so user input stays literal.
     const queryText = filter?.q?.replace(/[\\%_]/g, '\\$&');
+    // ticket-spec-step US-002: `?ticket=KEY-N` matches the ticket the thread is linked to — never a soft-deleted one,
+    // and its own project's key, so a ref of another project's key matches nothing here.
+    const ticketRef = filter?.ticketRef === undefined ? null : parseThreadTicketRef(filter.ticketRef);
+    if (filter?.ticketRef !== undefined && ticketRef === null) throw new ValidationAppException({ reason: 'ticket' }, 'threads.input');
     const where: Prisma.ChatThreadWhereInput = {
       ...scopeWhere(scope), ...statusWhere,
       ...(filter?.createdBy ? { createdById: filter.createdBy.id, createdByType: filter.createdBy.type } : {}),
+      ...(ticketRef ? { ticket: { number: ticketRef.number, deletedAt: null, project: { key: ticketRef.key } } } : {}),
       ...(queryText ? { AND: [{ OR: [
         { title: { contains: queryText, mode: 'insensitive' } },
         { feature: { contains: queryText, mode: 'insensitive' } },

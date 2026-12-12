@@ -177,6 +177,9 @@ export class ThreadDetailDto extends ThreadDto {
     type: Boolean,
     description: 'Whether the thread\'s pinned runner can open a draft PR (threadPublishPr); null when no runner is pinned (US-011)',
   }) publishPrSupported: boolean | null;
+  @ApiProperty({
+    description: 'Whether the thread\'s ticket already has an open VCS pull request (#231); false for a thread without a ticket, for a WORKSPACE thread, and when the ticket has none (ticket-spec-step US-002)',
+  }) ticketOpenPr: boolean;
 }
 
 export class ThreadListDto {

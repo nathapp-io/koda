@@ -264,6 +264,12 @@ export type ChatThreadDetail = ChatThreadRecord & {
    * offers the draft-PR option from what the runner can do instead of guessing. `null` when no runner is pinned.
    */
   publishPrSupported: boolean | null;
+  /**
+   * ticket-spec-step US-002: whether the thread's ticket already has an open VCS pull request — the #231 rule the
+   * ticket page's Run handoff mirrors so it can refuse before submitting. False for a thread without a ticket (every
+   * WORKSPACE thread) and when the ticket's open `vcs` PR links are none; a fleet-sourced link never counts.
+   */
+  ticketOpenPr: boolean;
 };
 
 /**
@@ -302,7 +308,26 @@ export interface ChatMessageRecord {
 /** Which threads a lookup may see: a project's REPO and PROJECT threads, or one user's WORKSPACE threads. */
 export type ThreadScope = { kind: 'project'; projectId: string } | { kind: 'workspace'; userId: string };
 export type ThreadListStatus = 'ACTIVE' | 'CLOSED' | 'ARCHIVED';
-export type ThreadListFilter = { q?: string; createdBy?: { id: string; type: 'USER' | 'AGENT' } };
+/**
+ * ticket-spec-step US-002: the thread list's filters. `ticketRef` is a normalized (`KEY-N`) ticket ref — the list then
+ * answers only the threads whose linked ticket is that one; a thread with no ticket, or one whose ticket was
+ * soft-deleted, never matches.
+ */
+export type ThreadListFilter = { q?: string; createdBy?: { id: string; type: 'USER' | 'AGENT' }; ticketRef?: string };
+
+/**
+ * ticket-spec-step US-002: the shape a `?ticket=` filter accepts once the route has trimmed and upper-cased it — a
+ * project key of 2..6 capitals and a ticket number with no leading zero. A ref that fails this is a 400, never a
+ * quiet empty list, so a page learns its filter was wrong.
+ */
+export const THREAD_TICKET_REF_PATTERN = /^[A-Z]{2,6}-[1-9]\d{0,8}$/;
+
+/** The project key and number of a normalized `?ticket=` value, or null when it is not `KEY-N`. */
+export function parseThreadTicketRef(ref: string): { key: string; number: number } | null {
+  if (!THREAD_TICKET_REF_PATTERN.test(ref)) return null;
+  const [key, number] = ref.split('-');
+  return { key, number: Number(number) };
+}
 
 export interface ChatThreadRepository {
   lockForFlow(projectId: string, threadId: string): Promise<ChatThreadRecord | null>;

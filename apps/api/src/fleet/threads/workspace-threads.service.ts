@@ -129,7 +129,8 @@ export class WorkspaceThreadsService {
         : Promise.resolve(null),
       this.threads.publishPrSupported(thread), this.threads.movable(thread),
     ]);
-    return { ...thread, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable };
+    // ticket-spec-step US-002: a WORKSPACE thread never takes a ticket, so it never reports an open PR.
+    return { ...thread, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable, ticketOpenPr: false };
   }
 
   async messages(userId: string, id: string, afterSeq: number, limit: number): Promise<{ items: ChatMessageRecord[] }> {

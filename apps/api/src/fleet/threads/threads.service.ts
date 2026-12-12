@@ -116,14 +116,24 @@ export class ThreadsService {
     const scope = { kind: 'project', projectId } as const;
     const result = await this.threads.get(scope, id);
     if (!result) throw new NotFoundAppException({}, 'threads.notFound');
-    const [sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable] = await Promise.all([
+    const [sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable, ticketOpenPr] = await Promise.all([
       this.threads.sendRefusalOf(projectId, result), this.threads.handoff(result.id), this.threads.pendingActions(scope, result.id),
       result.activeJob?.state === 'QUEUED'
         ? this.placement.queuedVerdict(result.activeJob.id, new Date(), this.config.jobQueuedWarnSec)
         : Promise.resolve(null),
-      this.threads.publishPrSupported(result), this.threads.movable(result),
+      this.threads.publishPrSupported(result), this.threads.movable(result), this.openTicketPr(result),
     ]);
-    return { ...result, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable };
+    return { ...result, sendRefusal, handoff, pendingActions, queuedTurn, publishPrSupported, movable, ticketOpenPr };
+  }
+
+  /**
+   * ticket-spec-step US-002: the ticket's open VCS pull requests, counted with the same rule #231 applies to a
+   * dispatch — a PR link whose state is null or not merged/closed, and only a `vcs`-sourced link, so a fleet-opened PR
+   * never makes the page ask. A thread without a ticket (a soft-deleted ticket reads as one) asks nothing.
+   */
+  private async openTicketPr(thread: ChatThreadRecord): Promise<boolean> {
+    if (thread.ticket == null) return false;
+    return (await this.fleetTickets.findOpenVcsPrLinks([thread.ticket.id])).length > 0;
   }
   async messages(projectId: string, id: string, afterSeq: number, limit: number): Promise<{ items: ChatMessageRecord[] }> {
     const thread = await this.threads.get({ kind: 'project', projectId }, id);

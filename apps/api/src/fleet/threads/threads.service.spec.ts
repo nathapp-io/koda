@@ -23,8 +23,14 @@ const briefStub = (section = 'Repository context: unavailable (no repository)') 
 
 const principal = { id: 'u1', actorType: 'user', role: 'MEMBER', email: 'u@test', name: 'User', blacklisted: false, revoked: false, authorities: [] } satisfies UserPrincipal;
 const permissionStub = () => ({ can: vi.fn().mockResolvedValue({ allowed: false }) }) as unknown as PermissionService;
-/** ticket-spec-step US-001: the create-time ticket lookup; every construction that does not test it refuses nothing. */
-const ticketsStub = () => ({ resolveForDispatch: vi.fn(async () => []) }) as unknown as FleetTicketsService;
+/**
+ * ticket-spec-step US-001: the create-time ticket lookup; every construction that does not test it refuses nothing.
+ * ticket-spec-step US-002: the detail's open-PR count answers "none" unless a test says otherwise.
+ */
+const ticketsStub = () => ({
+  resolveForDispatch: vi.fn(async () => []),
+  findOpenVcsPrLinks: vi.fn(async () => []),
+}) as unknown as FleetTicketsService;
 
 const record: ChatThreadRecord = {
   mode: 'read',
@@ -176,6 +182,62 @@ describe('ThreadsService.get pending actions (S5b US-004)', () => {
 
     expect(thread.pendingActions).toEqual([action]);
     expect(pendingActions).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' }, 't1');
+  });
+});
+
+/**
+ * ticket-spec-step US-002: the thread detail's `ticketOpenPr`, the #231 open-VCS-PR rule the ticket page reads so a
+ * Run handoff from a thread can refuse before it is submitted. The count is the ticket's own open `vcs` PR links.
+ */
+describe('ThreadsService.get ticket open PR (ticket-spec-step US-002)', () => {
+  const ticket = { id: 't1', ref: 'WEB-3', title: 'Login on mobile', status: 'IN_PROGRESS' };
+
+  const build = (threadTicket: ChatThreadRecord['ticket'], links: Array<{ ticketId: string; url: string }>) => {
+    const findOpenVcsPrLinks = vi.fn().mockResolvedValue(links);
+    const threads = {
+      get: vi.fn().mockResolvedValue({ ...record, id: 'th-1', ticket: threadTicket }),
+      sendRefusalOf: vi.fn().mockResolvedValue(null), handoff: vi.fn().mockResolvedValue({ plan: null, run: null }),
+      pendingActions: vi.fn().mockResolvedValue([]), movable: vi.fn().mockResolvedValue(false),
+      publishPrSupported: vi.fn().mockResolvedValue(null),
+    } as unknown as ChatThreadRepository;
+    const service = new ThreadsService(
+      threads,
+      {} as unknown as IFleetRepoRepository,
+      {} as unknown as SkillsService,
+      { threadsEnabled: true } as unknown as ConfigType<typeof fleetConfig>,
+      {} as unknown as FleetJobsService,
+      briefStub(),
+      new AfterCommitService(), permissionStub(), {} as never,
+      { resolveForDispatch: vi.fn(async () => []), findOpenVcsPrLinks } as unknown as FleetTicketsService,
+    );
+    return { service, findOpenVcsPrLinks };
+  };
+
+  it('AC-6: answers ticketOpenPr true when the ticket has an open VCS PR, asked for that ticket alone', async () => {
+    const { service, findOpenVcsPrLinks } = build(ticket, [{ ticketId: 't1', url: 'https://github.com/acme/app/pull/7' }]);
+
+    const thread = await service.get('p1', 'th-1');
+
+    expect(findOpenVcsPrLinks).toHaveBeenCalledExactlyOnceWith(['t1']);
+    expect(thread.ticketOpenPr).toBe(true);
+  });
+
+  it('AC-7: answers ticketOpenPr false when the linked ticket has no open VCS PR', async () => {
+    const { service, findOpenVcsPrLinks } = build(ticket, []);
+
+    const thread = await service.get('p1', 'th-1');
+
+    expect(findOpenVcsPrLinks).toHaveBeenCalledExactlyOnceWith(['t1']);
+    expect(thread.ticketOpenPr).toBe(false);
+  });
+
+  it('AC-8: answers ticketOpenPr false for a thread without a ticket, and asks nothing', async () => {
+    const { service, findOpenVcsPrLinks } = build(null, [{ ticketId: 't1', url: 'https://github.com/acme/app/pull/7' }]);
+
+    const thread = await service.get('p1', 'th-1');
+
+    expect(thread.ticketOpenPr).toBe(false);
+    expect(findOpenVcsPrLinks).not.toHaveBeenCalled();
   });
 });
 
