@@ -3,7 +3,7 @@
   "feature": "agent-accounts",
   "branchName": "feat/agent-accounts",
   "createdAt": "2026-12-12T03:13:43.568Z",
-  "updatedAt": "2026-12-12T03:36:25.342Z",
+  "updatedAt": "2026-12-12T03:56:39.823Z",
   "userStories": [
     {
       "id": "US-001",
@@ -115,14 +115,17 @@
       "dependencies": [
         "US-001"
       ],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "complex",
         "testStrategy": "three-session-tdd",
-        "reasoning": "Cross-module DTO/service/repository/contract change interpreting role bindings and isolating project reach by principal; access-control semantics require strict three-session TDD."
+        "reasoning": "Cross-module DTO/service/repository/contract change interpreting role bindings and isolating project reach by principal; access-control semantics require strict three-session TDD.",
+        "initialComplexity": "complex",
+        "modelTier": "balanced",
+        "initialModelTier": "balanced"
       },
       "contextFiles": [
         "apps/api/src/agents/agents.controller.ts",
@@ -167,7 +170,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "34a73cb013809a2a0e99063ec83d04921c4e6ca5"
     },
     {
       "id": "US-003",
