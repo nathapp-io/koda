@@ -19,6 +19,8 @@ function makeAuthRepo(agent: unknown = null, runner: unknown = null): Mocked<Pri
   return {
     findAgentByKeyHash: vi.fn().mockResolvedValue(agent),
     findRunnerByKeyHash: vi.fn().mockResolvedValue(runner),
+    // US-001: an authenticated agent records its last use; the DB predicate is the repository's job.
+    touchAgentLastUsed: vi.fn().mockResolvedValue(undefined),
   } as unknown as Mocked<PrismaAuthRepository>;
 }
 
@@ -192,6 +194,112 @@ describe('CombinedAuthGuard', () => {
       await guard.canActivate(ctx);
 
       expect(jwtCanActivate).toHaveBeenCalled();
+    });
+  });
+
+  describe('paused agents and last-used recording (US-001)', () => {
+    const agentRow = (overrides: Record<string, unknown> = {}) => ({
+      id: 'agent-1',
+      slug: 'bot',
+      status: 'ACTIVE',
+      apiKeyHash: 'somehash',
+      lastUsedAt: null as Date | null,
+      ...overrides,
+    });
+
+    const superSpy = (guard: CombinedAuthGuard) =>
+      vi.spyOn(Object.getPrototypeOf(Object.getPrototypeOf(guard)), 'canActivate').mockResolvedValue(true);
+
+    it('AC-7: throws an AppException 403 auth.agentPaused for a paused agent key', async () => {
+      const authRepo = makeAuthRepo(agentRow({ status: 'PAUSED' }));
+      const agentAuth = makeAgentAuthProvider();
+      const guard = new CombinedAuthGuard(makeReflector(false), authRepo, makeConfig(), agentAuth);
+      superSpy(guard);
+      const request = buildRequest('Bearer not-a-jwt-token');
+
+      const caught = await guard.canActivate(buildContext(request)).catch((error: unknown) => error);
+
+      expect(caught).toBeInstanceOf(AppException);
+      expect((caught as AppException).getStatus()).toBe(403);
+      expect((caught as AppException).prefix).toBe('auth.agentPaused');
+      // No principal is built, so nothing downstream can read a paused agent as signed in.
+      expect(request['user']).toBeUndefined();
+      expect(agentAuth.buildPrincipal).not.toHaveBeenCalled();
+    });
+
+    it('AC-8: does not record last used for a paused agent key', async () => {
+      const authRepo = makeAuthRepo(agentRow({ status: 'PAUSED' }));
+      const guard = new CombinedAuthGuard(makeReflector(false), authRepo, makeConfig(), makeAgentAuthProvider());
+      superSpy(guard);
+
+      await expect(guard.canActivate(buildContext(buildRequest('Bearer not-a-jwt')))).rejects.toBeInstanceOf(AppException);
+
+      expect(authRepo.touchAgentLastUsed).not.toHaveBeenCalled();
+    });
+
+    it('AC-9: does not fall back to JWT for a paused agent key', async () => {
+      const authRepo = makeAuthRepo(agentRow({ status: 'PAUSED' }));
+      const guard = new CombinedAuthGuard(makeReflector(false), authRepo, makeConfig(), makeAgentAuthProvider());
+      const jwt = superSpy(guard);
+
+      await expect(guard.canActivate(buildContext(buildRequest('Bearer not-a-jwt')))).rejects.toBeInstanceOf(AppException);
+
+      expect(jwt).not.toHaveBeenCalled();
+    });
+
+    it('AC-10: does not record last used for an OFFLINE agent key', async () => {
+      const authRepo = makeAuthRepo(agentRow({ status: 'OFFLINE' }));
+      const guard = new CombinedAuthGuard(makeReflector(false), authRepo, makeConfig(), makeAgentAuthProvider());
+      const jwt = superSpy(guard);
+
+      await expect(guard.canActivate(buildContext(buildRequest('Bearer not-a-jwt')))).resolves.toBe(true);
+
+      expect(authRepo.touchAgentLastUsed).not.toHaveBeenCalled();
+      expect(jwt).toHaveBeenCalled();
+    });
+
+    it('AC-11: records last used with the agent id and a Date when the agent never signed in', async () => {
+      const authRepo = makeAuthRepo(agentRow({ lastUsedAt: null }));
+      const guard = new CombinedAuthGuard(makeReflector(false), authRepo, makeConfig(), makeAgentAuthProvider());
+      superSpy(guard);
+
+      await expect(guard.canActivate(buildContext(buildRequest('Bearer not-a-jwt')))).resolves.toBe(true);
+
+      expect(authRepo.touchAgentLastUsed).toHaveBeenCalledExactlyOnceWith('agent-1', expect.any(Date));
+    });
+
+    it('AC-12: leaves a recent last used alone', async () => {
+      const authRepo = makeAuthRepo(agentRow({ lastUsedAt: new Date(Date.now() - 10_000) }));
+      const guard = new CombinedAuthGuard(makeReflector(false), authRepo, makeConfig(), makeAgentAuthProvider());
+      superSpy(guard);
+
+      await expect(guard.canActivate(buildContext(buildRequest('Bearer not-a-jwt')))).resolves.toBe(true);
+
+      expect(authRepo.touchAgentLastUsed).not.toHaveBeenCalled();
+    });
+
+    it('AC-13: still authenticates when recording last used fails', async () => {
+      const authRepo = makeAuthRepo(agentRow({ lastUsedAt: null }));
+      authRepo.touchAgentLastUsed.mockRejectedValueOnce(new Error('connection terminated unexpectedly'));
+      const agentAuth = makeAgentAuthProvider();
+      const guard = new CombinedAuthGuard(makeReflector(false), authRepo, makeConfig(), agentAuth);
+      superSpy(guard);
+
+      await expect(guard.canActivate(buildContext(buildRequest('Bearer not-a-jwt')))).resolves.toBe(true);
+
+      // The write was attempted and rejected: the request authenticates anyway (fail-open).
+      expect(authRepo.touchAgentLastUsed).toHaveBeenCalledExactlyOnceWith('agent-1', expect.any(Date));
+      expect(agentAuth.buildPrincipal).toHaveBeenCalled();
+    });
+
+    it('records last used again once the interval has passed', async () => {
+      const authRepo = makeAuthRepo(agentRow({ lastUsedAt: new Date(Date.now() - 61_000) }));
+      const guard = new CombinedAuthGuard(makeReflector(false), authRepo, makeConfig(), makeAgentAuthProvider());
+      superSpy(guard);
+
+      await expect(guard.canActivate(buildContext(buildRequest('Bearer not-a-jwt')))).resolves.toBe(true);
+
+      expect(authRepo.touchAgentLastUsed).toHaveBeenCalledExactlyOnceWith('agent-1', expect.any(Date));
     });
   });
 

@@ -3,6 +3,7 @@ import { PrismaClient, User } from '../generated/prisma/client';
 import { PrismaService } from '@nathapp/nestjs-prisma';
 import { ITransactionManager, TRANSACTION_MANAGER } from '@nathapp/nestjs-data';
 import { AgentDomain, RunnerDomain, UserDomain } from './domain/auth.domain';
+import { AGENT_LAST_USED_WRITE_INTERVAL_MS } from './agent-last-used';
 import { GlobalLock, lockGlobal } from '../common/utils/advisory-lock';
 
 @Injectable()
@@ -141,7 +142,29 @@ export class PrismaAuthRepository {
   async findAgentByKeyHash(keyHash: string): Promise<AgentDomain | null> {
     const m = await this.db.agent.findFirst({ where: { apiKeyHash: keyHash, deletedAt: null } });
     if (!m) return null;
-    return { id: m.id, slug: m.slug, status: m.status, apiKeyHash: m.apiKeyHash };
+    return { id: m.id, slug: m.slug, status: m.status, apiKeyHash: m.apiKeyHash, lastUsedAt: m.lastUsedAt };
+  }
+
+  /**
+   * Records that the agent authenticated at `now` (US-001).
+   *
+   * One conditional write, never a read-then-write: two concurrent requests from the same agent can both
+   * decide the timestamp is stale, and only one of them may move it — the `lastUsedAt <= now - interval`
+   * predicate makes the loser a no-op. `deletedAt: null` keeps a tombstone's last use frozen, so a key
+   * that raced the delete does not resurrect the column.
+   */
+  async touchAgentLastUsed(agentId: string, now: Date): Promise<void> {
+    await this.db.agent.updateMany({
+      where: {
+        id: agentId,
+        deletedAt: null,
+        OR: [
+          { lastUsedAt: null },
+          { lastUsedAt: { lte: new Date(now.getTime() - AGENT_LAST_USED_WRITE_INTERVAL_MS) } },
+        ],
+      },
+      data: { lastUsedAt: now },
+    });
   }
 
   async findRunnerByKeyHash(keyHash: string): Promise<RunnerDomain | null> {

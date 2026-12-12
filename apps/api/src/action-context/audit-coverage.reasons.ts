@@ -42,6 +42,7 @@ export const BOOKKEEPING_REASONS = {
   'auth.session-start': 'The session and first refresh token rows that a login, registration or invite acceptance writes; registration and invite acceptance record their own entries.',
   'auth.session-rotate': 'A refresh token rotation: the used mark, the next token, the sliding expiry and the cleanup of old used tokens; a reuse revocation records `session.refresh` itself.',
   'auth.two-factor-verify': 'The attempt a presented challenge counts, the TOTP replay claim a code verification writes, the expired claim it replaces first, and the used mark a presented recovery code writes; the code itself is checked by the route that presents it, not audited here.',
+  'auth.agent-last-used': "The last-used stamp an agent's successful key request records, throttled to once per interval; it shows when the agent was last active and decides nothing.",
   'auth.two-factor-challenge': 'The creation of a password-proved sign-in or enrollment challenge and the mark that spends it when sign-in completes; the session that completion issues is `auth.session-start` bookkeeping.',
   'auth.two-factor-setup': 'The pending TOTP secret a password-confirmed account setup (or public enrollment) writes; the code that completes the enrollment records its own entry.',
   'auth.password-reset-request': 'A password reset token and its email schedule row, written for a public request that records no audit entry so it cannot reveal whether the address has an account.',

@@ -16,6 +16,8 @@ export interface AgentDomain {
   slug: string;
   status: string;
   apiKeyHash: string;
+  /** US-001: null means the agent has never authenticated; absent where a lookup does not read it. */
+  lastUsedAt?: Date | null;
 }
 
 export interface RunnerDomain {
