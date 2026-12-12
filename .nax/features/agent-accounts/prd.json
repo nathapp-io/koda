@@ -1,0 +1,666 @@
+{
+  "project": "koda",
+  "feature": "agent-accounts",
+  "branchName": "feat/agent-accounts",
+  "createdAt": "2026-12-12T03:13:43.568Z",
+  "updatedAt": "2026-12-12T03:13:43.568Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Record throttled last use and refuse paused agent keys",
+      "description": "**Goal** — Add nullable last-used persistence and make paused API keys fail with the intended 403 before principal construction or JWT fallback.\n\n**Motivation** — Pausing is inconsistent: `CombinedAuthGuard.tryApiKey` lets a `PAUSED` agent sign in (\"operationally paused\"), while `AgentAuthProvider.buildPrincipal` marks it `blacklisted` and `ActorPrincipalLoader` refuses it.\n\n**Approach** — Schema and migration:\n`Agent` gains `lastUsedAt DateTime?` (no default; null means never used). Migration `apps/api/prisma/migrations/20270113090000_agent_last_used_at/migration.sql`:\n```sql\nALTER TABLE \"Agent\" ADD COLUMN \"lastUsedAt\" TIMESTAMP(3);\n```\n\nAuth guard (API):\n`CombinedAuthGuard.tryApiKey` returns `Promise<boolean | 'paused'>`. After `findAgentByKeyHash` answers an agent, it applies these checks in order:\n\n1. `status === 'OFFLINE'` → return `false` (unchanged: falls back to JWT, which answers 401).\n2. `status === 'PAUSED'` → return `'paused'`. `request.user` is not set and `lastUsedAt` is not written. `canActivate` reads that result **after** its `try`/`catch` around `tryApiKey` (whose `catch` turns every throw into the 503 `auth.keyLookupUnavailable`) and throws `new AppException(HttpStatus.FORBIDDEN, {}, 'auth.agentPaused', HttpStatus.FORBIDDEN)`; no JWT fallback runs. Only `=== true` counts as an authenticated agent inside the `try`; `'paused'` is not truthy-tested there.\n3. If `agent.lastUsedAt` is null or `now - lastUsedAt >= AGENT_LAST_USED_WRITE_INTERVAL_MS`, await `authRepo.touchAgentLastUsed(agent.id, now)`. A rejection is caught and logged, and the request still authenticates (fail-open: last-used is a display value, not an auth decision).\n4. Build the principal and return `true` (unchanged).\n\n`now` is `new Date()` read once per request. The `PAUSED agents may still authenticate` comment is replaced.\n\n`PrismaAuthRepository.touchAgentLastUsed(agentId: string, now: Date): Promise<void>` runs one conditional write, so concurrent requests from one agent write at most once per interval:\n```typescript\nawait this.db.agent.updateMany({\n  where: {\n    id: agentId,\n    deletedAt: null,\n    OR: [{ lastUsedAt: null }, { lastUsedAt: { lte: new Date(now.getTime() - AGENT_LAST_USED_WRITE_INTERVAL_MS) } }],\n  },\n  data: { lastUsedAt: now },\n});\n```\n\n`findAgentByKeyHash` answers `lastUsedAt` too. API i18n: `auth.agentPaused` in `apps/api/src/i18n/en/auth.json` (`{ \"403\": \"This agent account is paused; an admin can resume it\" }`) and `zh/auth.json` (`{ \"403\": \"此代理账号已暂停，管理员可以恢复它\" }`).\n\nAn agent can still pause itself through `PATCH /projects/:slug/agents/:agentSlug` (the self-shutdown path); after that its key is refused until a user with `agent.update` resumes it. A paused agent trying to reactivate itself was already refused with 403 by that route; it now gets the guard's 403 `auth.agentPaused` first.\n\nLimits: `AGENT_LAST_USED_WRITE_INTERVAL_MS` = `60_000`, home `apps/api/src/auth/agent-last-used.ts`. `AgentDomain` (`apps/api/src/auth/domain/auth.domain.ts`) — Target adds `lastUsedAt?: Date | null`.\n\n**Scope** — In: schema/migration, auth domain/repository/guard, English and Chinese auth text, guard/repository unit regressions and DB/HTTP behavior. Update makeAuthRepo with a resolving touchAgentLastUsed, preserve existing outcomes, and resume the shared e2e account after its PAUSED scalar-field assertion. Out: response/read-model enrichment belongs to US-002; web pages and pause controls belong to US-003 onward; no auth-provider or principal-loader rewrite. No extra last-used rate limiter, status cache, or updatedAt workaround.\n\n**Interface**\n```typescript\nAGENT_LAST_USED_WRITE_INTERVAL_MS = 60_000\nCombinedAuthGuard.tryApiKey(context): Promise<boolean | 'paused'>\nPrismaAuthRepository.findAgentByKeyHash(keyHash): Promise<AgentDomain | null>\nPrismaAuthRepository.touchAgentLastUsed(agentId: string, now: Date): Promise<void>\n// AgentDomain addition\nlastUsedAt?: Date | null\n```\n\nVerification: unit-test the ordered guard branches and fail-open timestamp failure without altering runner/public/JWT behavior; integration-test real update predicates and pause/resume HTTP. `bun run db:generate` and `bun run type-check` in `apps/api` are the static gate.",
+      "acceptanceCriteria": [
+        "[integration] After applying the migration, an `Agent` row created without `lastUsedAt` reads back with `lastUsedAt` null.",
+        "[unit] `PrismaAuthRepository.findAgentByKeyHash` answers `lastUsedAt` equal to the row's `lastUsedAt` when the row has one.",
+        "[integration] `touchAgentLastUsed(agentId, now)` on an agent whose `lastUsedAt` is null sets it to `now`.",
+        "[integration] `touchAgentLastUsed(agentId, now)` on an agent whose `lastUsedAt` is 30 seconds before `now` leaves `lastUsedAt` unchanged.",
+        "[integration] `touchAgentLastUsed(agentId, now)` on an agent whose `lastUsedAt` is 61 seconds before `now` sets it to `now`.",
+        "[integration] `touchAgentLastUsed` on a soft-deleted agent leaves its `lastUsedAt` unchanged.",
+        "[unit] `CombinedAuthGuard.canActivate` with the key of a `PAUSED` agent throws an `AppException` with status 403 and key `auth.agentPaused`.",
+        "[unit] For a `PAUSED` agent's key, `CombinedAuthGuard.canActivate` does not call `touchAgentLastUsed`.",
+        "[unit] For a `PAUSED` agent's key, `CombinedAuthGuard.canActivate` does not call the JWT `canActivate` fallback.",
+        "[unit] For an `OFFLINE` agent's key, `CombinedAuthGuard.canActivate` does not call `touchAgentLastUsed`.",
+        "[unit] For an `ACTIVE` agent whose `lastUsedAt` is null, `canActivate` calls `touchAgentLastUsed` with the agent's id and a `Date`.",
+        "[unit] For an `ACTIVE` agent whose `lastUsedAt` is 10 seconds old, `canActivate` does not call `touchAgentLastUsed`.",
+        "[unit] When `touchAgentLastUsed` rejects for an `ACTIVE` agent, `canActivate` still answers `true`.",
+        "[integration] `GET /agents/me` with a key whose agent was set to `PAUSED` through `PATCH /agents/:slug` answers 403 with the English message `This agent account is paused; an admin can resume it`.",
+        "[integration] After `PATCH /agents/:slug` `{ status: 'ACTIVE' }` on that paused agent, `GET /agents/me` with the same key answers 200."
+      ],
+      "tags": [
+        "agent-accounts",
+        "api",
+        "authentication",
+        "security",
+        "prisma"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Crosses schema, repository and global authentication error boundaries with concurrency-sensitive writes; authentication requires strict three-session isolation."
+      },
+      "contextFiles": [
+        "apps/api/src/auth/guards/combined-auth.guard.ts",
+        "apps/api/src/auth/prisma-auth.repository.ts",
+        "apps/api/src/auth/domain/auth.domain.ts",
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/i18n/en/auth.json"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270113090000_agent_last_used_at/migration.sql",
+        "apps/api/src/auth/agent-last-used.ts",
+        "apps/api/test/integration/agents/agent-last-used.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When `touchAgentLastUsed(agentId, now)` sees a timestamp exactly 60000 ms before `now`, it stores `now`.",
+        "When a paused key is refused, the request has no agent principal assigned to `request.user`.",
+        "When `touchAgentLastUsed` rejects, the guard logs the failure without including the raw API key."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/auth/guards/combined-auth.guard.spec.ts",
+          "reason": "its `makeAuthRepo` stub has no `touchAgentLastUsed` and its agent fixtures carry no `lastUsedAt`; the stub gains `touchAgentLastUsed` (resolving) and the existing cases keep their outcomes, with an ACTIVE agent whose `lastUsedAt` is null now also expected to touch once."
+        },
+        {
+          "path": "apps/api/test/e2e/agents.e2e.spec.ts",
+          "reason": "its PATCH scalar-fields case leaves the agent PAUSED, and the later rotate-key case then expects 200 from GET /agents/me with the agent's key; the PATCH case now resumes the agent (status ACTIVE) after asserting PAUSED, so later key-authenticated cases still run against an active agent."
+        },
+        {
+          "path": "apps/api/src/auth/prisma-auth.repository.spec.ts",
+          "reason": "`findAgentByKeyHash returns AgentDomain` pins `toEqual({ id, slug, status, apiKeyHash })`; the answer now also carries `lastUsedAt` (null when the row's is null)."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Expose project access and last-used time on account reads",
+      "description": "**Goal** — Add account-specific list/detail DTOs and roster last-used data without adding access queries to mutation lookups.\n\n**Motivation** — Status is always \"Active\"; there is no last-used time.\n\n**Approach** — Agent list fields (API):\n- `AgentResponseDto` gains `lastUsedAt: string | null` (ISO 8601; `null` when never used). Every route that answers an `AgentResponseDto` carries it.\n- New `AgentProjectDto { id: string; slug: string; name: string }` and `AgentAccountDto extends AgentResponseDto` with `projects: AgentProjectDto[]` (sorted by `name` ascending) and `allProjects: boolean`.\n- `GET /agents` answers `AgentAccountDto[]` (`AgentsService.findAll` returns them) and `GET /agents/:slug` answers `AgentAccountDto` through the new `AgentsService.findAccountBySlug(slug): Promise<AgentAccountDto>` (404 `agents` when missing). `AgentsService.findBySlug` keeps answering `AgentResponseDto` (now with `lastUsedAt`), so the update, capabilities, delete and rotate-key routes that use it for their target lookup run no project-access query.\n- `projects` lists the non-deleted projects where the agent holds at least one **PROJECT-scope** role binding with a `projectId`. `allProjects` is `true` when the agent holds a PROJECT-scope role binding with `projectId` null (that binding applies in every project). GLOBAL-scope bindings (the baseline `agent` role) count for neither.\n- `PrismaAgentRepository.findProjectAccess(agentIds: readonly string[]): Promise<Map<string, AgentProjectAccess>>` reads both with two queries for the whole list (one `roleBinding.findMany` filtered by `principalType: 'AGENT'`, `principalId in agentIds` and `role.scope: 'PROJECT'`, `take: AGENT_PROJECT_ACCESS_READ_CAP`; one `project.findMany` for the bound ids with `deletedAt: null` and `take: AGENT_PROJECT_ACCESS_READ_CAP`). When the binding read returns `AGENT_PROJECT_ACCESS_READ_CAP` rows it logs one `logger.warn` naming the cap. Every id in `agentIds` has an entry; an agent with no binding answers `{ projects: [], allProjects: false }`. `AgentProjectAccess` is `{ projects: { id: string; slug: string; name: string }[]; allProjects: boolean }`, declared in `apps/api/src/agents/domain/agent.domain.ts`.\n- `AgentsController` declares the answer types so they reach `openapi.json`: `@ApiResponse({ status: 200, type: AgentAccountDto, isArray: true })` on `GET /agents` and `@ApiResponse({ status: 200, type: AgentAccountDto })` on `GET /agents/:slug`. Every new DTO field carries `@ApiProperty`; `lastUsedAt` is `@ApiProperty({ type: String, nullable: true })`.\n- `GET /agents/:slug` overrides the controller's `@Throttle({ default: { limit: 10, ttl: 60000 } })` with `@Throttle({ default: { limit: 30, ttl: 60000 } })`: it is a read, and the create dialog's first sign-in check reads it every 5 s (12 a minute). The other agent routes keep 10 a minute.\n- `ProjectAgentDto` (the project roster row) gains `lastUsedAt: string | null`; `findProjectRoster` selects it.\n- `openapi.json` and the CLI client are regenerated with `bun run generate` from the repo root.\n\nLimits: `AGENT_PROJECT_ACCESS_READ_CAP` = `10_000`, home `apps/api/src/agents/prisma-agent.repository.ts`.\n\n`AgentResponseDto` — Target adds `lastUsedAt: string | null`; `from(agent)` maps a `Date` `agent.lastUsedAt` to `toISOString()`, and a null or absent one to `null`. `AgentProfileRecord` (`agent-me-response.dto.ts`) gains `lastUsedAt?: Date | null`, so `GET /agents/me` answers it too.\n`ProjectAgentDto` / `ProjectAgentRecord` — Target add `lastUsedAt` (`string | null` / `Date | null`).\n\n**Scope** — In: DTOs, batched project read model, service list/account methods, controller GET wiring/throttle/Swagger, profile and roster timestamp mapping, generated API/CLI contracts and their regression tests. Place the new account DTO classes in dto/agent-account.dto.ts. Out: guard/schema changes are US-001; rendering/polling are US-003/US-006; no changes to mutation target semantics, backend capabilities/concurrency fields, CLI commands, or access decisions. Listing beyond 10000 bindings is truncated with a warning, not pagination in this feature.\n\n**Interface**\n```typescript\nAgentResponseDto.lastUsedAt: string | null\nAgentProfileRecord.lastUsedAt?: Date | null\nAgentProjectDto { id: string; slug: string; name: string }\nAgentAccountDto extends AgentResponseDto\nAgentAccountDto.projects: AgentProjectDto[]\nAgentAccountDto.allProjects: boolean\nAgentProjectAccess = { projects: { id: string; slug: string; name: string }[]; allProjects: boolean }\nPrismaAgentRepository.findProjectAccess(agentIds: readonly string[]): Promise<Map<string, AgentProjectAccess>>\nAgentsService.findAll(): Promise<AgentAccountDto[]>\nAgentsService.findAccountBySlug(slug): Promise<AgentAccountDto>\nAgentsService.findBySlug(slug): Promise<AgentResponseDto>\nProjectAgentDto.lastUsedAt: string | null\nProjectAgentRecord.lastUsedAt: Date | null\n```\n\nVerification: update agents.service.spec.ts, GET-specific controller mocks and project-agent.dto.spec.ts; add mapper and real DB access tests, endpoint timestamp/enrichment checks, metadata checks and generated-schema assertion. `openapi.json` is regenerated, never hand-edited; `bun run type-check` in `apps/api` is the static gate.",
+      "acceptanceCriteria": [
+        "[unit] `AgentResponseDto.from` answers `lastUsedAt` as that date's `toISOString()` when it is a `Date`, and `null` when it is null.",
+        "[integration] `PrismaAgentRepository.findProjectAccess([a])` for an agent with a `developer` binding in project P answers for `a` the `projects` list `[{ id: P.id, slug: P.slug, name: P.name }]`.",
+        "[integration] `findProjectAccess([a])` for an agent whose only binding is the GLOBAL `agent` role answers `{ projects: [], allProjects: false }` for `a`.",
+        "[integration] `findProjectAccess([a])` for an agent with a PROJECT-scope binding whose `projectId` is null answers `allProjects` true for `a`.",
+        "[integration] `findProjectAccess([a])` leaves out a project the agent is bound to once that project is soft-deleted.",
+        "[integration] `findProjectAccess([a, b])` answers `b`'s entry without the projects only `a` is bound to.",
+        "[integration] `findProjectAccess` lists an agent's projects sorted by `name` ascending.",
+        "[integration] `GET /agents` answers each row with `projects`, `allProjects` and `lastUsedAt` keys.",
+        "[integration] `GET /agents/:slug` for an agent bound in project P answers `projects` containing P's `slug`.",
+        "[integration] `GET /agents/:slug` after the agent's key authenticated one request answers a non-null `lastUsedAt`.",
+        "[integration] `GET /projects/:slug/agents` answers each roster item with a `lastUsedAt` key.",
+        "[unit] The `@Throttle` metadata on `AgentsController.prototype.findBySlug` sets the `default` limit to 30 per 60000 ms.",
+        "[unit] In the regenerated `openapi.json`, the `AgentAccountDto` schema lists `projects`, `allProjects` and `lastUsedAt` properties.",
+        "[unit] `AgentsService.findBySlug` does not call `findProjectAccess`.",
+        "[unit] When `AgentsService.findAccountBySlug('missing-agent')` finds no live agent, it throws `NotFoundAppException` with status 404 and prefix `agents`."
+      ],
+      "tags": [
+        "agent-accounts",
+        "api",
+        "access-control",
+        "openapi",
+        "prisma"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Cross-module DTO/service/repository/contract change interpreting role bindings and isolating project reach by principal; access-control semantics require strict three-session TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/agents/agents.controller.ts",
+        "apps/api/src/agents/dto/agent-response.dto.ts",
+        "apps/api/src/agents/dto/project-agent.dto.ts",
+        "apps/api/src/agents/prisma-agent.repository.ts",
+        "apps/api/src/agents/agents.service.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/agents/dto/agent-account.dto.ts",
+        "apps/api/src/agents/dto/agent-response.dto.spec.ts",
+        "apps/api/test/integration/agents/agent-project-access.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When an agent has two PROJECT-scope roles in the same project, `findProjectAccess` returns that project once.",
+        "When the binding query returns exactly 10000 rows, `findProjectAccess` logs one warning naming 10000.",
+        "When `AgentResponseDto.from` receives an input without `lastUsedAt`, it returns `lastUsedAt: null`."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/agents/agents.service.spec.ts",
+          "reason": "`findAll` / `findBySlug` cases pin the `AgentResponseDto` shape; they now answer `AgentAccountDto` with `projects`, `allProjects` and `lastUsedAt`, and the repository mock gains `findProjectAccess`."
+        },
+        {
+          "path": "apps/api/src/agents/agents.controller.spec.ts",
+          "reason": "its GET /api/agents/:slug cases mock and assert `findBySlug`; they now mock `findAccountBySlug` and assert it is called with `'test-agent'`."
+        },
+        {
+          "path": "apps/api/src/agents/dto/project-agent.dto.spec.ts",
+          "reason": "the mapped row now also carries `lastUsedAt` (ISO string or null)."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for the new DTO fields; never hand-edited."
+        },
+        {
+          "path": "apps/cli/src/generated/types.gen.ts",
+          "reason": "regenerated by `bun run generate`; never hand-edited."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Render account projects, last use and pause/resume actions",
+      "description": "**Goal** — Replace the global page's empty capability column and ambiguous status menu with account project reach, last use and explicit actions.\n\n**Motivation** — The row \"Actions\" trigger looks like plain text.\n\n**Approach** — Web: Agent accounts rows (`pages/agents.vue`):\n- Columns, in order: Name, Slug, Projects, Roles (only with `role.read` and `role.binding.global`, as today), Status, Last used, Actions. The Capabilities column is removed.\n- Projects cell: `allProjects` → `agents.allProjects` (\"All projects\"); else one `Badge` per project with its `name`; no projects → `agents.noProjects` (\"No projects\", `text-muted-foreground`).\n- Last used cell: `lastUsedAt` null → `agents.neverUsed` (\"Never\"); else `formatDateTime(lastUsedAt, locale)` from `lib/format-date-time.ts`.\n- Actions trigger: a `Button` with `variant=\"ghost\"`, `size=\"icon\"`, the `MoreHorizontal` icon from `lucide-vue-next` and `aria-label` = `t('agents.actions.menuFor', { name })` (\"Actions for {name}\"), keeping `data-testid=\"agent-actions\"`.\n- Menu items: Rotate key (`agent.key.rotate`), Pause when status is `ACTIVE` or Resume when status is `PAUSED` or `OFFLINE` (`agent.update`), Edit roles (as today), Delete (`agent.delete`). The Edit capabilities item and the three set-status items are removed.\n- Pause and Resume go through the page's existing `changeStatus(agent, status)` handler (name kept). Pause sends `PATCH /agents/:slug` `{ status: 'PAUSED' }`; Resume sends `{ status: 'ACTIVE' }`. A successful answer toasts `agents.toast.paused` / `agents.toast.resumed` and refreshes; an answer for which `pendingApproval(result, 'agent.update')` is true toasts `agents.toast.statusPending` and refreshes; a refusal toasts `extractApiError(err)`.\n\nAdds keys `agents.allProjects`, `agents.noProjects`, `agents.neverUsed`, `agents.columns.projects`, `agents.columns.lastUsed`, `agents.actions.menuFor`, `agents.actions.pause`, `agents.actions.resume`, `agents.toast.paused`, `agents.toast.resumed`, `agents.toast.statusPending` to `en.json` and `zh.json`.\n\n**Scope** — In: page row types/rendering, independent permission gates, pending-aware changeStatus, new bilingual copy, removal of capability dialog wiring from this page and affected row/action/wiring tests. Preserve PrincipalRolesDialog, newest-generation role-data loading, baseline binding refresh on created, existing rotate/delete/create behavior and loading/error/empty states. Out: account data contracts are US-002; creation is US-004–US-006; displayed page/nav terminology and project roster are US-007; deleting the capabilities component and shared helper is US-008. Do not remove backend capability fields/routes or deprecated i18n keys.\n\n**Interface** — `changeStatus(agent, status)` retains its name and uses `pendingApproval(result: unknown, permissionKey: string)` for `agent.update`. `GET /agents` rows carry `projects`, `allProjects` and `lastUsedAt` from US-002. Use `formatDateTime(iso: string, locale: string | undefined): string`.\n\nVerification: update tests/pages/agents-role-bindings.spec.ts for enriched fixtures, exact gated menus, accessible trigger and refused pause; agents.actions.spec.ts and agents-page-wiring.spec.ts must no longer require the capabilities import/control; agents-standalone.spec.ts now drives only PAUSED/ACTIVE status writes.",
+      "acceptanceCriteria": [
+        "[unit] For a user without `role.read`, `pages/agents.vue` renders the header cells Name, Slug, Projects, Status, Last used and Actions in that order.",
+        "[unit] A row whose `projects` is `[{ name: 'Web' }, { name: 'Api' }]` renders one badge reading `Web` and one reading `Api` in its Projects cell.",
+        "[unit] A row whose `allProjects` is true renders `All projects` in its Projects cell.",
+        "[unit] A row with no projects and `allProjects` false renders `No projects` in its Projects cell.",
+        "[unit] A row whose `lastUsedAt` is null renders `Never` in its Last used cell.",
+        "[unit] A row whose `lastUsedAt` is an ISO time renders `formatDateTime(lastUsedAt, locale)` in its Last used cell.",
+        "[unit] The actions trigger of a row for agent `Bot` has the accessible name `Actions for Bot`.",
+        "[unit] Holding every agent and role key, an `ACTIVE` row's menu items are exactly Rotate key, Pause, Edit roles and Delete.",
+        "[unit] Holding every agent and role key, a `PAUSED` row's menu items are exactly Rotate key, Resume, Edit roles and Delete.",
+        "[unit] Choosing Pause on agent `bot` sends `PATCH /agents/bot` with the body `{ status: 'PAUSED' }`.",
+        "[unit] Choosing Resume on an `OFFLINE` agent `bot` sends `PATCH /agents/bot` with the body `{ status: 'ACTIVE' }`.",
+        "[unit] When the Pause PATCH answers the updated agent, the page toasts the `agents.toast.paused` text.",
+        "[unit] When the Resume PATCH answers the updated agent, the page toasts the `agents.toast.resumed` text.",
+        "[unit] Choosing Resume when the PATCH answers a pending `agent.update` approval request toasts the `agents.toast.statusPending` text.",
+        "[unit] Choosing Pause when the PATCH rejects toasts `extractApiError` of the rejection."
+      ],
+      "tags": [
+        "agent-accounts",
+        "web",
+        "permissions",
+        "approvals",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Existing page and locale/test changes use standard UI patterns, but permission gates, key actions and approval-aware status controls invoke the security override."
+      },
+      "contextFiles": [
+        "apps/web/pages/agents.vue",
+        "apps/web/i18n/locales/en.json",
+        "apps/web/lib/format-date-time.ts",
+        "apps/web/lib/approval-requests.ts",
+        "apps/web/layouts/default.vue"
+      ],
+      "suggestedCriteria": [
+        "When the user lacks `agent.update`, an account row offers neither Pause nor Resume.",
+        "When a status PATCH answers a pending approval request, the account listing is refreshed without a paused/resumed success toast.",
+        "When the user holds only `role.read` without `role.binding.global`, the Roles column and Edit roles action are hidden."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "gains the new US-003 keys (projects, last used, menu, pause and resume texts)."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "gains the new US-003 keys (projects, last used, menu, pause and resume texts)."
+        },
+        {
+          "path": "apps/web/tests/pages/agents-role-bindings.spec.ts",
+          "reason": "its AC-4 gate cases count row actions including the capabilities and `agent-status-*` items, its F2 refused-status case clicks `agent-status-PAUSED`, its trigger check compares the trigger text to `agents.actions.menu`, and its `agent()` fixtures carry no `projects`, `allProjects` or `lastUsedAt`; the row menu is now Rotate key, Pause or Resume, Edit roles and Delete (each still gated on its own key), the refused-status case uses Pause, the trigger is checked by its `Actions for {name}` accessible name, and the fixtures gain the three fields."
+        },
+        {
+          "path": "apps/web/tests/pages/agents.actions.spec.ts",
+          "reason": "pins the Edit Capabilities item and the `EditAgentCapabilitiesDialog` import on the page; the page no longer offers or imports it, and Edit roles keeps its `PrincipalRolesDialog` wiring."
+        },
+        {
+          "path": "apps/web/tests/pages/agents-standalone.spec.ts",
+          "reason": "its changeStatus case (PATCH /agents/:slug) stays true, now sent by Pause / Resume with `{ status: 'PAUSED' }` / `{ status: 'ACTIVE' }` only."
+        },
+        {
+          "path": "apps/web/tests/components/agents-page-wiring.spec.ts",
+          "reason": "its all-dialog-imports case expects the page to import `EditAgentCapabilitiesDialog`; the page now imports CreateAgentDialog, PrincipalRolesDialog, RotateKeyDialog and DeleteAgentDialog only."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Orchestrate account creation and produce setup snippets",
+      "description": "**Goal** — Add the reusable account-create/grant orchestration and exact copy-paste connection snippets consumed by the dialog.\n\n**Motivation** — Create Agent does not say what it creates, asks for free-text capabilities and a \"Max Concurrent Tickets\" value, has no project step and gives no connect instructions.\n\n**Approach** — `useCreateAgent()` (`composables/useCreateAgent.ts`) owns the writes:\n```typescript\nexport interface AgentGrant { projectId: string; roleKey: string }\nexport type GrantResult =\n  | { projectId: string; kind: 'bound' }\n  | { projectId: string; kind: 'pending' }\n  | { projectId: string; kind: 'failed'; message: string }\nexport type CreateAgentOutcome =\n  | { kind: 'created'; apiKey: string; agent: { id: string; slug: string; name: string }; grants: GrantResult[] }\n  | { kind: 'pending'; request: ApprovalRequestSummary }\nexport function useCreateAgent(): { create(input: { name: string; slug: string; grants: AgentGrant[] }): Promise<CreateAgentOutcome> }\n```\n\n- `create` posts `POST /agents` with exactly `{ name, slug }`.\n- When `pendingApproval(result, 'agent.create')` is true it answers `{ kind: 'pending', request }` and posts no role binding.\n- Otherwise it posts, one at a time in `grants` order, `POST /role-bindings` with `{ principalType: 'AGENT', principalId: agent.id, roleKey, projectId }` through `useRoleBindings().create`. A binding answer that is a pending approval request (`pendingApproval(res, k)` for `k` in `role.binding.manage`, `role.binding.global`, `role.binding.owner`) is `pending`; a rejection is `failed` with `extractApiError(err)`; any other answer is `bound`. A failed grant does not stop the next one and does not undo the account.\n- A rejected `POST /agents` is thrown to the dialog, which toasts `extractApiError(err)` and stays on Projects.\n\nLimits: `DEFAULT_AGENT_PROJECT_ROLE` = `'developer'`, home `apps/web/composables/useCreateAgent.ts`.\n\nWeb: connect (`lib/agent-connect.ts`, key step) helper:\n```typescript\nexport interface ConnectSnippets { claudeCode: string; codex: string; cli: string }\nexport function connectSnippets(origin: string, apiKey: string): ConnectSnippets\n```\n\nWith `base` = `origin` without trailing `/`:\n- `claudeCode` = `claude mcp add --transport http koda ${base}/api/mcp --header \"Authorization: Bearer ${apiKey}\"`\n- `codex` = the three lines `[mcp_servers.koda]`, `url = \"${base}/api/mcp\"`, `bearer_token_env_var = \"KODA_API_KEY\"` joined with `\\n`\n- `cli` = the two lines `export KODA_API_URL=${base}/api` and `export KODA_API_KEY=${apiKey}` joined with `\\n`\n\n**Scope** — In: new composable/types/default-role constant, useRoleBindings integration, approval detection, independent sequential grant outcomes, pure connection helper and unit tests. Mirror useCreateProject's discriminated created/pending pattern and useApi's existing envelope handling. Out: dialog/form/rendering are US-005/US-006; API account enrichment is US-002; no new CLI commands, MCP-enabled probe, backend grant rules or project-roster controls.\n\n**Interface** — The two verbatim TypeScript blocks above are the exported contracts. Import ApprovalRequestSummary/pendingApproval from lib/approval-requests; route grant writes through the existing `useRoleBindings().create(input: NewRoleBinding): Promise<RoleBinding>` and inspect possible runtime approval summaries without redefining permission decisions.\n\nVerification: write composable tests for exact POST shape, pending early return, sequential grant calls and failure continuation, all specified approval keys and rejection identity; pure helper tests pin every character/newline of the three snippets.",
+      "acceptanceCriteria": [
+        "[unit] `useCreateAgent().create({ name: 'Bot', slug: 'bot', grants: [] })` posts `POST /agents` with exactly the body `{ name: 'Bot', slug: 'bot' }`.",
+        "[unit] When `POST /agents` answers a pending `agent.create` approval request, `create` answers `{ kind: 'pending', request }` carrying that request.",
+        "[unit] When `POST /agents` answers a pending `agent.create` approval request, `create` posts no `/role-bindings` request.",
+        "[unit] When `POST /agents` answers `{ apiKey: 'k', agent: { id: 'a1', slug: 'bot', name: 'Bot' } }`, `create` with grants for P1 then P2 (role `developer`) posts `/role-bindings` with the bodies `{ principalType: 'AGENT', principalId: 'a1', roleKey: 'developer', projectId: 'P1' }` then the same with `projectId: 'P2'`, in that order.",
+        "[unit] When the first `/role-bindings` post rejects, `create` still posts the second one.",
+        "[unit] When the first `/role-bindings` post rejects, `create` answers that grant as `{ projectId: 'P1', kind: 'failed', message }` with `message` equal to `extractApiError` of the rejection.",
+        "[unit] When a `/role-bindings` post answers a pending `role.binding.manage` approval request, `create` answers that grant with `kind: 'pending'`.",
+        "[unit] When a `/role-bindings` post answers a pending `role.binding.global` approval request, `create` answers that grant with `kind: 'pending'`.",
+        "[unit] When both `/role-bindings` posts answer a binding, `create` answers `{ kind: 'created', apiKey: 'k', agent, grants }` with both grants `kind: 'bound'`.",
+        "[unit] When `POST /agents` rejects, `create` rejects with that same error.",
+        "[unit] `connectSnippets('https://koda.example.com/', 'k1').claudeCode` equals `claude mcp add --transport http koda https://koda.example.com/api/mcp --header \"Authorization: Bearer k1\"`.",
+        "[unit] `connectSnippets('https://koda.example.com', 'k1').codex` equals the lines `[mcp_servers.koda]`, `url = \"https://koda.example.com/api/mcp\"` and `bearer_token_env_var = \"KODA_API_KEY\"` joined with a newline.",
+        "[unit] `connectSnippets('https://koda.example.com', 'k1').cli` equals `export KODA_API_URL=https://koda.example.com/api` and `export KODA_API_KEY=k1` joined with a newline."
+      ],
+      "tags": [
+        "agent-accounts",
+        "web",
+        "credentials",
+        "access-control",
+        "approvals",
+        "mcp"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Small composable/helper addition following existing patterns, but it orchestrates role grants, approval outcomes and one-time credentials, requiring the security override."
+      },
+      "contextFiles": [
+        "apps/web/composables/useCreateProject.ts",
+        "apps/web/composables/useRoleBindings.ts",
+        "apps/web/lib/approval-requests.ts",
+        "apps/web/composables/useApi.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useCreateAgent.ts",
+        "apps/web/lib/agent-connect.ts",
+        "apps/web/tests/composables/useCreateAgent.spec.ts",
+        "apps/web/tests/lib/agent-connect.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When a binding POST answers a pending `role.binding.owner` approval request, `create` returns that grant with `kind: 'pending'`.",
+        "When a binding request is still unresolved, `create` has not started the next grant request.",
+        "When all grant writes reject after account creation, `create` still returns the created account and its one-time key with failed grant outcomes."
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Build the Name and Projects account-creation steps",
+      "description": "**Goal** — Replace the single legacy create form with validated Name and permission-aware Projects steps, handling created and pending outcomes.\n\n**Motivation** — Create Agent does not say what it creates, asks for free-text capabilities and a \"Max Concurrent Tickets\" value, has no project step and gives no connect instructions.\n\n**Approach** — Web: create flow (`components/CreateAgentDialog.vue`):\nThe dialog is a three-step form (`step: 'name' | 'projects' | 'key'`), title `agents.create.title` (\"New agent account\") with a step subtitle.\n\n1. **Name**: name and slug (slug auto-derived from name until edited, as today; zod schema `name` min 1, `slug` `/^[a-z0-9-]+$/`, messages from i18n keys). Next goes to Projects. No capabilities field and no Max Concurrent Tickets field.\n2. **Projects**: shown with a project list only when the user holds global `role.read` and `role.binding.global` (`useGlobalPermissions().permissions.value.has(key)`). It lists `GET /projects` with one switch per project and, for each switched-on project, a role select listing `GET /roles` rows with `scope === 'PROJECT'`, defaulting to `DEFAULT_AGENT_PROJECT_ROLE` when that role exists, else the first listed. The switched-on projects and their roles are held in the dialog's vee-validate form as a `grants` array field (`z.array(z.object({ projectId: z.string(), roleKey: z.string().min(1) }))`), rendered with the existing Shadcn `Switch` (one per project) and `Select` primitives (`components/ui/switch`, `components/ui/select`). Zero projects is allowed. Without both keys the step shows `agents.create.projectsLater` (\"Add it to projects later in each project's Settings → Members\") and no list. Back returns to Name with its values kept. Create submits.\n3. **Key**: see Web: connect.\n\nA `pending` outcome shows `agents.create.pending` (\"The new account waits for approval. Its key is shown to whoever completes the request.\") and a Done button, with no key step.\n\nFailure handling: `POST /agents` refused → dialog toasts `extractApiError(err)`, stays on Projects. `POST /agents` answers pending approval → pending message, no binding posted, no key step. `GET /projects` or `GET /roles` fails on the Projects step → toast `extractApiError(err)`; the step shows no list and Create still creates the account with no grants.\n\nIn this story, after a created answer the dialog shows the existing key reveal (read-only key, Copy, Done) until US-006 replaces it. Add `agents.create.*` keys in en.json and zh.json. Props `{ open: boolean }` and emits `update:open`, `created` unchanged. Keep vee-validate + zod, slug validation/derivation, read-only key copy via `navigator.clipboard.writeText(apiKey)`, and created-triggered parent refresh of agents and bindings.\n\n**Scope** — In: Name/Projects UI, form grants and retained values, global-key list-read gating, role defaults, empty/failure fallbacks, useCreateAgent integration, pending view, temporary existing key reveal, bilingual copy and impacted dialog/page tests. Out: orchestration/snippet generation is US-004; connection snippets/grant result display/first-use polling is US-006; component/helper deletion is US-008. No capability/concurrency web inputs, but their schema/DTO/CLI support and old unused i18n keys stay.\n\n**Interface** — Consume the upstream declarations verbatim:\n```typescript\nexport interface AgentGrant { projectId: string; roleKey: string }\nexport type GrantResult =\n  | { projectId: string; kind: 'bound' }\n  | { projectId: string; kind: 'pending' }\n  | { projectId: string; kind: 'failed'; message: string }\nexport type CreateAgentOutcome =\n  | { kind: 'created'; apiKey: string; agent: { id: string; slug: string; name: string }; grants: GrantResult[] }\n  | { kind: 'pending'; request: ApprovalRequestSummary }\nexport function useCreateAgent(): { create(input: { name: string; slug: string; grants: AgentGrant[] }): Promise<CreateAgentOutcome> }\n```\n\nVerification: update CreateAgentDialog, validation, api-submission, slug derivation, create button and key-reveal specs; drive Name then Projects in agents-role-bindings.spec.ts with nested {apiKey,agent} creation responses and exact {name,slug} POST assertions. Delete capabilities-string-array.spec.ts as specified; remove only CreateAgentDialog cases from capabilities-tag-ux.spec.ts, retaining editor cases until US-008. Do not add a hidden direct POST bypass around useCreateAgent.",
+      "acceptanceCriteria": [
+        "[unit] The dialog's Name step shows the name and slug fields and no capabilities or Max Concurrent Tickets field.",
+        "[unit] On the Name step, Next with an empty name shows the `agents.form.validation.nameRequired` text and stays on Name.",
+        "[unit] For a user holding global `role.read` and `role.binding.global`, the Projects step lists one switch per project answered by `GET /projects`.",
+        "[unit] Switching on a project on the Projects step shows a role select listing only the `GET /roles` rows whose `scope` is `PROJECT`.",
+        "[unit] The role select of a newly switched-on project is preselected to `developer` when `GET /roles` lists it.",
+        "[unit] For a user holding `role.read` but not `role.binding.global`, the Projects step shows the `agents.create.projectsLater` text.",
+        "[unit] For a user without `role.read`, opening the Projects step requests neither `GET /projects` nor `GET /roles`.",
+        "[unit] Back on the Projects step returns to Name with the entered name kept.",
+        "[unit] When `GET /projects` rejects, Create calls `useCreateAgent().create` with `grants` `[]`.",
+        "[unit] When `GET /projects` rejects, the Projects step toasts `extractApiError` of the rejection.",
+        "[unit] When `GET /roles` rejects, Create calls `useCreateAgent().create` with `grants` `[]`.",
+        "[unit] Create with one switched-on project P1 calls `useCreateAgent().create` with `grants` `[{ projectId: 'P1', roleKey: 'developer' }]`.",
+        "[unit] When `create` rejects, the dialog toasts `extractApiError` of the rejection.",
+        "[unit] When `create` rejects, the dialog stays on the Projects step.",
+        "[unit] When `create` answers `pending`, the dialog shows the `agents.create.pending` text and no API key input."
+      ],
+      "tags": [
+        "agent-accounts",
+        "web",
+        "forms",
+        "permissions",
+        "approvals",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-003",
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Stateful multi-step form integrates permissions, role grants, partial loading failures and approval/credential outcomes; security-sensitive access setup requires strict three-session TDD."
+      },
+      "contextFiles": [
+        "apps/web/components/CreateAgentDialog.vue",
+        "apps/web/composables/useCreateAgent.ts",
+        "apps/web/composables/useRoles.ts",
+        "apps/web/composables/usePermissions.ts",
+        "apps/web/components/ProjectMembersPanel.vue"
+      ],
+      "suggestedCriteria": [
+        "When `GET /roles` rejects, the Projects step toasts `extractApiError` of that rejection.",
+        "When either Projects-step listing rejects, the dialog renders no selectable project list.",
+        "When the user lacks `role.binding.global`, the Projects step makes no projects or roles listing request.",
+        "When the listed PROJECT roles do not include `developer`, enabling a project preselects the first listed PROJECT role.",
+        "When the Name-step slug contains an uppercase letter or underscore, Next shows the slug-format error and stays on Name.",
+        "When a project is switched off before Create, its grant is absent from the create input."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "gains the `agents.create.*` keys."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "gains the `agents.create.*` keys."
+        },
+        {
+          "path": "apps/web/tests/pages/agents-role-bindings.spec.ts",
+          "reason": "its create cases (AC-5 body `{ name, slug, capabilities: [], maxConcurrentTickets: 3 }`, creating reloads the bindings, F2 refused create) drive the old single `create-agent-form`; they now drive the Name and Projects steps, the AC-5 body is `{ name, slug }`, and a created answer still reloads the bindings."
+        },
+        {
+          "path": "apps/web/tests/components/CreateAgentDialog.spec.ts",
+          "reason": "pins the capabilities and maxConcurrentTickets form fields; the dialog now has Name and Projects steps, still with the `open` prop, `update:open` and `created` emits and vee-validate + zod."
+        },
+        {
+          "path": "apps/web/tests/components/create-agent-dialog-validation.spec.ts",
+          "reason": "pins the single-form fields; name required and the slug pattern still hold on the Name step, and no capabilities or maxConcurrentTickets field exists."
+        },
+        {
+          "path": "apps/web/tests/components/api-submission.spec.ts",
+          "reason": "pins `$api.post` called by the dialog with the form values; the dialog now calls `useCreateAgent().create`, which posts exactly `{ name, slug }`, and a rejection still toasts `extractApiError`."
+        },
+        {
+          "path": "apps/web/tests/components/capabilities-string-array.spec.ts",
+          "reason": "pins the capabilities zod array in `CreateAgentDialog.vue`; the dialog has no capabilities field; its remaining cases pin `EditAgentCapabilitiesDialog`, which US-008 deletes, so the file is deleted."
+        },
+        {
+          "path": "apps/web/tests/components/capabilities-tag-ux.spec.ts",
+          "reason": "its `CreateAgentDialog` cases pin `normalizeCapabilities` in the dialog; those cases are removed (the `EditAgentCapabilitiesDialog` cases stay until US-008)."
+        },
+        {
+          "path": "apps/web/tests/components/slug-auto-derivation.spec.ts",
+          "reason": "still true on the Name step; update only the source locations it reads if the derivation moves."
+        },
+        {
+          "path": "apps/web/tests/components/create-agent-button.spec.ts",
+          "reason": "`created` still refreshes the page; update only if the dialog wiring in the agents page moves."
+        },
+        {
+          "path": "apps/web/tests/components/key-reveal-view.spec.ts",
+          "reason": "pins the key reveal straight after the POST; the reveal now follows a created `useCreateAgent` answer, still read-only with Copy writing `navigator.clipboard.writeText(apiKey)`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Connect the created account and observe its first sign-in",
+      "description": "**Goal** — Complete the key step with copyable setup instructions, grant outcomes and bounded permission-gated first-sign-in polling.\n\n**Motivation** — Create Agent does not say what it creates, asks for free-text capabilities and a \"Max Concurrent Tickets\" value, has no project step and gives no connect instructions.\n\n**Approach** — Web: connect (`lib/agent-connect.ts`, key step):\n```typescript\nexport interface ConnectSnippets { claudeCode: string; codex: string; cli: string }\nexport function connectSnippets(origin: string, apiKey: string): ConnectSnippets\n```\n\nWith `base` = `origin` without trailing `/`:\n- `claudeCode` = `claude mcp add --transport http koda ${base}/api/mcp --header \"Authorization: Bearer ${apiKey}\"`\n- `codex` = the three lines `[mcp_servers.koda]`, `url = \"${base}/api/mcp\"`, `bearer_token_env_var = \"KODA_API_KEY\"` joined with `\\n`\n- `cli` = the two lines `export KODA_API_URL=${base}/api` and `export KODA_API_KEY=${apiKey}` joined with `\\n`\n\nThe key step shows: the key in a read-only input with Copy (unchanged copy and `agents.rotateKey.apiKeyReveal.*` texts); one `<pre>` block per snippet (Claude Code, Codex `~/.codex/config.toml`, CLI) each with its own Copy button; a failed-grants list (`agents.create.grantFailed`, \"Could not add to {project}: {message}\") and a pending-grants list (`agents.create.grantPending`, \"Adding to {project} waits for approval\") when any; and the first sign-in check. `origin` is `window.location.origin`.\n\nThe check runs only when the user holds global `agent.read` (the key `GET /agents/:slug` requires); without it the Key step shows `agents.connect.unavailable` (\"Sign-in check needs permission to read agent accounts\") and requests no poll.\n\n`useFirstSignIn(slug: Ref<string | null>)` (`composables/useFirstSignIn.ts`) answers `{ state: Ref<'waiting' | 'signedIn' | 'stopped'>, restart(): void, stop(): void }`. While `slug` is set it reads `GET /agents/:slug` every `FIRST_SIGN_IN_POLL_MS` (the first read one interval after start), up to `FIRST_SIGN_IN_MAX_POLLS` reads, with its own `setTimeout` chain (not `useVisiblePolling`; a hidden tab keeps polling):\n- an answer with a non-null `lastUsedAt` sets `signedIn` and stops polling;\n- a failed read is not shown and counts toward the maximum;\n- after the last read without a sign-in, `stopped`; `restart()` resets the count and polls again;\n- `stop()` (and the component's unmount) clears the timer and leaves `state` as it was.\n\nThe key step renders `waiting` as `agents.connect.waiting` (\"Waiting for the first sign-in…\") with a spinner, `signedIn` as a `bg-status-done` dot and `agents.connect.signedIn` (\"Signed in\"), and `stopped` as `agents.connect.stillWaiting` (\"No sign-in yet\") with a Check again button calling `restart()`. Done calls `stop()`, emits `created` and closes.\n\nLimits: `FIRST_SIGN_IN_POLL_MS` = `5_000` and `FIRST_SIGN_IN_MAX_POLLS` = `120` (10 minutes), both in `apps/web/composables/useFirstSignIn.ts`.\n\n**Scope** — In: new polling composable, complete Key-step UI, client-origin snippets using US-004 helper, separate clipboard actions, named failed/pending grants, permission gate, lifecycle cleanup and bilingual agents.connect/grant-result copy; maintain existing key-reveal texts and dialog emits. Out: creation orchestration is US-004, Name/Projects is US-005, GET data/throttle is US-002; no push channel, MCP_ENABLED probe, roster grants, or persistent key storage.\n\n**Interface**\n```typescript\nuseFirstSignIn(slug: Ref<string | null>): { state: Ref<'waiting' | 'signedIn' | 'stopped'>, restart(): void, stop(): void }\n```\nConsume `CreateAgentOutcome` from US-004: a created result supplies `apiKey`, `agent.slug`, `agent.id` and `grants`; pending account approval does not enter this step. Poll through the signed-in user's useApi, not by authenticating with the new agent key. Pass a non-null poll slug only while the Key step is active and global agent.read is held. Client-only origin/timer setup must preserve SSR safety. Cleanup must prevent an in-flight obsolete request from scheduling another poll after stop/close/unmount.\n\nVerification: fake timers and deferred reads test delayed start, maximum including failures, signed-in stop, restart and Done/unmount disposal; mount the dialog to prove helper-to-snippet wiring, exact clipboard payloads, grant text and permission gate. Update key-reveal-view.spec.ts and create-agent-dialog-i18n.spec.ts without discarding their read-only input/copy/message regression anchors.",
+      "acceptanceCriteria": [
+        "[unit] After a created answer, the Key step renders the Claude Code, Codex and CLI snippets built from `window.location.origin` and the key.",
+        "[unit] Clicking a snippet's Copy button calls `navigator.clipboard.writeText` with that snippet's text.",
+        "[unit] A created answer with a grant `{ projectId: 'P1', kind: 'failed', message: 'nope' }` for project `Web` renders `Could not add to Web: nope` on the Key step.",
+        "[unit] A created answer with a grant `{ projectId: 'P1', kind: 'pending' }` for project `Web` renders `Adding to Web waits for approval` on the Key step.",
+        "[unit] For a user holding global `agent.read`, after a created answer for agent slug `bot`, the dialog requests `GET /agents/bot` 5000 ms later.",
+        "[unit] For a user without global `agent.read`, the Key step shows the `agents.connect.unavailable` text and requests no `GET /agents/bot`.",
+        "[unit] When a poll answers a non-null `lastUsedAt`, `useFirstSignIn` sets `state` to `signedIn` and requests no further poll.",
+        "[unit] When a poll rejects before the 120-read limit is reached, `state` stays `waiting` and the next poll is still requested.",
+        "[unit] After 120 polls without a sign-in, `state` is `stopped` and no further poll is requested.",
+        "[unit] `restart()` after `stopped` sets `state` to `waiting` and requests `GET /agents/bot` again after 5000 ms.",
+        "[unit] The Key step shows `Waiting for the first sign-in…` while `state` is `waiting`.",
+        "[unit] The Key step shows `Signed in` once `state` is `signedIn`.",
+        "[unit] After Done on the Key step, the dialog emits `created` and requests no further `GET /agents/bot` poll."
+      ],
+      "tags": [
+        "agent-accounts",
+        "web",
+        "credentials",
+        "permissions",
+        "polling",
+        "mcp",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Lifecycle-sensitive timer state crosses account creation, permission-gated reads and one-time key/snippet presentation; credentials and permission checks require strict three-session TDD."
+      },
+      "contextFiles": [
+        "apps/web/components/CreateAgentDialog.vue",
+        "apps/web/composables/useCreateAgent.ts",
+        "apps/web/lib/agent-connect.ts",
+        "apps/web/components/RotateKeyDialog.vue",
+        "apps/web/composables/usePermissions.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useFirstSignIn.ts",
+        "apps/web/tests/composables/useFirstSignIn.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "When `useFirstSignIn` is stopped before its first timer fires, it makes no account request and retains its state.",
+        "When a poll response settles after `stop()`, no next poll is requested.",
+        "When the dialog unmounts with a scheduled sign-in check, no further account request is made.",
+        "When all 120 polls reject, the polling state becomes `stopped` without an error toast.",
+        "When the slug changes from `bot-a` to `bot-b`, a late response for `bot-a` cannot mark `bot-b` signed in."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "gains the `agents.connect.*`, `agents.create.grantFailed` and `agents.create.grantPending` keys."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "gains the `agents.connect.*`, `agents.create.grantFailed` and `agents.create.grantPending` keys."
+        },
+        {
+          "path": "apps/web/tests/components/key-reveal-view.spec.ts",
+          "reason": "the key now shows on the Key step, still in a read-only input with Copy writing `navigator.clipboard.writeText(apiKey)`."
+        },
+        {
+          "path": "apps/web/tests/components/create-agent-dialog-i18n.spec.ts",
+          "reason": "the Key step keeps `agents.rotateKey.apiKeyReveal.message`, `.copy`, `.copied` and `common.done`; update only the source locations it reads."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Make project rosters read-only and distinguish account terminology",
+      "description": "**Goal** — Centralize project access management in Settings → Members, show last use in read-only rosters and apply Agent accounts/Coding agent terminology.\n\n**Motivation** — An agent gets project access in two places (project Settings → Members and the project agents page).\n\n**Approach** — Web: names:\n| Key | en | zh |\n|:--|:--|:--|\n| `nav.agents` | Agent accounts | 代理账号 |\n| `agents.title` | Agent accounts | 代理账号 |\n| `agents.createAgent` | New agent account | 新建代理账号 |\n| `nav.allAgents` | All agent accounts | 所有代理账号 |\n| `nav.projectAgents` | Agent accounts | 代理账号 |\n| `projects.setup.items.agents` | Agent accounts | 代理账号 |\n| `fleet.threads.new.agent.label` | Coding agent | 编码代理 |\n\nWeb: project agents page (`pages/[project]/agents.vue`):\nRead-only. Columns: Name, Slug, Status, Open tickets, Last used (same rendering as the global page). No status select, no actions column, no capabilities column. Under the header, a `NuxtLink` to `/${slug}/settings?tab=members` with `agents.project.manageAccess` (\"Project access is managed in Settings → Members\").\n\nLast used cell: `lastUsedAt` null → `agents.neverUsed` (\"Never\"); else `formatDateTime(lastUsedAt, locale)` from `lib/format-date-time.ts`.\n\nApplies the names table (Design → Web: names) in `en.json` and `zh.json`. Rewrites `pages/[project]/agents.vue` to the read-only columns with the Last used column and the link to Settings → Members, adds `lastUsedAt: string | null` to the `ProjectAgent` type in `composables/useProjectAgents.ts`, and adds `agents.project.manageAccess` in both locales.\n\n**Scope** — In: roster display and removal of page-local status permission/mutation handlers, roster type, Settings Members link, exact bilingual display names and impacted locale/roster/sidebar/backend-picker/Playwright assertions. Keep status chips, counts, loading/error/retry/empty states and existing route paths. Keep navigation links inline/source order as pinned by layout tests; read the redesign master plan and record navigation/copy decisions in its Status/Decisions log in the same implementation PR. Out: global row actions are US-003; creation/connect is US-004–US-006; removing the composable's unused changeStatus implementation is US-008. No grants on this page, backend roster route removal, path/namespace rename, or cleanup of deprecated locale keys.\n\n**Interface**\n```typescript\n// Existing ProjectAgent addition in composables/useProjectAgents.ts\nlastUsedAt: string | null\n```\nThe existing `useProjectAgents(slug)` load/refresh contract and `{ items }` response remain; only consumers of roster mutation are removed here. BackendPicker already reads `fleet.threads.new.agent.label`; layout and command palette use existing navigation keys, so do not introduce a second term namespace.\n\nVerification: update tests/pages/{agents,project-agents-status-copy,project-permission-gates,loading-states}.spec.ts; remove the roster mutation case only from raw-select-height.spec.ts. Update thread-backend-picker and Playwright auth-outage-retry, project-agents-nav and command-palette expectations from Agents/Agent to the specified terms. Prove read-only rendering with and without agent.update.",
+      "acceptanceCriteria": [
+        "[unit] `pages/[project]/agents.vue` renders the header cells Name, Slug, Status, Open tickets and Last used, and no Capabilities or Actions cell.",
+        "[unit] Holding global `agent.update`, the page renders no status select.",
+        "[unit] A roster row whose `lastUsedAt` is null renders `Never` in its Last used cell.",
+        "[unit] For project `web`, the page renders a link to `/web/settings?tab=members` with the `agents.project.manageAccess` text.",
+        "[unit] The page renders the status chip `Paused` for a `PAUSED` roster row.",
+        "[unit] An empty roster renders the `agents.project.empty` text.",
+        "[unit] Mounting `pages/agents.vue` with the en locale renders the page heading `Agent accounts`.",
+        "[unit] Mounting `layouts/default.vue` with the zh locale renders the sidebar link `所有代理账号` for `/agents`.",
+        "[unit] Mounting `components/fleet/threads/BackendPicker.vue` with the en locale renders the agent select's label `Coding agent`.",
+        "[unit] When the initial `GET /projects/web/agents` rejects, `pages/[project]/agents.vue` renders its existing `ErrorState` with a retry control."
+      ],
+      "tags": [
+        "agent-accounts",
+        "web",
+        "permissions",
+        "roster",
+        "navigation",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-003"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard roster/copy changes but removes permission-gated status writes and centralizes the access-management surface; access-control scope triggers strict three-session TDD."
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/agents.vue",
+        "apps/web/composables/useProjectAgents.ts",
+        "apps/web/pages/[project]/settings.vue",
+        "apps/web/layouts/default.vue",
+        "apps/web/components/fleet/threads/BackendPicker.vue"
+      ],
+      "suggestedCriteria": [
+        "When a roster row has a non-null ISO lastUsedAt, its Last used cell renders `formatDateTime(lastUsedAt, locale)`.",
+        "When a roster refresh is pending with no items, the project agents page still renders its loading state.",
+        "When the project roster is mounted without `agent.update`, it renders the same read-only row columns as a caller holding that key."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "the en values of every names-table key change to the table's values, and `agents.project.manageAccess` is added."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "the zh values of every names-table key change to the table's values, and `agents.project.manageAccess` is added."
+        },
+        {
+          "path": "apps/web/tests/e2e/auth-outage-retry.e2e.spec.ts",
+          "reason": "the heading assertion on the /agents page reads `Agents`; it now reads `Agent accounts`."
+        },
+        {
+          "path": "apps/web/tests/e2e/project-agents-nav.spec.ts",
+          "reason": "the roster breadcrumb assertion reads `Agents`; it now reads `Agent accounts`."
+        },
+        {
+          "path": "apps/web/tests/e2e/command-palette.spec.ts",
+          "reason": "the palette option name `Agents ${slug}` now reads `Agent accounts ${slug}`."
+        },
+        {
+          "path": "apps/web/tests/components/thread-backend-picker.spec.ts",
+          "reason": "an assertion on the agent select's label text `Agent` now reads `Coding agent`."
+        },
+        {
+          "path": "apps/web/tests/pages/agents.spec.ts",
+          "reason": "AC1 / AC-4 pin the capabilities column and an actions column with `agent.update`, WEB-1 / WEB-5 pin the status select; the page now has Name, Slug, Status, Open tickets and Last used columns, no actions column and no status select, and links to the project's Settings members tab."
+        },
+        {
+          "path": "apps/web/tests/pages/project-agents-status-copy.spec.ts",
+          "reason": "the status chip translation stays; the actions-control cases are removed because the page has no status control."
+        },
+        {
+          "path": "apps/web/tests/pages/project-permission-gates.spec.ts",
+          "reason": "AC-12 (the status menu follows global `agent.update`) is removed; the page renders the same read-only rows with or without `agent.update`."
+        },
+        {
+          "path": "apps/web/tests/components/raw-select-height.spec.ts",
+          "reason": "`roster status select restores ACTIVE after a rejected mutation and refresh` is removed because the roster has no status select; the other select-height cases stay."
+        },
+        {
+          "path": "apps/web/tests/pages/loading-states.spec.ts",
+          "reason": "AC5 (the project agents page renders the loading state while pending) stays true; update only the source locations it reads."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Remove obsolete capabilities editing and roster status writes",
+      "description": "**Goal** — Delete the now-unreachable capabilities editor, normalization helper and roster status-write API from the web client while preserving remaining account actions and roster reads.\n\n**Motivation** — `Agent.capabilities` and `Agent.maxConcurrentTickets` are stored and shown but no logic reads them (the principal loader sets capabilities to `[]`; nothing enforces concurrency). The Capabilities column is empty on every row.\n\n**Approach** — Removes `components/EditAgentCapabilitiesDialog.vue` and its specs, `normalizeCapabilities` from `lib/utils.ts` and its spec, `useProjectAgents().changeStatus`, and `tests/components/capabilities-tag-ux.spec.ts`, which then pins only removed code.\n\nDelete `apps/web/tests/components/EditAgentCapabilitiesDialog.spec.ts`, `apps/web/tests/components/edit-agent-capabilities-dialog.spec.ts`, `apps/web/tests/components/capabilities-tag-ux.spec.ts`, and `apps/web/tests/lib/normalizeCapabilities.spec.ts`. The capabilities-string-array.spec.ts file was already deleted by US-005.\n`apps/web/tests/components/agent-action-refusals.spec.ts` — its F2 case mounts `EditAgentCapabilitiesDialog.vue`; that case is removed with the component, the other refusal cases stay.\n`apps/web/tests/composables/useProjectAgents.spec.ts` — its changeStatus case is removed with `changeStatus`; the load and refresh cases stay.\n\n**Scope** — In: remove the dead component/helper/roster writer and only the obsolete test cases/files, verify no runtime references remain, retain cn/color helpers, global Rotate key/Pause-or-Resume/Edit roles/Delete actions, and roster load/refresh/error handling. Out: global editor wiring was removed in US-003, create capability fields in US-005 and roster controls in US-007; do not rework their delivered UIs. Preserve backend capability storage/DTOs/routes/permission key, CLI flags/commands and unused locale keys. Despite the motivation wording, the existing backend ticket-suggestion capability scoring is untouched.\n\n**Interface** — Existing `useProjectAgents(slug: string)` continues exposing `items`, `pending`, `error`, `load()` and `refresh()`; its `changeStatus` member is removed. Existing `cn(...inputs: ClassValue[])` and color utilities in lib/utils.ts stay; only the `normalizeCapabilities(capabilities: string[]): string[]` export is removed. No replacement capabilities editor is introduced.\n\nVerification: exercise the remaining global menu and real composable refresh request after deletion, keep unrelated action-refusal and load/refresh cases, and search consumers before removing exports. `bun run type-check` and `bun run lint` in `apps/web` are the static gate (no reference to the removed component or functions compiles).",
+      "acceptanceCriteria": [
+        "[unit] After the removal, mounting `pages/agents.vue` holding every agent and role key renders exactly Rotate key, Pause, Edit roles and Delete in an `ACTIVE` row's menu.",
+        "[unit] After the removal, `useProjectAgents('web').refresh()` still requests `GET /projects/web/agents`.",
+        "[unit] Given a previously loaded roster, when `useProjectAgents('web').refresh()` receives a rejected GET, `items.value` retains the previously loaded rows.",
+        "[unit] When the GET requested by `useProjectAgents('web').refresh()` rejects with error `failure`, `error.value` is that same `failure`."
+      ],
+      "tags": [
+        "agent-accounts",
+        "web",
+        "cleanup"
+      ],
+      "dependencies": [
+        "US-006",
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "After upstream stories remove every runtime consumer and permission gate for these controls, this story deletes an unreachable form, a pure normalizer and an unused PATCH wrapper; no authentication, credential or authorization decision changes, so medium-scope cleanup with read/error regressions needs only tdd-simple."
+      },
+      "contextFiles": [
+        "apps/web/components/EditAgentCapabilitiesDialog.vue",
+        "apps/web/lib/utils.ts",
+        "apps/web/composables/useProjectAgents.ts",
+        "apps/web/tests/components/agent-action-refusals.spec.ts",
+        "apps/web/tests/composables/useProjectAgents.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/components/EditAgentCapabilitiesDialog.spec.ts",
+          "reason": "deleted with the component."
+        },
+        {
+          "path": "apps/web/tests/components/edit-agent-capabilities-dialog.spec.ts",
+          "reason": "deleted with the component."
+        },
+        {
+          "path": "apps/web/tests/components/capabilities-tag-ux.spec.ts",
+          "reason": "deleted: its remaining cases pin only `EditAgentCapabilitiesDialog`."
+        },
+        {
+          "path": "apps/web/tests/lib/normalizeCapabilities.spec.ts",
+          "reason": "deleted with `normalizeCapabilities`."
+        },
+        {
+          "path": "apps/web/tests/components/agent-action-refusals.spec.ts",
+          "reason": "its F2 case mounts `EditAgentCapabilitiesDialog.vue`; that case is removed with the component, the other refusal cases stay."
+        },
+        {
+          "path": "apps/web/tests/composables/useProjectAgents.spec.ts",
+          "reason": "its changeStatus case is removed with `changeStatus`; the load and refresh cases stay."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "Goal and delivery: close #609 by making API-key identities visibly distinct from coding backends, removing unused web configuration, showing project reach and last use, enforcing pause at authentication, and delivering a name → projects → one-time key/connect journey. Done includes the additive database change, consistent response fields and regenerated contracts, permission/approval-aware web behavior in both locales, bounded first-sign-in polling, read-only project rosters, and removal of obsolete web code. Preserve exactly US-001 through US-008 and their dependency graph; US-003 and US-004 can follow US-002 independently, US-007 follows US-003, and US-008 waits for both dialog and roster consumers to be removed. The workdir for US-002 remains apps/api as mandated even though root generation updates openapi.json and apps/cli/src/generated/.\n\nExploration and architecture: codebase-memory MCP is unavailable in this session; findings use direct reads and searches instead. This is an enhancement to existing code, not greenfield. The supplied autodetected Next.js web label is incorrect: apps/web/package.json:6 and :33 show Nuxt build and Nuxt 4.6.4; pages and components are Vue SFCs. API is NestJS 12/Fastify with Prisma 7, generated Prisma imports, Nathapp response/auth/throttle/data patterns, and Vitest (apps/api/package.json:6-35, :47-71). Web is Nuxt SSR, hand-written useApi, vee-validate + zod, Shadcn/Radix primitives, Tailwind tokens, Jest, and Playwright (apps/web/package.json:6-42). useApi unwraps the Nathapp envelope (apps/web/composables/useApi.ts:59-75); extractApiError preserves backend refusal messages (:85-106). Keep business authorization in the API, use apiPath for dynamic segments, and do not introduce a generated web client. App-specific instructions were read from .nax/mono/apps/{api,web}/context.md. The Nathapp catalog (.nax/rules/nathapp-packages.md:9-23) requires package documentation lookup before NestJS implementation; that MCP is not exposed here, and no new platform abstraction is required by this PRD. Prefer existing package APIs and installed-version exports. Never edit generated AGENTS.md or generated clients by hand.\n\nUS-001/auth seam: apps/api/src/auth/guards/combined-auth.guard.ts:26-95 contains public-route bypass, runner isolation, API-key attempt and JWT fallback. :56-76 currently truthy-tests tryApiKey inside a catch that converts any throw to 503 auth.keyLookupUnavailable; a thrown pause exception there would be incorrectly remapped. Introduce a boolean | 'paused' result, accept only === true inside the try, and throw pause's AppException after that catch but before JWT fallback. :98-124 performs deterministic HMAC lookup and currently allows PAUSED before buildPrincipal. Preserve OFFLINE false/JWT fallback, absent/unknown/JWT-shaped bearer behavior, and runner-route isolation (:36-53); do not broaden credential acceptance. apps/api/src/auth/prisma-auth.repository.ts:142-146 currently omits lastUsedAt in findAgentByKeyHash, and :15-17 exposes the transaction-aware Prisma client. Add touchAgentLastUsed's conditional updateMany with deletedAt:null and the one-minute cutoff; no process-local status cache or unconditional read-then-write. apps/api/src/auth/domain/auth.domain.ts:14-19 needs optional nullable lastUsedAt. Auth timestamp writes are awaited yet fail-open and logged; actual lookup failures remain 503. The request reads time once; PAUSED/OFFLINE never touch. apps/api/prisma/schema.prisma:134-153 defines Agent without lastUsedAt, with string status, soft delete, defaults and @updatedAt. Add nullable DateTime without default and the exact SQL migration; no backfill, no column/enum/credential changes. Run db:generate after the schema change. Existing rows become never-used until their next accepted key request. Applying the migration precedes deploying code selecting the column. Prisma's incidental updatedAt movement is explicitly accepted.\n\nAuth consumers and regression anchors: apps/api/src/auth/agent-auth.provider.ts:14-39 caches principals by id/status and blacklists PAUSED; leave it unchanged. apps/api/src/auth/principal/actor-principal.loader.ts:45 already refuses PAUSED and :52 sets capabilities to []; leave that unchanged. The provider itself loads capabilities via the repository (agent-auth.provider.ts:42-43), so not all auth paths ignore capabilities. More importantly, apps/api/src/agents/agents.service.ts:432-445 actually scores ticket suggestions with capability names. This contradicts the motivation's broad claim that no logic reads them, but not the target scope: preserve backend storage/DTOs/routes/CLI and suggestion behavior; remove only the specified web UI. combined-auth.guard.spec.ts:18-23 has the repository stub, :128-143 checks OFFLINE, :201-236 checks outage/fallback, and :263-331 covers runners. Add resolving touchAgentLastUsed to the stub and explicit timestamp fixtures; retain those regression outcomes. prisma-auth.repository.spec.ts:22-24 pins the exact lookup shape and must gain lastUsedAt. agents.e2e.spec.ts:229-238 leaves the shared account PAUSED before :255's key rotation; resume it after that assertion to prevent the new correct 403 from breaking subsequent unrelated cases. Verify pause/refusal/resume through real HTTP and timestamp throttling/soft-delete through real PostgreSQL.\n\nUS-002/read model: apps/api/src/agents/dto/agent-response.dto.ts:18-61 owns the common mapping; add ISO/null lastUsedAt there so create/update/delete/rotation/profile responses inherit it without project-access reads. agent-me-response.dto.ts:14-24 types the profile input and :29-41 spreads the common mapper; add optional nullable Date there. project-agent.dto.ts:19-65 maps roster rows; :73-85 defines ProjectAgentRecord, which must gain Date|null. apps/api/src/agents/prisma-agent.repository.ts:244-258 selects roster agent fields and :309-322 builds records; carry lastUsedAt through both. :23-40 list/by-slug return scalar rows plus capabilities. Add AgentProjectAccess in agents/domain/agent.domain.ts and AgentProjectDto/AgentAccountDto in a new dto/agent-account.dto.ts. Do not confuse auth/domain/AgentDomain with agents/domain/AgentDomain. The project reach query is a display read model, not a replacement authorization decision. apps/api/prisma/schema.prisma:2118-2151 represents role scope and bindings separately: role.scope PROJECT qualifies; principalType AGENT and principalId constrain ownership; null projectId means all projects only for PROJECT roles, not baseline GLOBAL agent bindings. Query once for all listed agent ids, then once for their distinct concrete project ids, both with take 10000. Initialize every requested id, deduplicate projects, omit soft-deleted projects, sort by name, warn once when the binding read equals the cap. Preserve separate projects and allProjects fields rather than expanding an everywhere binding into every project.\n\nUS-002/service/controller consumers: AgentsService.findAll and findBySlug (apps/api/src/agents/agents.service.ts:174-186) currently both map AgentResponseDto. Enrich findAll and a new findAccountBySlug only; keep findBySlug lean because controller mutations (:180-246 in agents.controller.ts) use it for target preflight, including approval-frozen immutable agent ids. agents.controller.ts:43-45 and :57-59 are the list/get helper seams; :116-126 and :140-151 are GET handlers with description-only Swagger declarations. Add concrete AgentAccountDto response decorators and the per-method 30/min read throttle, retaining controller 10/min (:33) for other routes. Retain JsonResponse.Ok envelopes and permission guards. agents.service.spec.ts:87-91 mocks the repository, :432-478 tests list and :482-509 tests lean lookup. Update list shapes, add account lookup cases, retain lean lookup's no-enrichment invariant. agents.controller.spec.ts:71-74 and :340-366 currently mock findBySlug for the GET helper; switch those GET cases to findAccountBySlug, not mutation preflights. Update project-agent.dto.spec.ts mappings. Root package.json:20-24 defines build/export then openapi-ts; regenerate openapi.json and the entire affected CLI generated output with bun run generate from root, never patch types.gen.ts manually. Existing CLI flags and human-authored commands remain untouched. Swagger inheritance must expose inherited lastUsedAt in AgentAccountDto, including nullable string metadata.\n\nUS-003/global page: apps/web/pages/agents.vue:17-59 currently models and normalizes capability entries, :69-82 gates each control, and :150-182 guards joined role/binding snapshots with a generation so old requests cannot overwrite new data. Preserve that role-data race protection, baseline binding refresh, existing create/rotate/delete/PrincipalRolesDialog wiring, loading/error/empty behavior, and individual global permission gates. :236-246 changeStatus currently ignores pending approvals and always toasts statusUpdated; use pendingApproval(result,'agent.update'), distinct pause/resume success texts, pending text and refresh, with extractApiError on rejection. :281-289 and :295-366 define old columns/menu; replace capability rendering with projects, append last used and icon/accessible menu, and render exact target order Rotate key, Pause/Resume, Edit roles, Delete. Remove the capability dialog import/state/render and capability-only permission gate from this page in US-003, but do not delete the component until US-008. :257-259 handleAgentCreated refreshes both agents and baseline bindings; retain it. RotateKeyDialog.vue:45-52 currently requires capabilities in its Agent prop even though its template uses the name; DeleteAgentDialog may have a similar structural prop. Retain API-provided capabilities internally if useful for compatibility or narrow unused dialog prop shapes in the owning page story, but no capability editor or column may remain exposed. Date display must use apps/web/lib/format-date-time.ts:8-18 and the current locale rather than inventing relative-time behavior.\n\nUS-004/create orchestration: apps/web/composables/useCreateProject.ts:5-33 supplies the created/pending discriminant pattern. apps/web/lib/approval-requests.ts:245-251 recognizes pending only by matching permissionKey, pending status, and id; do not infer pending merely from a 202 or truthiness. apps/web/composables/useRoleBindings.ts:43-48 types the input and :89-91 posts bindings; its Promise<RoleBinding> declaration does not prove the runtime response cannot be an approval summary, so inspect it through the existing unknown-based predicate. useRoles.ts:10-25 defines key/scope and :59-65 loads roles. useCreateAgent posts only name and slug, creates no bindings for pending account creation, and submits grants sequentially without rolling back a created account or stopping later grants. Recognize role.binding.manage/global/owner pending cases. Return the one-time raw key plus stable agent identity and per-grant outcomes; account POST rejections propagate unchanged. connectSnippets is pure, removes trailing origin slashes, and returns the exact shell/TOML strings, not a new MCP transport/config format. The Codex snippet intentionally references KODA_API_KEY; the CLI snippet supplies its export. No MCP_ENABLED probe or new CLI functionality.\n\nUS-005/dialog: apps/web/components/CreateAgentDialog.vue:8-81 currently renders one form including capability tags and maxConcurrentTickets, :141-164 defines the vee-validate/zod schema, :167-171 auto-derives slug, and :227-238 directly posts form values. Replace this with retained Name and Projects values and grants in the form; preserve open/update:open/created contract (:108-115), name/slug validation and manual slug editing behavior (:128-134, :182-187). Step-level validation must not erase unmounted fields. Global permission data is fail-closed while pending/error (apps/web/composables/usePermissions.ts:79-104) and exposed by useGlobalPermissions (:116-118); project list/role reads require both role.read and role.binding.global, not a role-name check or project-only key. Use the existing Shadcn Switch/Select directories, not the native selects currently used elsewhere. If either list fails, toast it, show no grant list, and submit [] so an account can still be created. Zero projects is allowed. POST refusal keeps Projects; account approval shows pending copy/Done without ever assuming a key exists. US-005 temporarily retains the simple read-only key reveal; US-006 adds connection details. Existing created emit is delayed until Done so the parent doesn't close before the user sees the key.\n\nUS-006/key and polling: CreateAgentDialog.vue:84-96 and :204-225, plus RotateKeyDialog.vue:23-34 and :82-98, establish one-time reveal, read-only key input, clipboard feedback and Done. Preserve reveal texts agents.rotateKey.apiKeyReveal.*. Add three separately copyable pre blocks, grant result explanations using retained project names, and a global agent.read-gated first-use check. Browser origin is window.location.origin, accessed only on the client/key step; do not read window during SSR. API requests carry the signed-in user's credentials, never the newly created agent key, so observing lastUsedAt cannot itself count as that account's first sign-in. useFirstSignIn owns its timer chain, not visibility polling: first request after 5000ms, maximum 120 reads including failures, stop on non-null lastUsedAt, silently tolerate failed reads, restart from waiting, stop on Done/close/unmount with no further scheduled reads. A stopped or old in-flight response must not re-arm timers for a closed dialog or a different slug; test timers with deferred responses and lifecycle disposal. Hidden tabs continue scheduled polling (browser timer scheduling permitting), not visibility-triggered suspension. Clear transient key/grants/check state when ending/reopening the dialog; do not persist or log raw keys. Use bg-status-done plus text, not color alone. Polling reads GET /agents/:slug twelve times a minute; US-002's throttle override is required to avoid the existing 10/min ceiling.\n\nUS-007/roster and copy: apps/web/pages/[project]/agents.vue:10-51 currently computes global update permission and performs status mutations, :60-75 renders capabilities and a select/actions column. Remove those controls/handlers and show Name, Slug, Status, Open tickets, Last used, plus the Settings → Members link. Preserve status chip translation/token classes, loading/error/retry/empty states and counts. apps/web/composables/useProjectAgents.ts:10-20 is the roster type and :35-49 loads/refreshes {items}; add lastUsedAt but keep API compatibility fields. Leave the now-unused changeStatus method (:52-56) until US-008. apps/web/pages/[project]/settings.vue:37-41 already supports ?tab=members and :241 mounts ProjectMembersPanel, whose role-binding writers remain the access-management surface (ProjectMembersPanel.vue:39). No new grant endpoint or roster mutation is needed. Rename exactly the names-table keys in both locales: nav.agents, agents.title, agents.createAgent, nav.allAgents, nav.projectAgents, projects.setup.items.agents, fleet.threads.new.agent.label. Layout consumers use nav.agents in breadcrumbs (layouts/default.vue:149, :198), nav.allAgents on /agents (:329), and nav.projectAgents (:396); BackendPicker.vue:62 already uses the specified coding-agent label key. Keep routes, namespaces, inline layout ordering and command-palette destinations unchanged. docs/ux/redesign/MASTER-PLAN.md:29-38 pins navigation/token conventions; implementation touching navigation should also update its Status table and Decisions log in the same PR without adding a documentation-only story.\n\nUS-008/removal graph: direct search found normalizeCapabilities in CreateAgentDialog.vue:105/:192 and EditAgentCapabilitiesDialog.vue:61/:103; the former disappears in US-005 and the latter is deleted here. Its exported implementation is apps/web/lib/utils.ts:8-24; retain cn and unrelated color helpers. Global page's only runtime EditAgentCapabilitiesDialog consumer is pages/agents.vue:5/:382, removed by US-003. The roster's only runtime useProjectAgents().changeStatus consumer is pages/[project]/agents.vue:38, removed by US-007. Remove the component and its dedicated tests, normalizeCapabilities and its test, the composable write method, remaining capabilities-tag-ux cases/file and only the obsolete refusal/changeStatus cases in mixed suites. Do not remove load/refresh/error or other action-refusal coverage. This sequencing is why US-008 must not run early.\n\nTest impact inventory supplied by the spec and confirmed by searches: API unit guard/repository/service/controller/roster DTO suites and agents.e2e must change along with behavior. Add real DB integration specs for timestamp predicates and batched project-access semantics; pure mapping/throttle/DI remain unit tests. On web, agents-role-bindings.spec.ts:1-9 mounts the real page/composables/dialogs and :46-53 fixtures omit new fields; :82-86's fake POST returns a flattened key/agent instead of the target nested {apiKey,agent}, which needs correction when US-005 uses useCreateAgent. Extend its API and UI primitive harness for Projects, pending approvals, Switch/Select and new composables without stubbing the behavior under assertion. Related US-003 regressions: tests/pages/{agents-role-bindings,agents.actions,agents-standalone}.spec.ts and tests/components/agents-page-wiring.spec.ts. US-005 regressions: CreateAgentDialog.spec.ts, create-agent-dialog-validation.spec.ts, api-submission.spec.ts, slug-auto-derivation.spec.ts, create-agent-button.spec.ts, key-reveal-view.spec.ts; delete capabilities-string-array.spec.ts as specified and remove only CreateAgentDialog cases from capabilities-tag-ux until US-008. US-006 also updates create-agent-dialog-i18n.spec.ts and key-reveal-view.spec.ts, with fake-timer composable coverage. US-007 updates tests/pages/{agents,project-agents-status-copy,project-permission-gates,loading-states}.spec.ts, removes only roster mutation tests from tests/components/raw-select-height.spec.ts, updates thread-backend-picker.spec.ts and Playwright {auth-outage-retry.e2e,project-agents-nav,command-palette}.spec.ts heading/label expectations. Source-pattern tests must reflect the new behavior rather than force obsolete imports/fields back. US-008 deletes tests/components/{EditAgentCapabilitiesDialog,edit-agent-capabilities-dialog,capabilities-tag-ux}.spec.ts and tests/lib/normalizeCapabilities.spec.ts, removes only the editor case from agent-action-refusals.spec.ts, and retains useProjectAgents load/refresh regression tests (tests/composables/useProjectAgents.spec.ts:54-69).\n\nVerification and risk controls: every story changes runtime code and carries tests; security/permission/credential stories use three-session-tdd regardless of size. API unit tests use vi, not jest; integration/e2e must use the shared canRunDbTests gate and test Prisma helper, with PostgreSQL verification outside NAX_SANDBOXED=1. Run scoped DB tests serially against a private test DB/container per checkout, never interpret a skip as verification. Existing DB setup uses db push/reset, so review the exact shipped migration as well as schema round trips. US-001 static gates are bun run db:generate and bun run type-check in apps/api; US-002 includes root bun run generate and API type-check; US-008 runs web type-check and lint to catch remaining removal references. API uses oxlint, web ESLint, root Turbo orchestrates; these are test/verification plans, not acceptance criteria. Generated nax acceptance files stay in their feature locations and are never edited/copied into normal suites. Normal API tests exclude integration/e2e; normal web Jest ignores .nax. Use vitest.nax.config.ts/KODA_DB_TESTS=1 for API generated acceptance and bun test for web generated acceptance. Playwright journeys must wait for hydration, not networkidle, because live notification streams stay open. Additive read-contract fields preserve old clients and legacy DTO fields; the intentional behavior break is PAUSED keys now getting explicit localized 403 on their next authenticated request. Bounded project read truncation must warn without becoming an authorization source. Main UI risks are approval-result misclassification, accidental privilege/list requests, premature dialog close/key loss, stale form/grant state, polling lifecycle races, and stale role-data snapshots; keep the existing invariants while changing only the specified surfaces.\n\nSecond-pass adversarial audit: re-read the entire feature spec and compared each of its 97 numbered acceptance criteria with this PRD in the same story and original order. Preservation ledger (spec AC → same-number PRD AC): US-001 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15; US-002 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15; US-003 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15; US-004 1,2,3,4,5,6,7,8,9,10,11,12,13; US-005 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15; US-006 1,2,3,4,5,6,7,8,9,10,11,12,13; US-007 1,2,3,4,5,6,7,8,9; US-008 1,2. All original assertions and regression qualifiers, including unchanged timestamps, the same resumed key and the roster refresh still requesting the same endpoint, remain. No deprecated grep/file/verbatim tags were present. US-006 AC-5 explicitly states the permission precondition required by AC-6; AC-8 explicitly applies while reads remain, preserving its retry assertion without contradicting AC-9's final-read stop. These clarify the spec's data flow rather than add functionality.\n\nThe requested audit adds only missing failure/regression assertions: US-002 AC-16 makes the specified missing-account 404 executable, US-007 AC-10 preserves the existing failed-load ErrorState/retry rendering, and US-008 AC-3/4 preserve loaded rows and expose the original error on refresh failure. Total acceptance assertions are now 101, with the original 97 retaining their slots. Negative/failure anchors are US-001 AC-7/13, US-002 AC-16 (also AC-4/6/7 exclusion cases), US-003 AC-15, US-004 AC-5/6/10, US-005 AC-9/10/11/13/14, US-006 AC-3/6/8/9, US-007 AC-10 and US-008 AC-3/4. Each is observable through DTO/wire output, thrown exception, recorded request, rendered content, reactive state or file/metadata content; no quality gate is an AC. The removed suggested concurrency assertion must not imply touchAgentLastUsed returns update counts: its public signature remains Promise<void>; the conditional SQL, not a new return contract, provides throttling.\n\nRechecked guard catch ordering, repository signature, pendingApproval shape and useRoleBindings flow against source; no invented helper or permission dependency is required. ErrorState provides a real retry Button (apps/web/components/ErrorState.vue:8-13); useProjectAgents catches errors without overwriting items (apps/web/composables/useProjectAgents.ts:35-45), with an existing rejection-preserves-items test (tests/composables/useProjectAgents.spec.ts:61-64). US-003 contextFiles now includes the spec-recommended layouts/default.vue rather than a less-critical test; all stories include their explicit spec context recommendations within the five-file limit, and only upstream-created files appear as future context. Binding dependencies/workdirs remain exactly unchanged and reference only the eight existing story ids. All 13 feature out-of-scope items remain verbatim in the top-level array, with nearby boundaries echoed in descriptions; generated CLI output is in US-002 scope, while human-authored CLI functionality stays excluded. No story-local out-of-scope block was hoisted.\n\nRouting recheck: US-001/002/005/006 are complex due to cross-layer auth/read-model/form/lifecycle integration; US-003/004/007 are medium standard changes. Their actual authentication, role/permission or credential work retains the required three-session-tdd override. US-008 is medium tdd-simple: its dependencies already remove the live controls and permission gates, leaving only an unreachable form, pure normalization and unused PATCH wrapper to delete. EditAgentCapabilitiesDialog.vue:114-125 and useProjectAgents.ts:52-56 contain no authorization decision; backend enforcement and all live permission gates stay untouched in US-008. Thus access-control adjacency alone does not justify a heavier strategy for that cleanup story.",
+  "outOfScope": [
+    "Dropping `Agent.capabilities`, `Agent.maxConcurrentTickets`, `AgentCapabilityEntry` or `Project.autoAssign` from the schema, the API DTOs or `openapi.json`: a later feature drops them unless ticket auto-assignment is built.",
+    "The `PATCH /agents/:slug/update-capabilities` route and the `agent.capabilities.update` permission key: they stay; only the web control goes.",
+    "CLI changes: `koda agent create --capabilities` / `--max-concurrent-tickets` and the other CLI agent commands stay as they are.",
+    "Showing on the setup snippets whether MCP is enabled on the server (`MCP_ENABLED`): the Claude Code and Codex snippets are shown either way.",
+    "Granting project access from the project agents page: it is read-only; access is granted in Settings → Members.",
+    "A per-agent paused banner or reason text: the 403 message is the signal.",
+    "Renaming the `agents.*` i18n key namespace or the `/agents` route path: only the displayed words change.",
+    "Removing now-unused web i18n keys (`agents.form.capabilities*`, `agents.form.maxConcurrentTickets`, `agents.statusAction.*`, `agents.columns.capabilities`, `agents.actions.editCapabilities`, `agents.editCapabilities`, `agents.toast.capabilitiesUpdated`): a later cleanup may drop them.",
+    "US-002 only: listing more than `AGENT_PROJECT_ACCESS_READ_CAP` (10,000) project bindings across the listed agents: beyond the cap the projects shown are truncated and a warning is logged.",
+    "US-001 only: rate limiting the `lastUsedAt` write beyond the one-minute conditional write; the guard already reads the agent on every key request.",
+    "US-001 only: `updatedAt` moving when `lastUsedAt` is written (Prisma's `@updatedAt` sets it on `updateMany`); no logic reads `Agent.updatedAt`.",
+    "US-006 only: server push for the first sign-in; the dialog polls.",
+    "US-001 only: caching the agent's status between requests; the guard reads the agent row on every key request, so a pause takes effect on the next request."
+  ],
+  "routingProfile": "native-codex-ds"
+}
