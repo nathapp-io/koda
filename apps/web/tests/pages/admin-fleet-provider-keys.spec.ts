@@ -12,7 +12,7 @@ import { uiStubs, enI18n, toastRecorder, type ToastRecorder } from '../helpers/f
 import * as apiModule from '../../composables/useApi'
 import { ApiError } from '../../composables/useApi'
 
-const page = webFile('pages', 'admin', 'fleet', 'provider-keys.vue')
+const page = webFile('components', 'fleet', 'credentials', 'StoredKeys.vue')
 const t = enI18n().t
 
 const row = (over: Record<string, unknown> = {}) => ({
@@ -478,6 +478,44 @@ describe('admin provider keys page (US-012)', () => {
 
     expect(p.byId('provider-key-c2')[0].props['data-disabled']).toBe('true')
     expect(p.button('provider-key-toggle-c2').disabled).toBe(false)
+    p.unmount()
+  })
+
+  test('AC-6: mounting StoredKeys reads the global provider credential list once', async () => {
+    const get = jest.fn(async () => pageOf([]))
+    const p = mountPage({ get })
+    await p.settle()
+
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(get).toHaveBeenCalledWith('/fleet/provider-credentials', { query: { size: '100' } })
+    p.unmount()
+  })
+
+  test('AC-7: StoredKeys renders a listed key row with its provider id', async () => {
+    const p = mountPage({ records: [row({ id: 'stored-key', providerId: 'acme-models' })] })
+    await p.settle()
+
+    expect(p.byId('provider-key-stored-key')).toHaveLength(1)
+    expect(p.app.textOf(p.byId('provider-key-stored-key')[0])).toContain('acme-models')
+    p.unmount()
+  })
+
+  test('AC-11: refresh requests the global provider credentials again', async () => {
+    const get = jest.fn(async () => pageOf([]))
+    const p = mountPage({ get })
+    await p.settle()
+    await click(p, 'provider-keys-refresh')
+
+    expect(get).toHaveBeenCalledTimes(2)
+    p.unmount()
+  })
+
+  test('AC-12: a forbidden StoredKeys list read renders its forbidden note', async () => {
+    const p = mountPage({ failLoad: new ApiError(40003, 'forbidden') })
+    await p.settle()
+
+    expect(p.byId('provider-keys-forbidden')).toHaveLength(1)
+    expect(p.app.textOf(p.byId('provider-keys-forbidden')[0])).toBe(t('fleet.common.adminOnly'))
     p.unmount()
   })
 

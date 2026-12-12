@@ -347,6 +347,7 @@ const FLEET_COMPONENT_FILES: Record<FleetComponentName, string> = {
   FleetDashboardOverview: 'dashboard/Overview.vue',
   FleetCredentialsCredentialGrid: 'credentials/CredentialGrid.vue',
   FleetCredentialsProfileInventory: 'credentials/ProfileInventory.vue',
+  FleetCredentialsStoredKeys: 'credentials/StoredKeys.vue',
 }
 
 export function loadSfc(file: string, globals: Record<string, unknown> = {}, alias: Record<string, unknown> = {}): Component {
@@ -474,4 +475,4 @@ export type FleetComponentName =
   | 'FleetAnalyticsIngestNotice' | 'FleetAnalyticsIngestTable'
   | 'FleetDashboardTiles' | 'FleetDashboardAttentionList' | 'FleetDashboardActiveRunsTable' | 'FleetDashboardRecentRunsList'
   | 'FleetDashboardRunnerHealthList' | 'FleetDashboardCredentialDigestChips' | 'FleetDashboardOverview'
-  | 'FleetCredentialsCredentialGrid' | 'FleetCredentialsProfileInventory' | 'FleetThreadsThreadQueuedNotice'
+  | 'FleetCredentialsCredentialGrid' | 'FleetCredentialsProfileInventory' | 'FleetCredentialsStoredKeys' | 'FleetThreadsThreadQueuedNotice'
