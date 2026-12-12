@@ -78,21 +78,6 @@ describe('F2: a refused rotate-key', () => {
   })
 })
 
-describe('F2: a refused capability update', () => {
-  test('toasts the extracted API error and emits no updated', async () => {
-    const err = new ApiError(40003, 'You may not change this agent')
-    const patch = throwing(err)
-    const m = mountDialog(webFile('components', 'EditAgentCapabilitiesDialog.vue'), { patch })
-
-    call(formOf(m.app), 'onSubmit', { preventDefault: () => undefined })
-    await settle()
-
-    expect(patch).toHaveBeenCalledTimes(1)
-    expect(m.toast.error).toHaveBeenCalledWith(extractApiError(err))
-    expect(m.app.emitted().map(([name]) => name)).not.toContain('updated')
-  })
-})
-
 describe('F2: a refused delete', () => {
   test('toasts the extracted API error and emits no deleted', async () => {
     const err = new ApiError(409, 'This agent still has 2 open tickets')

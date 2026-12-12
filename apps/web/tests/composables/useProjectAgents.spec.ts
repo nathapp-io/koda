@@ -52,19 +52,31 @@ describe('useProjectAgents', () => {
     withApi({ get: jest.fn(async () => { throw new Error('roster down') }) }); const { useProjectAgents } = await import(composablePath); const roster = useProjectAgents('acme')
     await roster.load(); expect((roster.error.value as Error).message).toBe('roster down'); expect(roster.pending.value).toBe(false)
   })
+  test('AC-2: refresh requests GET /projects/web/agents', async () => {
+    const get = jest.fn(async () => list({ items: [agent('a')] }))
+    withApi({ get }); const { useProjectAgents } = await import(composablePath); const roster = useProjectAgents('web')
+    await roster.refresh()
+    expect(get).toHaveBeenCalledWith('/projects/web/agents')
+  })
   test('refresh re-runs load mapping', async () => {
     const get = jest.fn().mockImplementationOnce(async () => list({ items: [agent('a')] })).mockImplementationOnce(async () => list({ items: [agent('a'), agent('b')] }))
     withApi({ get }); const { useProjectAgents } = await import(composablePath); const roster = useProjectAgents('acme')
     await roster.load(); await roster.refresh(); expect(get).toHaveBeenCalledTimes(2); expect(roster.items.value.map(a => a.slug)).toEqual(['a', 'b'])
   })
-  test('refresh rejection preserves earlier items and exposes error', async () => {
+  test('AC-3: a rejected refresh GET retains the previously loaded rows', async () => {
     const failure = new Error('refresh failed'); const get = jest.fn().mockImplementationOnce(async () => list({ items: [agent('kept')] })).mockImplementationOnce(async () => { throw failure })
     withApi({ get }); const { useProjectAgents } = await import(composablePath); const roster = useProjectAgents('web')
-    await roster.load(); await roster.refresh(); expect(roster.error.value).toBe(failure); expect(roster.items.value.map(a => a.slug)).toEqual(['kept'])
+    await roster.load(); await roster.refresh()
+    expect(roster.items.value.map(a => a.slug)).toEqual(['kept'])
   })
-  test('keeps status changes but has no roster membership mutations', async () => {
-    const patch = jest.fn(async () => ({})); withApi({ patch }); const { useProjectAgents } = await import(composablePath); const roster = useProjectAgents('web')
-    expect(roster).not.toHaveProperty('add'); expect(roster).not.toHaveProperty('remove')
-    await roster.changeStatus('agent-a', 'PAUSED'); expect(patch).toHaveBeenCalledWith('/projects/web/agents/agent-a', { status: 'PAUSED' })
+  test('AC-4: a rejected refresh GET stores the same error object', async () => {
+    const failure = new Error('failure'); const get = jest.fn().mockImplementationOnce(async () => list({ items: [agent('kept')] })).mockImplementationOnce(async () => { throw failure })
+    withApi({ get }); const { useProjectAgents } = await import(composablePath); const roster = useProjectAgents('web')
+    await roster.load(); await roster.refresh()
+    expect(roster.error.value).toBe(failure)
+  })
+  test('has no roster mutation methods', async () => {
+    withApi({ get: jest.fn(async () => list()) }); const { useProjectAgents } = await import(composablePath); const roster = useProjectAgents('web')
+    expect(roster).not.toHaveProperty('add'); expect(roster).not.toHaveProperty('remove'); expect(roster).not.toHaveProperty('changeStatus')
   })
 })

@@ -178,7 +178,6 @@ async function mountPage(options: MountOptions = {}): Promise<Mount> {
       ...uiStubs,
       FormField,
       Input,
-      EditAgentCapabilitiesDialog: inert('StubEditAgentCapabilitiesDialog'),
       RotateKeyDialog: inert('StubRotateKeyDialog'),
       DeleteAgentDialog: inert('StubDeleteAgentDialog'),
       // The create dialog's Projects step renders the shadcn role select; registered so mounting it
@@ -373,6 +372,20 @@ describe('US-003 account row columns', () => {
     const rows = m.app.find('[data-testid="agent-row"]')
     expect(m.app.textOf(rows[0] as FakeNode)).toContain('Never')
     expect(m.app.textOf(rows[1] as FakeNode)).toContain(formatDateTime(timestamp, 'en'))
+  })
+
+  test('AC-1: with every agent and role key, an ACTIVE menu shows exactly Rotate key, Pause, Edit roles and Delete', async () => {
+    const m = await mountPage({ keys: ['agent.key.rotate', 'agent.update', 'agent.delete', ...ROLE_MANAGER_KEYS] })
+    const row = rowFor(m.app, 'a1')
+    const expected = ['agent-rotate-key', 'agent-action-pause', 'agent-edit-roles', 'agent-delete']
+    const items = testIdsIn(row).filter((id) => ['agent-rotate-key', 'agent-action-pause', 'agent-action-resume', 'agent-edit-roles', 'agent-delete', 'agent-edit-capabilities'].includes(id))
+    expect(items).toEqual(expected)
+    expect(expected.map((id) => m.app.textOf(byId(m.app, id, row)))).toEqual([
+      enI18n().t('agents.actions.rotateKey'),
+      enI18n().t('agents.actions.pause'),
+      enI18n().t('agents.actions.editRoles'),
+      enI18n().t('agents.actions.delete'),
+    ])
   })
 
   test.each([

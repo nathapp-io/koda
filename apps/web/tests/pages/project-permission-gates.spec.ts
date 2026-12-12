@@ -883,9 +883,6 @@ function mountProjectAgentsPage(global: readonly string[], viewer: AgentViewer):
     pending: ref(false),
     error: ref(null),
     refresh: jest.fn(async () => undefined),
-    add: jest.fn(async () => undefined),
-    remove: jest.fn(async () => undefined),
-    changeStatus: jest.fn(async () => undefined),
   }
   return mountSfc(webFile('pages', '[project]', 'agents.vue'), {
     components: {
