@@ -15,6 +15,7 @@ export interface ProjectAgent {
   capabilities: string[]
   openTicketCount: number
   openTicketRefs: string[]
+  lastUsedAt: string | null
   addedAt: string
   addedBy: { id: string; name: string | null } | null
 }

@@ -909,52 +909,18 @@ function mountProjectAgentsPage(global: readonly string[], viewer: AgentViewer):
   })
 }
 
-describe('US-007 AC-12: the project agents status menu follows the global agent.update', () => {
-  /** The legacy project-management flags `useProjectViewerRole` answers (US-015 removes this gate use). */
+describe('US-007 read-only project agent roster', () => {
   const ADMIN_VIEWER = { canManage: true, viewerRole: 'ADMIN' }
   const DEVELOPER_VIEWER = { canManage: false, viewerRole: 'DEVELOPER' }
 
-  test('AC-12: agent.update in the global set renders each row\'s status menu', async () => {
-    const app = mountProjectAgentsPage(['agent.update'], ADMIN_VIEWER)
-    await settle()
-
-    const row = app.find('[data-stub="tr"]').find((node) => app.textOf(node).includes('builder'))
-    expect(row).toBeDefined()
-    expect(app.find('select', row)[0]).toBeDefined()
-    app.unmount()
-  })
-
-  test('AC-12: a non-admin holding agent.update still gets the status menu', async () => {
-    // The menu follows the GLOBAL key, not the legacy project-management gate: a custom role that
-    // may update agents must be able to do it without project-manager rights.
-    const app = mountProjectAgentsPage(['agent.update'], DEVELOPER_VIEWER)
-    await settle()
-
-    const row = app.find('[data-stub="tr"]').find((node) => app.textOf(node).includes('builder'))
-    expect(row).toBeDefined()
-    expect(app.find('select', row)[0]).toBeDefined()
-    // The roster controls keep the legacy gate, so no Remove button renders for this viewer.
-    expect(app.find('[data-stub="button"]', row).map((button) => app.textOf(button))).not.toContain('Remove')
-    app.unmount()
-  })
-
-  test('AC-12: without agent.update the status menu is gone', async () => {
-    const app = mountProjectAgentsPage([], ADMIN_VIEWER)
-    await settle()
-
-    const row = app.find('[data-stub="tr"]').find((node) => app.textOf(node).includes('builder'))
-    expect(row).toBeDefined()
-    expect(app.find('select', row)).toHaveLength(0)
-    app.unmount()
-  })
-
-  test('AC-12 (edge): without agent.update and without project management the actions column is gone', async () => {
-    const app = mountProjectAgentsPage([], DEVELOPER_VIEWER)
-    await settle()
-
-    const row = app.find('[data-stub="tr"]').find((node) => app.textOf(node).includes('builder'))
-    expect(row).toBeDefined()
-    expect(app.find('select', row)).toHaveLength(0)
-    app.unmount()
-  })
+  test.each([['agent.update', ADMIN_VIEWER], ['agent.update', DEVELOPER_VIEWER], [[], ADMIN_VIEWER], [[], DEVELOPER_VIEWER]])(
+    'no mutation controls render for keys %j', async (keys, viewer) => {
+      const app = mountProjectAgentsPage(keys as string[], viewer as AgentViewer)
+      await settle()
+      const row = app.find('[data-stub="tr"]').find((node) => app.textOf(node).includes('builder'))
+      expect(row).toBeDefined()
+      expect(app.find('select', row)).toHaveLength(0)
+      app.unmount()
+    },
+  )
 })

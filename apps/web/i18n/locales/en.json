@@ -158,12 +158,12 @@
     }
   },
   "nav": {
-    "allAgents": "All agents",
+    "allAgents": "All agent accounts",
     "allApprovals": "All approvals",
     "globalApprovalPolicies": "Global approval policies",
     "allFleetOverview": "Fleet overview, all projects",
     "allFleetAnalytics": "Fleet analytics, all projects",
-    "projectAgents": "Project agents",
+    "projectAgents": "Agent accounts",
     "projectApprovals": "Project approvals",
     "projectApprovalPolicies": "Project approval policies",
     "projectFleetOverview": "Project fleet overview",
@@ -172,12 +172,20 @@
     "projectFleetBudgets": "Budgets",
     "fleetCredentials": "Credential board",
     "fleetProviderKeys": "Provider keys",
-    "switcher": {"label": "Switch project", "none": "Select a project", "search": "Search projects", "recent": "Recent", "all": "All projects", "empty": "No projects match", "loading": "Loading projects"},
+    "switcher": {
+      "label": "Switch project",
+      "none": "Select a project",
+      "search": "Search projects",
+      "recent": "Recent",
+      "all": "All projects",
+      "empty": "No projects match",
+      "loading": "Loading projects"
+    },
     "account": "Account",
     "dashboard": "Dashboard",
     "projects": "Projects",
     "board": "Board",
-    "agents": "Agents",
+    "agents": "Agent accounts",
     "kb": "Knowledge Base",
     "timeline": "Timeline",
     "memory": "Memory",
@@ -245,10 +253,33 @@
         "byApprover": "Filter by this approver",
         "byResource": "Filter by this resource"
       },
-      "column": { "time": "Time", "key": "Key", "actor": "Actor", "project": "Project", "resource": "Resource", "summary": "Summary" },
-      "actorType": { "USER": "User", "AGENT": "Agent", "RUNNER": "Runner", "SYSTEM": "System" },
-      "origin": { "rest": "REST", "mcp": "MCP", "thread": "Thread", "runner": "Runner", "system": "System" },
-      "approvalMode": { "none": "None", "self": "Self", "agent": "Agent", "human": "Human" },
+      "column": {
+        "time": "Time",
+        "key": "Key",
+        "actor": "Actor",
+        "project": "Project",
+        "resource": "Resource",
+        "summary": "Summary"
+      },
+      "actorType": {
+        "USER": "User",
+        "AGENT": "Agent",
+        "RUNNER": "Runner",
+        "SYSTEM": "System"
+      },
+      "origin": {
+        "rest": "REST",
+        "mcp": "MCP",
+        "thread": "Thread",
+        "runner": "Runner",
+        "system": "System"
+      },
+      "approvalMode": {
+        "none": "None",
+        "self": "Self",
+        "agent": "Agent",
+        "human": "Human"
+      },
       "onBehalfOf": "on behalf of {name}",
       "refresh": "Refresh",
       "prev": "Previous",
@@ -286,11 +317,32 @@
       "adminOnly": "You do not have permission to view roles.",
       "deleteConfirm": "Delete the role \"{name}\"?",
       "deleteConfirmBody": "This action cannot be undone.",
-      "table": { "name": "Name", "key": "Key", "scope": "Scope", "members": "Members" },
-      "scope": { "GLOBAL": "Global", "PROJECT": "Project" },
-      "badge": { "system": "System", "locked": "Locked" },
-      "risk": { "low": "Low", "medium": "Medium", "high": "High", "critical": "Critical" },
-      "matrix": { "none": "None", "own": "Own", "any": "Any", "covered": "covered" },
+      "table": {
+        "name": "Name",
+        "key": "Key",
+        "scope": "Scope",
+        "members": "Members"
+      },
+      "scope": {
+        "GLOBAL": "Global",
+        "PROJECT": "Project"
+      },
+      "badge": {
+        "system": "System",
+        "locked": "Locked"
+      },
+      "risk": {
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "critical": "Critical"
+      },
+      "matrix": {
+        "none": "None",
+        "own": "Own",
+        "any": "Any",
+        "covered": "covered"
+      },
       "entries": {
         "title": "Wildcards and exclusions",
         "hint": "Entries such as *.read, prefix.* or !ticket.delete are kept as written, in this order.",
@@ -316,7 +368,10 @@
         "save": "Save role",
         "saving": "Saving…"
       },
-      "toast": { "saved": "Role saved", "deleted": "Role deleted" }
+      "toast": {
+        "saved": "Role saved",
+        "deleted": "Role deleted"
+      }
     },
     "bindings": {
       "title": "Roles for {name}",
@@ -327,8 +382,13 @@
       "noRoles": "Every role is already bound",
       "permissionsUnavailable": "Waiting for your permissions…",
       "remove": "Remove {name}",
-      "chip": { "allProjects": "{name} (all projects)" },
-      "toast": { "added": "Role added", "removed": "Role removed" }
+      "chip": {
+        "allProjects": "{name} (all projects)"
+      },
+      "toast": {
+        "added": "Role added",
+        "removed": "Role removed"
+      }
     },
     "users": {
       "title": "Users",
@@ -344,16 +404,34 @@
       "noRoles": "No roles",
       "prev": "Previous",
       "next": "Next",
-      "table": { "email": "Email", "name": "Name", "role": "Role", "status": "Status", "twoFactor": "2FA" },
-      "status": { "active": "Active", "disabled": "Disabled" },
+      "table": {
+        "email": "Email",
+        "name": "Name",
+        "role": "Role",
+        "status": "Status",
+        "twoFactor": "2FA"
+      },
+      "status": {
+        "active": "Active",
+        "disabled": "Disabled"
+      },
       "twoFactorOn": "On",
       "twoFactorOff": "Off",
       "resetTwoFactor": "Reset 2FA",
       "resetTwoFactorTitle": "Reset this user's two-factor authentication?",
       "resetTwoFactorBody": "Their authenticator app and recovery codes stop working, and they are signed out everywhere. They set it up again at their next sign-in.",
       "twoFactorResetPending": "Reset 2FA for {name} is waiting for approval. Nothing has changed yet.",
-      "roles": { "MEMBER": "Member", "ADMIN": "Admin" },
-      "toast": { "created": "User created", "disabled": "User disabled", "enabled": "User enabled", "roleChanged": "Role updated", "twoFactorReset": "Two-factor authentication reset" },
+      "roles": {
+        "MEMBER": "Member",
+        "ADMIN": "Admin"
+      },
+      "toast": {
+        "created": "User created",
+        "disabled": "User disabled",
+        "enabled": "User enabled",
+        "roleChanged": "Role updated",
+        "twoFactorReset": "Two-factor authentication reset"
+      },
       "form": {
         "title": "New user",
         "email": "Email",
@@ -435,7 +513,7 @@
       "fix": "Set up",
       "items": {
         "repos": "Repositories",
-        "agents": "Agents",
+        "agents": "Agent accounts",
         "runner": "Runner",
         "knowledge": "Knowledge base"
       },
@@ -459,7 +537,11 @@
     "settings": {
       "title": "Project Settings",
       "tab": "General",
-      "tabs": {"members": "Members", "providerKeys": "Provider keys", "memory": "Memory"},
+      "tabs": {
+        "members": "Members",
+        "providerKeys": "Provider keys",
+        "memory": "Memory"
+      },
       "detailsTitle": "Project details",
       "dangerZone": {
         "title": "Danger zone",
@@ -515,7 +597,10 @@
         "tokenHeader": "Vault token header",
         "tokenScheme": "Token scheme",
         "transport": "Transport",
-        "transportValues": { "http": "HTTP", "sse": "SSE" },
+        "transportValues": {
+          "http": "HTTP",
+          "sse": "SSE"
+        },
         "tokenSchemeValues": {
           "bearer": "Bearer (the header carries 'Bearer <token>')",
           "raw": "Raw (the header carries the token)"
@@ -568,7 +653,9 @@
           }
         },
         "pendingApproval": "This change is waiting for approval.",
-        "pending": { "none": "No pending or approved tools." },
+        "pending": {
+          "none": "No pending or approved tools."
+        },
         "approveTool": "Approve tool",
         "approvedTool": "Approved",
         "readOnly": "Read-only",
@@ -651,14 +738,26 @@
       "body": "{ref} does not exist in this project, or it was deleted.",
       "back": "Back to board"
     },
-    "filter": { "search": "Filter by ref or title…", "priority": "Priority", "assignee": "Assignee", "type": "Type", "label": "Label", "any": "Any", "unassigned": "Unassigned", "clear": "Clear filters", "showing": "Showing {n} of {total}" },
+    "filter": {
+      "search": "Filter by ref or title…",
+      "priority": "Priority",
+      "assignee": "Assignee",
+      "type": "Type",
+      "label": "Label",
+      "any": "Any",
+      "unassigned": "Unassigned",
+      "clear": "Clear filters",
+      "showing": "Showing {n} of {total}"
+    },
     "newTicket": "New Ticket",
     "loadMore": "Load more",
     "board": {
       "scrollRight": "Show more columns",
       "scrollLeft": "Show earlier columns"
     },
-    "live": { "deleted": "This ticket was deleted." },
+    "live": {
+      "deleted": "This ticket was deleted."
+    },
     "status": {
       "CREATED": "Created",
       "VERIFIED": "Verified",
@@ -679,7 +778,9 @@
       "TASK": "Task",
       "QUESTION": "Question"
     },
-    "fields": { "type": "Type" },
+    "fields": {
+      "type": "Type"
+    },
     "form": {
       "title": "Create Ticket",
       "titleLabel": "Title",
@@ -761,7 +862,8 @@
     },
     "assignee": {
       "change": "Change",
-      "assignMe": "Assign to me", "searchPlaceholder": "Search people or agents",
+      "assignMe": "Assign to me",
+      "searchPlaceholder": "Search people or agents",
       "group": {
         "people": "People",
         "agents": "Agents"
@@ -833,7 +935,10 @@
       "INCIDENT_PATTERN": "Incident pattern",
       "NOTE": "Note"
     },
-    "subject": { "ticket": "Ticket", "agent": "Agent" },
+    "subject": {
+      "ticket": "Ticket",
+      "agent": "Agent"
+    },
     "settings": {
       "title": "Agent memory writes",
       "description": "Choose whether agent memory writes apply immediately or wait for human approval.",
@@ -855,8 +960,16 @@
       "all": "All",
       "showStatusMirrors": "Show ticket status mirrors"
     },
-    "status": { "active": "Active", "superseded": "Superseded", "rejected": "Rejected" },
-    "predicates": { "status": "Status", "assigned_to": "Assigned to", "related": "Related to" },
+    "status": {
+      "active": "Active",
+      "superseded": "Superseded",
+      "rejected": "Rejected"
+    },
+    "predicates": {
+      "status": "Status",
+      "assigned_to": "Assigned to",
+      "related": "Related to"
+    },
     "columns": {
       "subject": "About",
       "predicate": "Relation",
@@ -878,7 +991,11 @@
     }
   },
   "codeIntel": {
-    "status": { "notIndexed": "No repositories are indexed yet.", "symbols": "symbols", "lastIndexed": "Last indexed:" },
+    "status": {
+      "notIndexed": "No repositories are indexed yet.",
+      "symbols": "symbols",
+      "lastIndexed": "Last indexed:"
+    },
     "prompt": "Enter a search query to find symbols.",
     "search": {
       "placeholder": "Search symbols by name...",
@@ -930,8 +1047,8 @@
     }
   },
   "agents": {
-    "title": "Agents",
-    "createAgent": "Create Agent",
+    "title": "Agent accounts",
+    "createAgent": "New agent account",
     "empty": "No agents yet.",
     "noRoles": "No roles",
     "allProjects": "All projects",
@@ -979,7 +1096,8 @@
       "added": "Agent added to the project",
       "addFailed": "Failed to add agent",
       "removed": "Agent removed from the project",
-      "removeFailed": "Failed to remove agent"
+      "removeFailed": "Failed to remove agent",
+      "manageAccess": "Project access is managed in Settings → Members"
     },
     "columns": {
       "name": "Name",
@@ -1205,7 +1323,11 @@
       "provider": "Provider",
       "repository": "Repository",
       "syncMode": "Sync mode",
-      "modes": { "off": "Off", "polling": "Polling", "webhook": "Webhook" },
+      "modes": {
+        "off": "Off",
+        "polling": "Polling",
+        "webhook": "Webhook"
+      },
       "lastSync": "Last sync",
       "never": "Never",
       "delete": "Delete",
@@ -1321,15 +1443,27 @@
   "slos": {
     "title": "SLO Dashboard",
     "target": "Target",
-    "outcome": { "met": "Met", "missed": "Missed", "noData": "No data", "noTarget": "None" },
+    "outcome": {
+      "met": "Met",
+      "missed": "Missed",
+      "noData": "No data",
+      "noTarget": "None"
+    },
     "empty": "No SLO metrics available for the selected window.",
     "adminOnly": "Admin only operation",
     "window": {
       "from": "From",
       "to": "To"
     },
-    "units": { "queries": "queries", "incidents": "incidents", "itemsPerDay": "items/day" },
-    "hint": { "samples": "Based on {count} queries", "noSamples": "No queries in this window" },
+    "units": {
+      "queries": "queries",
+      "incidents": "incidents",
+      "itemsPerDay": "items/day"
+    },
+    "hint": {
+      "samples": "Based on {count} queries",
+      "noSamples": "No queries in this window"
+    },
     "metrics": {
       "retrievalLatencyP50": "Retrieval latency p50",
       "retrievalLatencyP95": "Retrieval latency p95",
@@ -1347,23 +1481,55 @@
     "error": "Could not load outbox events.",
     "adminOnly": "The outbox is available to administrators only.",
     "showing": "Showing {count} of {total}",
-    "status": { "label": "Status", "dead": "Dead", "pending": "Pending", "processing": "Processing", "published": "Published" },
-    "columns": { "type": "Type", "eventId": "Event ID", "attempts": "Attempts", "lastError": "Last error" },
-    "retry": { "action": "Retry", "done": "Outbox event retry scheduled.", "pending": "Retry request submitted for approval." }
+    "status": {
+      "label": "Status",
+      "dead": "Dead",
+      "pending": "Pending",
+      "processing": "Processing",
+      "published": "Published"
+    },
+    "columns": {
+      "type": "Type",
+      "eventId": "Event ID",
+      "attempts": "Attempts",
+      "lastError": "Last error"
+    },
+    "retry": {
+      "action": "Retry",
+      "done": "Outbox event retry scheduled.",
+      "pending": "Retry request submitted for approval."
+    }
   },
   "home": {
     "subtitle": "What needs you across your projects",
     "needsYou": "Needs you",
     "needsYouEmpty": "Nothing needs you right now",
-    "tickets": { "title": "My tickets", "empty": "No open tickets assigned to you" },
-    "approvals": { "title": "Approvals", "empty": "No pending approvals" },
-    "jobs": { "title": "Attention jobs", "empty": "No failed or blocked jobs in the last 7 days" },
-    "projects": { "title": "Projects", "open": "{n} open", "attention": "{n} need attention" },
+    "tickets": {
+      "title": "My tickets",
+      "empty": "No open tickets assigned to you"
+    },
+    "approvals": {
+      "title": "Approvals",
+      "empty": "No pending approvals"
+    },
+    "jobs": {
+      "title": "Attention jobs",
+      "empty": "No failed or blocked jobs in the last 7 days"
+    },
+    "projects": {
+      "title": "Projects",
+      "open": "{n} open",
+      "attention": "{n} need attention"
+    },
     "activity": {
       "title": "Recent activity",
       "empty": "No recent activity",
       "deleted": "Deleted",
-      "eventType": { "ticket_event": "Ticket", "agent_event": "Agent", "decision_event": "Decision" }
+      "eventType": {
+        "ticket_event": "Ticket",
+        "agent_event": "Agent",
+        "decision_event": "Decision"
+      }
     }
   },
   "fleet": {
@@ -1386,8 +1552,22 @@
         "human_stop": "Stopped by a person",
         "approval_rejected": "Approval rejected"
       },
-      "list": { "title": "Flows", "empty": "No flows yet", "state": "State", "rowLabel": "{state}: {features}", "features": "Features", "spend": "Spend / cap", "createdAt": "Created", "previous": "Previous", "next": "Next", "pagination": "Flow pages", "page": "Page {page}" },
-      "panel": { "title": "Flows" },
+      "list": {
+        "title": "Flows",
+        "empty": "No flows yet",
+        "state": "State",
+        "rowLabel": "{state}: {features}",
+        "features": "Features",
+        "spend": "Spend / cap",
+        "createdAt": "Created",
+        "previous": "Previous",
+        "next": "Next",
+        "pagination": "Flow pages",
+        "page": "Page {page}"
+      },
+      "panel": {
+        "title": "Flows"
+      },
       "start": {
         "title": "Start flow",
         "button": "Start flow",
@@ -1405,7 +1585,12 @@
         "costCap": "Cost cap (USD)",
         "submit": "Start flow",
         "openApprovals": "Open approvals",
-        "tick": { "none": "No pre-approval is set; this flow will request approval.", "notYours": "This pre-approval does not belong to you or the thread creator; approval may be requested.", "exceeded": "This flow exceeds the pre-approved cost cap; approval may be requested.", "covers": "This pre-approval covers this flow; it can start without asking." },
+        "tick": {
+          "none": "No pre-approval is set; this flow will request approval.",
+          "notYours": "This pre-approval does not belong to you or the thread creator; approval may be requested.",
+          "exceeded": "This flow exceeds the pre-approved cost cap; approval may be requested.",
+          "covers": "This pre-approval covers this flow; it can start without asking."
+        },
         "validation": {
           "feature": "Enter a valid feature name.",
           "featureDuplicate": "Feature names must be unique.",
@@ -1445,7 +1630,10 @@
         "id": "ID",
         "overview": "Flow details",
         "entry": "Entry",
-        "entryValue": { "THREAD": "Thread", "NAX": "Nax" },
+        "entryValue": {
+          "THREAD": "Thread",
+          "NAX": "Nax"
+        },
         "branch": "Branch",
         "reviewer": "Reviewer role",
         "supervisor": "Supervisor role",
@@ -1462,7 +1650,10 @@
         "pendingApproval": "Start approval is pending",
         "openApprovals": "Open approvals",
         "approvalMode": "Approval mode",
-        "approvalModeValue": { "REQUEST": "Requested", "PRE_APPROVED": "Pre-approved" },
+        "approvalModeValue": {
+          "REQUEST": "Requested",
+          "PRE_APPROVED": "Pre-approved"
+        },
         "approver": "Approver",
         "approvedAt": "Recorded",
         "stop": "Stop context",
@@ -1484,7 +1675,11 @@
         "COMPLETED": "Completed",
         "STOPPED": "Stopped"
       },
-      "feature": { "branch": "Branch", "dependsOn": "Depends on", "pullRequest": "Pull request" },
+      "feature": {
+        "branch": "Branch",
+        "dependsOn": "Depends on",
+        "pullRequest": "Pull request"
+      },
       "featureState": {
         "PENDING": "Pending",
         "RUNNING": "Running",
@@ -1589,7 +1784,7 @@
         "maxCost": "Cost cap in USD",
         "backend": "Backend",
         "agent": {
-          "label": "Agent",
+          "label": "Coding agent",
           "native": "Native",
           "claude": "Claude Code",
           "codex": "Codex",
@@ -1621,7 +1816,12 @@
         "model": "Model",
         "effortLabel": "Effort",
         "effortDefault": "Default",
-        "effort": { "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra high" },
+        "effort": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High",
+          "xhigh": "Extra high"
+        },
         "noBackend": "No online enabled runner offers a model for this agent.",
         "noPermission": "You do not have permission to create threads in this project.",
         "skills": "Enabled project skills",
@@ -1703,7 +1903,12 @@
           "total": "The images of one message must total at most 15,728,640 bytes."
         }
       },
-      "costs": {"title": "Costs", "spendingCap": "Thread spending cap", "spent": "{amount} spent so far", "spendingCapHint": "This thread's own runs stop once they have spent this much. The thread's creator can raise it."},
+      "costs": {
+        "title": "Costs",
+        "spendingCap": "Thread spending cap",
+        "spent": "{amount} spent so far",
+        "spendingCapHint": "This thread's own runs stop once they have spent this much. The thread's creator can raise it."
+      },
       "controls": {
         "endSession": "End session",
         "raiseCap": "Raise spending cap",
@@ -1803,13 +2008,46 @@
         }
       },
       "handoff": {
-        "actions": { "publish": "Publish", "plan": "Plan", "run": "Run", "discard": "Discard", "submit": "Submit" },
-        "blocked": { "nothingToPublish": "Nothing to publish", "turnRunning": "A turn is running", "handoffBusy": "A handoff is already running", "notPublished": "Publish the spec first", "sessionActive": "A thread job is active", "notPlanned": "Plan the spec first", "planNotCompleted": "The plan has not completed" },
-        "publishDialog": { "title": "Publish thread changes", "confirm": "Publish", "noPaths": "The session's own changes to the worktree are committed with this publish.", "openPr": "Push and open a draft PR", "openPrExisting": "Push to the draft PR", "openPrUnsupported": "This thread's runner cannot open a draft PR: it is outdated. Publishing only pushes the commit." , "openPrNoRunner": "This thread is not pinned to a runner, so publishing cannot open a draft PR." },
-        "planDialog": { "title": "Plan this thread" },
-        "runDialog": { "title": "Run this thread" },
-        "discardDialog": { "title": "Discard unpublished changes?", "body": "Discard the unpublished changes from this stale session?", "confirm": "Discard" },
-        "stale": { "title": "This session is stale", "body": "The repository changed since this session started." },
+        "actions": {
+          "publish": "Publish",
+          "plan": "Plan",
+          "run": "Run",
+          "discard": "Discard",
+          "submit": "Submit"
+        },
+        "blocked": {
+          "nothingToPublish": "Nothing to publish",
+          "turnRunning": "A turn is running",
+          "handoffBusy": "A handoff is already running",
+          "notPublished": "Publish the spec first",
+          "sessionActive": "A thread job is active",
+          "notPlanned": "Plan the spec first",
+          "planNotCompleted": "The plan has not completed"
+        },
+        "publishDialog": {
+          "title": "Publish thread changes",
+          "confirm": "Publish",
+          "noPaths": "The session's own changes to the worktree are committed with this publish.",
+          "openPr": "Push and open a draft PR",
+          "openPrExisting": "Push to the draft PR",
+          "openPrUnsupported": "This thread's runner cannot open a draft PR: it is outdated. Publishing only pushes the commit.",
+          "openPrNoRunner": "This thread is not pinned to a runner, so publishing cannot open a draft PR."
+        },
+        "planDialog": {
+          "title": "Plan this thread"
+        },
+        "runDialog": {
+          "title": "Run this thread"
+        },
+        "discardDialog": {
+          "title": "Discard unpublished changes?",
+          "body": "Discard the unpublished changes from this stale session?",
+          "confirm": "Discard"
+        },
+        "stale": {
+          "title": "This session is stale",
+          "body": "The repository changed since this session started."
+        },
         "marker": {
           "published": "Published {count} paths as {sha}",
           "publishFailed": "Publish failed: {reason}",
@@ -1819,7 +2057,13 @@
         },
         "markerPaths": "Paths",
         "markerIgnored": "Ignored",
-        "card": { "plan": "Plan", "run": "Run", "openJob": "Open job", "pr": "View pull request", "needsYou": "Needs you" }
+        "card": {
+          "plan": "Plan",
+          "run": "Run",
+          "openJob": "Open job",
+          "pr": "View pull request",
+          "needsYou": "Needs you"
+        }
       },
       "kodaTools": {
         "unavailable": "koda tools are unavailable on runner {runner}; this session cannot read koda data."
@@ -1897,7 +2141,12 @@
     "agentResult": {
       "title": "Agent result",
       "pending": "Agent result is pending.",
-      "status": { "completed": "Completed", "failed": "Failed", "cancelled": "Cancelled", "timeout": "Timed out" },
+      "status": {
+        "completed": "Completed",
+        "failed": "Failed",
+        "cancelled": "Cancelled",
+        "timeout": "Timed out"
+      },
       "model": "Model: {model}",
       "costUnknown": "Cost unavailable",
       "output": "Output",
@@ -1936,8 +2185,19 @@
         "evidence": "Evidence or a reason is required",
         "tooLong": "Ruling must be at most 2000 characters"
       },
-      "disposition": { "fixed": "Fixed", "waived": "Waived", "overridden": "Overridden", "confirmed": "Confirmed", "verified": "Verified" },
-      "state": { "pending": "Pending", "applied": "Applied", "skipped": "Skipped", "replaced": "Replaced" },
+      "disposition": {
+        "fixed": "Fixed",
+        "waived": "Waived",
+        "overridden": "Overridden",
+        "confirmed": "Confirmed",
+        "verified": "Verified"
+      },
+      "state": {
+        "pending": "Pending",
+        "applied": "Applied",
+        "skipped": "Skipped",
+        "replaced": "Replaced"
+      },
       "skipReason": {
         "unknown-item": "This PR has no nax item index (published before nax 0.91.2); re-run to republish",
         "stale-key": "Item key is stale",
@@ -2009,18 +2269,38 @@
       "manageKeys": "Provider keys",
       "empty": "No runners enrolled",
       "loadFailed": "Could not load the credential board",
-      "tabs": { "grid": "Credentials", "profiles": "Profiles" },
+      "tabs": {
+        "grid": "Credentials",
+        "profiles": "Profiles"
+      },
       "grid": {
-        "provider": "Provider", "unreadable": "Capabilities unreadable", "expires": "until {date}", "renew": "Renew the login on {runner}",
-        "lastReported": "Last reported", "neverReported": "Never reported", "asReported": "As reported",
-        "koda": "Koda keys", "vaultOff": "Vault off"
+        "provider": "Provider",
+        "unreadable": "Capabilities unreadable",
+        "expires": "until {date}",
+        "renew": "Renew the login on {runner}",
+        "lastReported": "Last reported",
+        "neverReported": "Never reported",
+        "asReported": "As reported",
+        "koda": "Koda keys",
+        "vaultOff": "Vault off"
       },
       "state": {
-        "ok": "OK", "expiring": "Expiring", "expired": "Expired", "unavailable": "Unavailable", "missing": "Missing", "unknown": "Unknown"
+        "ok": "OK",
+        "expiring": "Expiring",
+        "expired": "Expired",
+        "unavailable": "Unavailable",
+        "missing": "Missing",
+        "unknown": "Unknown"
       },
       "profiles": {
-        "profile": "Profile", "needs": "Needs", "needsValue": "{protocol} · {providers}", "sandbox": "sandbox",
-        "differs": "differs by runner", "ready": "Ready", "absent": "Not installed", "unknown": "Unknown"
+        "profile": "Profile",
+        "needs": "Needs",
+        "needsValue": "{protocol} · {providers}",
+        "sandbox": "sandbox",
+        "differs": "differs by runner",
+        "ready": "Ready",
+        "absent": "Not installed",
+        "unknown": "Unknown"
       }
     },
     "providerKeys": {
@@ -2050,9 +2330,16 @@
       "pending": "Approval is pending; the key list has not changed.",
       "deleteConfirm": "Delete the provider key for {provider}?",
       "deleteConfirmBody": "The stored key is removed and cannot be recovered.",
-      "state": { "enabled": "Enabled", "disabled": "Disabled" },
+      "state": {
+        "enabled": "Enabled",
+        "disabled": "Disabled"
+      },
       "table": {
-        "provider": "Provider", "name": "Name", "last4": "Last 4", "fingerprint": "Fingerprint", "state": "State"
+        "provider": "Provider",
+        "name": "Name",
+        "last4": "Last 4",
+        "fingerprint": "Fingerprint",
+        "state": "State"
       },
       "form": {
         "providerId": "Provider id",
@@ -2066,8 +2353,17 @@
         "saving": "Saving...",
         "writeOnly": "The key is stored encrypted and never shown again."
       },
-      "actions": { "rotate": "Rotate", "enable": "Enable", "disable": "Disable", "delete": "Delete" },
-      "pager": { "info": "Page {current} · {total} keys", "prev": "Previous page", "next": "Next page" },
+      "actions": {
+        "rotate": "Rotate",
+        "enable": "Enable",
+        "disable": "Disable",
+        "delete": "Delete"
+      },
+      "pager": {
+        "info": "Page {current} · {total} keys",
+        "prev": "Previous page",
+        "next": "Next page"
+      },
       "validation": {
         "invalid": "Check the provider key fields.",
         "repoRequired": "Choose a repository.",
@@ -2419,10 +2715,26 @@
       "title": "Approvals",
       "subtitleProject": "Decisions this project's fleet is waiting on.",
       "subtitleAdmin": "Every fleet decision, including fleet-wide and runner budgets.",
-      "tabs": { "pending": "Pending", "all": "All" },
-      "filters": { "type": "Type", "allTypes": "All types" },
-      "type": { "budget_override_required": "Budget override", "nax_bash_escalate": "Shell command", "assistant_action": "Assistant action" },
-      "status": { "pending": "Pending", "approved": "Approved", "rejected": "Rejected", "expired": "Expired", "cancelled": "Cancelled" },
+      "tabs": {
+        "pending": "Pending",
+        "all": "All"
+      },
+      "filters": {
+        "type": "Type",
+        "allTypes": "All types"
+      },
+      "type": {
+        "budget_override_required": "Budget override",
+        "nax_bash_escalate": "Shell command",
+        "assistant_action": "Assistant action"
+      },
+      "status": {
+        "pending": "Pending",
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "expired": "Expired",
+        "cancelled": "Cancelled"
+      },
       "decision": {
         "allow": "Allowed once",
         "allow_for_job": "Allowed for this job",
@@ -2447,7 +2759,10 @@
         "bashCommand": "Run {command} ({stage})",
         "assistant": "The assistant asks to run {tool}"
       },
-      "empty": { "pending": "Nothing is waiting for a decision.", "all": "No approvals yet." },
+      "empty": {
+        "pending": "Nothing is waiting for a decision.",
+        "all": "No approvals yet."
+      },
       "linked": "Linked approval",
       "more": "Showing the first {n} pending approvals.",
       "noProject": "Fleet-wide",
@@ -2534,7 +2849,10 @@
         "failed": "The runner did not deliver the answer to nax ({detail}). nax denies a command it gets no answer for.",
         "waiting": "Not confirmed by the runner yet."
       },
-      "badge": { "label": "{count} approvals waiting", "waiting": "{count} waiting" },
+      "badge": {
+        "label": "{count} approvals waiting",
+        "waiting": "{count} waiting"
+      },
       "notifications": {
         "title": "Approval waiting",
         "job": "Job {job}",
@@ -2564,7 +2882,20 @@
       "title": "Repos",
       "subtitle": "Repositories koda can clone and push for fleet jobs.",
       "project": {
-        "title": "Repositories", "add": "Add repository", "askAdmin": "Ask an admin to add a repository.", "empty": "No repositories in this project yet.", "noPermission": "You do not have permission to view this project's repositories.", "more": "Repositories are listed 100 at a time.", "loadMore": "Load more", "loadMoreFailed": "Could not load more repositories.", "repository": "Repository", "defaultBranch": "Default branch", "autoReview": "Auto review", "on": "On", "off": "Off", "dispatch": "Dispatch"
+        "title": "Repositories",
+        "add": "Add repository",
+        "askAdmin": "Ask an admin to add a repository.",
+        "empty": "No repositories in this project yet.",
+        "noPermission": "You do not have permission to view this project's repositories.",
+        "more": "Repositories are listed 100 at a time.",
+        "loadMore": "Load more",
+        "loadMoreFailed": "Could not load more repositories.",
+        "repository": "Repository",
+        "defaultBranch": "Default branch",
+        "autoReview": "Auto review",
+        "on": "On",
+        "off": "Off",
+        "dispatch": "Dispatch"
       },
       "empty": "No repos registered.",
       "deleteConfirm": "Unregister {repo}?",
@@ -2578,11 +2909,54 @@
         "reachability": "Reachability"
       },
       "reviewTiming": {
-        "title": "Review timing", "every": "Every", "instant": "Instant", "minutes": "minutes", "backup": "Repos still check every {minutes} minutes as a backup.", "githubUrl": "GitHub webhook URL", "copyUrl": "Copy URL", "urlCopied": "Webhook URL copied.", "githubEvents": "Content type: application/json; events: Pull requests", "githubSecret": "Set GITHUB_APP_WEBHOOK_SECRET to receive GitHub events", "publicUrl": "Instant needs a public webhook URL (FLEET_WEBHOOK_PUBLIC_URL, including /api)", "label": "Timing", "followDefault": "Follow default ({trigger})", "everyMinutes": "Every {minutes} minutes", "instantLabel": "Instant", "intervalMinutes": "Interval in minutes", "intervalInvalid": "Enter a whole number from 1 to 1440.", "publicUrlUnavailable": "Set the public webhook URL in the instance review timing settings.", "createSecret": "Create secret", "regenerateSecret": "Regenerate secret", "copySecret": "Copy secret", "secretInstructions": "Paste into GitLab > Settings > Webhooks > Secret token; select Merge request events.", "pendingSecret": "Secret setup is waiting for approval. No secret has been created yet.", "save": "Save", "saving": "Saving…", "saved": "Review timing saved.", "pending": "Approval is pending; the saved default has not changed.", "validation": "Enter a whole number from 1 to 1440."
+        "title": "Review timing",
+        "every": "Every",
+        "instant": "Instant",
+        "minutes": "minutes",
+        "backup": "Repos still check every {minutes} minutes as a backup.",
+        "githubUrl": "GitHub webhook URL",
+        "copyUrl": "Copy URL",
+        "urlCopied": "Webhook URL copied.",
+        "githubEvents": "Content type: application/json; events: Pull requests",
+        "githubSecret": "Set GITHUB_APP_WEBHOOK_SECRET to receive GitHub events",
+        "publicUrl": "Instant needs a public webhook URL (FLEET_WEBHOOK_PUBLIC_URL, including /api)",
+        "label": "Timing",
+        "followDefault": "Follow default ({trigger})",
+        "everyMinutes": "Every {minutes} minutes",
+        "instantLabel": "Instant",
+        "intervalMinutes": "Interval in minutes",
+        "intervalInvalid": "Enter a whole number from 1 to 1440.",
+        "publicUrlUnavailable": "Set the public webhook URL in the instance review timing settings.",
+        "createSecret": "Create secret",
+        "regenerateSecret": "Regenerate secret",
+        "copySecret": "Copy secret",
+        "secretInstructions": "Paste into GitLab > Settings > Webhooks > Secret token; select Merge request events.",
+        "pendingSecret": "Secret setup is waiting for approval. No secret has been created yet.",
+        "save": "Save",
+        "saving": "Saving…",
+        "saved": "Review timing saved.",
+        "pending": "Approval is pending; the saved default has not changed.",
+        "validation": "Enter a whole number from 1 to 1440."
       },
       "autoReview": {
-        "timing": { "label": "Timing", "followDefault": "Follow default ({trigger}, {minutes} minutes)", "interval": "Every {minutes} minutes", "instant": "Instant", "effective": "Effective trigger: {trigger}" },
-        "heading": "Automation", "label": "Auto-review", "toggle": "Enable automatic reviews", "edit": "Edit", "title": "Auto-review settings", "profiles": "Profiles (comma-separated)", "maxCost": "Maximum cost (USD)", "save": "Save", "pending": "Approval is pending; the saved setting has not changed.", "profilesInvalid": "Use at most 8 profiles, each no longer than 64 characters.", "maxCostInvalid": "Enter a cost from 0.0001 to 10000 with at most 4 decimal places."
+        "timing": {
+          "label": "Timing",
+          "followDefault": "Follow default ({trigger}, {minutes} minutes)",
+          "interval": "Every {minutes} minutes",
+          "instant": "Instant",
+          "effective": "Effective trigger: {trigger}"
+        },
+        "heading": "Automation",
+        "label": "Auto-review",
+        "toggle": "Enable automatic reviews",
+        "edit": "Edit",
+        "title": "Auto-review settings",
+        "profiles": "Profiles (comma-separated)",
+        "maxCost": "Maximum cost (USD)",
+        "save": "Save",
+        "pending": "Approval is pending; the saved setting has not changed.",
+        "profilesInvalid": "Use at most 8 profiles, each no longer than 64 characters.",
+        "maxCostInvalid": "Enter a cost from 0.0001 to 10000 with at most 4 decimal places."
       },
       "fixUnprotected": {
         "label": "Fix on unprotected branch",
@@ -2604,7 +2978,20 @@
         "hint": "Allow FIX jobs to run checks detected from package scripts when no nax check configuration is present."
       },
       "ruleOverride": {
-        "open": "Rules override ({files})", "openEmpty": "Configure rule override", "title": "Repository rule override", "path": "Rule file path", "content": "Rule file content", "remove": "Remove file", "addFile": "Add file", "rulesMode": "Rules mode", "context": "Project context", "contextMode": "Context mode", "save": "Save", "clear": "Clear", "close": "Close", "pending": "Approval is pending; the saved override has not changed."
+        "open": "Rules override ({files})",
+        "openEmpty": "Configure rule override",
+        "title": "Repository rule override",
+        "path": "Rule file path",
+        "content": "Rule file content",
+        "remove": "Remove file",
+        "addFile": "Add file",
+        "rulesMode": "Rules mode",
+        "context": "Project context",
+        "contextMode": "Context mode",
+        "save": "Save",
+        "clear": "Clear",
+        "close": "Close",
+        "pending": "Approval is pending; the saved override has not changed."
       },
       "reach": {
         "checking": "Checking…",
@@ -2672,7 +3059,11 @@
         "humanBadge": "Human account",
         "none": "No tokens stored",
         "rotate": "Rotate tokens",
-        "status": { "ok": "OK", "invalid": "Invalid", "expiring": "Expiring" },
+        "status": {
+          "ok": "OK",
+          "invalid": "Invalid",
+          "expiring": "Expiring"
+        },
         "dialog": {
           "title": "Rotate GitLab tokens",
           "hint": "Replace the stored read or write token. Only the fields you fill in change, and tokens are never shown again.",
@@ -2686,7 +3077,9 @@
       }
     },
     "jobs": {
-      "ruleOverride": { "summary": "Assigned repository rule override: {files} files, {mode} rules, context {context}, SHA-256 {sha256}. This records what was assigned, not proof the runner applied it." },
+      "ruleOverride": {
+        "summary": "Assigned repository rule override: {files} files, {mode} rules, context {context}, SHA-256 {sha256}. This records what was assigned, not proof the runner applied it."
+      },
       "title": "Fleet jobs",
       "subtitle": "nax runs and plans dispatched to fleet runners",
       "dispatch": "Dispatch",
@@ -2696,7 +3089,11 @@
       "approvals": "Approvals",
       "configFeature": "nax config",
       "threadFeature": "Thread",
-      "approvalsSection": { "title": "Approvals", "empty": "No shell command asks yet.", "open": "Open" },
+      "approvalsSection": {
+        "title": "Approvals",
+        "empty": "No shell command asks yet.",
+        "open": "Open"
+      },
       "needsApproval": "Needs approval ({count})",
       "empty": "No fleet jobs yet",
       "emptyRepos": "View project repositories",
@@ -2889,11 +3286,26 @@
     "logs": {
       "title": "Logs",
       "back": "Back to job",
-      "streams": { "run": "Run log", "stdout": "stdout", "stderr": "stderr" },
+      "streams": {
+        "run": "Run log",
+        "stdout": "stdout",
+        "stderr": "stderr"
+      },
       "attempt": "Attempt",
       "attemptOption": "Attempt {epoch}",
-      "filters": { "level": "Minimum level", "anyLevel": "Any level", "story": "Story", "stage": "Stage", "role": "Role", "text": "Text", "clear": "Clear filters" },
-      "tags": { "unparsed": "unparsed", "cut": "line cut" },
+      "filters": {
+        "level": "Minimum level",
+        "anyLevel": "Any level",
+        "story": "Story",
+        "stage": "Stage",
+        "role": "Role",
+        "text": "Text",
+        "clear": "Clear filters"
+      },
+      "tags": {
+        "unparsed": "unparsed",
+        "cut": "line cut"
+      },
       "empty": "No log lines yet",
       "notReceived": "No log was received from the runner.",
       "waiting": "Waiting for the runner to send log lines.",
@@ -2902,7 +3314,11 @@
       "loadMore": "Load more",
       "jumpToLatest": "Jump to latest",
       "following": "Following",
-      "searching": { "forward": "Searched up to {scanned} of {size}", "backward": "Searched back to {scanned} of {size}", "keep": "Keep searching" },
+      "searching": {
+        "forward": "Searched up to {scanned} of {size}",
+        "backward": "Searched back to {scanned} of {size}",
+        "keep": "Keep searching"
+      },
       "rateLimited": "Rate limited, retrying",
       "download": "Download",
       "notice": {
@@ -3253,10 +3669,26 @@
     },
     "config": {
       "title": "nax config",
-      "repos": { "title": "Repos", "open": "nax config" },
-      "tree": { "label": "nax files" },
-      "group": { "rules": "Rules", "context": "Context", "config": "Config", "profiles": "Profiles", "constitution": "Constitution" },
-      "status": { "unchanged": "Unchanged", "modified": "Modified", "new": "New", "deleted": "Deleted" },
+      "repos": {
+        "title": "Repos",
+        "open": "nax config"
+      },
+      "tree": {
+        "label": "nax files"
+      },
+      "group": {
+        "rules": "Rules",
+        "context": "Context",
+        "config": "Config",
+        "profiles": "Profiles",
+        "constitution": "Constitution"
+      },
+      "status": {
+        "unchanged": "Unchanged",
+        "modified": "Modified",
+        "new": "New",
+        "deleted": "Deleted"
+      },
       "editor": {
         "tooLarge": "This file is too large or not text, so it is shown read-only and cannot be edited here.",
         "jsonError": "Invalid JSON: {error}"
@@ -3315,7 +3747,11 @@
         "conflict": "changed upstream; review it and mark it resolved"
       },
       "panel": {
-        "mode": { "edit": "Config edit", "regenerate": "Regenerate agent files", "drift": "Drift check" },
+        "mode": {
+          "edit": "Config edit",
+          "regenerate": "Regenerate agent files",
+          "drift": "Drift check"
+        },
         "outcome": {
           "ok": "PR opened",
           "no_changes": "No changes (the files already match)",
@@ -3326,7 +3762,11 @@
           "pr_failed": "Branch pushed, but the PR could not be opened (open it by hand)",
           "timeout": "Timed out"
         },
-        "files": { "ok": "Committed", "conflict": "Changed upstream since you loaded them", "drift": "Generated files that would change" },
+        "files": {
+          "ok": "Committed",
+          "conflict": "Changed upstream since you loaded them",
+          "drift": "Generated files that would change"
+        },
         "edited": "Edited files",
         "pending": "No result yet",
         "noDrift": "The generated agent files are in sync with the context.",
@@ -3389,7 +3829,9 @@
     }
   },
   "notifications": {
-    "mentions": { "pickerLabel": "Mention a project member" },
+    "mentions": {
+      "pickerLabel": "Mention a project member"
+    },
     "title": "Notifications",
     "subtitle": "Tickets you follow and fleet work that needs you.",
     "empty": "You're all caught up.",
@@ -3400,8 +3842,14 @@
     "settings": "Notification settings",
     "prev": "Previous",
     "next": "Next",
-    "filter": { "all": "All", "unread": "Unread" },
-    "bell": { "label": "Notifications, {count} unread", "title": "Notifications" },
+    "filter": {
+      "all": "All",
+      "unread": "Unread"
+    },
+    "bell": {
+      "label": "Notifications, {count} unread",
+      "title": "Notifications"
+    },
     "browser": {
       "title": "Browser notifications",
       "approvals": "Show a browser notification when an approval is waiting for me",
@@ -3428,11 +3876,26 @@
       "flow_questions": "Flow {feature} needs {count} answer(s)"
     },
     "categories": {
-      "ASSIGNED": { "label": "Assigned to me", "description": "A ticket is assigned to you." },
-      "MENTIONED": { "label": "Mentions", "description": "Someone mentions you in a ticket or comment." },
-      "WATCHED_ACTIVITY": { "label": "Watched tickets", "description": "Comments and status changes on tickets you watch." },
-      "FLEET_NEEDS_YOU": { "label": "Fleet needs you", "description": "Your fleet jobs finish badly or open a PR; approval asks (admins)." },
-      "FLEET_HEALTH": { "label": "Fleet health", "description": "Budget alerts, offline runners and expiring credentials (admins)." }
+      "ASSIGNED": {
+        "label": "Assigned to me",
+        "description": "A ticket is assigned to you."
+      },
+      "MENTIONED": {
+        "label": "Mentions",
+        "description": "Someone mentions you in a ticket or comment."
+      },
+      "WATCHED_ACTIVITY": {
+        "label": "Watched tickets",
+        "description": "Comments and status changes on tickets you watch."
+      },
+      "FLEET_NEEDS_YOU": {
+        "label": "Fleet needs you",
+        "description": "Your fleet jobs finish badly or open a PR; approval asks (admins)."
+      },
+      "FLEET_HEALTH": {
+        "label": "Fleet health",
+        "description": "Budget alerts, offline runners and expiring credentials (admins)."
+      }
     },
     "preferences": {
       "title": "Notification settings",
@@ -3515,7 +3978,10 @@
     "panel": {
       "input": "Frozen input",
       "rawInput": "Raw JSON",
-      "decision": { "approve": "Approved", "reject": "Rejected" },
+      "decision": {
+        "approve": "Approved",
+        "reject": "Rejected"
+      },
       "decisions": "Decision history",
       "comment": "Comment",
       "commentPlaceholder": "Optional comment or reason",
@@ -3602,8 +4068,16 @@
       "title": "Approvals",
       "subtitle": "Requests waiting on a decision, and the history of decided ones.",
       "subtitleProject": "Requests this project is waiting on, and the history of decided ones.",
-      "tabs": { "pending": "Pending", "all": "All" },
-      "row": { "requester": "Requester", "project": "Project", "expiresIn": "Time left", "requested": "Requested" },
+      "tabs": {
+        "pending": "Pending",
+        "all": "All"
+      },
+      "row": {
+        "requester": "Requester",
+        "project": "Project",
+        "expiresIn": "Time left",
+        "requested": "Requested"
+      },
       "status": {
         "pending": "Pending",
         "approved": "Approved",
@@ -3613,19 +4087,28 @@
         "executed": "Executed",
         "failed": "Failed"
       },
-      "pager": { "prev": "Previous", "next": "Next" },
+      "pager": {
+        "prev": "Previous",
+        "next": "Next"
+      },
       "noProject": "No project",
       "linked": "Not on this page. Opened from the link you followed.",
       "forbidden": "You do not have permission to see these approvals.",
       "loadFailed": "Could not load approvals.",
       "stale": "Could not refresh approvals. Showing the last loaded list.",
-      "empty": { "pending": "Nothing is waiting for a decision.", "all": "No approvals yet." }
+      "empty": {
+        "pending": "Nothing is waiting for a decision.",
+        "all": "No approvals yet."
+      }
     },
     "policies": {
       "title": "Approval policies",
       "tableRegion": "Approval policies",
       "subtitle": "Which actions wait for a decision, and who may give it.",
-      "project": { "title": "Project approval policies", "inherited": "Inherited" },
+      "project": {
+        "title": "Project approval policies",
+        "inherited": "Inherited"
+      },
       "create": "New policy",
       "forbidden": "You do not have permission to manage approval policies.",
       "loadFailed": "Could not load approval policies.",
@@ -3636,9 +4119,22 @@
         "agent": "An agent approves",
         "human": "A human approves"
       },
-      "scope": { "global": "Global", "project": "Project", "any": "Any" },
-      "risk": { "low": "Low", "medium": "Medium", "high": "High", "critical": "Critical" },
-      "principal": { "USER": "User", "AGENT": "Agent", "ASSISTANT": "Assistant" },
+      "scope": {
+        "global": "Global",
+        "project": "Project",
+        "any": "Any"
+      },
+      "risk": {
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "critical": "Critical"
+      },
+      "principal": {
+        "USER": "User",
+        "AGENT": "Agent",
+        "ASSISTANT": "Assistant"
+      },
       "subject": {
         "all": "Everyone",
         "type": "Every {type}",
@@ -3682,7 +4178,11 @@
         "pattern": "Permission pattern",
         "patternHint": "An exact key such as label.create, or a prefix such as label.* covering every key under it.",
         "subject": "Applies to",
-        "subjectKind": { "all": "Everyone", "type": "A principal type", "role": "A role" },
+        "subjectKind": {
+          "all": "Everyone",
+          "type": "A principal type",
+          "role": "A role"
+        },
         "principalType": "Principal type",
         "role": "Role",
         "chooseRole": "Choose a role",
@@ -3721,7 +4221,9 @@
       "title": "Koda is unavailable",
       "body": "We could not verify your session. Please try again."
     },
-    "generic": { "title": "Something went wrong ({statusCode})" },
+    "generic": {
+      "title": "Something went wrong ({statusCode})"
+    },
     "retry": "Try again",
     "home": "Go to home"
   }

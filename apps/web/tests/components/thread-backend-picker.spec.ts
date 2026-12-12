@@ -238,8 +238,8 @@ describe('BackendPicker (US-005 AC9-AC10, still pinned)', () => {
   test('the agent select labels itself from the shared i18n key', () => {
     const app = mountPicker({ agents: [choice('native', { models: ['m1'] })], agent: 'native', model: 'm1', effort: '' })
 
-    expect(enI18n().t('fleet.threads.new.agent.label')).toBe('Agent')
-    expect(app.text()).toContain('Agent')
+    expect(enI18n().t('fleet.threads.new.agent.label')).toBe('Coding agent')
+    expect(app.text()).toContain('Coding agent')
     app.unmount()
   })
 })
