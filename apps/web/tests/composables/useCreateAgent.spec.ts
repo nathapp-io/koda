@@ -48,13 +48,38 @@ describe('useCreateAgent', () => {
     expect(post).toHaveBeenCalledTimes(1)
   })
 
-  test('AC-4: posts grants sequentially in input order with the created agent id', async () => {
-    const post = jest.fn(async () => account)
+  test('AC-4: waits for each grant before starting the next, in input order', async () => {
+    let resolveFirst!: (value: unknown) => void
+    const firstAnswer = new Promise<unknown>((resolve) => { resolveFirst = resolve })
+    let markFirstStarted!: () => void
+    const firstStarted = new Promise<void>((resolve) => { markFirstStarted = resolve })
+    let markSecondStarted!: () => void
+    const secondStarted = new Promise<void>((resolve) => { markSecondStarted = resolve })
+    const post = jest.fn(async (path: unknown, body?: unknown) => {
+      if (path === '/agents') return account
+      const projectId = (body as { projectId: string }).projectId
+      if (projectId === 'P1') {
+        markFirstStarted()
+        return firstAnswer
+      }
+      markSecondStarted()
+      return { id: 'b2' }
+    })
     install(post)
     const { useCreateAgent } = await fresh()
-    await useCreateAgent().create(input)
+    const creation = useCreateAgent().create(input)
+
+    await firstStarted
+    expect(post).toHaveBeenCalledTimes(2)
     expect(post).toHaveBeenNthCalledWith(2, '/role-bindings', { principalType: 'AGENT', principalId: 'a1', roleKey: 'developer', projectId: 'P1' })
+
+    resolveFirst({ id: 'b1' })
+    await secondStarted
+    expect(post).toHaveBeenCalledTimes(3)
     expect(post).toHaveBeenNthCalledWith(3, '/role-bindings', { principalType: 'AGENT', principalId: 'a1', roleKey: 'developer', projectId: 'P2' })
+    await expect(creation).resolves.toEqual({ kind: 'created', apiKey: 'k', agent, grants: [
+      { projectId: 'P1', kind: 'bound' }, { projectId: 'P2', kind: 'bound' },
+    ] })
   })
 
   test('AC-5: continues to later grants after a rejection', async () => {
