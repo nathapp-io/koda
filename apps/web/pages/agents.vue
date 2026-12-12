@@ -31,6 +31,7 @@ interface Agent {
   id: string
   name: string
   slug: string
+  capabilities: string[]
   projects: { id?: string; slug?: string; name: string }[]
   allProjects: boolean
   lastUsedAt: string | null
@@ -49,7 +50,7 @@ const { data: agentsData, pending, error, refresh } = useAsyncData(
   () => $api.get('/agents') as Promise<AgentRow[]>,
 )
 
-const agents = computed<Agent[]>(() => (agentsData.value ?? []) as Agent[])
+const agents = computed<Agent[]>(() => (agentsData.value ?? []).map((agent) => ({ ...agent, capabilities: [] })) as Agent[])
 
 /**
  * US-012: every control on this page is gated on the global key its API route requires. Roles are

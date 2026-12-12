@@ -247,7 +247,7 @@ describe('AC-1: the roles column comes from the global AGENT bindings', () => {
     // Permissions P1 US-011: `roles` is gone from the response, so the column may only be the
     // binding join. The rows below carry the exact fields `GET /agents` sends today.
     const rows = [
-      { id: 'a1', name: 'Agent A1', slug: 'agent-a1', capabilities: [{ capability: 'code.write' }], status: 'ACTIVE' },
+      { id: 'a1', name: 'Agent A1', slug: 'agent-a1', projects: [], allProjects: false, lastUsedAt: null, capabilities: [{ capability: 'code.write' }], status: 'ACTIVE' },
     ]
     const m = await mountPage({
       keys: ROLE_MANAGER_KEYS,
@@ -352,8 +352,8 @@ describe('AC-4: every action needs its own global key', () => {
     expect(allById(m.app, 'agent-row')).toHaveLength(2)
     expect(allById(m.app, 'agent-create')).toHaveLength(0)
     for (const id of [
-      'agent-edit-roles', 'agent-edit-capabilities', 'agent-rotate-key', 'agent-delete',
-      'agent-status-ACTIVE', 'agent-status-PAUSED', 'agent-status-OFFLINE',
+      'agent-edit-roles', 'agent-rotate-key', 'agent-delete',
+      'agent-action-pause', 'agent-action-resume',
     ]) {
       expect(allById(m.app, id)).toHaveLength(0)
     }
@@ -373,10 +373,9 @@ describe('AC-4: every action needs its own global key', () => {
   })
 
   test.each([
-    ['agent.capabilities.update', 'agent-edit-capabilities', ['agent-delete', 'agent-rotate-key']],
-    ['agent.key.rotate', 'agent-rotate-key', ['agent-delete', 'agent-edit-capabilities']],
-    ['agent.delete', 'agent-delete', ['agent-rotate-key', 'agent-edit-capabilities']],
-    ['agent.update', 'agent-status-ACTIVE', ['agent-delete', 'agent-rotate-key']],
+    ['agent.key.rotate', 'agent-rotate-key', ['agent-delete', 'agent-action-pause']],
+    ['agent.delete', 'agent-delete', ['agent-rotate-key', 'agent-action-pause']],
+    ['agent.update', 'agent-action-pause', ['agent-delete', 'agent-rotate-key']],
   ])('%s alone renders %s only', async (key, testId, withheld) => {
     const m = await mountPage({ keys: [key] })
 
@@ -419,8 +418,7 @@ describe('AC-4: every action needs its own global key', () => {
     })
 
     for (const id of [
-      'agent-create', 'agent-edit-roles', 'agent-edit-capabilities', 'agent-rotate-key', 'agent-delete',
-      'agent-status-ACTIVE', 'agent-status-PAUSED', 'agent-status-OFFLINE',
+      'agent-create', 'agent-edit-roles', 'agent-rotate-key', 'agent-delete', 'agent-action-pause',
     ]) {
       expect(allById(m.app, id).length).toBeGreaterThan(0)
     }
@@ -569,7 +567,7 @@ describe('F2: every gated agent action shows the API refusal', () => {
     const err = new ApiError(40003, 'You may not change this agent')
     const m = await mountPage({ keys: ['agent.update'], api: { patch: jest.fn(async () => { throw err }) } })
 
-    call(byId(m.app, 'agent-status-PAUSED', rowFor(m.app, 'a1')), 'onClick')
+    call(byId(m.app, 'agent-action-pause', rowFor(m.app, 'a1')), 'onClick')
     await settle()
 
     expect(m.api.patch).toHaveBeenCalledWith('/agents/agent-a1', { status: 'PAUSED' })

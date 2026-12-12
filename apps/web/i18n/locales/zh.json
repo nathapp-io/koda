@@ -937,7 +937,6 @@
     "allProjects": "所有项目",
     "noProjects": "无项目",
     "neverUsed": "从未使用",
-    "actions": {"menuFor": "{name} 的操作", "pause": "暂停", "resume": "恢复"},
     "project": {
       "empty": "该项目暂无代理。",
       "openTickets": "未完成工单:{count}",
@@ -1027,6 +1026,9 @@
     },
     "actions": {
       "menu": "操作",
+      "menuFor": "{name} 的操作",
+      "pause": "暂停",
+      "resume": "恢复",
       "editRoles": "编辑角色",
       "editCapabilities": "编辑能力",
       "rotateKey": "轮换密钥",

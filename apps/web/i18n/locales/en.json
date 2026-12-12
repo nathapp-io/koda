@@ -937,7 +937,6 @@
     "allProjects": "All projects",
     "noProjects": "No projects",
     "neverUsed": "Never",
-    "actions": {"menuFor": "Actions for {name}", "pause": "Pause", "resume": "Resume"},
     "project": {
       "empty": "No agents on this project yet.",
       "openTickets": "Open tickets: {count}",
@@ -1042,6 +1041,9 @@
     },
     "actions": {
       "menu": "Actions",
+      "menuFor": "Actions for {name}",
+      "pause": "Pause",
+      "resume": "Resume",
       "editRoles": "Edit Roles",
       "editCapabilities": "Edit Capabilities",
       "rotateKey": "Rotate Key",
