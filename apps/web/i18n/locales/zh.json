@@ -2263,6 +2263,15 @@
       "gitlab_read_token_no_access": "该 GitLab 读取令牌无法读取此仓库",
       "gitlab_project_mismatch": "该 GitLab 令牌属于另一个项目"
     },
+    "modelAccess": {
+      "title": "模型访问",
+      "subtitle": "任务优先使用运行器自身的登录。存储在 koda 中的密钥会在已启用密钥库的运行器上补充使用。",
+      "tabs": {
+        "access": "访问",
+        "keys": "已存储密钥"
+      },
+      "vaultOff": "目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。"
+    },
     "credentials": {
       "source": {
         "runner": "运行器登录",

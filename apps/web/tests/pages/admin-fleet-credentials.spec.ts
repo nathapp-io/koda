@@ -7,7 +7,7 @@ import * as apiModule from '../../composables/useApi'
 import { ApiError } from '../../composables/useApi'
 import type { CredentialBoard } from '~/lib/fleet-credential-board'
 
-const page = webFile('pages', 'admin', 'fleet', 'credentials.vue')
+const page = webFile('pages', 'admin', 'fleet', 'model-access.vue')
 const BOARD: CredentialBoard = {
   generatedAt: '2026-10-07T00:00:00.000Z', warnDays: 7,
   kodaKeys: [],
@@ -20,7 +20,7 @@ type Get = jest.Mock<(path: string) => Promise<unknown>>
 
 function mountPage(get: Get) {
   const app = mountSfc(page, {
-    components: uiStubs,
+    components: { ...uiStubs, FleetCredentialsStoredKeys: { setup: () => () => Vue.h('x-stored-keys-stub') } },
     fleetComponents: ['FleetCredentialsCredentialGrid', 'FleetCredentialsProfileInventory'],
     alias: { '~/composables/useApi': apiModule },
     globals: {
@@ -28,6 +28,8 @@ function mountPage(get: Get) {
       useI18n: () => enI18n(),
       useApi: () => ({ $api: { get } }),
       definePageMeta: () => undefined,
+      useRoute: () => ({ query: {} }),
+      useRouter: () => ({ replace: jest.fn(async () => undefined) }),
     },
   })
   const settle = async (): Promise<void> => {
@@ -45,10 +47,11 @@ describe('admin credential board page (S3 §6)', () => {
     const p = mountPage(get)
     await p.settle()
     expect(get.mock.calls.map(([path]) => path)).toEqual(['/fleet/credential-board'])
-    expect(p.app.find('[data-stub="page-header"]')[0].props.title).toBe('Credential board')
+    expect(p.app.find('[data-stub="page-header"]')[0].props.title).toBe('Model access')
     expect(p.byId('fleet-credentials-grid')).toHaveLength(1)
     expect(p.byId('fleet-credentials-profiles')).toHaveLength(1)
     expect(p.byId('fleet-credentials-tab-grid')).toHaveLength(1)
+    expect(p.byId('model-access-tab-keys')).toHaveLength(1)
     expect(p.byId('fleet-credentials-tab-profiles')).toHaveLength(1)
   })
 
