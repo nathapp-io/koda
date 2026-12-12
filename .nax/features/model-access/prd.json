@@ -1,0 +1,735 @@
+{
+  "project": "koda",
+  "feature": "model-access",
+  "branchName": "feat/model-access",
+  "createdAt": "2026-12-12T08:37:29.191Z",
+  "updatedAt": "2026-12-12T08:37:29.191Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Build the pure model-provider availability projection",
+      "description": "**Goal** — Add the pure model-provider inventory and availability builder in the API.\n\n**Motivation** — A job's model login comes from one of two sources and the UI explains neither.\n\n**Approach** — Terms:\n- **Usable runner**: a runner that is `enabled`, online (`isRunnerOnline(lastSeenAt, now, runnerOfflineSec)`) and whose stored capabilities parse (`readCapabilities(raw) !== null`).\n- **Tool provider**: a provider id that starts with `mcp-`, or is one of `THREAD_WEB_SEARCH_BACKENDS` (`'tavily' | 'brave' | 'exa' | 'searxng'`, `apps/api/src/fleet/common/thread-jobs.ts`). Every other provider id is a **model provider**.\n- **Vault on**: the runner's capabilities carry `providerVault: true`.\n\n`BoardRunner` is the existing input type of `buildCredentialBoard` (`{ id, name, enabled, online, lastSeenAt, capabilities: RunnerCapabilities | null }`). `buildModelProviders` computes, in this order:\n\n1. **Known providers**: the union of (a) every `credentials[].providerId` and every `profiles[*].providers` entry of every runner whose `capabilities` is not null, whatever its `enabled` or `online`, and (b) every id in `kodaProviders`; tool providers are dropped; the rest are sorted by code unit (the board's `byCodeUnit`) with no duplicates.\n2. **Usable runners**: runners with `enabled === true`, `online === true` and `capabilities !== null`.\n3. Per known provider: `runnerLogin` is true when some usable runner has a credential with that `providerId` and `available === true`, whatever `stored.expired` says (placement does the same: nax refreshes an expired access token itself, `placement-rules.ts` \"available deliberately ignores access-token expiry\"); `kodaKey` is `kodaProviders.has(providerId)`.\n4. `vaultRunners`: the number of usable runners whose `capabilities.providerVault === true`.\n5. `modelAvailable`: true when some provider has `runnerLogin`, or has `kodaKey` while `vaultRunners > 0`.\n\n**Scope** — In: `apps/api/src/fleet/dashboard/model-providers.ts` and its co-located pure unit spec. Out: service I/O, guards, DTOs and module wiring (US-002); web presentation (US-003 onward); changing runner key resolution. A runner's stored capabilities that do not parse contribute no provider and are not usable.\n\n**Interface** —\n```typescript\nimport type { BoardRunner } from './credential-board';\n\nexport interface ModelProviderRow { providerId: string; runnerLogin: boolean; kodaKey: boolean }\nexport interface ModelProviders { providers: ModelProviderRow[]; vaultRunners: number; modelAvailable: boolean }\n\nexport function isToolProvider(providerId: string): boolean;\nexport function buildModelProviders(runners: readonly BoardRunner[], kodaProviders: ReadonlySet<string>): ModelProviders;\n```",
+      "acceptanceCriteria": [
+        "[unit] isToolProvider('mcp-github') returns true.",
+        "[unit] isToolProvider('searxng') returns true.",
+        "[unit] isToolProvider('anthropic') returns false.",
+        "[unit] buildModelProviders with one runner whose capabilities report credential anthropic and a profile needing openai, and kodaProviders { 'deepseek', 'mcp-github', 'tavily' }, answers providers ids exactly ['anthropic', 'deepseek', 'openai'].",
+        "[unit] buildModelProviders with only an offline runner reporting available credential anthropic lists anthropic in providers.",
+        "[unit] buildModelProviders with only an offline runner reporting available credential anthropic answers runnerLogin: false for anthropic.",
+        "[unit] buildModelProviders with an online, enabled runner reporting { providerId: 'anthropic', available: true, stored: null } answers runnerLogin: true for anthropic.",
+        "[unit] buildModelProviders with an online, enabled runner reporting { providerId: 'anthropic', available: false } and no other runner answers runnerLogin: false for anthropic.",
+        "[unit] buildModelProviders with an online, enabled runner reporting anthropic as available: true with stored: { kind: 'oauth', expired: true } answers runnerLogin: true for anthropic.",
+        "[unit] buildModelProviders with a single runner whose capabilities is null answers an empty providers list when kodaProviders is empty.",
+        "[unit] buildModelProviders with one online and one offline runner, both with providerVault: true, answers vaultRunners: 1.",
+        "[unit] buildModelProviders answers modelAvailable: true when the only provider has kodaKey: true and one online, enabled runner has providerVault: true.",
+        "[unit] buildModelProviders answers modelAvailable: false when the only provider has kodaKey: true and no usable runner has providerVault: true.",
+        "[unit] buildModelProviders answers modelAvailable: true when one provider has runnerLogin: true and vaultRunners is 0.",
+        "[unit] Given a single enabled, online runner whose capabilities is null, buildModelProviders returns vaultRunners: 0, excluding the unreadable runner from usable runners."
+      ],
+      "tags": [
+        "model-access",
+        "api",
+        "credentials",
+        "pure-logic"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "A small pure projection with explicit rules, but credential availability semantics require the security override and strict isolated TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/dashboard/credential-board.ts",
+        "apps/api/src/fleet/common/thread-jobs.ts",
+        "apps/api/src/fleet/common/protocol.ts",
+        "apps/api/src/fleet/jobs/placement-rules.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/dashboard/model-providers.ts",
+        "apps/api/src/fleet/dashboard/model-providers.spec.ts"
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-002",
+      "title": "Expose project-readable model providers and coverage",
+      "description": "**Goal** — Add the permission-protected project model-providers endpoint, service and generated contract.\n\n**Motivation** — When every runner has the vault off a stored key is never used and nothing says so.\n\n**Approach** — `ModelProvidersService.forProject(projectId: string, now: Date): Promise<ModelProviders>` (`apps/api/src/fleet/dashboard/model-providers.service.ts`) reads `IDashboardRepository.findRunners()` and `ProviderCredentialsService.availableProviders([{ projectId, repoId: null }])` concurrently, takes the set at `providerScopeLookupKey({ projectId, repoId: null })` as `kodaProviders` (the active GLOBAL and PROJECT keys of the project; empty when the vault is off), maps each runner row as `CredentialBoardService.board` does (online is `lastSeenAt !== null && isRunnerOnline(lastSeenAt, now, FLEET_CFG.runnerOfflineSec)`, capabilities from `readCapabilities`) and answers `buildModelProviders(runners, kodaProviders)`.\n\n`ProjectModelProvidersController` (`apps/api/src/fleet/dashboard/project-model-providers.controller.ts`):\n\n- Class decorators as `ProjectFleetDashboardController`: `@ApiTags('fleet')`, `@ApiBearerAuth()`, `@ApiParam({ name: 'slug', required: true, schema: { type: 'string' } })`, `@ApiExtraModels(ModelProviderRowDto)`.\n- `GET /projects/:slug/fleet/model-providers`, `@UseGuards(ProjectMembershipGuard, RequiresGuard)`, `@Requires('project.credential.read')`.\n- `@ApiOperation({ summary: 'Known model providers, how each is covered, and whether a model is available (project.credential.read)' })`, `@ApiResponse({ status: 200, type: ModelProvidersDto })`, `@ApiResponse({ status: 403, description: 'project.credential.read is missing in this project' })`.\n- Answers `JsonResponse.Ok(await service.forProject(ctx.project.id, new Date()))` with `@CurrentProject() ctx`.\n- `ModelProvidersDto` and `ModelProviderRowDto` (`apps/api/src/fleet/dashboard/dto/model-providers.dto.ts`) carry `@ApiProperty` on every field.\n\nBoth are registered in `DashboardModule` (which already imports `ProviderCredentialsModule` and `ProjectAccessModule`). `openapi.json` and the CLI client are regenerated with `bun run generate` from the repo root.\n\nThe project tab's vault count comes from the new route (`vaultRunners`), so `RunnerSummaryDto` (whose doc comment excludes credential detail) gains no field. The route answers provider ids and booleans only (no credential kind, expiry or runner names); a provider id is the same kind of fleet-wide fact the runner list's profile names already give a project member. The aggregate also carries `vaultRunners` as declared in `ModelProviders`.\n\n**Scope** — In: new service, controller, DTOs, service unit spec and `test/integration/model-providers-route.integration.spec.ts`; registration in `dashboard.module.ts`; one new model-providers GET row with `project.credential.read` in the project fleet read table of `fleet-openapi.contract.spec.ts`, preserving every existing row's assertion; regeneration of root `openapi.json` and the ignored CLI client. Out: pure builder ownership (US-001); web helpers (US-007); setup integration (US-010); caching and runner paging; REPO-scoped availability and RunnerSummaryDto changes. The workdir is apps/api; run the mandated generation from the repository root and never hand-edit generated artifacts.\n\n**Interface** — `ModelProvidersService.forProject(projectId: string, now: Date): Promise<ModelProviders>`; `GET /projects/:slug/fleet/model-providers` returns `JsonResponse.Ok` containing `ModelProviders` from US-001.\n\n**Verification** — `openapi.json` is regenerated, never hand-edited; `bun run type-check` in `apps/api` is the static gate. Unit-test service mapping without a database; exercise route membership/permission and GLOBAL-key behavior against real test Postgres using the shared DB gate and host scoped test command. Configure the encryption key before application bootstrap for the stored GLOBAL deepseek case, and restore the environment afterward.",
+      "acceptanceCriteria": [
+        "[unit] ModelProvidersService.forProject('p1', now) calls ProviderCredentialsService.availableProviders with exactly [{ projectId: 'p1', repoId: null }].",
+        "[unit] ModelProvidersService.forProject answers kodaKey: true for a provider in the set availableProviders returns at providerScopeLookupKey({ projectId: 'p1', repoId: null }).",
+        "[unit] ModelProvidersService.forProject treats a runner whose lastSeenAt is more than runnerOfflineSec seconds before now as not usable, answering runnerLogin: false for its available credential.",
+        "[unit] ModelProvidersService.forProject treats a runner whose lastSeenAt is null as not usable, answering runnerLogin: false for its available credential.",
+        "[integration] In model-providers-route.integration.spec.ts, GET /api/projects/:slug/fleet/model-providers by a member without project.credential.read answers 403.",
+        "[integration] In model-providers-route.integration.spec.ts, GET /api/projects/:slug/fleet/model-providers by a member with project.credential.read answers 200 with data.modelAvailable a boolean.",
+        "[integration] In model-providers-route.integration.spec.ts, with a GLOBAL provider credential deepseek stored, the 200 answer lists deepseek with kodaKey: true.",
+        "[unit] ModelProvidersService.forProject answers kodaKey: false for every provider when availableProviders answers an empty set (the vault is off).",
+        "[unit] In fleet-openapi.contract.spec.ts, the generated openapi.json documents a 403 response for GET /api/projects/{slug}/fleet/model-providers.",
+        "[unit] In fleet-openapi.contract.spec.ts, the summary of GET /api/projects/{slug}/fleet/model-providers contains '(project.credential.read'."
+      ],
+      "tags": [
+        "model-access",
+        "api",
+        "security",
+        "permissions",
+        "openapi"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Connects dashboard and credential services, project RBAC, HTTP DTOs and generated contracts; access control and credential metadata require strict isolated TDD."
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/dashboard/model-providers.ts",
+        "apps/api/src/fleet/dashboard/credential-board.service.ts",
+        "apps/api/src/fleet/dashboard/project-fleet-dashboard.controller.ts",
+        "apps/api/src/fleet/provider-credentials/provider-credentials.service.ts",
+        "apps/api/test/integration/project-provider-credentials.integration.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/dashboard/model-providers.service.ts",
+        "apps/api/src/fleet/dashboard/model-providers.service.spec.ts",
+        "apps/api/src/fleet/dashboard/project-model-providers.controller.ts",
+        "apps/api/src/fleet/dashboard/dto/model-providers.dto.ts",
+        "apps/api/test/integration/model-providers-route.integration.spec.ts"
+      ],
+      "outOfScope": [
+        "caching and paging (the feature Out of Scope `US-002 only` bullets)."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/dashboard/dashboard.module.ts",
+          "reason": "declares ProjectModelProvidersController and provides ModelProvidersService."
+        },
+        {
+          "path": "apps/api/src/fleet/fleet-openapi.contract.spec.ts",
+          "reason": "the project fleet read table (P1d US-004) gains one row for the model-providers GET with key project.credential.read; every existing row keeps its assertion."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by bun run generate for the new route and DTOs; never hand-edited."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-003",
+      "title": "Show grid credential sources and expired logins in red",
+      "description": "**Goal** — Explain runner versus koda credential sources per readable grid cell and render expired logins with a destructive badge.\n\n**Motivation** — The board shows an expired login in the same amber as an expiring one.\n\n**Approach** — Web: grid source and state (`lib/fleet-credential-board.ts`, `CredentialGrid.vue`):\n\n- `cellSource`: `'runner'` when `cell` exists and its state is `ok`, `expiring` or `expired` (the runner keeps using an available login; an expired one stays red with its renew hint); otherwise `'koda'` when the runner is `online`, `enabled` and `providerVault`, and `kodaKey` is defined; otherwise `'none'`.\n- `vaultInUse`: true when some board runner has `enabled`, `online`, `readable` and `providerVault` all true (the same \"usable runner with the vault on\" the API counts in `vaultRunners`).\n- `cellTone('expired')` becomes `'bad'` (destructive badge, red). `expiring` stays `'warn'`.\n- `CredentialGrid.vue` renders, under each readable runner cell's badge, a `<p data-testid=\"fleet-credentials-source\">` with `fleet.credentials.source.runner` (\"Runner login\") for `'runner'` and `fleet.credentials.source.koda` (\"koda key\") for `'koda'`; nothing for `'none'`. A `'koda'` cell's badge reads `fleet.credentials.state.ok` (\"OK\") with the `secondary` variant instead of its runner state, and shows no renew hint (koda serves the key, nothing on the runner needs renewing). The stale (offline) prefix and every existing `data-*` attribute are unchanged; `data-source` carries the `CellSource` on every readable runner cell. A runner with no entry in `row.cells` (no cell) whose source is `'koda'` renders the koda badge and source line too; with source `'none'` it keeps today's dash.\n\nWeb i18n (en / zh):\n| Key | en | zh |\n| `fleet.credentials.source.runner` | Runner login | 运行器登录 |\n| `fleet.credentials.source.koda` | koda key | koda 密钥 |\n\n**Scope** — In: helpers in `lib/fleet-credential-board.ts`, `components/fleet/credentials/CredentialGrid.vue`, both locale files, new source component spec and the expired-tone expectation in `tests/lib/fleet-credential-board.spec.ts`. Out: Model access page (US-005), stored-key management extraction (US-004), API changes (US-001/US-002), PROJECT/REPO keys on this GLOBAL-only board and changes to runner login priority. Preserve existing stale/offline presentation and cell data-state attributes; source is additive.\n\n**Interface** —\n```typescript\nexport type CellSource = 'runner' | 'koda' | 'none'\nexport function cellSource(cell: BoardCell | undefined, runner: Pick<BoardRunner, 'providerVault' | 'online' | 'enabled'>, kodaKey: KodaKey | undefined): CellSource\nexport function vaultInUse(board: Pick<CredentialBoard, 'runners'>): boolean\n```",
+      "acceptanceCriteria": [
+        "[unit] cellTone('expired') returns 'bad'.",
+        "[unit] cellSource({ state: 'ok', kind: 'api-key' }, { providerVault: true, online: true, enabled: true }, key) returns 'runner'.",
+        "[unit] cellSource({ state: 'expiring', kind: 'oauth' }, { providerVault: false, online: true, enabled: true }, undefined) returns 'runner'.",
+        "[unit] cellSource({ state: 'missing', kind: 'none' }, { providerVault: true, online: true, enabled: true }, key) returns 'koda'.",
+        "[unit] cellSource({ state: 'expired', kind: 'oauth' }, { providerVault: true, online: true, enabled: true }, key) returns 'runner'.",
+        "[unit] cellSource({ state: 'missing', kind: 'none' }, { providerVault: true, online: false, enabled: true }, key) returns 'none'.",
+        "[unit] cellSource({ state: 'missing', kind: 'none' }, { providerVault: false, online: true, enabled: true }, key) returns 'none'.",
+        "[unit] vaultInUse returns false for a board whose only providerVault: true runner has online: false.",
+        "[unit] vaultInUse returns true for a board with one runner { enabled: true, online: true, readable: true, providerVault: true }.",
+        "[unit] Mounting CredentialGrid.vue with an online runner cell in state ok renders a fleet-credentials-source element reading 'Runner login' in that cell.",
+        "[unit] Mounting CredentialGrid.vue with an online vault runner, a missing cell and a GLOBAL koda key for that provider gives that cell data-source 'koda'.",
+        "[unit] Mounting CredentialGrid.vue with an online vault runner, a missing cell and a GLOBAL koda key for that provider renders the cell's badge text 'OK'.",
+        "[unit] Mounting CredentialGrid.vue with an online vault runner, an unavailable cell and a GLOBAL koda key for that provider renders no fleet-credentials-renew-hint in that cell.",
+        "[unit] Mounting CredentialGrid.vue with an online runner cell in state expired and no koda key renders its badge with the destructive variant.",
+        "[unit] Mounting CredentialGrid.vue with an online non-vault runner, a missing cell and a koda key for that provider renders no fleet-credentials-source element in that cell."
+      ],
+      "tags": [
+        "model-access",
+        "web",
+        "credentials",
+        "grid",
+        "i18n"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Pure source predicates and localized badge rendering follow existing patterns; credential-source semantics trigger the security override."
+      },
+      "contextFiles": [
+        "apps/web/lib/fleet-credential-board.ts",
+        "apps/web/components/fleet/credentials/CredentialGrid.vue",
+        "apps/web/lib/fleet-capabilities.ts",
+        "apps/web/tests/components/fleet-credentials.spec.ts",
+        "apps/web/tests/components/fleet-credential-grid-expiring.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/fleet-credential-grid-source.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/fleet-credential-board.ts",
+          "reason": "gains CellSource, cellSource and vaultInUse; expired maps to the bad tone."
+        },
+        {
+          "path": "apps/web/components/fleet/credentials/CredentialGrid.vue",
+          "reason": "renders the source line, data-source, the koda-source badge, and no renew hint on a koda cell."
+        },
+        {
+          "path": "apps/web/tests/lib/fleet-credential-board.spec.ts",
+          "reason": "its cellTone case expects expired to be warn; an expired cell is now bad (red), and expiring stays warn."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "gains fleet.credentials.source.runner and fleet.credentials.source.koda."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "gains fleet.credentials.source.runner and fleet.credentials.source.koda."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-004",
+      "title": "Extract Stored keys and add Model access tab helpers",
+      "description": "**Goal** — Create the reusable GLOBAL Stored keys body and URL-tab helper needed by the merged admin page.\n\n**Motivation** — Today keys live in three places with no shared explanation.\n\n**Approach** — `components/fleet/credentials/StoredKeys.vue` is the body of today's `pages/admin/fleet/provider-keys.vue` copied (permission gates, add form, table, rotate / enable / disable / delete, approval-pending notice, pager, 403 note), without its `PageHeader` and the link to the board. Its Refresh button (`provider-keys-refresh`) moves into a `flex justify-end` row above the form; every `data-testid` stays. The provider-keys page keeps its own copy until it becomes a redirect.\n\n- `lib/model-access-tabs.ts` exports `MODEL_ACCESS_PATH = '/admin/fleet/model-access'`.\n\nThe open tab is the `?tab=` query value through `modelAccessTab(query)` (`lib/model-access-tabs.ts`, mirroring `settingsTab`): `'access' | 'keys' | 'profiles'`, a missing or unknown value opens `access`.\n\nAdds `lib/model-access-tabs.ts` (`MODEL_ACCESS_PATH`, `MODEL_ACCESS_TABS`, `modelAccessTab`) and `components/fleet/credentials/StoredKeys.vue` (a copy of the provider-keys page body, Design → Model access page), and registers `FleetCredentialsStoredKeys` in the test harness `mountSfc` fleet component map so pages can mount it.\n\n**Scope** — In: helper and helper spec; reusable component; additive `FleetComponentName` union and component map entry mapped to `credentials/StoredKeys.vue` in `tests/helpers/mount-sfc.ts`; retarget every case in `tests/pages/admin-fleet-provider-keys.spec.ts` from the page to StoredKeys.vue using the same fixtures and assertions. Preserve list, add, validation, rotate, enable, disable, confirm-then-delete, approval-pending notices, pager, concurrent-write guards, gates and toasts. Out: parent Model access page and its warning (US-005); redirecting the old page (US-006); changing the admin provider free-text form into a list.\n\n**Interface** — `MODEL_ACCESS_PATH = '/admin/fleet/model-access'`; `MODEL_ACCESS_TABS`; `modelAccessTab(query)` returns `'access' | 'keys' | 'profiles'`. Mirror `settingsTab`'s first-array-value behavior. `FleetCredentialsStoredKeys` mounts the GLOBAL `useProviderCredentials()` instance and retains the existing provider-keys test ids. There is no new write API.",
+      "acceptanceCriteria": [
+        "[unit] modelAccessTab('keys') returns 'keys'.",
+        "[unit] modelAccessTab('bogus') returns 'access'.",
+        "[unit] modelAccessTab(undefined) returns 'access'.",
+        "[unit] modelAccessTab(['profiles', 'keys']) returns 'profiles'.",
+        "[unit] MODEL_ACCESS_PATH equals '/admin/fleet/model-access'.",
+        "[unit] Mounting StoredKeys.vue reads GET /fleet/provider-credentials once.",
+        "[unit] Mounting StoredKeys.vue with one listed key renders a provider-key-<id> row showing its provider id.",
+        "[unit] Submitting StoredKeys.vue's add form posts exactly { providerId, name, key } to /fleet/provider-credentials.",
+        "[unit] A StoredKeys.vue add answered with an approval request renders provider-keys-notice.",
+        "[unit] StoredKeys.vue without fleet.credential.create renders no provider-key-add-form.",
+        "[unit] Clicking StoredKeys.vue's provider-keys-refresh reads GET /fleet/provider-credentials again.",
+        "[unit] StoredKeys.vue whose list read is refused with 403 renders provider-keys-forbidden."
+      ],
+      "tags": [
+        "model-access",
+        "web",
+        "credentials",
+        "permissions",
+        "tabs"
+      ],
+      "dependencies": [],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Reuses a complete existing form/store with a small tab helper; preserving credential action permissions and approval behavior requires strict isolated TDD."
+      },
+      "contextFiles": [
+        "apps/web/pages/admin/fleet/provider-keys.vue",
+        "apps/web/lib/settings-tabs.ts",
+        "apps/web/tests/pages/admin-fleet-provider-keys.spec.ts",
+        "apps/web/tests/helpers/mount-sfc.ts",
+        "apps/web/composables/useProviderCredentials.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/model-access-tabs.ts",
+        "apps/web/components/fleet/credentials/StoredKeys.vue",
+        "apps/web/tests/lib/model-access-tabs.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/admin-fleet-provider-keys.spec.ts",
+          "reason": "mounts pages/admin/fleet/provider-keys.vue; every one of its cases (list, add, validation, rotate, enable, disable, confirm-then-delete, approval-pending notices, pager, concurrent-write guards, gates, toasts) now mounts components/fleet/credentials/StoredKeys.vue with the same fixtures and assertions, so the page can become a redirect in US-006 with no coverage lost; US-004's ACs are written as new cases in this file."
+        },
+        {
+          "path": "apps/web/tests/helpers/mount-sfc.ts",
+          "reason": "the FleetComponentName union and the fleet component file map gain FleetCredentialsStoredKeys mapped to credentials/StoredKeys.vue, so a page spec can mount the real component; every existing entry stays."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-005",
+      "title": "Compose the unified admin Model access page",
+      "description": "**Goal** — Add the admin Model access page with Access, Stored keys and Profiles tabs and a vault-off warning.\n\n**Motivation** — Admin → Provider keys says \"No provider keys stored\" while every runner reports working runner-local keys.\n\n**Approach** — Web: Model access page (`pages/admin/fleet/model-access.vue`):\n\n- `PageHeader` title `fleet.modelAccess.title`, subtitle `fleet.modelAccess.subtitle`, a Refresh button (`data-testid=\"fleet-credentials-refresh\"`, reloads the board).\n- Loads the board with `useFleetCredentialBoard()` on mount. A 403 shows `fleet.common.adminOnly` (`data-testid=\"fleet-credentials-forbidden\"`) and no tabs.\n- Tabs, in order, values `access`, `keys`, `profiles`; triggers `data-testid` `fleet-credentials-tab-grid`, `model-access-tab-keys`, `fleet-credentials-tab-profiles`; labels `fleet.modelAccess.tabs.access` (\"Access\"), `fleet.modelAccess.tabs.keys` (\"Stored keys\"), `fleet.credentials.tabs.profiles`.\n- `Tabs` is bound with `:model-value` and `@update:model-value` (the page spec drives the `Tabs` stub's `onUpdate:modelValue`, as `settings-tabs-url.spec.ts` does). The open tab is the `?tab=` query value through `modelAccessTab(query)` (`lib/model-access-tabs.ts`, mirroring `settingsTab`): `'access' | 'keys' | 'profiles'`, a missing or unknown value opens `access`. Changing tab `router.replace`s the query (`tab` omitted for `access`).\n- Access: `ErrorState` (retry reloads) when the first load failed, `LoadingState` until data, `EmptyState` `fleet.credentials.empty` when `hasBoardContent` is false, else `FleetCredentialsCredentialGrid`.\n- Stored keys: when the board has loaded and `vaultInUse(board)` is false, a warning (`role=\"status\"`, `data-testid=\"model-access-vault-off\"`) with `fleet.modelAccess.vaultOff`; then `FleetCredentialsStoredKeys`.\n- Profiles: `FleetCredentialsProfileInventory` when the board has content.\n\nWeb i18n (en / zh):\n| Key | en | zh |\n| `fleet.modelAccess.title` | Model access | 模型访问 |\n| `fleet.modelAccess.subtitle` | Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled. | 任务优先使用运行器自身的登录。存储在 koda 中的密钥会在已启用密钥库的运行器上补充使用。 |\n| `fleet.modelAccess.tabs.access` | Access | 访问 |\n| `fleet.modelAccess.tabs.keys` | Stored keys | 已存储密钥 |\n| `fleet.modelAccess.vaultOff` | No runner uses koda keys yet. Run `koda-runner vault enable` on a runner. | 目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。 |\n\n**Scope** — In: new model-access.vue and page spec, both locale files; retarget `tests/pages/admin-fleet-credentials.spec.ts` to the new page with the same fixtures, koda-column/vault-marker assertions and useRoute/useRouter globals. Its title becomes Model access and its tabs assertion also expects Stored keys. The real StoredKeys component is listed in `fleetComponents` only in the specific keys-tab integration case. Out: helper/component ownership (US-003/US-004); old-page redirects and navigation (US-006). The old pages stay until US-006. Keep empty/loading/error behavior in Access so a board without runners does not remove the keys tab.\n\n**Interface** — Compose `useFleetCredentialBoard()` (`{ data, pending, forbidden, failed, load }`), `modelAccessTab(query)`, `hasBoardContent(board)`, `vaultInUse(board)` and `FleetCredentialsStoredKeys`. This page uses the existing GET /fleet/credential-board, not the new project route.",
+      "acceptanceCriteria": [
+        "[unit] Mounting pages/admin/fleet/model-access.vue reads GET /fleet/credential-board once.",
+        "[unit] Mounting the page renders the title 'Model access'.",
+        "[unit] Mounting the page renders the triggers fleet-credentials-tab-grid, model-access-tab-keys and fleet-credentials-tab-profiles in that order.",
+        "[unit] Mounting the page with no tab query passes 'access' as the Tabs modelValue.",
+        "[unit] Mounting the page with ?tab=profiles passes 'profiles' as the Tabs modelValue.",
+        "[unit] Mounting the page with ?tab=keys, with FleetCredentialsStoredKeys listed in that case's fleetComponents (only that case), renders the real component's provider-keys-refresh button.",
+        "[unit] The Tabs update:modelValue event with 'keys' calls router.replace with a query whose tab is 'keys'.",
+        "[unit] A board read refused with 403 renders fleet-credentials-forbidden.",
+        "[unit] On the Stored keys tab, a board whose runners all have providerVault: false renders model-access-vault-off with the text 'No runner uses koda keys yet. Run `koda-runner vault enable` on a runner.'.",
+        "[unit] On the Stored keys tab, a board with an enabled, online, readable providerVault: true runner renders no model-access-vault-off.",
+        "[unit] A first board read that fails renders ErrorState.",
+        "[unit] Retrying the ErrorState reads GET /fleet/credential-board a second time.",
+        "[unit] Clicking fleet-credentials-refresh reads GET /fleet/credential-board a second time.",
+        "[unit] A board with no runners and no koda keys renders the fleet.credentials.empty message on the Access tab.",
+        "[unit] When the credential board answers 403 on Model access, the page renders no Tabs."
+      ],
+      "tags": [
+        "model-access",
+        "web",
+        "admin",
+        "credentials",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-003",
+        "US-004"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "One new page composes already-built grid, key-management and tab helpers using the existing loader; query/error states are standard, while credential administration requires the security override."
+      },
+      "contextFiles": [
+        "apps/web/pages/admin/fleet/credentials.vue",
+        "apps/web/lib/model-access-tabs.ts",
+        "apps/web/components/fleet/credentials/StoredKeys.vue",
+        "apps/web/tests/pages/admin-fleet-credentials.spec.ts",
+        "apps/web/pages/[project]/settings.vue"
+      ],
+      "expectedFiles": [
+        "apps/web/pages/admin/fleet/model-access.vue",
+        "apps/web/tests/pages/admin-fleet-model-access.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/tests/pages/admin-fleet-credentials.spec.ts",
+          "reason": "mounts pages/admin/fleet/credentials.vue; its cases (board load, both tabs, Refresh, AC-12 to AC-14) now mount pages/admin/fleet/model-access.vue with the same fixtures; the header title assertion reads \"Model access\", the tabs case also expects the Stored keys trigger, and useRoute / useRouter are supplied; US-005's ACs are written as new cases in this file or in its new page spec."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "gains the fleet.modelAccess keys."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "gains the fleet.modelAccess keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-006",
+      "title": "Redirect legacy admin paths and unify navigation",
+      "description": "**Goal** — Preserve old URLs as awaited redirects while presenting a single permission-gated Model access destination everywhere.\n\n**Motivation** — Today keys live in three places with no shared explanation.\n\n**Approach** — Web: redirects and navigation:\n\n- `lib/model-access-tabs.ts` exports `MODEL_ACCESS_PATH = '/admin/fleet/model-access'`.\n- `pages/admin/fleet/credentials.vue` becomes a redirect: top-level `<script setup>` runs `await navigateTo({ path: MODEL_ACCESS_PATH }, { replace: true })` (awaited, so the server answers the redirect), and the template is an empty `<div />`.\n- `pages/admin/fleet/provider-keys.vue` becomes a redirect the same way: `await navigateTo({ path: MODEL_ACCESS_PATH, query: { tab: 'keys' } }, { replace: true })`.\n- The links to `/admin/fleet/credentials` in `components/fleet/dashboard/Overview.vue` (`fleet-dashboard-credentials-link`) and `pages/admin/fleet/runners.vue` (`fleet-runners-credentials-link`) point to `/admin/fleet/model-access`; their labels `fleet.dashboard.runners.board` and `fleet.runners.actions.credentials` read \"Model access\" / \"模型访问\".\n- `layouts/default.vue`: the two admin links (`nav.fleetCredentials`, `nav.fleetProviderKeys`) become one `NuxtLink` to `/admin/fleet/model-access` labelled `nav.fleetModelAccess`, still gated on `canReadFleetCredentials`; the breadcrumb title map gains `'fleet/model-access': 'nav.fleetModelAccess'` and drops the two old entries.\n- `components/CommandPalette.vue`: the `fleet-credentials` and `fleet-provider-keys` entries become one entry `{ id: 'fleet-model-access', label: t('nav.fleetModelAccess'), icon: KeyRound, run: go('/admin/fleet/model-access') }`.\n\nWeb i18n (en / zh):\n| Key | en | zh |\n| `nav.fleetModelAccess` | Model access | 模型访问 |\n\n**Scope** — In: both redirect pages, dashboard/runners link destinations, default layout link/breadcrumb map, command palette, both locales and their existing regression specs; new redirect and navigation specs. `model-access-nav.spec.ts` copies the renderLayout and mountPalette harnesses from `default-permission-nav.spec.ts` / `command-palette-audit.spec.ts`, using `tests/helpers/permission-nav.ts` and palette-<id> selectors. Update `admin-fleet-runners.spec.ts`, `fleet-dashboard-pages.spec.ts`, `sidebar-groups.spec.ts`, `default-breadcrumb-leaves.spec.ts` and `tests/e2e/fleet-credentials.e2e.spec.ts` to the new destination while preserving their existing assertions, including the e2e cell/profile checks. Read the UX master plan before navigation edits, keep layout links inline/source order intact, and update its Status table and Decisions log as repository guidance requires. Out: rebuilding the parent page (US-005) or extracted Stored keys component (US-004); changing permissions or the project settings tab value; removing obsolete locale keys; updating .nax web context.\n\n**Interface** — Use `MODEL_ACCESS_PATH` created by US-004. Preserve `fleet-dashboard-credentials-link`, `fleet-runners-credentials-link` and the existing `canReadFleetCredentials` permission predicate. Await each navigateTo call so SSR honors the redirect.\n\n**Verification** — The spec's static-gate intent is retained using the actual `bun run type-check` script in apps/web (package.json has no typecheck alias). Rendering the redirect pages under Suspense in tests is out of scope; assert the navigateTo call only.",
+      "acceptanceCriteria": [
+        "[unit] Mounting pages/admin/fleet/credentials.vue calls navigateTo with { path: '/admin/fleet/model-access' } and { replace: true }.",
+        "[unit] Mounting pages/admin/fleet/provider-keys.vue calls navigateTo with { path: '/admin/fleet/model-access', query: { tab: 'keys' } } and { replace: true }.",
+        "[unit] In model-access-nav.spec.ts (layout rendered with a copy of the renderLayout harness from default-permission-nav.spec.ts and tests/helpers/permission-nav.ts), the default layout's admin group renders a link to /admin/fleet/model-access labelled by nav.fleetModelAccess when canReadFleetCredentials is true.",
+        "[unit] The default layout renders no link to /admin/fleet/credentials.",
+        "[unit] The default layout renders no link to /admin/fleet/provider-keys.",
+        "[unit] The default layout renders no Model access link when canReadFleetCredentials is false.",
+        "[unit] The breadcrumb for /admin/fleet/model-access resolves its leaf title to nav.fleetModelAccess.",
+        "[unit] In model-access-nav.spec.ts (palette mounted with a copy of the file-local mountPalette harness of command-palette-audit.spec.ts, entries read as palette-<id> ids), the command palette offers an entry with id fleet-model-access whose run navigates to /admin/fleet/model-access.",
+        "[unit] The command palette offers no entry with id fleet-credentials.",
+        "[unit] The fleet dashboard's fleet-dashboard-credentials-link points to /admin/fleet/model-access.",
+        "[unit] In admin-fleet-runners.spec.ts, the runners page's fleet-runners-credentials-link points to /admin/fleet/model-access.",
+        "[unit] nav.fleetModelAccess reads 'Model access' in en.",
+        "[unit] nav.fleetModelAccess reads '模型访问' in zh."
+      ],
+      "tags": [
+        "model-access",
+        "web",
+        "navigation",
+        "permissions",
+        "ssr"
+      ],
+      "dependencies": [
+        "US-005"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The broad consumer list consists of literal destination changes, two standard awaited Nuxt redirects and retained permission predicates, not a new routing abstraction; permission-gated credential navigation still requires strict TDD."
+      },
+      "contextFiles": [
+        "apps/web/lib/model-access-tabs.ts",
+        "apps/web/layouts/default.vue",
+        "apps/web/components/CommandPalette.vue",
+        "apps/web/tests/layouts/default-permission-nav.spec.ts",
+        "apps/web/tests/components/command-palette-audit.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/admin-fleet-model-access-redirects.spec.ts",
+        "apps/web/tests/layouts/model-access-nav.spec.ts"
+      ],
+      "outOfScope": [
+        "Rendering the redirect pages under `Suspense` in tests; their specs assert the `navigateTo` call only."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/admin/fleet/credentials.vue",
+          "reason": "becomes an awaited redirect to MODEL_ACCESS_PATH."
+        },
+        {
+          "path": "apps/web/pages/admin/fleet/provider-keys.vue",
+          "reason": "becomes an awaited redirect to MODEL_ACCESS_PATH with tab keys."
+        },
+        {
+          "path": "apps/web/components/fleet/dashboard/Overview.vue",
+          "reason": "the fleet-dashboard-credentials-link points to the model access path."
+        },
+        {
+          "path": "apps/web/pages/admin/fleet/runners.vue",
+          "reason": "the fleet-runners-credentials-link points to the model access path."
+        },
+        {
+          "path": "apps/web/layouts/default.vue",
+          "reason": "one Model access link replaces the two admin links; the breadcrumb title map gains the model access entry and drops the credentials and provider-keys entries."
+        },
+        {
+          "path": "apps/web/components/CommandPalette.vue",
+          "reason": "one fleet-model-access entry replaces the fleet-credentials and fleet-provider-keys entries."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "gains nav.fleetModelAccess; fleet.dashboard.runners.board and fleet.runners.actions.credentials read \"Model access\"."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "gains nav.fleetModelAccess; fleet.dashboard.runners.board and fleet.runners.actions.credentials read \"模型访问\"."
+        },
+        {
+          "path": "apps/web/tests/pages/admin-fleet-runners.spec.ts",
+          "reason": "gains the case that fleet-runners-credentials-link points to the model access path; its existing cases stay."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-dashboard-pages.spec.ts",
+          "reason": "its case pinning the dashboard credentials link to the old credentials path now expects the model access path."
+        },
+        {
+          "path": "apps/web/tests/layouts/sidebar-groups.spec.ts",
+          "reason": "pins the two admin links and the fleetCredentials / fleetProviderKeys nav keys; the admin group now has one link to the model access path gated on canReadFleetCredentials, keyed fleetModelAccess."
+        },
+        {
+          "path": "apps/web/tests/layouts/default-breadcrumb-leaves.spec.ts",
+          "reason": "the credentials breadcrumb row becomes the model access row titled nav.fleetModelAccess under nav.sectionAdmin."
+        },
+        {
+          "path": "apps/web/tests/e2e/fleet-credentials.e2e.spec.ts",
+          "reason": "the page.goto to the credentials path becomes the model access path, and the toHaveURL regex after clicking fleet-dashboard-credentials-link now matches /admin/fleet/model-access; the cell and profile assertions stay."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-007",
+      "title": "Add model-provider web types, classification and loader",
+      "description": "**Goal** — Add the thin web model-provider client helpers and a silent-failure loader for the new project route.\n\n**Motivation** — The project tab asks for a free-text \"Provider ID\", uses placeholders as labels and mixes model keys with MCP and search tokens.\n\n**Approach** —\n- `lib/provider-credentials.ts` gains `TOOL_SEARCH_PROVIDERS = ['tavily', 'brave', 'exa', 'searxng'] as const` and `isToolProvider(providerId: string): boolean` (`mcp-` prefix or one of `TOOL_SEARCH_PROVIDERS`), mirroring the API.\n- `lib/model-providers.ts` declares `ModelProviderRow`, `ModelProviders` (the API answer) and `modelProvidersPath(slug)` = `/projects/${slug}/fleet/model-providers` (through `apiPath`).\n- `composables/useModelProviders.ts`: `useModelProviders(slug: () => string): { data: Ref<ModelProviders | null>; failed: Ref<boolean>; load(): Promise<void> }`; `load` reads the route; a rejection sets `failed` and leaves `data` null (not toasted: the list is a convenience and Other still works).\n\nThe API answer is:\n```typescript\nexport interface ModelProviderRow { providerId: string; runnerLogin: boolean; kodaKey: boolean }\nexport interface ModelProviders { providers: ModelProviderRow[]; vaultRunners: number; modelAvailable: boolean }\n```\n\n**Scope** — In: classification additions in `lib/provider-credentials.ts`, new `lib/model-providers.ts`, `composables/useModelProviders.ts` and its composable spec. Out: endpoint implementation (US-002); consuming permission watch/provider select in the card (US-008); tool-provider discovery (US-009); checklist read (US-010). Use the current slug getter on load and apiPath encoding, not string concatenation of unencoded path segments. Preserve all existing credential schemas and constants.\n\n**Interface** — `isToolProvider(providerId: string): boolean`; `modelProvidersPath(slug)`; `useModelProviders(slug: () => string): { data: Ref<ModelProviders | null>; failed: Ref<boolean>; load(): Promise<void> }`. The composable reads via the existing useApi wrapper and does not toast failures.",
+      "acceptanceCriteria": [
+        "[unit] Web isToolProvider('mcp-x') returns true.",
+        "[unit] Web isToolProvider('exa') returns true.",
+        "[unit] Web isToolProvider('openai') returns false.",
+        "[unit] useModelProviders(() => 'acme').load() reads /projects/acme/fleet/model-providers.",
+        "[unit] useModelProviders sets data to the route's answer after load().",
+        "[unit] useModelProviders sets failed to true when the read rejects.",
+        "[unit] useModelProviders leaves data null when the read rejects.",
+        "[unit] useModelProviders shows no toast when the read rejects.",
+        "[unit] modelProvidersPath('a b') returns /projects/a%20b/fleet/model-providers."
+      ],
+      "tags": [
+        "model-access",
+        "web",
+        "composables",
+        "credentials"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard thin API loader and classifiers, but it reads credential-coverage metadata and modifies credential helpers, triggering the security override."
+      },
+      "contextFiles": [
+        "apps/web/lib/provider-credentials.ts",
+        "apps/web/composables/useFleetCredentialBoard.ts",
+        "apps/web/lib/api-path.ts",
+        "apps/web/composables/useApi.ts",
+        "apps/api/src/fleet/dashboard/model-providers.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/lib/model-providers.ts",
+        "apps/web/composables/useModelProviders.ts",
+        "apps/web/tests/composables/useModelProviders.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/provider-credentials.ts",
+          "reason": "gains TOOL_SEARCH_PROVIDERS and isToolProvider."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-008",
+      "title": "Replace project free-text keys with the Model keys section",
+      "description": "**Goal** — Rename the project tab to Keys & tokens and add a permission-aware Model keys section with a labelled provider-list form and Other fallback.\n\n**Motivation** — The project tab asks for a free-text \"Provider ID\", uses placeholders as labels and mixes model keys with MCP and search tokens.\n\n**Approach** — Web: project Keys & tokens (`components/SettingsProviderKeysCard.vue`):\n\n- The tab value stays `provider-keys` (links and `SETTINGS_TABS` unchanged); `projects.settings.tabs.providerKeys` reads \"Keys & tokens\" / \"密钥与令牌\".\n- `composables/useModelProviders.ts`: `useModelProviders(slug: () => string): { data: Ref<ModelProviders | null>; failed: Ref<boolean>; load(): Promise<void> }`; `load` reads the route; a rejection sets `failed` and leaves `data` null (not toasted: the list is a convenience and Other still works). The card imports it explicitly from `~/composables/useModelProviders` (as it imports `useProviderCredentials`; the test harness injects only listed auto-imports) and calls it inside its own `load`, which runs only once `project.credential.read` is held (the existing `watch(canRead, ...)`), so a member without the key never reads the route.\n- **Model keys** (`data-testid=\"model-keys-section\"`, `fleet.providerKeys.modelKeys.title` / `.description`): the PROJECT and REPO rows whose provider is not a tool provider, grouped as today; above them, when `data.vaultRunners === 0`, the warning `fleet.providerKeys.modelKeys.vaultOff` (`data-testid=\"model-keys-vault-off\"`, same text as `fleet.modelAccess.vaultOff`).\n  The add form (`project.credential.create`) is a vee-validate + zod form (`useForm`, `FormField` / `FormLabel` / `FormControl` / `FormMessage`) with a visible label on every field: scope (Project / Repository, as today), repository (`Select`, REPO only), provider (`Select` `data-testid=\"model-key-provider\"` listing each `data.providers[].providerId` plus an **Other** item with value `__other__`), provider id (`Input` `data-testid=\"model-key-provider-other\"`, shown only for Other, validated by `PROVIDER_ID_PATTERN`), name and key. A submit posts `{ providerId, name, key }` (plus `repoId` for REPO), where `providerId` is the selected provider, or the typed id for Other. A typed id that `isToolProvider` accepts is refused with `fleet.providerKeys.validation.toolProvider` and sends nothing.\n- Rotate, enable / disable and delete keep their behaviour, their native controls and their `data-testid`s in both sections (the existing `CredentialRows` render function is reused for each section).\n\nRewrites `components/SettingsProviderKeysCard.vue` into the Model keys section (model rows, provider select with Other, labelled vee-validate form, vault-off warning). Tool-provider rows render in a plain list under it until US-009 completes that section. Renames the tab label to Keys & tokens and adds the `fleet.providerKeys.modelKeys.*` and `fleet.providerKeys.validation.toolProvider` keys.\n\nWeb i18n (en / zh):\n| Key | en | zh |\n| `projects.settings.tabs.providerKeys` | Keys & tokens | 密钥与令牌 |\n| `fleet.providerKeys.modelKeys.title` | Model keys | 模型密钥 |\n| `fleet.providerKeys.modelKeys.description` | Optional. A key here is used only on runners with the vault enabled, and only for a provider the runner has no working login for. | 可选。此处的密钥仅在已启用密钥库的运行器上、且仅在运行器没有该提供商可用登录时使用。 |\n| `fleet.providerKeys.modelKeys.vaultOff` | No runner uses koda keys yet. Run `koda-runner vault enable` on a runner. | 目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。 |\n| `fleet.providerKeys.modelKeys.provider` | Provider | 提供商 |\n| `fleet.providerKeys.modelKeys.other` | Other | 其他 |\n| `fleet.providerKeys.modelKeys.otherId` | Provider ID | 提供商 ID |\n| `fleet.providerKeys.validation.toolProvider` | This is a tool token; add it under Tool tokens | 这是工具令牌，请在“工具令牌”中添加 |\n\n**Scope** — In: rewrite the existing card, both locales, new `tests/components/settings-model-keys.spec.ts`, and migrate add interactions in `tests/components/SettingsProviderKeysCard.spec.ts` to provider selection/Other plus validated form submission. Its default GET mock must explicitly answer model-providers with `{ providers: [], vaultRunners: 1, modelAvailable: true }`. Retain original PROJECT/REPO payloads, scope/repository grouping, loading, asynchronous read permission, native rotate onInput, delete, per-row busy guards, draft preservation, pager and approval behavior. Failed provider discovery is silent, lists Other only and shows no vault-off warning. Out: helper implementation (US-007), full Tool tokens heading/form/discovery and MCP link (US-009), admin Stored keys changes (US-004), provider-keys tab-value/permission renames and RunnerSummaryDto expansion.\n\n**Interface** — props `{ slug: string }` unchanged; use `useModelProviders(slug: () => string): { data: Ref<ModelProviders | null>; failed: Ref<boolean>; load(): Promise<void> }` explicitly, and the existing project `useProviderCredentials` create body `{ providerId, name, key }` plus `repoId` only for REPO. Every add field has a FormItem/FormLabel rather than a placeholder serving as its label. The admin provider-keys page is a baseline form reference, not an ordering dependency: if US-006 has already replaced it with a redirect, consult the extracted StoredKeys.vue when present or the baseline page revision for the existing vee-validate pattern. Do not add an admin-story dependency or change this story's scope to obtain that example.",
+      "acceptanceCriteria": [
+        "[unit] Mounting SettingsProviderKeysCard with PROJECT rows openai and mcp-github renders the openai row inside model-keys-section.",
+        "[unit] Mounting SettingsProviderKeysCard with PROJECT rows openai and mcp-github renders the mcp-github row outside model-keys-section.",
+        "[unit] With the model-providers read rejected, the section renders no model-keys-vault-off and shows no toast.",
+        "[unit] With a model-providers answer providers [anthropic, openai], the model-key-provider select lists anthropic, openai and Other, in that order.",
+        "[unit] With the model-providers read rejected, the model-key-provider select lists only Other.",
+        "[unit] With a model-providers answer whose vaultRunners is 0, the section renders model-keys-vault-off.",
+        "[unit] With a model-providers answer whose vaultRunners is 1, the section renders no model-keys-vault-off.",
+        "[unit] Choosing openai, filling name and key and submitting calls the project create with exactly { providerId: 'openai', name, key }.",
+        "[unit] Choosing Other renders model-key-provider-other.",
+        "[unit] Choosing Other with My-Provider typed and submitting sends no create.",
+        "[unit] Choosing Other with mcp-github typed and submitting renders the FormMessage of the provider-id field with fleet.providerKeys.validation.toolProvider.",
+        "[unit] Every Model keys add-form field is wrapped in a FormItem with a FormLabel.",
+        "[unit] Without project.credential.create the Model keys add form is not rendered.",
+        "[unit] projects.settings.tabs.providerKeys reads 'Keys & tokens' in en.",
+        "[unit] Mounting the card without project.credential.read reads no /projects/acme/fleet/model-providers path."
+      ],
+      "tags": [
+        "model-access",
+        "web",
+        "credentials",
+        "forms",
+        "permissions",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "complex",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Reworks validated credential creation, discovery failure states and grouped management without losing concurrency/permission behavior; secret handling and access checks require strict TDD."
+      },
+      "contextFiles": [
+        "apps/web/components/SettingsProviderKeysCard.vue",
+        "apps/web/composables/useModelProviders.ts",
+        "apps/web/composables/useProviderCredentials.ts",
+        "apps/web/pages/admin/fleet/provider-keys.vue",
+        "apps/web/tests/components/SettingsProviderKeysCard.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/components/settings-model-keys.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/SettingsProviderKeysCard.vue",
+          "reason": "rewritten into the Model keys section with the tool rows listed under it."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "projects.settings.tabs.providerKeys reads \"Keys & tokens\"; gains the fleet.providerKeys.modelKeys keys and fleet.providerKeys.validation.toolProvider."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "projects.settings.tabs.providerKeys reads \"密钥与令牌\"; gains the fleet.providerKeys.modelKeys keys and fleet.providerKeys.validation.toolProvider."
+        },
+        {
+          "path": "apps/web/tests/components/SettingsProviderKeysCard.spec.ts",
+          "reason": "its add cases (AC-2 project payload, AC-3 repo payload) type into provider-key-provider / provider-key-name / provider-key-secret and click provider-key-add; they now pick the provider in model-key-provider (or Other plus model-key-provider-other) and submit the vee-validate form, with the payloads still { providerId, name, key } plus repoId for REPO. Its default get mock also answers the model-providers path with { providers: [], vaultRunners: 1, modelAvailable: true }. Its grouping, loading, permission, rotate (native onInput) and delete cases keep their assertions."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-009",
+      "title": "Complete Tool tokens management and link missing MCP tokens",
+      "description": "**Goal** — Complete the project's Tool tokens section and connect missing MCP tokens to Keys & tokens.\n\n**Motivation** — The project tab asks for a free-text \"Provider ID\", uses placeholders as labels and mixes model keys with MCP and search tokens.\n\n**Approach** —\n- **Tool tokens** (`data-testid=\"tool-tokens-section\"`, `fleet.providerKeys.toolTokens.title` / `.description`): the rows whose provider is a tool provider, grouped like model keys. Its add form (`project.credential.create`, vee-validate + zod, labelled fields) picks the provider from a `Select` (`data-testid=\"tool-token-provider\"`) listing `mcp-${serverId}` for each MCP server of the project whose `tokenHeader` is set and then `tavily`, `brave`, `exa`, from `useToolTokenProviders(slug: () => string): { providers: Ref<string[]>; load(): Promise<void> }` (`composables/useToolTokenProviders.ts`, reads `GET /projects/:slug/mcp-servers`; a rejected read leaves the three search providers; imported explicitly from `~/composables/useToolTokenProviders`); scope, repository, name and key as for model keys.\n- Rotate, enable / disable and delete keep their behaviour, their native controls and their `data-testid`s in both sections (the existing `CredentialRows` render function is reused for each section).\n- `components/SettingsMcpCard.vue`: the `tokenMissing` note gains a `NuxtLink` (`data-testid=\"mcp-token-link\"`) to `/${slug}/settings?tab=provider-keys` with `projects.settings.mcp.addToken` (\"Add the token in Keys & tokens\").\n\nWeb i18n (en / zh):\n| Key | en | zh |\n| `fleet.providerKeys.toolTokens.title` | Tool tokens | 工具令牌 |\n| `fleet.providerKeys.toolTokens.description` | Tokens for MCP servers and web search. koda hands them to threads itself; the runner vault is not needed. | MCP 服务器和网页搜索的令牌。由 koda 直接提供给线程，无需运行器密钥库。 |\n| `fleet.providerKeys.toolTokens.provider` | Tool | 工具 |\n| `projects.settings.mcp.addToken` | Add the token in Keys & tokens | 在“密钥与令牌”中添加令牌 |\n\n**Scope** — In: new `composables/useToolTokenProviders.ts`, complete Tool tokens section in SettingsProviderKeysCard.vue, missing-note link in SettingsMcpCard.vue, both locales and new settings-tool-tokens component spec. `isToolProvider` from US-007 determines which rows belong here, including searxng rows, but the creation selector has only the specified three search services after MCP providers. Retain PROJECT/REPO grouping, labelled scope/repository/name/key fields, approval-pending behavior, row write guards and native rotate/delete interactions; do not couple the two add forms' state. Update `SettingsProviderKeysCard.spec.ts` GET mocks to answer mcp-servers with a bare [] array rather than a records page; preserve every existing case. Update settings-mcp-card.spec.ts to include the new link without changing existing status text assertions. Out: Model keys implementation (US-008), model-provider loader (US-007), admin GLOBAL key management and any change to tokenMissing wording or runner credential resolution. Tool tokens are supplied to threads by koda, not conditional on runner vault availability.\n\n**Interface** — `useToolTokenProviders(slug: () => string): { providers: Ref<string[]>; load(): Promise<void> }`; `GET /projects/:slug/mcp-servers` returns the existing bare server array. Credential create payload remains `{ providerId, name, key }` plus `repoId` for REPO, and rotate PATCH remains `{ key }` only.",
+      "acceptanceCriteria": [
+        "[unit] Mounting SettingsProviderKeysCard with rows mcp-github and tavily renders both inside tool-tokens-section.",
+        "[unit] The Tool tokens section renders the heading 'Tool tokens'.",
+        "[unit] With MCP servers [{ serverId: 'github', tokenHeader: 'Authorization' }, { serverId: 'docs' }], the tool-token-provider select lists mcp-github, tavily, brave, exa in that order.",
+        "[unit] With the MCP server read rejected, the tool-token-provider select lists tavily, brave, exa only.",
+        "[unit] Choosing mcp-github with the Repository scope and a repository, then submitting, calls the project create with exactly { providerId: 'mcp-github', name, key, repoId }.",
+        "[unit] Without project.credential.create the Tool tokens add form is not rendered.",
+        "[unit] Rotating a tool-token row PATCHes the credential with { key } only.",
+        "[unit] Mounting SettingsMcpCard with a token-header server whose status is missing renders mcp-token-link pointing to /acme/settings?tab=provider-keys.",
+        "[unit] The mcp-token-link renders the key projects.settings.mcp.addToken (the MCP card spec's t returns keys).",
+        "[unit] Mounting SettingsMcpCard with a token-header server whose status is available renders no mcp-token-link."
+      ],
+      "tags": [
+        "model-access",
+        "web",
+        "tokens",
+        "mcp",
+        "forms",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-008"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "After US-008 establishes the split card, this adds one thin MCP-list loader, a parallel standard form and a missing-token link with existing row actions; token and permission handling retain strict isolated TDD."
+      },
+      "contextFiles": [
+        "apps/web/components/SettingsProviderKeysCard.vue",
+        "apps/web/components/SettingsMcpCard.vue",
+        "apps/web/components/SettingsWebCard.vue",
+        "apps/web/tests/components/settings-mcp-card.spec.ts",
+        "apps/web/lib/provider-credentials.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useToolTokenProviders.ts",
+        "apps/web/tests/components/settings-tool-tokens.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/components/SettingsProviderKeysCard.vue",
+          "reason": "completes the Tool tokens section and its add form."
+        },
+        {
+          "path": "apps/web/components/SettingsMcpCard.vue",
+          "reason": "the tokenMissing note gains the mcp-token-link."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "gains the fleet.providerKeys.toolTokens keys and projects.settings.mcp.addToken."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "gains the fleet.providerKeys.toolTokens keys and projects.settings.mcp.addToken."
+        },
+        {
+          "path": "apps/web/tests/components/SettingsProviderKeysCard.spec.ts",
+          "reason": "its default get mock answers every path other than the repos path with a records page; the card now also reads the mcp-servers path, which answers a bare array, so the mock answers that path with [] and every existing case keeps its assertions."
+        },
+        {
+          "path": "apps/web/tests/components/settings-mcp-card.spec.ts",
+          "reason": "a case that pins the tokenMissing note's whole text or child count now also finds the mcp-token-link; the status texts stay."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    },
+    {
+      "id": "US-010",
+      "title": "Add Model access to project setup readiness",
+      "description": "**Goal** — Show model availability in both the board setup checklist and wizard Ready step using the project model-providers route.\n\n**Motivation** — The project setup wizard (#617) left its model check waiting on this feature.\n\n**Approach** — Web: setup model item (`composables/useProjectSetupStatus.ts`):\n\n- `SetupItemKey` gains `'model'`. Item order: `repos`, `agents`, `runner`, `model`, `knowledge`.\n- When `can('project.credential.read')`, `load` reads `GET /projects/:slug/fleet/model-providers`; the item is `{ key: 'model', done: response.modelAvailable === true }`; a rejected read leaves the item out (as for the other reads).\n- `ProjectSetupChecklist.vue`: `itemHref('model')` is `/${slug}/settings?tab=provider-keys`; an undone model item shows `projects.setup.modelHint` (\"A runner needs a working model login, or a koda key and the vault enabled.\").\n- `projects.setup.items.model`: \"Model access\" / \"模型访问\". The wizard's Ready step renders it like the other items.\n\nOwner decision: The wizard Ready check and the checklist card gain \"a model is available\": an online, enabled runner with a working login for a provider, or a koda key for a provider and at least one online, enabled runner with the vault on.\n\nWeb i18n (en / zh):\n| Key | en | zh |\n| `projects.setup.items.model` | Model access | 模型访问 |\n| `projects.setup.modelHint` | A runner needs a working model login, or a koda key and the vault enabled. | 运行器需要可用的模型登录，或 koda 密钥并启用密钥库。 |\n\n**Scope** — In: useProjectSetupStatus.ts, ProjectSetupChecklist.vue, both locales, existing setup composable/checklist specs and a Ready-step case in `tests/pages/project-wizard-people-ready.spec.ts`. The wizard `pages/projects/new.vue` already loops over setupItems and should render the item through that loop. Update the setup spec's fixed key list and responseFor to explicitly return modelAvailable:true for this route before its knowledge fallback; preserve other cases, runner pagination and stale-load protection. The undone checklist model item needs both its link and hint. Out: project route (US-002); Model keys/tool forms (US-008/US-009); making this story depend on US-007 helpers; counting REPO-scoped keys toward modelAvailable. A rejected read omits the item; a successful answer with no modelAvailable field yields done:false.\n\n**Interface** — `SetupItemKey` gains `'model'`; `useProjectSetupStatus(slug, can)` retains its existing public signature and returns the new `{ key: 'model', done: response.modelAvailable === true }` item when authorized and the read succeeds. Read the route directly with apiPath as existing setup reads do; US-007 is not a dependency.",
+      "acceptanceCriteria": [
+        "[unit] With can granting only project.credential.read, load() reads /projects/acme/fleet/model-providers.",
+        "[unit] A model-providers answer with modelAvailable: true yields the item { key: 'model', done: true }.",
+        "[unit] A model-providers answer with modelAvailable: false yields the item { key: 'model', done: false }.",
+        "[unit] A model-providers answer with no modelAvailable field yields the item { key: 'model', done: false }.",
+        "[unit] A rejected model-providers read leaves the model item out of items.",
+        "[unit] Without project.credential.read, load() does not read the model-providers path.",
+        "[unit] With every read answering, items keys are ['repos', 'agents', 'runner', 'model', 'knowledge'] in that order.",
+        "[unit] ProjectSetupChecklist with an undone model item renders a link to /acme/settings?tab=provider-keys for it.",
+        "[unit] ProjectSetupChecklist with an undone model item renders the text 'A runner needs a working model login, or a koda key and the vault enabled.'.",
+        "[unit] In project-wizard-people-ready.spec.ts, the wizard's Ready step given the item { key: 'model', done: false } renders project-ready-model with the keys projects.setup.items.model and projects.setup.todo.",
+        "[unit] projects.setup.items.model reads '模型访问' in zh.",
+        "[unit] Given undone repos and model items on ProjectSetupChecklist for acme, the repos item still links to /acme/repos, preserving its existing fix destination when the model item is added."
+      ],
+      "tags": [
+        "model-access",
+        "web",
+        "setup",
+        "permissions",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-002"
+      ],
+      "status": "pending",
+      "passes": false,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Adds one permission-aware readiness read and checklist presentation using existing patterns; project credential permission checks require the security override."
+      },
+      "contextFiles": [
+        "apps/web/composables/useProjectSetupStatus.ts",
+        "apps/web/components/ProjectSetupChecklist.vue",
+        "apps/web/pages/projects/new.vue",
+        "apps/web/tests/composables/useProjectSetupStatus.spec.ts",
+        "apps/web/tests/pages/project-wizard-people-ready.spec.ts"
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/composables/useProjectSetupStatus.ts",
+          "reason": "gains the model item."
+        },
+        {
+          "path": "apps/web/components/ProjectSetupChecklist.vue",
+          "reason": "itemHref for model and the model hint."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "gains projects.setup.items.model and projects.setup.modelHint."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "gains projects.setup.items.model and projects.setup.modelHint."
+        },
+        {
+          "path": "apps/web/tests/composables/useProjectSetupStatus.spec.ts",
+          "reason": "its item-keys constant and the all-allowed cases pin keys without model, and its responseFor falls through to the knowledge shape for unknown paths; responseFor now answers the model-providers path explicitly (modelAvailable true by default), the keys constant gains model in order, and the key-list assertions include model exactly where that read answers."
+        },
+        {
+          "path": "apps/web/tests/components/project-setup-checklist.spec.ts",
+          "reason": "fixtures that list every item key gain model only where a case covers it; existing items keep their links and hints."
+        },
+        {
+          "path": "apps/web/tests/pages/project-wizard-people-ready.spec.ts",
+          "reason": "gains the Ready-step case for the model item; its existing cases stay."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated"
+    }
+  ],
+  "analysis": "FEATURE AND ARCHITECTURE\nThis is an enhancement/refactor closing #608, not greenfield. Preserve the binding ten-story structure and dependency graph. Koda is a Bun/Turborepo client-server monorepo; the API owns credential availability and authorization, while the web explains those answers. The supplied automatic stack detection is inaccurate: apps/web/package.json:5 and :32 show Nuxt build and Nuxt 4.6.4, and .nax/mono/apps/web/context.md:22 identifies Nuxt 4 SSR. Use Vue SFCs, existing root-level pages/components/composables, Shadcn components, vee-validate/zod, Jest and Playwright, not Next.js or React. API code is NestJS over Fastify, with Vitest. No database schema, runner protocol, runner credential resolution, or new dependency changes are required. Codebase-memory and nathapp documentation MCP tools were not exposed in this planning session; discovery therefore used direct Read/Grep/Glob. Implementation agents writing NestJS should consult .nax/rules/nathapp-packages.md and the Nathapp documentation tools when available.\n\nAPI REUSE AND DATA FLOW\napps/api/src/fleet/dashboard/credential-board.ts:10 defines BoardRunner, including parsed capabilities or null, enabled, online and lastSeenAt. Its provider union at :77-88 already combines credentials, profile provider needs and GLOBAL keys with a file-local code-unit comparator; US-001 creates its own comparator and filters tool providers. CredentialCellState and the board projection are separate from the new project-readable provider projection. credential-board.ts:47-50 deliberately derives expired state only after availability, and :33-38 leaves unflagged past OAuth expiry in the expiring bucket. Do not conflate the visual expired badge with a missing working login. apps/api/src/fleet/jobs/placement-rules.ts:105-119 explicitly ignores access-token expiry when available is true. apps/runner/src/capabilities/job-check.ts:109-123 asks the vault only for unmet providers and returns local available credentials first; read this as motivation, not a change target.\napps/api/src/fleet/common/thread-jobs.ts:61 supplies THREAD_WEB_SEARCH_BACKENDS, including searxng. Tool classification is an mcp- prefix or any of tavily/brave/exa/searxng. Keep the API and web classifier meanings identical. The Tool tokens add selector intentionally offers only tavily/brave/exa after token-bearing MCP servers, even though searxng remains a tool for filtering and availability exclusion.\napps/api/src/fleet/dashboard/credential-board.service.ts:24-38 demonstrates concurrent repository/vault reads and runner mapping. apps/api/src/fleet/dashboard/domain/dashboard.domain.ts:12-14 exposes IDashboardRepository.findRunners(), returning every runner, ordered by name then id; reuse its public token rather than adding persistence access. apps/api/src/fleet/dashboard/dashboard-view.ts:106-113 validates capabilities and returns null for CapabilityValidationError. apps/api/src/fleet/common/runner-online.ts:5-6 centralizes the inclusive offline-second boundary. Null lastSeenAt must be offline. ModelProvidersService should inject FLEET_CFG and mirror the board mapping rather than invent online rules.\napps/api/src/fleet/provider-credentials/provider-credentials.service.ts:161-175 initializes empty per-scope sets, returns them when encryption is disabled and otherwise filters active applicable rows. Reuse availableProviders([{ projectId, repoId: null }]) and providerScopeLookupKey from provider-credential.domain.ts:120; never read/decrypt secrets or bypass the public service. GLOBAL and PROJECT active keys contribute; REPO keys do not. The endpoint reports provider ids, per-provider runnerLogin/kodaKey booleans, aggregate vaultRunners, and modelAvailable only: no credential kind, expiry, secret, runner identity or expanded RunnerSummaryDto. Discovery includes offline and disabled runners with parseable capabilities; coverage and vault counts require enabled, online, parseable runners. A key plus any usable vault runner is sufficient for this readiness indicator; it is not a full placement or profile compatibility check.\napps/api/src/fleet/dashboard/project-fleet-dashboard.controller.ts:19-34 provides the slug decorators, membership/Requires guards, CurrentProject context and JsonResponse.Ok pattern. Use project.credential.read, not fleet.dashboard.read or an admin-only guard. apps/api/src/fleet/dashboard/dashboard.module.ts:19-25 already imports ProjectAccessModule and ProviderCredentialsModule; register the new controller/service there. apps/api/src/fleet/fleet-openapi.contract.spec.ts:355-382 has a project fleet read contract table; add a single row and preserve all existing assertions. Its RunnerSummaryDto field assertion at :120-121 is a regression anchor against leaking credential details. root package.json:21-24 defines bun run generate as API spec export followed by CLI client generation. Run from the repository root; never hand-edit openapi.json or apps/cli/src/generated. .gitignore:24-29 confirms CLI generated code is ignored. US-002 keeps its mandated apps/api workdir despite its explicitly required root openapi.json output.\n\nADMIN WEB FLOW AND MIGRATION\napps/web/lib/fleet-credential-board.ts:5-24 defines BoardCell, BoardRunner, KodaKey and CredentialBoard; :32-34 finds GLOBAL keys, :41-43 treats a key-only board as content, and :45 currently maps expired to warn. US-003 adds source selection and the readable/enabled/online/vault predicate without changing these existing contracts. apps/web/components/fleet/credentials/CredentialGrid.vue:15-19 maps bad to destructive; :21-28 provides the offline as-reported prefix, :37-39 controls renew hints, and :85-106 renders per-runner data-state/data-stale cells. Preserve those attributes and stale rendering; add data-source rather than replacing state with source. An available expired runner login still wins over a koda key and stays red when online. A missing/unavailable or absent cell can use a GLOBAL koda key only on an enabled online vault runner; unreadable runners never gain fabricated source lines. Keep profiles unchanged.\napps/web/composables/useFleetCredentialBoard.ts:7-28 already offers data/pending/forbidden/failed/load with no polling; 403 is latched and general failures retain prior data. apps/web/pages/admin/fleet/credentials.vue:20-50 currently owns the board header, permission note, loading/error/empty behavior and grid/profiles tabs. US-005 moves that behavior into model-access.vue, but places Access empty/error/loading states inside the tab so Stored keys remains accessible when the board is empty. A 403 removes all tabs. Query-driven tabs must use :model-value and @update:model-value rather than a default-value-only tab. apps/web/lib/settings-tabs.ts:6-9 handles arrays by choosing the first query value; apps/web/tests/pages/settings-tabs-url.spec.ts:61-85 exercises the Tabs stub listener and query preservation. Mirror it with access as the default, omitting tab for access while keeping unrelated query values.\napps/web/pages/admin/fleet/provider-keys.vue:24-84 owns scope-isolated GLOBAL reads, action gates, pager and form setup; :86-174 implements approval-aware writes, per-row concurrency guards and useConfirm deletion; :178-324 is the body to extract into StoredKeys.vue. This is a behavior-preserving extraction except for removing PageHeader/board link and putting its refresh in a flex justify-end row. Retain all test ids, inline errors, approval notices, write-only key behavior, toast semantics, row busy guards and pager behavior. Do not accidentally introduce page metadata into the reusable component. Keep the old page copy until US-006.\napps/web/tests/helpers/mount-sfc.ts:1-12 explains that this harness compiles real SFCs but does not supply Nuxt auto-imports; callers pass globals and aliases explicitly. The fleet component map at :314 and :348-349 and union at :468-477 need an additive FleetCredentialsStoredKeys registration. Mount the real stored-keys child only in the page case that requests it, avoiding unrelated GLOBAL-list reads in all board tests. apps/web/tests/pages/admin-fleet-provider-keys.spec.ts:15 currently pins the old page and :26-36 registers real vee-validate fields; retarget all its existing cases to the component before redirecting. apps/web/tests/pages/admin-fleet-credentials.spec.ts:10 and :22-39 currently mount the old board; retarget without dropping its koda column, vault marker and key-only board cases at :97 onward. Grid regressions also live in tests/components/fleet-credentials.spec.ts, fleet-credential-grid-expiring.spec.ts and tests/lib/fleet-credential-board.spec.ts.\nMigration order is intentional: US-003 and US-004 can proceed independently; US-005 composes them; only US-006 removes the old page implementations. Both old URLs must await navigateTo at top-level for SSR redirects, not just client navigation. credentials goes to Access; provider-keys goes to ?tab=keys. No Suspense rendering is required in redirect specs: assert navigateTo arguments. apps/web/layouts/default.vue:76 gates fleet credential navigation with fleet.credential.read; :143-144 maps the two old breadcrumbs and :360-362 has the duplicate links. apps/web/components/CommandPalette.vue:106-109 duplicates those destinations under the same permission. Preserve that gate while replacing each pair with one Model access destination. Retarget the dashboard and runners links and their existing test ids. Relevant navigation regression files are default-permission-nav.spec.ts, sidebar-groups.spec.ts, default-breadcrumb-leaves.spec.ts and command-palette-audit.spec.ts; the fleet-credentials Playwright journey must change only the URL expectations, retaining cell/profile assertions. docs/ux/redesign/MASTER-PLAN.md:34-40 requires inline navigation and preserved source order, and its Status table and Decisions log should be updated alongside US-006 navigation changes as repository guidance requires; do not create a documentation-only story.\n\nPROJECT KEYS, TOKENS AND SETUP\napps/web/composables/useProviderCredentials.ts:1-12 isolates GLOBAL versus project instances and recognizes approval requests; :38-45 defines exact create payload fields, :70-96 preserves pagination, and :98-127 implements create/rotate/disable/delete. Continue using this store rather than adding new write endpoints or reimplementing permissions. apps/web/lib/provider-credentials.ts:12-45 provides provider-id, key and name validation; preserve bounds and password inputs. apps/web/lib/api-path.ts:12-19 percent-encodes each path segment and rejects empty values. modelProvidersPath and the MCP list path should use this helper.\napps/web/components/SettingsProviderKeysCard.vue:9 retains props { slug: string }; :20-27 owns read gating and form/write state; :44-59 contains scope grouping and a native CredentialRows render function. :62-76 pages through repositories, :81-89 preserves first-load SSR loading semantics and asynchronously arriving permission reads, and :104-134 protects row rotation drafts, busy controls and confirmed removal. Rewrite only the add/list presentation into model/tool sections, retaining repository name disambiguation, native rotate onInput handlers, per-row ids, permission gates, approval notices, pager and errors. Add the explicit useModelProviders import and call its load inside the guarded card load, not independently on mount. Its failure must be swallowed silently so repositories and credential lists can still load, Other stays available and no false vault-off warning appears. The count is data.vaultRunners, not runner summaries. US-008 intentionally leaves tool rows in a plain list outside Model keys until US-009 adds their complete section/form. Two vee-validate forms must not share unintended field state or submission handlers. Tool create payloads follow the same PROJECT/REPO rules; rotations still PATCH { key } only.\napps/web/components/SettingsMcpCard.vue:53 reads a bare MCP-server array, :57-63 reads informational token statuses only with project.credential.read, and :310 renders the existing missing-token note. Add only the specified link there, leaving the sentence and OAuth behavior unchanged. useToolTokenProviders should map servers with tokenHeader to mcp-<serverId> and append tavily/brave/exa in that order, reverting to those three on a failed read. Do not require the runner vault for tool tokens: koda supplies them directly to threads.\napps/web/tests/components/SettingsProviderKeysCard.spec.ts:13 and :25 have generic GET mocks that currently return records for every non-repository path; add explicit model-providers and mcp-servers responses. Its :33-70 first-load tests, :74-96 grouping/asynchronous permission tests, and :97 onward create payload tests are regression anchors; migrate add interactions to real validated form submission without weakening the original payload, rotate and delete assertions. settings-mcp-card.spec.ts must retain status copy checks while allowing the new child link.\napps/web/composables/useProjectSetupStatus.ts:5 currently defines four keys, :23-31 guards stale responses with slug revisions/load generations, :40-50 bounds runner paging, and :61-95 gathers permission-aware reads and restores a fixed order. Insert the model read and order position without changing those existing safeguards or knowledge availability semantics. Rejection omits model, whereas a successful response without modelAvailable produces done:false. apps/web/components/ProjectSetupChecklist.vue:41-46 maps item links and :57-62 shows done/runner-hint/fix states; an undone model must expose both its link and hint, not hide its link behind the runner-only branch. apps/web/pages/projects/new.vue:71-74 already loops over setupItems with project-ready-<key> ids and :156 consumes useProjectSetupStatus; the new item should flow through without a separate model rule. tests/composables/useProjectSetupStatus.spec.ts:8 and :14-18 require a fifth key plus an explicit route mock before the knowledge fallback; keep all paging, failure and stale-request tests. Extend project-setup-checklist.spec.ts and project-wizard-people-ready.spec.ts, preserving existing items.\n\nRISKS, VERIFICATION AND COMPLETION\nMain risks are overclaiming coverage from offline/disabled/unreadable runners, counting tool or REPO keys as project model availability, leaking admin credential detail, replacing runner-first behavior, losing write permissions/approval semantics in the extraction, losing concurrent-write draft protections, hiding the Stored keys tab on an empty fleet, non-awaited SSR redirects, changed route-query behavior, form context collisions and stale setup reads. All stories involve credential projections, credential forms or permission checks, so use three-session-tdd under the security override even where implementation complexity is medium. API pure/service tests should be DB-free Vitest with vi, co-located under src; HTTP behavior belongs in the declared integration spec using canRunDbTests, bootHttpApp, seeded roles and permission-cache invalidation as apps/api/test/integration/project-provider-credentials.integration.spec.ts:27 and :101-119 demonstrate. Enable the test encryption key before bootstrap to verify GLOBAL deepseek coverage and restore it afterward. Run DB-backed tests outside NAX_SANDBOXED=1 with KODA_DB_TESTS=1; a skip is not verification, and DB runs must not race against the same test database. US-002 integration must actually run on host Postgres/Testcontainers. If dependency-wiring tests are added, keep them as unit tests, not DB integration. Web uses the existing Node custom-renderer Jest harness and browser Playwright tests; do not wait for networkidle because signed-in pages keep streams open. The spec's web 'bun run typecheck' spelling does not exist in apps/web/package.json:13; use the actual bun run type-check script for static validation, also present at root. Generate OpenAPI from root, not by editing generated artifacts. Retain both English and Chinese keys exactly as specified; obsolete keys can remain. Feature implementation must not edit .nax context or generated AGENTS files. No implementation/tests are run by this PRD-only drafting step. Done means the additive project API, source-aware grid, merged admin page, backwards-compatible redirects/navigation, split project key/token forms and setup readiness all meet the preserved story criteria and enumerated failure cases, with existing behavior retained where named.\n\nREFINE AUDIT (SPEC PRESERVATION AND CODEBASE FIT)\nEnumerated all 123 numbered source acceptance criteria and compared their assertions and qualifying clauses against the draft. Preservation ledger: US-001 source ACs 1,2,3,4,5,6,7,8,9,10,11,12,13,14 map to the first 14 criteria in US-001; US-002 source 1,2,3,4,5,6,7,8,9,10 map to its first 10; US-003 source 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 map to its first 15; US-004 source 1,2,3,4,5,6,7,8,9,10,11,12 map to its first 12; US-005 source 1,2,3,4,5,6,7,8,9,10,11,12,13,14 map to its first 14; US-006 source 1,2,3,4,5,6,7,8,9,10,11,12,13 map to its first 13; US-007 source 1,2,3,4,5,6,7,8,9 map to its first 9; US-008 source 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 map to its first 15; US-009 source 1,2,3,4,5,6,7,8,9,10 map to its first 10; US-010 source 1,2,3,4,5,6,7,8,9,10,11 map to its first 11. Original ordering, identifiers, parameter meanings, integration file anchors and parentheticals remain intact, including US-002's vault-off qualification, US-005's real-component/only-that-case condition, US-006's layout/palette harness conditions, and US-009's key-returning translation stub. Every assertion is observable via helper outputs, recorded API calls, rendered props/text, or generated OpenAPI content. No quality gate is an acceptance criterion. Additional criteria follow, rather than replace or renumber, original criteria.\nEach story already has negative-path criteria: US-001 offline/unavailable/null/no-vault cases; US-002 missing permission/offline/null/vault-off cases; US-003 offline/non-vault/no-source cases; US-004 invalid tabs/permission/403 cases; US-005 403/read-failure/empty cases; US-006 denied navigation; US-007 rejected reads; US-008 invalid Other/denied writes/discovery failure; US-009 denied writes/MCP read failure/available-token absence; US-010 denied/rejected/missing-field reads. Every row of the source Failure Handling table is represented, with explicit unreadable-runner exclusion, admin-403 tab suppression and silent project discovery failures appended where needed.\nAll 13 feature-level out-of-scope bullets remain verbatim at top level; the story-local US-002 caching/paging block stays on US-002, not promoted into a new feature exclusion. All binding dependencies/workdirs remain unchanged and all referenced story ids exist. The context audit restored the spec-recommended apps/web/pages/[project]/settings.vue to US-005's five-file context list; other stories already retain all their critical spec-recommended references. The US-008 admin-page example is transient because the independent admin chain can redirect it first; use the extracted body if present or baseline revision without adding a binding dependency.\nRe-read credential-board.ts, credential-board.service.ts, ProjectFleetDashboardController, CredentialGrid.vue, SettingsProviderKeysCard.vue, provider-credentials.ts, useProjectSetupStatus.ts, ProjectSetupChecklist.vue and the settings page. Added focused regression assertions for expiring tone, the key-only board, existing schema validation, native project rotation and the pre-existing repos fix link; the other replacement/extraction stories already retain original read/create/permission/redirect/rotation assertions. Reduced US-005, US-006 and US-009 to medium complexity because they compose existing patterns rather than introduce new architectural abstractions; three-session-tdd remains mandatory under the credential/permission security override. No new production helper, dependency or runtime behavior beyond the source design was introduced by this audit.",
+  "outOfScope": [
+    "US-010 only: counting REPO-scoped keys toward `modelAvailable`; the route reads GLOBAL and PROJECT keys only, so a project whose only key is REPO-scoped keeps the Model access item undone.",
+    "Rewording the MCP card's existing `projects.settings.mcp.tokenMissing` text (\"Vault key {provider} is missing.\"); only the link is added.",
+    "US-006 only: rendering the redirect pages under `Suspense` in tests; their specs assert the `navigateTo` call only.",
+    "Updating `.nax/mono/apps/web/context.md`, which still names `/admin/fleet/credentials`: `.nax/` is read-only to the run; a manual edit after merge.",
+    "Choosing the provider from a list on the admin Stored keys tab: it keeps today's free-text provider id form.",
+    "A per-runner \"use koda keys\" toggle or any change to how the runner resolves keys (runner login first, vault fills unmet providers).",
+    "Showing, on the Access grid, keys scoped to a project or a repository: the grid shows GLOBAL keys only, as today.",
+    "Renaming the `provider-keys` settings tab value, the `fleet.providerKeys.*` key namespace or the `fleet.credential.*` / `project.credential.*` permission keys.",
+    "A `providerVault` field on `RunnerSummaryDto`: the project vault count comes from the model-providers route.",
+    "Removing now-unused web i18n keys (`nav.fleetCredentials`, `nav.fleetProviderKeys`, `fleet.credentials.manageKeys`, `fleet.providerKeys.form.providerIdPlaceholder`): a later cleanup may drop them.",
+    "Treating an OAuth login whose `expires` date has passed but that nax does not flag `expired` as expired: nax refreshes such a token on use, so the board keeps showing it as expiring.",
+    "US-002 only: caching the model-providers answer; it is read on demand like the credential board.",
+    "US-002 only: paging the runner read; `findRunners` reads every runner, as the credential board does."
+  ],
+  "routingProfile": "native-codex-ds"
+}
