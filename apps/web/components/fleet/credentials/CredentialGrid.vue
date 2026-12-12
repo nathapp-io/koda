@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ChipTone } from '~/lib/fleet-capabilities'
-import { cellLabelKey, cellTone, kodaKeyFor } from '~/lib/fleet-credential-board'
-import type { BoardCell, CredentialBoard, KodaKey } from '~/lib/fleet-credential-board'
+import { cellLabelKey, cellSource, cellTone, kodaKeyFor } from '~/lib/fleet-credential-board'
+import type { BoardCell, CellSource, CredentialBoard, KodaKey } from '~/lib/fleet-credential-board'
 
 /**
  * Fleet S3 §6: providers x runners; a runner with unreadable capabilities has no cells. C10 US-007
@@ -40,6 +40,15 @@ function needsRenewal(state: string | undefined): boolean {
 
 function kodaKey(providerId: string): KodaKey | undefined {
   return kodaKeyFor(props.board, providerId)
+}
+
+function sourceFor(providerId: string, runner: CredentialBoard['runners'][number]): CellSource {
+  const cell = props.board.providers.find((row) => row.providerId === providerId)?.cells[runner.id]
+  return cellSource(cell, runner, kodaKey(providerId))
+}
+
+function sourceLabel(source: CellSource): string {
+  return source === 'runner' ? t('fleet.credentials.source.runner') : t('fleet.credentials.source.koda')
 }
 </script>
 
@@ -89,15 +98,21 @@ function kodaKey(providerId: string): KodaKey | undefined {
           :data-provider="row.providerId"
           :data-runner="runner.id"
           :data-state="row.cells[runner.id]?.state ?? 'none'"
+          :data-source="sourceFor(row.providerId, runner)"
           :data-stale="!runner.online ? 'true' : undefined"
         >
-          <template v-if="row.cells[runner.id]">
+          <template v-if="row.cells[runner.id] || sourceFor(row.providerId, runner) === 'koda'">
             <Badge
-              :variant="!runner.online && row.cells[runner.id].state !== 'missing' ? 'secondary' : variantOf(cellTone(row.cells[runner.id].state))"
-              :class="!runner.online && row.cells[runner.id].state !== 'missing' ? '' : toneClass(cellTone(row.cells[runner.id].state))"
-            >{{ cellText(row.cells[runner.id], !runner.online) }}</Badge>
+              :variant="sourceFor(row.providerId, runner) === 'koda' ? 'secondary' : !runner.online && row.cells[runner.id]?.state !== 'missing' ? 'secondary' : variantOf(cellTone(row.cells[runner.id]!.state))"
+              :class="sourceFor(row.providerId, runner) === 'koda' ? '' : !runner.online && row.cells[runner.id]?.state !== 'missing' ? '' : toneClass(cellTone(row.cells[runner.id]!.state))"
+            >{{ sourceFor(row.providerId, runner) === 'koda' ? t('fleet.credentials.state.ok') : cellText(row.cells[runner.id]!, !runner.online) }}</Badge>
             <p
-              v-if="runner.online && needsRenewal(row.cells[runner.id].state)"
+              v-if="runner.readable && sourceFor(row.providerId, runner) !== 'none'"
+              class="mt-1 text-xs text-muted-foreground"
+              data-testid="fleet-credentials-source"
+            >{{ sourceLabel(sourceFor(row.providerId, runner)) }}</p>
+            <p
+              v-if="sourceFor(row.providerId, runner) === 'runner' && runner.online && needsRenewal(row.cells[runner.id]?.state)"
               class="mt-1 text-xs text-muted-foreground"
               data-testid="fleet-credentials-renew-hint"
             >{{ t('fleet.credentials.grid.renew', { runner: runner.name }) }}</p>

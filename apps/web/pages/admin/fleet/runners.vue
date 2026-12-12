@@ -83,7 +83,7 @@ onBeforeUnmount(polling.stop)
     <PageHeader :title="t('fleet.runners.title')" :subtitle="t('fleet.runners.subtitle')">
       <template #actions>
         <NuxtLink
-          to="/admin/fleet/credentials"
+          to="/admin/fleet/model-access"
           class="mr-4 self-center text-sm text-link underline-offset-4 hover:underline"
           data-testid="fleet-runners-credentials-link"
         >{{ t('fleet.runners.actions.credentials') }}</NuxtLink>

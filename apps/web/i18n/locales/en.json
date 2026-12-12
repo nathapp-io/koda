@@ -172,6 +172,7 @@
     "projectFleetBudgets": "Budgets",
     "fleetCredentials": "Credential board",
     "fleetProviderKeys": "Provider keys",
+    "fleetModelAccess": "Model access",
     "switcher": {
       "label": "Switch project",
       "none": "Select a project",
@@ -510,11 +511,13 @@
       "continue": "Continue setup",
       "dismiss": "Dismiss",
       "runnerHint": "An enabled runner is needed to run work.",
+      "modelHint": "A runner needs a working model login, or a koda key and the vault enabled.",
       "fix": "Set up",
       "items": {
         "repos": "Repositories",
         "agents": "Agent accounts",
         "runner": "Runner",
+        "model": "Model access",
         "knowledge": "Knowledge base"
       },
       "done": "Done",
@@ -539,7 +542,7 @@
       "tab": "General",
       "tabs": {
         "members": "Members",
-        "providerKeys": "Provider keys",
+        "providerKeys": "Keys & tokens",
         "memory": "Memory"
       },
       "detailsTitle": "Project details",
@@ -620,6 +623,7 @@
         "removeConfirmBody": "Threads will no longer be able to use this server.",
         "tokenAvailable": "Vault key mcp-{serverId} is available.",
         "tokenMissing": "Vault key {provider} is missing.",
+        "addToken": "Add the token in Keys & tokens",
         "vaultOff": "The credential vault is unavailable.",
         "oauth": {
           "authentication": "Authentication",
@@ -2263,7 +2267,20 @@
       "gitlab_read_token_no_access": "The GitLab read token cannot read this repository",
       "gitlab_project_mismatch": "The GitLab token belongs to another project"
     },
+    "modelAccess": {
+      "title": "Model access",
+      "subtitle": "Jobs use a runner's own logins first. Keys stored in koda fill in on runners with the vault enabled.",
+      "tabs": {
+        "access": "Access",
+        "keys": "Stored keys"
+      },
+      "vaultOff": "No runner uses koda keys yet. Run `koda-runner vault enable` on a runner."
+    },
     "credentials": {
+      "source": {
+        "runner": "Runner login",
+        "koda": "koda key"
+      },
       "title": "Credential board",
       "subtitle": "Provider credentials and profiles on every runner. OAuth credentials expiring within {days} days are flagged.",
       "refresh": "Refresh",
@@ -2312,6 +2329,21 @@
       "projectScope": "Project",
       "repoScope": "Repository",
       "addTitle": "Add provider key",
+      "modelKeys": {
+        "title": "Model keys",
+        "description": "Optional. A key here is used only on runners with the vault enabled, and only for a provider the runner has no working login for.",
+        "vaultOff": "No runner uses koda keys yet. Run `koda-runner vault enable` on a runner.",
+        "scope": "Scope",
+        "repository": "Repository",
+        "provider": "Provider",
+        "other": "Other",
+        "otherId": "Provider ID"
+      },
+      "toolTokens": {
+        "title": "Tool tokens",
+        "description": "Tokens for MCP servers and web search. koda hands them to threads itself; the runner vault is not needed.",
+        "provider": "Tool"
+      },
       "repoPlaceholder": "Choose a repository",
       "unknownRepo": "Unknown repository",
       "providerId": "Provider ID",
@@ -2371,7 +2403,8 @@
         "providerId": "Use lowercase letters, digits, dots, dashes or underscores (up to 48 characters).",
         "nameLength": "Enter a name of 1 to 64 characters.",
         "keyLength": "A key is 16 to 8192 characters.",
-        "keyWhitespace": "A key cannot contain spaces."
+        "keyWhitespace": "A key cannot contain spaces.",
+        "toolProvider": "This is a tool token; add it under Tool tokens"
       },
       "toast": {
         "created": "Provider key added.",
@@ -2403,7 +2436,7 @@
         "disable": "Disable",
         "edit": "Edit",
         "delete": "Delete",
-        "credentials": "Credential board"
+        "credentials": "Model access"
       },
       "chip": {
         "sandboxOn": "sandbox",
@@ -3650,7 +3683,7 @@
         "credentialUnavailable": "{provider}: unavailable",
         "credentialServed": "{provider}",
         "credentialExpiredUndated": "{provider}: {kind}, expired",
-        "board": "Credential board"
+        "board": "Model access"
       },
       "recent": {
         "empty": "No runs in the last 24 hours",

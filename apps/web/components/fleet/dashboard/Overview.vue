@@ -59,7 +59,7 @@ const attentionRunnerIds = computed(() => (props.snapshot?.attention ?? []).filt
           <h2 class="text-sm font-semibold">{{ t('fleet.dashboard.sections.runners') }}</h2>
           <NuxtLink
             v-if="scope === 'global'"
-            to="/admin/fleet/credentials"
+            to="/admin/fleet/model-access"
             class="text-sm text-link underline-offset-4 hover:underline"
             data-testid="fleet-dashboard-credentials-link"
           >{{ t('fleet.dashboard.runners.board') }}</NuxtLink>

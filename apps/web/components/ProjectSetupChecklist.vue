@@ -42,6 +42,7 @@ const itemHref = (key: string): string | null => {
   if (key === 'repos') return `/${props.slug}/repos`
   if (key === 'agents') return `/${props.slug}/settings?tab=members`
   if (key === 'knowledge') return `/${props.slug}/settings?tab=knowledge`
+  if (key === 'model') return `/${props.slug}/settings?tab=provider-keys`
   return null
 }
 const { t } = useI18n()
@@ -57,6 +58,10 @@ const { t } = useI18n()
             <span>{{ t(`projects.setup.items.${item.key}`) }}</span>
             <span v-if="item.done" class="text-sm text-muted-foreground">{{ t('projects.setup.done') }}</span>
             <template v-else-if="item.key === 'runner'"><span class="text-sm text-muted-foreground">{{ t('projects.setup.runnerHint') }}</span></template>
+            <template v-else-if="item.key === 'model'">
+              <span class="text-sm text-muted-foreground">{{ t('projects.setup.modelHint') }}</span>
+              <NuxtLink :to="itemHref(item.key) ?? undefined" class="text-sm text-link underline-offset-4 hover:underline">{{ t('projects.setup.fix') }}</NuxtLink>
+            </template>
             <NuxtLink v-else-if="itemHref(item.key)" :to="itemHref(item.key) ?? undefined" class="text-sm text-link underline-offset-4 hover:underline">{{ t('projects.setup.fix') }}</NuxtLink>
           </li>
         </ul>

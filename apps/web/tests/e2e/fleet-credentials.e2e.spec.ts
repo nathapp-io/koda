@@ -37,7 +37,7 @@ test.describe('Fleet credential board (scripted runner)', () => {
       expect.arrayContaining([expect.objectContaining({ providerId: provider, why: 'expiring' })]));
 
     await webLogin(page);
-    await page.goto('/admin/fleet/credentials');
+    await page.goto('/admin/fleet/model-access');
     await waitForHydration(page);
     const cell = page.locator(`[data-testid="fleet-credentials-cell"][data-provider="${provider}"][data-runner="${runner.id}"]`);
     await expect(cell).toHaveAttribute('data-state', 'expiring', { timeout: 15_000 });
@@ -50,6 +50,6 @@ test.describe('Fleet credential board (scripted runner)', () => {
     await page.goto('/admin/fleet');
     await waitForHydration(page);
     await page.getByTestId('fleet-dashboard-credentials-link').click();
-    await expect(page).toHaveURL(/\/admin\/fleet\/credentials$/);
+    await expect(page).toHaveURL(/\/admin\/fleet\/model-access$/);
   });
 });

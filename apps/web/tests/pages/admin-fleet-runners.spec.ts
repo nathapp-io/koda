@@ -313,5 +313,12 @@ describe('Fleet admin Runners page: row actions and chips (R3-38)', () => {
     expect(String(chip?.props.class)).toContain('truncate')
     unmount()
   })
+
+  test('AC-11: credentials action links to unified model access', async () => {
+    const { app, settle, unmount } = mountRunners()
+    await settle()
+    expect(app.find('[data-testid="fleet-runners-credentials-link"]')[0]?.props.to).toBe('/admin/fleet/model-access')
+    unmount()
+  })
 })
 

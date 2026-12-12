@@ -78,6 +78,8 @@ function mountPage(file: string, get: Get, perms: { keys?: string[]; pending?: b
 }
 
 describe('admin fleet overview page (spec §4.1)', () => {
+  test('AC-10: dashboard model access link points to unified destination', async () => { const p = mountPage(adminPage, jest.fn(async () => snapshot('global')) as Get); await p.settle(); expect(p.byId('fleet-dashboard-credentials-link')[0].props.to).toBe('/admin/fleet/model-access'); p.app.unmount() })
+
   test('loads the admin snapshot on mount, polls every 10 s with a 1 s clock, and stops on unmount', async () => {
     const get: Get = jest.fn(async () => snapshot('global'))
     const p = mountPage(adminPage, get)
@@ -88,7 +90,7 @@ describe('admin fleet overview page (spec §4.1)', () => {
     expect(p.byId('fleet-dashboard-attention-link').map((n) => n.props.to)).toEqual(['/admin/fleet/runners'])
     expect(p.byId('fleet-dashboard-credential')).toHaveLength(1)
     expect(p.byId('fleet-dashboard-analytics-link')[0].props.to).toBe('/admin/fleet/analytics')
-    expect(p.byId('fleet-dashboard-credentials-link').map((n) => n.props.to)).toEqual(['/admin/fleet/credentials'])
+    expect(p.byId('fleet-dashboard-credentials-link').map((n) => n.props.to)).toEqual(['/admin/fleet/model-access'])
     p.app.unmount()
     expect([...p.polling.stopped].sort((a, b) => a - b)).toEqual([1_000, 10_000])
   })

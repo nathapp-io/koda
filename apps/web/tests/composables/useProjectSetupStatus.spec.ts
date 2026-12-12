@@ -5,7 +5,7 @@ import { ref } from 'vue'
 const composablePath = join(__dirname, '../..', 'composables', 'useProjectSetupStatus.ts')
 type Request = { query?: Record<string, string> }
 type Api = { get: jest.Mock }
-const keys = ['repos', 'agents', 'runner', 'knowledge'] as const
+const keys = ['repos', 'agents', 'runner', 'model', 'knowledge'] as const
 
 function withApi(api: Api) {
   const globals = globalThis as Record<string, unknown>
@@ -15,6 +15,7 @@ function responseFor(path: string, request?: Request, overrides: Record<string, 
   if (path.endsWith('/fleet/repos')) return { records: [{ id: 'repo' }], ...overrides }
   if (path.endsWith('/members')) return { total: request?.query?.principals === 'all' ? 3 : 2, ...overrides }
   if (path.endsWith('/fleet/runners')) return { records: [{ enabled: true, online: true }], ...overrides }
+  if (path.endsWith('/fleet/model-providers')) return { modelAvailable: true, ...overrides }
   return { enabled: true, repos: [{ status: 'indexed' }], ...overrides }
 }
 function successfulApi(overrides: Record<string, unknown> = {}): Api {
@@ -25,7 +26,54 @@ function allAllowed() { return jest.fn(() => true) }
 beforeEach(() => { (globalThis as Record<string, unknown>).useApi = undefined })
 
 describe('useProjectSetupStatus', () => {
-  test('AC-1: loads all four items in fixed order', async () => {
+  test('AC-1: reads project model providers when credential read is allowed', async () => {
+    const api = successfulApi()
+    withApi(api)
+    const { useProjectSetupStatus } = await import(composablePath)
+    const status = useProjectSetupStatus(() => 'acme', key => key === 'project.credential.read')
+    await status.load()
+    expect(api.get.mock.calls.some(call => call[0] === '/projects/acme/fleet/model-providers')).toBe(true)
+  })
+
+  test.each([
+    ['AC-2: true', { modelAvailable: true }, true],
+    ['AC-3: false', { modelAvailable: false }, false],
+    ['AC-4: omitted', {}, false],
+  ])('%s reports model availability accurately', async (_name, answer, done) => {
+    const api: Api = { get: jest.fn(async (path: string, request?: Request) => path.endsWith('/fleet/model-providers')
+      ? answer
+      : responseFor(path, request)) }
+    withApi(api)
+    const { useProjectSetupStatus } = await import(composablePath)
+    const status = useProjectSetupStatus(() => 'acme', key => key === 'project.credential.read')
+    await status.load()
+    expect(status.items.value).toContainEqual({ key: 'model', done })
+  })
+
+  test('AC-5: rejected model provider read omits the model item', async () => {
+    const api = successfulApi()
+    api.get.mockImplementation(async (path: string, request?: Request) => {
+      if (path.endsWith('/fleet/model-providers')) throw new Error('unavailable')
+      return responseFor(path, request)
+    })
+    withApi(api)
+    const { useProjectSetupStatus } = await import(composablePath)
+    const status = useProjectSetupStatus(() => 'acme', key => key === 'project.credential.read')
+    await status.load()
+    expect(api.get.mock.calls.some(call => call[0] === '/projects/acme/fleet/model-providers')).toBe(true)
+    expect(status.items.value.some(item => item.key === 'model')).toBe(false)
+  })
+
+  test('AC-6: does not read model providers without credential read permission', async () => {
+    const api = successfulApi()
+    withApi(api)
+    const { useProjectSetupStatus } = await import(composablePath)
+    const status = useProjectSetupStatus(() => 'acme', () => false)
+    await status.load()
+    expect(api.get.mock.calls.some(call => call[0] === '/projects/acme/fleet/model-providers')).toBe(false)
+  })
+
+  test('AC-7: loads all five items in the required fixed order', async () => {
     withApi(successfulApi())
     const { useProjectSetupStatus } = await import(composablePath)
     const status = useProjectSetupStatus(() => 'acme', allAllowed())
@@ -123,7 +171,7 @@ describe('useProjectSetupStatus', () => {
     const status = useProjectSetupStatus(() => 'acme', allAllowed())
     await status.load()
     expect(api.get.mock.calls.filter(call => String(call[0]).endsWith('/fleet/runners'))).toHaveLength(20)
-    expect(status.items.value.map((item: { key: string }) => item.key)).toEqual(['repos', 'agents', 'knowledge'])
+    expect(status.items.value.map((item: { key: string }) => item.key)).toEqual(['repos', 'agents', 'model', 'knowledge'])
   })
 
   test('AC-7: separate enabled and online runners do not make runner done', async () => {
@@ -191,7 +239,7 @@ describe('useProjectSetupStatus', () => {
     const { useProjectSetupStatus } = await import(composablePath)
     const status = useProjectSetupStatus(() => 'acme', allAllowed())
     await status.load()
-    expect(status.items.value.map((item: { key: string }) => item.key)).toEqual(['repos', 'agents', 'knowledge'])
+    expect(status.items.value.map((item: { key: string }) => item.key)).toEqual(['repos', 'agents', 'model', 'knowledge'])
   })
 
   test('AC-14: only the latest overlapping load commits items and clears pending', async () => {

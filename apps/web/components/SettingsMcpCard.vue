@@ -307,7 +307,7 @@ async function disconnect(server: McpServer) {
         <button v-if="server.oauthStatus?.state === 'connected' || server.oauthStatus?.state === 'sign_in_required'" type="button" data-testid="mcp-oauth-disconnect" :disabled="busy" @click="disconnect(server)">{{ t('projects.settings.mcp.oauth.disconnect') }}</button>
       </template>
       <SettingsMcpPendingTools :slug="slug" :server="server" @saved="load" />
-      <p v-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'missing'" role="status">{{ t('projects.settings.mcp.tokenMissing', { provider:`mcp-${server.serverId}` }) }}</p>
+      <p v-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'missing'" role="status">{{ t('projects.settings.mcp.tokenMissing', { provider:`mcp-${server.serverId}` }) }} <NuxtLink :to="`/${slug}/settings?tab=provider-keys`" data-testid="mcp-token-link">{{ t('projects.settings.mcp.addToken') }}</NuxtLink></p>
       <p v-else-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'available'" role="status">{{ t('projects.settings.mcp.tokenAvailable') }}</p>
       <p v-else-if="can('project.credential.read') && server.tokenHeader && statuses[server.serverId] === 'vault_off'" role="status">{{ t('projects.settings.mcp.vaultOff') }}</p>
       <template v-if="can('project.update')"><button type="button" data-testid="mcp-edit" @click="edit(server)">{{ t('projects.settings.mcp.edit') }}</button><button type="button" data-testid="mcp-remove" :disabled="busy" @click="remove(server)">{{ t('projects.settings.mcp.remove') }}</button></template>

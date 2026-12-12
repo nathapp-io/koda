@@ -172,6 +172,7 @@
     "projectFleetBudgets": "预算",
     "fleetCredentials": "凭据看板",
     "fleetProviderKeys": "提供商密钥",
+    "fleetModelAccess": "模型访问",
     "switcher": {
       "label": "切换项目",
       "none": "选择项目",
@@ -510,11 +511,13 @@
       "continue": "继续设置",
       "dismiss": "关闭提示",
       "runnerHint": "需要启用的 Runner 才能运行工作。",
+      "modelHint": "运行器需要可用的模型登录，或 koda 密钥并启用密钥库。",
       "fix": "去设置",
       "items": {
         "repos": "代码仓库",
         "agents": "代理账号",
         "runner": "运行器",
+        "model": "模型访问",
         "knowledge": "知识库"
       },
       "done": "已完成",
@@ -539,7 +542,7 @@
       "tab": "常规",
       "tabs": {
         "members": "成员",
-        "providerKeys": "提供商密钥",
+        "providerKeys": "密钥与令牌",
         "memory": "记忆"
       },
       "detailsTitle": "项目详情",
@@ -620,6 +623,7 @@
         "removeConfirmBody": "线程将无法再使用此服务器。",
         "tokenAvailable": "保险库密钥 mcp-{serverId} 已就绪。",
         "tokenMissing": "缺少保险库密钥 {provider}。",
+        "addToken": "在“密钥与令牌”中添加令牌",
         "vaultOff": "凭据保险库不可用。",
         "oauth": {
           "authentication": "身份验证",
@@ -2263,7 +2267,20 @@
       "gitlab_read_token_no_access": "该 GitLab 读取令牌无法读取此仓库",
       "gitlab_project_mismatch": "该 GitLab 令牌属于另一个项目"
     },
+    "modelAccess": {
+      "title": "模型访问",
+      "subtitle": "任务优先使用运行器自身的登录。存储在 koda 中的密钥会在已启用密钥库的运行器上补充使用。",
+      "tabs": {
+        "access": "访问",
+        "keys": "已存储密钥"
+      },
+      "vaultOff": "目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。"
+    },
     "credentials": {
+      "source": {
+        "runner": "运行器登录",
+        "koda": "koda 密钥"
+      },
       "title": "凭据面板",
       "subtitle": "所有运行器上的提供商凭据与配置档。{days} 天内到期的 OAuth 凭据会被标记。",
       "refresh": "刷新",
@@ -2312,6 +2329,21 @@
       "projectScope": "项目",
       "repoScope": "代码库",
       "addTitle": "添加提供商密钥",
+      "modelKeys": {
+        "title": "模型密钥",
+        "description": "可选。此处的密钥仅在已启用密钥库的运行器上、且仅在运行器没有该提供商可用登录时使用。",
+        "vaultOff": "目前没有运行器使用 koda 密钥。请在运行器上执行 `koda-runner vault enable`。",
+        "scope": "范围",
+        "repository": "代码库",
+        "provider": "提供商",
+        "other": "其他",
+        "otherId": "提供商 ID"
+      },
+      "toolTokens": {
+        "title": "工具令牌",
+        "description": "MCP 服务器和网页搜索的令牌。由 koda 直接提供给线程，无需运行器密钥库。",
+        "provider": "工具"
+      },
       "repoPlaceholder": "选择代码库",
       "unknownRepo": "未知代码库",
       "providerId": "提供商 ID",
@@ -2371,7 +2403,8 @@
         "providerId": "请使用小写字母、数字、点、短横线或下划线（最多 48 个字符）。",
         "nameLength": "名称长度为 1 到 64 个字符。",
         "keyLength": "密钥长度为 16 到 8192 个字符。",
-        "keyWhitespace": "密钥不能包含空格。"
+        "keyWhitespace": "密钥不能包含空格。",
+        "toolProvider": "这是工具令牌，请在“工具令牌”中添加"
       },
       "toast": {
         "created": "提供商密钥已添加。",
@@ -2403,7 +2436,7 @@
         "disable": "停用",
         "edit": "编辑",
         "delete": "删除",
-        "credentials": "凭据面板"
+        "credentials": "模型访问"
       },
       "chip": {
         "sandboxOn": "沙箱",
@@ -3650,7 +3683,7 @@
         "credentialUnavailable": "{provider}：不可用",
         "credentialServed": "{provider}",
         "credentialExpiredUndated": "{provider}：{kind}，已过期",
-        "board": "凭据面板"
+        "board": "模型访问"
       },
       "recent": {
         "empty": "最近 24 小时内没有运行",

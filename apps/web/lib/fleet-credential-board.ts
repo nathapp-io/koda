@@ -4,6 +4,7 @@ import type { ChipTone, CredentialKind } from '~/lib/fleet-capabilities'
 export const CELL_STATES = ['ok', 'expiring', 'expired', 'unavailable', 'missing'] as const
 export type CellState = (typeof CELL_STATES)[number]
 export interface BoardCell { state: CellState; kind: CredentialKind; expires?: string }
+export type CellSource = 'runner' | 'koda' | 'none'
 export interface BoardProfileNeeds { protocol: string; providers: string[]; sandbox: boolean }
 export interface BoardProfileCell { present: boolean; needs?: BoardProfileNeeds; misfit?: string }
 /**
@@ -41,7 +42,21 @@ export function hasBoardContent(board: Pick<CredentialBoard, 'runners' | 'kodaKe
   return board.runners.length > 0 || board.kodaKeys.length > 0
 }
 
-const TONES: Record<CellState, ChipTone> = { ok: 'ok', expiring: 'warn', expired: 'warn', unavailable: 'bad', missing: 'bad' }
+export function cellSource(
+  cell: BoardCell | undefined,
+  runner: Pick<BoardRunner, 'providerVault' | 'online' | 'enabled'>,
+  kodaKey: KodaKey | undefined,
+): CellSource {
+  if (cell && (cell.state === 'ok' || cell.state === 'expiring' || cell.state === 'expired')) return 'runner'
+  if (runner.online && runner.enabled && runner.providerVault && kodaKey) return 'koda'
+  return 'none'
+}
+
+export function vaultInUse(board: Pick<CredentialBoard, 'runners'>): boolean {
+  return board.runners.some((runner) => runner.enabled && runner.online && runner.readable && runner.providerVault)
+}
+
+const TONES: Record<CellState, ChipTone> = { ok: 'ok', expiring: 'warn', expired: 'bad', unavailable: 'bad', missing: 'bad' }
 
 export function cellTone(state: CellState): ChipTone {
   return TONES[state] ?? 'bad'

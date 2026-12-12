@@ -104,10 +104,7 @@ const commands = computed<Command[]>(() => {
     list.push({ id: 'approvals', label: t('nav.approvals'), icon: Inbox, run: go('/approvals') })
   }
   if (canReadFleetCredentials.value) {
-    list.push(
-      { id: 'fleet-credentials', label: t('nav.fleetCredentials'), icon: KeyRound, run: go('/admin/fleet/credentials') },
-      { id: 'fleet-provider-keys', label: t('nav.fleetProviderKeys'), icon: KeyRound, run: go('/admin/fleet/provider-keys') },
-    )
+    list.push({ id: 'fleet-model-access', label: t('nav.fleetModelAccess'), icon: KeyRound, run: go('/admin/fleet/model-access') })
   }
   const slug = props.projectSlug
   if (slug) {

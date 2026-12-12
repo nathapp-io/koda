@@ -18,6 +18,14 @@ export const PROVIDER_CREDENTIAL_KEY_MIN_LENGTH = 16
 export const PROVIDER_CREDENTIAL_KEY_MAX_LENGTH = 8192
 export const NO_WHITESPACE_PATTERN = /^\S+$/
 
+export const TOOL_SEARCH_PROVIDERS = ['tavily', 'brave', 'exa', 'searxng'] as const
+
+const toolSearchProviders: ReadonlySet<string> = new Set(TOOL_SEARCH_PROVIDERS)
+
+export function isToolProvider(providerId: string): boolean {
+  return providerId.startsWith('mcp-') || toolSearchProviders.has(providerId)
+}
+
 /** What the schemas need from `useI18n()`: a translated message for a key. */
 export type Translate = (key: string) => string
 
@@ -42,5 +50,52 @@ export function providerCredentialFormSchema(t: Translate) {
     providerId: z.string().regex(PROVIDER_ID_PATTERN, t('fleet.providerKeys.validation.providerId')),
     name: providerCredentialNameSchema(t),
     key: providerKeySchema(t),
+  })
+}
+
+/**
+ * The project Model keys form's "type the provider id yourself" item. A sentinel rather than an empty
+ * value, so a provider the API did not report is always an explicit choice.
+ */
+export const OTHER_PROVIDER = '__other__'
+
+/**
+ * The inactive value of a field that only exists while another choice holds, such as the repository
+ * of a REPO-scoped key. A conditional `FormField` unmounts when its condition stops holding and
+ * vee-validate drops an unmounted field's value, so the field can arrive at validation as `absent`
+ * — with a plain `z.string()` that reads as a missing required value on a field nobody can see, and
+ * an otherwise complete form stops submitting (B1). An inactive field therefore defaults to the
+ * empty string, and the form's `superRefine` is what requires it, only while the field is shown.
+ */
+export const inactiveFieldText = () => z.string().default('')
+
+/**
+ * The project Model keys add form (US-008): a scope, a provider picked from the project's provider
+ * list or typed, the display name and the key.
+ *
+ * `provider` holds a listed provider id or `OTHER_PROVIDER`; a typed id is validated as a provider id
+ * and refused when it names a tool provider, because an `mcp-*` server or a search backend is a tool
+ * token (US-009's section), never a model key.
+ */
+export function modelKeyFormSchema(t: Translate) {
+  return z.object({
+    scope: z.enum(['PROJECT', 'REPO']),
+    repoId: inactiveFieldText(),
+    provider: z.string().min(1, t('fleet.providerKeys.validation.invalid')),
+    providerOtherId: inactiveFieldText(),
+    name: providerCredentialNameSchema(t),
+    key: providerKeySchema(t),
+  }).superRefine((values, ctx) => {
+    if (values.scope === 'REPO' && values.repoId === '') {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['repoId'], message: t('fleet.providerKeys.validation.repoRequired') })
+    }
+    if (values.provider !== OTHER_PROVIDER) return
+    if (!PROVIDER_ID_PATTERN.test(values.providerOtherId)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['providerOtherId'], message: t('fleet.providerKeys.validation.providerId') })
+      return
+    }
+    if (isToolProvider(values.providerOtherId)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['providerOtherId'], message: t('fleet.providerKeys.validation.toolProvider') })
+    }
   })
 }
