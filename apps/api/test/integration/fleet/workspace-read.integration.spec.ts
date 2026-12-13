@@ -97,6 +97,46 @@ describeDb('workspace read routes, commands and events (us-004)', () => {
     expect(list.threadsEnabled).toBe(true);
   });
 
+  it('previews the automatic home and serves only the caller’s own history across permitted scopes', async () => {
+    const get = async (query: string) => data<{
+      items: { id: string; projectSlug: string | null; homeProject?: { slug: string } }[]; hasNext: boolean;
+    }>(await request(server).get('/api/threads/history' + query).set(as(world.tokens.dev)).expect(200));
+    const home = data<{ slug: string; name: string }>(
+      await request(server).get('/api/threads/default-home').set(as(world.tokens.dev)).expect(200),
+    );
+    expect(home).toEqual({ slug: 'web', name: 'web' });
+    const all = await get('');
+    expect(all.items.map(row => row.id).sort()).toEqual([mine, projectThread, repoThread].sort());
+    expect(all.items.find(row => row.id === mine)).toMatchObject({ projectSlug: null, homeProject: { slug: 'web' } });
+    expect(all.items.find(row => row.id === projectThread)).toMatchObject({ projectSlug: 'web' });
+    expect((await get('?scope=personal')).items.map(row => row.id)).toEqual([mine]);
+    expect((await get('?scope=projects&q=RePo')).items.map(row => row.id)).toEqual([repoThread]);
+    expect((await get('?q=%25')).items).toHaveLength(0);
+    const first = await get('?scope=projects&size=1');
+    const second = await get('?scope=projects&size=1&page=2');
+    expect(first.hasNext).toBe(true);
+    expect(second.hasNext).toBe(false);
+    expect([first.items[0].id, second.items[0].id].sort()).toEqual([projectThread, repoThread].sort());
+    const root = data<{ items: { id: string }[] }>(
+      await request(server).get('/api/threads/history').set(as(world.tokens.root)).expect(200),
+    );
+    expect(root.items.map(row => row.id)).toEqual([otherUsersThread]);
+  });
+
+  it('withholds an owned thread after project access is lost, even in search and pagination', async () => {
+    const former = await prisma.chatThread.create({ data: {
+      title: 'Restricted ops discussion', kind: 'PROJECT', projectId: world.opsProjectId,
+      createdById: world.ids.dev, backend: { kind: 'native' }, skills: [],
+    } });
+    try {
+      const hidden = data<{ items: unknown[]; hasNext: boolean }>(await request(server)
+        .get('/api/threads/history?scope=projects&q=Restricted&size=1').set(as(world.tokens.dev)).expect(200));
+      expect(hidden).toMatchObject({ items: [], hasNext: false });
+    } finally {
+      await prisma.chatThread.delete({ where: { id: former.id } });
+    }
+  });
+
   it('US-001: workspace list falls back to the creator’s email local part for a blank name', async () => {
     const creator = await prisma.user.findUniqueOrThrow({ where: { id: world.ids.dev }, select: { name: true, email: true } });
     try {

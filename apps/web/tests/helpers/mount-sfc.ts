@@ -145,7 +145,7 @@ const NUXT_AUTO_IMPORTS = [
   'useAdminUsers', 'useProjectEvents', 'useAuth', 'useProjectMemberNames', 'useTimelineEvents', 'useFleetJobLogs',
   'useFleetRepoConfig', 'useSkillCatalog', 'useProjectSkills', 'useThread', 'useThreads', 'useThreadHandoffJobs', 'onBeforeRouteLeave', 'onBeforeRouteUpdate', 'useProjectAgentNames',
   // The personal thread pages (US-005/US-006) auto-import these two; tests override them through globals.
-  'useWorkspaceThreads', 'useWorkspaceThread',
+  'useWorkspaceThreads', 'useWorkspaceThread', 'useUnifiedThreads', 'useThreadPins',
   // The workspace thread detail page (US-006) reads the home project's runner summaries through it.
   'useProjectRunnerSummaries', 'useConfirm',
   // Permissions P1 US-006: every gated control reads its keys through one of these two, so any spec

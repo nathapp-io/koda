@@ -1,3 +1,4 @@
+import { offeredModels, pickBackend } from '../helpers/thread-picker'
 import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { defineComponent, h } from 'vue'
@@ -20,7 +21,7 @@ import type { FleetRunnerSummary } from '~/lib/fleet-types'
  * through the real `useProjectRunnerSummaries`. `$api` is stubbed, so the assertions are on the
  * requests and the POST body the page really produces.
  */
-const pageFile = webFile('pages', 'threads', 'new.vue')
+const pageFile = webFile('components', 'fleet', 'threads', 'WorkspaceThreadForm.vue')
 
 const project = (slug: string, name: string, id = 1) => ({ id, slug, name })
 const defaultProjects = [project('web', 'Web', 1), project('api', 'API', 2)]
@@ -59,7 +60,7 @@ const FormField = defineComponent({
 
 const Input = defineComponent({
   name: 'TestInput',
-  props: { modelValue: String },
+  props: { modelValue: [String, Number] },
   emits: ['update:modelValue'],
   setup(_props, { attrs, emit }) {
     return () => h('input', { ...attrs, onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value) })
@@ -89,6 +90,7 @@ function mountPage(over: PageOver = {}) {
   const paths: string[] = []
   const get = jest.fn(async (path: string) => {
     paths.push(path)
+    if (path === '/threads/default-home') return (over.projects ?? defaultProjects)[0] ?? null
     if (path === '/projects') {
       if (over.projectsFail === true) throw new ApiError(500, 'projects unavailable')
       return over.projects ?? defaultProjects
@@ -173,12 +175,6 @@ const pickHomeProject = (app: Mounted, value: string): void => {
 const typeInto = (app: Mounted, field: string, value: string): void => {
   const input = must(inputIn(app, field), `${field} input`)
   ;(input.props.onInput as (e: unknown) => void)({ target: { value } })
-}
-
-/** The model options the form offers (BackendPicker's own select, `thread-new-model`). */
-const modelOptions = (app: Mounted): string[] => {
-  const select = app.one('[data-testid="thread-new-model"]')
-  return select ? optionValues(app, select) : []
 }
 
 async function submit(app: Mounted): Promise<void> {
@@ -297,18 +293,18 @@ describe('US-005 AC-6..AC-11: pages/threads/new.vue', () => {
     })
     await m.settle()
 
-    expect(modelOptions(m.app)).toEqual(['m1', 'm2'])
+    expect(offeredModels(m.app)).toEqual(['', 'm1', 'm2'])
     m.app.unmount()
   })
 
-  test('AC-9: submitting with Automatic posts a body without homeProject and opens the new thread', async () => {
+  test('AC-9: submitting with Automatic pins the previewed homeProject and opens the new thread', async () => {
     const m = mountPage({ runners: [runner({ id: 'rn1', threadBackends: native(['m1']) })] })
     await m.settle()
 
     typeInto(m.app, 'title', 't')
     await submit(m.app)
 
-    expect(m.post).toHaveBeenCalledWith('/threads', { title: 't', maxCostUsd: 5, backend: { kind: 'native', model: 'm1' } })
+    expect(m.post).toHaveBeenCalledWith('/threads', { title: 't', homeProject: 'web', maxCostUsd: 5, backend: { kind: 'native' } })
     expect(m.nav).toHaveBeenCalledWith('/threads/th9')
     m.app.unmount()
   })
@@ -325,7 +321,7 @@ describe('US-005 AC-6..AC-11: pages/threads/new.vue', () => {
     expect(m.post).toHaveBeenCalledWith('/threads', {
       title: 't',
       maxCostUsd: 5,
-      backend: { kind: 'native', model: 'm1' },
+      backend: { kind: 'native' },
       homeProject: 'web',
     })
     m.app.unmount()
@@ -353,7 +349,7 @@ describe('US-005 AC-6..AC-11: pages/threads/new.vue', () => {
     const select = must(selectIn(m.app, 'homeProject'), 'home project select')
     expect(optionValues(m.app, select)).toEqual([''])
     expect(m.paths.filter(path => path.endsWith('/fleet/runners'))).toEqual([])
-    expect(modelOptions(m.app)).toEqual([])
+    expect(offeredModels(m.app)).toEqual([])
     m.app.unmount()
   })
 
@@ -368,7 +364,7 @@ describe('US-005 AC-6..AC-11: pages/threads/new.vue', () => {
     await m.settle()
 
     expect(m.paths).toContain('/projects/web/fleet/runners')
-    expect(modelOptions(m.app)).toEqual(['m1'])
+    expect(offeredModels(m.app)).toEqual(['', 'm1'])
     m.app.unmount()
   })
 
@@ -383,7 +379,7 @@ describe('US-005 AC-6..AC-11: pages/threads/new.vue', () => {
     await m.settle()
 
     expect(m.paths).toContain('/projects/api/fleet/runners')
-    expect(modelOptions(m.app)).toEqual(['m1'])
+    expect(offeredModels(m.app)).toEqual(['', 'm1'])
     m.app.unmount()
   })
 })
@@ -406,19 +402,12 @@ const cursorRunner = (over: Partial<FleetRunnerSummary> = {}): FleetRunnerSummar
   ...over,
 })
 
-const agentSelect = (app: Mounted): FakeNode | undefined => app.one('[data-testid="thread-new-agent"]')
-
-const chooseAgent = (app: Mounted, agent: string): void => {
-  const select = must(agentSelect(app), 'agent select')
-  ;(select.props.onChange as (e: unknown) => void)({ target: { value: agent } })
-}
-
 describe('US-011 AC-11: the workspace form posts the chosen agent and never a mode', () => {
   test('AC-11: submitting with Cursor posts an acp backend with agent cursor and no mode', async () => {
     const m = mountPage({ runners: [cursorRunner()] })
     await m.settle()
 
-    chooseAgent(m.app, 'cursor')
+    await pickBackend(m.app, { agent: 'cursor', model: 'cursor-large' })
     await m.settle()
     typeInto(m.app, 'title', 't')
     await submit(m.app)
@@ -472,14 +461,14 @@ describe('US-011 AC-11: the workspace form posts the chosen agent and never a mo
     const m = mountPage({ runners: [cursorRunner()] })
     await m.settle()
 
-    expect(modelOptions(m.app)).toEqual(['m1'])
+    expect(offeredModels(m.app)).toEqual(['', 'm1'])
 
-    chooseAgent(m.app, 'cursor')
+    await pickBackend(m.app, { agent: 'cursor', model: 'cursor-large' })
     await m.settle()
 
     // The picker sorts an agent's models, like the native list it replaced, and leads with the empty
     // entry that means "the agent's own default" (F2).
-    expect(modelOptions(m.app)).toEqual(['', 'cursor-large', 'cursor-small'])
+    expect(offeredModels(m.app)).toEqual(['', 'cursor-large', 'cursor-small'])
     m.app.unmount()
   })
 })
@@ -662,9 +651,9 @@ describe('US-010 AC-6..AC-10: the workspace new-thread form takes an optional fi
     m.app.unmount()
   })
 
-  test('AC-10: a failed first-message post reports it and still opens the created thread', async () => {
+  test('AC-10: a failed first-message post retries the same message without creating a second thread', async () => {
     const post = jest.fn(async (path: string) => {
-      if (path.endsWith('/messages')) throw new ApiError(400, 'The thread is closing')
+      if (path.endsWith('/messages') && post.mock.calls.length === 2) throw new ApiError(400, 'The thread is closing')
       return { id: 't9' }
     })
     const m = mountPage({ runners: [readyRunner()], post })
@@ -678,7 +667,12 @@ describe('US-010 AC-6..AC-10: the workspace new-thread form takes an optional fi
     expect(post.mock.calls.map(call => call[0])).toEqual(['/threads', '/threads/t9/messages'])
     expect(m.toast.errors).toHaveLength(1)
     expect(m.toast.errors[0]).toContain('fleet.threads.new.firstMessageFailed')
-    // The thread exists now: the form does not stay on screen, and the failure is not a create error.
+    expect(m.nav).not.toHaveBeenCalled()
+    const retry = must(m.app.one('[data-testid="thread-retry-message"]'), 'retry button')
+    await (retry.props.onClick as () => Promise<void>)()
+    await m.settle()
+    expect(post.mock.calls).toHaveLength(3)
+    expect(post.mock.calls[2]).toEqual(post.mock.calls[1])
     expect(m.nav).toHaveBeenCalledWith('/threads/t9')
     expect(m.app.one('[role="alert"]')).toBeUndefined()
     m.app.unmount()

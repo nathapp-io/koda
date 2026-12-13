@@ -369,8 +369,9 @@ describe('toCreateThreadBody agent and mode (US-011 AC-9..AC-11)', () => {
     expect(schema.safeParse(repoValues({ agent: 'claude', model: 'bad model!' })).success).toBe(false)
   })
 
-  test('the schema still requires a model for a native backend', () => {
-    expect(schema.safeParse(repoValues({ model: '' })).success).toBe(false)
+  test('Auto omits the model field on both native and ACP backends', () => {
+    expect(schema.safeParse(repoValues({ model: '' })).success).toBe(true)
+    expect(toCreateThreadBody(repoValues({ model: '' })).backend).toEqual({ kind: 'native' })
     // An ACP agent may advertise no model: the API takes an acp backend without one.
     expect(schema.safeParse(repoValues({ agent: 'cursor', model: '' })).success).toBe(true)
     expect(toCreateThreadBody(repoValues({ agent: 'cursor', model: '' })).backend).toEqual({ kind: 'acp', agent: 'cursor' })

@@ -540,7 +540,7 @@ function mountNewThreadPage(project: readonly string[]): Mounted {
   const get = permissionsApi({ project })
   installPermissionsRuntime(get)
   const $api = { get, post: jest.fn(async () => ({ id: 'th1' })) }
-  return mountSfc(webFile('pages', '[project]', 'threads', 'new.vue'), {
+  return mountSfc(webFile('components', 'fleet', 'threads', 'ProjectThreadForm.vue'), {
     components: { ...uiStubs, FleetThreadsBackendPicker: inert('StubBackendPicker') },
     globals: {
       ref, computed, watch, nextTick, onMounted, onBeforeUnmount,

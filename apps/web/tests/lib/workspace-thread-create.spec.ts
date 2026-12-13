@@ -33,8 +33,9 @@ describe('buildWorkspaceThreadCreateSchema (US-004 AC-14)', () => {
     expect(issueKeys(valid())).toEqual([])
   })
 
-  test('AC-14: rejects an empty model with the message the injected t answers for validation.required', () => {
-    expect(issueKeys(valid({ model: '' }))).toContain(t('fleet.threads.new.validation.required'))
+  test('Auto accepts an empty model and delegates selection to the runner', () => {
+    expect(issueKeys(valid({ model: '' }))).toEqual([])
+    expect(toCreateWorkspaceThreadBody({ homeProject: '', title: 't', agent: 'native', model: '', effort: '', maxCostUsd: 5 }).backend).toEqual({ kind: 'native' })
   })
 
   test('AC-14 (boundary): a cap of 1.23456 (more than 4 decimals) is rejected too', () => {

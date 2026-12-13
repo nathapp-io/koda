@@ -82,7 +82,7 @@ export type ThreadSkillsResult = { ok: true } | { ok: false; reason: string };
 
 /** What `open` answers, widened the same way. */
 export type ThreadOpenResult =
-  | { ok: true; session: AgentSession; resumed: boolean; web?: ThreadWebOpened; mcp?: SessionMcp }
+  | { ok: true; session: AgentSession; resumed: boolean; resolvedModel?: string; web?: ThreadWebOpened; mcp?: SessionMcp }
   | { ok: false; reason: string };
 
 /** `ThreadSessionFactory`'s `open`, with its input re-spelled through `Seam`. */
@@ -347,6 +347,8 @@ export class ThreadJobRun {
   private spent = 0;
   private maxCostUsd = Number.POSITIVE_INFINITY;
   private estimateRates: Pricing | null = null;
+  /** The resolved Auto model belongs to this session only, never the thread's requested backend. */
+  private resolvedModel?: string;
 
   private readonly deps: ThreadRunDeps;
   readonly jobId: string;
@@ -543,6 +545,7 @@ export class ThreadJobRun {
     // Steps 7-8: the row goes RUNNING, the stream is created and announced, the heartbeat starts and the first
     // turn (or, with no initial message, the idle timer) begins.
     this.session = opened.session;
+    this.resolvedModel = opened.resolvedModel;
     await this.prepareEstimate(thread);
     if (this.halted) { this.startSessionClose(opened.session); return; }
     if (this.cancelRequested()) {
@@ -649,6 +652,7 @@ export class ThreadJobRun {
       return;
     }
     this.session = opened.session;
+    this.resolvedModel = opened.resolvedModel;
     await this.prepareEstimate(thread);
     if (this.halted) { this.startSessionClose(opened.session); return; }
     if (this.cancelRequested()) {
@@ -1436,6 +1440,9 @@ export class ThreadJobRun {
       const estimate = estimateUsageCost(this.estimateRates, event);
       estimatedCostUsd = typeof estimate === 'number' ? estimate : undefined;
       writer.event(estimatedCostUsd !== undefined ? { ...event, estimatedCostUsd } : event);
+    } else if (this.resolvedModel && (event?.type === 'usage' || event?.type === 'turn_end')) {
+      // Each line can reach the API in its own ingest batch. Both may contribute a cost row.
+      writer.event({ ...event, resolvedModel: this.resolvedModel });
     } else {
       writer.event(event);
     }

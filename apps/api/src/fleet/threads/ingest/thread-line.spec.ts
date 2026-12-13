@@ -412,3 +412,16 @@ describe('parseThreadLine ignored progress types', () => {
     expect(parseThreadLine(JSON.stringify({ type, round: 1, callId: 'c1', name: 'write', chars: 64 }))).toEqual({ ignored: true });
   });
 });
+
+describe('optional resolved model on cost lines', () => {
+  it.each([
+    { type: 'usage', turnId: 't1', round: 1, inputTokens: 1, outputTokens: 2, costUsd: 1 },
+    { type: 'turn_end', turnId: 't1', status: 'completed', output: '', usage: { inputTokens: 1, outputTokens: 2 }, costUsd: 1 },
+  ])('retains a bounded ID on $type without dropping old or malformed-model costs', (line) => {
+    const parse = (resolvedModel?: unknown) => parseThreadLine(JSON.stringify({ ...line, resolvedModel }));
+    expect(parse('provider/model')).toMatchObject({ resolvedModel: 'provider/model' });
+    expect(parse('bad id')).toEqual(parse());
+    expect(parse('x'.repeat(129))).toEqual(parse());
+    expect(parse({})).toEqual(parse());
+  });
+});

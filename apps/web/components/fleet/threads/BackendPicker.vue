@@ -1,18 +1,10 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Bot, ChevronDown, Search, Sparkles } from 'lucide-vue-next'
 import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
-import { computed } from 'vue'
 import { agentLabelKey, agentReasonKey, effortLabel } from '~/lib/thread-create'
 import type { AgentChoice } from '~/lib/thread-create'
 
-/**
- * The agent/model/effort picker of the new-thread forms (thread-agents-modes US-011).
- *
- * The agent select lists Native, Claude Code, Codex and Cursor from `eligibleAgents`; an agent no
- * eligible runner can start is disabled and says why ("Not installed", "Not logged in", "Login not
- * verified"). The model and effort selects list the *chosen* agent's own values, so switching agent
- * switches them. An ACP agent may offer no model at all: its empty entry is the agent's default, which
- * the create body then omits (the API takes an acp backend without a model).
- */
 const props = defineProps<{
   agents: AgentChoice[]
   agent: string
@@ -25,59 +17,143 @@ const emit = defineEmits<{
   (event: 'update:effort', value: string): void
 }>()
 const { t } = useI18n()
+const dialog = ref<HTMLDialogElement>()
+const query = ref('')
+const pending = ref<{ agent: string; model: string; effort: string } | null>(null)
+const selection = computed(() => pending.value ?? props)
+const applied = computed(() => props.agents.find(option => option.agent === props.agent))
+const chosen = computed(() => props.agents.find(option => option.agent === selection.value.agent))
 
-/** The chosen agent's entry; the first available one stands in until the form has picked. */
-const chosen = computed<AgentChoice | undefined>(() =>
-  props.agents.find(choice => choice.agent === props.agent)
-  ?? props.agents.find(choice => choice.available)
-  ?? props.agents[0])
+function offered(option: AgentChoice | undefined, model: string, effort: string) {
+  return !!option?.available && (option.agent !== 'native' || option.models.length > 0)
+    && (!model || option.models.includes(model)) && (!effort || option.efforts.includes(effort))
+}
 
-const agentOptions = computed(() => props.agents.map(choice => ({
-  value: choice.agent,
-  // The reason rides in the option's own label: a disabled <option> cannot be hovered or focused.
-  label: choice.reason === null
-    ? t(agentLabelKey(choice.agent))
-    : `${t(agentLabelKey(choice.agent))} — ${t(agentReasonKey(choice.reason))}`,
-  disabled: !choice.available,
-})))
-
-const modelOptions = computed(() => {
-  const models = (chosen.value?.models ?? []).map(model => ({ value: model, label: model }))
-  // An ACP agent may advertise no model at all (a successful probe can return an empty list, and the
-  // API's acp backend takes no model): the empty entry is the agent's own default.
-  if (chosen.value === undefined || chosen.value.agent === 'native') return models
-  return [{ value: '', label: t('fleet.threads.new.agent.defaultModel') }, ...models]
+const valid = computed(() => offered(chosen.value, selection.value.model, selection.value.effort))
+const matches = computed(() => {
+  const needle = query.value.trim().toLowerCase()
+  return chosen.value?.models.filter(id => id.toLowerCase().includes(needle)) ?? []
 })
-const effortOptions = computed(() => [
-  { value: '', label: t('fleet.threads.new.effortDefault') },
-  ...(chosen.value?.efforts ?? []).map(value => ({ value, label: effortLabel(value, t) })),
-])
-/** Native needs a model id to offer anything; an ACP agent is usable on its default. */
-const hasBackendControls = computed(() => modelOptions.value.length > 0)
+
+function openPicker() {
+  pending.value = { agent: props.agent, model: props.model, effort: props.effort }
+  query.value = ''
+  dialog.value?.showModal?.()
+}
+
+function pickAgent(agent: string) {
+  if (agent === selection.value.agent) return
+  query.value = ''
+  pending.value = agent === props.agent
+    ? { agent, model: props.model, effort: props.effort }
+    : { agent, model: '', effort: '' }
+}
+
+function closePicker() {
+  dialog.value?.close?.()
+  pending.value = null
+  query.value = ''
+}
+
+function apply() {
+  const value = pending.value
+  if (!value || !valid.value) return
+  if (value.agent !== props.agent) emit('update:agent', value.agent)
+  emit('update:model', value.model)
+  emit('update:effort', value.effort)
+  closePicker()
+}
 </script>
 
 <template>
-  <div class="space-y-3">
-    <div v-if="agents.length > 0" class="space-y-2">
-      <Label for="thread-backend-agent">{{ t('fleet.threads.new.agent.label') }}</Label>
-      <select id="thread-backend-agent" :value="agent" :class="[FILTER_CONTROL_CLASS, 'w-full']" data-testid="thread-new-agent" @change="emit('update:agent', ($event.target as HTMLSelectElement).value)">
-        <option v-for="option in agentOptions" :key="option.value" :value="option.value" :disabled="option.disabled">{{ option.label }}</option>
-      </select>
-    </div>
-    <div v-if="!hasBackendControls" class="text-sm text-muted-foreground">{{ t('fleet.threads.new.noBackend') }}</div>
-    <div v-else class="grid gap-4 sm:grid-cols-2">
-      <div class="space-y-2">
-        <Label for="thread-backend-model">{{ t('fleet.threads.new.model') }}</Label>
-        <select id="thread-backend-model" :value="model" :class="[FILTER_CONTROL_CLASS, 'w-full']" data-testid="thread-new-model" @change="emit('update:model', ($event.target as HTMLSelectElement).value)">
-          <option v-for="option in modelOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-        </select>
+  <div class="min-w-0 max-w-full">
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      class="inline-flex min-h-10 max-w-full items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      data-testid="thread-new-picker"
+      @click="openPicker"
+    >
+      <Bot aria-hidden="true" class="size-4 shrink-0 text-link" />
+      <span v-if="applied" class="shrink-0">{{ t(agentLabelKey(applied.agent)) }}</span>
+      <span aria-hidden="true" class="h-4 border-l" />
+      <Sparkles aria-hidden="true" class="hidden size-4 shrink-0 text-link sm:block" />
+      <span class="truncate" :title="model || undefined">{{ model || t('fleet.threads.picker.auto') }}</span>
+      <ChevronDown aria-hidden="true" class="size-4 shrink-0" />
+    </button>
+    <p v-if="!agents.some(option => option.available)" class="text-sm text-muted-foreground">{{ t('fleet.threads.new.noBackend') }}</p>
+    <p v-else-if="!offered(applied, model, effort)" class="text-sm text-status-rejected" role="status">{{ t('fleet.threads.picker.unavailable') }}</p>
+
+    <dialog
+      ref="dialog"
+      :aria-label="t('fleet.threads.picker.title')"
+      class="fixed inset-0 m-auto max-h-[92dvh] w-[min(32rem,94vw)] overflow-auto rounded-xl border bg-background p-4 text-foreground shadow-lg backdrop:bg-black/40 sm:p-5"
+      @cancel="closePicker"
+      @keydown.enter.stop
+      @keydown.esc.stop
+    >
+      <h2 class="mb-3 text-lg font-semibold">{{ t('fleet.threads.picker.title') }}</h2>
+      <div role="group" :aria-label="t('fleet.threads.new.agent.label')" :data-selected="selection.agent" data-testid="thread-new-agent" class="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 sm:grid-cols-4">
+        <button
+          v-for="option in agents" :key="option.agent"
+          type="button"
+          :data-agent="option.agent"
+          :aria-pressed="selection.agent === option.agent"
+          :disabled="!option.available"
+          class="min-h-10 rounded-md px-1 py-1 text-sm hover:bg-background disabled:cursor-not-allowed disabled:text-muted-foreground aria-pressed:bg-background aria-pressed:font-medium aria-pressed:text-link aria-pressed:shadow-sm"
+          @click="pickAgent(option.agent)"
+        >
+          {{ t(agentLabelKey(option.agent)) }}
+          <span v-if="option.reason" class="block text-xs font-normal">{{ t(agentReasonKey(option.reason)) }}</span>
+        </button>
       </div>
-      <div class="space-y-2">
-        <Label for="thread-backend-effort">{{ t('fleet.threads.new.effortLabel') }}</Label>
-        <select id="thread-backend-effort" :value="effort" :class="[FILTER_CONTROL_CLASS, 'w-full']" data-testid="thread-new-effort" @change="emit('update:effort', ($event.target as HTMLSelectElement).value)">
-          <option v-for="option in effortOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-        </select>
+      <p v-if="!chosen?.available || (chosen.agent === 'native' && !chosen.models.length)" class="my-4 text-sm text-muted-foreground">{{ t('fleet.threads.new.noBackend') }}</p>
+      <template v-else>
+        <p class="my-3 text-sm font-medium">{{ t(chosen.agent === 'native' ? 'fleet.threads.picker.native' : 'fleet.threads.picker.acp') }}</p>
+        <label v-if="chosen.models.length" class="relative mb-2 block">
+          <Search aria-hidden="true" class="absolute left-3 top-3 size-4 text-muted-foreground" />
+          <input
+            :value="query" type="search" :placeholder="t('fleet.threads.picker.search')" :aria-label="t('fleet.threads.picker.search')"
+            :class="[FILTER_CONTROL_CLASS, 'w-full pl-9']" data-testid="thread-new-search"
+            @input="query = ($event.target as HTMLInputElement).value"
+            @keydown.enter.prevent
+          >
+        </label>
+        <div :key="chosen.agent + query" role="group" :aria-label="t('fleet.threads.new.model')" class="max-h-[40dvh] space-y-1 overflow-y-auto p-1" data-testid="thread-new-model">
+          <button
+            v-for="id in ['', ...matches]" :key="id"
+            type="button"
+            :data-model="id" :aria-pressed="id === selection.model"
+            class="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-link"
+            @click="pending && (pending.model = id)"
+          >
+            <span aria-hidden="true" class="size-4 shrink-0 rounded-full" :class="id === selection.model ? 'border-[5px] border-primary' : 'border border-input'" />
+            <span class="min-w-0 [overflow-wrap:anywhere]">
+              <span class="block font-medium">{{ id ? id.split('/').pop() : t('fleet.threads.picker.auto') }}</span>
+              <span v-if="!id" class="block text-xs text-muted-foreground">{{ t(chosen.agent === 'native' ? 'fleet.threads.picker.nativeDefault' : 'fleet.threads.picker.agentDefault') }}</span>
+              <span v-else-if="id.includes('/')" class="block text-xs text-muted-foreground">{{ id }}</span>
+            </span>
+          </button>
+        </div>
+        <p v-if="!chosen.models.length" class="my-2 text-sm text-muted-foreground">{{ t('fleet.threads.picker.noCatalog') }}</p>
+        <p v-else-if="!matches.length" role="status" class="my-2 text-sm text-muted-foreground">{{ t('fleet.threads.picker.empty') }}</p>
+        <p v-if="!valid" role="status" class="my-2 text-sm text-status-rejected">{{ t('fleet.threads.picker.unavailable') }}</p>
+        <label class="mt-3 flex items-center gap-3 border-t pt-3 text-sm">
+          <span class="shrink-0">{{ t('fleet.threads.new.effortLabel') }}</span>
+          <select
+            id="thread-backend-effort" :value="selection.effort" :class="[FILTER_CONTROL_CLASS, 'min-w-0 w-full']"
+            :disabled="!chosen.efforts.length && !selection.effort" data-testid="thread-new-effort"
+            @change="pending && (pending.effort = ($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">{{ t('fleet.threads.new.effortDefault') }}</option>
+            <option v-for="item in chosen.efforts" :key="item" :value="item">{{ effortLabel(item, t) }}</option>
+          </select>
+        </label>
+      </template>
+      <div class="mt-4 flex justify-end gap-2">
+        <button type="button" class="min-h-10 rounded-md px-4 text-sm hover:bg-accent" data-testid="thread-new-cancel" @click="closePicker">{{ t('common.cancel') }}</button>
+        <button type="button" :disabled="!valid" class="min-h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50" data-testid="thread-new-apply" @click="apply">{{ t('fleet.threads.picker.apply') }}</button>
       </div>
-    </div>
+    </dialog>
   </div>
 </template>

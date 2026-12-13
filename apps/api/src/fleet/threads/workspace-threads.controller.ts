@@ -1,12 +1,12 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Principal } from '@nathapp/nestjs-auth';
 import { JsonResponse, ValidationAppException } from '@nathapp/nestjs-common';
 import type { AgentPrincipal, UserPrincipal } from '../../auth/principal/koda-principal.types';
 import { Requires } from '../../permissions/requires.decorator';
 import { RequiresGuard } from '../../permissions/requires.guard';
 import { AnswerQuestionDto, ChatMessageListDto, DecideThreadApprovalDto, DiscardMessageResultDto, SendMessageDto, SendMessageResultDto, UpdateThreadDto } from './dto/thread.dto';
-import { CreateWorkspaceThreadDto, WorkspaceThreadDetailDto, WorkspaceThreadDto, WorkspaceThreadListDto } from './dto/workspace-thread.dto';
+import { CreateWorkspaceThreadDto, WorkspaceThreadDetailDto, WorkspaceThreadDto, UnifiedThreadListDto, WorkspaceHomeDto, WorkspaceThreadListDto } from './dto/workspace-thread.dto';
 import { WorkspaceThreadsService } from './workspace-threads.service';
 import { ApprovalGated } from '../../approvals/route/approval-gated.decorator';
 import { ApprovalPending } from '../../approvals/route/approval-pending';
@@ -76,6 +76,38 @@ export class WorkspaceThreadsController {
     const current = page ?? 1;
     const take = size ?? 20;
     return JsonResponse.Ok(await this.threads.list(principal.id, status, (current - 1) * take, take));
+  }
+
+  @Get('default-home')
+  @UseGuards(RequiresGuard)
+  @Requires('thread.workspace.create')
+  @ApiOperation({ summary: 'Preview the automatic budget and skills home for a personal thread' })
+  @ApiResponse({ status: 200, type: WorkspaceHomeDto })
+  @ApiResponse({ status: 409, description: 'No eligible home project or threads disabled' })
+  async defaultHome(@Principal() principal: UserPrincipal | AgentPrincipal) {
+    return JsonResponse.Ok(await this.threads.defaultHome(principal));
+  }
+
+  @Get('history')
+  @UseGuards(RequiresGuard)
+  @Requires(['thread.workspace.read', 'thread.read'], { mode: 'any', enforcedBy: 'service' })
+  @ApiOperation({ summary: 'My threads across personal and permitted project conversations' })
+  @ApiQuery({ name: 'scope', required: false, enum: ['all', 'personal', 'projects'] })
+  @ApiQuery({ name: 'status', required: false, enum: ['ACTIVE', 'CLOSED', 'ARCHIVED'] })
+  @ApiQuery({ name: 'q', required: false, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'size', required: false, type: Number })
+  @ApiResponse({ status: 200, type: UnifiedThreadListDto })
+  async history(@Query() query: Record<string, unknown>, @Principal() principal: UserPrincipal | AgentPrincipal) {
+    const { scope = 'all', status = 'ACTIVE', q = '', page = '1', size = '20' } = query;
+    if (scope !== 'all' && scope !== 'personal' && scope !== 'projects') throw new ValidationAppException({ reason: 'scope' }, 'threads.input');
+    if (status !== 'ACTIVE' && status !== 'CLOSED' && status !== 'ARCHIVED') throw new ValidationAppException({ reason: 'status' }, 'threads.input');
+    if (typeof q !== 'string' || q.trim().length > 100 || q.includes('\0')) throw new ValidationAppException({ reason: 'q' }, 'threads.input');
+    const current = typeof page === 'string' ? intParam(page, 1, 2147483647) : null;
+    const take = typeof size === 'string' ? intParam(size, 1, 100) : null;
+    if (!take) throw new ValidationAppException({ reason: 'size' }, 'threads.input');
+    if (!current || (current - 1) * take > 2147483647) throw new ValidationAppException({ reason: 'page' }, 'threads.input');
+    return JsonResponse.Ok(await this.threads.history(principal, scope, status, (current - 1) * take, take, q.trim()));
   }
 
   @Get(':id')

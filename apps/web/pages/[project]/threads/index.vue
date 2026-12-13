@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { MessagesSquare } from 'lucide-vue-next'
 import { THREAD_LIST_TABS, threadStatusFromQuery, threadStatusQuery } from '~/lib/thread-list'
 import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
 import type { ThreadListStatus } from '~/lib/thread-list'
@@ -130,30 +129,29 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="space-y-5">
-    <PageHeader :title="t('fleet.threads.list.title')">
-      <template #icon><MessagesSquare class="h-5 w-5" aria-hidden="true" /></template>
-      <template #actions>
-        <NuxtLink v-if="canCreate" :to="`/${slug}/threads/new`" class="inline-flex items-center rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
-          {{ t('fleet.threads.list.newThread') }}
-        </NuxtLink>
-      </template>
-    </PageHeader>
-
-    <div class="inline-flex rounded-md border border-border p-1" role="group" :aria-label="t('fleet.threads.list.status')">
-      <button
-        v-for="tab in tabs"
-        :key="tab.status"
-        type="button"
-        class="rounded px-3 py-1.5 text-sm"
-        :class="threadsList.status.value === tab.status ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'"
-        :aria-pressed="threadsList.status.value === tab.status"
-        @click="selectStatus(tab.status)"
-      >{{ t(tab.labelKey) }}</button>
+  <div class="mx-auto max-w-4xl space-y-5">
+    <FleetThreadsThreadNavStatus v-if="!pending && !loadFailed" :enabled="threadsList.threadsEnabled.value" />
+    <FleetThreadsThreadStart v-if="canCreate" :key="slug" :project="slug" />
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-lg font-semibold tracking-tight">{{ t('fleet.threads.list.title') }}</h2>
+      <NuxtLink v-if="canCreate" :to="`/${slug}/threads/new`" class="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted">
+        {{ t('fleet.threads.list.newThread') }}
+      </NuxtLink>
     </div>
 
     <div class="flex flex-wrap items-center gap-3">
-      <input type="search" data-testid="thread-list-search" :value="search" :class="FILTER_CONTROL_CLASS" :placeholder="t('fleet.threads.list.search')" @input="onSearch">
+      <div class="inline-flex rounded-md border border-border p-1" role="group" :aria-label="t('fleet.threads.list.status')">
+        <button
+          v-for="tab in tabs"
+          :key="tab.status"
+          type="button"
+          class="rounded px-3 py-1.5 text-sm"
+          :class="threadsList.status.value === tab.status ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground'"
+          :aria-pressed="threadsList.status.value === tab.status"
+          @click="selectStatus(tab.status)"
+        >{{ t(tab.labelKey) }}</button>
+      </div>
+      <input type="search" maxlength="100" data-testid="thread-list-search" :value="search" :class="FILTER_CONTROL_CLASS" :placeholder="t('fleet.threads.list.search')" @input="onSearch">
       <Button type="button" data-testid="thread-list-mine" :aria-pressed="mineOnly" variant="outline" @click="toggleMine">{{ t('fleet.threads.list.mine') }}</Button>
     </div>
 

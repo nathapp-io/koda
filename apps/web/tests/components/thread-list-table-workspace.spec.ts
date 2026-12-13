@@ -5,11 +5,7 @@ import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { uiStubs, i18nStub } from '../helpers/fleet-harness'
 import type { ThreadDto } from '~/lib/thread-types'
 
-/**
- * US-005 AC-2/AC-3 (fleet S5b 1d): the personal `/threads` list reuses ThreadListTable, which owes
- * it two things a project table never needed — a row-link prefix that is not `/<slug>/threads`
- * (`basePath`), and the home project name where a REPO row shows `feat/<feature>`.
- */
+// Personal history and aggregate history share this list. A hosting project never determines the audience.
 const threadListTableFile = webFile('components', 'fleet', 'threads', 'ThreadListTable.vue')
 
 /** A WORKSPACE thread: no repository, no feature, a home project instead (1d-1). */
@@ -68,14 +64,7 @@ function linkTo(app: { root: FakeNode }, to: string): FakeNode | undefined {
   return found[0]
 }
 
-/** The table's first body row (the header row carries `th`, so it has no `td`). */
-const bodyRow = (app: Mounted): FakeNode | undefined => app.find('tr').find(row => app.find('td', row).length > 0)
-
-/** The feature column cell: the row's third cell (title, creator, feature). */
-const featureCell = (app: Mounted): FakeNode | undefined => {
-  const row = bodyRow(app)
-  return row ? app.find('td', row)[2] : undefined
-}
+const scope = (app: Mounted): FakeNode | undefined => app.find('[data-testid="thread-list-scope"]')[0]
 
 describe('US-005 AC-2/AC-3: ThreadListTable for the personal thread list', () => {
   test('AC-2: with basePath /threads and no slug a row links to /threads/th1', () => {
@@ -86,32 +75,47 @@ describe('US-005 AC-2/AC-3: ThreadListTable for the personal thread list', () =>
     expect(app.textOf(link as FakeNode)).toBe('Plan the rollout')
   })
 
-  test('AC-3: a WORKSPACE row shows its home project name where a REPO row shows feat/<feature>', () => {
+  test('AC-3: a WORKSPACE row labels its private audience and puts hosting under details', () => {
     const app = mountPersonalTable([workspaceItem({ homeProject: { slug: 'web', name: 'Sandbox' } })])
 
-    const cell = featureCell(app)
+    const cell = scope(app)
     expect(cell).toBeDefined()
-    expect(app.textOf(cell as FakeNode)).toBe('Sandbox')
+    expect(app.textOf(cell as FakeNode)).toBe('fleet.threads.history.personal')
+    expect(app.textOf(app.find('details')[0])).toContain('fleet.threads.history.host')
     expect(app.text()).not.toContain('feat/')
   })
 
-  test('AC-3 (edge): a WORKSPACE row without a home project falls back to the fleet.threads.kind.workspace label', () => {
+  test('AC-3 (edge): a WORKSPACE row without a home project keeps its personal label', () => {
     const app = mountPersonalTable([workspaceItem({ homeProject: undefined })])
 
-    const cell = featureCell(app)
+    const cell = scope(app)
     expect(cell).toBeDefined()
-    expect(app.textOf(cell as FakeNode)).toBe('fleet.threads.kind.workspace')
+    expect(app.textOf(cell as FakeNode)).toBe('fleet.threads.history.personal')
   })
 
   test('AC-2 (boundary): a project table with slug still links through /<slug>/threads', () => {
     const app = mountSfc(threadListTableFile, {
-      props: { threads: [workspaceItem()], status: 'ACTIVE', nameOf: () => 'Dana', slug: 'web' },
+      props: { threads: [workspaceItem({ kind: 'PROJECT' })], status: 'ACTIVE', nameOf: () => 'Dana', slug: 'web' },
       components: uiStubs,
       globals: { ref, computed, watch, useI18n: () => i18nStub() },
     })
 
     expect(linkTo(app, '/web/threads/th1')).toBeDefined()
     expect(linkTo(app, '/threads/th1')).toBeUndefined()
+  })
+
+  test('a unified history routes personal and project rows to their own audiences', () => {
+    const app = mountPersonalTable([
+      workspaceItem({ projectSlug: 'never-use-the-host' }),
+      workspaceItem({ id: 'th2', kind: 'PROJECT', projectSlug: 'store', projectName: 'Store ERP' }),
+      workspaceItem({ id: 'th3', kind: 'REPO', projectSlug: 'web', feature: 'login' }),
+    ])
+    expect(linkTo(app, '/threads/th1')).toBeDefined()
+    expect(linkTo(app, '/store/threads/th2')).toBeDefined()
+    expect(linkTo(app, '/web/threads/th3')).toBeDefined()
+    expect(app.text()).toContain('Store ERP · fleet.threads.kind.project')
+    expect(app.text()).toContain('web · feat/login')
+    app.unmount()
   })
 
   test('M3: with neither slug nor basePath a row links to /threads/th1, never //threads/th1', () => {

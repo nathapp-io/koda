@@ -184,9 +184,8 @@ export function eligibleAgents(runners: readonly FleetRunnerSummary[], kind: Cha
 export interface BackendFieldIssue { path: 'model' | 'effort'; message: string }
 
 /**
- * The backend rules, shared by the project and the workspace form: a native backend needs a model id
- * and one of the fixed efforts; an ACP backend may omit either (an agent can advertise none) but a
- * value it does send has to match the agent's wider grammar.
+ * Auto omits the model on either backend. A native effort comes from the fixed set,
+ * while an explicit ACP model or effort follows the agent's wider grammar.
  */
 export function backendFieldIssues(
   values: { agent?: string; model?: string; effort?: string },
@@ -197,7 +196,6 @@ export function backendFieldIssues(
   const agent = isAgentChoiceKey(values.agent) ? values.agent : 'native'
   if (agent === 'native') {
     const issues: BackendFieldIssue[] = []
-    if (model.length === 0) issues.push({ path: 'model', message: t('fleet.threads.new.validation.required') })
     if (!NATIVE_EFFORT_VALUES.includes(effort)) issues.push({ path: 'effort', message: t('fleet.threads.new.validation.invalid') })
     return issues
   }

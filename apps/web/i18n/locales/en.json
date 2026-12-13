@@ -219,7 +219,10 @@
     "sectionFleet": "Fleet",
     "threads": "Threads",
     "flows": "Flows",
-    "myThreads": "My workspace threads",
+    "myThreads": "All threads",
+    "newProjectThread": "New project thread",
+    "newPersonalThread": "New personal thread",
+    "pinnedThreads": "Pinned this session",
     "approvals": "Approvals",
     "approvalPolicies": "Approval policies"
   },
@@ -1718,6 +1721,56 @@
       }
     },
     "threads": {
+      "history": {
+        "personal": "Personal · Only me",
+        "approval": "Needs approval",
+        "question": "Needs an answer",
+        "pin": "Pin {title} for this session",
+        "unpin": "Unpin {title}",
+        "host": "Hosted by {project}",
+        "details": "Thread details"
+      },
+      "start": {
+        "heading": "What would you like to work on?",
+        "audience": "Conversation audience",
+        "personal": "Personal",
+        "shared": "Visible to {project} members",
+        "private": "Only you can read this conversation",
+        "retry": "Reload projects",
+        "imageTitle": "Image discussion",
+        "discuss": "Discuss project",
+        "work": "Work in a repo",
+        "ticketWarning": "Switch back to repository work to link this ticket.",
+        "message": "Ask a question or describe a task…",
+        "edit": "Edit branch",
+        "settings": "Settings",
+        "cap": "USD {cap} cap",
+        "send": "Send",
+        "autoTitle": "From your first message",
+        "all": "All",
+        "projects": "Projects",
+        "host": "Budget and skills from {name}",
+        "noHost": "Choose a hosting project in settings.",
+        "recent": "Recent threads",
+        "unlinked": "Create without a message",
+        "pickProject": "Choose a project to start a conversation.",
+        "retryMessage": "Retry message",
+        "open": "Open thread",
+        "newBranch": "Suggest another name"
+      },
+      "picker": {
+        "title": "Agent & model",
+        "auto": "Auto",
+        "native": "Native · Models configured on eligible runners",
+        "acp": "ACP · Models offered by this agent",
+        "nativeDefault": "Prefer the runner’s balanced model when available",
+        "agentDefault": "Let this agent choose its model",
+        "search": "Search by model or provider",
+        "empty": "No matching models. Try a different name or provider.",
+        "noCatalog": "This agent has no model list. Use Auto to continue.",
+        "unavailable": "Your selection is no longer available. Choose an available agent, model and effort or use Auto.",
+        "apply": "Apply"
+      },
       "kind": {
         "project": "Project thread",
         "workspace": "Workspace thread"
@@ -1735,12 +1788,12 @@
         }
       },
       "workspace": {
-        "title": "My workspace threads",
-        "homeProject": "Home project",
+        "title": "All threads",
+        "homeProject": "Hosting project",
         "homeAutomatic": "Automatic",
         "homeProjectAutoHint": "Automatic uses the oldest project you are a member of that has a repository",
         "disabled": "Threads are disabled.",
-        "emptyHint": "This list holds only your personal workspace threads. Threads you start inside a project are listed on that project's Threads page."
+        "emptyHint": "Try another filter or start a conversation."
       },
       "list": {
         "title": "Threads",

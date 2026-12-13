@@ -8,7 +8,7 @@ import { enI18n, toastRecorder, uiStubs } from '../helpers/fleet-harness'
 import { projectPermissionsStub } from '../helpers/permission-nav'
 import * as apiModule from '../../composables/useApi'
 
-const pageFile = webFile('pages', '[project]', 'threads', 'new.vue')
+const pageFile = webFile('components', 'fleet', 'threads', 'ProjectThreadForm.vue')
 const ticket = { ref: 'WEB-3', title: 'Add CSV export', description: 'Export rows', status: 'CREATED' }
 const FormField = defineComponent({
   props: { name: { type: String, required: true } },

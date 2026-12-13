@@ -2,7 +2,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaThreadIngestRepository } from './prisma-thread-ingest.repository';
 import type { ThreadIngestBatch } from './domain/thread-ingest.domain';
 
-function makeRepository(options: { hasMessage: boolean }) {
+function makeRepository(options: { hasMessage: boolean; backend?: { kind: string; model?: string } }) {
   const message = { id: 'M', usage: null };
   let committed = false;
   const client = {
@@ -16,7 +16,7 @@ function makeRepository(options: { hasMessage: boolean }) {
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => Object.assign(message, data)),
     },
     chatThread: {
-      findUniqueOrThrow: vi.fn(async () => ({ backend: { kind: 'native', model: 'm1' }, feature: 'feature', tokens: null })),
+      findUniqueOrThrow: vi.fn(async () => ({ backend: options.backend ?? { kind: 'native', model: 'm1' }, feature: 'feature', tokens: null })),
       update: vi.fn(async () => ({})),
     },
     fleetCostEvent: { createMany: vi.fn(async () => ({ count: 1 })), aggregate: vi.fn(async () => ({ _sum: { costUsd: 0.25 } })) },
@@ -45,6 +45,21 @@ const costBatch = (turnId: string): ThreadIngestBatch => ({
 });
 
 describe('thread cost fold review cases (US-005)', () => {
+  it.each([
+    [{ kind: 'native' }, 'provider/model', 'provider/model'],
+    [{ kind: 'native' }, undefined, 'default'],
+    [{ kind: 'native', model: 'explicit' }, 'other', 'explicit'],
+    [{ kind: 'acp' }, 'untrusted', 'default'],
+  ] as const)('attributes usage for %j with runner model %s to %s', async (backend, resolvedModel, expected) => {
+    const { repository, client } = makeRepository({ hasMessage: true, backend });
+    const batch = costBatch('t1');
+    batch.lines[0].line = { type: 'usage', turnId: 't1', round: 1, inputTokens: 1, outputTokens: 1, cacheRead: 0, cacheWrite: 0, costUsd: 0, resolvedModel };
+    await repository.fold(batch);
+    expect(client.fleetCostEvent.createMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: [expect.objectContaining({ model: expected })],
+    }));
+  });
+
   it('US-012 AC-15: priced usage still advances cursor, derives cost and signals spend scopes after commit', async () => {
     const { repository, client, budgets } = makeRepository({ hasMessage: true });
     const batch = costBatch('t1');
