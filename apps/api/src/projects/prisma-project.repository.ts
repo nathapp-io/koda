@@ -31,6 +31,7 @@ export class PrismaProjectRepository {
       webSearchBackend: m.webSearchBackend,
       webSearchBaseUrl: m.webSearchBaseUrl,
       threadPrKodaLink: m.threadPrKodaLink,
+      recommendedProfiles: m.recommendedProfiles,
       deletedAt: m.deletedAt,
       createdAt: m.createdAt,
       updatedAt: m.updatedAt,

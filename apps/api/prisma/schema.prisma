@@ -237,6 +237,7 @@ model Project {
   /// repository visibility, so the project decides; on by default, which is how every body read before this
   /// column existed.
   threadPrKodaLink       Boolean   @default(true)
+  recommendedProfiles    String[]  @default([])
   deletedAt              DateTime?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt

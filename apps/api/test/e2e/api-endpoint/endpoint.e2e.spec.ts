@@ -904,6 +904,24 @@ describeIntegration('API Integration Tests', () => {
       expect(data.description).toBe('Updated description');
     });
 
+    it('US-003 AC-11: PATCH /api/projects/:slug — saves and returns recommended profiles', async () => {
+      const res = await request(httpServer)
+        .patch(`/api/projects/${projectSlug}`)
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .send({ recommendedProfiles: ['native', 'codex'] })
+        .expect(200);
+
+      expect(body<{ recommendedProfiles: string[] }>(res).recommendedProfiles).toEqual(['native', 'codex']);
+    });
+
+    it('US-003 AC-12: PATCH /api/projects/:slug — rejects reserved recommended profiles', async () => {
+      await request(httpServer)
+        .patch(`/api/projects/${projectSlug}`)
+        .set('Authorization', `Bearer ${userAccessToken}`)
+        .send({ recommendedProfiles: ['koda-job-x'] })
+        .expect(400);
+    });
+
     // ── US-001: the project brief ──────────────────────────────────────
     it('US-001 AC-1: PATCH /api/projects/:slug — sets the brief and echoes it', async () => {
       const res = await request(httpServer)

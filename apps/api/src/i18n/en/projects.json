@@ -5,6 +5,9 @@
   "keyTaken": "Project key is already in use",
   "slugInvalid": "Project slug must be lowercase alphanumeric with hyphens",
   "keyInvalid": "Project key must be 2-6 uppercase letters",
+  "recommendedProfileInvalid": "Each recommended profile must be a valid profile name and cannot start with koda-job-",
+  "recommendedProfilesLimit": "A project can have at most 8 recommended profiles",
+  "recommendedProfilesUnique": "Recommended profiles cannot contain duplicates",
   "webSearchBaseUrlNeedsSearxng": {
     "-2": "A search base URL needs the searxng search backend",
     "400": "A search base URL needs the searxng search backend"

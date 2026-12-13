@@ -37,6 +37,8 @@ export interface ProjectDomain {
    * existing project literals in tests stay valid; absent reads as the column default, `true`.
    */
   threadPrKodaLink?: boolean;
+  /** US-003: ordered recommended machine-profile chain, empty by default. */
+  recommendedProfiles?: string[];
   deletedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;

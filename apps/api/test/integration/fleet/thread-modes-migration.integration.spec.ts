@@ -17,6 +17,8 @@ describeDb('thread modes migration over the preceding schema', () => {
     // assertions below only cover what the thread_modes migration writes.
     await applyMigration(scratch.db, '20261221120000_project_web_settings');
     await applyMigration(scratch.db, '20261210000200_thread_pr_koda_link');
+    // `seedFleetBase` uses the current generated Project client, so include its later Project column too.
+    await applyMigration(scratch.db, '20270115090000_project_recommended_profiles');
   }, 120_000);
   afterAll(async () => { await scratch?.drop(); });
   it('AC-6: applies the full migration, defaults old threads/turns to read and backfills developer once', async () => {

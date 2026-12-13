@@ -21923,6 +21923,20 @@
             "type": "boolean",
             "description": "Thread-published PR bodies link back to the koda thread (default on)",
             "example": false
+          },
+          "recommendedProfiles": {
+            "uniqueItems": true,
+            "maxItems": 8,
+            "description": "Ordered recommended machine-profile names (up to 8)",
+            "example": [
+              "native",
+              "codex-high"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?!koda-job-)[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            }
           }
         }
       },

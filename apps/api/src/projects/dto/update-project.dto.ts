@@ -1,4 +1,4 @@
-import { IsString, MinLength, Matches, IsOptional, IsUrl, IsBoolean, IsIn, MaxLength, ValidateIf } from 'class-validator';
+import { IsString, MinLength, Matches, IsOptional, IsUrl, IsBoolean, IsIn, MaxLength, ValidateIf, IsArray, ArrayMaxSize, ArrayUnique } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateProjectDto {
@@ -158,4 +158,20 @@ export class UpdateProjectDto {
   @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean({ message: 'common.validation.isBoolean' })
   threadPrKodaLink?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Ordered recommended machine-profile names (up to 8)',
+    example: ['native', 'codex-high'],
+    type: [String],
+  })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsArray({ message: 'common.validation.isArray' })
+  @ArrayMaxSize(8, { message: 'projects.recommendedProfilesLimit' })
+  @ArrayUnique({ message: 'projects.recommendedProfilesUnique' })
+  @IsString({ each: true, message: 'common.validation.isString' })
+  @Matches(/^(?!koda-job-)[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, {
+    each: true,
+    message: 'projects.recommendedProfileInvalid',
+  })
+  recommendedProfiles?: string[];
 }

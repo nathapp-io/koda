@@ -71,6 +71,41 @@ describe('UpdateProjectDto', () => {
    * that is not declared here is whitelisted away instead of rejected, so each one needs its own
    * constraint.
    */
+  describe('recommendedProfiles (US-003)', () => {
+    const propertyErrors = async (recommendedProfiles: unknown) => {
+      const errors = await validate(plainToInstance(UpdateProjectDto, { recommendedProfiles }));
+      return errors.find((error) => error.property === 'recommendedProfiles');
+    };
+
+    it('AC-1 accepts an ordered profile chain', async () => {
+      expect(await validate(plainToInstance(UpdateProjectDto, { recommendedProfiles: ['native', 'codex-high'] }))).toHaveLength(0);
+    });
+
+    it('AC-2 rejects more than eight names', async () => {
+      expect(await propertyErrors(Array.from({ length: 9 }, (_, index) => `profile-${index}`))).toBeDefined();
+    });
+
+    it('AC-3 rejects names containing a slash', async () => {
+      expect(await propertyErrors(['a/b'])).toBeDefined();
+    });
+
+    it('AC-4 rejects reserved koda-job names', async () => {
+      expect(await propertyErrors(['koda-job-x'])).toBeDefined();
+    });
+
+    it('AC-5 rejects duplicates', async () => {
+      expect(await propertyErrors(['native', 'native'])).toBeDefined();
+    });
+
+    it('AC-6 rejects explicit null', async () => {
+      expect(await propertyErrors(null)).toBeDefined();
+    });
+
+    it('AC-7 accepts an empty chain', async () => {
+      expect(await validate(plainToInstance(UpdateProjectDto, { recommendedProfiles: [] }))).toHaveLength(0);
+    });
+  });
+
   describe('web settings (US-002)', () => {
     const constraintsOn = async (patch: Record<string, unknown>, property: string): Promise<string[]> => {
       const errors = await validate(plainToInstance(UpdateProjectDto, patch));

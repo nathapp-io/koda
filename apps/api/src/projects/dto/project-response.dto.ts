@@ -94,6 +94,13 @@ export class ProjectResponseDto {
   webEnabled!: boolean;
 
   @ApiProperty({
+    description: 'Ordered recommended machine-profile names for dispatch',
+    example: ['native', 'codex'],
+    type: [String],
+  })
+  recommendedProfiles!: string[];
+
+  @ApiProperty({
     description: 'Thread-published PR bodies link back to the koda thread',
     example: true,
   })
@@ -134,6 +141,7 @@ export class ProjectResponseDto {
       webSearchBackend: project.webSearchBackend ?? null,
       webSearchBaseUrl: project.webSearchBaseUrl ?? null,
       threadPrKodaLink: project.threadPrKodaLink ?? true,
+      recommendedProfiles: project.recommendedProfiles ?? [],
     };
   }
 

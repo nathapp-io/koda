@@ -25,6 +25,7 @@ integration('role bindings migration (PG)', () => {
     // thread_pr_koda_link one). None of the assertions below read them.
     await applyMigration(scratch.db, '20261221120000_project_web_settings');
     await applyMigration(scratch.db, '20261210000200_thread_pr_koda_link');
+    await applyMigration(scratch.db, '20270115090000_project_recommended_profiles');
     const project = await scratch.db.project.create({ data: { name: 'P', slug: 'p', key: 'P' } });
     projectId = project.id;
   }, 300_000);
