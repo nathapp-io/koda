@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { isRunnerOnline } from '../../common/runner-online';
-import { parseAcpOffers } from '../../common/capabilities-core';
+import { MAX_PROFILE_DESCRIPTION, parseAcpOffers } from '../../common/capabilities-core';
 import { THREAD_AGENTS, type ThreadAgent, type ThreadBackends } from '../../common/thread-jobs';
 import type { RunnerRecord } from '../domain/runner.domain';
 import type { RunnerView } from './runner.dto';
@@ -12,6 +12,29 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 function profileNames(capabilities: unknown): string[] {
   if (!isRecord(capabilities) || !isRecord(capabilities['profiles'])) return [];
   return Object.keys(capabilities['profiles']).sort();
+}
+
+function profileDescriptions(capabilities: unknown): Record<string, string> {
+  if (!isRecord(capabilities) || !isRecord(capabilities['profiles'])) return {};
+  const descriptions: Record<string, string> = {};
+  for (const [name, profile] of Object.entries(capabilities['profiles'])) {
+    if (!isRecord(profile)) continue;
+    const description = profile['description'];
+    if (typeof description === 'string' && description.length >= 1 && description.length <= MAX_PROFILE_DESCRIPTION && isWellFormed(description)) descriptions[name] = description;
+  }
+  return descriptions;
+}
+
+function isWellFormed(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      i += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) return false;
+  }
+  return true;
 }
 
 function threadBackends(capabilities: unknown, protocolVersion: number): ThreadBackends {
@@ -54,6 +77,7 @@ export class RunnerSummaryDto {
   @ApiProperty() declare enabled: boolean;
   @ApiProperty({ description: 'Synced within FLEET_RUNNER_OFFLINE_SEC (the placement rule)' }) declare online: boolean;
   @ApiProperty({ type: [String], description: 'Machine profile names, sorted' }) declare profiles: string[];
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Validated descriptions reported for machine profiles' }) declare profileDescriptions: Record<string, string>;
   @ApiProperty({
     type: 'object',
     description: 'Thread backends: `native` model ids, `acp` agents a thread can start, and `acpOffers` discovery detail (thread-agents-modes)',
@@ -91,7 +115,7 @@ export class RunnerSummaryDto {
   static from(r: RunnerRecord, view: RunnerView): RunnerSummaryDto {
     return Object.assign(new RunnerSummaryDto(), {
       id: r.id, name: r.name, os: r.os, arch: r.arch, labels: r.labels, enabled: r.enabled,
-      online: isRunnerOnline(r.lastSeenAt, view.now, view.offlineSec), profiles: profileNames(r.capabilities),
+      online: isRunnerOnline(r.lastSeenAt, view.now, view.offlineSec), profiles: profileNames(r.capabilities), profileDescriptions: profileDescriptions(r.capabilities),
       threadBackends: threadBackends(r.capabilities, r.protocolVersion),
       projectThreads: hasProjectThreads(r.capabilities, r.protocolVersion),
       workspaceThreads: hasWorkspaceThreads(r.capabilities, r.protocolVersion),

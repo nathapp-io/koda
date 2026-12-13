@@ -26897,6 +26897,13 @@
               "type": "string"
             }
           },
+          "profileDescriptions": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Validated descriptions reported for machine profiles"
+          },
           "threadBackends": {
             "type": "object",
             "description": "Thread backends: `native` model ids, `acp` agents a thread can start, and `acpOffers` discovery detail (thread-agents-modes)",
@@ -27000,6 +27007,7 @@
           "enabled",
           "online",
           "profiles",
+          "profileDescriptions",
           "threadBackends",
           "projectThreads",
           "workspaceThreads"

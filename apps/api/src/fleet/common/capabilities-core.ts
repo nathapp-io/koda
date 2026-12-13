@@ -2,6 +2,20 @@ import type { InteractionCheck, NaxProtocol, ProfileNeeds, RunnerCapabilities, R
 import { ACP_EFFORT_RE, ACP_MODEL_ID_RE, ACP_OFFER_LIMITS, ACP_PROBE_ERROR_CODES, ACP_PROBE_TIME_RE, MODEL_ID_RE, THREAD_AGENTS, THREAD_LIMITS, type ThreadAcpOffer, type ThreadAgent, type ThreadBackends } from './thread-jobs';
 
 export const MAX_CAPABILITIES_BYTES = 65_536;
+export const MAX_PROFILE_DESCRIPTION = 200;
+
+function isWellFormed(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      i += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) return false;
+  }
+  return true;
+}
+
 /** #161: bounded names (same rule as dispatch profiles, Task 11) and bounded collections. */
 export const PROFILE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const MAX_PROFILES = 64;
@@ -52,8 +66,13 @@ function parseProfile(name: string, v: unknown): ProfileNeeds {
     fail(`profile ${name}`);
   }
   if ((v.providers as string[]).length > MAX_PROVIDERS_PER_PROFILE) fail(`profile ${name} providers`);
+  const description = v.description;
+  if (description !== undefined && (typeof description !== 'string' || description.length < 1 || description.length > MAX_PROFILE_DESCRIPTION || !isWellFormed(description))) {
+    fail(`profile ${name} description`);
+  }
   const interaction = (v as Obj).interaction;
   return {
+    ...(description !== undefined ? { description: description as string } : {}),
     protocol: v.protocol as NaxProtocol,
     providers: [...(v.providers as string[])],
     sandbox: v.sandbox as boolean,

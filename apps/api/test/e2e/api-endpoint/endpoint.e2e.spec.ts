@@ -6227,7 +6227,7 @@ describeIntegration('API Integration Tests', () => {
     it('US-001 AC14: project runner summaries carry validated threadBackends', async () => {
       const runner = await db().runner.create({ data: {
         name: `facts-runner-${threadId}`, apiKeyHash: `facts-hash-${threadId}`, os: 'linux', arch: 'x64', labels: ['linux'],
-        capabilities: { nax: { version: '0.83.0', protocols: ['native'] }, projectThreads: true, workspaceThreads: true, threadModes: true, threadBackends: { native: ['m1'], acp: [] } },
+        capabilities: { nax: { version: '0.83.0', protocols: ['native'] }, profiles: { native: { protocol: 'native', providers: [], sandbox: false, description: 'Native Opus' } }, projectThreads: true, workspaceThreads: true, threadModes: true, threadBackends: { native: ['m1'], acp: [] } },
         daemonVersion: '0.1.0', protocolVersion: 4, bootId: 'facts-boot', lastSeenAt: new Date(), createdById: world.ids.root,
       } });
       const res = await request(httpServer).get(`/api/projects/${projectSlug}/fleet/runners`)
@@ -6236,6 +6236,7 @@ describeIntegration('API Integration Tests', () => {
       const summary = records.find((record) => record.id === runner.id);
       expect(summary).toBeDefined();
       expect((summary as Record<string, unknown>).threadBackends).toEqual({ native: ['m1'], acp: [] });
+      expect((summary as Record<string, unknown>).profileDescriptions).toEqual({ native: 'Native Opus' });
     });
 
     // ─────────────────────────────────────────────────────────────────
