@@ -12,6 +12,7 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals'
 import { computed, h, ref } from 'vue'
 import { mountSfc, webFile, type Mounted } from '../helpers/mount-sfc'
+import { uiStubs } from '../helpers/fleet-harness'
 import { globalPermissionsStub } from '../helpers/permission-nav'
 
 const pagePath = webFile('pages', 'admin', 'security.vue')
@@ -56,6 +57,7 @@ const switchStub = {
 }
 
 const components = {
+  ...uiStubs,
   PageHeader: { template: '<header><slot name="actions" /></header>' },
   Button: { template: '<button><slot /></button>' },
   LoadingState: { template: '<div data-testid="loading" />' },

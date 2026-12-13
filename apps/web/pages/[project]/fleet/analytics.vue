@@ -28,6 +28,7 @@ const api = useFleetAnalytics(slug)
 const { permissions: globalPermissions } = useGlobalPermissions()
 const canReadIngest = computed(() => globalPermissions.value.has('fleet.ingest.read'))
 
+const activeTab = ref('spending')
 const range = computed(() => parseRange(route.query))
 const group = computed(() => parseGroup(route.query.group, PROJECT_GROUPS, DEFAULT_GROUP))
 const groupOptions = computed(() => PROJECT_GROUPS.map((g) => ({ value: g, label: t(`fleet.analytics.groupBy.${g}`) })))
@@ -136,71 +137,82 @@ const tiles = computed(() => {
 
     <div class="flex flex-wrap items-end justify-between gap-4">
       <FleetAnalyticsRangePicker :model-value="range" :invalid="invalidRange" @update:model-value="setRange" />
-      <label class="flex w-48 flex-col gap-1 text-xs text-muted-foreground">
+      <label v-if="activeTab === 'spending'" class="flex w-48 flex-col gap-1 text-xs text-muted-foreground">
         {{ t('fleet.analytics.groupLabel') }}
         <FleetNativeSelect :model-value="group" :options="groupOptions" testid="fleet-analytics-group" @update:model-value="setGroup" />
       </label>
     </div>
 
     <template v-if="!invalidRange">
-    <FleetAnalyticsIngestNotice v-if="ingest.data.value" :pending="ingest.data.value.pending" :failed="ingest.data.value.failed" :admin="canReadIngest" />
-    <FleetAnalyticsSummaryTiles :tiles="tiles" />
+      <FleetAnalyticsIngestNotice v-if="ingest.data.value" :pending="ingest.data.value.pending" :failed="ingest.data.value.failed" :admin="canReadIngest" />
+      <FleetAnalyticsSummaryTiles :tiles="tiles" />
 
-    <FleetAnalyticsPanel :title="t('fleet.analytics.panels.spend')" :status="spend.status.value" :empty-text="t('fleet.analytics.empty')" testid="fleet-analytics-spend" @retry="spend.run()">
-      <FleetAnalyticsSpendAreaChart :rows="spendRows" :series="spendSeries" :bucket="spendBucket" :label="spendSummary" />
-      <FleetAnalyticsSeriesLegend :series="spendSeries" testid="fleet-analytics-legend" />
-      <FleetAnalyticsChartDataTable :columns="spendColumns" :rows="spendTable" :caption="spendSummary" testid="fleet-analytics-spend-data" />
-    </FleetAnalyticsPanel>
+      <Tabs v-model="activeTab" class="space-y-5">
+        <TabsList :aria-label="t('fleet.analytics.title')" class="flex h-auto w-fit max-w-full flex-wrap justify-start">
+          <TabsTrigger value="spending">{{ t('pageTabs.spending') }}</TabsTrigger>
+          <TabsTrigger value="quality">{{ t('pageTabs.quality') }}</TabsTrigger>
+          <TabsTrigger value="costly-runs">{{ t('pageTabs.costlyRuns') }}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="spending" class="space-y-5">
+          <FleetAnalyticsPanel :title="t('fleet.analytics.panels.spend')" :status="spend.status.value" :empty-text="t('fleet.analytics.empty')" testid="fleet-analytics-spend" @retry="spend.run()">
+            <FleetAnalyticsSpendAreaChart :rows="spendRows" :series="spendSeries" :bucket="spendBucket" :label="spendSummary" />
+            <FleetAnalyticsSeriesLegend :series="spendSeries" testid="fleet-analytics-legend" />
+            <FleetAnalyticsChartDataTable :columns="spendColumns" :rows="spendTable" :caption="spendSummary" testid="fleet-analytics-spend-data" />
+          </FleetAnalyticsPanel>
 
-    <div class="grid gap-6 lg:grid-cols-2">
-      <FleetAnalyticsPanel :title="t('fleet.analytics.panels.byStage')" :status="byStage.status.value" testid="fleet-analytics-stage" @retry="byStage.run()">
-        <FleetAnalyticsBarList :rows="stageBars" :label="t('fleet.analytics.panels.byStage')" testid="fleet-analytics-stage-bars" />
-      </FleetAnalyticsPanel>
-      <FleetAnalyticsPanel :title="t('fleet.analytics.panels.byRole')" :status="byRole.status.value" testid="fleet-analytics-role" @retry="byRole.run()">
-        <FleetAnalyticsBarList :rows="roleBars" :label="t('fleet.analytics.panels.byRole')" testid="fleet-analytics-role-bars" />
-      </FleetAnalyticsPanel>
-    </div>
-
-    <FleetAnalyticsPanel :title="t('fleet.analytics.panels.quality')" :status="quality.status.value" testid="fleet-analytics-quality" @retry="quality.run()">
-      <div class="grid gap-6 lg:grid-cols-2">
-        <div class="space-y-2">
-          <h3 class="text-xs font-medium text-muted-foreground">{{ t('fleet.analytics.panels.firstPass') }}</h3>
-          <FleetAnalyticsRateLineChart :rows="firstPass" :bucket="qualityBucket" :label="rateSummary" :series-label="t('fleet.analytics.chart.rate')" />
-          <FleetAnalyticsChartDataTable :columns="rateColumns" :rows="rateTable" :caption="rateSummary" testid="fleet-analytics-first-pass-data" />
-        </div>
-        <div class="space-y-4">
-          <div class="space-y-2">
-            <h3 class="text-xs font-medium text-muted-foreground">{{ t('fleet.analytics.panels.reviewers') }}</h3>
-            <FleetAnalyticsBarList v-if="reviewerBars.length > 0" :rows="reviewerBars" :label="t('fleet.analytics.panels.reviewers')" testid="fleet-analytics-reviewers" />
-            <p v-else class="text-sm text-muted-foreground" data-testid="fleet-analytics-reviewers-empty">{{ t('fleet.analytics.reviewersEmpty') }}</p>
+          <div class="grid gap-6 lg:grid-cols-2">
+            <FleetAnalyticsPanel :title="t('fleet.analytics.panels.byStage')" :status="byStage.status.value" testid="fleet-analytics-stage" @retry="byStage.run()">
+              <FleetAnalyticsBarList :rows="stageBars" :label="t('fleet.analytics.panels.byStage')" testid="fleet-analytics-stage-bars" />
+            </FleetAnalyticsPanel>
+            <FleetAnalyticsPanel :title="t('fleet.analytics.panels.byRole')" :status="byRole.status.value" testid="fleet-analytics-role" @retry="byRole.run()">
+              <FleetAnalyticsBarList :rows="roleBars" :label="t('fleet.analytics.panels.byRole')" testid="fleet-analytics-role-bars" />
+            </FleetAnalyticsPanel>
           </div>
-          <div class="space-y-2">
-            <h3 class="text-xs font-medium text-muted-foreground">{{ t('fleet.analytics.panels.outcomes') }}</h3>
-            <FleetAnalyticsBarList :rows="outcomeBars" :label="t('fleet.analytics.panels.outcomes')" testid="fleet-analytics-outcomes" />
-          </div>
-          <div class="space-y-2">
-            <h3 class="text-xs font-medium text-muted-foreground">{{ t('fleet.analytics.panels.reasons') }}</h3>
-            <ol v-if="reasons.length > 0" class="space-y-1 text-sm" data-testid="fleet-analytics-reasons">
-              <li v-for="r in reasons" :key="r.reason" class="flex justify-between gap-3">
-                <span class="min-w-0 break-words">{{ r.reason }}</span>
-                <span class="shrink-0 text-muted-foreground">{{ t('fleet.analytics.reasonCount', { count: r.count }) }}</span>
-              </li>
-            </ol>
-            <p v-else class="text-sm text-muted-foreground" data-testid="fleet-analytics-reasons-empty">{{ t('fleet.analytics.reasonsEmpty') }}</p>
-          </div>
-        </div>
-      </div>
-    </FleetAnalyticsPanel>
-
-    <FleetAnalyticsPanel :title="t('fleet.analytics.panels.expensiveStories')" :status="costlyStories.status.value" testid="fleet-analytics-costly-stories" @retry="costlyStories.run()">
-      <FleetAnalyticsStoryTable :slug="slug" :rows="costlyStories.data.value?.rows ?? []" testid="fleet-analytics-costly-stories-table" />
-    </FleetAnalyticsPanel>
-    <FleetAnalyticsPanel :title="t('fleet.analytics.panels.loopingStories')" :status="loopingStories.status.value" testid="fleet-analytics-looping-stories" @retry="loopingStories.run()">
-      <FleetAnalyticsStoryTable :slug="slug" :rows="loopingStories.data.value?.rows ?? []" testid="fleet-analytics-looping-stories-table" />
-    </FleetAnalyticsPanel>
-    <FleetAnalyticsPanel :title="t('fleet.analytics.panels.expensiveJobs')" :status="costlyJobs.status.value" testid="fleet-analytics-costly-jobs" @retry="costlyJobs.run()">
-      <FleetAnalyticsJobTable :slug="slug" :rows="costlyJobs.data.value?.rows ?? []" testid="fleet-analytics-costly-jobs-table" />
-    </FleetAnalyticsPanel>
+        </TabsContent>
+        <TabsContent value="quality" class="space-y-5">
+          <FleetAnalyticsPanel :title="t('fleet.analytics.panels.quality')" :status="quality.status.value" testid="fleet-analytics-quality" @retry="quality.run()">
+            <div class="grid gap-6 lg:grid-cols-2">
+              <div class="space-y-2">
+                <h3 class="text-xs font-medium text-muted-foreground">{{ t('fleet.analytics.panels.firstPass') }}</h3>
+                <FleetAnalyticsRateLineChart :rows="firstPass" :bucket="qualityBucket" :label="rateSummary" :series-label="t('fleet.analytics.chart.rate')" />
+                <FleetAnalyticsChartDataTable :columns="rateColumns" :rows="rateTable" :caption="rateSummary" testid="fleet-analytics-first-pass-data" />
+              </div>
+              <div class="space-y-4">
+                <div class="space-y-2">
+                  <h3 class="text-xs font-medium text-muted-foreground">{{ t('fleet.analytics.panels.reviewers') }}</h3>
+                  <FleetAnalyticsBarList v-if="reviewerBars.length > 0" :rows="reviewerBars" :label="t('fleet.analytics.panels.reviewers')" testid="fleet-analytics-reviewers" />
+                  <p v-else class="text-sm text-muted-foreground" data-testid="fleet-analytics-reviewers-empty">{{ t('fleet.analytics.reviewersEmpty') }}</p>
+                </div>
+                <div class="space-y-2">
+                  <h3 class="text-xs font-medium text-muted-foreground">{{ t('fleet.analytics.panels.outcomes') }}</h3>
+                  <FleetAnalyticsBarList :rows="outcomeBars" :label="t('fleet.analytics.panels.outcomes')" testid="fleet-analytics-outcomes" />
+                </div>
+                <div class="space-y-2">
+                  <h3 class="text-xs font-medium text-muted-foreground">{{ t('fleet.analytics.panels.reasons') }}</h3>
+                  <ol v-if="reasons.length > 0" class="space-y-1 text-sm" data-testid="fleet-analytics-reasons">
+                    <li v-for="r in reasons" :key="r.reason" class="flex justify-between gap-3">
+                      <span class="min-w-0 break-words">{{ r.reason }}</span>
+                      <span class="shrink-0 text-muted-foreground">{{ t('fleet.analytics.reasonCount', { count: r.count }) }}</span>
+                    </li>
+                  </ol>
+                  <p v-else class="text-sm text-muted-foreground" data-testid="fleet-analytics-reasons-empty">{{ t('fleet.analytics.reasonsEmpty') }}</p>
+                </div>
+              </div>
+            </div>
+          </FleetAnalyticsPanel>
+        </TabsContent>
+        <TabsContent value="costly-runs" class="space-y-5">
+          <FleetAnalyticsPanel :title="t('fleet.analytics.panels.expensiveStories')" :status="costlyStories.status.value" testid="fleet-analytics-costly-stories" @retry="costlyStories.run()">
+            <FleetAnalyticsStoryTable :slug="slug" :rows="costlyStories.data.value?.rows ?? []" testid="fleet-analytics-costly-stories-table" />
+          </FleetAnalyticsPanel>
+          <FleetAnalyticsPanel :title="t('fleet.analytics.panels.loopingStories')" :status="loopingStories.status.value" testid="fleet-analytics-looping-stories" @retry="loopingStories.run()">
+            <FleetAnalyticsStoryTable :slug="slug" :rows="loopingStories.data.value?.rows ?? []" testid="fleet-analytics-looping-stories-table" />
+          </FleetAnalyticsPanel>
+          <FleetAnalyticsPanel :title="t('fleet.analytics.panels.expensiveJobs')" :status="costlyJobs.status.value" testid="fleet-analytics-costly-jobs" @retry="costlyJobs.run()">
+            <FleetAnalyticsJobTable :slug="slug" :rows="costlyJobs.data.value?.rows ?? []" testid="fleet-analytics-costly-jobs-table" />
+          </FleetAnalyticsPanel>
+        </TabsContent>
+      </Tabs>
     </template>
   </div>
 </template>

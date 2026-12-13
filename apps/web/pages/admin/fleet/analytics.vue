@@ -26,6 +26,11 @@ const toast = useAppToast()
 const { confirm } = useConfirm()
 const api = useFleetAnalyticsAdmin()
 
+const activeTab = computed(() => route.query.tab === 'ingestion' ? 'ingestion' : 'spending')
+function selectTab(tab: string | number): void {
+  void router.replace({ query: { ...route.query, tab: tab === 'ingestion' ? 'ingestion' : undefined } })
+}
+
 const range = computed(() => parseRange(route.query))
 const group = computed(() => parseGroup(route.query.group, ADMIN_GROUPS, DEFAULT_GROUP))
 const groupOptions = computed(() => ADMIN_GROUPS.map((g) => ({ value: g, label: t(`fleet.analytics.groupBy.${g}`) })))
@@ -184,59 +189,68 @@ const tiles = computed(() => {
 
     <p v-if="forbidden" class="text-sm text-muted-foreground" data-testid="fleet-analytics-admin-only">{{ t('fleet.common.adminOnly') }}</p>
     <template v-else>
-      <div class="flex flex-wrap items-end justify-between gap-4">
-        <FleetAnalyticsRangePicker :model-value="range" :invalid="invalidRange" @update:model-value="setRange" />
-        <label class="flex w-48 flex-col gap-1 text-xs text-muted-foreground">
-          {{ t('fleet.analytics.groupLabel') }}
-          <FleetNativeSelect :model-value="group" :options="groupOptions" testid="fleet-analytics-group" @update:model-value="setGroup" />
-        </label>
-      </div>
-
-      <template v-if="!invalidRange">
-      <FleetAnalyticsSummaryTiles :tiles="tiles" />
-
-      <FleetAnalyticsPanel :title="t('fleet.analytics.panels.spend')" :status="spend.status.value" :empty-text="t('fleet.analytics.empty')" testid="fleet-analytics-spend" @retry="spend.run()">
-        <FleetAnalyticsSpendAreaChart :rows="spendRows" :series="spendSeries" :bucket="spendBucket" :label="spendSummary" />
-        <FleetAnalyticsSeriesLegend :series="spendSeries" testid="fleet-analytics-legend" />
-        <FleetAnalyticsChartDataTable :columns="spendColumns" :rows="spendTable" :caption="spendSummary" testid="fleet-analytics-spend-data" />
-      </FleetAnalyticsPanel>
-
-      <div class="grid gap-6 lg:grid-cols-2">
-        <FleetAnalyticsPanel :title="t('fleet.analytics.panels.byStage')" :status="byStage.status.value" testid="fleet-analytics-stage" @retry="byStage.run()">
-          <FleetAnalyticsBarList :rows="stageBars" :label="t('fleet.analytics.panels.byStage')" testid="fleet-analytics-stage-bars" />
-        </FleetAnalyticsPanel>
-        <FleetAnalyticsPanel :title="t('fleet.analytics.panels.byRole')" :status="byRole.status.value" testid="fleet-analytics-role" @retry="byRole.run()">
-          <FleetAnalyticsBarList :rows="roleBars" :label="t('fleet.analytics.panels.byRole')" testid="fleet-analytics-role-bars" />
-        </FleetAnalyticsPanel>
-      </div>
-      </template>
-
-      <section class="space-y-3 rounded-md border border-border p-4" data-testid="fleet-ingest">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-          <h2 class="text-sm font-medium">{{ t('fleet.analytics.ingest.title') }}</h2>
-          <div class="flex flex-wrap items-end gap-2">
-            <label class="flex w-44 flex-col gap-1 text-xs text-muted-foreground">
-              {{ t('fleet.analytics.ingest.statusFilter') }}
-              <FleetNativeSelect :model-value="statusFilter" :options="statusOptions" testid="fleet-ingest-status" @update:model-value="setStatus" />
+      <Tabs :model-value="activeTab" @update:model-value="selectTab" class="space-y-5">
+        <TabsList :aria-label="t('fleet.analytics.title')" class="flex h-auto w-fit max-w-full flex-wrap justify-start">
+          <TabsTrigger value="spending">{{ t('pageTabs.spending') }}</TabsTrigger>
+          <TabsTrigger value="ingestion">{{ t('pageTabs.ingestion') }}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="spending" class="space-y-5">
+          <div class="flex flex-wrap items-end justify-between gap-4">
+            <FleetAnalyticsRangePicker :model-value="range" :invalid="invalidRange" @update:model-value="setRange" />
+            <label class="flex w-48 flex-col gap-1 text-xs text-muted-foreground">
+              {{ t('fleet.analytics.groupLabel') }}
+              <FleetNativeSelect :model-value="group" :options="groupOptions" testid="fleet-analytics-group" @update:model-value="setGroup" />
             </label>
-            <Button variant="outline" size="sm" :disabled="busyAll" data-testid="fleet-ingest-backfill" @click="bulk('backfill')">{{ t('fleet.analytics.ingest.backfill') }}</Button>
-            <Button variant="outline" size="sm" :disabled="busyAll" data-testid="fleet-ingest-rerun-outdated" @click="bulk('rerunOutdated')">{{ t('fleet.analytics.ingest.rerunOutdated') }}</Button>
           </div>
-        </div>
-        <ErrorState v-if="ingestFailed" @retry="refreshIngest()" />
-        <LoadingState v-else-if="ingestPage === null" />
-        <p v-else-if="ingestPage.records.length === 0" class="text-sm text-muted-foreground" data-testid="fleet-ingest-empty">{{ t('fleet.analytics.ingest.empty') }}</p>
-        <template v-else>
-          <FleetAnalyticsIngestTable :rows="ingestPage.records" :busy-job-id="busyJobId" :projects="projects" @rerun="rerun" />
-          <div class="flex items-center justify-between text-sm text-muted-foreground">
-            <span>{{ t('fleet.analytics.ingest.total', { total: ingestPage.total }) }}</span>
-            <div class="flex gap-2">
-              <Button variant="outline" size="sm" :disabled="!ingestPage.hasPrev" data-testid="fleet-ingest-prev" @click="go(-1)">{{ t('fleet.analytics.ingest.previous') }}</Button>
-              <Button variant="outline" size="sm" :disabled="!ingestPage.hasNext" data-testid="fleet-ingest-next" @click="go(1)">{{ t('fleet.analytics.ingest.next') }}</Button>
+
+          <template v-if="!invalidRange">
+            <FleetAnalyticsSummaryTiles :tiles="tiles" />
+
+            <FleetAnalyticsPanel :title="t('fleet.analytics.panels.spend')" :status="spend.status.value" :empty-text="t('fleet.analytics.empty')" testid="fleet-analytics-spend" @retry="spend.run()">
+              <FleetAnalyticsSpendAreaChart :rows="spendRows" :series="spendSeries" :bucket="spendBucket" :label="spendSummary" />
+              <FleetAnalyticsSeriesLegend :series="spendSeries" testid="fleet-analytics-legend" />
+              <FleetAnalyticsChartDataTable :columns="spendColumns" :rows="spendTable" :caption="spendSummary" testid="fleet-analytics-spend-data" />
+            </FleetAnalyticsPanel>
+
+            <div class="grid gap-6 lg:grid-cols-2">
+              <FleetAnalyticsPanel :title="t('fleet.analytics.panels.byStage')" :status="byStage.status.value" testid="fleet-analytics-stage" @retry="byStage.run()">
+                <FleetAnalyticsBarList :rows="stageBars" :label="t('fleet.analytics.panels.byStage')" testid="fleet-analytics-stage-bars" />
+              </FleetAnalyticsPanel>
+              <FleetAnalyticsPanel :title="t('fleet.analytics.panels.byRole')" :status="byRole.status.value" testid="fleet-analytics-role" @retry="byRole.run()">
+                <FleetAnalyticsBarList :rows="roleBars" :label="t('fleet.analytics.panels.byRole')" testid="fleet-analytics-role-bars" />
+              </FleetAnalyticsPanel>
             </div>
-          </div>
-        </template>
-      </section>
+          </template>
+        </TabsContent>
+        <TabsContent value="ingestion" class="space-y-5">
+          <section class="space-y-3 rounded-md border border-border p-4" data-testid="fleet-ingest">
+            <div class="flex flex-wrap items-end justify-between gap-3">
+              <h2 class="text-sm font-medium">{{ t('fleet.analytics.ingest.title') }}</h2>
+              <div class="flex flex-wrap items-end gap-2">
+                <label class="flex w-44 flex-col gap-1 text-xs text-muted-foreground">
+                  {{ t('fleet.analytics.ingest.statusFilter') }}
+                  <FleetNativeSelect :model-value="statusFilter" :options="statusOptions" testid="fleet-ingest-status" @update:model-value="setStatus" />
+                </label>
+                <Button variant="outline" size="sm" :disabled="busyAll" data-testid="fleet-ingest-backfill" @click="bulk('backfill')">{{ t('fleet.analytics.ingest.backfill') }}</Button>
+                <Button variant="outline" size="sm" :disabled="busyAll" data-testid="fleet-ingest-rerun-outdated" @click="bulk('rerunOutdated')">{{ t('fleet.analytics.ingest.rerunOutdated') }}</Button>
+              </div>
+            </div>
+            <ErrorState v-if="ingestFailed" @retry="refreshIngest()" />
+            <LoadingState v-else-if="ingestPage === null" />
+            <p v-else-if="ingestPage.records.length === 0" class="text-sm text-muted-foreground" data-testid="fleet-ingest-empty">{{ t('fleet.analytics.ingest.empty') }}</p>
+            <template v-else>
+              <FleetAnalyticsIngestTable :rows="ingestPage.records" :busy-job-id="busyJobId" :projects="projects" @rerun="rerun" />
+              <div class="flex items-center justify-between text-sm text-muted-foreground">
+                <span>{{ t('fleet.analytics.ingest.total', { total: ingestPage.total }) }}</span>
+                <div class="flex gap-2">
+                  <Button variant="outline" size="sm" :disabled="!ingestPage.hasPrev" data-testid="fleet-ingest-prev" @click="go(-1)">{{ t('fleet.analytics.ingest.previous') }}</Button>
+                  <Button variant="outline" size="sm" :disabled="!ingestPage.hasNext" data-testid="fleet-ingest-next" @click="go(1)">{{ t('fleet.analytics.ingest.next') }}</Button>
+                </div>
+              </div>
+            </template>
+          </section>
+        </TabsContent>
+      </Tabs>
     </template>
   </div>
 </template>

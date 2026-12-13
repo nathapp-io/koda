@@ -55,6 +55,10 @@ function severityText(counts: Readonly<Record<string, number>>): string {
 </script>
 
 <template>
+  <div v-if="failed" class="flex flex-wrap items-center gap-2 text-sm" role="alert" data-testid="fleet-job-analytics-error">
+    <span class="text-status-rejected">{{ t('fleet.analytics.job.loadFailed') }}</span>
+    <Button variant="outline" size="sm" data-testid="fleet-job-analytics-retry" @click="load()">{{ t('common.retry') }}</Button>
+  </div>
   <section v-if="ingest" class="space-y-4" data-testid="fleet-job-analytics" :data-ingest="ingest.status">
     <div class="flex flex-wrap items-center gap-2">
       <h2 class="text-sm font-medium">{{ t('fleet.analytics.job.title') }}</h2>
@@ -62,10 +66,6 @@ function severityText(counts: Readonly<Record<string, number>>): string {
       <Button variant="ghost" size="sm" data-testid="fleet-job-analytics-reload" @click="load()">{{ t('fleet.analytics.job.refresh') }}</Button>
     </div>
 
-    <div v-if="failed" class="flex flex-wrap items-center gap-2 text-sm" role="alert" data-testid="fleet-job-analytics-error">
-      <span class="text-status-rejected">{{ t('fleet.analytics.job.loadFailed') }}</span>
-      <Button variant="outline" size="sm" data-testid="fleet-job-analytics-retry" @click="load()">{{ t('common.retry') }}</Button>
-    </div>
     <p v-if="ingest.status === 'partial' && skipped" class="text-sm text-muted-foreground" data-testid="fleet-job-analytics-files">{{ t('fleet.analytics.job.files', { files: skipped }) }}</p>
     <p v-if="ingest.status === 'failed' && ingest.error" class="whitespace-pre-wrap text-sm text-status-rejected" data-testid="fleet-job-analytics-ingest-error">{{ ingest.error }}</p>
     <p v-if="data?.corrected" class="text-sm" data-testid="fleet-job-analytics-corrected">{{ t('fleet.analytics.job.corrected') }}</p>
@@ -130,4 +130,6 @@ function severityText(counts: Readonly<Record<string, number>>): string {
       </div>
     </div>
   </section>
+  <p v-else-if="!failed && data" class="text-sm text-muted-foreground">{{ t('fleet.analytics.job.unavailable') }}</p>
+  <LoadingState v-else-if="!failed" />
 </template>

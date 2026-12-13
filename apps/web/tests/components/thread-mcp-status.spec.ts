@@ -90,7 +90,7 @@ describe('US-023 ThreadMcpStatus', () => {
     const app = mountWithPermissions('proj', ['project.update'])
     const link = app.one('[data-testid="mcp-sign-in-link"]')
     expect(link).toBeDefined()
-    expect(link?.props.href).toBe('/proj/settings?tab=project')
+    expect(link?.props.href).toBe('/proj/settings?tab=tools')
   })
 
   test('AC-3: readers without project.update get no sign-in link', () => {
@@ -182,6 +182,6 @@ describe('US-023 ThreadMcpStatus', () => {
       },
       alias: { '~/composables/useApprovalCountdown': { useApprovalCountdown: () => ({ now: { value: new Date() } }) } },
     })
-    expect(app.one('[data-testid="mcp-sign-in-link"]')?.props.href).toBe('/proj/settings?tab=project')
+    expect(app.one('[data-testid="mcp-sign-in-link"]')?.props.href).toBe('/proj/settings?tab=tools')
   })
 })

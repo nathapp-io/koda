@@ -154,7 +154,7 @@ describe('job detail', () => {
 
   test('S2b: the cost and quality section reloads with every live reload (D396)', () => {
     expect(detail).toContain("import FleetJobAnalytics from '~/components/fleet/JobAnalytics.vue'")
-    expect(detail).toContain('<FleetJobAnalytics v-if="!configJob" :slug="slug" :job-id="jobId" :reload-key="analyticsReload" />')
+    expect(detail).toContain('<FleetJobAnalytics :slug="slug" :job-id="jobId" :reload-key="analyticsReload" />')
     expect(detail).toMatch(/async function reloadSilently\(\): Promise<void> \{\s*analyticsReload\.value \+= 1/)
   })
 
@@ -192,7 +192,8 @@ describe('config jobs (S3 §6)', () => {
     expect(detail).toContain('<ConfigJobPanel v-if="configJob" :job="job" :slug="slug" :can-work="canEditConfig" @regenerate="regenOpen = true" />')
     expect(detail).toContain('<FleetJobProgress v-if="!configJob" :job="job" />')
     expect(detail).toContain('<FleetJobPipeline v-if="!configJob" :job="job" />')
-    expect(detail).toContain('<FleetJobAnalytics v-if="!configJob" :slug="slug" :job-id="jobId" :reload-key="analyticsReload" />')
+    expect(detail).toContain('<TabsTrigger v-if="!configJob" value="analytics">')
+    expect(detail).toMatch(/<TabsContent v-if="!configJob" value="analytics"[^>]*>\s*<FleetJobAnalytics /)
     expect(detail).toMatch(/const showBundle = computed\(\(\) => job\.value !== null && !configJob\.value && mayHaveBundle\(job\.value\.state\)\)/)
   })
 

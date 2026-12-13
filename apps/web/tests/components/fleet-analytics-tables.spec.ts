@@ -76,7 +76,7 @@ describe('FleetAnalyticsIngestNotice (D401)', () => {
     expect(member.text()).toContain('2 runs not yet analysed, 1 failed.')
     expect(byId(member, 'fleet-analytics-ingest-link')).toHaveLength(0)
     const admin = mount('IngestNotice.vue', { pending: 0, failed: 1, admin: true })
-    expect(byId(admin, 'fleet-analytics-ingest-link')[0].props.to).toBe('/admin/fleet/analytics')
+    expect(byId(admin, 'fleet-analytics-ingest-link')[0].props.to).toBe('/admin/fleet/analytics?tab=ingestion')
   })
 })
 

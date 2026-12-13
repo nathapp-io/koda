@@ -157,76 +157,85 @@ onMounted(() => { void load(); void loadMcpHosts() })
       </template>
     </PageHeader>
 
-    <LoadingState v-if="loading" />
+    <Tabs default-value="authentication" class="space-y-5">
+      <TabsList :aria-label="t('admin.security.title')" class="flex h-auto w-fit max-w-full flex-wrap justify-start">
+        <TabsTrigger value="authentication">{{ t('pageTabs.authentication') }}</TabsTrigger>
+        <TabsTrigger value="mcp-hosts">{{ t('pageTabs.mcpHosts') }}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="authentication" class="space-y-5">
+        <LoadingState v-if="loading" />
 
-    <div
-      v-else-if="loadError"
-      class="rounded-lg border border-dashed border-border p-6"
-      data-testid="security-load-error"
-    >
-      <p class="text-sm font-medium">{{ t('admin.security.loadFailed') }}</p>
-      <p class="mt-1 text-xs text-status-rejected">{{ loadError }}</p>
-      <Button class="mt-3" size="sm" variant="outline" @click="load">{{ t('common.retry') }}</Button>
-    </div>
-
-    <section v-else class="space-y-3 rounded-lg border border-border p-4">
-      <div class="flex items-start gap-3">
-        <Switch
-          :checked="requireTwoFactor"
-          :disabled="!canUpdate || saving"
-          :aria-label="t('admin.security.require')"
-          data-testid="security-require-two-factor"
-          @update:checked="change"
-        />
-        <div class="space-y-1">
-          <p class="text-sm font-medium">{{ t('admin.security.require') }}</p>
-          <p class="text-xs text-muted-foreground">{{ t('admin.security.requireHint') }}</p>
+        <div
+          v-else-if="loadError"
+          class="rounded-lg border border-dashed border-border p-6"
+          data-testid="security-load-error"
+        >
+          <p class="text-sm font-medium">{{ t('admin.security.loadFailed') }}</p>
+          <p class="mt-1 text-xs text-status-rejected">{{ loadError }}</p>
+          <Button class="mt-3" size="sm" variant="outline" @click="load">{{ t('common.retry') }}</Button>
         </div>
-      </div>
 
-      <p v-if="!canUpdate" class="text-xs text-muted-foreground" data-testid="security-read-only">
-        {{ t('admin.security.updateRequired') }}
-      </p>
-      <p v-if="notice" class="text-xs text-status-review" data-testid="security-pending">{{ notice }}</p>
-    </section>
+        <section v-else class="space-y-3 rounded-lg border border-border p-4">
+          <div class="flex items-start gap-3">
+            <Switch
+              :checked="requireTwoFactor"
+              :disabled="!canUpdate || saving"
+              :aria-label="t('admin.security.require')"
+              data-testid="security-require-two-factor"
+              @update:checked="change"
+            />
+            <div class="space-y-1">
+              <p class="text-sm font-medium">{{ t('admin.security.require') }}</p>
+              <p class="text-xs text-muted-foreground">{{ t('admin.security.requireHint') }}</p>
+            </div>
+          </div>
 
-    <section class="space-y-3 rounded-lg border border-border p-4" data-testid="mcp-private-hosts">
-      <div>
-        <h2 class="text-sm font-medium">{{ t('admin.security.mcpHosts.title') }}</h2>
-        <p class="text-xs text-muted-foreground">{{ t('admin.security.mcpHosts.hint') }}</p>
-      </div>
-      <LoadingState v-if="mcpHostsLoading" />
-      <div v-else class="space-y-3">
-        <p v-if="mcpHostsError" class="text-xs text-status-rejected" data-testid="mcp-host-error">{{ mcpHostsError }}</p>
-        <ul v-if="mcpHosts.length" class="space-y-2">
-          <li v-for="(host, index) in mcpHosts" :key="`${host}-${index}`" class="flex items-center justify-between gap-3">
-            <code>{{ host }}</code>
-            <Button
-              v-if="canUpdate"
-              size="sm"
-              variant="outline"
-              :data-testid="`mcp-host-remove-${index}`"
-              :disabled="mcpHostsSaving"
-              @click="removeMcpHost(index)"
-            >{{ t('admin.security.mcpHosts.remove') }}</Button>
-          </li>
-        </ul>
-        <p v-else class="text-xs text-muted-foreground">{{ t('admin.security.mcpHosts.empty') }}</p>
-        <div v-if="canUpdate" class="flex flex-wrap items-center gap-2">
-          <input
-            :value="newMcpHost"
-            :aria-label="t('admin.security.mcpHosts.inputLabel')"
-            :placeholder="t('admin.security.mcpHosts.placeholder')"
-            data-testid="mcp-host-input"
-            :disabled="mcpHostsSaving"
-            @input="newMcpHost = ($event.target as HTMLInputElement).value"
-            @keydown.enter.prevent="addMcpHost"
-          >
-          <Button data-testid="mcp-host-add" size="sm" variant="outline" :disabled="mcpHostsSaving" @click="addMcpHost">{{ t('admin.security.mcpHosts.add') }}</Button>
-          <Button data-testid="mcp-host-save" size="sm" :disabled="mcpHostsSaving" @click="saveMcpHosts">{{ t('admin.security.mcpHosts.save') }}</Button>
-        </div>
-        <p v-if="mcpHostsNotice" class="text-xs text-status-review" data-testid="mcp-host-pending">{{ mcpHostsNotice }}</p>
-      </div>
-    </section>
+          <p v-if="!canUpdate" class="text-xs text-muted-foreground" data-testid="security-read-only">
+            {{ t('admin.security.updateRequired') }}
+          </p>
+          <p v-if="notice" class="text-xs text-status-review" data-testid="security-pending">{{ notice }}</p>
+        </section>
+      </TabsContent>
+      <TabsContent value="mcp-hosts" class="space-y-5">
+        <section class="space-y-3 rounded-lg border border-border p-4" data-testid="mcp-private-hosts">
+          <div>
+            <h2 class="text-sm font-medium">{{ t('admin.security.mcpHosts.title') }}</h2>
+            <p class="text-xs text-muted-foreground">{{ t('admin.security.mcpHosts.hint') }}</p>
+          </div>
+          <LoadingState v-if="mcpHostsLoading" />
+          <div v-else class="space-y-3">
+            <p v-if="mcpHostsError" class="text-xs text-status-rejected" data-testid="mcp-host-error">{{ mcpHostsError }}</p>
+            <ul v-if="mcpHosts.length" class="space-y-2">
+              <li v-for="(host, index) in mcpHosts" :key="`${host}-${index}`" class="flex items-center justify-between gap-3">
+                <code>{{ host }}</code>
+                <Button
+                  v-if="canUpdate"
+                  size="sm"
+                  variant="outline"
+                  :data-testid="`mcp-host-remove-${index}`"
+                  :disabled="mcpHostsSaving"
+                  @click="removeMcpHost(index)"
+                >{{ t('admin.security.mcpHosts.remove') }}</Button>
+              </li>
+            </ul>
+            <p v-else class="text-xs text-muted-foreground">{{ t('admin.security.mcpHosts.empty') }}</p>
+            <div v-if="canUpdate" class="flex flex-wrap items-center gap-2">
+              <input
+                :value="newMcpHost"
+                :aria-label="t('admin.security.mcpHosts.inputLabel')"
+                :placeholder="t('admin.security.mcpHosts.placeholder')"
+                data-testid="mcp-host-input"
+                :disabled="mcpHostsSaving"
+                @input="newMcpHost = ($event.target as HTMLInputElement).value"
+                @keydown.enter.prevent="addMcpHost"
+              >
+              <Button data-testid="mcp-host-add" size="sm" variant="outline" :disabled="mcpHostsSaving" @click="addMcpHost">{{ t('admin.security.mcpHosts.add') }}</Button>
+              <Button data-testid="mcp-host-save" size="sm" :disabled="mcpHostsSaving" @click="saveMcpHosts">{{ t('admin.security.mcpHosts.save') }}</Button>
+            </div>
+            <p v-if="mcpHostsNotice" class="text-xs text-status-review" data-testid="mcp-host-pending">{{ mcpHostsNotice }}</p>
+          </div>
+        </section>
+      </TabsContent>
+    </Tabs>
   </div>
 </template>

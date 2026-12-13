@@ -290,7 +290,7 @@ describe('project Analytics page (spec §5.2)', () => {
   test('a reader of fleet ingest gets a link from the notice to ingest health (D401)', async () => {
     const p = mountPage(makeGet(FULL), {}, { keys: ['fleet.ingest.read'] })
     await p.settle()
-    expect(p.byId('fleet-analytics-ingest-link')[0].props.to).toBe('/admin/fleet/analytics')
+    expect(p.byId('fleet-analytics-ingest-link')[0].props.to).toBe('/admin/fleet/analytics?tab=ingestion')
     p.app.unmount()
   })
 

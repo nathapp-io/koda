@@ -86,6 +86,7 @@ test.describe('Fleet analytics (scripted runner bundle)', () => {
     await waitForHydration(page);
     await expect(page.getByTestId('fleet-job-state')).toHaveAttribute('data-state', 'ESCALATED');
     await expect(page.getByTestId('fleet-job-pr')).toHaveAttribute('href', prUrl);
+    await page.getByRole('tab', { name: 'Analytics', exact: true }).click();
     await expect(page.getByTestId('fleet-job-analytics')).toBeVisible();
     await expect(page.getByTestId('fleet-job-analytics-corrected')).toBeVisible();
     await expect(page.locator('[data-testid="fleet-job-analytics-stage-row"][data-key="run"]')).toContainText('$0.1200');
@@ -96,10 +97,16 @@ test.describe('Fleet analytics (scripted runner bundle)', () => {
     await waitForHydration(page);
     await expect(page.locator(`[data-testid="fleet-analytics-legend-row"][data-key="${feature}"]`)).toContainText('$0.1334', { timeout: 15_000 });
     await expect(page.getByTestId('fleet-analytics-spend-chart').locator('svg').first()).toBeVisible();
+    await page.getByRole('tab', { name: 'Quality', exact: true }).click();
+    await expect(page.getByTestId('fleet-analytics-quality')).toBeVisible();
+    await page.getByRole('tab', { name: 'Costly runs', exact: true }).click();
     await expect(page.getByTestId('fleet-analytics-costly-stories-table-row').filter({ hasText: feature })).toContainText('$0.1334');
 
     await page.goto('/admin/fleet/analytics');
     await waitForHydration(page);
+    await page.getByRole('tab', { name: 'Ingestion', exact: true }).click();
+    await expect(page).toHaveURL(/tab=ingestion/);
+    await page.reload();
     await expect(page.locator(`[data-testid="fleet-ingest-row"][data-job="${jobId}"]`)).toHaveAttribute('data-status', 'done');
   });
 });

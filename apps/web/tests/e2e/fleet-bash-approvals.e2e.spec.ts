@@ -109,6 +109,7 @@ test.describe('Fleet bash approvals (scripted relay runner)', () => {
     await expect(jobRow).toContainText(ask.command);
     await expect(jobRow).toHaveAttribute('data-status', SETTLED);
     await expect(page.getByTestId('fleet-job-approval-callout')).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Timeline', exact: true }).click();
     await expect(page.getByTestId('fleet-job-timeline')).toContainText(`Approval requested: ${ask.command}`);
   });
 

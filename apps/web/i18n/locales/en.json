@@ -1,4 +1,19 @@
 {
+  "pageTabs": {
+    "spending": "Spending",
+    "ingestion": "Ingestion",
+    "quality": "Quality",
+    "costlyRuns": "Costly runs",
+    "overview": "Overview",
+    "analytics": "Analytics",
+    "timeline": "Timeline",
+    "authentication": "Authentication",
+    "mcpHosts": "MCP hosts",
+    "configuration": "Configuration",
+    "history": "Run history",
+    "tools": "Tools",
+    "automation": "Automation"
+  },
   "common": {
     "logout": "Logout",
     "cancel": "Cancel",
@@ -41,6 +56,8 @@
     },
     "account": {
       "pageTitle": "Account",
+      "passwordTab": "Password",
+      "twoFactorTab": "2FA",
       "profileTitle": "Profile",
       "email": "Email",
       "displayName": "Display name",
@@ -3610,6 +3627,7 @@
         "total": "{total} rows"
       },
       "job": {
+        "unavailable": "Analytics will appear here once a run bundle is available.",
         "title": "Cost & quality",
         "analysis": "Analysis",
         "files": "Skipped files: {files}",

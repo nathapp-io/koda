@@ -50,13 +50,12 @@ describe('US-014 project settings web card', () => {
     return { app, get, refresh, forwardedProject: () => forwardedProject }
   }
 
-  test('AC-1: renders on the project tab after the project loads, between details and danger zone', () => {
+  test('AC-1: renders on the Tools tab after the project loads', () => {
     const { app } = mountPage()
     expect(app.one('[data-testid="web-card"]')).toBeDefined()
     const source = require('fs').readFileSync(webFile('pages', '[project]', 'settings.vue'), 'utf8') as string
-    const general = source.slice(source.indexOf('<TabsContent value="project"'), source.indexOf('</TabsContent>'))
-    expect(general.indexOf('<SettingsProjectCard')).toBeLessThan(general.indexOf('<SettingsWebCard'))
-    expect(general.indexOf('<SettingsWebCard')).toBeLessThan(general.indexOf('<SettingsDangerZoneCard'))
+    const tools = source.split('<TabsContent value="tools"')[1].split('</TabsContent>')[0]
+    expect(tools).toContain('<SettingsWebCard')
     app.unmount()
   })
 

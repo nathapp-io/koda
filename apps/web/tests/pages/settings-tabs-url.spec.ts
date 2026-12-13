@@ -137,14 +137,20 @@ describe('MCP OAuth callback on the settings page (US-022)', () => {
   test('AC-11: after the toast the page rewrites the URL without the callback params', () => {
     const { app, toasts, replace } = mountWithCopy({ tab: 'project', mcpOAuth: 'connected', mcpServer: 'docs' })
     expect(toasts.successes).toHaveLength(1)
-    expect(replace).toHaveBeenCalledWith({ query: { tab: 'project' } })
+    expect(replace).toHaveBeenCalledWith({ query: { tab: 'tools' } })
     expect(replace).toHaveBeenCalledTimes(1)
     app.unmount()
   })
 
-  test('AC-11: every unrelated query value survives, arrays included, and no tab is invented', () => {
+  test('AC-11: every unrelated query value survives, arrays included, and Tools opens', () => {
     const { app, replace } = mountWithCopy({ x: ['1', '2'], y: 'kept', mcpOAuth: 'failed', mcpOAuthError: 'expired', mcpServer: 'docs' })
-    expect(replace).toHaveBeenCalledWith({ query: { x: ['1', '2'], y: 'kept' } })
+    expect(replace).toHaveBeenCalledWith({ query: { x: ['1', '2'], y: 'kept', tab: 'tools' } })
+    app.unmount()
+  })
+
+  test('an explicit non-General tab survives MCP callback cleanup', () => {
+    const { app, replace } = mountWithCopy({ tab: 'members', mcpOAuth: 'connected', mcpServer: 'docs' })
+    expect(replace).toHaveBeenCalledWith({ query: { tab: 'members' } })
     app.unmount()
   })
 
