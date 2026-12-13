@@ -34,7 +34,7 @@ interface ActiveNotice {
  * `useBrowserApprovalNotificationPreference` — one per tab, shared with the settings page that sets
  * it — and the API stays the authority on membership and decision rights.
  */
-export function useApprovalRequestNotifications(counts: Ref<ApprovalRequestCounts | null>) {
+export function useApprovalRequestNotifications(counts: Ref<ApprovalRequestCounts | null>, viewing?: Readonly<Ref<string | null>>) {
   const inbox = useApprovalInbox()
   const auth = useAuth()
   const { t, te } = useI18n()
@@ -109,7 +109,11 @@ export function useApprovalRequestNotifications(counts: Ref<ApprovalRequestCount
     }
   }
 
+  // A deep link can open before or after the counts poll. Keep the matching toast off the form.
+  if (viewing) watch(viewing, id => { if (id) dismiss(id) })
+
   function notify(row: ApprovalRequestSummary): void {
+    if (viewing?.value === row.id) return
     const userId = auth.user.value?.id
     if (!mounted || !userId || closed.has(row.id) || expired(row)) return
     if (!viewerActions(row, userId).decide) return

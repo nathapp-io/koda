@@ -516,6 +516,32 @@ describe('ApprovalRequestInbox — the enriched detail after a decision', () => 
     m.app.unmount()
   })
 
+  test('a request that leaves Pending is checked again before another decision', async () => {
+    let pending = true
+    const get = jest.fn(async (path: string) => path === '/approvals'
+      ? pageOf(pending ? [row('r1')] : [])
+      : detailOf(row('r1', { status: pending ? 'pending' : 'executed' })))
+    const m = mountInbox({ get })
+    await m.settle()
+    await m.toggle('r1')
+    pending = false
+    await m.poll()
+    await m.settle()
+    expect(m.rowEl('r1').props['data-status']).toBe('executed')
+    expect(m.byId('approval-request-toggle')).toHaveLength(1)
+    expect(m.app.one('form')).toBeUndefined()
+    m.app.unmount()
+  })
+
+  test('a deep link cannot pin another project’s request under this project', async () => {
+    const get = jest.fn(async (path: string) => path === '/approvals' ? pageOf([]) : detailOf(row('foreign', { projectId: 'p2' })))
+    const m = mountInbox({ get, query: { id: 'foreign' } })
+    await m.settle()
+    expect(m.byId('approval-request-detail')).toHaveLength(0)
+    expect(m.byId('approval-request-row-foreign')).toHaveLength(0)
+    m.app.unmount()
+  })
+
   test('a poll that finds the open row unchanged leaves its detail alone', async () => {
     const listed = row('r1', { permissionKey: 'fleet.budget.override' })
     const getOpen = jest.fn(async () => detailOf(listed))
@@ -618,11 +644,13 @@ describe('ApprovalRequestInbox — paging', () => {
     m.app.unmount()
   })
 
-  test('AC-9 (edge): Previous is disabled on the first page and there is no pager on Pending', async () => {
+  test('AC-9 (edge): Pending pages beyond 100 requests and All resets to its first page', async () => {
     const get = jest.fn(async () => pageOf([row('r1')], { hasNext: true, size: 20 }))
     const m = mountInbox({ get, base: { kind: 'all' } })
     await m.settle()
-    expect(m.byId('approvals-inbox-next')).toHaveLength(0)
+    ;(m.byId('approvals-inbox-next')[0].props.onClick as () => void)()
+    await m.settle()
+    expect(get).toHaveBeenLastCalledWith('/approvals', { query: { status: 'pending', size: '100', current: '2' } })
     ;(m.byId('approvals-inbox-tab-all')[0].props.onClick as () => void)()
     await m.settle()
     expect(m.byId('approvals-inbox-prev')[0].props.disabled).toBe(true)

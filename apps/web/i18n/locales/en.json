@@ -4039,6 +4039,22 @@
       "sourceFailed": "The skill source failed to resolve; its pinned commit may be stale."
     }
   },
+  "inbox": {
+    "title": "Inbox",
+    "preferences": "Notification settings",
+    "unread": "Notifications, {count} unread",
+    "pending": "Approvals, {count} pending",
+    "visible": "Pending includes your own requests. Open a request to see available actions.",
+    "scope": "Scope",
+    "markRead": "Mark read",
+    "stale": "Could not refresh this list.",
+    "mine": "My requests",
+    "own": "Requested by you",
+    "behalf": "Requested on your behalf",
+    "expiry": "Expires in {time}",
+    "wrongProject": "This request belongs to a different scope.",
+    "page": "Page {page}"
+  },
   "notifications": {
     "mentions": {
       "pickerLabel": "Mention a project member"

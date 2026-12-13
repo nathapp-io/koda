@@ -71,6 +71,10 @@ describe('notificationText (S4a §5: web renders from kind + params)', () => {
 })
 
 describe('isInAppPath', () => {
+  test('rejects slash variants normalized to a network location', () => {
+    expect(isInAppPath('/\\example.org')).toBe(false)
+    expect(isInAppPath('/\t/example.org')).toBe(false)
+  })
   test.each([
     ['/koda/tickets/KODA-1', true],
     ['/admin/fleet/approvals', true],

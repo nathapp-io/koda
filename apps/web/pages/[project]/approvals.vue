@@ -33,7 +33,7 @@ onMounted(resolveProject)
 
 <template>
   <div class="space-y-6">
-    <PageHeader :title="t('approvals.inbox.title')" :subtitle="t('approvals.inbox.subtitleProject')" />
+    <InboxHeader section="approvals" :slug="slug" />
     <div v-if="loadFailed" class="space-y-3">
       <p class="text-sm text-status-rejected" data-testid="approvals-project-load-failed">{{ t('approvals.inbox.loadFailed') }}</p>
       <Button variant="outline" size="sm" data-testid="approvals-project-retry" @click="resolveProject()">{{ t('common.retry') }}</Button>

@@ -5,6 +5,7 @@ import { defaultNavGroupOpen } from '~/lib/nav-groups'
 const { t } = useI18n()
 const auth = useAuth()
 const route = useRoute()
+const viewedApproval = computed(() => /\/approvals\/?$/.test(route.path) && typeof route.query?.id === 'string' ? route.query.id : null)
 const sidebarOpen = ref(true)
 const paletteOpen = ref(false)
 
@@ -352,7 +353,8 @@ const backTo = computed(() => {
           <FleetThreadsThreadNavCreate />
         </div>
 
-        <NuxtLink v-if="canDecideApprovals" to="/approvals" :class="navLinkClass" :active-class="activeClass"><Inbox class="h-4 w-4 shrink-0" />{{ t('nav.allApprovals') }}</NuxtLink>
+        <NuxtLink v-if="canDecideApprovals" to="/approvals" :class="[navLinkClass, route.path === '/notifications' && activeClass]" :active-class="activeClass" :title="t('nav.allApprovals')"><Inbox class="h-4 w-4 shrink-0" />{{ t('inbox.title') }}</NuxtLink>
+        <NuxtLink v-else to="/notifications" :class="navLinkClass" :active-class="activeClass"><Inbox class="h-4 w-4 shrink-0" />{{ t('inbox.title') }}</NuxtLink>
 
         </details>
 
@@ -578,7 +580,7 @@ const backTo = computed(() => {
 
         <div class="flex items-center gap-3">
           <NotificationBell v-if="auth.user.value" />
-          <FleetApprovalBadge v-if="auth.user.value" :key="projectSlug ?? ''" :slug="projectSlug ?? null" />
+          <FleetApprovalBadge v-if="auth.user.value" :key="projectSlug ?? ''" :slug="projectSlug ?? null" :viewing="viewedApproval" />
           <span class="hidden max-w-[16rem] truncate text-sm text-muted-foreground md:inline">
             {{ auth.user.value?.email }}
           </span>
