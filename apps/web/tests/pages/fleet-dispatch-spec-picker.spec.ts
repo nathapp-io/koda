@@ -92,6 +92,14 @@ describe('dispatch spec picker wiring', () => {
     expect(fields.planFrom.value.value).toBe('.nax/features/login/spec.md')
     app.unmount()
   })
+  test('empty feature and spec values remain safe for the picker', async () => {
+    const app = mount(); await Vue.nextTick(); await Vue.nextTick()
+    fields.feature.value.value = undefined; fields.planFrom.value.value = undefined
+    await Vue.nextTick(); await Vue.nextTick()
+    expect(pickerProps?.feature).toBe('')
+    expect(pickerProps?.modelValue).toBe('')
+    app.unmount()
+  })
   test('AC-9/10: picked feature fills only an empty feature', async () => {
     const app = mount(); await Vue.nextTick(); await Vue.nextTick()
     const picker = app.one('[data-testid="dispatch-plan-from"]')

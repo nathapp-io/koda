@@ -84,7 +84,7 @@ watch(
 watch(
   [() => specs.files.value, () => values.feature],
   ([files, feature]) => {
-    const trimmedFeature = feature.trim()
+    const trimmedFeature = (feature ?? '').trim()
     const featureSpec = `.nax/features/${trimmedFeature}/spec.md`
     if (!values.planFrom && trimmedFeature && files.some(file => file.path === featureSpec)) {
       setFieldValue('planFrom', featureSpec)
@@ -93,7 +93,7 @@ watch(
 )
 onBeforeUnmount(() => { if (specsTimer) clearTimeout(specsTimer) })
 function pickSpec(entry: { feature?: string | null }): void {
-  if (entry.feature && !values.feature.trim()) setFieldValue('feature', entry.feature)
+  if (entry.feature && !(values.feature ?? '').trim()) setFieldValue('feature', entry.feature)
 }
 
 /** Placement is one of: any fitting runner, runners with all of some labels, or one pinned runner (S1 spec §4). */
@@ -248,8 +248,8 @@ async function confirmPrConflict(): Promise<void> {
                 :files="specs.files.value"
                 :status="specs.status.value"
                 :truncated="specs.truncated.value"
-                :feature="values.feature"
-                :model-value="values.planFrom"
+                :feature="values.feature ?? ''"
+                :model-value="values.planFrom ?? ''"
                 @update:model-value="setFieldValue('planFrom', $event)"
                 @pick="pickSpec"
               />
