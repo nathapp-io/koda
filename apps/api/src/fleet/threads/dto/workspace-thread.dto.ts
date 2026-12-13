@@ -26,3 +26,19 @@ export class WorkspaceThreadListDto {
   @ApiProperty({ type: [WorkspaceThreadDto] }) items: WorkspaceThreadDto[];
   @ApiProperty() threadsEnabled: boolean;
 }
+
+export class UnifiedThreadDto extends ThreadDto {
+  @ApiProperty({ type: String, nullable: true }) projectSlug: string | null;
+  @ApiProperty({ type: String, nullable: true }) projectName: string | null;
+  @ApiProperty({ ...homeProjectSchema, selfRequired: false }) homeProject?: { slug: string; name: string };
+}
+export class UnifiedThreadListDto {
+  @ApiProperty({ type: [UnifiedThreadDto] }) items: UnifiedThreadDto[];
+  @ApiProperty() threadsEnabled: boolean;
+  @ApiProperty() hasNext: boolean;
+}
+
+export class WorkspaceHomeDto {
+  @ApiProperty() slug: string;
+  @ApiProperty() name: string;
+}

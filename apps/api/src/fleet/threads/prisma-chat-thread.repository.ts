@@ -33,7 +33,7 @@ import { BudgetPausedException } from '../budgets/budget.exceptions';
 import type { BudgetPolicyRecord } from '../budgets/domain/budget.domain';
 import { buildWorkspaceThreadInstructions, buildProjectThreadInstructions, buildThreadInstructions, renderBriefBlock } from './thread-instructions';
 import { cappedSpendUsd, sendRefusal, steersRunningTurn, THREAD_MIN_PROTOCOL_VERSION, THREAD_OPEN_MESSAGE_STATUSES, THREAD_QUEUED_INPUT_LIMIT, THREAD_QUEUED_INPUT_STATUSES, type ThreadSendRefusal } from './thread-send-rules';
-import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, repoThreadFields, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadListFilter, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
+import { allocateThreadSeq, parseThreadTicketRef, readThreadTodos, repoThreadFields, type ChatMessageInputExpansion, type ChatMessageRecord, type ChatThreadPendingAction, type ChatThreadRecord, type ChatThreadRepository, type ThreadPreApproval, type UnstartedTurn, type ThreadScope, type ThreadServeNeed, type ThreadSession, type ThreadWriteResult, type ThreadListStatus, type ThreadListFilter, type ThreadHistoryScope, type ThreadPrContext, type ThreadPrReviewUpdate } from './domain/chat-thread.domain';
 import { readPrincipalNames } from '../../common/utils/event-labels';
 import { attachImages, MESSAGE_IMAGES_INCLUDE, toMessageImage, toThreadImageRef, type MessageImageRow } from './images/attach-images';
 import { readPendingApprovals } from './domain/pending-approvals';
@@ -304,7 +304,7 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     return this.mapThread(row, null);
   }
 
-  async list(scope: ThreadScope, status: ThreadListStatus | undefined, skip: number, take: number, filter?: ThreadListFilter): Promise<ChatThreadRecord[]> {
+  async list(scope: ThreadScope | ThreadHistoryScope, status: ThreadListStatus | undefined, skip: number, take: number, filter?: ThreadListFilter): Promise<ChatThreadRecord[]> {
     const statusWhere = status === 'ACTIVE'
       ? { status: 'ACTIVE', OR: [{ session: { equals: Prisma.DbNull } }, { session: { path: ['state'], equals: 'live' } }] }
       : status === 'CLOSED'
@@ -317,15 +317,28 @@ export class PrismaChatThreadRepository implements ChatThreadRepository {
     const ticketRef = filter?.ticketRef === undefined ? null : parseThreadTicketRef(filter.ticketRef);
     if (filter?.ticketRef !== undefined && ticketRef === null) throw new ValidationAppException({ reason: 'ticket' }, 'threads.input');
     const where: Prisma.ChatThreadWhereInput = {
-      ...scopeWhere(scope), ...statusWhere,
+      ...(scope.kind === 'history' ? {} : scopeWhere(scope)), ...statusWhere,
       ...(filter?.createdBy ? { createdById: filter.createdBy.id, createdByType: filter.createdBy.type } : {}),
       ...(ticketRef ? { ticket: { number: ticketRef.number, deletedAt: null, project: { key: ticketRef.key } } } : {}),
-      ...(queryText ? { AND: [{ OR: [
+      ...(queryText && scope.kind !== 'history' ? { AND: [{ OR: [
         { title: { contains: queryText, mode: 'insensitive' } },
         { feature: { contains: queryText, mode: 'insensitive' } },
       ] }] } : {}),
     };
-    const rows = await this.prisma.client.chatThread.findMany({ where, include: threadInclude(homeProjectInclude(scope)), skip, take, orderBy: [{ lastActivityAt: 'desc' }, { id: 'desc' }] });
+    const history = scope.kind === 'history';
+    if (history) {
+      // Keep status, text and audience disjunctions independent. Identity is required on both sides.
+      where.createdById = scope.userId;
+      where.createdByType = scope.actorType;
+      where.AND = [{ OR: [
+        ...(scope.personal ? [{ kind: 'WORKSPACE' }] : []),
+        { kind: { in: ['PROJECT', 'REPO'] }, project: { deletedAt: null },
+          ...(scope.projectIds === 'all' ? {} : { projectId: { in: scope.projectIds } }) },
+      ] }];
+      if (queryText) where.title = { contains: queryText, mode: 'insensitive' };
+    }
+    const project = history ? { project: { select: { slug: true, name: true } } } : homeProjectInclude(scope);
+    const rows = await this.prisma.client.chatThread.findMany({ where, include: threadInclude(project), skip, take, orderBy: [{ lastActivityAt: 'desc' }, { id: 'desc' }] });
     const jobs = rows.length ? await this.prisma.client.fleetJob.findMany({ where: { threadId: { in: rows.map((row) => row.id) }, command: 'THREAD', state: { notIn: TERMINAL_JOB_STATES } }, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }], select: { id: true, state: true, threadId: true, requestedById: true, requestedByType: true } }) : [];
     const active = new Map<string, (typeof jobs)[number]>();
     for (const job of jobs) if (job.threadId && !active.has(job.threadId)) active.set(job.threadId, job);

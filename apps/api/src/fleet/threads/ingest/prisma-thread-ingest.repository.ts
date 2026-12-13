@@ -341,6 +341,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     if (source !== 'unpriced') {
       const thread = await db.chatThread.findUniqueOrThrow({ where: { id: threadId }, select: { id: true, backend: true, feature: true } });
       const create = await db.fleetCostEvent.createMany({ data: [this.costEventData(batch, job, thread, {
+        resolvedModel: line.resolvedModel,
         callId: `${line.turnId}:${line.round}`, inputTokens: line.inputTokens, outputTokens: line.outputTokens,
         cacheReadTokens: line.cacheRead, cacheWriteTokens: line.cacheWrite, costUsd: line.costUsd,
         at: line.at ? new Date(line.at) : new Date(), pricingSource: source,
@@ -395,6 +396,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     if (reconcile.lte(0)) return false;
     const thread = await db.chatThread.findUniqueOrThrow({ where: { id: threadId }, select: { id: true, backend: true, feature: true } });
     const result = await db.fleetCostEvent.createMany({ data: [this.costEventData(batch, job, thread, {
+      resolvedModel: line.resolvedModel,
       callId: `${line.turnId}:turn_end`, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
       costUsd: reconcile, at: new Date(), pricingSource: line.costSource ?? 'computed',
     })], skipDuplicates: true });
@@ -406,6 +408,7 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     job: { id: string; projectId: string; repoId: string; runnerId: string | null },
     thread: { id: string; backend: Prisma.JsonValue; feature: string | null },
     fields: {
+      resolvedModel?: string;
       callId: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number;
       costUsd: number | Prisma.Decimal; at: Date; pricingSource: string;
     },
@@ -414,7 +417,9 @@ export class PrismaThreadIngestRepository implements ThreadIngestRepository {
     return {
       jobId: job.id, leaseEpoch: batch.leaseEpoch, projectId: job.projectId, repoId: job.repoId, runnerId: job.runnerId,
       at: fields.at, agentName: backend.kind === 'native' ? 'native' : backend.agent ?? 'native',
-      model: backend.model ?? 'default', profile: 'read', stage: 'thread',
+      // Explicit selections win. Older runners and ACP defaults may not report a concrete ID.
+      model: backend.model ?? (backend.kind === 'native' ? fields.resolvedModel : undefined) ?? 'default',
+      profile: 'read', stage: 'thread',
       // 1a-R1: a PROJECT thread has no feature, so the cost row is named after the thread.
       featureName: thread.feature ?? `thread-${thread.id}`,
       callId: fields.callId, inputTokens: fields.inputTokens, outputTokens: fields.outputTokens,

@@ -44,7 +44,7 @@ const noOpSession: AgentSession = {
 function setup(overrides: {
   prepareResult?: { ok: true; worktree: string; tipSha: string } | { ok: false; reason: string };
   skillsResult?: { ok: true } | { ok: false; reason: string };
-  openResult?: { ok: true; session: AgentSession; resumed: boolean } | { ok: false; reason: string };
+  openResult?: { ok: true; session: AgentSession; resumed: boolean; resolvedModel?: string } | { ok: false; reason: string };
   thread?: Partial<ThreadAssign>;
   /** review-1118 US-001: the daemon's test-only clone-URL policy, as a host dep. */
   allowLocalCloneUrls?: boolean;
@@ -131,6 +131,36 @@ describe('ThreadJobRun preparation (US-003)', () => {
     await starting;
     expect(stateEvents(context.journal).map((event) => event.to)).toEqual(['RUNNING']);
     context.journal.close();
+  });
+
+  test('Native Auto reports the session model on both cost line types', async () => {
+    const session: AgentSession = {
+      ...noOpSession,
+      async *send() {
+        yield { type: 'usage', round: 1, costUsd: 0 } as never;
+        yield { type: 'turn_end', status: 'completed', costUsd: 0 } as never;
+      },
+    };
+    const context = setup({
+      thread: { backend: { kind: 'native' } },
+      openResult: { ok: true, session, resumed: false, resolvedModel: 'vendor/balanced' },
+    });
+    const run = context.makeRun();
+    const starting = run.start('prepare');
+    try {
+      await waitFor(async () => {
+        const stream = await readFile(join(workspaceRoot, '.jobs', jobId, 'thread-events.jsonl'), 'utf8').catch(() => '');
+        return stream.includes('"type":"turn_end"');
+      });
+      const stream = await readFile(join(workspaceRoot, '.jobs', jobId, 'thread-events.jsonl'), 'utf8');
+      const lines = stream.trim().split('\n').map(line => JSON.parse(line));
+      expect(lines).toContainEqual(expect.objectContaining({ type: 'usage', resolvedModel: 'vendor/balanced' }));
+      expect(lines).toContainEqual(expect.objectContaining({ type: 'turn_end', resolvedModel: 'vendor/balanced' }));
+    } finally {
+      run.halt();
+      await starting;
+      context.journal.close();
+    }
   });
 
   test('US-006 AC-10: an opened ask-mode session writes the assigned mode to session_started', async () => {

@@ -14340,6 +14340,114 @@
         ]
       }
     },
+    "/api/threads/default-home": {
+      "get": {
+        "operationId": "WorkspaceThreadsController_defaultHome",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceHomeDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No eligible home project or threads disabled"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Preview the automatic budget and skills home for a personal thread",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
+    "/api/threads/history": {
+      "get": {
+        "operationId": "WorkspaceThreadsController_history",
+        "parameters": [
+          {
+            "name": "size",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "ACTIVE",
+                "CLOSED",
+                "ARCHIVED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "personal",
+                "projects"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnifiedThreadListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My threads across personal and permitted project conversations",
+        "tags": [
+          "fleet threads"
+        ]
+      }
+    },
     "/api/threads/{id}": {
       "get": {
         "operationId": "WorkspaceThreadsController_get",
@@ -29621,6 +29729,550 @@
         "required": [
           "items",
           "threadsEnabled"
+        ]
+      },
+      "WorkspaceHomeDto": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ]
+      },
+      "UnifiedThreadDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "enum": [
+              "read",
+              "ask",
+              "full"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "REPO",
+              "PROJECT",
+              "WORKSPACE"
+            ],
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "description": "The thread's project; for a WORKSPACE thread, its home project"
+          },
+          "repoId": {
+            "type": "string",
+            "nullable": true
+          },
+          "baseRef": {
+            "type": "string",
+            "nullable": true
+          },
+          "feature": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "ticket": {
+            "type": "object",
+            "nullable": true,
+            "description": "The ticket this thread was created for (ticket-spec-step US-001); null for a thread created without one, a non-REPO thread, and a soft-deleted ticket",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string",
+                "description": "Project key and ticket number, e.g. WEB-3"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            }
+          },
+          "createdById": {
+            "type": "string"
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Display name of the creator on list rows; null when the user or agent no longer exists"
+          },
+          "runnerId": {
+            "type": "string",
+            "nullable": true
+          },
+          "movedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "movedAfterSeq": {
+            "type": "number",
+            "nullable": true
+          },
+          "backend": {
+            "type": "object"
+          },
+          "status": {
+            "type": "string"
+          },
+          "archivedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "maxCostUsd": {
+            "type": "string"
+          },
+          "costUsd": {
+            "type": "string"
+          },
+          "estimatedCostUsd": {
+            "type": "string",
+            "nullable": true,
+            "description": "API-price estimate of usage the agent did not price (thread-cost-estimate); never counted as cost"
+          },
+          "tokens": {
+            "type": "object",
+            "nullable": true
+          },
+          "specPath": {
+            "type": "string",
+            "nullable": true
+          },
+          "pendingQuestion": {
+            "type": "object",
+            "nullable": true
+          },
+          "pendingApprovals": {
+            "description": "The answerable session approvals the thread waits on, oldest first (US-007)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadPendingApprovalDto"
+            }
+          },
+          "session": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "jobId": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "closed",
+                  "failed"
+                ]
+              },
+              "resumed": {
+                "type": "boolean"
+              },
+              "contextReset": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string",
+                "nullable": true
+              },
+              "at": {
+                "type": "string"
+              },
+              "stale": {
+                "type": "boolean"
+              },
+              "kodaToolsUnavailableOn": {
+                "type": "string",
+                "description": "Set when the hosting runner does not advertise kodaTools (S5b 1b-D4)"
+              },
+              "projectCodeUnavailableOn": {
+                "type": "string",
+                "description": "Set when the hosting runner does not advertise projectCode on a PROJECT thread (S5b 1c-b-D8)"
+              },
+              "mcp": {
+                "type": "object",
+                "description": "The MCP servers the session opened with, and the tools it could not offer (thread-mcp US-008)",
+                "properties": {
+                  "servers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "repo",
+                            "project"
+                          ]
+                        },
+                        "transport": {
+                          "type": "string",
+                          "enum": [
+                            "stdio",
+                            "http",
+                            "sse"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "attached",
+                            "dropped"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "description": "Why the server was dropped; absent on one that attached"
+                        },
+                        "signInRequired": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ],
+                          "description": "The project MCP server needs a new OAuth sign-in"
+                        }
+                      }
+                    }
+                  },
+                  "withheld": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "serverId": {
+                          "type": "string"
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "repo",
+                            "project"
+                          ]
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "absent-from-lock",
+                            "schema-changed"
+                          ]
+                        },
+                        "schemaHash": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "withheldOmitted": {
+                    "type": "number",
+                    "description": "Withheld entries the runner dropped to fit the line (US-015)"
+                  }
+                }
+              },
+              "mcpCatalog": {
+                "type": "object",
+                "description": "Advisory MCP resource and prompt catalogs captured for this session (US-005)",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "resources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "uri": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "mimeType": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "prompts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "arguments": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "description": {
+                                  "type": "string"
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "todos": {
+            "type": "object",
+            "nullable": true,
+            "description": "The agent's current todo list (thread-todo)",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "in_progress",
+                        "completed"
+                      ]
+                    }
+                  }
+                }
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "tool",
+                  "acp"
+                ]
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            }
+          },
+          "lastActivityAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "activeJob": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "requesterUserId": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          },
+          "writtenPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "publishedSha": {
+            "type": "string",
+            "nullable": true
+          },
+          "specPublished": {
+            "type": "boolean"
+          },
+          "preApproval": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "userId": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "costCapUsd": {
+                "type": "string"
+              }
+            }
+          },
+          "lastWrite": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true
+          },
+          "prUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "prNumber": {
+            "type": "number",
+            "nullable": true
+          },
+          "prError": {
+            "type": "string",
+            "nullable": true
+          },
+          "prReviewJobId": {
+            "type": "string",
+            "nullable": true
+          },
+          "prReviewError": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectSlug": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectName": {
+            "type": "string",
+            "nullable": true
+          },
+          "homeProject": {
+            "required": [
+              "slug",
+              "name"
+            ],
+            "type": "object",
+            "properties": {
+              "slug": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "mode",
+          "id",
+          "kind",
+          "projectId",
+          "repoId",
+          "baseRef",
+          "feature",
+          "title",
+          "ticket",
+          "createdById",
+          "runnerId",
+          "movedAt",
+          "movedAfterSeq",
+          "backend",
+          "status",
+          "archivedAt",
+          "skills",
+          "maxCostUsd",
+          "costUsd",
+          "estimatedCostUsd",
+          "tokens",
+          "specPath",
+          "pendingQuestion",
+          "pendingApprovals",
+          "session",
+          "todos",
+          "lastActivityAt",
+          "createdAt",
+          "activeJob",
+          "writtenPaths",
+          "publishedSha",
+          "specPublished",
+          "preApproval",
+          "lastWrite",
+          "prUrl",
+          "prNumber",
+          "prError",
+          "prReviewJobId",
+          "prReviewError",
+          "projectSlug",
+          "projectName"
+        ]
+      },
+      "UnifiedThreadListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnifiedThreadDto"
+            }
+          },
+          "threadsEnabled": {
+            "type": "boolean"
+          },
+          "hasNext": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "threadsEnabled",
+          "hasNext"
         ]
       },
       "PendingActionDto": {

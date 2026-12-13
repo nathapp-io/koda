@@ -24,9 +24,11 @@ describe('WorkspaceThreadsController route keys (US-003)', () => {
   const guardsOf = (handler: Handler): unknown[] =>
     (Reflect.getMetadata(GUARDS_METADATA, WorkspaceThreadsController.prototype[handler] as object) ?? []) as unknown[];
 
-  /** The brief's route/key table, in its order. Every route is a single key, `mode` the default `all`. */
+  /** The brief's route/key table, in its order. History reads authorize each branch independently. */
   const TABLE: ReadonlyArray<{ handler: Handler; keys: string[]; enforcedBy: 'guard' | 'service' }> = [
     { handler: 'create', keys: ['thread.workspace.create'], enforcedBy: 'guard' },
+    { handler: 'defaultHome', keys: ['thread.workspace.create'], enforcedBy: 'guard' },
+    { handler: 'history', keys: ['thread.workspace.read', 'thread.read'], enforcedBy: 'service' },
     { handler: 'list', keys: ['thread.workspace.read'], enforcedBy: 'guard' },
     { handler: 'get', keys: ['thread.workspace.read'], enforcedBy: 'guard' },
     { handler: 'messages', keys: ['thread.workspace.read'], enforcedBy: 'guard' },
@@ -47,7 +49,7 @@ describe('WorkspaceThreadsController route keys (US-003)', () => {
     const meta = metadataOf(handler);
 
     expect(meta?.keys).toEqual(keys);
-    expect(meta?.mode).toBe('all');
+    expect(meta?.mode).toBe(handler === 'history' ? 'any' : 'all');
     expect(meta?.enforcedBy).toBe(enforcedBy);
   });
 

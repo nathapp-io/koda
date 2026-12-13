@@ -31,11 +31,9 @@ describe('US-005 AC-15: the workspace thread i18n keys', () => {
   })
 })
 
-describe('R3-24: the personal list is named for what it holds', () => {
-  test('the sidebar link and page title say workspace threads, not all threads', () => {
-    expect(lookup(en, 'nav.myThreads')).toBe('My workspace threads')
-    expect(lookup(en, 'fleet.threads.workspace.title')).toBe('My workspace threads')
-  })
+test('the global sidebar links to the combined personal and project list', () => {
+  expect(lookup(en, 'nav.myThreads')).toBe('All threads')
+  expect(lookup(zh, 'nav.myThreads')).toBe('所有线程')
 })
 
 /**

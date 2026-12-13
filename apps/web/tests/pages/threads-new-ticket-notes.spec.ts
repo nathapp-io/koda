@@ -9,7 +9,7 @@ import { projectPermissionsStub } from '../helpers/permission-nav'
 import * as apiModule from '../../composables/useApi'
 import { ApiError } from '../../composables/useApi'
 
-const pageFile = webFile('pages', '[project]', 'threads', 'new.vue')
+const pageFile = webFile('components', 'fleet', 'threads', 'ProjectThreadForm.vue')
 const FormField = defineComponent({
   props: { name: { type: String, required: true } },
   setup(props, { slots }) {

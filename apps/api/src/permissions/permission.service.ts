@@ -193,11 +193,42 @@ export class PermissionService {
 
   private async computeKeys(principal: PrincipalRef, projectId: string | null): Promise<Set<string>> {
     const rows = await this.bindings.findEffectiveBindings(principal, projectId);
+    return this.keysFromBindings(rows.filter(row => appliesIn(row, projectId)));
+  }
+
+  /**
+   * Intersection of project permissions for aggregate reads. A single binding snapshot avoids
+   * per-project permission queries, including for users with a global project role.
+   * The consuming query must still exclude soft-deleted projects.
+   */
+  async projectIdsWithAllKeys(principal: KodaPrincipal, keys: readonly string[]): Promise<'all' | string[]> {
+    const type = principal.actorType;
+    if (type === 'runner' || !keys.length || !keys.every(key => findCatalogEntry(key)?.principals.includes(type))) return [];
+    const rows = await this.bindings.findPrincipalBindings({ type: type === 'user' ? 'USER' : 'AGENT', id: principal.id });
+    const global = this.keysFromBindings(rows.filter(row => row.binding.projectId === null));
+    if (keys.every(key => global.has(key))) return 'all';
+
+    const projects = new Map<string, BindingWithRole[]>();
+    for (const row of rows) {
+      const id = row.binding.projectId;
+      if (id === null || !appliesIn(row, id)) continue;
+      const bindings = projects.get(id) ?? [];
+      bindings.push(row);
+      projects.set(id, bindings);
+    }
+    const allowed: string[] = [];
+    for (const [id, bindings] of projects) {
+      const local = this.keysFromBindings(bindings);
+      if (keys.every(key => global.has(key) || local.has(key))) allowed.push(id);
+    }
+    return allowed;
+  }
+
+  private keysFromBindings(rows: BindingWithRole[]): Set<string> {
     const keys = new Set<string>();
     let globalAdmin = false;
 
     for (const row of rows) {
-      if (!appliesIn(row, projectId)) continue;
       this.addEntries(keys, row.roleKey, row.roleScope, row.rolePermissions);
       if (isGlobalAdminBinding(row)) globalAdmin = true;
     }

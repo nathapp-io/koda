@@ -15,6 +15,12 @@ describe('WorkspaceThreadsController list status (US-004)', () => {
   const controller = (threads: { list: ReturnType<typeof vi.fn> }) => new WorkspaceThreadsController(threads as unknown as WorkspaceThreadsService, {} as unknown as ApprovalRouteGate);
   const principal = { actorType: 'user', id: 'u1' } as never;
 
+  it.each([{ q: ['bad'] }, { q: 'a'.repeat(101) }, { size: '101' }, { page: '0' }, { status: 'all' }, { scope: 'other' }])(
+    'rejects malformed history filters %j', async query => {
+      await expect(controller({ list: vi.fn() }).history(query, principal)).rejects.toMatchObject({ prefix: 'threads.input' });
+    },
+  );
+
   it('AC-11: accepts CLOSED and passes it to WorkspaceThreadsService.list', async () => {
     const threads = { list: vi.fn().mockResolvedValue([]) };
     await controller(threads).list({ status: 'CLOSED' }, principal);

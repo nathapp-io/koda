@@ -190,7 +190,7 @@ export interface ChatThreadRecord {
   prError: string | null;
   prReviewJobId: string | null;
   prReviewError: string | null;
-  /** Fleet S5b 1d: set only by a workspace-scope read (US-002); a project-scope record never carries it. */
+  /** Fleet S5b 1d: set on workspace reads. History maps this join to the project name and slug for shared threads. */
   homeProject?: { slug: string; name: string };
 }
 
@@ -307,6 +307,8 @@ export interface ChatMessageRecord {
 
 /** Which threads a lookup may see: a project's REPO and PROJECT threads, or one user's WORKSPACE threads. */
 export type ThreadScope = { kind: 'project'; projectId: string } | { kind: 'workspace'; userId: string };
+/** Read-only aggregate. The personal and project grants must be resolved before querying or paginating. */
+export type ThreadHistoryScope = { kind: 'history'; userId: string; actorType: 'USER' | 'AGENT'; personal: boolean; projectIds: 'all' | string[] };
 export type ThreadListStatus = 'ACTIVE' | 'CLOSED' | 'ARCHIVED';
 /**
  * ticket-spec-step US-002: the thread list's filters. `ticketRef` is a normalized (`KEY-N`) ticket ref — the list then
@@ -341,7 +343,7 @@ export interface ChatThreadRepository {
    */
   threadServeMisfit(need: ThreadServeNeed): Promise<ThreadCapabilityMisfit | null>;
   create(input: { mode?: ThreadMode; kind: ChatThreadKind; projectId: string; repoId: string | null; baseRef: string | null; feature: string | null; title: string; createdById: string; backend: ThreadBackend; skills: ThreadSkillSource[]; maxCostUsd: string; ticketId: string | null }): Promise<ChatThreadRecord>;
-  list(scope: ThreadScope, status: ThreadListStatus | undefined, skip: number, take: number, filter?: ThreadListFilter): Promise<ChatThreadRecord[]>;
+  list(scope: ThreadScope | ThreadHistoryScope, status: ThreadListStatus | undefined, skip: number, take: number, filter?: ThreadListFilter): Promise<ChatThreadRecord[]>;
   get(scope: ThreadScope, id: string): Promise<ChatThreadRecord | null>;
   /**
    * pr-commands US-011 (PUBLISH-ENH-3): can the thread's pinned runner open a draft PR? `true` when its stored

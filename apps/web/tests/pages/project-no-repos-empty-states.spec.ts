@@ -10,7 +10,7 @@ import { projectPermissionsStub } from '../helpers/permission-nav'
 
 const threadUiStubs = Object.fromEntries(Object.entries(uiStubs).filter(([name]) => name !== 'FleetNativeSelect'))
 const dispatchPage = webFile('pages', '[project]', 'fleet', 'dispatch.vue')
-const threadPage = webFile('pages', '[project]', 'threads', 'new.vue')
+const threadPage = webFile('components', 'fleet', 'threads', 'ProjectThreadForm.vue')
 const jobsPage = webFile('pages', '[project]', 'fleet', 'index.vue')
 const repo = { id: 'r1', projectId: 'p1', provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'main' }
 
@@ -159,16 +159,12 @@ describe('project no-repository empty-state guidance', () => {
     m.app.unmount()
   })
 
-  test('AC-2/3/5: empty-repo thread defaults to REPO; switching to PROJECT hides its notice', async () => {
+  test('AC-2/3/5: discussion also requires an anchor repository', async () => {
     const m = mountThread()
     await m.settle()
     expect(m.app.one('[data-testid="thread-new-no-repos"]')).toBeDefined()
     expect(m.app.one('[data-testid="thread-new-no-repos-link"]')?.props.href).toBe('/koda/repos')
-    const select = m.app.one('[data-testid="thread-new-scope"]')
-    expect(select?.props.value).toBe('REPO')
-    ;(select?.props.onChange as (event: unknown) => void)({ target: { value: 'PROJECT' } })
-    await Vue.nextTick()
-    expect(m.app.one('[data-testid="thread-new-no-repos"]')).toBeUndefined()
+    expect(m.app.one('[data-testid="thread-kind-PROJECT"]')?.props['aria-pressed']).toBe(true)
     m.app.unmount()
   })
 

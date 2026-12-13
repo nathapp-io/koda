@@ -34,6 +34,24 @@ describe('PermissionService', () => {
     store.projects.add('p2');
   });
 
+  it('intersects aggregate project grants within one project and respects global project bindings', async () => {
+    const ref = { type: 'USER' as const, id: 'u1' };
+    const keys = ['project.read', 'thread.read'];
+    for (const key of keys) {
+      store.roles.push({ id: key, key, name: key, description: '', scope: 'PROJECT',
+        system: false, locked: false, permissions: [key] });
+    }
+    store.bind(ref, 'project.read', 'p1');
+    store.bind(ref, 'thread.read', 'p2');
+    expect(await service.projectIdsWithAllKeys(user('u1'), keys)).toEqual([]);
+    store.bind(ref, 'thread.read', null);
+    expect(await service.projectIdsWithAllKeys(user('u1'), keys)).toEqual(['p1']);
+    store.bind(ref, 'owner', null);
+    expect(await service.projectIdsWithAllKeys(user('u1'), keys)).toBe('all');
+    expect(await service.projectIdsWithAllKeys(runner, keys)).toEqual([]);
+    expect(await service.projectIdsWithAllKeys(agent('u1'), keys)).toEqual([]);
+  });
+
   it('visibility AC-1: a global owner sees requests everywhere', async () => {
     const ref = { type: 'USER' as const, id: 'u1' };
     store.bind(ref, 'owner', null);

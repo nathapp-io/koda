@@ -5,14 +5,14 @@ import { mountSfc, loadSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
 import { uiStubs, i18nStub } from '../helpers/fleet-harness'
 import * as apiModule from '../../composables/useApi'
-import { useWorkspaceThreads } from '~/composables/useWorkspaceThreads'
+import { useUnifiedThreads } from '~/composables/useUnifiedThreads'
 import type { ThreadDto } from '~/lib/thread-types'
 
 /**
  * US-005 AC-1..AC-5: pages/threads/index.vue — the signed-in user's own thread list.
  *
- * The page auto-imports the real `useWorkspaceThreads` (US-004), which reads the top-level
- * `/threads` through `useApi()`. The test wires that real composable in and stubs `$api`, so the
+ * The page auto-imports the real `useUnifiedThreads` (US-004), which reads the top-level
+ * `/threads/history` through `useApi()`. The test wires that real composable in and stubs `$api`, so the
  * assertion is on the request the page actually sends, not on a composable double.
  */
 const pageFile = webFile('pages', 'threads', 'index.vue')
@@ -56,7 +56,7 @@ interface GetCall {
 }
 
 /**
- * Mounts the real page with the real useWorkspaceThreads over a stubbed `$api`. `useApi` must be
+ * Mounts the real page with the real useUnifiedThreads over a stubbed `$api`. `useApi` must be
  * reachable both as a mount-sfc global (the page's own `useApi`?) and as a global for the directly
  * imported composable, whose `useApi()` reference is a Nuxt auto-import — hence `g.useApi`.
  */
@@ -66,8 +66,8 @@ function mountPage(over: { items?: ThreadDto[]; moreItems?: ThreadDto[]; threads
   const get = jest.fn(async (path: string, options?: { query?: Record<string, string> }) => {
     calls.push({ path, query: options?.query })
     if (over.archived && options?.query?.status === 'ARCHIVED') return over.archived
-    if (options?.query?.page === '2') return { items: over.moreItems ?? [], threadsEnabled: over.threadsEnabled ?? true }
-    return { items: over.items ?? [workspaceItem()], threadsEnabled: over.threadsEnabled ?? true }
+    if (options?.query?.page === '2') return { hasNext: false, items: over.moreItems ?? [], threadsEnabled: over.threadsEnabled ?? true }
+    return { hasNext: Boolean(over.moreItems?.length), items: over.items ?? [workspaceItem()], threadsEnabled: over.threadsEnabled ?? true }
   })
   g.useApi = () => ({ $api: { get } })
   const app = mountSfc(pageFile, {
@@ -85,7 +85,7 @@ function mountPage(over: { items?: ThreadDto[]; moreItems?: ThreadDto[]; threads
       useRoute: () => ({ params: {}, query: over.query ?? {} }),
       useRouter: () => ({ replace }),
       useAuth: () => ({ user: ref({ id: 'u1', name: 'Dana', email: 'dana@k.t' }) }),
-      useWorkspaceThreads,
+      useUnifiedThreads,
     },
   })
   const settle = async (): Promise<void> => {
@@ -125,13 +125,54 @@ afterEach(() => {
 })
 
 describe('US-005 AC-1..AC-5: pages/threads/index.vue', () => {
-  test('AC-1: mounting the page reads GET /threads with status ACTIVE', async () => {
+  test('AC-1: mounting the page reads GET /threads/history with status ACTIVE', async () => {
     const m = mountPage()
     await m.settle()
 
-    expect(m.get).toHaveBeenCalledWith('/threads', { query: { status: 'ACTIVE', size: '100' } })
-    expect(m.calls[0]?.path).toBe('/threads')
+    expect(m.get).toHaveBeenCalledWith('/threads/history', { query: { status: 'ACTIVE', scope: 'all', page: '1', size: '20' } })
+    expect(m.calls[0]?.path).toBe('/threads/history')
     m.app.unmount()
+  })
+
+  test('restores the audience and search from the URL and routes project results correctly', async () => {
+    const m = mountPage({
+      query: { scope: 'projects', q: '  deploy  ', status: 'CLOSED' },
+      items: [workspaceItem({ kind: 'PROJECT', projectSlug: 'store', projectName: 'Store ERP' })],
+    })
+    await m.settle()
+    expect(m.calls[0]?.query).toEqual({ scope: 'projects', q: 'deploy', status: 'CLOSED', page: '1', size: '20' })
+    expect(linkTo(m.app, '/store/threads/th1')).toBeDefined()
+    clickByLabel(m.app, 'fleet.threads.start.personal')
+    await m.settle()
+    expect(m.calls[1]?.query).toMatchObject({ scope: 'personal', q: 'deploy', status: 'CLOSED' })
+    expect(m.replace).toHaveBeenCalledWith({ query: { scope: 'personal', q: 'deploy', status: 'CLOSED' } })
+    m.app.unmount()
+  })
+
+  test('search debounces to one read and clearing filters removes stale URL keys', async () => {
+    const m = mountPage({ query: { scope: 'personal', q: 'old' } })
+    await m.settle()
+    const input = m.app.one('[data-testid="thread-list-search"]')?.props.onInput as (event: unknown) => void
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] })
+    try {
+      input({ target: { value: 'au' } })
+      input({ target: { value: ' auth ' } })
+      jest.advanceTimersByTime(249)
+      expect(m.calls).toHaveLength(1)
+      jest.advanceTimersByTime(1)
+      await m.settle()
+      expect(m.calls[1]?.query).toMatchObject({ scope: 'personal', q: 'auth' })
+      input({ target: { value: '' } })
+      clickByLabel(m.app, 'fleet.threads.start.all')
+      jest.advanceTimersByTime(250)
+      await m.settle()
+      expect(m.calls).toHaveLength(3)
+      expect(m.calls[2]?.query).toEqual({ scope: 'all', status: 'ACTIVE', page: '1', size: '20' })
+      expect(m.replace).toHaveBeenLastCalledWith({ query: { scope: undefined, q: undefined, status: undefined } })
+    } finally {
+      jest.useRealTimers()
+      m.app.unmount()
+    }
   })
 
   test('AC-2: each listed thread renders a row link to /threads/<id>', async () => {
@@ -143,16 +184,17 @@ describe('US-005 AC-1..AC-5: pages/threads/index.vue', () => {
     m.app.unmount()
   })
 
-  test('AC-3: a WORKSPACE row shows its home project name in the feature column', async () => {
+  test('AC-3: a WORKSPACE row labels its personal audience and host separately', async () => {
     const m = mountPage({ items: [workspaceItem({ homeProject: { slug: 'web', name: 'Sandbox' } })] })
     await m.settle()
 
-    expect(m.app.text()).toContain('Sandbox')
+    expect(m.app.text()).toContain('fleet.threads.history.personal')
+    expect(m.app.text()).toContain('fleet.threads.history.host')
     expect(m.app.text()).not.toContain('feat/')
     m.app.unmount()
   })
 
-  test('AC-4: switching to archived reloads GET /threads with status ARCHIVED', async () => {
+  test('AC-4: switching to archived reloads GET /threads/history with status ARCHIVED', async () => {
     const m = mountPage()
     await m.settle()
 
@@ -203,7 +245,7 @@ describe('US-005 AC-1..AC-5: pages/threads/index.vue', () => {
     m.app.unmount()
   })
 
-  test('R3-24: an empty personal list says it holds only workspace threads and points to project threads', async () => {
+  test('R3-24: an empty history shows the empty hint', async () => {
     const m = mountPage({ items: [] })
     await m.settle()
 
@@ -236,19 +278,19 @@ describe('US-005 AC-1..AC-5: pages/threads/index.vue', () => {
   })
 
   test('B2: a full first page offers Load more, which appends the next page', async () => {
-    const firstPage = Array.from({ length: 100 }, (_, index) => workspaceItem({ id: `th${index}`, title: `Thread ${index}` }))
+    const firstPage = Array.from({ length: 20 }, (_, index) => workspaceItem({ id: `th${index}`, title: `Thread ${index}` }))
     const m = mountPage({ items: firstPage, moreItems: [workspaceItem({ id: 'older', title: 'Older thread' })] })
     await m.settle()
 
-    // Only a full page hints at rows behind it.
+    // The API signals whether another page exists.
     expect(m.app.one('[data-testid="threads-load-more"]')).toBeDefined()
 
     clickByLabel(m.app, 'fleet.threads.list.loadMore')
     await m.settle()
 
     expect(m.calls.map(call => call.query)).toEqual([
-      { status: 'ACTIVE', size: '100' },
-      { status: 'ACTIVE', size: '100', page: '2' },
+      { status: 'ACTIVE', scope: 'all', page: '1', size: '20' },
+      { status: 'ACTIVE', scope: 'all', page: '2', size: '20' },
     ])
     expect(linkTo(m.app, '/threads/older')).toBeDefined()
     // Page 2 came back short, so the control goes away.
@@ -261,17 +303,17 @@ describe('US-005 AC-1..AC-5: pages/threads/index.vue', () => {
     await m.settle()
 
     expect(m.app.one('[data-testid="threads-load-more"]')).toBeUndefined()
-    expect(m.calls.map(call => call.query)).toEqual([{ status: 'ACTIVE', size: '100' }])
+    expect(m.calls.map(call => call.query)).toEqual([{ status: 'ACTIVE', scope: 'all', page: '1', size: '20' }])
     m.app.unmount()
   })
 })
 
 /**
  * R3-23 (US-010 AC-4): the personal list gets the same three tabs as the project one. The page mounts
- * the REAL useWorkspaceThreads over a stubbed `$api`, so the assertion is on the query that goes out.
+ * the REAL useUnifiedThreads over a stubbed `$api`, so the assertion is on the query that goes out.
  */
 describe('US-010 AC-4: the workspace threads page Closed tab', () => {
-  test('AC-4: selecting the Closed tab reads GET /threads with status CLOSED', async () => {
+  test('AC-4: selecting the Closed tab reads GET /threads/history with status CLOSED', async () => {
     const m = mountPage()
     await m.settle()
     expect(m.calls.map(call => call.query?.status)).toEqual(['ACTIVE'])
@@ -280,8 +322,8 @@ describe('US-010 AC-4: the workspace threads page Closed tab', () => {
     await m.settle()
 
     expect(m.calls.map(call => ({ path: call.path, query: call.query }))).toEqual([
-      { path: '/threads', query: { status: 'ACTIVE', size: '100' } },
-      { path: '/threads', query: { status: 'CLOSED', size: '100' } },
+      { path: '/threads/history', query: { status: 'ACTIVE', scope: 'all', page: '1', size: '20' } },
+      { path: '/threads/history', query: { status: 'CLOSED', scope: 'all', page: '1', size: '20' } },
     ])
     m.app.unmount()
   })
@@ -298,7 +340,7 @@ describe('US-010 AC-4: the workspace threads page Closed tab', () => {
     const m = mountPage()
     await m.settle()
 
-    expect(m.app.find('button').map(node => m.app.textOf(node))).toEqual([
+    expect(m.app.find('button').map(node => m.app.textOf(node)).filter(text => text.startsWith('fleet.threads.list.'))).toEqual([
       'fleet.threads.list.active',
       'fleet.threads.list.closed',
       'fleet.threads.list.archived',

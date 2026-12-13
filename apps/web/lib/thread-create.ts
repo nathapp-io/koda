@@ -52,6 +52,8 @@ export interface AgentChoice {
   /** Set only while the agent is unavailable, so a caller never reads a stale reason. */
   reason: AgentUnavailableReason | null
   probe?: AgentProbeState
+  /** One catalog per ready ACP runner. Never mix one runner's models with another's efforts. */
+  offers?: Pick<ThreadAcpOffer, 'models' | 'efforts'>[]
   models: string[]
   efforts: string[]
 }
@@ -145,9 +147,11 @@ export function eligibleAgents(runners: readonly FleetRunnerSummary[], kind: Cha
     const available = ready(agent)
     const offers = offersFor(agent)
     const launchable = offers.filter(offer => offer.launchable)
-    // Only a confirmed login validates the model/effort list a probe reported; a logged-out or
-    // unprobed offer contributes none of it.
-    const confirmed = launchable.filter(offer => offer.loggedIn === true)
+    // Readiness and the confirmed offer must come from the same runner, as in servesThreadBackend.
+    const confirmed = eligible.flatMap(({ threadBackends }) =>
+      threadBackends?.acp?.includes(agent)
+        ? threadBackends.acpOffers?.filter(offer => offer.agent === agent && offer.launchable && offer.loggedIn === true) ?? []
+        : [])
     const reason: AgentUnavailableReason | null = available
       ? null
       : launchable.length === 0
@@ -174,19 +178,30 @@ export function eligibleAgents(runners: readonly FleetRunnerSummary[], kind: Cha
       available,
       reason,
       ...(probe ? { probe } : {}),
-      models: available ? sortedUnion(confirmed.map(offer => offer.models)) : [],
-      efforts: available ? sortedUnion(confirmed.map(offer => offer.efforts)) : [],
+      offers: confirmed,
+      models: sortedUnion(confirmed.map(offer => offer.models)),
+      efforts: sortedUnion(confirmed.map(offer => offer.efforts)),
     }
   })
+}
+
+export function backendSelectionAvailable(option: AgentChoice | undefined, model = '', effort = ''): boolean {
+  if (!option?.available) return false
+  if (option.agent === 'native') {
+    return option.models.length > 0 && (!model || option.models.includes(model))
+      && (!effort || option.efforts.includes(effort))
+  }
+  if (!model && !effort) return true
+  return option.offers?.some(offer => (!model || offer.models.includes(model))
+    && (!effort || offer.efforts.includes(effort))) === true
 }
 
 /** One form-field problem of the backend block; a `superRefine` turns each into a zod issue. */
 export interface BackendFieldIssue { path: 'model' | 'effort'; message: string }
 
 /**
- * The backend rules, shared by the project and the workspace form: a native backend needs a model id
- * and one of the fixed efforts; an ACP backend may omit either (an agent can advertise none) but a
- * value it does send has to match the agent's wider grammar.
+ * Auto omits the model on either backend. A native effort comes from the fixed set,
+ * while an explicit ACP model or effort follows the agent's wider grammar.
  */
 export function backendFieldIssues(
   values: { agent?: string; model?: string; effort?: string },
@@ -197,7 +212,6 @@ export function backendFieldIssues(
   const agent = isAgentChoiceKey(values.agent) ? values.agent : 'native'
   if (agent === 'native') {
     const issues: BackendFieldIssue[] = []
-    if (model.length === 0) issues.push({ path: 'model', message: t('fleet.threads.new.validation.required') })
     if (!NATIVE_EFFORT_VALUES.includes(effort)) issues.push({ path: 'effort', message: t('fleet.threads.new.validation.invalid') })
     return issues
   }

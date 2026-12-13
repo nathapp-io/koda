@@ -87,6 +87,17 @@ describe('workspace home project creation', () => {
     );
   });
 
+  it('previews the first eligible home with no creation side effects and rechecks eligibility', async () => {
+    refused.add('a');
+    expect(await service.defaultHome(principal)).toEqual({ slug: 'b', name: 'B' });
+    expect(create).not.toHaveBeenCalled();
+    expect(snapshot).not.toHaveBeenCalled();
+    anchors.clear();
+    await expect(service.defaultHome(principal)).rejects.toMatchObject({ prefix: 'threads.noDefaultHome' });
+    config.threadsEnabled = false;
+    await expect(service.defaultHome(principal)).rejects.toMatchObject({ prefix: 'threads.disabled' });
+  });
+
   it('#399: refuses a WORKSPACE thread whose backend no enabled runner offers, before any write', async () => {
     served.mockResolvedValue('thread_backend');
     await expect(service.create(principal, { title: 't', backend: { kind: 'native', model: 'nobody/offers-this' } }))

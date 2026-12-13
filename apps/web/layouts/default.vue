@@ -116,23 +116,24 @@ function onCurrentProjectName(payload: { slug: string; name: string }): void {
 }
 const projectLabel = (slug: string) => currentProjectName.value?.slug === slug ? currentProjectName.value.name : slug
 
-/**
- * R3-9: Workspace and Admin are collapsible groups: open outside a project, collapsed inside one so the
- * project's links lead. A user's own toggle holds until the project changes.
- */
-const groupsFor = (slug: string | undefined) => ({ workspace: defaultNavGroupOpen(slug), admin: defaultNavGroupOpen(slug) })
-const navGroupOpen = ref(groupsFor(projectSlug.value))
-watch(projectSlug, (slug) => { navGroupOpen.value = groupsFor(slug) })
+// On project thread pages keep All threads reachable and collapse Knowledge and Fleet instead.
+const onProjectThreads = computed(() => Boolean(projectSlug.value) && route.path.split('/')[2] === 'threads')
+const groupsFor = () => ({
+  workspace: onProjectThreads.value || defaultNavGroupOpen(projectSlug.value),
+  admin: defaultNavGroupOpen(projectSlug.value),
+})
+const navGroupOpen = ref(groupsFor())
+watch([projectSlug, onProjectThreads], () => { navGroupOpen.value = groupsFor() })
 function onNavGroupToggle(group: 'workspace' | 'admin', event: Event): void {
   navGroupOpen.value = { ...navGroupOpen.value, [group]: (event.target as HTMLDetailsElement).open }
 }
-const groupSummaryClass = 'flex cursor-pointer list-none items-center justify-between px-3 pb-2 pt-6 text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden'
+const groupSummaryClass = 'flex cursor-pointer list-none items-center justify-between px-3 py-3 text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden'
 
 const navLinkClass =
   'flex items-center min-h-8 gap-2 rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer'
 const activeClass = 'bg-muted text-foreground ring-1 ring-inset ring-border [&>svg]:text-link'
 // Sentence-case group labels keep navigation quiet; use the full contrast-tested text token.
-const sectionLabelClass = 'px-3 pb-2 pt-6 text-xs font-medium text-muted-foreground'
+const sectionLabelClass = 'px-3 py-3 text-xs font-medium text-muted-foreground'
 
 /** The last crumb under `/:project/fleet/*`: overview, dispatch, budgets, analytics, a repo's nax config, or (anything else) a job. */
 function fleetLeaf(project: string, path: string): string {
@@ -346,11 +347,16 @@ const backTo = computed(() => {
 
         <NuxtLink to="/agents" :class="navLinkClass" :active-class="activeClass"><Bot class="h-4 w-4 shrink-0" />{{ t('nav.allAgents') }}</NuxtLink>
 
-        <NuxtLink to="/threads" :class="navLinkClass" :active-class="activeClass"><MessagesSquare class="h-4 w-4 shrink-0" />{{ t('nav.myThreads') }}</NuxtLink>
+        <div class="flex items-center">
+          <NuxtLink to="/threads" class="min-w-0 flex-1" :class="navLinkClass" :active-class="activeClass"><MessagesSquare class="h-4 w-4 shrink-0" />{{ t('nav.myThreads') }}</NuxtLink>
+          <FleetThreadsThreadNavCreate />
+        </div>
 
         <NuxtLink v-if="canDecideApprovals" to="/approvals" :class="navLinkClass" :active-class="activeClass"><Inbox class="h-4 w-4 shrink-0" />{{ t('nav.allApprovals') }}</NuxtLink>
 
         </details>
+
+        <FleetThreadsThreadPinnedNav />
 
         <details v-if="showAdminNav" class="group flex flex-col" data-testid="nav-group-admin" :open="navGroupOpen.admin" @toggle="onNavGroupToggle('admin', $event)">
         <summary :class="groupSummaryClass">{{ t('nav.sectionAdmin') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
@@ -413,14 +419,18 @@ const backTo = computed(() => {
               <Bot class="h-4 w-4 shrink-0" />
               {{ t('nav.projectAgents') }}
             </NuxtLink>
-            <NuxtLink
-              :to="`/${projectSlug}/threads`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <MessagesSquare class="h-4 w-4 shrink-0" />
-              {{ t('nav.threads') }}
-            </NuxtLink>
+            <div class="flex items-center">
+              <NuxtLink
+                :to="`/${projectSlug}/threads`"
+                class="min-w-0 flex-1"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <MessagesSquare class="h-4 w-4 shrink-0" />
+                {{ t('nav.threads') }}
+              </NuxtLink>
+              <FleetThreadsThreadNavCreate :key="projectSlug" :slug="projectSlug" />
+            </div>
             <NuxtLink
               :to="`/${projectSlug}/flows`"
               :class="navLinkClass"
@@ -431,88 +441,92 @@ const backTo = computed(() => {
             </NuxtLink>
             <!-- P3b US-006: the engine links read this project's own keys, so the slug is the key. -->
             <ApprovalsProjectApprovalNavLinks :key="projectSlug" :slug="projectSlug" />
-            <p :class="sectionLabelClass">{{ t('nav.sectionKnowledge') }}</p>
-            <NuxtLink
-              :to="`/${projectSlug}/kb`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <BookOpen class="h-4 w-4 shrink-0" />
-              {{ t('nav.kb') }}
-            </NuxtLink>
-            <NuxtLink
-              :to="`/${projectSlug}/timeline`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <Clock class="h-4 w-4 shrink-0" />
-              {{ t('nav.timeline') }}
-            </NuxtLink>
-            <NuxtLink
-              :to="`/${projectSlug}/memory`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <Brain class="h-4 w-4 shrink-0" />
-              {{ t('nav.memory') }}
-            </NuxtLink>
-            <NuxtLink
-              :to="`/${projectSlug}/code-intel`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <Code2 class="h-4 w-4 shrink-0" />
-              {{ t('nav.codeIntel') }}
-            </NuxtLink>
-            <p :class="sectionLabelClass">{{ t('nav.sectionFleet') }}</p>
-            <NuxtLink
-              :to="`/${projectSlug}/repos`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <FolderGit2 class="h-4 w-4 shrink-0" />
-              {{ t('nav.repositories') }}
-            </NuxtLink>
-            <NuxtLink
-              :to="`/${projectSlug}/fleet/overview`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <Gauge class="h-4 w-4 shrink-0" />
-              {{ t('nav.projectFleetOverview') }}
-            </NuxtLink>
-            <NuxtLink
-              :to="`/${projectSlug}/fleet`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <Rocket class="h-4 w-4 shrink-0" />
-              {{ t('nav.fleetJobs') }}
-            </NuxtLink>
-            <NuxtLink
-              :to="`/${projectSlug}/fleet/analytics`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <BarChart3 class="h-4 w-4 shrink-0" />
-              {{ t('nav.projectFleetAnalytics') }}
-            </NuxtLink>
-            <NuxtLink
-              :to="`/${projectSlug}/fleet/schedules`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <CalendarClock class="h-4 w-4 shrink-0" />
-              {{ t('nav.fleetSchedules') }}
-            </NuxtLink>
-            <NuxtLink
-              :to="`/${projectSlug}/fleet/budgets`"
-              :class="navLinkClass"
-              :active-class="activeClass"
-            >
-              <Wallet class="h-4 w-4 shrink-0" />
-              {{ t('nav.projectFleetBudgets') }}
-            </NuxtLink>
+            <details class="group mt-2 border-t border-border" :open="!onProjectThreads">
+              <summary :class="groupSummaryClass">{{ t('nav.sectionKnowledge') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
+              <NuxtLink
+                :to="`/${projectSlug}/kb`"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <BookOpen class="h-4 w-4 shrink-0" />
+                {{ t('nav.kb') }}
+              </NuxtLink>
+              <NuxtLink
+                :to="`/${projectSlug}/timeline`"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <Clock class="h-4 w-4 shrink-0" />
+                {{ t('nav.timeline') }}
+              </NuxtLink>
+              <NuxtLink
+                :to="`/${projectSlug}/memory`"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <Brain class="h-4 w-4 shrink-0" />
+                {{ t('nav.memory') }}
+              </NuxtLink>
+              <NuxtLink
+                :to="`/${projectSlug}/code-intel`"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <Code2 class="h-4 w-4 shrink-0" />
+                {{ t('nav.codeIntel') }}
+              </NuxtLink>
+            </details>
+            <details class="group mt-2 border-t border-border" :open="!onProjectThreads">
+              <summary :class="groupSummaryClass">{{ t('nav.sectionFleet') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
+              <NuxtLink
+                :to="`/${projectSlug}/repos`"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <FolderGit2 class="h-4 w-4 shrink-0" />
+                {{ t('nav.repositories') }}
+              </NuxtLink>
+              <NuxtLink
+                :to="`/${projectSlug}/fleet/overview`"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <Gauge class="h-4 w-4 shrink-0" />
+                {{ t('nav.projectFleetOverview') }}
+              </NuxtLink>
+              <NuxtLink
+                :to="`/${projectSlug}/fleet`"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <Rocket class="h-4 w-4 shrink-0" />
+                {{ t('nav.fleetJobs') }}
+              </NuxtLink>
+              <NuxtLink
+                :to="`/${projectSlug}/fleet/analytics`"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <BarChart3 class="h-4 w-4 shrink-0" />
+                {{ t('nav.projectFleetAnalytics') }}
+              </NuxtLink>
+              <NuxtLink
+                :to="`/${projectSlug}/fleet/schedules`"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <CalendarClock class="h-4 w-4 shrink-0" />
+                {{ t('nav.fleetSchedules') }}
+              </NuxtLink>
+              <NuxtLink
+                :to="`/${projectSlug}/fleet/budgets`"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <Wallet class="h-4 w-4 shrink-0" />
+                {{ t('nav.projectFleetBudgets') }}
+              </NuxtLink>
+            </details>
             <NuxtLink
               :to="`/${projectSlug}/settings`"
               :class="[navLinkClass, 'mt-3']"

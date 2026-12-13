@@ -12,7 +12,9 @@
  * the composer and the new-thread pages also drive through the exposed seam rather than their own
  * file handling.
  */
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { Paperclip } from 'lucide-vue-next'
+import { draftUploadsKey } from '~/composables/useThreadStartDraft'
+import { computed, inject, onBeforeUnmount, ref } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { IMAGE_ACCEPT, THREAD_IMAGE_LIMITS, checkImageFile, discardThreadImage, filesFrom, uploadThreadImage } from '~/lib/thread-image-upload'
 import type { FileListLike, ThreadImageRefusal } from '~/lib/thread-image-upload'
@@ -37,6 +39,7 @@ interface DraftImage {
 }
 
 const props = defineProps<{
+  compact?: boolean
   /** The upload path `postRaw` POSTs to: `/projects/<slug>/thread-images` or `/thread-images`. */
   uploadPath: string
   /**
@@ -56,7 +59,10 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { $api } = useApi()
 
-const images = ref<DraftImage[]>([])
+const uploads = inject(draftUploadsKey, null)
+const images = ref<DraftImage[]>((uploads?.value ?? []).map(image => ({
+  ...image, key: 'saved-' + image.id, previewUrl: '', state: 'uploaded', progress: 100, error: null,
+})))
 const refusal = ref<AttachRefusal | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 /** Chip identity: never the upload's id, which a failed upload never gets. */
@@ -85,6 +91,10 @@ function uploadedIds(): string[] {
 }
 
 function emitImages(): void {
+  if (uploads) {
+    uploads.value = images.value.flatMap(({ state, id, name, sizeBytes }) =>
+      state === 'uploaded' && id ? [{ id, name, sizeBytes }] : [])
+  }
   emit('update:images', uploadedIds())
 }
 
@@ -276,8 +286,8 @@ defineExpose({ addFiles, handlePaste, handleDrop, clearSent, reset, holdOnServer
 </script>
 
 <template>
-  <div class="space-y-2" data-testid="thread-image-attach" @dragover.prevent @drop.prevent="handleDrop">
-    <ul v-if="images.length > 0" class="flex flex-wrap gap-2" data-testid="thread-image-list">
+  <div :class="props.compact ? 'contents' : 'space-y-2'" data-testid="thread-image-attach" @dragover.prevent @drop.prevent="handleDrop">
+    <ul v-if="images.length > 0" class="flex w-full flex-wrap gap-2" data-testid="thread-image-list">
       <li
         v-for="image in images"
         :key="image.key"
@@ -345,12 +355,16 @@ defineExpose({ addFiles, handlePaste, handleDrop, clearSent, reset, holdOnServer
         type="button"
         variant="outline"
         size="sm"
+        :aria-label="t('fleet.threads.images.attach')"
+        :title="t('fleet.threads.images.attachHint')"
+        :disabled="props.locked"
         data-testid="thread-image-attach-button"
         @click="openFilePicker"
       >
-        {{ t('fleet.threads.images.attach') }}
+        <Paperclip v-if="props.compact" class="h-4 w-4" aria-hidden="true" />
+        <template v-else>{{ t('fleet.threads.images.attach') }}</template>
       </Button>
-      <span class="text-xs text-muted-foreground">{{ t('fleet.threads.images.attachHint') }}</span>
+      <span :class="props.compact ? 'sr-only' : 'text-xs text-muted-foreground'">{{ t('fleet.threads.images.attachHint') }}</span>
     </div>
   </div>
 </template>

@@ -14,17 +14,15 @@ function componentStubs(): Record<string, unknown> {
 }
 
 describe('remaining raw select heights', () => {
-  test('BackendPicker renders the shared-height selects at full width', () => {
+  test('BackendPicker renders the shared-height effort select at full width', () => {
     const mounted = mountSfc(webFile('components', 'fleet', 'threads', 'BackendPicker.vue'), {
       props: { agents: [{ agent: 'native', available: true, reason: null, models: ['gpt'], efforts: ['low'] }], agent: 'native', model: 'gpt', effort: 'low' },
       globals: { useI18n: () => ({ t: (key: string) => key }) },
       components: componentStubs(),
     })
-    for (const id of ['thread-backend-agent', 'thread-backend-model', 'thread-backend-effort']) {
-      const select = mounted.one(`[id="${id}"]`)
-      expectHeightAndNoLegacy(select, 'h-9')
-      expect(String(select?.props.class)).toContain('w-full')
-    }
+    const select = mounted.one('[id="thread-backend-effort"]')
+    expectHeightAndNoLegacy(select, 'h-9')
+    expect(String(select?.props.class)).toContain('w-full')
     mounted.unmount()
   })
 

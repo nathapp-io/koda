@@ -1,3 +1,4 @@
+import { pickBackend } from '../helpers/thread-picker'
 import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { defineComponent, h, ref } from 'vue'
@@ -23,7 +24,7 @@ import { useFleetDispatchOptions } from '~/composables/useFleetDispatchOptions'
  * same probe create-user-dialog.spec.ts uses.
  */
 
-const pageFile = webFile('pages', '[project]', 'threads', 'new.vue')
+const pageFile = webFile('components', 'fleet', 'threads', 'ProjectThreadForm.vue')
 
 // ── fixtures ─────────────────────────────────────────────────────────────────
 
@@ -71,7 +72,7 @@ const FormField = defineComponent({
 
 const Input = defineComponent({
   name: 'TestInput',
-  props: { modelValue: String },
+  props: { modelValue: [String, Number] },
   emits: ['update:modelValue'],
   setup(_props, { attrs, emit }) {
     return () => h('input', { ...attrs, onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value) })
@@ -81,6 +82,7 @@ const Input = defineComponent({
 const { FleetNativeSelect: _fleetNativeStub, ...stubs } = uiStubs
 const backendPicker = loadSfc(webFile('components', 'fleet', 'threads', 'BackendPicker.vue'), { useI18n: () => i18nStub() })
 type PageOver = {
+  discussion?: boolean
   /** Native models the single online enabled runner offers; undefined => none eligible. */
   models?: string[]
   /** Whether that runner advertises projectThreads (S5b): only then does it offer PROJECT models. */
@@ -141,7 +143,7 @@ function mountPage(over: PageOver = {}) {
       useI18n: () => (over.englishCopy === true ? enI18n() : i18nStub()),
       useAppToast: () => toastRecorder(),
       useApi: api,
-      useRoute: () => ({ params: { project: 'web' } }),
+      useRoute: () => ({ params: { project: 'web' }, query: over.discussion ? {} : { kind: 'REPO' } }),
       useRouter: () => ({ push, replace: jest.fn(async () => undefined) }),
       navigateTo: nav,
       // Permissions P1 US-007: the create form follows the project `thread.create` key, and the
@@ -221,7 +223,7 @@ async function fillAndSubmit(app: Mounted): Promise<void> {
   const repoSelect = selectIn(app, 'repoId') ?? selectsWith(app, 'r1')[0]
   change(must(repoSelect, 'repo select'), 'r1')
   // BackendPicker renders the model select (options include m1) and the effort select (options include low..xhigh).
-  change(must(selectsWith(app, 'm1')[0], 'model select'), 'm1')
+  await pickBackend(app, { model: 'm1' })
   type(must(inputIn(app, 'feature'), 'feature input'), 'add-auth')
   type(must(inputIn(app, 'title'), 'title input'), 'Auth spec')
   type(must(inputIn(app, 'maxCostUsd'), 'cap input'), '5')
@@ -235,7 +237,7 @@ describe('US-005 AC11-AC15: pages/[project]/threads/new.vue', () => {
     const m = mountPage({ models: ['m1'] })
     await m.settle()
     const expected = [
-      ['kind', 'thread-new-scope'], ['repoId', 'thread-new-repo'],
+      ['repoId', 'thread-new-repo'],
       ['baseRef', 'thread-new-baseRef'], ['feature', 'thread-new-feature'],
       ['title', 'thread-new-title'], ['maxCostUsd', 'thread-new-cap'], ['mode', 'thread-new-mode'],
     ] as const
@@ -311,10 +313,9 @@ describe('US-005 AC11-AC15: pages/[project]/threads/new.vue', () => {
 
 // ── US-007: the scope picker (Repo | Project), PROJECT hides the repo fields ──────────────────
 
-/** Drives the scope select (the FormField named kind) like a native change event. */
 function setScope(app: Mounted, value: 'REPO' | 'PROJECT'): void {
-  const select = must(selectIn(app, 'kind'), 'scope select')
-  ;(select.props.onChange as (e: unknown) => void)({ target: { value } })
+  const control = must(app.one(`[data-testid="thread-kind-${value}"]`), 'scope button')
+  ;(control.props.onClick as () => void)()
 }
 
 /** Types into a named text input (the Input stub turns input events into update:modelValue). */
@@ -324,13 +325,11 @@ function typeInto(app: Mounted, field: string, value: string): void {
 }
 
 describe('US-007 AC7-AC9: pages/[project]/threads/new.vue scope picker', () => {
-  test('AC7: the scope select offers Repo and Project with Repo selected by default', async () => {
-    const m = mountPage({ models: ['m1'] })
+  test('discussion is the default and does not require a repo or feature', async () => {
+    const m = mountPage({ models: ['m1'], projectThreads: true, discussion: true })
     await m.settle()
-
-    const select = must(selectIn(m.app, 'kind'), 'scope select')
-    expect(optionValues(m.app, select)).toEqual(['REPO', 'PROJECT'])
-    expect(select.props.value).toBe('REPO')
+    expect(m.app.one('[data-testid="thread-kind-PROJECT"]')?.props['aria-pressed']).toBe(true)
+    expect(m.app.one('[data-field="feature"]')).toBeUndefined()
     m.app.unmount()
   })
 
@@ -387,7 +386,7 @@ describe('US-007 AC7-AC9: pages/[project]/threads/new.vue scope picker', () => {
       kind: 'PROJECT',
       title: 'Project chat',
       maxCostUsd: 5,
-      backend: { kind: 'native', model: 'm1' },
+      backend: { kind: 'native' },
     })
     m.app.unmount()
   })
@@ -399,12 +398,6 @@ const agentSelect = (app: Mounted): FakeNode | undefined => app.one('[data-testi
 
 /** The mode select lives in the FormField named mode, like the scope and repo fields. */
 const modeSelect = (app: Mounted): FakeNode | undefined => selectIn(app, 'mode')
-
-/** Picks an agent through the picker's own select, the way a person does. */
-function chooseAgent(app: Mounted, agent: string): void {
-  const select = must(agentSelect(app), 'agent select')
-  ;(select.props.onChange as (e: unknown) => void)({ target: { value: agent } })
-}
 
 /** The codex offer the ACP tests use: launchable, logged in, with its own model list. */
 const codexAcp = {
@@ -486,13 +479,13 @@ describe('US-011 AC-9, AC-10: the submitted body carries the chosen agent and mo
     const m = mountPage({ models: ['m1'], permissions: ['thread.create', 'thread.mode.ask'], acp: codexAcp })
     await m.settle()
 
-    chooseAgent(m.app, 'codex')
+    await pickBackend(m.app, { agent: 'codex' })
     await Vue.nextTick()
     await fillRepoFields(m.app)
     await Vue.nextTick()
 
     // The model select now lists Codex's models; pick gpt-5-codex.
-    ;(must(selectsWith(m.app, 'gpt-5-codex')[0], 'codex model select').props.onChange as (e: unknown) => void)({ target: { value: 'gpt-5-codex' } })
+    await pickBackend(m.app, { model: 'gpt-5-codex' })
     ;(must(modeSelect(m.app), 'mode select').props.onChange as (e: unknown) => void)({ target: { value: 'ask' } })
     await Vue.nextTick()
 
@@ -529,7 +522,7 @@ describe('US-011 AC-9, AC-10: the submitted body carries the chosen agent and mo
     await m.settle()
 
     // Native can start nothing here, so the form picks the ready ACP agent by itself.
-    expect(must(agentSelect(m.app), 'agent select').props.value).toBe('claude')
+    expect(must(agentSelect(m.app), 'agent select').props['data-selected']).toBe('claude')
     expect(must(submitButton(m.app), 'submit button').props.disabled).toBe(false)
 
     await fillRepoFields(m.app)
@@ -547,16 +540,18 @@ describe('US-011 AC-9, AC-10: the submitted body carries the chosen agent and mo
     m.app.unmount()
   })
 
-  test('AC-9 (edge): switching agent resets the model to the new agent’s first model and clears the effort', async () => {
+  test('AC-9 (edge): switching agent resets the model to Auto and clears the effort', async () => {
     const m = mountPage({ models: ['m1'], acp: codexAcp })
     await m.settle()
 
-    ;(must(selectsWith(m.app, 'm1')[0], 'native model select').props.onChange as (e: unknown) => void)({ target: { value: 'm1' } })
-    chooseAgent(m.app, 'codex')
+    await pickBackend(m.app, { model: 'm1' })
+    await pickBackend(m.app, { agent: 'codex' })
     await Vue.nextTick()
 
-    expect(must(selectsWith(m.app, 'gpt-5-codex')[0], 'codex model select').props.value).toBe('gpt-5-codex')
-    expect(must(selectsWith(m.app, 'high')[0], 'codex effort select').props.value).toBe('')
+    await fillRepoFields(m.app)
+    await submitForm(m.app)
+    expect(m.post.mock.calls[0]?.[1]).toMatchObject({ backend: { kind: 'acp', agent: 'codex' } })
+    expect((m.post.mock.calls[0]?.[1] as { backend: object }).backend).toEqual({ kind: 'acp', agent: 'codex' })
     m.app.unmount()
   })
 })
@@ -571,9 +566,8 @@ const TWO_HOST_REPOS = [
 
 describe('US-004 AC-3..AC-7: project thread create guidance', () => {
   test('AC-3: unavailable chosen agent explains why Create is disabled', async () => {
-    const m = mountPage({ models: ['m1'], englishCopy: true })
+    const m = mountPage({ models: [], englishCopy: true })
     await m.settle()
-    chooseAgent(m.app, 'codex')
     await Vue.nextTick()
 
     expect(m.app.one('[data-testid="thread-new-unavailable"]')).toBeDefined()
@@ -595,7 +589,7 @@ describe('US-004 AC-3..AC-7: project thread create guidance', () => {
   })
 
   test('AC-5: missing repository shows its field error and sends no POST', async () => {
-    const m = mountPage({ models: ['m1'] })
+    const m = mountPage({ models: ['m1'], repos: TWO_HOST_REPOS })
     await m.settle()
     typeInto(m.app, 'title', 'Auth spec')
     await submitForm(m.app)
@@ -606,15 +600,15 @@ describe('US-004 AC-3..AC-7: project thread create guidance', () => {
     m.app.unmount()
   })
 
-  test('AC-6: repository and feature are marked required accessibly', async () => {
+  test('AC-6: only repository requires manual input', async () => {
     const m = mountPage({ models: ['m1'] })
     await m.settle()
 
     const requiredLabels = m.app.find('[data-stub="form-label"]')
       .map(node => m.app.textOf(node))
       .filter(text => text.includes('*'))
-    expect(requiredLabels).toEqual(expect.arrayContaining(['fleet.threads.new.repo *', 'fleet.threads.new.feature *']))
-    expect(m.app.one('[data-testid="thread-new-feature"]')?.props['aria-required']).toBe('true')
+    expect(requiredLabels).toEqual(expect.arrayContaining(['fleet.threads.new.repo *']))
+    expect(m.app.one('[data-testid="thread-new-feature"]')?.props['aria-required']).toBeUndefined()
     m.app.unmount()
   })
 
@@ -807,7 +801,7 @@ describe('US-009 AC-8..AC-10, AC-12: agent readiness on pages/[project]/threads/
     })
     await m.settle()
 
-    expect(must(agentSelect(m.app), 'agent select').props.value).toBe('native')
+    expect(must(agentSelect(m.app), 'agent select').props['data-selected']).toBe('native')
     expect(m.app.textOf(must(readinessNotice(m.app), 'codex readiness notice')))
       .toContain(enI18n().t('fleet.threads.new.agent.probe.timeout'))
     m.app.unmount()
@@ -850,7 +844,7 @@ describe('US-009 AC-8..AC-10, AC-12: agent readiness on pages/[project]/threads/
       await jest.advanceTimersByTimeAsync(10_000)
 
       expect(m.paths.filter(path => path.endsWith('/fleet/runners')).length).toBe(runnersBefore + 1)
-      expect(must(agentSelect(m.app), 'agent select').props.value).toBe('native')
+      expect(must(agentSelect(m.app), 'agent select').props['data-selected']).toBe('native')
     }
     finally {
       jest.useRealTimers()
@@ -906,4 +900,37 @@ describe('US-009 AC-8..AC-10, AC-12: agent readiness on pages/[project]/threads/
     }
     m.app.unmount()
   })
+})
+
+test('confirming Native Auto prevents substitution when the scope changes', async () => {
+  const m = mountPage({ realDispatch: true, dispatchRunners: [
+    runnerWithModels(['m1']), runnerWithModels([], { id: 'rn2', projectThreads: true }, { acp: ['codex'] }),
+  ] })
+  await m.settle()
+  await pickBackend(m.app, {})
+  setScope(m.app, 'PROJECT')
+  await m.settle()
+  expect(submitButton(m.app)?.props.disabled).toBe(true)
+  await pickBackend(m.app, { agent: 'codex' })
+  expect(submitButton(m.app)?.props.disabled).toBe(false)
+  m.app.unmount()
+})
+
+test('a rejected repo creation keeps title and feature suggestions live', async () => {
+  const post = jest.fn(async (_path: string, _body: unknown) => { throw new Error('refused') })
+  const m = mountPage({ models: ['m1'], post })
+  await m.settle()
+  const first = must(m.app.one('[data-testid="thread-new-first-message"]'), 'message')
+  ;(first.props['onUpdate:modelValue'] as (value: string) => void)('Update environment PIN 1234')
+  await submitForm(m.app)
+  expect(post.mock.calls[0]?.[1]).toMatchObject({
+    title: 'fleet.threads.start.defaultTitle', feature: expect.stringMatching(/^thread-[a-z0-9]{8}$/),
+  })
+  ;(first.props['onUpdate:modelValue'] as (value: string) => void)('Fix login')
+  await submitForm(m.app)
+  expect(post.mock.calls[1]?.[1]).toMatchObject({ title: 'Fix login' })
+  typeInto(m.app, 'title', 'Manual summary')
+  await submitForm(m.app)
+  expect(post.mock.calls[2]?.[1]).toMatchObject({ title: 'Manual summary', feature: 'manual-summary' })
+  m.app.unmount()
 })

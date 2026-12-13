@@ -1,4 +1,4 @@
-import { THREAD_INPUT_EXPANDED_LIMITS, THREAD_MCP_CATALOG_LIMITS, THREAD_PR_LIMITS, THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
+import { MODEL_ID_RE, THREAD_INPUT_EXPANDED_LIMITS, THREAD_MCP_CATALOG_LIMITS, THREAD_PR_LIMITS, THREAD_STREAM_LIMITS } from '../../common/thread-jobs';
 import type { ThreadMode, ThreadPrError, ThreadPublishedPr } from '../../common/thread-jobs';
 import { PENDING_APPROVAL_LIMITS } from '../domain/pending-approvals';
 
@@ -53,6 +53,7 @@ export type TurnEndStatus = (typeof TURN_END_STATUSES)[number];
 
 export interface UsageThreadLine {
   type: 'usage';
+  resolvedModel?: string;
   turnId: string;
   round: number;
   inputTokens: number;
@@ -67,6 +68,7 @@ export interface UsageThreadLine {
 
 export interface TurnEndThreadLine {
   type: 'turn_end';
+  resolvedModel?: string;
   turnId: string;
   status: TurnEndStatus;
   output: string;
@@ -391,6 +393,7 @@ function parseUsage(value: Record<string, unknown>): UsageThreadLine | null {
     cacheWrite: (value.cacheWrite as number | undefined) ?? 0,
     costUsd: value.costUsd,
   };
+  if (typeof value.resolvedModel === 'string' && MODEL_ID_RE.test(value.resolvedModel)) line.resolvedModel = value.resolvedModel;
   if (typeof value.costSource === 'string') line.costSource = value.costSource as UsageThreadLine['costSource'];
   if (value.costSource === 'unpriced' && isFiniteNonNegative(value.estimatedCostUsd) && value.estimatedCostUsd <= MAX_ESTIMATE_USD) {
     line.estimatedCostUsd = value.estimatedCostUsd;
@@ -421,6 +424,7 @@ function parseTurnEnd(value: Record<string, unknown>): TurnEndThreadLine | null 
     },
     costUsd: value.costUsd,
   };
+  if (typeof value.resolvedModel === 'string' && MODEL_ID_RE.test(value.resolvedModel)) line.resolvedModel = value.resolvedModel;
   if (typeof value.costSource === 'string') line.costSource = value.costSource as TurnEndThreadLine['costSource'];
   if (value.outputTruncated === true) line.outputTruncated = true;
   if (typeof value.error === 'object' && value.error !== null) {

@@ -236,7 +236,10 @@
     "sectionFleet": "集群",
     "threads": "线程",
     "flows": "流程",
-    "myThreads": "我的工作区线程",
+    "myThreads": "所有线程",
+    "newProjectThread": "新建项目线程",
+    "newPersonalThread": "新建个人线程",
+    "pinnedThreads": "本次会话置顶",
     "approvals": "审批",
     "approvalPolicies": "审批策略"
   },
@@ -1735,6 +1738,57 @@
       }
     },
     "threads": {
+      "history": {
+        "personal": "个人 · 仅自己可见",
+        "approval": "需要审批",
+        "question": "待回复",
+        "pin": "在本次会话中置顶 {title}",
+        "unpin": "取消置顶 {title}",
+        "host": "托管项目：{project}",
+        "details": "线程详情"
+      },
+      "start": {
+        "heading": "你想处理什么？",
+        "audience": "对话可见范围",
+        "personal": "个人",
+        "shared": "{project} 成员可见",
+        "private": "仅你可查看此对话",
+        "retry": "重新加载项目",
+        "defaultTitle": "新对话",
+        "imageTitle": "图片讨论",
+        "discuss": "讨论项目",
+        "work": "在仓库中工作",
+        "ticketWarning": "切回仓库模式以关联此工单。",
+        "message": "提出问题或描述任务…",
+        "edit": "编辑分支",
+        "settings": "设置",
+        "cap": "上限 {cap} 美元",
+        "send": "发送",
+        "autoTitle": "根据第一条消息生成",
+        "all": "全部",
+        "projects": "项目",
+        "host": "预算和技能来自 {name}",
+        "noHost": "请在设置中选择托管项目。",
+        "recent": "最近的对话",
+        "unlinked": "不发送消息，直接创建",
+        "pickProject": "选择项目以开始对话。",
+        "retryMessage": "重试发送",
+        "open": "打开对话",
+        "newBranch": "建议其他名称"
+      },
+      "picker": {
+        "title": "智能体与模型",
+        "auto": "自动",
+        "native": "原生 · 可用运行器上已配置的模型",
+        "acp": "ACP · 此智能体提供的模型",
+        "nativeDefault": "优先使用运行器的均衡模型",
+        "agentDefault": "由智能体选择模型",
+        "search": "搜索模型或提供商",
+        "empty": "没有匹配的模型，请尝试其他名称或提供商。",
+        "noCatalog": "此智能体没有提供模型列表，请使用自动模式。",
+        "unavailable": "当前选项已不可用。请选择可用的智能体、模型和推理强度，或使用自动模式。",
+        "apply": "应用"
+      },
       "kind": {
         "project": "项目线程",
         "workspace": "工作区线程"
@@ -1752,12 +1806,12 @@
         }
       },
       "workspace": {
-        "title": "我的线程",
-        "homeProject": "归属项目",
+        "title": "全部对话",
+        "homeProject": "托管项目",
         "homeAutomatic": "自动",
         "homeProjectAutoHint": "自动选择你所属且有代码库的最早项目",
         "disabled": "线程功能已停用。",
-        "emptyHint": "此列表只包含您个人的工作区线程。在项目中发起的线程，请到该项目的线程页面查看。"
+        "emptyHint": "请尝试其他筛选条件或开始对话。"
       },
       "list": {
         "title": "线程",

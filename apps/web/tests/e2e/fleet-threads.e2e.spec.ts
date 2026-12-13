@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { login, E2E_ADMIN, createUser, addProjectMember } from './fixtures/api-client';
 import { call, repoIdOf } from './fixtures/fleet-budgets-api';
 import { waitForHydration, webLogin } from './fixtures/page-helpers';
-import { ScriptedRunner, type Lease } from './fixtures/scripted-runner';
+import { E2E_RUNNER_CAPABILITIES, ScriptedRunner, type Lease } from './fixtures/scripted-runner';
 
 /**
  * Fleet S5a B4-R2: the thread web journey against a protocol-v4 ScriptedRunner.
@@ -53,16 +53,25 @@ async function enrollThreadRunner(token: string, label: string, threadWrite: boo
   return { runner, model };
 }
 
+async function pickThreadModel(page: Page, model: string): Promise<void> {
+  await page.getByTestId('thread-new-picker').click();
+  await page.getByTestId('thread-new-search').fill(model);
+  await page.locator(`[data-model="${model}"]`).click();
+  await page.getByTestId('thread-new-apply').click();
+}
+
 /** Creates a thread through /threads/new on the seeded repo and returns its id, the page left on the thread. */
 async function createThread(page: Page, repoId: string, feature: string, model: string): Promise<string> {
   await webLogin(page);
   await page.goto(`/${SLUG}/threads/new`);
   await waitForHydration(page);
+  await page.getByTestId('thread-kind-REPO').click();
+  await page.getByTestId('thread-settings').click();
   await page.getByTestId('thread-new-repo').selectOption(repoId);
   await page.getByTestId('thread-new-feature').fill(feature);
   await page.getByTestId('thread-new-title').fill(`Journey ${feature}`);
   await page.getByTestId('thread-new-cap').fill('5');
-  await page.getByTestId('thread-new-model').selectOption(model);
+  await pickThreadModel(page, model);
   await page.locator('form[data-testid="thread-create-form"] button[type="submit"]').click();
   await page.waitForURL(new RegExp(`/${SLUG}/threads/(?!new$)[A-Za-z0-9_-]+$`), { timeout: 20_000 });
   await waitForHydration(page);
@@ -163,11 +172,13 @@ test.describe('Fleet S5a B4-R2: thread web journey (scripted v4 runner)', () => 
     await page.goto(`/${SLUG}/threads/new`);
     await waitForHydration(page);
     const feature = `e2e-thread-${suffix}`;
+    await page.getByTestId('thread-kind-REPO').click();
+    await page.getByTestId('thread-settings').click();
     await page.getByTestId('thread-new-repo').selectOption(repoId);
     await page.getByTestId('thread-new-feature').fill(feature);
     await page.getByTestId('thread-new-title').fill('Thread e2e journey');
     await page.getByTestId('thread-new-cap').fill('5');
-    await page.getByTestId('thread-new-model').selectOption(threadModel);
+    await pickThreadModel(page, threadModel);
     await page.locator('form[data-testid="thread-create-form"] button[type="submit"]').click();
     // The thread id is the final path segment; never match the still-open /threads/new form page.
     await page.waitForURL(new RegExp(`/${SLUG}/threads/(?!new$)[A-Za-z0-9_-]+$`), { timeout: 20_000 });
@@ -316,4 +327,58 @@ test.describe('Fleet S5a B4-R2: thread web journey (scripted v4 runner)', () => 
 
     await expect(banner).toHaveCount(0, { timeout: 20_000 });
   });
+});
+
+test('unified composer separates personal drafts and creates a project discussion with Auto', async ({ page }, testInfo) => {
+  const { token } = await login(E2E_ADMIN.email, E2E_ADMIN.password);
+  const host = await ScriptedRunner.enroll(token, `discuss-${suffix}`, {
+    threads: true, threadModel,
+    capabilities: { ...E2E_RUNNER_CAPABILITIES, projectThreads: true, workspaceThreads: true },
+  });
+  await call<void>('PATCH', `/fleet/runners/${host.id}`, token, { threadCapacity: 1 });
+  await webLogin(page);
+  await page.goto('/threads');
+  await waitForHydration(page);
+  const audience = page.getByTestId('thread-audience');
+  const input = page.getByTestId('thread-new-first-message');
+  await expect(audience).toHaveValue('');
+  await input.fill('My private review');
+  await audience.selectOption(SLUG);
+  await expect(input).toHaveValue('');
+  await expect(page.getByTestId('thread-kind-PROJECT')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('thread-new-repo')).toHaveCount(0);
+  const title = 'Review permissions';
+  await input.fill(title);
+  await page.getByTestId('thread-kind-REPO').click();
+  await expect(page.getByText(/feat\/thread-[a-z0-9]{8}/)).toBeVisible();
+  await page.getByTestId('thread-kind-PROJECT').click();
+  await audience.selectOption('');
+  await expect(input).toHaveValue('My private review');
+  await audience.selectOption(SLUG);
+  await expect(input).toHaveValue(title);
+  await testInfo.attach('thread-ui', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId('thread-new-picker')).toContainText('Auto');
+  await page.getByTestId('thread-new-picker').click();
+  await expect(page.locator('[data-model="' + threadModel + '"]')).toBeVisible();
+  await testInfo.attach('thread-model', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const creation = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/projects/' + SLUG + '/threads'));
+  await page.getByTestId('thread-create-form').locator('button[type="submit"]').click();
+  const body = (await creation).postDataJSON();
+  expect(body).toEqual({ kind: 'PROJECT', title, maxCostUsd: 5, backend: { kind: 'native' } });
+  await page.waitForURL(new RegExp('/' + SLUG + '/threads/[^/]+$'));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('aside a[href="/threads"]').first().click();
+  await expect(input).toHaveValue('My private review');
+  await audience.selectOption(SLUG);
+  await expect(input).toHaveValue('');
+  await audience.selectOption('');
+  await input.clear();
+  await page.getByTestId('thread-filter-projects').click();
+  await page.getByTestId('thread-list-search').fill(title);
+  await expect(page.getByRole('link', { name: title, exact: true })).toBeVisible();
+  await page.getByTestId('thread-filter-personal').click();
+  await expect(page.getByRole('link', { name: title, exact: true })).toHaveCount(0);
 });

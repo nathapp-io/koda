@@ -59,10 +59,26 @@ export class WorkspaceThreadsService {
   async create(principal: UserPrincipal | AgentPrincipal, input: CreateWorkspaceThreadInput): Promise<ChatThreadRecord> {
     if (!this.config.threadsEnabled) throw new ConflictAppException({}, 'threads.disabled');
     const normalized = validateCreateWorkspaceThread(input);
+    const home = await this.resolveHome(principal, normalized.homeProject);
+    // #399, US-001, again at execution: the fleet may have changed.
+    await this.assertThreadServed({ backend: normalized.backend, kind: 'WORKSPACE', mode: 'read' });
+    const skills = await this.skills.snapshotForProject(home.id);
+    const thread = await this.threads.create({ kind: 'WORKSPACE', projectId: home.id, repoId: null, baseRef: null, feature: null, title: normalized.title, createdById: principal.id, backend: normalized.backend, skills, maxCostUsd: normalized.maxCostUsd, ticketId: null });
+    return { ...thread, homeProject: { slug: home.slug, name: home.name } };
+  }
+
+  /** Resolve the same home used at creation without opening a session or disclosing project internals. */
+  async defaultHome(principal: UserPrincipal | AgentPrincipal) {
+    if (!this.config.threadsEnabled) throw new ConflictAppException({}, 'threads.disabled');
+    const { slug, name } = await this.resolveHome(principal);
+    return { slug, name };
+  }
+
+  private async resolveHome(principal: UserPrincipal | AgentPrincipal, slug?: string) {
     const reachable = await this.projects.findAllForPrincipal(principal);
     let home: typeof reachable[number] | undefined;
-    if (normalized.homeProject !== undefined) {
-      home = reachable.find(project => project.slug === normalized.homeProject);
+    if (slug !== undefined) {
+      home = reachable.find(project => project.slug === slug);
       // Only inspect reachable projects: unknown and inaccessible slugs are indistinguishable.
       if (!home) throw new NotFoundAppException({}, 'projects');
       // US-003: hosting is the home project's `thread.create` key, and its refusal is the permissions code.
@@ -80,11 +96,7 @@ export class WorkspaceThreadsService {
       }
       if (!home) throw new ConflictAppException({}, 'threads.noDefaultHome');
     }
-    // #399, US-001, again at execution: the fleet may have changed.
-    await this.assertThreadServed({ backend: normalized.backend, kind: 'WORKSPACE', mode: 'read' });
-    const skills = await this.skills.snapshotForProject(home.id);
-    const thread = await this.threads.create({ kind: 'WORKSPACE', projectId: home.id, repoId: null, baseRef: null, feature: null, title: normalized.title, createdById: principal.id, backend: normalized.backend, skills, maxCostUsd: normalized.maxCostUsd, ticketId: null });
-    return { ...thread, homeProject: { slug: home.slug, name: home.name } };
+    return home;
   }
 
   /**
@@ -113,6 +125,23 @@ export class WorkspaceThreadsService {
     const thread = await this.threads.get({ kind: 'workspace', userId }, id);
     if (!thread) throw new NotFoundAppException({}, 'threads.notFound');
     return thread;
+  }
+
+  async history(principal: UserPrincipal | AgentPrincipal, scope: 'all' | 'personal' | 'projects',
+    status: ThreadListStatus, skip: number, take: number, q?: string) {
+    const actorType = isUserPrincipal(principal) ? 'USER' : 'AGENT';
+    // The personal branch always forces createdById + createdByType, so .own applies.
+    const personal = scope !== 'projects' && (await this.permissions.can(principal, 'thread.workspace.read', {
+      resource: { createdBy: { type: actorType, id: principal.id } },
+    })).allowed;
+    const projectIds = scope === 'personal' ? [] : await this.permissions.projectIdsWithAllKeys(principal, ['project.read', 'thread.read']);
+    const rows = await this.threads.list({
+      kind: 'history', userId: principal.id, actorType, personal, projectIds,
+    }, status, skip, take + 1, { q });
+    const items = rows.slice(0, take).map(({ homeProject, ...thread }) => thread.kind === 'WORKSPACE'
+      ? { ...thread, homeProject, projectSlug: null, projectName: null }
+      : { ...thread, projectSlug: homeProject.slug, projectName: homeProject.name });
+    return { items, threadsEnabled: this.config.threadsEnabled, hasNext: rows.length > take };
   }
 
   async list(userId: string, status: ThreadListStatus | undefined, skip: number, take: number): Promise<{ items: ChatThreadRecord[]; threadsEnabled: boolean }> {

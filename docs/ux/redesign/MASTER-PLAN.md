@@ -68,6 +68,7 @@ Principles:
 | 19 | Agent account terminology and project roster | **Implemented locally** — US-007 makes project rosters read-only and points access management to Settings → Members |
 | 20 | Fleet model access navigation | **Done** — US-006 redirects legacy admin paths and unifies gated sidebar, palette and fleet links at `/admin/fleet/model-access` |
 | 21 | Round 5 audit and everyday workflows | **Implemented locally** on `feat/web-ux-round-5`. [Round 5](./AUDIT-2026-11.md) covers R5-1 through R5-12. All 12 fixed and checked in the Compose preview. |
+| 22 | [Unified threads](./THREADS.md) | Implemented locally on `feat/unified-thread-experience` |
 
 ## 4b. Effort estimate (2026-10-05, a guess from file sizes, not measured)
 
@@ -229,3 +230,4 @@ Update these in Slice 3 (or sooner if you touch the area):
 | 2026-12-13 | Round 5 keeps all workflow columns until filtered, protects unsent thread drafts with a leave prompt, stacks mobile thread rows and gates SLO navigation on admin.slo.read. | Matches stay visible, drafts stay out of storage and navigation reflects the API grant. |
 | 2026-12-13 | Preserve desktop sidebar preference across mobile widths, explain empty ticket actions and show budget guidance for closed sessions. | Users can keep their place and understand the consequences of sending another message. |
 | 2026-12-13 | Round 5 review covers direct thread changes, flow creation before navigation and Markdown line breaks. | Cancelling navigation preserves the draft and leaves a successful flow visible in the shared list. |
+| 2026-12-13 | Start with a discussion and Auto. Show repository fields only for repository work. | Preserve personal visibility and project permissions across a shared UI. An explicit model stays selected. |

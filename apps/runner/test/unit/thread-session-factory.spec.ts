@@ -231,7 +231,7 @@ test('US-006 AC-8: chooses the default model when the backend omits a model', as
   const h = setup({ backend: { kind: 'native' }, defaultModel: 'm/b' });
   const result = await h.open();
   expect(h.calls.native[0]?.model).toBe('m/b');
-  expect(result).toEqual({ ok: true, session, resumed: false });
+  expect(result).toEqual({ ok: true, session, resumed: false, resolvedModel: 'm/b' });
 });
 
 test('US-006 AC-9: preserves conversation history across native models', async () => {

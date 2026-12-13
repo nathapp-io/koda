@@ -71,7 +71,7 @@ function linkTo(app: { root: FakeNode }, to: string): FakeNode | undefined {
 
 describe('US-002: ThreadListTable local activity dates', () => {
   const activityCell = (app: Mounted): FakeNode => {
-    const cell = app.find('td', bodyRow(app) as FakeNode)[5]
+    const cell = app.find('time')[0]
     if (!cell) throw new Error('no last-activity cell')
     return cell
   }
@@ -139,10 +139,10 @@ describe('US-004 AC5-AC10: ThreadListTable row rendering', () => {
         tokens: { input: 800, output: 76, cacheRead: 0, cacheWrite: 0 } }),
       listItem({ id: 'native', title: 'Native thread', costUsd: '1.25', maxCostUsd: '5' }),
     ])
-    const rows = app.find('tr').filter(row => app.find('td', row).length > 0)
+    const rows = app.find('li')
     expect(rows).toHaveLength(2)
-    expect(app.textOf(app.find('td', rows[0])[6] as FakeNode)).toContain('fleet.threads.detail.unmetered')
-    expect(app.textOf(app.find('td', rows[1])[6] as FakeNode)).toContain('$1.25 / $5')
+    expect(app.textOf(app.find('details', rows[0])[0] as FakeNode)).toContain('fleet.threads.detail.unmetered')
+    expect(app.textOf(app.find('details', rows[1])[0] as FakeNode)).toContain('$1.25 / $5')
     app.unmount()
   })
 
@@ -189,23 +189,15 @@ const projectItem = (overrides: Record<string, unknown> = {}): ThreadDto => list
   ...overrides,
 })
 
-/** The table's first body row (the header row carries `th`, so it has no `td`). */
-const bodyRow = (app: Mounted): FakeNode | undefined =>
-  app.find('tr').find(row => app.find('td', row).length > 0)
+const featureCell = (app: Mounted): FakeNode | undefined => app.find('[data-testid="thread-list-scope"]')[0]
 
-/** The feature column cell: the row's third cell (title, creator, feature). */
-const featureCell = (app: Mounted): FakeNode | undefined => {
-  const row = bodyRow(app)
-  return row ? app.find('td', row)[2] : undefined
-}
-
-describe('US-007 AC12-AC13: ThreadListTable feature column by scope', () => {
-  test('AC12: a PROJECT thread row shows the fleet.threads.kind.project label in the feature column', () => {
+describe('US-007 AC12-AC13: ThreadListTable context by scope', () => {
+  test('AC12: a PROJECT thread row shows the fleet.threads.kind.project label in the context', () => {
     const app = mountTable([projectItem()])
 
     const cell = featureCell(app)
     expect(cell).toBeDefined()
-    expect(app.textOf(cell as FakeNode)).toBe('fleet.threads.kind.project')
+    expect(app.textOf(cell as FakeNode)).toBe('web · fleet.threads.kind.project')
   })
 
   test('AC13: a PROJECT thread row renders no feat/ text', () => {
@@ -229,11 +221,19 @@ describe('R3-23: ThreadListTable column fit and cost label', () => {
     app.unmount()
   })
 
-  test('the cost column header names both the spend and the cap', () => {
+  test('cost details name both spend and cap', () => {
     const app = mountTable([listItem()])
-    const headers = app.find('th').map(th => app.textOf(th))
-    expect(headers).toContain('fleet.threads.list.costCap')
-    expect(headers).not.toContain('fleet.threads.list.cost')
+    const details = app.find('details')[0]
+    expect(app.textOf(details)).toContain('fleet.threads.list.costCap')
+    expect(app.textOf(details)).toContain('$0 / $5')
+    app.unmount()
+  })
+
+  test('actionable approvals and questions take precedence over the running state', () => {
+    const app = mountTable([listItem({ pendingApprovals: [{ id: 'p' }], activeJob: { state: 'RUNNING' } }), listItem({ id: 'th2', pendingQuestion: { id: 'q' } })])
+    expect(app.text()).toContain('fleet.threads.history.approval')
+    expect(app.text()).toContain('fleet.threads.history.question')
+    expect(app.text()).not.toContain('fleet.threads.session.live')
     app.unmount()
   })
 })

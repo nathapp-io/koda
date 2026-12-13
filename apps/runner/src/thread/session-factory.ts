@@ -122,6 +122,8 @@ export type OpenThreadSessionResult =
     ok: true;
     session: AgentSession;
     resumed: boolean;
+    /** The native model chosen locally when the assignment requested Auto. */
+    resolvedModel?: string;
     web?: { exposure: WebExposure; search: ThreadSearchStatus };
     mcp?: SessionMcp;
   }
@@ -379,7 +381,8 @@ export class ThreadSessionFactory {
     nativeModel?: string,
   ): Promise<OpenThreadSessionResult> {
     const { thread } = input;
-    const extra: { web?: { exposure: WebExposure; search: ThreadSearchStatus }; mcp?: SessionMcp } = {
+    const extra = {
+      ...(thread.backend.model === undefined && nativeModel !== undefined ? { resolvedModel: nativeModel } : {}),
       ...(web === undefined ? {} : { web: { exposure: web.exposure, search: web.searchStatus } }),
       // The pool outlives this call by design: the caller closes it when it ends the session, and an open that
       // succeeds here hands it over rather than keeping a second owner.

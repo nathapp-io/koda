@@ -2,18 +2,11 @@ import { describe, expect, test } from '@jest/globals'
 import * as Vue from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
 import type { FakeNode, Mounted } from '../helpers/mount-sfc'
-import { enI18n, enLocale } from '../helpers/fleet-harness'
+import { offeredModels, pickBackend } from '../helpers/thread-picker'
+import { enLocale } from '../helpers/fleet-harness'
 import zhLocale from '../../i18n/locales/zh.json'
 import type { AgentChoice } from '~/lib/thread-create';
 
-/**
- * The agent/model/effort picker of the new thread form. Contract (thread-agents-modes US-011):
- * props `agents: AgentChoice[]`, `agent`, `model`, `effort`; emits `update:agent`, `update:model`
- * and `update:effort`. The agent select lists Native, Claude Code, Codex and Cursor in that order,
- * disables an agent no eligible runner can start and says why. The model and effort selects list
- * the chosen agent's own values (native keeps the fixed effort list; an effort's empty value is the
- * "default" entry that the body builders drop).
- */
 const file = webFile('components', 'fleet', 'threads', 'BackendPicker.vue')
 
 type Tree = Record<string, unknown>
@@ -46,200 +39,146 @@ const choice = (agent: AgentChoice['agent'], over: Partial<AgentChoice> = {}): A
   reason: null,
   models: [],
   efforts: agent === 'native' ? ['low', 'medium', 'high', 'xhigh'] : [],
+  offers: [{ models: over.models ?? [], efforts: over.efforts ?? [] }],
   ...over,
 })
 
-const optionValues = (app: Mounted, select: FakeNode): string[] =>
-  app.find('option', select).map((option) => String(option.props.value))
-
-const optionsOf = (app: Mounted, select: FakeNode): FakeNode[] => app.find('option', select)
-
-const selectNamed = (app: Mounted, testid: string): FakeNode | undefined => app.one(`[data-testid="${testid}"]`)
-
-const must = <T>(value: T | undefined, what: string): T => {
-  if (value === undefined) throw new Error(`missing ${what}`)
-  return value
+function find(app: Mounted, selector: string): FakeNode {
+  const node = app.one(selector)
+  if (!node) throw new Error(`Missing picker control ${selector}`)
+  return node
 }
 
-const change = (select: FakeNode, value: string): void => {
-  const onChange = select.props.onChange as (e: unknown) => void
-  onChange({ target: { value } })
+async function click(app: Mounted, testId: string): Promise<void> {
+  const button = find(app, `[data-testid="thread-new-${testId}"]`)
+  ;(button.props.onClick as () => void)()
+  await Vue.nextTick()
 }
 
-describe('BackendPicker agent select (US-011 AC-4, AC-5)', () => {
-  test('AC-4: renders Native, Claude Code, Codex and Cursor with an unavailable agent disabled and its reason shown', () => {
-    const app = mountPicker({
-      agents: [
-        choice('native', { models: ['m1'] }),
-        choice('claude', { models: ['claude-opus-4'] }),
-        choice('codex', { available: false, reason: 'notLoggedIn' }),
-        choice('cursor', { available: false, reason: 'notInstalled' }),
-      ],
-      agent: 'native',
-      model: 'm1',
-      effort: '',
-    })
+const native = choice('native', { models: ['vendor/foo', 'other/bar'] })
+const claude = choice('claude', { models: ['claude-sonnet-4-5', 'claude-opus-4'], efforts: ['low', 'high'] })
+const props = { agents: [native, claude], agent: 'native', model: 'vendor/foo', effort: 'xhigh' }
 
-    const select = must(selectNamed(app, 'thread-new-agent'), 'agent select')
-    expect(optionValues(app, select)).toEqual(['native', 'claude', 'codex', 'cursor'])
+function efforts(app: Mounted) {
+  return app.find('option', find(app, '[data-testid="thread-new-effort"]')).map(option => option.props.value)
+}
 
-    const labels = optionsOf(app, select).map((option) => app.textOf(option))
-    expect(labels).toEqual([
-      'Native',
-      'Claude Code',
-      'Codex — Not logged in',
-      'Cursor — Not installed',
-    ])
-
-    const [native, claude, codex, cursor] = optionsOf(app, select)
-    expect(must(native, 'native option').props.disabled).not.toBe(true)
-    expect(must(claude, 'claude option').props.disabled).not.toBe(true)
-    expect(must(codex, 'codex option').props.disabled).toBe(true)
-    expect(must(cursor, 'cursor option').props.disabled).toBe(true)
-    app.unmount()
-  })
-
-  test('AC-5: choosing Claude Code emits update:agent with claude, and the picker then lists Claude Code’s models', async () => {
-    const app = mountPicker({
-      agents: [
-        choice('native', { models: ['m1'] }),
-        choice('claude', { models: ['claude-sonnet-4-5', 'claude-opus-4'], efforts: ['low', 'high'] }),
-      ],
-      agent: 'native',
-      model: 'm1',
-      effort: '',
-    })
-
-    change(must(selectNamed(app, 'thread-new-agent'), 'agent select'), 'claude')
-
-    expect(app.emitted('update:agent')).toEqual([['claude']])
-
-    // The parent answers by re-passing the chosen agent; the model list follows it.
-    app.setProps({ agent: 'claude' })
-    await Vue.nextTick()
-
-    // The empty entry is the agent's own default (F2), then Claude Code's advertised models.
-    expect(optionValues(app, must(selectNamed(app, 'thread-new-model'), 'model select')))
-      .toEqual(['', 'claude-sonnet-4-5', 'claude-opus-4'])
-    expect(optionValues(app, must(selectNamed(app, 'thread-new-effort'), 'effort select')))
-      .toEqual(['', 'low', 'high'])
-    app.unmount()
-  })
-
-  test('AC-5 (edge): a native agent that offers no model shows the noBackend message instead of an empty select', () => {
-    const app = mountPicker({
-      agents: [choice('native', { models: [] }), choice('claude', { models: ['claude-opus-4'] })],
-      agent: 'native',
-      model: '',
-      effort: '',
-    })
-
-    expect(app.text()).toContain('No online enabled runner offers a model for this agent.')
-    expect(selectNamed(app, 'thread-new-model')).toBeUndefined()
-    app.unmount()
-  })
-
-  // F2: an agent can be ready and still advertise no model (a successful probe may return an empty
-  // list, and the API's acp backend takes no model at all). The form must stay usable there.
-  test('F2: a ready ACP agent with no models offers the agent default and keeps its efforts', () => {
-    const app = mountPicker({
-      agents: [choice('native', { models: ['m1'] }), choice('claude', { models: [], efforts: ['low', 'high'] })],
-      agent: 'claude',
-      model: '',
-      effort: '',
-    })
-
-    expect(app.text()).not.toContain('No online enabled runner offers a model for this agent.')
-
-    const model = must(selectNamed(app, 'thread-new-model'), 'model select')
-    expect(optionValues(app, model)).toEqual([''])
-    expect(app.textOf(must(optionsOf(app, model)[0], 'default model option'))).toBe('Agent default')
-
-    const effort = must(selectNamed(app, 'thread-new-effort'), 'effort select')
-    expect(optionValues(app, effort)).toEqual(['', 'low', 'high'])
-    app.unmount()
-  })
-
-  test('F2: a ready ACP agent with models lists the default entry first, then its models', () => {
-    const app = mountPicker({
-      agents: [choice('claude', { models: ['claude-opus-4'], efforts: ['high'] })],
-      agent: 'claude',
-      model: 'claude-opus-4',
-      effort: '',
-    })
-
-    const model = must(selectNamed(app, 'thread-new-model'), 'model select')
-    expect(optionValues(app, model)).toEqual(['', 'claude-opus-4'])
-    // The effort list is offered for an ACP agent even when it advertises no models.
-    expect(optionValues(app, must(selectNamed(app, 'thread-new-effort'), 'effort select'))).toEqual(['', 'high'])
-    app.unmount()
-  })
-})
-
-describe('BackendPicker disabled reasons (US-011 AC-12)', () => {
-  const agents = [
-    choice('native', { models: ['m1'] }),
-    choice('codex', { available: false, reason: 'notLoggedIn' }),
-  ]
-
-  test('AC-12 (en): the reason reads "Not logged in"', () => {
-    const app = mountPicker({ agents, agent: 'native', model: 'm1', effort: '' })
-
+describe('BackendPicker', () => {
+  test('renders available agents and explains disabled choices in both locales', () => {
+    const agents = [
+      native, claude,
+      choice('codex', { available: false, reason: 'notLoggedIn' }),
+      choice('cursor', { available: false, reason: 'notInstalled' }),
+    ]
+    const app = mountPicker({ ...props, agents })
+    const agentGroup = find(app, '[data-testid="thread-new-agent"]')
+    expect(agentGroup.props['aria-label']).toBe('Coding agent')
+    const buttons = app.find('button', agentGroup)
+    expect(buttons.map(b => b.props['data-agent'])).toEqual(['native', 'claude', 'codex', 'cursor'])
+    expect(buttons.map(b => b.props.disabled)).toEqual([false, false, true, true])
     expect(app.text()).toContain('Not logged in')
+    expect(app.text()).toContain('Not installed')
+    app.unmount()
+
+    const chinese = mountPicker({ ...props, agents }, { useI18n: () => zh })
+    expect(chinese.text()).toContain('未登录')
+    chinese.unmount()
+  })
+
+  test('native offers Auto and all real IDs, with the fixed effort choices', async () => {
+    const app = mountPicker(props)
+    expect(offeredModels(app)).toEqual(['', 'vendor/foo', 'other/bar'])
+    expect(efforts(app)).toEqual(['', 'low', 'medium', 'high', 'xhigh'])
+    await pickBackend(app, { model: '', effort: '' })
+    expect(app.emitted('update:agent')).toEqual([['native']])
+    expect(app.emitted('update:model')).toEqual([['']])
+    expect(app.emitted('update:effort')).toEqual([['']])
     app.unmount()
   })
 
-  test('AC-12 (zh): the reason reads the Chinese copy', () => {
-    const app = mountPicker({ agents, agent: 'native', model: 'm1', effort: '' }, { useI18n: () => zh })
-
-    expect(app.text()).toContain('未登录')
-    app.unmount()
-  })
-})
-
-describe('BackendPicker (US-005 AC9-AC10, still pinned)', () => {
-  test('AC9: a native agent renders an effort select whose options are default, low, medium, high and xhigh', () => {
-    const app = mountPicker({ agents: [choice('native', { models: ['m1'] })], agent: 'native', model: 'm1', effort: '' })
-
-    const effort = must(selectNamed(app, 'thread-new-effort'), 'effort select')
-    expect(optionValues(app, effort)).toEqual(['', 'low', 'medium', 'high', 'xhigh'])
-
-    // The leading option is the "default" entry: an empty value with a rendered label.
-    const defaultOption = must(optionsOf(app, effort).find((option) => option.props.value === ''), 'default effort option')
-    expect(app.textOf(defaultOption).length).toBeGreaterThan(0)
+  test('search filters by provider or model without mutating the agent selection', async () => {
+    const app = mountPicker(props)
+    await click(app, 'picker')
+    const search = find(app, '[data-testid="thread-new-search"]').props.onInput as (e: unknown) => void
+    for (const text of ['VENDOR', 'Foo']) {
+      search({ target: { value: text } })
+      await Vue.nextTick()
+      expect(offeredModels(app)).toEqual(['', 'vendor/foo'])
+    }
+    search({ target: { value: 'missing' } })
+    await Vue.nextTick()
+    expect(app.text()).toContain('No matching models')
+    await click(app, 'cancel')
+    expect(offeredModels(app)).toEqual(['', 'vendor/foo', 'other/bar'])
+    expect(app.emitted('update:model')).toHaveLength(0)
     app.unmount()
   })
 
-  test('AC10: with no model offered the picker shows the noBackend message', () => {
-    const app = mountPicker({ agents: [choice('native', { models: [] })], agent: 'native', model: '', effort: '' })
-
-    expect(app.text()).toContain('No online enabled runner offers a model for this agent.')
-    app.unmount()
-  })
-
-  test('a model change emits update:model with the chosen value', () => {
-    const app = mountPicker({ agents: [choice('native', { models: ['m1', 'm2'] })], agent: 'native', model: 'm1', effort: '' })
-
-    change(must(selectNamed(app, 'thread-new-model'), 'model select'), 'm2')
-
-    expect(app.emitted('update:model')).toEqual([['m2']])
-    app.unmount()
-  })
-
-  test('an effort change emits update:effort with the chosen value', () => {
-    const app = mountPicker({ agents: [choice('native', { models: ['m1'] })], agent: 'native', model: 'm1', effort: '' })
-
-    change(must(selectNamed(app, 'thread-new-effort'), 'effort select'), 'high')
-
+  test('stages an ACP switch with its own model/effort list, then applies or cancels atomically', async () => {
+    const app = mountPicker(props)
+    await click(app, 'picker')
+    ;(find(app, '[data-agent="claude"]').props.onClick as () => void)()
+    await Vue.nextTick()
+    expect(offeredModels(app)).toEqual(['', ...claude.models])
+    expect(efforts(app)).toEqual(['', 'low', 'high'])
+    expect(find(app, '[data-model=""]').props['aria-pressed']).toBe(true)
+    await click(app, 'cancel')
+    expect(app.emitted('update:agent')).toHaveLength(0)
+    expect(offeredModels(app)).toEqual(['', ...native.models])
+    await pickBackend(app, { agent: 'claude', model: 'claude-opus-4', effort: 'high' })
+    expect(app.emitted('update:agent')).toEqual([['claude']])
+    expect(app.emitted('update:model')).toEqual([['claude-opus-4']])
     expect(app.emitted('update:effort')).toEqual([['high']])
     app.unmount()
   })
 
-  test('the agent select labels itself from the shared i18n key', () => {
-    const app = mountPicker({ agents: [choice('native', { models: ['m1'] })], agent: 'native', model: 'm1', effort: '' })
+  test('changing model only offers efforts supported on the same runner and clears an incompatible effort', async () => {
+    const codex = choice('codex', {
+      models: ['a', 'b'], efforts: ['high', 'low'],
+      offers: [{ models: ['a'], efforts: ['low'] }, { models: ['b'], efforts: ['high'] }],
+    })
+    const app = mountPicker({ agents: [codex], agent: 'codex', model: 'a', effort: 'low' })
+    expect(efforts(app)).toEqual(['', 'low'])
+    await click(app, 'picker')
+    ;(find(app, '[data-model="b"]').props.onClick as () => void)()
+    await Vue.nextTick()
+    expect(efforts(app)).toEqual(['', 'high'])
+    await click(app, 'apply')
+    expect(app.emitted('update:agent')).toEqual([['codex']])
+    expect(app.emitted('update:model')).toEqual([['b']])
+    expect(app.emitted('update:effort')).toEqual([['']])
+    app.unmount()
+  })
 
-    expect(enI18n().t('fleet.threads.new.agent.label')).toBe('Coding agent')
-    expect(app.text()).toContain('Coding agent')
+  test('ready ACP with no catalog can still use Auto and choose effort', async () => {
+    const app = mountPicker({ ...props, agents: [native, { ...claude, models: [] }], agent: 'claude', model: '', effort: '' })
+    expect(app.text()).toContain('This agent has no model list')
+    expect(offeredModels(app)).toEqual([''])
+    await pickBackend(app, { effort: 'low' })
+    expect(app.emitted('update:model')).toEqual([['']])
+    expect(app.emitted('update:effort')).toEqual([['low']])
+    app.unmount()
+  })
+
+  test('native with no available model cannot apply even on Auto', () => {
+    const app = mountPicker({ ...props, agents: [choice('native')], model: '' })
+    expect(app.text()).toContain('No online enabled runner offers a model')
+    expect(offeredModels(app)).toEqual([])
+    expect(find(app, '[data-testid="thread-new-apply"]').props.disabled).toBe(true)
+    app.unmount()
+  })
+
+  test('runner changes invalidate an unavailable selection until the user chooses again', async () => {
+    const app = mountPicker(props)
+    await click(app, 'picker')
+    app.setProps({ agents: [{ ...native, models: ['other/bar'] }] })
+    await Vue.nextTick()
+    expect(find(app, '[data-testid="thread-new-apply"]').props.disabled).toBe(true)
+    expect(app.text()).toContain('Your selection is no longer available')
+    await click(app, 'apply')
+    expect(app.emitted('update:model')).toHaveLength(0)
+    await pickBackend(app, { model: 'other/bar' })
+    expect(app.emitted('update:model')).toEqual([['other/bar']])
     app.unmount()
   })
 })

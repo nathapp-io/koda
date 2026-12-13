@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals'
 import {
-  AGENT_CHOICE_KEYS, agentLabelKey, agentReasonKey, buildThreadCreateSchema, eligibleAgents, threadModeChoices,
+  AGENT_CHOICE_KEYS, agentLabelKey, agentReasonKey, backendSelectionAvailable, buildThreadCreateSchema, eligibleAgents, threadModeChoices,
   toCreateThreadBody,
 } from '~/lib/thread-create'
 import type { AgentChoice, ThreadCreateValues } from '~/lib/thread-create'
@@ -89,6 +89,26 @@ describe('eligibleAgents (US-011 AC-1..AC-3)', () => {
     ], 'REPO')
 
     expect(agentOf(choices, 'claude')).toMatchObject({ available: true, reason: null, models: ['claude-opus-4'] })
+  })
+
+  test('one ready runner must advertise both the model and effort', () => {
+    const choices = eligibleAgents([
+      runner({ id: 'a', threadBackends: { native: [], acp: ['codex'], acpOffers: [offer('codex', { models: ['a'], efforts: ['low'] })] } }),
+      runner({ id: 'b', threadBackends: { native: [], acp: ['codex'], acpOffers: [offer('codex', { models: ['b'], efforts: ['high'] })] } }),
+      runner({ id: 'unready', threadBackends: { native: [], acp: [], acpOffers: [offer('codex', { models: ['a', 'c'], efforts: ['high', 'extra'] })] } }),
+      runner({ id: 'legacy', threadBackends: { native: [], acp: ['codex'] } }),
+    ], 'REPO')
+    const codex = agentOf(choices, 'codex')
+    expect(codex.models).toEqual(['a', 'b'])
+    expect(codex.efforts).toEqual(['high', 'low'])
+    expect(backendSelectionAvailable(codex, 'a', 'high')).toBe(false)
+    expect(backendSelectionAvailable(codex, 'a', 'low')).toBe(true)
+    expect(backendSelectionAvailable(codex, 'b')).toBe(true)
+    expect(backendSelectionAvailable(codex, '', 'high')).toBe(true)
+    const legacy = agentOf(eligibleAgents([runner({ threadBackends: { native: [], acp: ['codex'] } })], 'REPO'), 'codex')
+    expect(backendSelectionAvailable(legacy)).toBe(true)
+    expect(backendSelectionAvailable(legacy, 'a')).toBe(false)
+    expect(backendSelectionAvailable(legacy, '', 'low')).toBe(false)
   })
 
   test('AC-2: codex launchable but logged out on every eligible runner is unavailable with reason notLoggedIn', () => {
@@ -369,8 +389,9 @@ describe('toCreateThreadBody agent and mode (US-011 AC-9..AC-11)', () => {
     expect(schema.safeParse(repoValues({ agent: 'claude', model: 'bad model!' })).success).toBe(false)
   })
 
-  test('the schema still requires a model for a native backend', () => {
-    expect(schema.safeParse(repoValues({ model: '' })).success).toBe(false)
+  test('Auto omits the model field on both native and ACP backends', () => {
+    expect(schema.safeParse(repoValues({ model: '' })).success).toBe(true)
+    expect(toCreateThreadBody(repoValues({ model: '' })).backend).toEqual({ kind: 'native' })
     // An ACP agent may advertise no model: the API takes an acp backend without one.
     expect(schema.safeParse(repoValues({ agent: 'cursor', model: '' })).success).toBe(true)
     expect(toCreateThreadBody(repoValues({ agent: 'cursor', model: '' })).backend).toEqual({ kind: 'acp', agent: 'cursor' })
