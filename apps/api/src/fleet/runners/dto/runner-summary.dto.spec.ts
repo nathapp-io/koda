@@ -11,7 +11,20 @@ const record = (capabilities: unknown, over: Partial<RunnerRecord> = {}): Runner
 describe('RunnerSummaryDto.from', () => {
   it('lists machine profile names sorted, and nothing else from the capability report', () => {
     const dto = RunnerSummaryDto.from(record({ profiles: { zeta: {}, alpha: {} }, credentials: [{ providerId: 'x' }] }), { now, offlineSec: 90 });
-    expect(dto).toEqual({ id: 'r1', name: 'box', os: 'darwin', arch: 'arm64', labels: ['mac'], enabled: true, online: true, profiles: ['alpha', 'zeta'], threadBackends: { native: [], acp: [] }, projectThreads: false, workspaceThreads: false });
+    expect(dto).toEqual({ id: 'r1', name: 'box', os: 'darwin', arch: 'arm64', labels: ['mac'], enabled: true, online: true, profiles: ['alpha', 'zeta'], profileDescriptions: {}, threadBackends: { native: [], acp: [] }, projectThreads: false, workspaceThreads: false });
+  });
+
+  it('AC-9: surfaces only valid stored profile descriptions', () => {
+    const dto = RunnerSummaryDto.from(record({ profiles: { a: { description: 'Alpha' }, b: {}, c: { description: 4 } } }), { now, offlineSec: 90 });
+    expect(dto.profileDescriptions).toEqual({ a: 'Alpha' });
+  });
+
+  it('AC-10: omits descriptions with malformed values', () => {
+    expect(RunnerSummaryDto.from(record({ profiles: { a: { description: 42 } } }), { now, offlineSec: 90 }).profileDescriptions).toEqual({});
+  });
+
+  it('AC-11: returns an empty description map without stored capabilities', () => {
+    expect(RunnerSummaryDto.from(record(null), { now, offlineSec: 90 }).profileDescriptions).toEqual({});
   });
 
   it('answers no profiles for a malformed or empty report instead of throwing', () => {
@@ -114,6 +127,6 @@ describe('RunnerSummaryDto.from', () => {
   it('US-001: exposes exactly the summary keys the project runner list contract pins', () => {
     const dto = RunnerSummaryDto.from(record({ profiles: {} }), { now, offlineSec: 90 });
     expect(Object.keys(dto).sort())
-      .toEqual(['arch', 'enabled', 'id', 'labels', 'name', 'online', 'os', 'profiles', 'projectThreads', 'threadBackends', 'workspaceThreads']);
+      .toEqual(['arch', 'enabled', 'id', 'labels', 'name', 'online', 'os', 'profileDescriptions', 'profiles', 'projectThreads', 'threadBackends', 'workspaceThreads']);
   });
 });

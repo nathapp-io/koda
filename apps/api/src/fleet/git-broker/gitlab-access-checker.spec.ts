@@ -1,4 +1,5 @@
 import type { Mock } from 'vitest';
+import { Logger } from '@nestjs/common';
 import { GitLabAccessChecker } from './gitlab-access-checker';
 import type { GitLabAccess } from './gitlab-repo-credentials';
 import { RepoCheckException } from './repo-check.exception';
@@ -336,6 +337,57 @@ describe('GitLabAccessChecker', () => {
     });
   });
 
+  describe('bounded .nax tree reads (US-005)', () => {
+    const page = (count: number, start = 0) => Array.from({ length: count }, (_, i) => ({
+      id: `sha-${start + i}`, path: `.nax/features/f${start + i}/spec.md`, type: 'blob',
+    }));
+
+    it('AC-1/AC-2: returns the entries read, marks truncation, and warns without credentials', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn');
+      respond = () => ({ status: 200, body: page(100) });
+      const result = await checker.listTreeBounded(access, '.nax/features', 'c1', 2);
+      expect(result.entries).toHaveLength(200);
+      expect(result.truncated).toBe(true);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('.nax/features'));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('2-page bound'));
+      expect(warn.mock.calls.flat().join(' ')).not.toContain(access.token);
+      warn.mockRestore();
+    });
+
+    it('AC-3: requests exactly the bounded number of full pages', async () => {
+      respond = () => ({ status: 200, body: page(100) });
+      await checker.listTreeBounded(access, '.nax/features', 'c1', 2);
+      expect(sent).toHaveLength(2);
+      expect(sent.map((request) => request.url)).toEqual([1, 2].map((pageNumber) =>
+        `${API_BASE}/projects/${PROJECT_ID}/repository/tree?path=.nax%2Ffeatures&ref=c1&recursive=true&per_page=100&page=${pageNumber}`));
+    });
+
+    it('AC-4: returns an empty non-truncated result when the path is missing', async () => {
+      respond = () => ({ status: 404, body: {} });
+      await expect(checker.listTreeBounded(access, '.nax/features', 'c1', 2)).resolves.toEqual({ entries: [], truncated: false });
+    });
+
+    it('AC-5: stops at the first short page', async () => {
+      respond = () => ({ status: 200, body: page(3) });
+      const result = await checker.listTreeBounded(access, '.nax/features', 'c1', 2);
+      expect(result.entries).toHaveLength(3);
+      expect(result.entries[0]).toEqual({ path: '.nax/features/f0/spec.md', type: 'blob', sha: 'sha-0', size: null });
+      expect(result.truncated).toBe(false);
+      expect(sent).toHaveLength(1);
+    });
+
+    it('AC-6: refuses blocked hosts before requesting the tree', async () => {
+      lookupMock.mockResolvedValue([{ address: '127.0.0.1', family: 4 }]);
+      await expect(checker.listTreeBounded(access, '.nax/features', 'c1', 2)).rejects.toMatchObject({ reason: 'gitlab_host_blocked' });
+      expect(sent).toEqual([]);
+    });
+
+    it('AC-7: maps provider failures', async () => {
+      respond = () => ({ status: 500, body: {} });
+      await expect(checker.listTreeBounded(access, '.nax/features', 'c1', 2)).rejects.toMatchObject({ reason: 'provider_error' });
+    });
+  });
+
   describe('.nax reads (fleet S3 §4.1)', () => {
     it('reads the branch head', async () => {
       respond = () => ({ status: 200, body: { commit: { id: 'c1' } } });
@@ -365,7 +417,7 @@ describe('GitLabAccessChecker', () => {
       await expect(checker.listTree(access, '.nax', 'c1')).resolves.toEqual([]);
     });
 
-    it('stops after 10 full pages', async () => {
+    it('AC-8: listTree still refuses after TREE_MAX_PAGES full pages', async () => {
       respond = () => ({ status: 200, body: Array.from({ length: 100 }, (_, i) => ({ id: `s${i}`, path: `.nax/r${i}.md`, type: 'blob' })) });
       await expect(checker.listTree(access, '.nax', 'c1')).rejects.toMatchObject({ reason: 'provider_error' });
       expect(sent).toHaveLength(10);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { ApiError, extractApiError } from '~/composables/useApi'
@@ -13,6 +13,9 @@ import { inboxHref } from '~/lib/approval-requests'
 import FleetPlacementResult from '~/components/fleet/FleetPlacementResult.vue'
 import FleetTokenListInput from '~/components/fleet/FleetTokenListInput.vue'
 import FleetTicketPicker from '~/components/fleet/TicketPicker.vue'
+import DispatchSpecPicker from '~/components/fleet/DispatchSpecPicker.vue'
+import { useDispatchSpecs } from '~/composables/useDispatchSpecs'
+import { useProjectDispatchDefaults } from '~/composables/useProjectDispatchDefaults'
 
 definePageMeta({ layout: 'default' })
 
@@ -22,6 +25,7 @@ const { t } = useI18n()
 const toast = useAppToast()
 const jobsApi = useFleetJobs(slug)
 const options = useFleetDispatchOptions(slug)
+const defaults = useProjectDispatchDefaults(slug)
 // Permissions P1 US-008: the form follows the key the dispatch route requires.
 const { permissions, pending: permissionsPending } = useProjectPermissions(slug)
 const canDispatch = computed(() => permissions.value.has('fleet.job.dispatch'))
@@ -40,13 +44,19 @@ onMounted(async () => {
   const prefill = dispatchPrefillFromQuery((route.query ?? {}) as Record<string, unknown>)
   let applied = false
   if (prefill.command !== undefined) { setFieldValue('command', prefill.command); applied = true }
-  if (prefill.repoId !== undefined && options.repos.value.some((r) => r.id === prefill.repoId)) { setFieldValue('repoId', prefill.repoId); applied = true }
+  const repoPrefilled = prefill.repoId !== undefined && options.repos.value.some((r) => r.id === prefill.repoId)
+  if (repoPrefilled) { setFieldValue('repoId', prefill.repoId); applied = true }
+  if (!repoPrefilled && options.repos.value.length === 1) setFieldValue('repoId', options.repos.value[0].id)
   if (prefill.feature !== undefined) { setFieldValue('feature', prefill.feature); applied = true }
   if (prefill.prNumber !== undefined) { setFieldValue('prNumber', prefill.prNumber); applied = true }
   if (prefill.profiles !== undefined) { setFieldValue('profiles', prefill.profiles); applied = true }
   if (prefill.ref !== undefined) { setFieldValue('ref', prefill.ref); applied = true }
   if (prefill.ticketRefs !== undefined) { setFieldValue('ticketRefs', prefill.ticketRefs); applied = true }
   prefilled.value = applied ? prefillNotice(prefill) : null
+  await defaults.load()
+  if (prefill.profiles === undefined && (values.profiles?.length ?? 0) === 0 && defaults.recommendedProfiles.value.length > 0) {
+    setFieldValue('profiles', [...defaults.recommendedProfiles.value])
+  }
 })
 
 async function retry(): Promise<void> {
@@ -65,6 +75,33 @@ const { handleSubmit, isSubmitting, values, setFieldValue, errors } = useForm({
   keepValuesOnUnmount: true,
 })
 
+const specs = useDispatchSpecs(slug)
+let specsTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  [() => values.command, () => values.repoId, () => values.ref],
+  ([command, repoId, refName]) => {
+    specs.reset()
+    if (specsTimer) clearTimeout(specsTimer)
+    if (command === 'PLAN' && repoId) {
+      specsTimer = setTimeout(() => { void specs.load(repoId, refName ?? '') }, 500)
+    }
+  },
+)
+watch(
+  [() => specs.files.value, () => values.feature],
+  ([files, feature]) => {
+    const trimmedFeature = (feature ?? '').trim()
+    const featureSpec = `.nax/features/${trimmedFeature}/spec.md`
+    if (!values.planFrom && trimmedFeature && files.some(file => file.path === featureSpec)) {
+      setFieldValue('planFrom', featureSpec)
+    }
+  },
+)
+onBeforeUnmount(() => { if (specsTimer) clearTimeout(specsTimer) })
+function pickSpec(entry: { feature?: string | null }): void {
+  if (entry.feature && !(values.feature ?? '').trim()) setFieldValue('feature', entry.feature)
+}
+
 /** Placement is one of: any fitting runner, runners with all of some labels, or one pinned runner (S1 spec §4). */
 type PlacementMode = 'auto' | 'labels' | 'pin'
 const placementMode = ref<PlacementMode>('auto')
@@ -75,6 +112,11 @@ function setPlacementMode(mode: string): void {
 }
 
 const selectedRepo = computed(() => options.repos.value.find(r => r.id === values.repoId) ?? null)
+const profilesRecommended = computed(() => {
+  const chosen = values.profiles ?? []
+  const recommended = defaults.recommendedProfiles.value
+  return recommended.length > 0 && chosen.length === recommended.length && chosen.every((name, index) => name === recommended[index])
+})
 
 // Native select options (4b D137). US-005: a repo name two repos share is labelled with its host.
 const repoOptions = computed(() => repoChoices(options.repos.value))
@@ -205,11 +247,23 @@ async function confirmPrConflict(): Promise<void> {
       </template>
 
       <template v-if="values.command === 'PLAN'">
-        <FormField v-if="values.command === 'PLAN'" v-slot="{ componentField }" name="planFrom">
+        <FormField v-if="values.command === 'PLAN'" name="planFrom">
           <FormItem>
             <FormLabel for="dispatch-plan-from">{{ t('fleet.dispatch.planFrom') }}</FormLabel>
             <FormControl>
-              <Input v-bind="componentField" id="dispatch-plan-from" :aria-invalid="!!errors.planFrom" aria-describedby="dispatch-plan-from-error dispatch-plan-from-hint" data-testid="dispatch-plan-from" />
+              <DispatchSpecPicker
+                test-id="dispatch-plan-from"
+                id="dispatch-plan-from"
+                :invalid="!!errors.planFrom"
+                describedby="dispatch-plan-from-error dispatch-plan-from-hint"
+                :files="specs.files.value"
+                :status="specs.status.value"
+                :truncated="specs.truncated.value"
+                :feature="values.feature ?? ''"
+                :model-value="values.planFrom ?? ''"
+                @update:model-value="setFieldValue('planFrom', $event)"
+                @pick="pickSpec"
+              />
             </FormControl>
             <p id="dispatch-plan-from-hint" class="text-xs text-muted-foreground">{{ t('fleet.dispatch.planFromHint') }}</p>
             <FormMessage id="dispatch-plan-from-error" />
@@ -239,11 +293,14 @@ async function confirmPrConflict(): Promise<void> {
           <FleetTokenListInput
             :model-value="values.profiles ?? []"
             :suggestions="options.profileOptions.value"
+            :descriptions="options.profileDescriptions.value"
             :placeholder="t('fleet.dispatch.profilePlaceholder')"
             test-id="dispatch-profiles"
             group-by-prefix
+            collapsible
             @update:model-value="setFieldValue('profiles', $event)"
           />
+          <p v-if="profilesRecommended" class="text-xs text-muted-foreground" data-testid="dispatch-profiles-recommended">{{ t('fleet.dispatch.profilesRecommended') }}</p>
           <p class="text-xs text-muted-foreground">{{ t('fleet.dispatch.profilesHint') }}</p>
           <FormMessage />
         </FormItem>

@@ -60,6 +60,9 @@ function mountDispatch(repos: Record<string, unknown>[]): { app: Mounted; fields
     alias: {
       '~/components/fleet/FleetTokenListInput.vue': TokenInput,
       '~/components/fleet/TicketPicker.vue': { render: () => null },
+      '~/components/fleet/DispatchSpecPicker.vue': { render: () => null },
+      '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: Vue.ref([]), status: Vue.ref('idle'), truncated: Vue.ref(false), load: async () => undefined, reset: () => undefined }) },
+      '~/composables/useProjectDispatchDefaults': { useProjectDispatchDefaults: () => ({ recommendedProfiles: Vue.ref([]), load: async () => undefined }) },
     },
     globals: {
       ref: Vue.ref, computed: Vue.computed, onMounted: Vue.onMounted,
@@ -68,7 +71,7 @@ function mountDispatch(repos: Record<string, unknown>[]): { app: Mounted; fields
       useFleetDispatchOptions: () => ({
         repos: Vue.ref(repos),
         runners: Vue.ref([]), moreRepos: Vue.ref(false), moreRunners: Vue.ref(false),
-        profileOptions: Vue.ref([]), labelOptions: Vue.ref([]), runnerName: () => '',
+        profileOptions: Vue.ref([]), profileDescriptions: Vue.ref({}), labelOptions: Vue.ref([]), runnerName: () => '',
         load: async () => undefined,
       }),
       // Permissions P1 US-008: the form is open to whoever holds the dispatch key.

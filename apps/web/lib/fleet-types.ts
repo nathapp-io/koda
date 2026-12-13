@@ -108,6 +108,8 @@ export interface FleetRunnerSummary {
   enabled: boolean
   online: boolean
   profiles: string[]
+  /** Optional for older API responses. */
+  profileDescriptions?: Record<string, string>
   threadBackends: RunnerThreadBackends
   /** Fleet S5b: the runner hosts PROJECT threads with no checkout. */
   projectThreads: boolean
@@ -170,6 +172,19 @@ export interface FleetReviewSettings {
   githubWebhookUrl: string | null
   githubWebhookConfigured: boolean
   webhookBaseUrl: string | null
+}
+
+/** A repo-relative spec path returned by the fleet spec-list endpoint. */
+export interface SpecFileEntry {
+  path: string
+  feature: string | null
+}
+
+/** GET /projects/:slug/fleet/repos/:repoId/specs. */
+export interface SpecFileList {
+  ref: string
+  files: SpecFileEntry[]
+  truncated: boolean
 }
 
 export interface FleetRepo {

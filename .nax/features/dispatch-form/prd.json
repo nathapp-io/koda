@@ -1,0 +1,1253 @@
+{
+  "project": "koda",
+  "feature": "dispatch-form",
+  "branchName": "feat/dispatch-form",
+  "createdAt": "2026-12-13T03:09:45.583Z",
+  "updatedAt": "2026-12-13T05:13:38.430Z",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "API accepts and surfaces profile descriptions",
+      "description": "**Goal** — Carry optional machine-profile descriptions through the protocol, API validation and project runner summaries without changing credential-board needs.\n\n**Motivation** — The profile chain shows every machine profile (about 70 on a real runner) as chips with no description and no recommended default.\n\n**Approach** — Protocol and API: profile descriptions (`packages/fleet-protocol/src/index.ts`, `apps/api/src/fleet/common/capabilities-core.ts`, `apps/api/src/fleet/runners/dto/runner-summary.dto.ts`, `apps/api/src/fleet/dashboard/credential-board.ts`)\n- `ProfileNeeds` gains `description?: string`.\n- `capabilities-core.ts` exports `MAX_PROFILE_DESCRIPTION = 200`. `parseProfile(name, v)` reads `v.description`:\n  - `undefined`: the parsed profile has no `description` key.\n  - a string whose `.length` is 1 to `MAX_PROFILE_DESCRIPTION` and which holds no lone surrogate: the parsed profile carries it unchanged.\n  - anything else (empty string, longer string, a string with a lone surrogate, non-string): `fail(`profile ${name} description`)`, the existing `CapabilityValidationError` path that refuses the whole report.\n- A report from an older runner has no descriptions and parses as before. An older API drops the key (its `parseProfile` builds a new object), so no protocol version bump is needed.\n- `RunnerSummaryDto` gains `profileDescriptions: Record<string, string>`: for each stored profile whose `description` is a string of `.length` 1 to 200 with no lone surrogate, name to description. Profiles without one are absent. Stored capabilities are re-checked here because they are stored input (as `profileNames` already does). `RunnerSummaryDto.from` fills it from `r.capabilities`.\n- The credential board's `profileCell` (`credential-board.ts`) copies `protocol`, `providers`, `sandbox` and `interaction` (when present) into the cell's `needs`, and never `description`, so the board's `ProfileNeedsDto` contract is unchanged.\n\nBoundary clarification from the existing code: `parseCapabilitiesCore` throws `CapabilityValidationError`; `parseCapabilities` in capabilities.ts catches it and throws `ValidationAppException({ reason: error.reason }, 'fleet.capabilities')`. Keep that API mapping unchanged. The spec's four CapabilityValidationError rejection cases exercise the core parser called by parseCapabilities, while success/omission cases still exercise parseCapabilities; an additional regression AC protects the wrapper. Do not leak a core Error as an HTTP 500 merely to match shorthand in the spec.\n\nProfile description: a string whose JavaScript `.length` is 1 to 200 and which holds no lone surrogate (a high surrogate not followed by a low one, or a low surrogate not preceded by a high one), reported by a runner for one machine profile. Postgres refuses a lone surrogate in a jsonb value, so one would fail the runner's enroll or sync with a 500. A malformed description refuses the runner's report like any malformed profile field; the runner guarantees it never sends one.\n\nImplementation/regression anchors: extend capabilities.spec.ts, runner-summary.dto.spec.ts and credential-board.spec.ts without changing other assertions. The exact RunnerSummaryDto object at line 14 gains profileDescriptions: {}, its sorted key list at line 117 gains 'profileDescriptions', and fleet-openapi.contract.spec.ts's sorted RunnerSummaryDto properties at line 118 gain 'profileDescriptions' before 'profiles'. Add a described native profile to the project runner endpoint case in test/e2e/api-endpoint/endpoint.e2e.spec.ts (around line 6227), seeded through Prisma, and assert the map. Run `bun run generate` from the root for openapi.json and CLI generated files; never hand-edit generated clients. API protocol imports remain type-only.\n\n**Scope** — In: protocol field, report validation, stored-summary projection, board field exclusion, endpoint contract and regenerated OpenAPI/CLI artifacts. Out: runner file reads (US-002), web aggregation/control rendering (US-013), recommended chains (US-003). The credential board does not show profile descriptions.\n\n**Interface** — `description?: string`; `MAX_PROFILE_DESCRIPTION = 200`; `profileDescriptions: Record<string, string>`.",
+      "acceptanceCriteria": [
+        "[unit] parseCapabilities of a report whose profile native has description: \"Native Opus, high effort\" returns profiles.native.description equal to \"Native Opus, high effort\".",
+        "[unit] parseCapabilities of a report whose profile has no description returns a profile object without a description key.",
+        "[unit] parseCapabilitiesCore (the pure parser called by parseCapabilities) throws CapabilityValidationError when a report's profile has description: \"\".",
+        "[unit] parseCapabilitiesCore (the pure parser called by parseCapabilities) throws CapabilityValidationError when a report's profile has a 201-character description.",
+        "[unit] parseCapabilities returns profiles.native.description equal to its original 200-character string when the report's native profile has that description.",
+        "[unit] parseCapabilitiesCore (the pure parser called by parseCapabilities) throws CapabilityValidationError when a report's profile has description: 42.",
+        "[unit] MAX_PROFILE_DESCRIPTION imported from capabilities-core equals 200.",
+        "[unit] parseCapabilitiesCore (the pure parser called by parseCapabilities) throws CapabilityValidationError when a report's profile has description: \"a\\ud83d\" (a lone high surrogate).",
+        "[unit] RunnerSummaryDto.from on a runner whose stored capabilities hold profiles a (description \"Alpha\") and b (no description) returns profileDescriptions equal to { a: \"Alpha\" }.",
+        "[unit] RunnerSummaryDto.from on a runner whose stored profile a has a non-string description returns profileDescriptions equal to {}.",
+        "[unit] RunnerSummaryDto.from on a runner with no stored capabilities returns profileDescriptions equal to {}.",
+        "[unit] buildCredentialBoard over a runner whose profile native carries description: \"Native Opus\" returns a native cell whose needs has no description key.",
+        "[integration] GET /projects/:slug/fleet/runners for a runner row whose stored capabilities hold profile native described \"Native Opus\" answers 200 with that record's profileDescriptions equal to { native: \"Native Opus\" }.",
+        "[unit] parseCapabilities throws ValidationAppException with reason 'profile native description' when the native profile's description is empty, preserving the existing API wrapper's fleet.capabilities validation mapping."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "protocol",
+        "capabilities"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "The existing protocol/parser/summary/board projections need additive metadata changes, not new authentication or credential handling; unit tests cover Unicode bounds and API-wrapper compatibility, with the existing endpoint harness covering serialization.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/runners/project-fleet-runners.controller.ts",
+        "apps/api/src/fleet/common/capabilities.ts",
+        "apps/api/src/fleet/dashboard/dto/credential-board.dto.ts",
+        "apps/api/src/fleet/common/capabilities-core.ts",
+        "apps/api/src/fleet/runners/dto/runner-summary.dto.ts"
+      ],
+      "suggestedCriteria": [
+        "parseCapabilitiesCore throws CapabilityValidationError when a profile description contains a lone low surrogate.",
+        "RunnerSummaryDto.from omits descriptions that are empty, over 200 UTF-16 code units or contain lone surrogates.",
+        "buildCredentialBoard preserves a described profile's protocol, providers, sandbox and optional interaction in needs."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "packages/fleet-protocol/src/index.ts",
+          "reason": "`ProfileNeeds` gains `description?: string`."
+        },
+        {
+          "path": "apps/api/src/fleet/common/capabilities-core.ts",
+          "reason": "exports `MAX_PROFILE_DESCRIPTION`; `parseProfile` validates and keeps `description`."
+        },
+        {
+          "path": "apps/api/src/fleet/common/capabilities.spec.ts",
+          "reason": "new cases for profile descriptions; existing assertions are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/runners/dto/runner-summary.dto.ts",
+          "reason": "`RunnerSummaryDto` gains `profileDescriptions`, filled in `from`."
+        },
+        {
+          "path": "apps/api/src/fleet/runners/dto/runner-summary.dto.spec.ts",
+          "reason": "the exact `toEqual` at line 14 gains `profileDescriptions: {}`, and the exact sorted key list at line 117 gains `'profileDescriptions'`; every other field is unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/fleet-openapi.contract.spec.ts",
+          "reason": "the exact sorted `RunnerSummaryDto` property list at line 118 gains `'profileDescriptions'` (sorted before `'profiles'`); every other assertion is unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/credential-board.ts",
+          "reason": "`profileCell` copies the known `ProfileNeeds` fields and never `description`."
+        },
+        {
+          "path": "apps/api/src/fleet/dashboard/credential-board.spec.ts",
+          "reason": "a new case with a described profile; existing assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the project runners list case (around line 6227, capabilities seeded through Prisma) gains a described profile and asserts `profileDescriptions`, as the api-testing rule requires."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for `RunnerSummaryDto.profileDescriptions`."
+        },
+        {
+          "path": "apps/cli/src/generated/types.gen.ts",
+          "reason": "regenerated by `bun run generate`; never hand-edited."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "17266574f7cc2e80c30669edd45533aaa7824c15"
+    },
+    {
+      "id": "US-002",
+      "title": "Runner reports profile descriptions",
+      "description": "**Goal** — Read and normalize optional descriptions from machine profile JSON and include them only for successfully resolved profiles.\n\n**Motivation** — The profile chain shows every machine profile (about 70 on a real runner) as chips with no description and no recommended default.\n\n**Approach** — Runner: read the description (`apps/runner/src/capabilities/`)\n- New `profile-description.ts` exports `readProfileDescription(naxHome: string, name: string): Promise<string | undefined>`. It reads `<naxHome>/profiles/<name>.json` and parses it as JSON. When the top-level `description` is a string, it replaces lone surrogates with U+FFFD (`String.prototype.toWellFormed()`), collapses every run of whitespace to one space and trims. An empty result is `undefined`. A result whose `.length` is over 200 is cut to at most 200 UTF-16 code units, one code unit shorter when the 200th would be the high half of a surrogate pair, then trimmed at the end. A missing or unreadable file, JSON that does not parse, or a non-string `description` gives `undefined`. It never throws.\n- nax drops unknown top-level keys from a profile (zod strip), so a `description` key in a profile file does not change how nax resolves it. The runner reads the file itself because `nax config --profile <name> --json` does not echo the key.\n- `NaxCapabilityProbe.resolveProfile` adds `description` to the resolved `ProfileNeeds` when `readProfileDescription` returns a string. A profile whose resolve fails is skipped as today; its description is not read.\n- `boundReport` is unchanged: descriptions count toward the 64 KiB report like every other byte.\n\nAdd real temporary JSON-file helper tests in profile-description.spec.ts and fake-nax probe tests in nax-probe.spec.ts. Existing assertions on profile files without a description are unchanged. US-002 produces the `description` that US-001's `parseProfile` keeps; US-001's tests feed reports with descriptions directly, and US-002's probe test asserts the report shape the API accepts.\n\n**Scope** — In: new never-throwing helper and successful NaxCapabilityProbe profile resolution. Out: API validation/projection (US-001), web presentation (US-013). Profiles from a runner's static config file (`capabilities.profiles` in the runner config) carry no description. Repo-level profiles (`.nax/profiles/` inside the repo) are not listed or described; only machine profiles are.\n\n**Interface** — `readProfileDescription(naxHome: string, name: string): Promise<string | undefined>`.",
+      "acceptanceCriteria": [
+        "[unit] readProfileDescription(home, \"native\") with <home>/profiles/native.json holding {\"description\": \"  Native   Opus\\nhigh  \"} returns \"Native Opus high\".",
+        "[unit] readProfileDescription(home, \"native\") with a 250-character ASCII description returns a string whose .length is 200.",
+        "[unit] readProfileDescription(home, \"native\") with a description of 199 ASCII characters followed by 10 emoji (each a surrogate pair) returns a string whose .length is at most 200 and whose last code unit is not a high surrogate.",
+        "[unit] readProfileDescription(home, \"native\") with {\"description\": \"   \"} returns undefined.",
+        "[unit] readProfileDescription(home, \"native\") with a file whose description is \"ok\\ud83d\" (a lone high surrogate, written as that JSON escape) returns \"ok\\ufffd\".",
+        "[unit] readProfileDescription(home, \"native\") with {\"description\": 7} returns undefined.",
+        "[unit] readProfileDescription(home, \"native\") with a file that is not valid JSON returns undefined without throwing.",
+        "[unit] readProfileDescription(home, \"missing\") with no such file returns undefined without throwing.",
+        "[unit] NaxCapabilityProbe.probe() with a naxHome whose profiles/native.json holds {\"description\": \"Native Opus\"} and a fake nax that resolves native returns capabilities whose profiles.native.description equals \"Native Opus\".",
+        "[unit] NaxCapabilityProbe.probe() with a naxHome whose profiles/native.json has no description returns profiles.native without a description key.",
+        "[unit] NaxCapabilityProbe.probe() where the fake nax fails to resolve profile broken (whose file holds a description) returns capabilities without a broken profile."
+      ],
+      "tags": [
+        "runner",
+        "fleet",
+        "capabilities"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Local filesystem/Unicode transformation plus one probe integration point; test with real temp files and injected fake nax, without changing credential logic.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/runner/src/capabilities/nax-json.ts",
+        "apps/runner/src/capabilities/nax-probe.ts",
+        "apps/runner/src/capabilities/nax-probe.spec.ts",
+        "packages/fleet-protocol/src/index.ts"
+      ],
+      "expectedFiles": [
+        "apps/runner/src/capabilities/profile-description.ts",
+        "apps/runner/src/capabilities/profile-description.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "readProfileDescription returns undefined without throwing when the profile file is unreadable.",
+        "readProfileDescription trims trailing whitespace again after truncation.",
+        "NaxCapabilityProbe.probe returns a report of at most 65,536 UTF-8 bytes when descriptions would otherwise exceed the existing report budget."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.ts",
+          "reason": "`resolveProfile` adds `description` from `readProfileDescription`."
+        },
+        {
+          "path": "apps/runner/src/capabilities/nax-probe.spec.ts",
+          "reason": "new cases with a described profile; existing assertions on profile files without a `description` are unchanged."
+        }
+      ],
+      "workdir": "apps/runner",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "47f28350631b811d7ae317e7f0af96ad29ff5a35"
+    },
+    {
+      "id": "US-003",
+      "title": "Project recommended profile chain",
+      "description": "**Goal** — Persist and validate an ordered per-project recommended profile chain through the existing approval-gated project update/read contract.\n\n**Motivation** — The profile chain shows every machine profile (about 70 on a real runner) as chips with no description and no recommended default.\n\n**Approach** — API: recommended chain (`apps/api/prisma/schema.prisma`, `apps/api/src/projects/`)\n- Prisma: `Project.recommendedProfiles String[] @default([])`. The migration `apps/api/prisma/migrations/20270115090000_project_recommended_profiles/migration.sql` is written by hand (`ALTER TABLE \"Project\" ADD COLUMN \"recommendedProfiles\" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];`); then run `bun run db:generate`. Do not run `prisma migrate dev`, which would create a second migration.\n- `ProjectDomain` gains `recommendedProfiles?: string[]`. `PrismaProjectRepository`'s mapper copies it, and `updateBySlug` writes it when present.\n- `UpdateProjectDto` gains `recommendedProfiles?: string[]`, validated only when not `undefined`: an array (`common.validation.isArray`) of at most 8 entries, each a string matching `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` that does not start with `koda-job-`, with no duplicates. A refused value answers 400 through the existing `parseBody` validation. An explicit `null` is refused. `[]` clears the chain.\n- `ProjectsService.update` passes `recommendedProfiles: updateProjectDto.recommendedProfiles` to `updateBySlug`, beside `threadPrKodaLink`.\n- `ProjectResponseDto` gains `recommendedProfiles: string[]` (`project.recommendedProfiles ?? []`).\n- The route, its `project.update` key and its approval gate are unchanged; an approval replays the same parsed patch.\n\nRecommended chain: `Project.recommendedProfiles`, an ordered list of at most 8 profile names. The recommended chain is edited on the project Settings page and saved through the existing `PATCH /projects/:slug` (`project.update`, approval-gated), like `threadPrKodaLink`.\n\nExtend update-project.dto.spec.ts, project-response.dto.spec.ts and projects.service.spec.ts (beside the webEnabled cases), preserving their existing assertions. Add a recommendedProfiles request and refused case to the project PATCH endpoint cases. Apply `20270115090000_project_recommended_profiles` after existing later-migration calls in test/integration/permissions/role-bindings-migration.integration.spec.ts, test/integration/fleet/thread-modes-migration.integration.spec.ts and test/integration/fleet/assistant-action-request.repository.integration.spec.ts, because the generated client now selects recommendedProfiles; their assertions are unchanged. Run root `bun run generate` for UpdateProjectDto/ProjectResponseDto in openapi.json and the CLI client; never hand-edit generated files.\n\n**Scope** — In: additive column/migration, domain/repository mapping, PATCH validation/pass-through, response default, approval-preserving plumbing, migration-fixture compatibility and regenerated OpenAPI/CLI artifacts. Out: dispatch-page prefill (US-014), settings card (US-015), profile descriptions (US-001). The recommended chain is not checked against the profiles runners report; a name no runner has is kept and shown like any typed name.\n\n**Interface** — `Project.recommendedProfiles String[] @default([])`; `recommendedProfiles?: string[]`; `recommendedProfiles: string[]`.",
+      "acceptanceCriteria": [
+        "[unit] UpdateProjectDto built from { recommendedProfiles: [\"native\", \"codex-high\"] } validates with no errors.",
+        "[unit] UpdateProjectDto with recommendedProfiles of 9 valid names fails validation on recommendedProfiles.",
+        "[unit] UpdateProjectDto with recommendedProfiles: [\"a/b\"] fails validation on recommendedProfiles.",
+        "[unit] UpdateProjectDto with recommendedProfiles: [\"koda-job-x\"] fails validation on recommendedProfiles.",
+        "[unit] UpdateProjectDto with recommendedProfiles: [\"native\", \"native\"] fails validation on recommendedProfiles.",
+        "[unit] UpdateProjectDto with recommendedProfiles: null fails validation on recommendedProfiles.",
+        "[unit] UpdateProjectDto with recommendedProfiles: [] validates with no errors.",
+        "[unit] ProjectsService.update(\"web\", { recommendedProfiles: [\"native\"] }) calls updateBySlug with an object whose recommendedProfiles equals [\"native\"].",
+        "[unit] ProjectResponseDto.from on a project with recommendedProfiles: [\"native\", \"codex\"] returns recommendedProfiles equal to [\"native\", \"codex\"].",
+        "[unit] ProjectResponseDto.from on a project without recommendedProfiles returns recommendedProfiles equal to [].",
+        "[integration] PATCH /projects/:slug with { recommendedProfiles: [\"native\", \"codex\"] } by a caller holding project.update answers 200 with recommendedProfiles equal to [\"native\", \"codex\"].",
+        "[integration] PATCH /projects/:slug with { recommendedProfiles: [\"koda-job-x\"] } answers 400."
+      ],
+      "tags": [
+        "api",
+        "projects",
+        "prisma",
+        "approvals"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "One defaulted array follows existing DTO/domain/repository mappings and a hand-authored migration; project.update authorization and approval replay still require strict security TDD, including historical migration fixture compatibility.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/prisma/schema.prisma",
+        "apps/api/src/projects/projects.controller.ts",
+        "apps/api/src/projects/prisma-project.repository.ts",
+        "apps/api/src/projects/dto/update-project.dto.ts",
+        "apps/api/src/projects/projects.service.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/prisma/migrations/20270115090000_project_recommended_profiles/migration.sql"
+      ],
+      "suggestedCriteria": [
+        "PATCH /projects/:slug with a refused recommendedProfiles value leaves the stored chain unchanged.",
+        "PATCH /projects/:slug with recommendedProfiles: [] clears a previously saved chain.",
+        "An approval-gated recommendedProfiles patch leaves the stored chain unchanged until approval executes the same ordered parsed patch."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/prisma/schema.prisma",
+          "reason": "`Project` gains `recommendedProfiles String[] @default([])`."
+        },
+        {
+          "path": "apps/api/src/projects/domain/project.domain.ts",
+          "reason": "`ProjectDomain` gains `recommendedProfiles?: string[]`."
+        },
+        {
+          "path": "apps/api/src/projects/prisma-project.repository.ts",
+          "reason": "the mapper copies `recommendedProfiles`."
+        },
+        {
+          "path": "apps/api/src/projects/dto/update-project.dto.ts",
+          "reason": "`UpdateProjectDto` gains the validated `recommendedProfiles`."
+        },
+        {
+          "path": "apps/api/src/projects/dto/update-project.dto.spec.ts",
+          "reason": "new `recommendedProfiles` cases; existing assertions are unchanged."
+        },
+        {
+          "path": "apps/api/src/projects/dto/project-response.dto.ts",
+          "reason": "`ProjectResponseDto` gains `recommendedProfiles`."
+        },
+        {
+          "path": "apps/api/src/projects/dto/project-response.dto.spec.ts",
+          "reason": "new `recommendedProfiles` cases; existing `toMatchObject` assertions are unchanged."
+        },
+        {
+          "path": "apps/api/src/projects/projects.service.ts",
+          "reason": "`update` passes `recommendedProfiles` to `updateBySlug`."
+        },
+        {
+          "path": "apps/api/src/projects/projects.service.spec.ts",
+          "reason": "a new `recommendedProfiles` case beside the `webEnabled` cases; existing `objectContaining` assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "the project PATCH case gains a `recommendedProfiles` request and a refused case, as the api-testing rule requires."
+        },
+        {
+          "path": "apps/api/test/integration/permissions/role-bindings-migration.integration.spec.ts",
+          "reason": "applies `20270115090000_project_recommended_profiles` after its existing later-migration calls, because the generated client now selects `recommendedProfiles`; assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/thread-modes-migration.integration.spec.ts",
+          "reason": "applies `20270115090000_project_recommended_profiles` after its existing later-migration calls, because the generated client now selects `recommendedProfiles`; assertions are unchanged."
+        },
+        {
+          "path": "apps/api/test/integration/fleet/assistant-action-request.repository.integration.spec.ts",
+          "reason": "applies `20270115090000_project_recommended_profiles` after its existing later-migration calls, because the generated client now selects `recommendedProfiles`; assertions are unchanged."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for `UpdateProjectDto.recommendedProfiles` and `ProjectResponseDto.recommendedProfiles`."
+        },
+        {
+          "path": "apps/cli/src/generated/types.gen.ts",
+          "reason": "regenerated by `bun run generate`; never hand-edited."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "15ffab1f30ba17a8df3f684c351cc2b5fd03f1f8"
+    },
+    {
+      "id": "US-004",
+      "title": "Spec file selection",
+      "description": "**Goal** — Select a deterministic bounded list of dispatchable spec paths from forge tree entries.\n\n**Motivation** — A Plan needs a repo-relative spec path typed by hand. Nothing lists the specs the repo already has, so a person has to know the path.\n\n**Approach** — New `spec-files.ts`:\n  - `export interface SpecFileEntry { path: string; feature: string | null }`\n  - `export interface SpecFileList { ref: string; files: SpecFileEntry[]; truncated: boolean }`\n  - `export const MAX_SPEC_FILES = 200`\n  - `export function selectSpecFiles(entries: readonly ForgeTreeEntry[]): { files: SpecFileEntry[]; truncated: boolean }`: keeps only blob entries that are spec files (see Terms). A feature spec carries `feature: <feature>`; a `.nax/specs/` file carries `feature: null`. Feature specs come first, then `.nax/specs/` files, each group sorted by path with `localeCompare`. More than `MAX_SPEC_FILES` matches keeps the first 200 and sets `truncated: true`.\n\nSpec file: a blob at `.nax/features/<feature>/spec.md`, where `<feature>` matches `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$` and holds no `..`; or a blob at `.nax/specs/<name>.md` directly under `.nax/specs/` (no deeper folder) whose path is at most 512 characters and holds no backslash or NUL character (the rules `checkPlanFrom` in `apps/api/src/fleet/jobs/dispatch-input.ts` applies at dispatch).\n\nCreate spec-files.spec.ts with pure ForgeTreeEntry inputs for selection, rejection, ordering and truncation. This is not the config-edit allowlist; keep config paths/read-content policies unchanged.\n\n**Scope** — In: new path/result types, selector and limit. Out: forge paging (US-005), provider readers (US-006), service/controller (US-007). The spec picker lists paths only; it never previews spec content.\n\n**Interface**\n```typescript\nexport interface SpecFileEntry { path: string; feature: string | null }\nexport interface SpecFileList { ref: string; files: SpecFileEntry[]; truncated: boolean }\nexport const MAX_SPEC_FILES = 200\nexport function selectSpecFiles(entries: readonly ForgeTreeEntry[]): { files: SpecFileEntry[]; truncated: boolean }\n```",
+      "acceptanceCriteria": [
+        "[unit] selectSpecFiles of blob entries .nax/features/login/spec.md, .nax/specs/auth.md, .nax/features/login/prd.json and .nax/config.json returns files [{ path: \".nax/features/login/spec.md\", feature: \"login\" }, { path: \".nax/specs/auth.md\", feature: null }].",
+        "[unit] selectSpecFiles of those entries returns truncated: false.",
+        "[unit] selectSpecFiles drops a tree entry at .nax/features/login/spec.md.",
+        "[unit] selectSpecFiles drops the blob .nax/specs/old/auth.md.",
+        "[unit] selectSpecFiles drops the blob .nax/features/a..b/spec.md.",
+        "[unit] selectSpecFiles drops the blob .nax/features/-x/spec.md.",
+        "[unit] selectSpecFiles drops a .nax/specs/ blob whose name holds a backslash.",
+        "[unit] selectSpecFiles of entries given in reverse path order returns feature specs sorted by path before .nax/specs/ files sorted by path.",
+        "[unit] selectSpecFiles of 201 matching feature specs returns 200 files.",
+        "[unit] selectSpecFiles of 201 matching feature specs returns truncated: true."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "specs"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "simple",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A single new pure module filters existing ForgeTreeEntry values, sorts two groups and caps the result; focused input/output tests need no framework, network or database.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/git-broker/forge-tree.ts",
+        "apps/api/src/fleet/jobs/dispatch-input.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/repo-config/spec-files.ts",
+        "apps/api/src/fleet/repo-config/spec-files.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "selectSpecFiles rejects .nax/specs/ paths containing NUL or exceeding 512 characters.",
+        "selectSpecFiles returns truncated: false when exactly 200 paths match."
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "e89964c122ff798287c9cdfaf9ca88177fc7592d"
+    },
+    {
+      "id": "US-005",
+      "title": "Bounded GitLab tree listing",
+      "description": "**Goal** — Add a partial-result GitLab tree listing for large spec folders without relaxing config-reader refusal behavior.\n\n**Motivation** — A Plan needs a repo-relative spec path typed by hand. Nothing lists the specs the repo already has, so a person has to know the path.\n\n**Approach** — `GitLabAccessChecker` gains `listTreeBounded(access: GitLabAccess, path: string, ref: string, maxPages: number): Promise<{ entries: ForgeTreeEntry[]; truncated: boolean }>`. It pages exactly like `listTree` (the same host guard before every page, the same request, `GitLabAccessChecker.TREE_PAGE` per page, stops at the first short page, a 404 answers no entries, any other non-200 fails through `this.fail(status)`) with one difference: after `maxPages` full pages it answers what it read with `truncated: true` instead of failing, and logs a `warn` naming the path and the page bound. `listTree` itself is unchanged (the config reader keeps its refusal).\n\nMirror existing entry decoding and the guarded FleetHttpClient request. Keep token headers out of warnings. Add listTreeBounded cases to gitlab-access-checker.spec.ts; existing assertions are unchanged.\n\n**Scope** — In: new bounded method, paging/truncation result and warning. Out: spec selection (US-004), combining spec subtrees (US-006), route/ref validation (US-007); do not alter listTree or getTree.\n\n**Interface** — `listTreeBounded(access: GitLabAccess, path: string, ref: string, maxPages: number): Promise<{ entries: ForgeTreeEntry[]; truncated: boolean }>`.",
+      "acceptanceCriteria": [
+        "[unit] GitLabAccessChecker.listTreeBounded(access, \".nax/features\", \"c1\", 2) against an HTTP double answering full pages of 100 entries returns 200 entries.",
+        "[unit] GitLabAccessChecker.listTreeBounded(access, \".nax/features\", \"c1\", 2) against full pages of 100 entries returns truncated: true.",
+        "[unit] GitLabAccessChecker.listTreeBounded(access, \".nax/features\", \"c1\", 2) against full pages of 100 entries makes exactly two tree requests.",
+        "[unit] GitLabAccessChecker.listTreeBounded against an HTTP double answering 404 returns { entries: [], truncated: false }.",
+        "[unit] GitLabAccessChecker.listTreeBounded against an HTTP double answering one page of 3 entries returns those 3 entries with truncated: false.",
+        "[unit] GitLabAccessChecker.listTreeBounded against a target whose host guard refuses the address rejects with RepoCheckException reason gitlab_host_blocked before any tree request.",
+        "[unit] GitLabAccessChecker.listTreeBounded against an HTTP double answering 500 rejects with RepoCheckException reason provider_error.",
+        "[unit] GitLabAccessChecker.listTree still rejects with RepoCheckException reason provider_error after TREE_MAX_PAGES full pages, preserving the config reader's existing refusal rather than returning partial entries."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "gitlab",
+        "security"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Standard pagination extension, but authenticated HTTP and per-page SSRF host checks trigger strict security TDD. Test request counts and refusal/error mapping with injected HTTP doubles.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/git-broker/forge-tree.ts",
+        "apps/api/src/fleet/git-broker/gitlab-access-checker.ts",
+        "apps/api/src/fleet/git-broker/gitlab-access-checker.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "listTreeBounded logs at warn level with the path and maxPages when the final allowed page is full.",
+        "listTreeBounded sends no second-page request when the host becomes blocked after the first page."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/git-broker/gitlab-access-checker.ts",
+          "reason": "gains `listTreeBounded`; `listTree` is unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/git-broker/gitlab-access-checker.spec.ts",
+          "reason": "new `listTreeBounded` cases; existing assertions are unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "706b4bd9280fac9825c41ad9fe6209b1cda6f3ad"
+    },
+    {
+      "id": "US-006",
+      "title": "Spec readers",
+      "description": "**Goal** — Expose spec-path listing through the existing GitHub/GitLab reader abstraction, router and fake.\n\n**Motivation** — A Plan needs a repo-relative spec path typed by hand. Nothing lists the specs the repo already has, so a person has to know the path.\n\n**Approach** — API: spec readers (`apps/api/src/fleet/repo-config/`)\n- `FleetRepoFilesReader` gains `listSpecs(repo: FleetRepoRef, ref: string): Promise<SpecFileList>`. `ref` is a branch name the caller already validated.\n- `GithubFleetRepoFilesReader.listSpecs`: inside `forgeCall`, take the token from the class's private `token(repo)` helper (as `list` does), resolve `getBranchHead(token, owner, name, ref)`, then `getSubtree(token, owner, name, head, '.nax', true)`. A null subtree is `files: []`. Entry paths get the `.nax/` prefix (as `list` does). A truncated subtree sets `truncated: true` on the result; it is not an error (unlike `list`).\n- `GitlabFleetRepoFilesReader.listSpecs`: inside `forgeCall` and one `credentials.call(repo, 'read', ...)`, `getBranchHead(access, ref)`, then `listTreeBounded(access, '.nax/specs', head, 10)` and `listTreeBounded(access, '.nax/features', head, 30)`. GitLab paths are already repo-relative. The result is `selectSpecFiles` over both entry lists; `truncated` is true when either listing or the selection was truncated. (A real `.nax/features` folder holds hundreds of files, more than `listTree`'s 1000-entry cap.)\n- `FleetRepoFilesRouter.listSpecs` picks the reader by provider. `FakeFleetRepoFilesReader.listSpecs` answers `{ ref, files: [], truncated: false }` (the E2E fake seeds only allowlisted config paths).\n\nThe GitHub spec reader mints its token the same way the class's `list` and `read` do (the private `token(repo)` helper), so the class has one token path.\n\nExtend fleet-repo-files.reader.spec.ts with both forge readers and router cases: GitHub double gains getSubtree answers, GitLab double gains listTreeBounded. Extend fake-fleet-repo-files.reader.spec.ts with the empty spec response; existing assertions are unchanged. US-006 consumes US-004's `selectSpecFiles` and US-005's `listTreeBounded`: the GitLab reader test asserts the `listTreeBounded` calls it makes and the selected files it returns.\n\n**Scope** — In: listSpecs on reader interface and all four implementations, error mapping reuse, combined truncation. Out: selector implementation (US-004), bounded paging implementation (US-005), endpoint permissions/ref validation (US-007). The E2E fake repo reader lists no specs; no web E2E covers the picker.\n\n**Interface** — `listSpecs(repo: FleetRepoRef, ref: string): Promise<SpecFileList>`.",
+      "acceptanceCriteria": [
+        "[unit] GithubFleetRepoFilesReader.listSpecs(repo, \"main\") with a GitHubAppClient double calls getBranchHead with the minted token, the repo owner and name, and \"main\".",
+        "[unit] GithubFleetRepoFilesReader.listSpecs(repo, \"main\") calls getSubtree(token, repo.owner, repo.name, head, '.nax', true), where token is the minted token and head is the value getBranchHead answered.",
+        "[unit] GithubFleetRepoFilesReader.listSpecs(repo, \"main\") returns ref: \"main\" and, for a subtree holding features/login/spec.md, the file .nax/features/login/spec.md with feature: \"login\".",
+        "[unit] GithubFleetRepoFilesReader.listSpecs when getSubtree answers { truncated: true } with one feature spec returns truncated: true, preserving the existing config list's unchanged ForgeErrorException refusal for truncated subtrees.",
+        "[unit] GithubFleetRepoFilesReader.listSpecs when getSubtree answers null returns files: [].",
+        "[unit] GithubFleetRepoFilesReader.listSpecs for a repo with githubInstallationId: null rejects with RepoUnreachableException.",
+        "[unit] GitlabFleetRepoFilesReader.listSpecs(repo, \"main\") with doubles calls credentials.call(repo, 'read', callback), using 'read' as the credential-kind argument.",
+        "[unit] GitlabFleetRepoFilesReader.listSpecs(repo, \"main\") calls getBranchHead(access, \"main\"), where access is supplied by the credentials.call callback.",
+        "[unit] GitlabFleetRepoFilesReader.listSpecs(repo, \"main\") calls listTreeBounded(access, '.nax/specs', head, 10), where head is the value getBranchHead answered.",
+        "[unit] GitlabFleetRepoFilesReader.listSpecs(repo, \"main\") calls listTreeBounded(access, '.nax/features', head, 30), where head is the value getBranchHead answered.",
+        "[unit] GitlabFleetRepoFilesReader.listSpecs when the .nax/features listing answers truncated: true returns truncated: true.",
+        "[unit] GitlabFleetRepoFilesReader.listSpecs(repo, \"main\") with listings holding .nax/specs/auth.md and .nax/features/login/spec.md returns ref: \"main\" and the files .nax/features/login/spec.md (feature login) then .nax/specs/auth.md.",
+        "[unit] GitlabFleetRepoFilesReader.listSpecs when the .nax/specs listing answers truncated: true returns truncated: true.",
+        "[unit] FleetRepoFilesRouter.listSpecs sends a provider: 'gitlab' repo to the GitLab reader.",
+        "[unit] FakeFleetRepoFilesReader.listSpecs(repo, \"main\") returns { ref: \"main\", files: [], truncated: false }."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "forge",
+        "security"
+      ],
+      "dependencies": [
+        "US-004",
+        "US-005"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "Add one method to the existing two provider adapters, router and fake without new clients or abstractions; installation-token and GitLab read-credential use warrants strict security TDD with existing reader doubles.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/repo-config/github-fleet-repo-files.reader.ts",
+        "apps/api/src/fleet/repo-config/gitlab-fleet-repo-files.reader.ts",
+        "apps/api/src/fleet/repo-config/fleet-repo-files.reader.ts",
+        "apps/api/src/fleet/git-broker/github-app-client.ts",
+        "apps/api/src/fleet/repo-config/spec-files.ts"
+      ],
+      "suggestedCriteria": [
+        "GitlabFleetRepoFilesReader.listSpecs returns truncated: true when selection exceeds 200 matches even if both provider listings are complete.",
+        "FleetRepoFilesRouter.listSpecs sends a provider: 'github' repo to the GitHub reader.",
+        "GithubFleetRepoFilesReader.list retains its existing ForgeErrorException refusal for a truncated config subtree."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/repo-config/fleet-repo-files.reader.ts",
+          "reason": "`FleetRepoFilesReader` gains `listSpecs`."
+        },
+        {
+          "path": "apps/api/src/fleet/repo-config/github-fleet-repo-files.reader.ts",
+          "reason": "implements `listSpecs` through the class's `token(repo)` helper."
+        },
+        {
+          "path": "apps/api/src/fleet/repo-config/gitlab-fleet-repo-files.reader.ts",
+          "reason": "implements `listSpecs`."
+        },
+        {
+          "path": "apps/api/src/fleet/repo-config/fleet-repo-files.router.ts",
+          "reason": "routes `listSpecs` by provider."
+        },
+        {
+          "path": "apps/api/src/fleet/repo-config/fake-fleet-repo-files.reader.ts",
+          "reason": "`listSpecs` answers an empty list."
+        },
+        {
+          "path": "apps/api/src/fleet/repo-config/fleet-repo-files.reader.spec.ts",
+          "reason": "new `listSpecs` cases for both forge readers and the router (the GitHub double gains `getSubtree` answers, the GitLab double gains `listTreeBounded`); existing assertions are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/repo-config/fake-fleet-repo-files.reader.spec.ts",
+          "reason": "a new `listSpecs` case; existing assertions are unchanged."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "98a4841b5d9ec3d6549047319cbb4cbfb3137d36"
+    },
+    {
+      "id": "US-007",
+      "title": "Spec list route",
+      "description": "**Goal** — Serve validated, project-scoped spec-path listings to callers allowed to dispatch jobs.\n\n**Motivation** — A Plan needs a repo-relative spec path typed by hand. Nothing lists the specs the repo already has, so a person has to know the path.\n\n**Approach** — API: spec list route (`apps/api/src/fleet/repo-config/`)\n- `GET /projects/:slug/fleet/repos/:repoId/specs?ref=<branch>` on `ProjectRepoConfigController`, guarded `ProjectMembershipGuard, RequiresGuard` with `@Requires('fleet.job.dispatch')`. It passes the raw `@Query('ref')` value (typed `unknown`) to the service and answers `JsonResponse.Ok(SpecFileListDto)`.\n- `ConfigJobsService.listSpecs(projectId: string, repoId: string, ref: unknown): Promise<SpecFileList>`:\n  - Resolves the repo with the existing `repoIn` (404 for a repo outside the project).\n  - `ref` `undefined`, or a string that is empty after trimming: the repo's `defaultBranch`.\n  - A non-string `ref` (for example an array from `?ref=a&ref=b`): 400 `ValidationAppException({ reason: 'ref' }, 'fleet.dispatchInput')`.\n  - Otherwise the trimmed string must match `GIT_REF_RE` (imported from `apps/api/src/fleet/jobs/dispatch-input.ts`); else the same 400.\n  - Calls `reader.listSpecs(repo, resolvedRef)` only after the ref is accepted.\n- An unknown branch makes `getBranchHead` throw `RepoCheckException('repo_not_found')`, which `forgeCall` maps to 409 `fleet.repoUnreachable`. The web treats every failure the same way (free-text fallback), so no new error class is added.\n- New `dto/spec-files.dto.ts`: `SpecFileEntryDto { path; feature (nullable) }` and `SpecFileListDto { ref; files; truncated }` with Swagger decorators.\n\nThe spec list route accepts the same refs a dispatch accepts (`GIT_REF_RE`), so a listed ref is always dispatchable. The spec list route requires `fleet.job.dispatch`, the key the Dispatch form already requires. It lists paths only, never file content.\n\nAdd service cases and listSpecs to its reader mock; existing assertions are unchanged. Create test/integration/fleet/fleet-repo-specs.integration.spec.ts using the real GitHub reader and fake-forge harness from fleet-repo-config-api.integration.spec.ts, checking guards and mappings. US-007 consumes US-006's `FleetRepoFilesReader.listSpecs`: the service test asserts the reader call it makes, and the integration test drives the real GitHub reader through the fake forge. In test/e2e/api-endpoint/endpoint.e2e.spec.ts add the specs happy path and 400 case. The happy path sits in the describe whose beforeAll already spies mintInstallationToken/getBranchHead (around line 4693), reuses those spies, adds only a getSubtree spy, and restores getBranchHead's saved implementation afterwards as the flow cases do (around lines 5804-5812). Run root `bun run generate`; committed openapi.json and generated CLI types must reflect the route, without hand edits. DB-backed integration specs must run through the host scoped command, not merely skip inside the sandbox.\n\n**Scope** — In: route, raw-query validation, project repo isolation, DTOs, real-reader endpoint behavior and regenerated OpenAPI/CLI artifacts. Out: forge reader implementation (US-006), browser requests (US-009), picker (US-010/011). No new error code separates an unknown branch from an unreachable repo on the spec list route. US-007 only: the spec list route has no rate limit beyond the existing API defaults; it reads the forge once per call with no cache, like the nax-files route.\n\n**Interface** — `ConfigJobsService.listSpecs(projectId: string, repoId: string, ref: unknown): Promise<SpecFileList>`; `SpecFileEntryDto { path; feature (nullable) }`; `SpecFileListDto { ref; files; truncated }`.",
+      "acceptanceCriteria": [
+        "[unit] ConfigJobsService.listSpecs(projectId, repoId, undefined) calls reader.listSpecs with the repo and its defaultBranch.",
+        "[unit] ConfigJobsService.listSpecs(projectId, repoId, \"   \") calls reader.listSpecs with the repo's defaultBranch.",
+        "[unit] ConfigJobsService.listSpecs(projectId, repoId, \"  feat/x  \") calls reader.listSpecs with \"feat/x\".",
+        "[unit] ConfigJobsService.listSpecs(projectId, repoId, \"a..b\") rejects with a ValidationAppException whose details hold reason: 'ref'.",
+        "[unit] ConfigJobsService.listSpecs(projectId, repoId, \"-main\") rejects with a ValidationAppException whose details hold reason: 'ref'.",
+        "[unit] ConfigJobsService.listSpecs(projectId, repoId, [\"a\", \"b\"]) rejects with a ValidationAppException whose details hold reason: 'ref'.",
+        "[integration] GET /projects/:slug/fleet/repos/:repoId/specs?ref=main against the fake forge holding .nax/features/login/spec.md and .nax/specs/auth.md on main answers 200 with those two files.",
+        "[integration] GET /projects/:slug/fleet/repos/:repoId/specs with no ref answers 200 with ref equal to the repo's default branch.",
+        "[integration] GET /projects/:slug/fleet/repos/:repoId/specs when the fake forge answers the .nax subtree with truncated: true answers 200 with truncated: true.",
+        "[integration] GET /projects/:slug/fleet/repos/:repoId/specs when the fake forge answers 404 for the .nax subtree answers 200 with files: [].",
+        "[integration] GET /projects/:slug/fleet/repos/:repoId/specs when the fake forge answers 404 for the branch ref answers 409.",
+        "[integration] GET /projects/:slug/fleet/repos/:repoId/specs when the fake forge answers 500 for the .nax subtree answers 502.",
+        "[integration] GET /projects/:slug/fleet/repos/:repoId/specs by a project member without fleet.job.dispatch answers 403.",
+        "[integration] GET /projects/:slug/fleet/repos/:repoId/specs with ref=a..b answers 400.",
+        "[integration] GET /projects/:slug/fleet/repos/:repoId/specs for a repoId of a repo in another project answers 404."
+      ],
+      "tags": [
+        "api",
+        "fleet",
+        "specs",
+        "security",
+        "permissions"
+      ],
+      "dependencies": [
+        "US-006"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The controller/service/DTO extension reuses repoIn, reader injection and forgeCall rather than adding a service graph; the new fleet.job.dispatch guard and cross-project isolation require strict security TDD through the existing fake-forge integration harness.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/api/src/fleet/jobs/dispatch-input.ts",
+        "apps/api/src/fleet/repo-config/config-jobs.service.ts",
+        "apps/api/src/fleet/repo-config/project-repo-config.controller.ts",
+        "apps/api/test/integration/fleet/fleet-repo-config-api.integration.spec.ts",
+        "apps/api/test/helpers/fake-forge.ts"
+      ],
+      "expectedFiles": [
+        "apps/api/src/fleet/repo-config/dto/spec-files.dto.ts",
+        "apps/api/test/integration/fleet/fleet-repo-specs.integration.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "ConfigJobsService.listSpecs makes no reader call for an invalid or non-string ref.",
+        "GET /projects/:slug/fleet/repos/:repoId/specs answers 409 fleet.repoUnreachable when repo access is unavailable.",
+        "GET /projects/:slug/fleet/repos/:repoId/specs?ref=a&ref=b answers 400 fleet.dispatchInput with reason: 'ref'."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/api/src/fleet/repo-config/config-jobs.service.ts",
+          "reason": "gains `listSpecs` with ref validation."
+        },
+        {
+          "path": "apps/api/src/fleet/repo-config/config-jobs.service.spec.ts",
+          "reason": "its reader mock gains `listSpecs`; new `listSpecs` cases; existing assertions are unchanged."
+        },
+        {
+          "path": "apps/api/src/fleet/repo-config/project-repo-config.controller.ts",
+          "reason": "gains `GET specs`."
+        },
+        {
+          "path": "apps/api/test/e2e/api-endpoint/endpoint.e2e.spec.ts",
+          "reason": "gains the spec list happy path and its 400 case, as the api-testing rule requires; the happy path sits in the describe whose `beforeAll` already spies `mintInstallationToken` and `getBranchHead` on the GitHub client (around line 4693), reuses those spies, adds only a `getSubtree` spy, and restores `getBranchHead`'s saved implementation afterwards as the flow cases do (around lines 5804-5812)."
+        },
+        {
+          "path": "openapi.json",
+          "reason": "regenerated by `bun run generate` for the spec list route."
+        },
+        {
+          "path": "apps/cli/src/generated/types.gen.ts",
+          "reason": "regenerated by `bun run generate`; never hand-edited."
+        }
+      ],
+      "workdir": "apps/api",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "2847cb3e2d4e7bad8ae7ddc35aab7a0a6933ff94"
+    },
+    {
+      "id": "US-008",
+      "title": "Dispatch form basics",
+      "description": "**Goal** — Use plain labels, select a sole repository automatically and hide ticket suggestions until the person types.\n\n**Motivation** — Eight unrelated ticket suggestions are always shown under the chosen ticket.\n\n**Approach** — Web: form basics (`apps/web`)\n- Command labels: `fleet.dispatch.commandRun` \"Implement\", `commandPlan` \"Plan\", `commandReview` \"Review PR\", `commandFix` \"Fix PR\". zh: \"实现\", \"计划\", \"审查 PR\", \"修复 PR\".\n- `fleet.dispatch.ticketsHint`: en \"The job is linked to these tickets. Implement moves Created and Verified tickets to In progress.\"; zh \"任务将关联这些工单。实现会将已创建和已验证的工单移至进行中。\"\n- `fleet.dispatch.validation.planFromRequired`: en \"Plan needs a spec path\"; zh \"计划需要规格路径\".\n- `fleet.dispatch.prefilled`: en \"Pre-filled from the Plan job. Check the ref before dispatching.\"; zh \"已从计划任务预填。派发前请检查引用分支。\"\n- `fleet.dispatch.prefilledTicket`: en \"Pre-filled from the ticket. Pick the repo, and for a Plan the spec, before dispatching.\"; zh \"已根据工单预填。派发前请选择仓库；计划还需选择规格文件。\"\n- Repo preselect (`pages/[project]/fleet/dispatch.vue`): in `onMounted`, right after `options.load()` settles and the query prefill runs (before any later `await`), when the query did not apply a `repoId` and `options.repos.value` holds exactly one repo, the page sets `repoId` to that repo's id. This does not count as a prefill: the prefilled notice is unchanged by it.\n- `components/fleet/TicketPicker.vue`: while the trimmed query is empty, the `matches` computed is empty and `hiddenMatchCount` is 0. So no suggestions, no hidden-match line, and Enter's first-match fallback adds nothing. The ticket list still loads once on mount.\n\nUpdate en.json and zh.json. In fleet-ticket-picker.spec.ts, the existing \"loads 100 newest tickets once and suggests open ones only\" and \"a suggestion click emits the longer list\" cases set a query before reading suggestions; the invariant is the same: only linkable, unchosen tickets are suggested and a click emits the longer list. Add page preselect/rendered-label cases without changing other assertions.\n\n**Scope** — In: translations, single-repo initialization and query-gated suggestions. Out: spec-picker mounting/watches (US-012), recommended-profile initialization (US-014), picker components (US-010/011). REVIEW and FIX keep the typed PR number; no PR picker is added. The Dispatch form does not choose its command from the ticket's state; the ticket page's next step (part A) already links with the right command.\n\n**Interface** — Existing `matches` and `hiddenMatchCount` computed values, `options.load()` and form `repoId` retain their interfaces.",
+      "acceptanceCriteria": [
+        "[unit] The dispatch page's command select offers the labels \"Implement\", \"Plan\", \"Review PR\" and \"Fix PR\" for RUN, PLAN, REVIEW and FIX.",
+        "[unit] The dispatch page with command RUN renders the tickets hint \"The job is linked to these tickets. Implement moves Created and Verified tickets to In progress.\".",
+        "[unit] buildDispatchSchema with the en translations reports \"Plan needs a spec path\" on planFrom for a PLAN with an empty spec path.",
+        "[unit] The dispatch page mounted with one repo (repo-1) and no query sets the repoId field to repo-1 after load.",
+        "[unit] The dispatch page mounted with two repos and no query leaves the repoId field empty.",
+        "[unit] The dispatch page mounted with one repo and no query does not render dispatch-prefilled.",
+        "[unit] The dispatch page mounted with two repos and query repoId=repo-2 sets repoId to repo-2.",
+        "[unit] FleetTicketPicker with loaded open tickets and an empty query renders no dispatch-tickets-suggestion.",
+        "[unit] FleetTicketPicker with loaded open tickets renders matching dispatch-tickets-suggestion buttons after the query is set to \"web\".",
+        "[unit] FleetTicketPicker with 12 loaded open tickets and an empty query renders no dispatch-tickets-more.",
+        "[unit] FleetTicketPicker with loaded open tickets and an empty query emits no update:modelValue when Enter is pressed in dispatch-tickets-input."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "dispatch",
+        "i18n"
+      ],
+      "dependencies": [],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Standard existing-page initialization and computed filtering plus bilingual copy; mount the real page/picker and preserve typed-ref and prefill regressions.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/fleet/dispatch.vue",
+        "apps/web/components/fleet/TicketPicker.vue",
+        "apps/web/lib/fleet-ticket-links.ts",
+        "apps/web/tests/helpers/mount-sfc.ts",
+        "apps/web/tests/pages/fleet-dispatch-page.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "FleetTicketPicker renders no suggestions for a query containing only whitespace.",
+        "The dispatch page with one repo and an unrecognized query repoId selects the sole repo without treating that automatic selection as a prefill."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/fleet/dispatch.vue",
+          "reason": "preselects the single repo."
+        },
+        {
+          "path": "apps/web/components/fleet/TicketPicker.vue",
+          "reason": "`matches` and `hiddenMatchCount` are empty and 0 while the query is empty."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "the command labels, `ticketsHint`, `planFromRequired`, `prefilled` and `prefilledTicket` texts."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "the same keys."
+        },
+        {
+          "path": "apps/web/tests/components/fleet-ticket-picker.spec.ts",
+          "reason": "the \"loads 100 newest tickets once and suggests open ones only\" case (around line 38) and the \"a suggestion click emits the longer list\" case (around line 45) set a query before reading suggestions; the invariant is the same: only linkable, unchosen tickets are suggested and a click emits the longer list."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-dispatch-page.spec.ts",
+          "reason": "new cases for the preselect and the rendered labels; existing assertions are unchanged."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "7f1b47d0f848be7d35c9ffc198423c6aaae10175"
+    },
+    {
+      "id": "US-009",
+      "title": "Spec list composable",
+      "description": "**Goal** — Load spec paths for the chosen repository/ref with explicit status and latest-request-wins semantics.\n\n**Motivation** — A Plan needs a repo-relative spec path typed by hand. Nothing lists the specs the repo already has, so a person has to know the path.\n\n**Approach** — Web: spec list composable (`apps/web`)\n- `lib/fleet-types.ts` gains `SpecFileEntry { path: string; feature: string | null }` and `SpecFileList { ref: string; files: SpecFileEntry[]; truncated: boolean }`.\n- New `composables/useDispatchSpecs.ts` exports `useDispatchSpecs(slug: string)` returning `{ files, truncated, status, load, reset }`:\n  - `status`: `'idle' | 'loading' | 'ready' | 'failed'`.\n  - `load(repoId: string, ref: string): Promise<void>` first sets `status: 'loading'`, `files: []` and `truncated: false` synchronously, then calls `GET /projects/${slug}/fleet/repos/${repoId}/specs` (built with `apiPath`) with `query: { ref }` when the trimmed ref is non-empty and no query otherwise. Success sets `files`, `truncated` and `status: 'ready'`; any error sets `files: []` and `status: 'failed'`, with no toast.\n  - `reset()` sets `status: 'idle'`, `files: []`, `truncated: false`, and drops any answer still in flight.\n  - Latest wins: a sequence token drops the answer of any call that is not the newest.\n\nUS-009 consumes US-007's route: `useDispatchSpecs` calls `GET /projects/:slug/fleet/repos/:repoId/specs`, and its test asserts the path and query it sends. Create useDispatchSpecs.spec.ts mirroring the existing useFleetDispatchOptions composable harness, with deferred promises to exercise overlap and reset.\n\n**Scope** — In: web wire types and no-toast asynchronous state holder. Out: select UI (US-010/011), page debounce and form defaults (US-012); failures remain usable through the picker's free-text fallback.\n\n**Interface** — `SpecFileEntry { path: string; feature: string | null }`; `SpecFileList { ref: string; files: SpecFileEntry[]; truncated: boolean }`; `useDispatchSpecs(slug: string)` returning `{ files, truncated, status, load, reset }`; `load(repoId: string, ref: string): Promise<void>`; `reset()`.",
+      "acceptanceCriteria": [
+        "[unit] useDispatchSpecs(\"web\").load(\"repo-1\", \"feat/x\") calls GET /projects/web/fleet/repos/repo-1/specs with query { ref: \"feat/x\" }.",
+        "[unit] useDispatchSpecs(\"web\").load(\"repo-1\", \"  \") calls GET /projects/web/fleet/repos/repo-1/specs with no query.",
+        "[unit] During a pending load after an earlier load answered files, useDispatchSpecs status is 'loading'.",
+        "[unit] During a pending load after an earlier load answered files, useDispatchSpecs files is empty.",
+        "[unit] After a successful load answering two files, useDispatchSpecs files holds the two entries.",
+        "[unit] After a successful load, useDispatchSpecs status is 'ready'.",
+        "[unit] After a load answering truncated: true, useDispatchSpecs truncated is true.",
+        "[unit] After a load that rejects, useDispatchSpecs status is 'failed'.",
+        "[unit] After a load that rejects, useDispatchSpecs files is empty.",
+        "[unit] When two loads overlap and the first answers last, useDispatchSpecs files holds the second load's answer.",
+        "[unit] After reset() during a pending load, the load's answer leaves useDispatchSpecs status 'idle'."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "specs",
+        "composable"
+      ],
+      "dependencies": [
+        "US-007"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Small composable with a specified sequence-token algorithm and existing API pattern; deferred-promise tests cover synchronous clears, overlaps and reset without browser/network dependencies.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/api-path.ts",
+        "apps/web/lib/fleet-types.ts",
+        "apps/web/composables/useFleetDispatchOptions.ts",
+        "apps/web/tests/composables/useFleetDispatchOptions.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useDispatchSpecs.ts",
+        "apps/web/tests/composables/useDispatchSpecs.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "useDispatchSpecs.load emits no toast when the API request rejects.",
+        "A stale rejected load does not replace the newest load's ready status with failed.",
+        "useDispatchSpecs.reset clears files and truncated immediately while invalidating a pending response."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/fleet-types.ts",
+          "reason": "gains `SpecFileEntry` and `SpecFileList`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "49f15f66e373a942a53d20ab425ea7262c3a5ada"
+    },
+    {
+      "id": "US-010",
+      "title": "Spec picker component: the list",
+      "description": "**Goal** — Build the ready-list spec picker with a feature-prioritized option and a persistent Other path choice.\n\n**Motivation** — A Plan needs a repo-relative spec path typed by hand. Nothing lists the specs the repo already has, so a person has to know the path.\n\n**Approach** — New `components/fleet/DispatchSpecPicker.vue`, props `{ files: SpecFileEntry[]; status: 'idle' | 'loading' | 'ready' | 'failed'; truncated: boolean; feature: string; modelValue: string; testId: string; id: string; invalid?: boolean; describedby?: string }`, emits `update:modelValue` (string) and `pick` (the chosen `SpecFileEntry`):\n  - `status: 'ready'` with files: a `FleetNativeSelect` (`${testId}-select`) with the placeholder `fleet.dispatch.specPlaceholder` (\"Choose a spec\"), then one option per file by path, then `__other__` reading `fleet.dispatch.specOther` (\"Other path…\"). The file at `.nax/features/<feature>/spec.md` for the current non-empty `feature` is the first file option, with the label suffix ` (Spec for this feature)` from `fleet.dispatch.specThisFeature`.\n  - A local `otherChosen` flag is set when `__other__` is chosen, and cleared when a listed file is chosen or `files` changes.\n  - The select's value: `__other__` when `otherChosen` is set, or when `modelValue` is non-empty and not listed; else `modelValue` when it is a listed path; else the placeholder (empty `modelValue`).\n  - The free-text input (`${testId}-input`, bound to `modelValue`) shows when the select's value is `__other__`.\n  - Choosing a listed file emits `update:modelValue` with its path and `pick` with the entry.\n\nAdd the new specPlaceholder, specOther, specThisFeature, specsUnavailable, specsNone and specsTruncated keys under fleet.dispatch to both en.json and zh.json. The fallback English values are specsUnavailable: \"Could not list specs for this ref. Type the path.\", specsNone: \"No specs on this ref. Type the path.\", and specsTruncated: \"Showing the first specs only. Type the path if yours is missing.\". NativeSelect's placeholder uses value \"\" and Other path uses value \"__other__\"; those are option values, not their translated labels. Create tests/components/dispatch-spec-picker.spec.ts with the real NativeSelect/mount-sfc behavior. US-011 extends this same component/test for other statuses and accessibility; US-012 mounts it and owns auto-selection of the current feature's path (the component itself keeps the empty placeholder).\n\n**Scope** — In: component props/events, ready-state list, feature ordering, Other path state and localization keys. Out: failed/empty/loading/truncated rendering and accessibility completion (US-011), network state (US-009), page form/watch wiring (US-012). The spec picker lists paths only; it never previews spec content.\n\n**Interface** — Props `{ files: SpecFileEntry[]; status: 'idle' | 'loading' | 'ready' | 'failed'; truncated: boolean; feature: string; modelValue: string; testId: string; id: string; invalid?: boolean; describedby?: string }`; emits `update:modelValue` (string) and `pick` (the chosen `SpecFileEntry`).",
+      "acceptanceCriteria": [
+        "[unit] DispatchSpecPicker with status: 'ready', files .nax/specs/auth.md and .nax/features/login/spec.md, feature: \"login\" and an empty modelValue renders dispatch-plan-from-select whose first file option is .nax/features/login/spec.md with the label suffix \" (Spec for this feature)\".",
+        "[unit] That picker's select has the \"Choose a spec\" placeholder selected (the option's value is the empty string, not its label).",
+        "[unit] That picker's last select option reads \"Other path…\".",
+        "[unit] DispatchSpecPicker emits update:modelValue with .nax/specs/auth.md when that option is chosen.",
+        "[unit] DispatchSpecPicker emits pick with the .nax/specs/auth.md entry when that option is chosen.",
+        "[unit] DispatchSpecPicker with listed files and an empty modelValue renders dispatch-plan-from-input after \"Other path…\" is chosen.",
+        "[unit] DispatchSpecPicker with listed files and an empty modelValue keeps the select on \"Other path…\" after \"Other path…\" is chosen.",
+        "[unit] DispatchSpecPicker with listed files and modelValue: \"docs/x.md\" (not listed) renders the select at \"Other path…\".",
+        "[unit] DispatchSpecPicker with listed files and modelValue: \"docs/x.md\" renders dispatch-plan-from-input holding docs/x.md."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "specs",
+        "component",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-009"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Isolated Vue control with concrete props/events and local selection state; drive NativeSelect changes and emitted values through mount-sfc.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/NativeSelect.vue",
+        "apps/web/tests/helpers/mount-sfc.ts",
+        "apps/web/lib/fleet-types.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/fleet/DispatchSpecPicker.vue",
+        "apps/web/tests/components/dispatch-spec-picker.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "Choosing a listed path after Other path clears otherChosen and hides the free-text input.",
+        "Changing files clears otherChosen while retaining an unlisted non-empty modelValue as Other path.",
+        "DispatchSpecPicker emits update:modelValue with the typed text when its Other path input changes."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "the new `specPlaceholder`, `specOther`, `specThisFeature`, `specsUnavailable`, `specsNone`, `specsTruncated` keys under `fleet.dispatch`."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "the same keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "81dd1d5ea00d75e627c3d7a5dc1d92096e51ece7"
+    },
+    {
+      "id": "US-011",
+      "title": "Spec picker component: fallbacks and accessibility",
+      "description": "**Goal** — Make the spec picker usable without a list and correctly associate its active control with form labels/errors.\n\n**Motivation** — A Plan needs a repo-relative spec path typed by hand. Nothing lists the specs the repo already has, so a person has to know the path.\n\n**Approach** — Extend `DispatchSpecPicker.vue` from US-010:\n  - `status: 'failed'`, or `'ready'` with no files: the free-text input only, with `${testId}-hint` reading `fleet.dispatch.specsUnavailable` (\"Could not list specs for this ref. Type the path.\") or `fleet.dispatch.specsNone` (\"No specs on this ref. Type the path.\").\n  - `status: 'loading'` or `'idle'`: the free-text input only.\n  - `truncated: true`: `${testId}-truncated` reading `fleet.dispatch.specsTruncated` (\"Showing the first specs only. Type the path if yours is missing.\").\n  - The component sets `inheritAttrs: false`, so attributes the form wrapper injects never land on its root element.\n  - Accessibility: the `id` prop, `aria-invalid` (from `invalid`) and `aria-describedby` (from `describedby`) go on the select while the select is the main control, and on the free-text input when the input is the only control. When both show, the input gets `${id}-other` as its id.\n\nUse the same props `{ files: SpecFileEntry[]; status: 'idle' | 'loading' | 'ready' | 'failed'; truncated: boolean; feature: string; modelValue: string; testId: string; id: string; invalid?: boolean; describedby?: string }` and emits `update:modelValue` (string) and `pick` (the chosen `SpecFileEntry`). Extend the US-010 component tests and bilingual fallback keys rather than creating a second picker.\n\n**Scope** — In: failed/empty/idle/loading/truncated states, input fallback and explicit id/aria ownership. Out: ready-list selection behavior (US-010), page FormLabel/FormMessage placement (US-012), fetching/error state (US-009). A truncated spec listing does not say which specs are missing, and it may leave out the \"Spec for this feature\" file; the person types the path.\n\n**Interface** — `invalid?: boolean`; `describedby?: string`; `${id}-other` identifies the secondary input while the select owns `id`.",
+      "acceptanceCriteria": [
+        "[unit] DispatchSpecPicker with status: 'failed' renders no dispatch-plan-from-select.",
+        "[unit] DispatchSpecPicker with status: 'failed' renders dispatch-plan-from-hint reading \"Could not list specs for this ref. Type the path.\".",
+        "[unit] DispatchSpecPicker with status: 'ready' and no files renders dispatch-plan-from-hint reading \"No specs on this ref. Type the path.\".",
+        "[unit] DispatchSpecPicker with status: 'failed' and id: \"dispatch-plan-from\" puts the id dispatch-plan-from on dispatch-plan-from-input.",
+        "[unit] DispatchSpecPicker with status: 'ready', listed files and id: \"dispatch-plan-from\" puts the id dispatch-plan-from on dispatch-plan-from-select.",
+        "[unit] DispatchSpecPicker with truncated: true renders dispatch-plan-from-truncated."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "specs",
+        "accessibility"
+      ],
+      "dependencies": [
+        "US-010"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Bounded extension of one upstream Vue component and its tests; assert control presence, fallback copy and actual control attributes across statuses.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/fleet/DispatchSpecPicker.vue",
+        "apps/web/tests/components/dispatch-spec-picker.spec.ts",
+        "apps/web/components/fleet/NativeSelect.vue"
+      ],
+      "suggestedCriteria": [
+        "DispatchSpecPicker in idle or loading status renders only a free-text control, even if files were supplied.",
+        "DispatchSpecPicker forwards invalid and describedby to the select when listed files are ready, and to the input when it is the only control.",
+        "DispatchSpecPicker gives its Other path input id dispatch-plan-from-other while the select retains dispatch-plan-from.",
+        "DispatchSpecPicker does not place injected form-wrapper attributes on its root element."
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "059f75b6c7fd34383d0f7461851d800e0cc7d5b6"
+    },
+    {
+      "id": "US-012",
+      "title": "Spec picker on the Dispatch page",
+      "description": "**Goal** — Wire the PLAN form to debounced spec discovery and synchronize empty feature/spec fields without overwriting choices.\n\n**Motivation** — A Plan needs a repo-relative spec path typed by hand. Nothing lists the specs the repo already has, so a person has to know the path.\n\n**Approach** — Web: spec picker on the page (`apps/web/pages/[project]/fleet/dispatch.vue`)\n- The page imports the picker explicitly (`import DispatchSpecPicker from '~/components/fleet/DispatchSpecPicker.vue'`) and the composable explicitly (`import { useDispatchSpecs } from '~/composables/useDispatchSpecs'`).\n- The PLAN branch's `planFrom` `Input` is replaced by `<DispatchSpecPicker test-id=\"dispatch-plan-from\" id=\"dispatch-plan-from\" :invalid=\"!!errors.planFrom\" describedby=\"dispatch-plan-from-error dispatch-plan-from-hint\">`, passing `specs.files.value`, `specs.status.value`, `specs.truncated.value`, the form's `feature`, and `planFrom` as `modelValue`; its `update:modelValue` sets `planFrom`. `<FormLabel for=\"dispatch-plan-from\">` and `<FormMessage id=\"dispatch-plan-from-error\" />` stay.\n- The page watches getters for the command, `repoId` and `ref`. On any change it calls `specs.reset()` at once and clears the pending timer. Then, when the command is `PLAN` and `repoId` is non-empty, it calls `specs.load(repoId, ref ?? '')` 500 ms after the last change (one debounce timer, cleared on unmount).\n- The page watches getters for `specs.files.value` and the form's `feature`: when `planFrom` is empty and the files hold `.nax/features/<feature>/spec.md` for the trimmed non-empty `feature`, it sets `planFrom` to that path.\n- On `pick` of an entry with a non-null `feature` while the form's `feature` is empty after trimming, the page sets `feature` to it.\n- `fleet.dispatch.planFrom` becomes \"Spec\" (zh \"规格\"); `planFromHint` becomes \"Pick a spec from the repo, or choose Other path to type one.\" (zh \"从仓库中选择规格，或选择“其他路径”手动输入。\"). The page keeps the hint paragraph `id=\"dispatch-plan-from-hint\"` under the picker.\n\nThe \"drafted spec\" of the ruling is `.nax/features/<feature>/spec.md` for the feature the form already carries (a ticket prefill sets it). When the listed files hold that path, the picker labels it \"Spec for this feature\" and selects it while the spec path is empty. A spec a thread drafted on another branch is found by setting the form's Ref to that branch.\n\nTest harnesses: `apps/web/tests/helpers/mount-sfc.ts` intercepts explicit imports through each suite's `alias` map, keyed by the exact import specifier. Neither new composable is a Nuxt auto-import there, so every suite that mounts `dispatch.vue` must alias them. Six suites mount `dispatch.vue`: `fleet-dispatch-page`, `fleet-dispatch-placement-runtime`, `fleet-dispatch-pr-page`, `fleet-dispatch-pr-submit`, `fleet-job-budget-gates` and `project-no-repos-empty-states` (all under `apps/web/tests/pages/`). `fleet-job-budget-gates` and `project-no-repos-empty-states` pass no `alias` today and gain one.\n- `~/composables/useDispatchSpecs` maps to a module exporting `useDispatchSpecs` that returns `{ files: ref([]), truncated: ref(false), status: ref('idle'), load: async () => undefined, reset: () => undefined }`.\n- `~/components/fleet/DispatchSpecPicker.vue` maps to a stub component that renders one element carrying `data-testid` from its `testId` prop and `id` from its `id` prop, and records its props.\n\nKeep all existing suite assertions, including fleet-dispatch-pr-page's PLAN label-pairing case (lines 89-95). Create tests/pages/fleet-dispatch-spec-picker.spec.ts. US-012 consumes US-009's composable and US-010/US-011's picker through the page: the page test asserts the props it passes to the picker and the `specs.load` / `specs.reset` calls it makes.\n\n**Scope** — In: PLAN picker wiring, reset/debounce/unmount, empty-field feature/spec fill, label/hint translations and picker/composable aliases in six mounting suites. Out: recommended chain loading and its additional aliases (US-014), picker internals (US-010/011), API requests/state implementation (US-009). A spec drafted in a thread but not pushed to a branch is not listed. The E2E fake repo reader lists no specs; no web E2E covers the picker.\n\n**Interface** — `import DispatchSpecPicker from '~/components/fleet/DispatchSpecPicker.vue'`; `import { useDispatchSpecs } from '~/composables/useDispatchSpecs'`; `specs.load(repoId, ref ?? '')`; `specs.reset()`; picker `update:modelValue` and `pick` events.",
+      "acceptanceCriteria": [
+        "[unit] The dispatch page with command PLAN and repoId repo-1 calls specs.load(\"repo-1\", \"\") once 500 ms after the last change.",
+        "[unit] The dispatch page does not call specs.load within 499 ms of the last change.",
+        "[unit] The dispatch page calls specs.reset() immediately when repoId changes.",
+        "[unit] The dispatch page with command RUN never calls specs.load.",
+        "[unit] The dispatch page in PLAN passes the stubbed specs files, status and truncated flag to the dispatch-plan-from picker.",
+        "[unit] The dispatch page in PLAN passes the form's feature and id: \"dispatch-plan-from\" to the picker.",
+        "[unit] The picker's update:modelValue with .nax/specs/auth.md sets the page's planFrom field to that path.",
+        "[unit] The dispatch page with PLAN, an empty spec path and loaded files holding .nax/features/login/spec.md sets planFrom to that path when feature becomes login after the files loaded.",
+        "[unit] The dispatch page sets feature to login when the picker emits pick with { path: \".nax/features/login/spec.md\", feature: \"login\" } while feature is empty.",
+        "[unit] The dispatch page leaves feature as other when the picker emits that pick while feature is other.",
+        "[unit] The dispatch page in PLAN renders the spec label \"Spec\" bound by for to dispatch-plan-from.",
+        "[unit] The dispatch page leaves a non-empty planFrom unchanged when the current feature's spec arrives, preserving a previously typed spec path."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "dispatch",
+        "specs",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-008",
+        "US-011"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Upstream stories own fetching and picker state; this page adds standard getter watches, one debounce timer and form events, all observable with the existing mount-sfc harness and fake timers. Six alias updates are mechanical regression plumbing.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/fleet/dispatch.vue",
+        "apps/web/tests/helpers/mount-sfc.ts",
+        "apps/web/composables/useDispatchSpecs.ts",
+        "apps/web/components/fleet/DispatchSpecPicker.vue",
+        "apps/web/tests/pages/fleet-dispatch-pr-page.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/tests/pages/fleet-dispatch-spec-picker.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "The dispatch page cancels its pending specs load timer on unmount.",
+        "Changing the command from PLAN to RUN during the debounce prevents the pending specs load.",
+        "Changing ref immediately resets the displayed spec list before the next debounced load."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/fleet/dispatch.vue",
+          "reason": "the PLAN branch mounts `DispatchSpecPicker`; the specs watches and the feature fill."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "`planFrom` and `planFromHint`."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "the same keys."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-dispatch-page.spec.ts",
+          "reason": "its `alias` map gains the useDispatchSpecs composable stub and the DispatchSpecPicker stub described under Test harnesses; existing assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-dispatch-placement-runtime.spec.ts",
+          "reason": "its `alias` map gains the useDispatchSpecs composable stub and the DispatchSpecPicker stub described under Test harnesses; assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-dispatch-pr-page.spec.ts",
+          "reason": "its `alias` map gains the useDispatchSpecs composable stub and the DispatchSpecPicker stub described under Test harnesses (the picker stub renders an element with the test id and id from its props, so the PLAN label-pairing case at lines 89-95 keeps passing); assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-dispatch-pr-submit.spec.ts",
+          "reason": "its `alias` map gains the useDispatchSpecs composable stub and the DispatchSpecPicker stub described under Test harnesses; assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-job-budget-gates.spec.ts",
+          "reason": "its dispatch-page mount gains an `alias` map with the useDispatchSpecs composable stub and the DispatchSpecPicker stub described under Test harnesses; assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/project-no-repos-empty-states.spec.ts",
+          "reason": "its dispatch-page mount gains an `alias` map with the useDispatchSpecs composable stub and the DispatchSpecPicker stub described under Test harnesses; assertions are unchanged."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "72fe158fe81d1be20d46bbc99a8def36ee06235b"
+    },
+    {
+      "id": "US-013",
+      "title": "Profile chain parts",
+      "description": "**Goal** — Aggregate runner profile descriptions and add opt-in description, collapse and disabled behavior to the shared token input.\n\n**Motivation** — The profile chain shows every machine profile (about 70 on a real runner) as chips with no description and no recommended default.\n\n**Approach** — Web: profile chain parts (`apps/web`)\n- `FleetRunnerSummary` (`lib/fleet-types.ts`) gains `profileDescriptions?: Record<string, string>` (optional: an older API omits it).\n- `useFleetDispatchOptions` gains `profileDescriptions`: a computed map from profile name to description, taking for each name the first runner in `runners` order whose map holds it.\n- `FleetTokenListInput.vue` gains three optional props, all off by default so the schedule dialog is unchanged:\n  - `descriptions?: Record<string, string>`: a suggestion with a description shows it after the name in muted text, in both the grouped and the flat layout; a chosen chip with one carries it as its `title`.\n  - `collapsible?: boolean`: when true, the suggestion block shows only while the draft is non-empty or after the person presses `${testId}-show-all`. The button reads \"Show all profiles ({count})\" (`fleet.dispatch.profilesShowAll`, `count` = the number of unused suggestions) and, once pressed, \"Hide profiles\" (`fleet.dispatch.profilesHideAll`); pressing it again hides the block. The button is not rendered when there are no unused suggestions or while the draft is non-empty.\n  - `disabled?: boolean`: disables the draft input, the add button, chip removal, suggestion buttons and the show-all button.\n- New i18n keys `fleet.dispatch.profilesShowAll`, `profilesHideAll`, `profilesRecommended` (\"Recommended for this project\"); `profilesHint` becomes \"Later profiles override earlier ones. Type to search, or show all profiles.\" (zh \"后面的配置覆盖前面的。输入以搜索，或显示全部配置。\").\n\nUpdate both locales; US-014 owns useProjectDispatchDefaults rather than this story. Add cases to tests/composables/useFleetDispatchOptions.spec.ts and tests/components/fleet-token-list-input.spec.ts; the existing suggestion assertions (with none of the new props) are unchanged. US-013 consumes US-001's `RunnerSummaryDto.profileDescriptions` through `FleetRunnerSummary` and `useFleetDispatchOptions`. Render runner-written descriptions as plain text.\n\n**Scope** — In: optional web summary map, first-runner aggregation, three opt-in token props and bilingual copy. Out: defaults composable and dispatch-page prefill (US-014), settings card (US-015). The schedule dialog's profile chain input (`ScheduleEditDialog.vue`) gets no descriptions, collapsing or recommended default. Preserve ThreadHandoffDialog's existing caller behavior as well. Repo-level profiles (`.nax/profiles/` inside the repo) are not listed or described; only machine profiles are.\n\n**Interface** — `profileDescriptions?: Record<string, string>`; `descriptions?: Record<string, string>`; `collapsible?: boolean`; `disabled?: boolean`.",
+      "acceptanceCriteria": [
+        "[unit] useFleetDispatchOptions with runners [{ profileDescriptions: { a: \"First\" } }, { profileDescriptions: { a: \"Second\", b: \"Bee\" } }] gives profileDescriptions equal to { a: \"First\", b: \"Bee\" }.",
+        "[unit] useFleetDispatchOptions with a runner that has no profileDescriptions gives profileDescriptions equal to {}.",
+        "[unit] FleetTokenListInput with descriptions: { native: \"Native Opus\" } renders the native suggestion with the text \"Native Opus\".",
+        "[unit] FleetTokenListInput with groupByPrefix, suggestions native-a and native-b, and descriptions: { \"native-a\": \"Alpha\" } renders the native-a suggestion with the text \"Alpha\".",
+        "[unit] FleetTokenListInput with modelValue: [\"native\"] and descriptions: { native: \"Native Opus\" } renders the chosen chip with title \"Native Opus\".",
+        "[unit] FleetTokenListInput with collapsible, three unused suggestions and an empty draft renders no ${testId}-suggestions block.",
+        "[unit] That input renders a ${testId}-show-all button reading \"Show all profiles (3)\".",
+        "[unit] That input renders the suggestions block after ${testId}-show-all is pressed.",
+        "[unit] That input hides the suggestions block after ${testId}-show-all is pressed a second time.",
+        "[unit] FleetTokenListInput with collapsible renders the matching suggestions when the draft is \"nat\", without pressing show-all.",
+        "[unit] FleetTokenListInput with collapsible and no unused suggestions renders no ${testId}-show-all button.",
+        "[unit] FleetTokenListInput without collapsible and with an empty draft renders the suggestions block.",
+        "[unit] FleetTokenListInput with disabled renders ${testId}-input and ${testId}-add disabled."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "profiles",
+        "component",
+        "i18n"
+      ],
+      "dependencies": [
+        "US-001"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "Additive typed aggregation and opt-in shared control behavior use established patterns; test both layouts, toggles and disabled controls while retaining existing no-prop caller behavior.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/lib/fleet-dispatch.ts",
+        "apps/web/components/fleet/ScheduleEditDialog.vue",
+        "apps/web/components/fleet/FleetTokenListInput.vue",
+        "apps/web/composables/useFleetDispatchOptions.ts",
+        "apps/web/lib/fleet-types.ts"
+      ],
+      "suggestedCriteria": [
+        "FleetTokenListInput with disabled emits no update:modelValue from chip removal, suggestion selection or Enter.",
+        "FleetTokenListInput with disabled renders chip removal, suggestion buttons and show-all disabled.",
+        "FleetTokenListInput with collapsible and a non-empty draft renders no show-all button.",
+        "FleetTokenListInput shows Hide profiles after show-all is pressed with an empty draft."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/lib/fleet-types.ts",
+          "reason": "`FleetRunnerSummary` gains `profileDescriptions?`."
+        },
+        {
+          "path": "apps/web/composables/useFleetDispatchOptions.ts",
+          "reason": "gains `profileDescriptions`."
+        },
+        {
+          "path": "apps/web/tests/composables/useFleetDispatchOptions.spec.ts",
+          "reason": "new `profileDescriptions` cases; existing assertions are unchanged."
+        },
+        {
+          "path": "apps/web/components/fleet/FleetTokenListInput.vue",
+          "reason": "gains `descriptions`, `collapsible` and `disabled`."
+        },
+        {
+          "path": "apps/web/tests/components/fleet-token-list-input.spec.ts",
+          "reason": "new cases for the three props; the existing suggestion assertions (with none of them) are unchanged."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "`profilesHint` and the new `profilesShowAll`, `profilesHideAll`, `profilesRecommended` keys."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "the same keys."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "cd9ce8c491622428d3d85201cc76b9457ab652ec"
+    },
+    {
+      "id": "US-014",
+      "title": "Profile chain on the Dispatch page",
+      "description": "**Goal** — Initialize the Dispatch profile chain from project recommendations unless a query or user selection already supplies it.\n\n**Motivation** — The profile chain shows every machine profile (about 70 on a real runner) as chips with no description and no recommended default.\n\n**Approach** — Project defaults composable:\n- New `composables/useProjectDispatchDefaults.ts` exports `useProjectDispatchDefaults(slug)` returning `{ recommendedProfiles, load }`: `load()` reads `GET /projects/${slug}` and sets `recommendedProfiles` to its `recommendedProfiles` when that is an array of strings, else `[]`. A failed read leaves `[]` and resolves.\n\nWeb: profile chain on the page (`apps/web/pages/[project]/fleet/dispatch.vue`)\n- The page imports `useProjectDispatchDefaults` explicitly (`import { useProjectDispatchDefaults } from '~/composables/useProjectDispatchDefaults'`).\n- The profile chain input gets `:descriptions=\"options.profileDescriptions.value\"` and `collapsible`.\n- In `onMounted`, after the repo preselect, the page awaits `defaults.load()`; then, when the query applied no `profiles`, the `profiles` field is still empty and the recommended chain is non-empty, it sets `profiles` to a copy of the chain.\n- While the chosen chain equals the recommended chain (same names, same order) and is non-empty, the page shows `fleet.dispatch.profilesRecommended` as `dispatch-profiles-recommended`.\n\nTest harnesses: `apps/web/tests/helpers/mount-sfc.ts` intercepts explicit imports through each suite's `alias` map, keyed by the exact import specifier. Neither new composable is a Nuxt auto-import there, so every suite that mounts `dispatch.vue` must alias them. Six suites mount `dispatch.vue`: `fleet-dispatch-page`, `fleet-dispatch-placement-runtime`, `fleet-dispatch-pr-page`, `fleet-dispatch-pr-submit`, `fleet-job-budget-gates` and `project-no-repos-empty-states` (all under `apps/web/tests/pages/`).\n- `~/composables/useProjectDispatchDefaults` maps to a module exporting `useProjectDispatchDefaults` that returns `{ recommendedProfiles: ref([]), load: async () => undefined }`.\n- Each suite's `useFleetDispatchOptions` stub gains `profileDescriptions: ref({})`.\n\nKeep US-012's picker/spec aliases and all existing suite assertions. Create tests/composables/useProjectDispatchDefaults.spec.ts and tests/pages/fleet-dispatch-profiles.spec.ts. US-014 consumes US-013's `profileDescriptions` and token-input props through the page, and US-003's `ProjectResponseDto.recommendedProfiles` through `useProjectDispatchDefaults` (`GET /projects/:slug`).\n\n**Scope** — In: no-toast project defaults read, page recommendation initialization/note, token props and six harness extensions. Out: settings save (US-015), runner-description aggregation/control internals (US-013), API persistence (US-003). The schedule dialog's profile chain input (`ScheduleEditDialog.vue`) gets no descriptions, collapsing or recommended default. The recommended chain is not checked against the profiles runners report; a name no runner has is kept and shown like any typed name.\n\n**Interface** — `useProjectDispatchDefaults(slug)` returning `{ recommendedProfiles, load }`; `import { useProjectDispatchDefaults } from '~/composables/useProjectDispatchDefaults'`.",
+      "acceptanceCriteria": [
+        "[unit] useProjectDispatchDefaults(\"web\").load() with GET /projects/web answering recommendedProfiles: [\"native\"] sets recommendedProfiles to [\"native\"].",
+        "[unit] useProjectDispatchDefaults(\"web\").load() with a rejected read resolves with recommendedProfiles equal to [].",
+        "[unit] The dispatch page with recommended chain [\"native\", \"codex\"] and no query sets the profiles field to [\"native\", \"codex\"] after mount.",
+        "[unit] The dispatch page with recommended chain [\"native\"] and query profiles=codex sets profiles to [\"codex\"].",
+        "[unit] The dispatch page with an empty recommended chain leaves profiles empty.",
+        "[unit] The dispatch page renders dispatch-profiles-recommended while profiles equals the non-empty recommended chain (the same names in the same order).",
+        "[unit] The dispatch page renders no dispatch-profiles-recommended after profiles changes to [\"other\"].",
+        "[unit] The dispatch page passes collapsible to the dispatch-profiles token input.",
+        "[unit] The dispatch page passes the options' profileDescriptions to the dispatch-profiles token input."
+      ],
+      "tags": [
+        "web",
+        "fleet",
+        "dispatch",
+        "profiles",
+        "composable"
+      ],
+      "dependencies": [
+        "US-003",
+        "US-012",
+        "US-013"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "tdd-simple",
+        "reasoning": "A small project-read composable and existing onMounted/form code supply the behavior; deferred-promise and mounted-page tests cover empty/error defaults, query precedence and ordered-chain equality without a new state-management abstraction.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/pages/[project]/fleet/dispatch.vue",
+        "apps/web/tests/helpers/mount-sfc.ts",
+        "apps/web/composables/useFleetDispatchOptions.ts",
+        "apps/web/tests/pages/fleet-dispatch-page.spec.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/composables/useProjectDispatchDefaults.ts",
+        "apps/web/tests/composables/useProjectDispatchDefaults.spec.ts",
+        "apps/web/tests/pages/fleet-dispatch-profiles.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "useProjectDispatchDefaults.load resolves to an empty chain when recommendedProfiles is not an array entirely of strings.",
+        "The dispatch page does not overwrite profiles entered while defaults.load is pending.",
+        "The dispatch page renders no recommended note for the same names in a different order or for an empty chain.",
+        "useProjectDispatchDefaults.load emits no toast on failure."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/fleet/dispatch.vue",
+          "reason": "passes the new props; prefills the recommended chain; the recommended note."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-dispatch-page.spec.ts",
+          "reason": "its `alias` map gains the useProjectDispatchDefaults composable stub described under Test harnesses and its `useFleetDispatchOptions` stub gains `profileDescriptions`; existing assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-dispatch-placement-runtime.spec.ts",
+          "reason": "its `alias` map gains the useProjectDispatchDefaults composable stub and its `useFleetDispatchOptions` stub gains `profileDescriptions: ref({})`; assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-dispatch-pr-page.spec.ts",
+          "reason": "its `alias` map gains the useProjectDispatchDefaults composable stub and its `useFleetDispatchOptions` stub gains `profileDescriptions: ref({})`; assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-dispatch-pr-submit.spec.ts",
+          "reason": "its `alias` map gains the useProjectDispatchDefaults composable stub and its `useFleetDispatchOptions` stub gains `profileDescriptions: ref({})`; assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/fleet-job-budget-gates.spec.ts",
+          "reason": "its dispatch-page `alias` map gains the useProjectDispatchDefaults composable stub and its `useFleetDispatchOptions` stub gains `profileDescriptions: ref({})`; assertions are unchanged."
+        },
+        {
+          "path": "apps/web/tests/pages/project-no-repos-empty-states.spec.ts",
+          "reason": "its dispatch-page `alias` map gains the useProjectDispatchDefaults composable stub and its `useFleetDispatchOptions` stub gains `profileDescriptions: ref({})`; assertions are unchanged."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "f35e0a8670e524052a0742828020b8d234e31b2b"
+    },
+    {
+      "id": "US-015",
+      "title": "Recommended chain on the Settings page",
+      "description": "**Goal** — Let authorized project users edit Dispatch recommendations while accurately distinguishing saved and approval-pending updates.\n\n**Motivation** — The profile chain shows every machine profile (about 70 on a real runner) as chips with no description and no recommended default.\n\n**Approach** — Web: settings card (`apps/web`)\n- New `components/SettingsDispatchCard.vue`, prop `project: { slug: string; recommendedProfiles?: string[] }`, emits `saved`. It loads runner profiles with `useFleetDispatchOptions(slug).load()` and shows a `FleetTokenListInput` (`settings-dispatch-profiles`, imported explicitly from `~/components/fleet/FleetTokenListInput.vue`) with `suggestions` (`profileOptions`), `descriptions` (`profileDescriptions`) and `collapsible`, holding a local copy of `project.recommendedProfiles ?? []` that re-syncs when the `project` prop changes.\n- Save (`settings-dispatch-save`) sends `PATCH /projects/${slug}` with `{ recommendedProfiles: <chain> }`. A saved project toasts `projects.settings.updated` and emits `saved`. An `ApprovalRequestSummary` (`pendingApproval(result, 'project.update')`) shows `projects.settings.dispatch.pending` with the request id as `settings-dispatch-pending` and emits nothing. An error toasts `extractApiError(err)`.\n- Without `project.update` (from `useProjectPermissions`) the token input gets `disabled` and Save is disabled.\n- A failed runner load leaves suggestions empty; typing names still works.\n- `pages/[project]/settings.vue` imports the card explicitly (`import SettingsDispatchCard from '~/components/SettingsDispatchCard.vue'`, like `SettingsWebCard`) and mounts it after `SettingsWebCard`, under the same `v-if=\"projectData\"`, refreshing the project on `saved`. `ProjectDetails` gains `recommendedProfiles?: string[]`.\n- New i18n keys under `projects.settings.dispatch`: `title` (\"Dispatch defaults\"), `description` (\"The profile chain the Dispatch form starts with.\"), `save` (\"Save\"), `pending` (\"Waiting for approval (request {id}).\"), each in en and zh.\n\n`settingsPageCardsStub` in `apps/web/tests/helpers/fleet-harness.ts` gains a `~/components/SettingsDispatchCard.vue` stub, so the settings-page suites that spread it never mount the real card. Create tests/components/settings-dispatch-card.spec.ts and tests/pages/settings-dispatch-card-mount.spec.ts. US-015 consumes US-003's `recommendedProfiles` on `PATCH /projects/:slug` and US-013's `FleetTokenListInput` props. Settings save waits for approval: `settings-dispatch-pending` names the request; the stored chain is unchanged.\n\n**Scope** — In: settings card, local chain editing, runner options/descriptions, permission-disabled controls, PATCH/pending/error handling, page mount/refresh, shared stub and bilingual copy. Out: API persistence/approval implementation (US-003), dispatch startup defaults (US-014), shared input implementation (US-013). The recommended chain is not checked against the profiles runners report; a name no runner has is kept and shown like any typed name.\n\n**Interface** — `project: { slug: string; recommendedProfiles?: string[] }`; emits `saved`; `pendingApproval(result, 'project.update')`; `import SettingsDispatchCard from '~/components/SettingsDispatchCard.vue'`.",
+      "acceptanceCriteria": [
+        "[unit] SettingsDispatchCard with project.recommendedProfiles: [\"native\"] renders settings-dispatch-profiles with modelValue [\"native\"].",
+        "[unit] SettingsDispatchCard passes the loaded runners' profile names as suggestions to settings-dispatch-profiles.",
+        "[unit] SettingsDispatchCard passes the loaded runners' profileDescriptions as descriptions to settings-dispatch-profiles.",
+        "[unit] Pressing settings-dispatch-save after the chain becomes [\"native\", \"codex\"] sends PATCH /projects/web with body { recommendedProfiles: [\"native\", \"codex\"] }.",
+        "[unit] A save answered with a project toasts \"Project updated successfully\".",
+        "[unit] A save answered with a project emits saved.",
+        "[unit] A save answered with an ApprovalRequestSummary for project.update with id apr-1 renders settings-dispatch-pending naming apr-1.",
+        "[unit] A save answered with that ApprovalRequestSummary emits no saved.",
+        "[unit] A save that rejects toasts the extractApiError message.",
+        "[unit] Without project.update, settings-dispatch-save is disabled.",
+        "[unit] Without project.update, settings-dispatch-profiles receives disabled: true.",
+        "[unit] A failed runner load passes empty suggestions to settings-dispatch-profiles.",
+        "[unit] When the project prop changes to one with recommendedProfiles: [\"codex\"], settings-dispatch-profiles shows [\"codex\"].",
+        "[unit] The settings page with project data, mounted with the SettingsDispatchCard module aliased to a stub, renders the stub with that project, preserving the existing SettingsWebCard mount with the same project data.",
+        "[unit] That settings page refreshes the project when the stub emits saved."
+      ],
+      "tags": [
+        "web",
+        "projects",
+        "settings",
+        "profiles",
+        "permissions",
+        "approvals"
+      ],
+      "dependencies": [
+        "US-003",
+        "US-013"
+      ],
+      "status": "passed",
+      "passes": true,
+      "attempts": 0,
+      "escalations": [],
+      "routing": {
+        "complexity": "medium",
+        "testStrategy": "three-session-tdd",
+        "reasoning": "The new card composes existing token/options components and the settings page's proven pendingApproval pattern; project.update permission checks and pending-versus-saved semantics require strict security TDD, including the saved-to-refresh page event.",
+        "initialComplexity": "medium",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
+      },
+      "contextFiles": [
+        "apps/web/components/SettingsWebCard.vue",
+        "apps/web/lib/approval-requests.ts",
+        "apps/web/composables/usePermissions.ts",
+        "apps/web/pages/[project]/settings.vue",
+        "apps/web/tests/helpers/fleet-harness.ts"
+      ],
+      "expectedFiles": [
+        "apps/web/components/SettingsDispatchCard.vue",
+        "apps/web/tests/components/settings-dispatch-card.spec.ts",
+        "apps/web/tests/pages/settings-dispatch-card-mount.spec.ts"
+      ],
+      "suggestedCriteria": [
+        "SettingsDispatchCard shows no success toast when the save returns an ApprovalRequestSummary.",
+        "SettingsDispatchCard permits typed profile names after runner options fail to load.",
+        "SettingsDispatchCard does not mutate the project prop's recommendedProfiles array while editing its local chain."
+      ],
+      "modifiedFiles": [
+        {
+          "path": "apps/web/pages/[project]/settings.vue",
+          "reason": "imports and mounts `SettingsDispatchCard`; `ProjectDetails` gains `recommendedProfiles?`."
+        },
+        {
+          "path": "apps/web/tests/helpers/fleet-harness.ts",
+          "reason": "`settingsPageCardsStub` gains a stub for the SettingsDispatchCard component module, so settings-page suites that spread it never mount the real card."
+        },
+        {
+          "path": "apps/web/i18n/locales/en.json",
+          "reason": "adds `projects.settings.dispatch.*`."
+        },
+        {
+          "path": "apps/web/i18n/locales/zh.json",
+          "reason": "adds `projects.settings.dispatch.*`."
+        }
+      ],
+      "workdir": "apps/web",
+      "workdirSource": "stated",
+      "priorErrors": [],
+      "priorFailures": [],
+      "storyPoints": 1,
+      "storyGitRef": "9f39284dae90e4347a1fd166e1cabdee28c952d8"
+    }
+  ],
+  "analysis": "Goal and completion: finish part B of #611 (R4-8/R4-9), building on ticket-spec-step/#621 without changing its ticket-side next-step decisions. A Plan can discover pushed spec paths at its selected repo/ref or accept a typed path; a single repo is selected automatically; ticket suggestions require typing; machine profile descriptions and an ordered project recommendation make the profile chain understandable; labels use ordinary language. Completion includes API/runner/web behavior, the explicit failure cases, persisted defaults, generated API contracts, and regression-safe existing consumers. The binding decomposition is exactly US-001..US-015 with the specified workdirs/dependencies, including US-001's protocol-package edit despite its required apps/api workdir.\n\nDiscovery and architecture: codebase-memory MCP and package-documentation MCP are not exposed in this session; discovery therefore used direct repository reads/searches, not an index. This is an enhancement, not greenfield. The supplied detection of Next.js for web is incorrect: apps/web/nuxt.config.ts:1 and :24 configure Nuxt; apps/web/pages/[project]/fleet/dispatch.vue:1 is a Vue SFC using vee-validate and zod (:3-4). API is Nest/Fastify, Prisma/Postgres, Vitest; runner is Bun-only ESM with bun:test; web uses Nuxt composables, useApi, Jest/mount-sfc, and Playwright. Keep business rules/API validation in API and do not introduce a generated web client. App-local source-of-truth guidance is .nax/mono/apps/{api,runner,web}/context.md. Nathapp docs tools are unavailable here; implementation agents should consult the capability catalog and available package docs before introducing Nest patterns. No implementation, generation or runtime tests were performed during this drafting pass.\n\nProfile contract and propagation (US-001/002/013): packages/fleet-protocol/src/index.ts:40 defines ProfileNeeds with protocol/providers/sandbox and optional interaction, but no description. apps/api/src/fleet/common/capabilities-core.ts:49 builds a new parsed profile and :186 begins whole-report validation, including the 65,536-byte cap; unknown keys currently disappear. Add an optional description without a version bump, validate JavaScript UTF-16 length 1..200 and reject lone high/low surrogates before Postgres jsonb sees them; distinguish omitted description from an own key holding undefined. Preserve all other report parsing. apps/api/src/fleet/runners/dto/runner-summary.dto.ts:12 extracts names from stored capabilities, :48 defines the project-safe summary, and :90 constructs it. Add a separately revalidated profileDescriptions map, including {} on missing/malformed stored input; never expose arbitrary stored fields. apps/api/src/fleet/dashboard/credential-board.ts:60 currently returns the full needs object (:68), so project description metadata would leak into the unchanged board contract unless profileCell explicitly copies only protocol/providers/sandbox/optional interaction. Placement consumes ProfileNeeds at apps/api/src/fleet/jobs/placement-rules.ts:105; descriptions are metadata, not placement constraints. Runner scanProfiles at apps/runner/src/capabilities/nax-probe.ts:294 validates names, skips reserved overlays through listProfileNames (:101), resolves four profiles concurrently, and retains only good profiles. resolveProfile (:313) returns early on resolution/requirements/provider-count failures and constructs needs at :321. Read descriptions only after those checks, using the existing injected naxHome, without altering warnings, profile selection or boundReport (:149). Profiles are local machine JSON, not repo profiles; nax strips unknown top-level keys so read the file directly. The description helper must never throw and must normalize whitespace, replace lone surrogates, and truncate without splitting pairs. Static configuration is intentionally unchanged. The runner's 64 KiB bound includes description bytes automatically. Web options currently aggregate names and labels only (apps/web/composables/useFleetDispatchOptions.ts:35-36); merge descriptions in runner order without sorting the runners or overwriting the first description. FleetRunnerSummary's new web map is optional for old APIs.\n\nProject persistence and approval (US-003/014/015): Project already has threadPrKodaLink at apps/api/prisma/schema.prisma:239. The repository mapper at apps/api/src/projects/prisma-project.repository.ts:16-37 must copy recommendedProfiles; updateBySlug (:84-90) already forwards a partial domain object directly to Prisma, so retain its generic write semantics. ProjectsService's update object near apps/api/src/projects/projects.service.ts:207 must explicitly pass the new field. UpdateProjectDto uses ValidateIf(value !== undefined) to refuse null on threadPrKodaLink at apps/api/src/projects/dto/update-project.dto.ts:157-160; use that omission-vs-null pattern, not IsOptional, for recommendedProfiles. Validate array/string/name/length/reserved-prefix/uniqueness/max-8 before writes. No runner-existence check is wanted. apps/api/src/projects/projects.controller.ts:120-144 already guards project.update, marks the route approval-gated/redeemable, parses UpdateProjectDto with parseBody, and sends the same parsed patch to the route gate. Extend the DTO and service rather than adding a parallel settings endpoint or bypassing approval. Response mapping uses the same fallback style as threadPrKodaLink (apps/api/src/projects/dto/project-response.dto.ts:136), but the chain fallback is []. Hand-author only 20270115090000_project_recommended_profiles/migration.sql with the specified ALTER TABLE, then run db:generate; do not run migrate dev. Deploy the additive column before code using the regenerated Prisma client: default [] backfills old projects, and the current client selects all Project scalar columns even for old fixture flows. Specifically extend later-migration applications in test/integration/permissions/role-bindings-migration.integration.spec.ts, test/integration/fleet/thread-modes-migration.integration.spec.ts, and test/integration/fleet/assistant-action-request.repository.integration.spec.ts. The need is demonstrated by apps/api/test/integration/fleet/thread-modes-migration.integration.spec.ts:14-20, which already applies later web/thread-link columns for seedFleetBase. Keep their original assertions intact.\n\nForge spec discovery (US-004..007/009): ForgeTreeEntry is the existing blob/tree shape (apps/api/src/fleet/git-broker/forge-tree.ts:2). dispatch-input.ts:12-17 supplies FEATURE_RE, GIT_REF_RE and the reserved profile prefix; checkPlanFrom (:23-26) bounds paths to 512 and rejects absolute/option-like, backslash, NUL and empty/dot traversal segments. selectSpecFiles must be a separate pure allowlist for direct .nax/features/<valid-feature>/spec.md and .nax/specs/<name>.md blobs, not an expansion of editable config paths; sort groups before limiting to 200 and report truncation. apps/api/src/fleet/repo-config/fleet-repo-files.reader.ts:16 currently exposes list/read, toNaxEntries (:25) filters allowlisted editable config, and forgeCall (:47-57) maps provider_error/provider_unreachable to 502 and access/ref failures to 409. Add listSpecs to every implementation, router and reader double; keep config list/read behavior and config path allowlisting unchanged. GitHub's private token helper at apps/api/src/fleet/repo-config/github-fleet-repo-files.reader.ts:12 refuses a null installation; list (:17-25) resolves branch head, recursively reads the .nax subtree, prefixes .nax/, and currently refuses truncation. listSpecs shares that helper and tree mechanism but permits truncated results. GitLab's apps/api/src/fleet/repo-config/gitlab-fleet-repo-files.reader.ts:15-20 already wraps reads in forgeCall and credentials.call(repo, 'read', ...); listSpecs must use one such credential call, pin both listings to the resolved head, and OR both provider flags with selection truncation. GitLabAccessChecker has only the HTTP dependency today (:31); listTree at apps/api/src/fleet/git-broker/gitlab-access-checker.ts:232-255 rechecks the host for every page, requests recursive pages of 100, discards malformed tree entries and refuses after ten full pages. Add listTreeBounded without weakening listTree; at 10/30 pages the new method warns with path/bound and returns partial data. Preserve no-redirect/timeout HTTP and SSRF host checks; no token may be logged. The checker needs an appropriate existing-style warning logger, not credential-bearing diagnostic data. ConfigJobsService.listFiles (:45) delegates after repoIn, and repoIn (:133-137) checks project identity. listSpecs resolves that repo first, defaults omitted/blank refs, rejects all non-strings (including arrays/null) and bad GIT_REF_RE strings before any forge read. ProjectRepoConfigController at apps/api/src/fleet/repo-config/project-repo-config.controller.ts:22-40 demonstrates the route base and ordered ProjectMembershipGuard, RequiresGuard pair; specs needs fleet.job.dispatch rather than fleet.repo.config.read. Return JsonResponse.Ok with documented SpecFileListDto/nullable feature. Unknown branch stays 409, missing subtree stays empty 200, forge faults stay 502. No cache or extra rate limiter is introduced.\n\nDispatch initialization, shared controls and races (US-008..014): apps/web/pages/[project]/fleet/dispatch.vue:32-51 awaits options.load, applies query fields, and derives the prefilled notice; insert one-repo selection after query application, before defaults.load introduces another await. Track whether repoId/profiles were actually applied; automatic repo selection must not create a notice, an explicit profiles query must not be overwritten, and late recommendations must not overwrite user input. The form is initialized at :65-70, command options are translated at :88-93, the PLAN path is an Input at :215-225, ticket picker/hint are :229-243, and the profile input is :246-261. Preserve query-prefill, review/fix, submission, placement, budget/permission/empty-state paths and their existing tests. Implement explicit imports for both new composables and picker. Watches must use getters on values, reset stale files and invalidate requests immediately on command/repo/ref change, debounce a single 500 ms timer, and clear it on unmount. Never fetch specs for non-PLAN or empty repo. The current feature's spec is selected only when planFrom is empty, even when feature arrives after files; selecting a feature spec fills an empty feature but never overwrites one. Existing typed paths survive refresh/ref errors. useDispatchSpecs must synchronously clear earlier results/truncation, be latest-wins for both successes/errors and reset, suppress toasts, and use apiPath query encoding. DispatchSpecPicker must not inherit injected wrapper attributes: route id/aria props explicitly to the main control, and use <id>-other for the secondary input. FleetNativeSelect's props/emits are in apps/web/components/fleet/NativeSelect.vue:30-39; its disabled empty placeholder is rendered at :10. Other path requires local state because empty modelValue alone cannot express that choice. TicketPicker at apps/web/components/fleet/TicketPicker.vue:20 loads once; :33-34 currently matches empty queries and :43-45 falls back to the first match on Enter. Only the computed match/hidden-count behavior changes; exact typed refs, linkability, max count and chosen chips stay intact. FleetTokenListInput at apps/web/components/fleet/FleetTokenListInput.vue:7-13 currently has five props and always renders unused suggestions (:45); add opt-in descriptions/collapsible/disabled, with both grouped/flat descriptions and chip titles, while retaining default behavior for ScheduleEditDialog.vue and ThreadHandoffDialog.vue. Disabled means every mutation control, not just text entry. New UI copy must be in both en/zh and untrusted description/path text must use interpolation, not HTML.\n\nSettings integration (US-015): apps/web/components/SettingsWebCard.vue:10-16 is the local card/permission/API pattern but its simple update method should not be copied blindly for approvals. Use pendingApproval(result, 'project.update') as the existing thread-link save does in apps/web/pages/[project]/settings.vue:128-146. ProjectDetails is defined at :72-86; refreshProject is :111 and SettingsWebCard is mounted at :195-199. Mount the explicitly imported SettingsDispatchCard after that card with v-if=projectData and saved -> refreshProject. Keep local chain copies and resync on project replacement; failed runner options must leave typing usable, successful save alone toasts/emits, and 202 pending must name the request without claiming a saved chain. Permission UI is not authorization: API remains the enforcement boundary.\n\nTest impact and migration verification: extend API capabilities.spec.ts, runners/dto/runner-summary.dto.spec.ts, dashboard/credential-board.spec.ts, projects DTO/service specs, gitlab-access-checker.spec.ts, fleet-repo-files.reader.spec.ts, fake-fleet-repo-files.reader.spec.ts and config-jobs.service.spec.ts, plus new pure spec-files.spec.ts. Preserve exact existing assertions except the specified new RunnerSummaryDto field: runners/dto/runner-summary.dto.spec.ts exact object gets profileDescriptions:{} and its sorted key list gains profileDescriptions; fleet/fleet-openapi.contract.spec.ts:118-119 likewise gains it before profiles. Add described-runner, recommended-chain happy/refused PATCH, and specs happy/400 endpoint cases to test/e2e/api-endpoint/endpoint.e2e.spec.ts. The specs case must live in the existing GitHub-spied describe, reuse mintInstallationToken/getBranchHead spies, add only getSubtree and restore the saved getBranchHead implementation afterwards. New fleet-repo-specs.integration.spec.ts should mirror the fake-forge harness at apps/api/test/integration/fleet/fleet-repo-config-api.integration.spec.ts:20-59 and exercise the real reader/guards/error mapping, not the empty E2E reader. Keep host DB gating via canRunDbTests; run database suites outside NAX_SANDBOXED=1 with scoped tests, serially because resets share the DB; skipped tests are not verification. Unit DI tests need no DB. Runner tests use real temp JSON files and FakeNaxCli rather than installed nax, and extend nax-probe.spec.ts without changing existing no-description assertions.\n\nWeb test harness risks: apps/web/tests/helpers/mount-sfc.ts:35-49 exposes exact-specifier alias modules; Nuxt auto-imports are explicitly enumerated at :146 onward. New composables are explicitly imported, so alias them rather than assuming globals will intercept them. Exactly six mounting suites need useDispatchSpecs and DispatchSpecPicker aliases in US-012, then defaults aliases and profileDescriptions:ref({}) in US-014: fleet-dispatch-page, fleet-dispatch-placement-runtime, fleet-dispatch-pr-page, fleet-dispatch-pr-submit, fleet-job-budget-gates and project-no-repos-empty-states under tests/pages. Last two currently lack alias maps. The picker stub must preserve props/testId/id for existing PLAN label pairing. Extend existing fleet-ticket-picker tests to type a query before expecting suggestions. Shared settingsPageCardsStub at apps/web/tests/helpers/fleet-harness.ts:241 must stub SettingsDispatchCard's explicit module import so unrelated settings suites do not mount it. New composable tests can mirror apps/web/tests/composables/useFleetDispatchOptions.spec.ts:12-28's injected useApi pattern; use deferred promises/fake timers for latest-wins/debounce and mounted control events for picker/disabled behavior. All specified new tests belong in expectedFiles. Do not modify generated acceptance tests.\n\nCompatibility, sequencing and generated artifacts: API description ingestion is additive and older APIs strip the optional key; older runners omit it, and older APIs omit the optional web map. Project [] defaults and response fallbacks support older fixtures/readers. US-004 and US-005 precede provider readers, then route, composable, picker and page; profile input parts and settings proceed along their explicit chains. US-008/012/014 share dispatch.vue and US-001/003/007 share generated artifacts; avoid overwriting sibling work in parallel and regenerate against the merged contract. Run root bun run generate after US-001, US-003 and US-007 to update committed openapi.json and apps/cli/src/generated outputs, never hand-edit generated clients. The API may import fleet-protocol with import type only; no runtime workspace import is allowed in the production image. No schedule redesign, PR picker, spec content preview, repo-profile enumeration or ticket workflow reimplementation is included. Security-sensitive route/approval/forge-token/host-guard work uses three-session-tdd; additive metadata, pure transformations, shared controls and standard Vue page wiring use tdd-simple. Existing adapters, repository methods and mount-sfc helpers make those bounded changes medium rather than architectural work; the standalone selector is simple.\n\nRefine-pass audit — spec AC enumeration and preservation: the source spec's 168 numbered assertions were checked individually against the corresponding story's array, preserving their ordinal order. Inventory: US-001 #1-13 (valid description, omission, empty rejection, 201 rejection, 200 preservation, number rejection, exported maximum, lone-high rejection, described-only map, malformed stored map, absent capabilities map, board exclusion, endpoint map); US-002 #1-11 (whitespace, ASCII truncation, surrogate-safe truncation, blank, lone-high repair, non-string, invalid JSON, missing file, probe description, omission, failed resolution); US-003 #1-12 (valid chain, nine entries, slash, reserved prefix, duplicate, null, clear, service forwarding, response ordering, response fallback, PATCH success, PATCH refusal); US-004 #1-10 (selected entries, non-truncated, tree rejection, nested path rejection, double-dot feature rejection, leading-hyphen feature rejection, backslash rejection, grouped sorting, capped length, truncation); US-005 #1-7 (bounded entries, truncation, request count, 404, short page, blocked host before HTTP, provider 500); US-006 #1-15 (GitHub branch call, subtree call, prefixed paths/ref, tolerated truncation, null subtree, absent installation, GitLab read credential, branch call, specs bound, features bound, features truncation, selected result/ref/order, specs truncation, provider router, empty fake); US-007 #1-15 (undefined ref, blank ref, trimmed ref, double-dot refusal, leading-hyphen refusal, array refusal, files endpoint, default ref endpoint, truncated endpoint, missing subtree endpoint, unknown branch endpoint, forge error endpoint, permission denial, bad ref endpoint, other-project repo); US-008 #1-11 (command labels, hint, PLAN validation, sole repo, multiple repos, no automatic prefill notice, query repo, empty-query suggestions, typed matches, empty-query hidden count, empty Enter); US-009 #1-11 (path/query, no query, pending status, pending files, success files, ready, truncation, failure status, failure files, latest wins, reset invalidation); US-010 #1-9 (feature option order/label, placeholder selection, Other option, model event, pick event, Other input, empty Other persistence, unlisted selection, retained unlisted input); US-011 #1-6 (failed no select, failed hint, empty hint, input id, select id, truncated hint); US-012 #1-11 (500 ms call, no early call, immediate reset, no RUN load, state props, feature/id props, model event, late feature fill, empty feature fill, existing feature retention, label association); US-013 #1-13 (first description wins, older API fallback, flat text, grouped text, chip title, initially collapsed, show-all count, expand, collapse, typed matches, no unused button, non-collapsible regression, disabled input/add); US-014 #1-9 (project read, failed read, default chain, query override, empty chain, matching note, changed-chain no note, collapse prop, description prop); US-015 #1-15 (local initial chain, options, descriptions, PATCH chain, success toast, saved emit, pending request id, pending no emit, error toast, disabled save, disabled input, load failure, prop resync, page mount/project, saved refresh). No original assertion, supplied input, output, exception condition or trailing qualifier was deleted. In particular retain the emoji pair/last-code-unit clause, JSON-escape lone-surrogate clause, after-files-loaded clause, before-any-tree-request clause, query-free prefill conditions and without-pressing-show-all clause.\n\nSemantic corrections discovered by direct source reads: apps/api/src/fleet/common/capabilities.ts:10-15 wraps CapabilityValidationError in ValidationAppException, and capabilities.spec.ts:59 tests that mapping. The spec's US-001 #3/#4/#6/#8 use parseCapabilities as shorthand for the core rejection path while naming the core exception; the revised ACs explicitly test parseCapabilitiesCore, the parser invoked by parseCapabilities, with exactly the same four inputs and CapabilityValidationError, rather than breaking HTTP error mapping. An added wrapper regression protects the existing public parseCapabilities boundary and reason. apps/web/components/fleet/NativeSelect.vue:10 gives its Choose a spec placeholder value an empty string, not the displayed label: US-010 #2 now asserts the selected placeholder with that actual value. US-006 call assertions explicitly include access/token arguments in their real positions, preserving the spec's branch/head/path/bound semantics. US-014's note assertion makes its non-empty ordered-chain condition explicit, avoiding an apparent contradiction with the empty-chain fallback.\n\nNegative-path audit, one or more original cases per story: US-001 invalid description; US-002 malformed/missing description files and failed resolution; US-003 invalid chain; US-004 disallowed entry; US-005 missing tree/blocked host/provider failure; US-006 absent installation/missing subtree; US-007 invalid ref/missing permission/foreign repo/forge failures; US-008 invalid PLAN path and empty-query Enter; US-009 rejected/stale requests; US-010 an unlisted existing path falls back to Other instead of being lost; US-011 failed or empty list; US-012 RUN refuses a spec fetch and an existing feature is not overwritten; US-013 absent older-API description map/no unused suggestions; US-014 rejected defaults read; US-015 refused save/permission/load failure. All 13 Failure Handling rows have matching acceptance assertions; their fuller combinations remain in the descriptions and optional suggested criteria. New mandatory regressions are limited to the public capability error wrapper, unchanged listTree refusal and retained typed planFrom. The config-reader truncation refusal and existing SettingsWebCard mount are additionally explicit qualifying regression anchors. These additions preserve all original criteria and leave each story at no more than 15 acceptance entries.\n\nContext/scope/dependency audit: US-001 now includes all three explicitly recommended context files (project runner controller, capabilities entry point, unchanged board DTO); its core parser and summary DTO fill the remaining two slots. Every other story retains all of its spec-recommended context files, no list exceeds five, and only US-011/US-012/US-006 read files created by transitive upstream dependencies. New outputs remain expectedFiles, never their own contextFiles. Every one of the 15 story IDs, workdirs and dependency arrays remains exactly the binding structure, including dependencies that could otherwise be relaxed. All 13 feature-level Out of Scope items were compared individually to the source and are retained verbatim; there are no story-local exclusion blocks to hoist. Generated OpenAPI/CLI work is explicitly in US-001/003/007 scope, not an excluded or extra story. Lighter routing reflects reused existing helpers rather than a new architectural abstraction; strict security isolation remains only for project approvals/permissions and credentialed or host-guarded forge work.",
+  "outOfScope": [
+    "The schedule dialog's profile chain input (`ScheduleEditDialog.vue`) gets no descriptions, collapsing or recommended default.",
+    "Profiles from a runner's static config file (`capabilities.profiles` in the runner config) carry no description.",
+    "Repo-level profiles (`.nax/profiles/` inside the repo) are not listed or described; only machine profiles are.",
+    "The credential board does not show profile descriptions.",
+    "The spec picker lists paths only; it never previews spec content.",
+    "REVIEW and FIX keep the typed PR number; no PR picker is added.",
+    "The Dispatch form does not choose its command from the ticket's state; the ticket page's next step (part A) already links with the right command.",
+    "A spec drafted in a thread but not pushed to a branch is not listed.",
+    "The E2E fake repo reader lists no specs; no web E2E covers the picker.",
+    "No new error code separates an unknown branch from an unreachable repo on the spec list route.",
+    "The recommended chain is not checked against the profiles runners report; a name no runner has is kept and shown like any typed name.",
+    "A truncated spec listing does not say which specs are missing, and it may leave out the \"Spec for this feature\" file; the person types the path.",
+    "US-007 only: the spec list route has no rate limit beyond the existing API defaults; it reads the forge once per call with no cache, like the nax-files route."
+  ],
+  "routingProfile": "native-codex-ds"
+}

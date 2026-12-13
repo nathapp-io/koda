@@ -623,6 +623,14 @@ describe('ProjectsService', () => {
       return project;
     };
 
+    it('AC-8 forwards the recommended profile chain to updateBySlug', async () => {
+      given({ recommendedProfiles: [] });
+
+      await service.update('web-project', { recommendedProfiles: ['native'] });
+
+      expect(patchedData().recommendedProfiles).toEqual(['native']);
+    });
+
     it('forwards the three web fields and answers with them', async () => {
       given({ webEnabled: true, webSearchBackend: 'tavily', webSearchBaseUrl: null });
 

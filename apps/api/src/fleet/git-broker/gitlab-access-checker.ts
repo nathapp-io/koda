@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { FleetHttpClient } from './fleet-http-client';
 import type { GitLabAccess } from './gitlab-repo-credentials';
 import { assertGitLabHostAllowed } from './gitlab-host';
@@ -28,6 +28,8 @@ const level = (v: unknown): number => {
  */
 @Injectable()
 export class GitLabAccessChecker {
+  private readonly logger = new Logger(GitLabAccessChecker.name);
+
   constructor(private readonly http: FleetHttpClient) {}
 
   /** The project url of an access: the api base plus the numeric project id. */
@@ -239,6 +241,34 @@ export class GitLabAccessChecker {
       if (res.body.length < GitLabAccessChecker.TREE_PAGE) return out;
     }
     throw new RepoCheckException('provider_error');
+  }
+
+  /** Lists a recursive subtree up to `maxPages`, returning partial entries at the bound. */
+  async listTreeBounded(
+    access: GitLabAccess,
+    path: string,
+    ref: string,
+    maxPages: number,
+  ): Promise<{ entries: ForgeTreeEntry[]; truncated: boolean }> {
+    const entries: ForgeTreeEntry[] = [];
+    for (let page = 1; page <= maxPages; page += 1) {
+      // Re-check the target before every page so a changed DNS answer cannot bypass the host guard.
+      await this.guard(access.target.apiBase);
+      const query = `path=${encodeURIComponent(path)}&ref=${encodeURIComponent(ref)}&recursive=true&per_page=${GitLabAccessChecker.TREE_PAGE}&page=${page}`;
+      const res = await this.http.request('GET', `${this.projectUrl(access)}/repository/tree?${query}`, { 'private-token': access.token });
+      if (res.status === 404) return { entries: [], truncated: false };
+      if (res.status !== 200 || !Array.isArray(res.body)) this.fail(res.status);
+      for (const raw of res.body) {
+        const entry = obj(raw);
+        if ((entry.type === 'blob' || entry.type === 'tree') && typeof entry.path === 'string' && typeof entry.id === 'string') {
+          entries.push({ path: entry.path, type: entry.type, sha: entry.id, size: null });
+        }
+      }
+      if (res.body.length < GitLabAccessChecker.TREE_PAGE) return { entries, truncated: false };
+    }
+
+    this.logger.warn(`GitLab tree listing for ${path} reached the ${maxPages}-page bound`);
+    return { entries, truncated: true };
   }
 
   /** Reads the complete recursive tree at a ref, bounded to 100 pages. */

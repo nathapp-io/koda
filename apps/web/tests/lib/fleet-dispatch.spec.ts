@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals'
 import { addToken, buildDispatchSchema, DISPATCH_DEFAULTS, dispatchPrefillFromQuery, filterSuggestions, groupSuggestionsByPrefix, prefillNotice, removeToken, toDispatchBody, type DispatchFormValues } from '~/lib/fleet-dispatch'
+import en from '../../i18n/locales/en.json'
 
 const t = (key: string): string => key
 const schema = buildDispatchSchema(t)
@@ -25,6 +26,15 @@ describe('buildDispatchSchema', () => {
   test('PLAN needs planFrom; RUN does not', () => {
     expect(messages(valid({ command: 'PLAN', planFrom: '  ' }))).toContain('fleet.dispatch.validation.planFromRequired')
     expect(messages(valid({ command: 'PLAN', planFrom: 'docs/spec.md' }))).toEqual([])
+  })
+
+  test('PLAN with an empty spec path reports the English validation message', () => {
+    const enSchema = buildDispatchSchema((key) => key === 'fleet.dispatch.validation.planFromRequired'
+      ? en.fleet.dispatch.validation.planFromRequired
+      : key)
+    const result = enSchema.safeParse(valid({ command: 'PLAN', planFrom: '' }))
+    expect(result.success).toBe(false)
+    if (!result.success) expect(result.error.issues.map(issue => issue.message)).toContain('Plan needs a spec path')
   })
 
   test('profiles: names, reserved prefix, duplicates, max 8', () => {

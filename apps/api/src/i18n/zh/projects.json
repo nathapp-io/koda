@@ -5,6 +5,9 @@
   "keyTaken": "该项目 key 已被使用",
   "slugInvalid": "项目 slug 只能包含小写字母、数字和连字符",
   "keyInvalid": "项目 key 必须为 2-6 个大写字母",
+  "recommendedProfileInvalid": "推荐配置名称格式无效，且不能以 koda-job- 开头",
+  "recommendedProfilesLimit": "项目最多可设置 8 个推荐配置",
+  "recommendedProfilesUnique": "推荐配置不能重复",
   "webSearchBaseUrlNeedsSearxng": {
     "-2": "搜索地址只能用于 searxng 搜索后端",
     "400": "搜索地址只能用于 searxng 搜索后端"

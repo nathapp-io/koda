@@ -45,6 +45,8 @@ describeDb('AssistantActionRequest committed migration (PG)', () => {
     await applyMigration(scratch.db, '20261210000300_thread_move');
     // And `ticketId`, which only the ticket-spec-step chat_thread_ticket migration adds (the client selects it).
     await applyMigration(scratch.db, '20270114090000_chat_thread_ticket');
+    // The generated Project model also selects recommendedProfiles, added after this migration chain.
+    await applyMigration(scratch.db, '20270115090000_project_recommended_profiles');
   }, 120_000);
   afterAll(async () => { await scratch?.drop(); });
 

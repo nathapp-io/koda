@@ -5,6 +5,7 @@ import type { ForgeFile, ForgeTreeEntry } from '../git-broker/forge-tree';
 import { RepoCheckException } from '../git-broker/repo-check.exception';
 import type { FleetRepoRef } from '../jobs/domain/fleet-job.domain';
 import { ForgeErrorException, NaxFileUnreadableException, RepoUnreachableException } from './repo-config.exceptions';
+import type { SpecFileList } from './spec-files';
 
 export const FLEET_REPO_FILES_READER = Symbol('FLEET_REPO_FILES_READER');
 
@@ -15,6 +16,7 @@ export interface NaxFileContent { path: string; blobSha: string; content: string
 /** Fleet S3 §4.1: reads a fleet repo's allowlisted `.nax/` files through the forge API; no caching (D468). */
 export interface FleetRepoFilesReader {
   list(repo: FleetRepoRef): Promise<NaxFileList>;
+  listSpecs(repo: FleetRepoRef, ref: string): Promise<SpecFileList>;
   /** `ref` is the commit the list call returned as baseSha. 404 when the file is absent at that ref. */
   read(repo: FleetRepoRef, path: string, ref: string): Promise<NaxFileContent>;
 }

@@ -35,6 +35,22 @@ describe('useFleetDispatchOptions', () => {
     expect(options.runnerName('deleted')).toBe('deleted')
   })
 
+  test('uses the first runner description for each profile and ignores missing maps', async () => {
+    const get = jest.fn(async (path: string) => path.endsWith('/repos')
+      ? page([])
+      : page([
+          { ...runner('n1', 'first', ['a'], []), profileDescriptions: { a: 'First' } },
+          { ...runner('n2', 'second', ['a', 'b'], []), profileDescriptions: { a: 'Second', b: 'Bee' } },
+          runner('n3', 'older', ['c'], []),
+          { ...runner('n4', 'special', ['constructor', 'toString'], []), profileDescriptions: { constructor: 'Constructor profile', toString: 'String profile' } },
+        ]))
+    g.useApi = () => ({ $api: { get } })
+    const { useFleetDispatchOptions } = await import(composablePath)
+    const options = useFleetDispatchOptions('web')
+    await options.load()
+    expect(options.profileDescriptions.value).toEqual({ a: 'First', b: 'Bee', constructor: 'Constructor profile', toString: 'String profile' })
+  })
+
   test('settles after a rejected load and keeps raw-id fallbacks', async () => {
     g.useApi = () => ({ $api: { get: jest.fn(async () => { throw new Error('offline') }) } })
     const { useFleetDispatchOptions } = await import(composablePath)

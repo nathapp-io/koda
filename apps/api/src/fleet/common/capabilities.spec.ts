@@ -1,5 +1,5 @@
 import { ValidationAppException } from '@nathapp/nestjs-common';
-import { CapabilityValidationError, parseCapabilitiesCore } from './capabilities-core';
+import { CapabilityValidationError, MAX_PROFILE_DESCRIPTION, parseCapabilitiesCore } from './capabilities-core';
 import { parseCapabilities } from './capabilities';
 
 const cred = (over: Record<string, unknown> = {}) => ({ providerId: 'deepseek', available: true, stored: { kind: 'api-key', expired: false }, ambient: false, ...over });
@@ -14,6 +14,35 @@ const valid = {
 };
 
 const TG_FAILED = { ok: false, plugin: 'telegram', code: 'TELEGRAM_NOT_CONFIGURED' };
+
+describe('parseCapabilities profile descriptions (US-001)', () => {
+  const report = (description?: unknown, include = true) => ({ ...valid, profiles: { native: { ...valid.profiles.native, ...(include ? { description } : {}) } } });
+
+  it('AC-1: keeps a valid profile description', () => expect(parseCapabilities(report('Native Opus, high effort')).profiles.native.description).toBe('Native Opus, high effort'));
+  it('AC-2: omits a missing profile description', () => expect(parseCapabilities(report(undefined, false)).profiles.native).not.toHaveProperty('description'));
+  it('AC-3: rejects an empty description', () => expect(() => parseCapabilitiesCore(report(''))).toThrow(CapabilityValidationError));
+  it('AC-4: rejects a 201-character description', () => expect(() => parseCapabilitiesCore(report('x'.repeat(201)))).toThrow(CapabilityValidationError));
+  it('AC-5: keeps a 200-character description unchanged', () => expect(parseCapabilities(report('x'.repeat(200))).profiles.native.description).toBe('x'.repeat(200)));
+  it('AC-6: rejects a non-string description', () => expect(() => parseCapabilitiesCore(report(42))).toThrow(CapabilityValidationError));
+  it('AC-7: exports the 200-character maximum', () => expect(MAX_PROFILE_DESCRIPTION).toBe(200));
+  it('AC-8: rejects a lone high surrogate', () => expect(() => parseCapabilitiesCore(report('a\ud83d'))).toThrow(CapabilityValidationError));
+  it("AC-14: maps invalid descriptions through fleet.capabilities", () => {
+    try { parseCapabilities(report('')); throw new Error('expected validation failure'); }
+    catch (error) { expect(error).toBeInstanceOf(ValidationAppException); expect((error as ValidationAppException).args).toMatchObject({ reason: 'profile native description' }); }
+  });
+  /**
+   * Branch review B2: `Runner.capabilities` is jsonb, and Postgres refuses `\u0000` in a jsonb value, so a
+   * NUL-bearing description would fail the enroll/sync write with a 500 instead of a controlled answer.
+   */
+  it('B2: rejects a description holding a NUL', () => expect(() => parseCapabilitiesCore(report('ok\u0000bad'))).toThrow(CapabilityValidationError));
+  it('B2: answers a NUL description as the profile description refusal, not a database error', () => {
+    try { parseCapabilities(report('ok\u0000bad')); throw new Error('expected validation failure'); }
+    catch (error) {
+      expect(error).toBeInstanceOf(ValidationAppException);
+      expect((error as ValidationAppException).args).toMatchObject({ reason: 'profile native description' });
+    }
+  });
+});
 
 describe('parseCapabilities', () => {
   it('accepts a valid report and returns a clean copy', () => {

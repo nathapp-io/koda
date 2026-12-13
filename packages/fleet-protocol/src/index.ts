@@ -38,6 +38,7 @@ export interface InteractionCheck {
 }
 
 export interface ProfileNeeds {
+  description?: string;
   protocol: NaxProtocol;
   providers: string[];
   sandbox: boolean;

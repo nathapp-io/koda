@@ -12,6 +12,7 @@ import type { Now } from '../time';
 import type { AcpAgentProbe } from './acp-agent-probe';
 import type { CapabilityProbe, ProbeResult } from './capability-probe';
 import { mapLimit } from './map-limit';
+import { readProfileDescription } from './profile-description';
 import { nativeModelsForProviders, readNativeModelConfig, tierProvidersFor } from '../thread/native-models';
 import {
   MAX_PROVIDERS_PER_PROFILE, parseAuthList, parseInteraction, parseRequirements, parseSandboxProbe, toProfileNeeds, unavailableCredential,
@@ -318,7 +319,8 @@ export class NaxCapabilityProbe implements CapabilityProbe {
     if (!requirements) return { name, error: 'NAX_OUTPUT_UNPARSEABLE' };
     if (requirements.providers.length > MAX_PROVIDERS_PER_PROFILE) return { name, error: 'TOO_MANY_PROVIDERS' };
     const interaction = parseInteraction(json.value);
-    const needs = toProfileNeeds(requirements, interaction?.check);
+    const description = await readProfileDescription(this.deps.naxHome, name);
+    const needs = { ...toProfileNeeds(requirements, interaction?.check), ...(description === undefined ? {} : { description }) };
     return interaction && !interaction.check.ok ? { name, needs, warning: interactionWarning(`profile ${name}`, interaction) } : { name, needs };
   }
 

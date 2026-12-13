@@ -35,6 +35,18 @@ describe('ProjectResponseDto.from — brief (US-001)', () => {
     expect(dto.brief).toBeNull();
   });
 
+  it('AC-9 maps the recommended profile chain onto the response', () => {
+    const dto = ProjectResponseDto.from({ ...project, recommendedProfiles: ['native', 'codex'] });
+
+    expect(dto.recommendedProfiles).toEqual(['native', 'codex']);
+  });
+
+  it('AC-10 defaults a missing recommended profile chain to an empty array', () => {
+    const dto = ProjectResponseDto.from(project);
+
+    expect(dto.recommendedProfiles).toEqual([]);
+  });
+
   it('keeps the sibling fields and never leaks the project secret', () => {
     const dto = ProjectResponseDto.from({ ...project, brief: 'abc' });
 

@@ -115,6 +115,12 @@ describe('buildCredentialBoard (S3 §4.4)', () => {
     expect(out.profiles[1].runners.a).toEqual({ present: true, needs: { protocol: 'native', providers: ['deepseek'], sandbox: false } });
   });
 
+  it('AC-12: excludes profile descriptions from credential-board needs', () => {
+    const runner = board({ capabilities: dashCaps({ profiles: { native: { protocol: 'native', providers: [], sandbox: false, description: 'Native Opus' } } }) });
+    const out = buildCredentialBoard([runner], DASH_NOW, 7);
+    expect(out.profiles.find((profile) => profile.name === 'native')?.runners.r1.needs).not.toHaveProperty('description');
+  });
+
   it('returns empty rows for no runners and does not mutate its input', () => {
     expect(buildCredentialBoard([], DASH_NOW, 7))
       .toEqual({ generatedAt: DASH_NOW.toISOString(), warnDays: 7, kodaKeys: [], runners: [], providers: [], profiles: [] });

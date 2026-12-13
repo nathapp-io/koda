@@ -59,7 +59,13 @@ export function credentialCell(cred: RunnerCredential | undefined, now: Date, wa
 
 function profileCell(caps: RunnerCapabilities, name: string, kodaProviders: ReadonlySet<string>): ProfileCell {
   if (!Object.prototype.hasOwnProperty.call(caps.profiles, name)) return { present: false };
-  const needs = caps.profiles[name];
+  const reported = caps.profiles[name];
+  const needs: ProfileNeeds = {
+    protocol: reported.protocol,
+    providers: reported.providers,
+    sandbox: reported.sandbox,
+    ...(reported.interaction !== undefined ? { interaction: reported.interaction } : {}),
+  };
   // C10 (branch review B3): the board only knows the active GLOBAL keys it was handed, and a global key
   // answers every scope, so those providers are exactly what a vault runner can be served without a
   // machine-local credential. A project or repo key is outside the board's scope; placement, which does

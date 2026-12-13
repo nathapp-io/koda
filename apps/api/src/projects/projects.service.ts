@@ -205,6 +205,7 @@ export class ProjectsService {
             webSearchBackend: updateProjectDto.webSearchBackend,
             webSearchBaseUrl,
             threadPrKodaLink: updateProjectDto.threadPrKodaLink,
+            recommendedProfiles: updateProjectDto.recommendedProfiles,
           });
         },
         (project) => ({ key: 'project.update', resourceType: 'project', resourceId: project.id, projectId: project.id, summary: fieldsSummary(updateProjectDto) }),

@@ -4,6 +4,7 @@ import { NotFoundAppException } from '@nathapp/nestjs-common';
 import { isAllowedNaxPath, naxPathGroup, type NaxPathGroup } from '../common/nax-config-paths';
 import type { FleetRepoRef } from '../jobs/domain/fleet-job.domain';
 import type { FleetRepoFilesReader, NaxFileContent, NaxFileList } from './fleet-repo-files.reader';
+import type { SpecFileList } from './spec-files';
 
 /** The SHA `git hash-object` prints, so the runner-side staleness check would agree with it. */
 const gitBlobSha = (content: string): string => {
@@ -38,6 +39,10 @@ export class FakeFleetRepoFilesReader implements FleetRepoFilesReader {
       .map(([path, content]) => ({ path, size: Buffer.byteLength(content, 'utf8'), blobSha: gitBlobSha(content), group: naxPathGroup(path) as NaxPathGroup }))
       .sort((a, b) => a.path.localeCompare(b.path));
     return { baseSha: state.headSha, defaultBranch: repo.defaultBranch, files };
+  }
+
+  async listSpecs(_repo: FleetRepoRef, ref: string): Promise<SpecFileList> {
+    return { ref, files: [], truncated: false };
   }
 
   async read(repo: FleetRepoRef, path: string, _ref: string): Promise<NaxFileContent> {

@@ -269,6 +269,11 @@ function mountDispatchPage(project: readonly string[]): Mounted {
   installPermissionsRuntime(get)
   return mountSfc(webFile('pages', '[project]', 'fleet', 'dispatch.vue'), {
     components: { ...uiStubs, FleetTicketPicker: inert('StubTicketPicker'), FleetTokenListInput: inert('StubTokenInput') },
+    alias: {
+      '~/components/fleet/DispatchSpecPicker.vue': { render: () => null },
+      '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: ref([]), status: ref('idle'), truncated: ref(false), load: async () => undefined, reset: () => undefined }) },
+      '~/composables/useProjectDispatchDefaults': { useProjectDispatchDefaults: () => ({ recommendedProfiles: ref([]), load: async () => undefined }) },
+    },
     globals: {
       ref, computed, watch, nextTick, onMounted, onBeforeUnmount,
       definePageMeta: () => undefined,
@@ -283,7 +288,7 @@ function mountDispatchPage(project: readonly string[]): Mounted {
       useFleetDispatchOptions: () => ({
         repos: ref([{ id: 'r1', owner: 'acme', name: 'app', defaultBranch: 'main' }]),
         runners: ref([{ id: 'r1', name: 'box-1' }]), moreRepos: ref(false), moreRunners: ref(false),
-        profileOptions: ref([]), labelOptions: ref([]), repoName: (id: string) => id, runnerName: (id: string | null) => id,
+        profileOptions: ref([]), profileDescriptions: ref({}), labelOptions: ref([]), repoName: (id: string) => id, runnerName: (id: string | null) => id,
         load: jest.fn(async () => undefined),
       }),
     },

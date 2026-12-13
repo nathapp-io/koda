@@ -6,6 +6,7 @@ import { pendingApproval } from '~/lib/approval-requests'
 import type { ApprovalRequestSummary } from '~/lib/approval-requests'
 import SettingsDangerZoneCard from '~/components/SettingsDangerZoneCard.vue'
 import SettingsWebCard from '~/components/SettingsWebCard.vue'
+import SettingsDispatchCard from '~/components/SettingsDispatchCard.vue'
 import SettingsMcpCard from '~/components/SettingsMcpCard.vue'
 import { settingsTab } from '~/lib/settings-tabs'
 import { mcpOAuthErrorKey, mcpOAuthOutcome, queryWithoutMcpOAuth } from '~/lib/mcp-oauth-callback'
@@ -83,6 +84,7 @@ interface ProjectDetails {
    * optional here for a payload from an older API, which reads as the column's own default (`true`).
    */
   threadPrKodaLink?: boolean
+  recommendedProfiles?: string[]
 }
 
 // Fetch existing VCS connection
@@ -193,6 +195,11 @@ async function onThreadPrKodaLinkChange(value: boolean): Promise<void> {
         </div>
 
         <SettingsWebCard
+          v-if="projectData"
+          :project="projectData"
+          @saved="refreshProject()"
+        />
+        <SettingsDispatchCard
           v-if="projectData"
           :project="projectData"
           @saved="refreshProject()"
