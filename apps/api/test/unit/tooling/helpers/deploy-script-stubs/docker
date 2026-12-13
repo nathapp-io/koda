@@ -169,6 +169,7 @@ if [[ "$joined" == *' port '* ]]; then
   case "$service" in
     api) echo "0.0.0.0:${API_PORT:-3100}" ;;
     web) echo "0.0.0.0:${WEB_PORT:-3101}" ;;
+    proxy) echo "${KODA_BIND_ADDR:-0.0.0.0}:${HTTPS_PORT:-443}" ;;
     *) exit 1 ;;
   esac
   exit 0

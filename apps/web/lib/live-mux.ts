@@ -15,6 +15,13 @@ export interface LiveMuxDeps {
 
 export interface LiveMux {
   createEventSource: (url: string) => EventSourceLike
+  /**
+   * #610: closes the physical connection now and holds off reconnecting until `resume`. Open virtual sources
+   * go back to connecting and get one `onerror`, so their stream clients resync on the next `@open`.
+   */
+  suspend: () => void
+  /** #610: undoes `suspend`, reconnecting the channels that still have an open virtual source. */
+  resume: () => void
 }
 
 type LiveListener = (ev: { data: string }) => void
@@ -57,6 +64,7 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
   let sources: readonly VirtualSourceState[] = []
   let physical: PhysicalSource | null = null
   let timer: unknown = null
+  let suspended = false
   /**
    * Joins that need a replacement connection even though the channel set does not change: key is the joining
    * virtual source, value the sources that must observe the reconnect first. Empty values are used when there is
@@ -175,7 +183,7 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
   }
 
   const schedule = (): void => {
-    if (timer !== null) return
+    if (suspended || timer !== null) return
     timer = deps.setTimer(() => {
       timer = null
       const currentChannels = channelsInUse()
@@ -212,7 +220,30 @@ export function createLiveMux(deps: LiveMuxDeps): LiveMux {
     return state
   }
 
+  const suspend = (): void => {
+    suspended = true
+    if (timer !== null) {
+      deps.clearTimer(timer)
+      timer = null
+    }
+    rejoinOwners.clear()
+    closePhysical()
+    for (const state of sources) {
+      if (state.readyState === EVENT_SOURCE_CLOSED) continue
+      state.readyState = 0
+      state.onerror?.({})
+    }
+  }
+
+  const resume = (): void => {
+    if (!suspended) return
+    suspended = false
+    if (channelsInUse().length > 0) schedule()
+  }
+
   return {
+    suspend,
+    resume,
     createEventSource: (url) => {
       const channel = muxChannelForUrl(url)
       // A URL with no channel is not a live stream: the caller gets a real EventSource, unchanged.

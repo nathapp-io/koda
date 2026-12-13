@@ -4,8 +4,8 @@ services:
   api:
     image: nathapp/koda-api:${KODA_VERSION:-latest}
     # Loopback only (review E/SEC-5): browsers reach the API through web, and a published API port lets
-    # clients skip the BFF and spoof x-client-ip from a private-range peer. Put a reverse proxy in front for
-    # remote runners, the CLI or MCP.
+    # clients skip the BFF and spoof x-client-ip from a private-range peer. Remote runners reach the runner
+    # protocol through `proxy` (/api/fleet/runner/); the CLI and MCP go through web like a browser.
     ports:
       - "127.0.0.1:${API_PORT:-3100}:3100"
     environment:
@@ -55,18 +55,47 @@ services:
 
   web:
     image: nathapp/koda-web:${KODA_VERSION:-latest}
-    ports:
-      - "${WEB_PORT:-3101}:3101"
+    # No published port (#610): browsers reach web only through `proxy`, over HTTPS with HTTP/2. Publishing it
+    # as well would let a browser skip the proxy and pick its own X-Forwarded-For, see NUXT_TRUSTED_PROXY_HOPS.
     environment:
       NUXT_API_INTERNAL_URL: http://api:3100
       PORT: 3101
-      # Number of reverse proxies in front of web. 0 (default) when browsers connect to web directly, as in this
-      # file; 1 when one proxy such as nginx sits in front (web then takes the client from the X-Forwarded-For entry
-      # that proxy appended). Set it to the exact number of proxies, and do not also publish web's port: a request that
-      # reaches web directly, or a count above the real one, lets a browser choose the address it is throttled as.
-      # NUXT_TRUSTED_PROXY_HOPS: 1
+      # Number of reverse proxies in front of web: 1, the `proxy` service below (web takes the client from the
+      # X-Forwarded-For entry that proxy appended). Add one for every further proxy in front of it, such as a
+      # load balancer, and never a count above the real one: that lets a browser choose the address it is
+      # throttled as.
+      NUXT_TRUSTED_PROXY_HOPS: ${NUXT_TRUSTED_PROXY_HOPS:-1}
+    healthcheck:
+      # The Nuxt build manifest, not /healthz: /healthz exists only from v0.5.0, and a rollback to an older image
+      # must still turn healthy, since proxy waits for it.
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3101/_nuxt/builds/latest.json"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     depends_on:
       api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  proxy:
+    # TLS + HTTP/2 entry point (#610). Plain HTTP/1.1 is not supported for the web UI: see README "HTTPS and
+    # HTTP/2". Put the certificate and key in ./certs (fullchain.pem, privkey.pem) before the first deploy.
+    image: nginx:${NGINX_TAG:-stable-alpine}
+    ports:
+      - "${KODA_BIND_ADDR:-0.0.0.0}:${HTTPS_PORT:-443}:443"
+      - "${KODA_BIND_ADDR:-0.0.0.0}:${HTTP_PORT:-80}:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    depends_on:
+      web:
         condition: service_healthy
     restart: unless-stopped
 

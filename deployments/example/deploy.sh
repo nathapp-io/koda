@@ -141,6 +141,14 @@ fi
 echo "==> Pre-deploy safety checks"
 docker compose "${COMPOSE_ARGS[@]}" config >/dev/null
 
+# #610: the proxy serves HTTPS only; it cannot start without a certificate and key.
+for tls_file in fullchain.pem privkey.pem; do
+  if [[ ! -s "$SCRIPT_DIR/certs/$tls_file" ]]; then
+    echo "❌ Missing $SCRIPT_DIR/certs/$tls_file: see README \"HTTPS and HTTP/2\" for a local or public certificate" >&2
+    exit 1
+  fi
+done
+
 if [[ "$RUN_BACKUP" -eq 1 ]]; then
   if [[ ! -x "$BACKUP_SCRIPT" ]]; then
     echo "❌ backup script missing or not executable: $BACKUP_SCRIPT"
@@ -167,7 +175,7 @@ docker compose "${COMPOSE_ARGS[@]}" run --rm \
 
 echo "==> Start services"
 # --wait returns once the healthchecks pass (review E/BUG-6: the curls below raced a starting container).
-docker compose "${COMPOSE_ARGS[@]}" up -d --wait api web
+docker compose "${COMPOSE_ARGS[@]}" up -d --wait api web proxy
 
 echo "==> Post-deploy health checks"
 # Ask Compose for the published ports instead of sourcing `.env`: an environment file Compose accepts may use
@@ -181,12 +189,22 @@ published_port() {
   fi
   printf '%s\n' "${published##*:}"
 }
-if ! api_port="$(published_port api 3100)" || ! web_port="$(published_port web 3101)"; then
-  echo "❌ Could not resolve the published ports of api and web from Compose" >&2
+# The proxy binds KODA_BIND_ADDR, which may be one specific address, so its whole published address is read:
+# the probe goes to that address, and to localhost only when it bound every interface.
+proxy_address="$(docker compose "${COMPOSE_ARGS[@]}" port proxy 443 2>/dev/null | head -n 1)" || proxy_address=''
+if ! api_port="$(published_port api 3100)" || [[ -z "$proxy_address" ]]; then
+  echo "❌ Could not resolve the published ports of api and proxy from Compose" >&2
   exit 1
 fi
+https_port="${proxy_address##*:}"
+https_host="${proxy_address%:*}"
+case "$https_host" in
+  ''|0.0.0.0|'[::]'|'::') https_host=localhost ;;
+esac
 curl -fsS "http://localhost:${api_port}/api/health" >/dev/null
-curl -fsS "http://localhost:${web_port}" >/dev/null
+# --insecure: the certificate names the public host, not the probed address. This checks that the proxy serves
+# the UI over TLS; the certificate files were checked before the deploy started.
+curl -fsS --insecure "https://${https_host}:${https_port}" >/dev/null
 
 echo "==> Status"
 docker compose "${COMPOSE_ARGS[@]}" ps

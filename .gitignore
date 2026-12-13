@@ -115,3 +115,4 @@ apps/**/.koda/
 .nax/tool-audit/
 **/.nax/cache/
 **/.nax/scratchpad/
+deployments/example/certs/

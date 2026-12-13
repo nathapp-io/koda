@@ -156,6 +156,60 @@ describe('useLiveMux (US-009): the per-tab singleton', () => {
   })
 })
 
+describe('useLiveMux (#610): follows the page lifecycle in a browser', () => {
+  afterEach(() => {
+    StubEventSource.instances = []
+    delete g.EventSource
+    delete g.window
+  })
+
+  /** The Jest environment is `node`: a minimal `window` that records and fires page lifecycle listeners. */
+  function installWindow() {
+    const listeners: Record<string, Array<(ev: { persisted?: boolean }) => void>> = {}
+    g.window = {
+      addEventListener: (type: string, listener: (ev: { persisted?: boolean }) => void) => {
+        listeners[type] = [...(listeners[type] ?? []), listener]
+      },
+    }
+    const fire = (type: string, ev: { persisted?: boolean }) => {
+      for (const listener of listeners[type] ?? []) listener(ev)
+    }
+    return { listeners, fire }
+  }
+
+  test('binds pagehide and pageshow once, however often the singleton is read', () => {
+    const w = installWindow()
+    const { useLiveMux } = freshLiveMuxModule()
+    useLiveMux()
+    useLiveMux()
+    expect(w.listeners.pagehide).toHaveLength(1)
+    expect(w.listeners.pageshow).toHaveLength(1)
+  })
+
+  test('pagehide closes the physical connection and a back/forward restore reopens it', async () => {
+    g.EventSource = StubEventSource
+    const w = installWindow()
+    const mux = freshLiveMuxModule().useLiveMux()
+    mux.createEventSource('/api/me/events')
+    await waitForTimer()
+    expect(StubEventSource.instances).toHaveLength(1)
+
+    w.fire('pagehide', { persisted: true })
+    expect(StubEventSource.instances[0]?.closed).toBe(true)
+
+    w.fire('pageshow', { persisted: true })
+    await waitForTimer()
+    expect(StubEventSource.instances.map((source) => source.url))
+      .toEqual(['/api/live?channel=me', '/api/live?channel=me'])
+  })
+
+  test('without a window (SSR) it binds nothing and throws nothing', () => {
+    delete g.window
+    const { useLiveMux } = freshLiveMuxModule()
+    expect(() => useLiveMux()).not.toThrow()
+  })
+})
+
 const THREE_CHANNELS = '/api/live?channel=me&channel=project%3Aweb&channel=thread%3Aweb%3Ath1'
 const TWO_CHANNELS = '/api/live?channel=me&channel=project%3Aweb'
 

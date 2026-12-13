@@ -9,8 +9,12 @@
  * Client-only in effect, never in construction: it is only reached from `onMounted`, and it resolves the global
  * `EventSource` each time it opens a physical source, so importing the module on the server costs nothing and an
  * environment without `EventSource` opens no connection instead of throwing.
+ *
+ * #610: in a browser the mux also follows the page lifecycle (`bindPageLifecycle`): `pagehide` closes the
+ * connection and a page restored from the back/forward cache reconnects.
  */
 import { createLiveMux, type LiveMux } from '~/lib/live-mux'
+import { bindPageLifecycle } from '~/lib/live-mux-page-lifecycle'
 import type { EventSourceLike } from '~/lib/project-event-stream'
 
 /** What a physical connection becomes when the environment has no `EventSource`: it never opens, never fails. */
@@ -28,7 +32,8 @@ let mux: LiveMux | null = null
 
 /** The tab's one multiplexer; the first call creates it, later calls return the same object. */
 export function useLiveMux(): LiveMux {
-  mux ??= createLiveMux({
+  if (mux) return mux
+  const created = createLiveMux({
     createEventSource: (url) => {
       // Resolved per open, not captured at module load: SSR has no EventSource and a test installs its stub late.
       if (typeof EventSource === 'undefined') return inertSource()
@@ -37,5 +42,9 @@ export function useLiveMux(): LiveMux {
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
   })
-  return mux
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    bindPageLifecycle(created, window)
+  }
+  mux = created
+  return created
 }

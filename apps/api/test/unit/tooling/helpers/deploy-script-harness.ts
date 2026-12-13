@@ -293,6 +293,13 @@ export interface RunOptions {
   backupsIsFile?: boolean;
   /** Rewrites the copied script under test before the run; see the module comment. */
   editScript?: (source: string) => string;
+  /**
+   * #610: whether the run directory holds placeholder `certs/fullchain.pem` and `certs/privkey.pem`. Defaults to
+   * true for `deploy.sh`, which refuses to start without them, and false for the other scripts, so their
+   * directory listings stay what they were. `false` on a deploy shows the refusal; `true` on a rollback shows it
+   * starting the proxy.
+   */
+  certs?: boolean;
 }
 
 /** The per-run directory, stubs and environment a script is executed with. */
@@ -330,6 +337,14 @@ function prepareHarness(script: DeployScriptName, opts: RunOptions): Harness {
   mkdirSync(dataDir, { recursive: true });
   mkdirSync(tmpDir, { recursive: true });
   opts.seedVolume?.(dataDir);
+
+  // #610: the proxy serves HTTPS only, and deploy.sh refuses to start without its certificate files. The
+  // stubs never read them, so placeholder contents are enough.
+  if (opts.certs ?? script === 'deploy.sh') {
+    mkdirSync(join(dir, 'certs'));
+    writeFileSync(join(dir, 'certs', 'fullchain.pem'), 'placeholder certificate\n');
+    writeFileSync(join(dir, 'certs', 'privkey.pem'), 'placeholder key\n');
+  }
 
   const backupsDir = join(dir, 'backups');
   if (opts.backupsIsFile === true) {

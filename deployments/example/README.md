@@ -4,7 +4,8 @@ This example deploys Koda from published Docker images and includes a dedicated 
 
 ## Files
 
-- `docker-compose.yml` — `postgres`, `api`, `web` services
+- `docker-compose.yml` — `postgres`, `api`, `web`, `proxy` services
+- `nginx/default.conf` — the `proxy` service's TLS + HTTP/2 configuration
 - `deploy.sh` — one-command deploy wrapper (runs pre-deploy backup by default)
 - `backup-db.sh` — backup the database before risky changes
 - `rollback.sh` — rollback app version (optionally restore DB backup)
@@ -46,10 +47,74 @@ refreshes the session on its own.
 
 ### Network exposure
 
-- `web` (`WEB_PORT`, default 3101) is the public entry point. Browsers reach the API through it.
-- `api` (`API_PORT`, default 3100) is published on `127.0.0.1` only. Remote runners, the CLI and MCP clients on
-  other hosts need a TLS reverse proxy on this host that forwards to it; do not publish it on all interfaces, since
-  that lets clients skip the web tier and pick their own rate-limit bucket through `x-client-ip`.
+- `proxy` (`HTTPS_PORT`, default 443; `HTTP_PORT`, default 80, which only redirects to HTTPS) is the public entry
+  point. It serves the UI over HTTPS with HTTP/2 and forwards to `web`; `KODA_BIND_ADDR` (default `0.0.0.0`) sets
+  the interface, `127.0.0.1` for a loopback-only install.
+- `web` has no published port: browsers reach it, and the API behind it, only through `proxy`.
+  `NUXT_TRUSTED_PROXY_HOPS` defaults to 1 for that one proxy.
+- `api` (`API_PORT`, default 3100) is published on `127.0.0.1` only. Remote runners reach the runner protocol
+  through `proxy` (`/api/fleet/runner/`); do not publish the api on all interfaces, since that lets clients skip
+  the web tier and pick their own rate-limit bucket through `x-client-ip`.
+
+### HTTPS and HTTP/2
+
+The web UI is served over HTTPS with HTTP/2 only. Plain HTTP/1.1 is not supported for the UI (#610):
+
+- browsers use HTTP/2 only over TLS; over HTTP/1.1 they open at most six sockets per host;
+- every tab holds one live stream (`/api/live`), and the stream of a page being left can stay open for 20-40 s;
+- so on HTTP/1.1 a reload, a typed URL or a newly opened link queues behind open streams: page loads were
+  measured waiting 10-37 s while the server answered in milliseconds. HTTP/2 multiplexes every request and stream
+  over one connection.
+
+The web app also closes its live stream when a page is left, which shortens the stall where something still
+speaks HTTP/1.1 to the browser (for example a load balancer in front that downgrades), but it does not remove it.
+
+`proxy` reads its certificate from `certs/` next to `docker-compose.yml` (ignored by git), and `deploy.sh` refuses
+to start without both files:
+
+- `certs/fullchain.pem` — the certificate followed by its intermediates
+- `certs/privkey.pem` — the private key
+
+**Loopback-only install** (the browser runs on the same machine): use a locally trusted certificate, for example
+from [mkcert](https://github.com/FiloSottile/mkcert):
+
+```bash
+mkcert -install                     # once per machine: adds a local CA to the system and browser trust stores
+mkdir -p certs
+mkcert -cert-file certs/fullchain.pem -key-file certs/privkey.pem localhost 127.0.0.1 ::1
+```
+
+Then set `KODA_BIND_ADDR=127.0.0.1` and open `https://localhost` (or `https://localhost:<HTTPS_PORT>`). A
+self-signed certificate the browser does not trust is not enough: Chrome does not keep a session on an
+untrusted origin reliably, and runners must trust the certificate too (see below).
+
+**Public host:** use a certificate for the host name from a public CA (for example Let's Encrypt through
+`certbot certonly --standalone` or your DNS provider), copy or link its `fullchain.pem` and `privkey.pem` into
+`certs/`, and reload the proxy after each renewal:
+
+```bash
+docker compose exec proxy nginx -s reload
+```
+
+**Upgrading an install that published `WEB_PORT`** (web on 3101, often behind your own TLS proxy): web no longer
+publishes a port, and `proxy` binds 80 and 443. Pick one before you deploy:
+
+- retire your own proxy and let `proxy` take 80/443 (put its certificate in `certs/`); or
+- keep your proxy in front: set `HTTPS_PORT` and `HTTP_PORT` to free ports, point your proxy at
+  `https://127.0.0.1:<HTTPS_PORT>`, keep HTTP/2 on at your proxy, and set `NUXT_TRUSTED_PROXY_HOPS=2`.
+
+A leftover `WEB_PORT` in `.env` is ignored.
+
+Notes:
+
+- The HTTP-to-HTTPS redirect targets the standard port 443. With another `HTTPS_PORT`, open the `https://` URL
+  with its port directly.
+- Set `WEB_PUBLIC_URL` (the links in emails) and the GitHub App callback and webhook URLs to the `https://` address.
+- Runners connect over TLS too. A runner on another machine must trust the certificate's CA: a public CA works as
+  is; for mkcert, point the runner's runtime at mkcert's root (`NODE_EXTRA_CA_CERTS="$(mkcert -CAROOT)/rootCA.pem"`).
+- Runner bundle uploads are capped at 256 MiB by `proxy` (`client_max_body_size` in `nginx/default.conf`); if you
+  raise the api's `FLEET_BUNDLE_MAX_BYTES` above that, raise both.
+- The access and refresh cookies are `Secure`; browsers accept them over HTTPS (and on `http://localhost` only).
 
 2. Deploy:
 
@@ -60,13 +125,13 @@ chmod +x deploy.sh backup-db.sh rollback.sh
 ```
 
 This runs:
-1) pre-deploy safety checks
+1) pre-deploy safety checks (including the TLS certificate in `certs/`)
 2) backup the database volume (default)
 3) `docker compose pull`
 4) `chown -R 1001:1001 /data` on the data volume (the api image runs as uid 1001; volumes written by older root
    images need this once, later runs are no-ops)
 5) `docker compose run --rm api bunx --package prisma@7.10.0 prisma migrate deploy`
-6) `docker compose up -d --wait api web` (returns when the healthchecks pass)
+6) `docker compose up -d --wait api web proxy` (returns when the healthchecks pass)
 7) post-deploy health checks
 
 To skip backup explicitly:

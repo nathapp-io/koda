@@ -166,11 +166,12 @@ describe('deploy.sh', () => {
 
     expect(run.status, run.output).toBe(0);
     expect(run.output).not.toContain('command not found');
-    // The ports come from Compose's own view of the running stack, for both services.
+    // The ports come from Compose's own view of the running stack: the api, and the proxy that is the only
+    // way in to web since #610.
     const ports = run.dockerCalls
       .filter(({ argv }) => argv.includes('port'))
       .map(({ argv }) => argv.slice(argv.indexOf('port') + 1).join(' '));
-    expect(ports).toEqual(['api 3100', 'web 3101']);
+    expect(ports.sort()).toEqual(['api 3100', 'proxy 443']);
   });
   it('B17: does not treat an assignment-shaped line inside a quoted value as DATABASE_URL', () => {
     // Compose accepts a quoted value spanning lines; a configuration example inside it is text, not an override
@@ -181,5 +182,22 @@ describe('deploy.sh', () => {
 
     expect(run.status, run.output).toBe(0);
     expect(run.dockerCalls.some(({ argv }) => argv.includes('migrate') && argv.includes('deploy'))).toBe(true);
+  });
+
+  it('#610: refuses to start without the TLS certificate and changes no service', () => {
+    const run = runDeployScript('deploy.sh', ['--no-backup'], { envFile: 'POSTGRES_PASSWORD=valid_pw-1\n', certs: false });
+
+    expect(run.status, run.output).toBe(1);
+    expect(run.output).toContain('certs/fullchain.pem');
+    expect(run.dockerCalls.some(({ argv }) => argv.includes('pull') || argv.includes('up') || argv.includes('migrate'))).toBe(false);
+  });
+
+  it('#610: starts proxy with api and web and reads its published HTTPS port', () => {
+    const run = runDeployScript('deploy.sh', ['--no-backup'], { envFile: 'POSTGRES_PASSWORD=valid_pw-1\n' });
+
+    expect(run.status, run.output).toBe(0);
+    const up = run.dockerCalls.find(({ argv }) => argv.includes('up'));
+    expect(up?.argv.slice(-3)).toEqual(['api', 'web', 'proxy']);
+    expect(run.dockerCalls.some(({ argv }) => argv.includes('port') && argv.includes('proxy') && argv.includes('443'))).toBe(true);
   });
 });
