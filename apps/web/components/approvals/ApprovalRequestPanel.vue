@@ -1,11 +1,11 @@
 <template>
   <section class="space-y-4 text-sm" data-testid="approval-request-panel">
     <div>
-      <h3 class="font-medium">{{ t('approvals.panel.input') }}</h3>
+      <h3 v-if="kind === 'generic'" class="font-medium">{{ t('approvals.panel.input') }}</h3>
       <!-- R3-40: labelled fields first; the exact frozen JSON stays one click away. -->
-      <dl class="mt-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-xs" data-testid="approval-request-input-fields">
+      <dl v-if="kind === 'generic'" class="mt-2 grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs" data-testid="approval-request-input-fields">
         <template v-for="field in fields" :key="field.key">
-          <dt class="font-mono text-muted-foreground">{{ field.key }}</dt>
+          <dt class="break-all font-mono text-muted-foreground">{{ field.key }}</dt>
           <dd class="break-all">{{ field.value }}</dd>
         </template>
       </dl>

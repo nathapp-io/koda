@@ -64,9 +64,21 @@ test.describe('Fleet bash approvals (scripted relay runner)', () => {
     // what the panel's job link reads.
     expect((await approvalDetail(token, approval.id)).details?.['jobId']).toBe(jobId);
 
+    await webLogin(page);
+    await page.goto('/notifications');
+    await waitForHydration(page);
+    await page.getByTestId('inbox-approvals').click();
+    await expect(page).toHaveURL(/\/approvals$/);
+    await expect(page.getByTestId(`approval-request-row-${approval.id}`)).toBeVisible();
+    await page.getByTestId('approvals-mine').check();
+    await expect(page.getByTestId('approvals-mine')).toBeChecked();
+    await page.getByTestId('approvals-mine').uncheck();
+    await page.getByTestId('inbox-scope').selectOption(SLUG);
+    await expect(page).toHaveURL(new RegExp(`/${SLUG}/approvals$`));
+    await expect(page.getByTestId(`approval-request-row-${approval.id}`)).toBeVisible();
+
     // The jobs list marks the job; the job page calls it out, previews the command from the engine detail and
     // Review opens the engine inbox row.
-    await webLogin(page);
     await page.goto(`/${SLUG}/fleet`);
     await waitForHydration(page);
     await expect(page.getByTestId(`fleet-job-needs-approval-${jobId}`)).toBeVisible();
@@ -83,6 +95,10 @@ test.describe('Fleet bash approvals (scripted relay runner)', () => {
     const panel = row.getByTestId('approval-request-bash-panel');
     await expect(panel.getByTestId('approval-request-bash-command')).toHaveText(ask.command);
     await expect(panel.getByTestId('approval-request-bash-masked')).toBeVisible();
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Shell command in a fleet job' })).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.setViewportSize({ width: 1280, height: 800 });
     await expect(panel.getByTestId('approval-request-bash-countdown')).toBeVisible();
     await panel.getByTestId('approval-request-bash-allow').click();
 

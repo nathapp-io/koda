@@ -1,7 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ layout: 'default' })
 
-const { t } = useI18n()
 const repos = useFleetRepos()
 const users = useAdminUsers()
 
@@ -24,7 +23,7 @@ onMounted(() => {
 
 <template>
   <div class="space-y-6">
-    <PageHeader :title="t('approvals.inbox.title')" :subtitle="t('approvals.inbox.subtitle')" />
+    <InboxHeader section="approvals" />
     <ApprovalsApprovalRequestInbox :base="{ kind: 'all' }" :name-of="nameOf" :project-name="projectName" />
   </div>
 </template>

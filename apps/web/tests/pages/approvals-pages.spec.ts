@@ -134,7 +134,7 @@ function mountPage(file: string, options: { api: { get: jest.Mock; post: jest.Mo
   const inbox = loadSfc(inboxFile, globals, alias)
   const panel = loadSfc(webFile('components', 'approvals', 'ApprovalRequestPanel.vue'), globals, alias)
   const app = mountSfc(file, {
-    components: { ...uiStubs, ApprovalsApprovalRequestInbox: inbox, ApprovalsApprovalRequestPanel: panel },
+    components: { ...uiStubs, InboxHeader: 'inbox-header', ApprovalsApprovalRequestInbox: inbox, ApprovalsApprovalRequestPanel: panel },
     globals,
     alias,
   })
@@ -207,7 +207,7 @@ describe('pages/approvals.vue — the global inbox', () => {
     })
     const m = mountPage(globalPage, { api })
     await settle()
-    expect(m.app.one('[data-stub="page-header"]')?.props.title).toBe(T.t('approvals.inbox.title'))
+    expect(m.app.one('inbox-header')?.props.section).toBe('approvals')
     expect(m.app.find('[data-testid="approval-request-row-r1"]')).toHaveLength(1)
     expect(m.toast.errors).toEqual([])
     m.app.unmount()

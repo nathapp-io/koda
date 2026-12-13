@@ -27,5 +27,5 @@ export function notificationDetail(n: NotificationDto, i18n: NotificationI18n): 
 
 /** A notification link is followed only when it is a same-origin path (never `//host` or a scheme). */
 export function isInAppPath(link: unknown): link is string {
-  return typeof link === 'string' && /^\/(?!\/)/.test(link)
+  return typeof link === 'string' && /^\/(?![/\\])/.test(link) && !/[\r\n\t]/.test(link)
 }

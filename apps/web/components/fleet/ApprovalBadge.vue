@@ -40,6 +40,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Inbox } from 'lucide-vue-next'
+import { useInboxCounts } from '~/composables/useInboxCounts'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
 import { useApprovalRequestNotifications } from '~/composables/useApprovalRequestNotifications'
 import { isForbidden } from '~/composables/useFleetBudgetPage'
@@ -54,16 +55,18 @@ const POLL_MS = 60_000
 const DEBOUNCE_MS = 300
 
 // Keyed by slug in the layout, so a project change mounts a fresh badge with the right subscription.
-const props = defineProps<{ slug: string | null }>()
+const props = defineProps<{ slug: string | null; viewing?: string | null }>()
 
 const { t } = useI18n()
 const inbox = useApprovalInbox()
 const counts = inbox.requestCounts
-const notifications = useApprovalRequestNotifications(counts)
+const sharedCounts = useInboxCounts()
+const notifications = useApprovalRequestNotifications(counts, computed(() => props.viewing ?? null))
 // P3b US-006: off a project page, the caller's own decide keys pick the inbox — never a role name.
 const { permissions: globalPermissions } = useGlobalPermissions()
 /** A counts read the engine refused: nothing to poll for, and nothing to offer. */
 const forbidden = ref(false)
+watch(counts, snapshot => { if (!forbidden.value) sharedCounts.value = snapshot })
 
 const count = computed(() => counts.value?.total ?? 0)
 const target = computed<string | null>(() => {
@@ -90,6 +93,7 @@ async function refresh(): Promise<void> {
   } catch (error: unknown) {
     if (isForbidden(error)) {
       forbidden.value = true
+      sharedCounts.value = null
       polling.stop()
     }
     return

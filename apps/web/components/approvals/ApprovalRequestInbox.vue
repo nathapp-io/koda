@@ -1,18 +1,21 @@
 <template>
   <div class="space-y-4">
-    <div class="inline-flex rounded-md border border-border p-0.5" role="tablist">
+    <div class="flex flex-wrap items-center gap-2" role="group" :aria-label="t('approvals.inbox.title')">
       <Button
         v-for="name in TABS"
         :key="name"
         size="sm"
         :variant="tab === name ? 'default' : 'ghost'"
-        role="tab"
-        :aria-selected="tab === name"
+        :aria-pressed="tab === name"
         :data-testid="`approvals-inbox-tab-${name}`"
         @click="selectTab(name)"
       >
         {{ t(`approvals.inbox.tabs.${name}`) }}
       </Button>
+      <label class="ml-auto inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+        <input v-model="mine" class="h-4 w-4 accent-primary" type="checkbox" data-testid="approvals-mine">
+        {{ t('inbox.mine') }}
+      </label>
     </div>
 
     <p v-if="forbidden" class="text-sm text-muted-foreground" data-testid="approvals-inbox-forbidden">
@@ -26,7 +29,7 @@
     <template v-else>
       <p v-if="stale" class="text-sm text-muted-foreground" data-testid="approvals-inbox-stale">{{ t('approvals.inbox.stale') }}</p>
       <EmptyState v-if="rows.length === 0" :message="t(`approvals.inbox.empty.${tab}`)" />
-      <ul v-else class="divide-y divide-border rounded-md border border-border" data-testid="approvals-inbox-list">
+      <ul v-else class="divide-y divide-border rounded-lg border bg-card" data-testid="approvals-inbox-list">
         <li
           v-for="row in rows"
           :key="row.id"
@@ -39,16 +42,20 @@
           </p>
           <button
             type="button"
-            class="flex w-full flex-wrap items-center gap-3 px-3 py-2 text-left text-sm hover:bg-accent"
+            class="flex w-full flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-left text-sm hover:bg-muted/50"
             :aria-expanded="openId === row.id"
             data-testid="approval-request-toggle"
             @click="toggle(row.id)"
           >
-            <span class="min-w-0 flex-1 font-medium" :title="row.permissionKey">{{ keyLabel(row.permissionKey) }}</span>
-            <span class="text-xs text-muted-foreground" :title="t('approvals.inbox.row.requester')" data-testid="approval-request-requester">
+            <span class="min-w-0 flex-1 basis-52">
+              <span class="block break-words font-medium" :title="row.permissionKey">{{ keyLabel(row.permissionKey) }}</span>
+              <span v-if="row.actorType === 'USER' && row.actorId === userId" class="text-xs text-muted-foreground">{{ t('inbox.own') }}</span>
+              <span v-else-if="row.onBehalfOfType === 'USER' && row.onBehalfOfId === userId" class="text-xs text-muted-foreground">{{ t('inbox.behalf') }}</span>
+            </span>
+            <span class="min-w-0 break-all text-xs text-muted-foreground" :title="t('approvals.inbox.row.requester')" data-testid="approval-request-requester">
               {{ requesterLabel(row) }}
             </span>
-            <span class="text-xs text-muted-foreground" :title="t('approvals.inbox.row.project')" data-testid="approval-request-project">
+            <span class="min-w-0 break-all text-xs text-muted-foreground" :title="t('approvals.inbox.row.project')" data-testid="approval-request-project">
               {{ projectLabel(row) }}
             </span>
             <time
@@ -59,7 +66,7 @@
             >{{ dates.dateTime(row.createdAt) }}</time>
             <!-- R3-40: a dot per status, so Rejected and Executed no longer look the same. -->
             <span
-              v-if="tab === 'all'"
+              v-if="tab === 'all' || (isLinked(row) && row.status !== 'pending')"
               class="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-xs font-medium"
               :class="`approval-status-${row.status}`"
               :data-status="row.status"
@@ -73,8 +80,10 @@
               class="font-mono text-xs"
               :class="secondsFor(row) === 0 ? 'text-status-rejected' : 'text-muted-foreground'"
               :title="t('approvals.inbox.row.expiresIn')"
+              :aria-label="t('inbox.expiry', { time: countdownText(secondsFor(row) ?? 0) })"
               data-testid="approval-request-countdown"
             >{{ countdownText(secondsFor(row) ?? 0) }}</span>
+            <ChevronDown class="ml-auto h-4 w-4 shrink-0 text-muted-foreground" :class="{ 'rotate-180': openId === row.id }" aria-hidden="true" />
           </button>
           <!-- US-003 renders the decide panel here for the open row; the detail it needs is already fetched. -->
           <div v-if="openId === row.id" class="border-t border-border px-3 py-3" data-testid="approval-request-detail">
@@ -83,8 +92,8 @@
               v-else-if="detail?.id === row.id"
               :request="detail"
               :user-id="userId"
-              :busy="mutationBusy"
-              :project-slug="projectSlug"
+              :busy="mutationBusy || verifying || stale"
+              :project-slug="projectSlug ?? detail.projectSlug ?? null"
               @decide="decide(row.id, $event)"
               @cancel="cancel(row.id)"
             />
@@ -92,7 +101,8 @@
         </li>
       </ul>
 
-      <div v-if="tab === 'all' && (page > 1 || hasNext)" class="flex justify-end gap-2">
+      <div v-if="page > 1 || hasNext" class="flex items-center justify-end gap-2">
+        <span class="mr-auto text-sm text-muted-foreground">{{ t('inbox.page', { page }) }}</span>
         <Button
           variant="outline"
           size="sm"
@@ -125,6 +135,7 @@
  * users and the project list globally), so the pages pass them in and a failed lookup only costs a name.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ChevronDown } from 'lucide-vue-next'
 import { extractApiError } from '~/composables/useApi'
 import { useApprovalCountdown } from '~/composables/useApprovalCountdown'
 import { useApprovalInbox } from '~/composables/useApprovalInbox'
@@ -160,9 +171,11 @@ const { requests, page, hasNext, list, get, decide: postDecision, cancel: postCa
 const { user } = useAuth()
 const userId = computed(() => user.value?.id ?? null)
 const mutationBusy = ref(false)
+const verifying = ref(false)
 const { now } = useApprovalCountdown()
 
 const tab = ref<RequestTab>('pending')
+const mine = ref(false)
 const pending = ref(true)
 const loaded = ref(false)
 const loadFailed = ref(false)
@@ -190,12 +203,12 @@ const detailLoading = ref(false)
 const detailNeedsEnrichment = ref<string | null>(null)
 
 const projectId = props.base.kind === 'project' ? props.base.projectId : undefined
-/** Only the project inbox knows the slug a bash ask needs to link its job (US-004). */
+/** Prefer the resolved project route. Global detail can also supply the job’s project slug. */
 const projectSlug = props.base.kind === 'project' ? props.base.slug : null
 
 /**
  * The open row when the loaded page does not hold it — a link into `/approvals?id=…` may name a request
- * the default Pending page (one page of 100) does not list, and its detail must still be shown.
+ * the current Pending page does not list, and its detail must still be shown.
  */
 const linkedRow = computed<ApprovalRequestSummary | null>(() => {
   const open = detail.value
@@ -237,24 +250,35 @@ function writeQuery(id: string | null): void {
   void router.replace({ query: id === null ? rest : { ...rest, id } })
 }
 
+let latestDetail = 0
 async function loadDetail(id: string): Promise<void> {
+  const call = ++latestDetail
+  verifying.value = false
   detailLoading.value = true
   try {
     const fetched = await get(id)
-    if (openId.value !== id) return
+    if (call !== latestDetail || openId.value !== id) return
+    if (projectId && fetched.projectId !== projectId) {
+      toast.error(t('inbox.wrongProject'))
+      closeRow()
+      return
+    }
     detail.value = fetched
     detailNeedsEnrichment.value = null
   } catch (err: unknown) {
-    if (openId.value !== id) return
+    if (call !== latestDetail || openId.value !== id) return
     toast.error(extractApiError(err))
     closeRow()
   } finally {
-    detailLoading.value = false
+    if (call === latestDetail) detailLoading.value = false
   }
 }
 
 /** Nothing is open: no detail, no query entry, and no enrichment left to chase. */
 function closeRow(): void {
+  latestDetail++
+  detailLoading.value = false
+  verifying.value = false
   openId.value = null
   detail.value = null
   detailNeedsEnrichment.value = null
@@ -276,15 +300,16 @@ function isConflict(error: unknown): boolean {
  * a failed re-read keeps `fallback` (the mutation's own answer) instead of toasting a second error.
  */
 async function refreshedDetail(id: string, fallback: ApprovalRequestDetail | null): Promise<void> {
+  const call = ++latestDetail
   try {
     const fetched = await get(id)
-    if (openId.value !== id) return
+    if (call !== latestDetail || openId.value !== id) return
     detail.value = fetched
     detailNeedsEnrichment.value = null
   } catch {
     // Intentional: the write landed; only the enriched block is missing. The write's own answer stays
     // on screen and the miss is remembered, so a later reload re-reads it (see reconcileOpenRow).
-    if (openId.value !== id) return
+    if (call !== latestDetail || openId.value !== id) return
     if (fallback !== null) detail.value = fallback
     detailNeedsEnrichment.value = id
   }
@@ -302,35 +327,41 @@ async function refreshedDetail(id: string, fallback: ApprovalRequestDetail | nul
  */
 async function reconcileOpenRow(): Promise<void> {
   const id = openId.value
-  if (id === null || detailLoading.value) return
+  if (id === null || detailLoading.value || mutationBusy.value) return
   const shown = detail.value
   if (shown?.id !== id) return
   const listed = requests.value.find((row) => row.id === id)
   const needsEnrichment = detailNeedsEnrichment.value === id
   const statusMoved = listed !== undefined && shown.status !== listed.status
-  if (!needsEnrichment && !statusMoved) return
+  const leftPending = tab.value === 'pending' && !listed && shown.status === 'pending'
+  if (!needsEnrichment && !statusMoved && !leftPending && !verifying.value) return
+  const call = ++latestDetail
+  verifying.value = true
   try {
     const fetched = await get(id)
-    if (openId.value !== id) return
+    if (call !== latestDetail || openId.value !== id) return
+    verifying.value = false
     detail.value = fetched
     detailNeedsEnrichment.value = null
   } catch {
-    // Intentional: the list stays authoritative for the countdown; the next poll or event re-reads it.
+    // A stale panel must not allow another decision while the next refresh retries.
+    if (call === latestDetail && openId.value === id) stale.value = true
   }
 }
 
 async function recoverMutation(id: string, error: unknown): Promise<void> {
   toast.error(extractApiError(error))
-  await loadDetail(id)
+  if (id === openId.value) await loadDetail(id)
   if (isConflict(error)) await reload()
 }
 
 async function decide(id: string, body: DecideRequestBody): Promise<void> {
-  if (mutationBusy.value) return
+  if (mutationBusy.value || stale.value || verifying.value || id !== openId.value) return
   mutationBusy.value = true
   try {
     const updated = await postDecision(id, body)
-    await refreshedDetail(id, updated)
+    if (openId.value === id) await refreshedDetail(id, updated)
+    if (!unmounted) liveReload.trigger()
   } catch (error: unknown) {
     await recoverMutation(id, error)
   } finally {
@@ -339,11 +370,12 @@ async function decide(id: string, body: DecideRequestBody): Promise<void> {
 }
 
 async function cancel(id: string): Promise<void> {
-  if (mutationBusy.value) return
+  if (mutationBusy.value || stale.value || verifying.value || id !== openId.value) return
   mutationBusy.value = true
   try {
     const updated = await postCancel(id)
-    await refreshedDetail(id, updated)
+    if (openId.value === id) await refreshedDetail(id, updated)
+    if (!unmounted) liveReload.trigger()
   } catch (error: unknown) {
     await recoverMutation(id, error)
   } finally {
@@ -359,8 +391,12 @@ let unmounted = false
 async function reload(): Promise<void> {
   const id = ++latestReloadId
   try {
-    await list(tab.value === 'pending' ? { tab: 'pending', projectId } : { tab: 'all', page: page.value, projectId })
+    await list({ tab: tab.value, projectId, page: page.value, mine: mine.value || undefined })
     if (id !== latestReloadId || unmounted) return
+    if (!requests.value.length && page.value > 1) {
+      page.value = 1
+      return reload()
+    }
     loaded.value = true
     loadFailed.value = false
     stale.value = false
@@ -409,15 +445,15 @@ function selectTab(name: RequestTab): void {
 }
 
 function goTo(next: number): void {
+  if (openId.value !== null) closeRow()
+  pending.value = true
+  loaded.value = false
   page.value = next
   void reload()
 }
 
 // A new tab is a new list: page 1 of it.
-watch(tab, () => {
-  page.value = 1
-  void reload()
-})
+watch([tab, mine], () => goTo(1))
 
 /**
  * The URL is this page's one pointer to the open row, and it moves while the page is open: a
@@ -428,6 +464,9 @@ watch(tab, () => {
  */
 watch(queryId, (id) => {
   if (id === openId.value) return
+  latestDetail++
+  detailLoading.value = false
+  verifying.value = false
   openId.value = id
   detail.value = null
   detailNeedsEnrichment.value = null
@@ -445,6 +484,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   unmounted = true
+  latestDetail++
   polling.stop()
   liveReload.cancel()
 })

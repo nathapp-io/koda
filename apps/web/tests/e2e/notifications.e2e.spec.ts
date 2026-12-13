@@ -62,6 +62,26 @@ test.describe('Notifications (S4a)', () => {
     await expect(page.getByTestId('ticket-watch-toggle')).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('an unread item can be cleared from a phone without opening the ticket', async ({ page }) => {
+    const ticket = await createTicket(token, slug, { title: 'Check the export preview', type: 'BUG' });
+    await assignTicket(token, slug, ticket.ref, memberId);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await webLogin(page, MEMBER.email, MEMBER.password);
+    await page.goto('/notifications');
+    await waitForHydration(page);
+    await expect(page.getByTestId('inbox-notifications')).toBeVisible();
+    await page.getByTestId('notifications-filter-unread').click();
+    const item = page.getByTestId('notifications-row').filter({ hasText: ticket.ref });
+    await expect(item).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(page.getByTestId('inbox-notifications')).toHaveAccessibleName(/Notifications, [1-9]\d* unread/);
+    await item.locator('..').getByTestId('notification-read').click();
+    await expect(item).toHaveCount(0);
+    await expect(page).toHaveURL(/\/notifications$/);
+    await page.getByTestId('notifications-filter-all').click();
+    await expect(item).toBeVisible();
+  });
+
   test('the inbox page lists it as read and the preferences page shows five toggles', async ({ page }) => {
     await webLogin(page, MEMBER.email, MEMBER.password);
     await page.goto('/notifications');

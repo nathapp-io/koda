@@ -159,6 +159,7 @@ describe('us-006 AC-7: /approvals follows the global mayDecide()', () => {
     const link = /<a href="\/approvals"[^>]*>([\s\S]*?)<\/a>/.exec(nav)?.[0]
     // R3-9: the global inbox names its scope.
     expect(link).toContain('nav.allApprovals')
+    expect(link).toContain('inbox.title')
   })
 
   test('AC-7: a narrowed decide key is a decide key', async () => {
@@ -171,6 +172,7 @@ describe('us-006 AC-7: /approvals follows the global mayDecide()', () => {
     const nav = primaryNav(await renderLayout({ keys: ['user.read', 'approval.policy.manage'] }))
 
     expect(hasLink(nav, '/approvals')).toBe(false)
+    expect(hasLink(nav, '/notifications')).toBe(true)
   })
 
   test('AC-7 (edge): a pending key read keeps the link hidden (fail closed)', async () => {

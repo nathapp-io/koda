@@ -103,6 +103,7 @@ interface HarnessOptions {
   /** `$api.get`; the harness itself records every call. */
   get: jest.Mock
   counts?: Ref<ApprovalRequestCounts | null>
+  viewing?: Ref<string | null>
   user?: Ref<{ id: string } | null>
   storage?: ReturnType<typeof fakeStorage>
   /** The browser permission the double reports (`default` = not asked yet). */
@@ -141,7 +142,7 @@ async function mountNotifications(options: HarnessOptions) {
 
   const mod = await import('~/composables/useApprovalRequestNotifications')
   let api!: Notifications
-  const host = mountSetup(() => { api = mod.useApprovalRequestNotifications(counts) })
+  const host = mountSetup(() => { api = mod.useApprovalRequestNotifications(counts, options.viewing) })
   return { api, host, toasts, navigate, storage, browserNotifications: notification.instances }
 }
 
@@ -173,6 +174,19 @@ afterEach(() => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('US-003: a successful zero-count refresh closes approval notices', () => {
+  test('opening a request closes only its own toast and keeps it off the panel', async () => {
+    const viewing = ref<string | null>('r1')
+    const get = jest.fn(async () => page([summary({ id: 'r1' }), summary({ id: 'r2' })]))
+    const m = await mountNotifications({ get, viewing })
+    await m.api.refresh()
+    expect(m.toasts.calls.map(call => call.options?.id)).toEqual(['approval-request-u1-r2'])
+    viewing.value = 'r2'
+    await m.api.refresh()
+    expect(m.toasts.dismiss).toHaveBeenCalledWith('approval-request-u1-r2')
+    expect(m.toasts.calls.map(call => call.options?.id)).toEqual(['approval-request-u1-r2', 'approval-request-u1-r1'])
+    m.host.unmount()
+  })
+
   test('AC-1/AC-2: dismisses the active toast without listing on a shared zero snapshot', async () => {
     const counts = ref<ApprovalRequestCounts | null>(countsOf(1))
     const get = jest.fn(async () => page([summary({ id: 'r1' })]))

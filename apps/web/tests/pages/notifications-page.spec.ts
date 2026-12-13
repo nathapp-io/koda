@@ -116,6 +116,35 @@ describe('/notifications (S4a §5)', () => {
     expect(p.toast.errors).toEqual(['nope'])
   })
 
+  test('a late all-items response cannot overwrite unread results', async () => {
+    let finish!: (data: NotificationPage) => void
+    const first = new Promise<NotificationPage>(resolve => { finish = resolve })
+    const p = mountPage(jest.fn().mockReturnValueOnce(first).mockResolvedValueOnce(pageOf([row('new')])))
+    await p.settle()
+    p.click('notifications-filter-unread')
+    await p.settle()
+    finish(pageOf([row('old')]))
+    await p.settle()
+    expect(p.byId('notifications-row')[0].props['data-id']).toBe('new')
+    p.app.unmount()
+  })
+
+  test('mark read stays in the inbox and recovers an empty last page', async () => {
+    const p = mountPage(jest.fn().mockResolvedValueOnce(pageOf([row('a')], { hasNext: true }))
+      .mockResolvedValueOnce(pageOf([row('b')], { current: 2 }))
+      .mockResolvedValueOnce(pageOf([], { current: 2 }))
+      .mockResolvedValueOnce(pageOf([row('a')])))
+    await p.settle()
+    p.click('notifications-next')
+    await p.settle()
+    p.click('notification-read')
+    await p.settle()
+    expect(p.fake.markRead).toHaveBeenCalledWith('b')
+    expect(p.navigate).not.toHaveBeenCalled()
+    expect(p.byId('notifications-row')[0].props['data-id']).toBe('a')
+    p.app.unmount()
+  })
+
   test('a live notice reloads the page shown', async () => {
     const list = jest.fn(async () => pageOf([]))
     const p = mountPage(list)

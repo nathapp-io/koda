@@ -166,14 +166,14 @@ export interface RequestListFilters {
   permissionKey?: string
   jobId?: string
   mine?: boolean
-  /** The All tab's page; page 1 is the server default and sends no `current`. */
+  /** The requested page; page 1 is the server default and sends no `current`. */
   page?: number
 }
 
 /**
  * The list query for one filter set. Only set filters reach the wire, and `current` only past page 1.
  * A pending-only filter (the tab, or a bare `status: 'pending'` from a surface that wants one page of
- * pending rows) is one page of 100; anything else pages by 20.
+ * pending rows) pages by 100. Other lists page by 20.
  */
 export function buildRequestQuery(f: RequestListFilters): Record<string, string> {
   const status = f.status ?? (f.tab === 'pending' ? 'pending' : undefined)
@@ -184,7 +184,7 @@ export function buildRequestQuery(f: RequestListFilters): Record<string, string>
     ...(f.jobId === undefined ? {} : { jobId: f.jobId }),
     ...(f.mine === undefined ? {} : { mine: String(f.mine) }),
     size: String(status === 'pending' ? PENDING_SIZE : PAGE_SIZE),
-    ...(f.tab === 'all' && f.page !== undefined && f.page > 1 ? { current: String(f.page) } : {}),
+    ...(f.page !== undefined && f.page > 1 ? { current: String(f.page) } : {}),
   }
 }
 
