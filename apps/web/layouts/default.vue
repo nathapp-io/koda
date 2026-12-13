@@ -200,6 +200,7 @@ const breadcrumbItems = computed(() => {
   const projectPageLeaves: Record<string, string> = {
     approvals: 'nav.approvals',
     'approval-policies': 'nav.approvalPolicies',
+    search: 'nav.projectSearch',
     timeline: 'nav.timeline',
     memory: 'nav.memory',
     'code-intel': 'nav.codeIntel',
@@ -445,6 +446,14 @@ const backTo = computed(() => {
             <ApprovalsProjectApprovalNavLinks :key="projectSlug" :slug="projectSlug" />
             <details class="group mt-2 border-t border-border" :open="!onProjectThreads">
               <summary :class="groupSummaryClass">{{ t('nav.sectionKnowledge') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
+              <NuxtLink
+                :to="`/${projectSlug}/search`"
+                :class="navLinkClass"
+                :active-class="activeClass"
+              >
+                <Search class="h-4 w-4 shrink-0" />
+                {{ t('nav.projectSearch') }}
+              </NuxtLink>
               <NuxtLink
                 :to="`/${projectSlug}/kb`"
                 :class="navLinkClass"

@@ -137,6 +137,16 @@ describe('CommandPalette ticket title search', () => {
     app.unmount()
   })
 
+  test('carries the typed query into project search without adding URL parameters', async () => {
+    const app = mountPalette('web')
+    await openPalette(app); await type(app, '  login & timeout  ')
+    const search = app.one('[data-testid="palette-project-search"]')
+    expect(search).toBeDefined()
+    ;(search?.props.onClick as () => void)()
+    expect(app.navigated).toEqual(['/web/search?q=login%20%26%20timeout'])
+    app.unmount()
+  })
+
   test('AC-5: a one-character query does not request tickets', async () => {
     const app = mountPalette('web')
     await openPalette(app); await type(app, 'l'); await advance(250)

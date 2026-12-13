@@ -1,4 +1,39 @@
 {
+  "projectSearch": {
+    "subtitle": "在此项目中搜索你有权访问的来源。",
+    "placeholder": "搜索项目知识",
+    "noAccess": "你无权访问此项目的任何搜索来源。",
+    "tooLong": "最多输入 100 个字符。",
+    "searching": "正在搜索“{query}”…",
+    "results": "“{query}”的搜索结果",
+    "unavailable": "所有来源均不可用。",
+    "partial": "部分来源不可用，结果不完整。",
+    "empty": "未找到匹配项。请尝试更短的关键词或工单编号。",
+    "filter": "按来源筛选结果",
+    "all": "全部",
+    "failed": "无法搜索此来源。",
+    "denied": "你已无权访问此来源。",
+    "lexical": "语义搜索不可用，仅显示关键词结果。",
+    "disabled": "仓库索引已停用。",
+    "unindexed": "尚未索引仓库文档。",
+    "noHits": "此来源没有匹配项。",
+    "show": "显示全部 {count} 条",
+    "limited": "仅展示前 20 个候选项中的匹配结果。请缩小搜索范围。",
+    "sources": {
+      "documents": "文档",
+      "repositories": "仓库文档",
+      "memory": "记忆",
+      "code": "代码",
+      "tickets": "工单"
+    },
+    "hints": {
+      "documents": "知识库文档和手动录入的内容",
+      "repositories": "项目仓库中已索引的文档",
+      "memory": "当前有效的项目决策与笔记",
+      "code": "已索引代码中的符号名称",
+      "tickets": "工单标题或完整编号，例如 APP-42"
+    }
+  },
   "pageTabs": {
     "spending": "支出",
     "ingestion": "数据导入",
@@ -232,6 +267,7 @@
     "sectionWorkspace": "工作区",
     "sectionAdmin": "管理",
     "sectionWork": "工作",
+    "projectSearch": "项目搜索",
     "sectionKnowledge": "知识",
     "sectionFleet": "集群",
     "threads": "线程",
@@ -244,6 +280,7 @@
     "approvalPolicies": "审批策略"
   },
   "palette": {
+    "searchProject": "在此项目中搜索“{query}”",
     "trigger": "搜索或跳转…",
     "title": "命令面板",
     "description": "搜索页面、项目和工单，按回车打开。",
