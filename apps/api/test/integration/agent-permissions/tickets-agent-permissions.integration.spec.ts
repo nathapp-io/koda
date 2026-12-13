@@ -137,8 +137,7 @@ describe('TicketsService — agent permissions', () => {
       expect(result.deletedAt).not.toBeNull();
     });
 
-    it('calls ticket.update with deletedAt data when actor is agent', async () => {
-      // BUG #19: will FAIL until fixed.
+    it('only soft-deletes an active ticket when the actor is an agent', async () => {
       const agentPrincipal: KodaPrincipal = { actorType: 'agent', id: 'agent-001', sub: 'agent-001', slug: 'agent-001', status: 'ACTIVE', agentRoles: [], capabilities: [], name: undefined, blacklisted: false, revoked: false, authorities: [] };
       const deletedTicket = { ...mockTicket, labels: undefined, links: undefined, deletedAt: new Date() };
 
@@ -149,7 +148,7 @@ describe('TicketsService — agent permissions', () => {
       await service.softDelete('koda', 'KODA-1', agentPrincipal);
 
       expect(mockPrisma.client.ticket.update).toHaveBeenCalledWith(expect.objectContaining({
-        where: { id: mockTicket.id },
+        where: { id: mockTicket.id, deletedAt: null },
         data: { deletedAt: expect.any(Date) },
       }));
     });
