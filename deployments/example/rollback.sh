@@ -376,6 +376,14 @@ echo "==> Starting app services on KODA_VERSION=$TARGET_VERSION"
 # Pin the version for the restart too: an exported KODA_VERSION (or an assignment this script did not read)
 # would otherwise bring the services up on another tag than the one pulled and restored (review B6).
 KODA_VERSION="$TARGET_VERSION" docker compose "${COMPOSE_ARGS[@]}" up -d api web
+# #610: proxy is the only way in (web publishes no port). Start it too, so a rollback after a deploy that failed
+# before `up` still leaves the UI reachable. It is version-independent and needs the TLS files.
+if [[ -s "$SCRIPT_DIR/certs/fullchain.pem" && -s "$SCRIPT_DIR/certs/privkey.pem" ]]; then
+  KODA_VERSION="$TARGET_VERSION" docker compose "${COMPOSE_ARGS[@]}" up -d proxy
+else
+  echo "⚠️  $SCRIPT_DIR/certs/ has no fullchain.pem/privkey.pem: proxy not started, the UI is unreachable until it is" >&2
+  echo "   (see README \"HTTPS and HTTP/2\", then: docker compose up -d proxy)" >&2
+fi
 
 echo "==> Status"
 KODA_VERSION="$TARGET_VERSION" docker compose "${COMPOSE_ARGS[@]}" ps
