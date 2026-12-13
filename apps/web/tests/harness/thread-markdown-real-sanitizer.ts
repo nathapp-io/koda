@@ -43,6 +43,14 @@ function check(name: string, run: () => void): void {
   checks.push({ name, run })
 }
 
+check('assistant replies preserve single newlines and fenced code in both thread scopes', () => {
+  for (const slug of [undefined, 'web']) {
+    const doc = documentOf(renderThreadMarkdown('one\ntwo\n\n~~~\na\nb\n~~~', slug))
+    assert.equal(doc.querySelectorAll('p br').length, 1)
+    assert.equal(doc.querySelector('pre code')?.textContent?.trim(), 'a\nb')
+  }
+})
+
 // ── the fixture the jest double stands in for ────────────────────────────────────────────────
 
 for (const [label, html] of [

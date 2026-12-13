@@ -1640,6 +1640,7 @@
       },
       "toast": {
         "stopped": "流程已停止",
+        "created": "流程已创建",
         "approvalRequested": "已请求审批"
       },
       "detail": {

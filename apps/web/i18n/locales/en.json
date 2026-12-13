@@ -1640,6 +1640,7 @@
       },
       "toast": {
         "stopped": "Flow stopped",
+        "created": "Flow created",
         "approvalRequested": "Approval requested"
       },
       "detail": {

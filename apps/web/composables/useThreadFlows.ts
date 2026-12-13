@@ -15,18 +15,31 @@ export function useThreadFlows(slug: string, threadId: string) {
   function load(): Promise<void> {
     const pending = inflight.get(key)
     if (pending) return pending
-    const request = flows.list(1, threadId)
-      .then((page) => { records.value = page.records })
-      .catch(() => { records.value = [] })
-      .finally(() => { inflight.delete(key) })
+    const request: Promise<void> = flows.list(1, threadId)
+      .then((page) => {
+        if (inflight.get(key) === request) records.value = page.records
+      })
+      .catch(() => {
+        if (inflight.get(key) === request) records.value = []
+      })
+      .finally(() => {
+        if (inflight.get(key) === request) inflight.delete(key)
+      })
     inflight.set(key, request)
     return request
   }
 
+  /** A successful write supersedes any list read started before the flow existed. */
+  function recordCreated(flow: FleetFlowDto): void {
+    inflight.delete(key)
+    records.value = [flow, ...records.value.filter(row => row.id !== flow.id)]
+  }
+
   /** Drops the cached list, e.g. when the viewer no longer may read flows (the cache outlives the user). */
   function clear(): void {
+    inflight.delete(key)
     records.value = []
   }
 
-  return { records, load, clear }
+  return { records, load, recordCreated, clear }
 }

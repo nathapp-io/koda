@@ -335,6 +335,8 @@ describe('US-007 AC1-AC4, AC6-AC7: ThreadComposer', () => {
 
   test('R5: cancelling navigation keeps an unsent draft and clearing it removes the prompt', async () => {
     let leave!: (to: { path: string }) => boolean | Promise<boolean>
+    type Route = { params: { id: string; project?: string } }
+    let update!: (to: Route, from: Route) => boolean | Promise<boolean>
     const confirm = jest.fn(async () => false)
     const app = mountSfc(composerFile, {
       props: { composerState: { canSend: true, reason: null }, send: jest.fn(), showStop: false, uploadPath: '/thread-images', canUploadImages: false },
@@ -343,16 +345,23 @@ describe('US-007 AC1-AC4, AC6-AC7: ThreadComposer', () => {
         useI18n: () => i18nStub(),
         useConfirm: () => ({ confirm }),
         onBeforeRouteLeave: (guard: typeof leave) => { leave = guard },
+        onBeforeRouteUpdate: (guard: typeof update) => { update = guard },
       },
     })
     typeText(app, 'still writing')
     await settle()
+    const original = { params: { project: 'sandbox', id: 'first' } }
+    expect(await update({ params: { ...original.params } }, original)).toBe(true)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(await update({ params: { project: 'sandbox', id: 'second' } }, original)).toBe(false)
+    expect(await update({ params: { project: 'other', id: 'first' } }, original)).toBe(false)
+    expect(await update({ params: { id: 'b' } }, { params: { id: 'a' } })).toBe(false)
     expect(await leave({ path: '/threads' })).toBe(false)
     expect(textarea(app)?.props['model-value']).toBe('still writing')
     typeText(app, '')
     await settle()
     expect(await leave({ path: '/threads' })).toBe(true)
-    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveBeenCalledTimes(4)
     app.unmount()
   })
 

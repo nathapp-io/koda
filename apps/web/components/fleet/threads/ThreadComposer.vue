@@ -251,14 +251,21 @@ const hintKey = computed<'fleet.threads.composer.steerHint' | 'fleet.threads.com
 // Never persist message contents or upload ids in browser storage.
 const { confirm } = useConfirm()
 const hasDraft = computed(() => !draftEmpty.value || busy.value)
-onBeforeRouteLeave(to => {
-  if (!hasDraft.value || to.path === '/login') return true
+function confirmDiscard() {
+  if (!hasDraft.value) return true
   return confirm({
     title: t('fleet.threads.composer.discardTitle'),
     body: t('fleet.threads.composer.discardBody'),
     confirmLabel: t('fleet.threads.composer.discard'),
     destructive: true,
   })
+}
+
+onBeforeRouteLeave(to => to.path === '/login' || confirmDiscard())
+// Switching thread IDs reuses the route record. Query and hash changes keep the same draft.
+onBeforeRouteUpdate((to, from) => {
+  if (to.params.id === from.params.id && to.params.project === from.params.project) return true
+  return confirmDiscard()
 })
 
 function warnBeforeUnload(event: BeforeUnloadEvent) {
