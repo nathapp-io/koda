@@ -16,6 +16,7 @@ interface Ticket {
 }
 
 const props = defineProps<{
+  secondary?: boolean
   ticket: Ticket
   projectSlug: string
 }>()
@@ -141,7 +142,7 @@ async function handleDialogSubmit() {
 
 <template>
   <div class="space-y-2">
-    <Button v-if="primaryAction" class="w-full" @click="primaryRun()">
+    <Button v-if="primaryAction" :variant="secondary ? 'outline' : 'default'" class="w-full" @click="primaryRun()">
       {{ actionLabel(primaryAction) }}
     </Button>
     <Button

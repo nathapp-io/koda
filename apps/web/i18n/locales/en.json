@@ -840,12 +840,12 @@
       "syncedFromGithub": "Synced from GitHub #{issue}",
       "activity": "Activity",
       "properties": "Properties",
-      "nextStep": "Next step",
+      "nextStep": "Ticket status",
       "rejectedHint": "This ticket was rejected. No further action is required.",
       "closedHint": "This ticket is closed. No further action is required.",
       "noActionsHint": "You have no available status changes for this ticket.",
       "nextHint": "Based on the current status",
-      "jumpToActions": "Jump to next step and properties",
+      "jumpToActions": "Jump to status and properties",
       "prHint": {
         "mergedVerify": "PR #{number} is merged: close the ticket once the fix is checked.",
         "merged": "PR #{number} is merged: submit the fix for verification.",
@@ -3571,14 +3571,39 @@
         "openThread": "Open spec thread",
         "implement": "Implement",
         "review": "Review PR",
-        "fix": "Fix PR"
+        "fix": "Fix PR",
+        "progress": "View progress",
+        "inspect": "Inspect run",
+        "result": "View result",
+        "plan": "Plan in thread"
       },
       "viaFleet": "via fleet",
       "pr": "PR",
       "unlink": "Unlink",
       "unlinkTitle": "Unlink this fleet job?",
       "unlinkBody": "The job, its PR and the ticket history stay. The job leaves this ticket, and its fleet PR link is removed from the ticket.",
-      "unlinked": "Fleet job unlinked"
+      "unlinked": "Fleet job unlinked",
+      "hint": {
+        "progress": "Work is in progress",
+        "inspect": "The latest run needs attention",
+        "result": "Implementation finished",
+        "plan": "Spec published and ready for planning",
+        "writeSpec": "Start with the scope and acceptance criteria",
+        "openThread": "Continue the linked discussion",
+        "implement": "Plan ready for implementation",
+        "review": "Pull request ready for review",
+        "dispatch": "Choose a task for this ticket"
+      },
+      "work": {
+        "title": "Ticket work",
+        "runs": "Runs",
+        "threads": "Recent threads",
+        "changes": "Pull requests",
+        "published": "Spec published",
+        "archived": "Archived",
+        "error": "Some linked work could not be refreshed.",
+        "retry": "Retry"
+      }
     },
     "analytics": {
       "title": "Fleet analytics",

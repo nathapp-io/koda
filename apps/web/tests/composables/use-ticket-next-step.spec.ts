@@ -87,4 +87,40 @@ describe('useTicketNextStep', () => {
     await earlier
     expect(next.step.value).toEqual({ kind: 'writeSpec' })
   })
+
+  test('a partial failure retains authorized history, clears the action and recovers on retry', async () => {
+    const get = jest.fn().mockResolvedValueOnce([job('https://example.test/pr/42')])
+      .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ items: [{ id: 'thread', status: 'ACTIVE' }] })
+    const next = await composable(get)
+    await next.load([], { runs: true, threads: false })
+    await next.load([], { runs: true, threads: true })
+    expect(next.failed.value).toBe(true)
+    expect(next.step.value).toBeNull()
+    expect(next.runs.value).toHaveLength(1)
+    expect(next.threads.value).toHaveLength(1)
+    await next.load([], { runs: false, threads: false })
+    expect(next.failed.value).toBe(false)
+    expect(next.runs.value).toEqual([])
+    expect(next.threads.value).toEqual([])
+  })
+
+  test('disabled threads do not suggest spec creation', async () => {
+    const next = await composable(jest.fn().mockResolvedValue({ items: [], threadsEnabled: false }))
+    await next.load([], { runs: false, threads: true })
+    expect(next.step.value).toBeNull()
+  })
+
+  test('server revocation clears previously visible jobs and discussions', async () => {
+    const get = jest.fn().mockResolvedValueOnce([job('https://example.test/pr/42')])
+      .mockResolvedValueOnce({ items: [{ id: 'thread', status: 'ACTIVE' }] })
+      .mockRejectedValue({ status: 403 })
+    const next = await composable(get)
+    await next.load([], { runs: true, threads: true })
+    expect(next.runs.value).toHaveLength(1)
+    expect(next.threads.value).toHaveLength(1)
+    await next.load([], { runs: true, threads: true })
+    expect(next.runs.value).toEqual([])
+    expect(next.threads.value).toEqual([])
+    expect(next.step.value).toBeNull()
+  })
 })

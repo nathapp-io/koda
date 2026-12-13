@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals'
-import { ticketFixHref, ticketNextStep, ticketNextStepHref } from '../../lib/ticket-next-step'
+import { ticketWorkAction, ticketFixHref, ticketNextStep, ticketNextStepHref } from '../../lib/ticket-next-step'
 import type { TicketFleetJobDto } from '../../lib/fleet-types'
 
 const job = (over: Partial<TicketFleetJobDto> & Pick<TicketFleetJobDto, 'id' | 'command' | 'state' | 'queuedAt'>): TicketFleetJobDto => ({
@@ -116,5 +116,27 @@ describe('ticketNextStepHref', () => {
   test('implement omits ref when the PLAN has no result branch', () => {
     const plan = completedPlan({ resultBranch: null })
     expect(ticketNextStepHref({ kind: 'implement', plan, threadId: null }, 'web', 'WEB-3')).toEqual({ path: '/web/fleet/dispatch', query: { command: 'RUN', repoId: 'r1', feature: 'web-3-login', tickets: 'WEB-3' } })
+  })
+})
+
+describe('ticket work destinations', () => {
+  const merged = [{ url: 'https://example.test/pr/42', prNumber: 42, prState: 'merged' }]
+  test('the newest active job wins over failures and completed work', () => {
+    const runs = [completedRun({ id: 'failed', state: 'FAILED' }), completedPlan({ state: 'RUNNING' })]
+    expect(ticketWorkAction(runs, [], [])).toEqual({ kind: 'progress', jobId: 'plan' })
+    expect(ticketWorkAction(runs.slice(0, 1), [], [])).toEqual({ kind: 'inspect', jobId: 'failed' })
+  })
+
+  test('a merged result remains accessible until a follow-up plan supersedes it', () => {
+    expect(ticketWorkAction([completedRun()], merged, [])).toEqual({ kind: 'result', jobId: 'run' })
+    const plan = completedPlan({ threadId: 'owner', queuedAt: '2025-01-03T00:00:00Z' })
+    const discussions = ['newer', 'owner'].map(id => ({ id, status: 'ACTIVE' }))
+    expect(ticketWorkAction([completedRun(), plan], merged, discussions)).toEqual({ kind: 'implement', threadId: 'owner', plan })
+  })
+
+  test('only a published live discussion suggests planning', () => {
+    const thread = { id: 'discussion', status: 'ACTIVE', specPublished: true }
+    expect(ticketWorkAction([], [], [thread])).toEqual({ kind: 'plan', threadId: thread.id })
+    expect(ticketWorkAction([], [], [{ ...thread, status: 'ARCHIVED' }])).toEqual({ kind: 'writeSpec' })
   })
 })

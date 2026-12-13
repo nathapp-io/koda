@@ -3,6 +3,8 @@ import type { TicketFleetJobDto } from '~/lib/fleet-types'
 import { ticketThreadStartLink } from '~/lib/ticket-thread-start'
 
 export type TicketNextStep =
+  | { kind: 'progress' | 'inspect' | 'result'; jobId: string }
+  | { kind: 'plan'; threadId: string }
   | { kind: 'review'; repoId: string; prNumber: number }
   | { kind: 'implement'; plan: TicketFleetJobDto; threadId: string | null }
   | { kind: 'openThread'; threadId: string }
@@ -58,6 +60,12 @@ export function ticketNextStep(input: TicketNextStepInput): TicketNextStep | nul
 
 export function ticketNextStepHref(step: TicketNextStep, slug: string, ticketRef: string): { path: string; query?: Record<string, string> } {
   switch (step.kind) {
+    case 'progress':
+    case 'inspect':
+    case 'result':
+      return { path: `/${slug}/fleet/jobs/${step.jobId}` }
+    case 'plan':
+      return { path: `/${slug}/threads/${step.threadId}` }
     case 'review':
       return {
         path: `/${slug}/fleet/dispatch`,
@@ -87,4 +95,26 @@ export function ticketFixHref(step: Extract<TicketNextStep, { kind: 'review' }>,
     path: `/${slug}/fleet/dispatch`,
     query: { command: 'FIX', repoId: step.repoId, prNumber: String(step.prNumber) },
   }
+}
+
+export type TicketDiscussion = { id: string; status: string; title?: string; specPublished?: boolean }
+
+/** Include read-only destinations even when there is no new work to dispatch. */
+export function ticketWorkAction(runs: TicketFleetJobDto[], links: TicketNextStepInput['links'], threads: TicketDiscussion[]): TicketNextStep | null {
+  const ordered = newestFirst(runs)
+  const active = ordered.find(job => isActiveJobState(job.state))
+  if (active) return { kind: 'progress', jobId: active.id }
+  const latest = ordered[0]
+  if (latest && ['FAILED', 'CRASHED', 'ESCALATED'].includes(latest.state)) return { kind: 'inspect', jobId: latest.id }
+
+  const live = threads.filter(item => item.status !== 'ARCHIVED')
+  const plan = ordered.find(job => job.command === 'PLAN' && job.state === 'COMPLETED')
+  const thread = live.find(item => item.id === plan?.threadId) ?? live[0] ?? null
+  // An old merged PR must not hide a newer plan for a follow-up.
+  const current = plan ? ordered.filter(job => Date.parse(job.queuedAt) >= Date.parse(plan.queuedAt)) : ordered
+  const step = ticketNextStep({ runs: current, links, thread })
+  if (step?.kind === 'review' || step?.kind === 'implement') return step
+  if (latest?.state === 'COMPLETED' && latest.command === 'RUN') return { kind: 'result', jobId: latest.id }
+  if (step?.kind === 'openThread' && thread?.specPublished && !plan) return { kind: 'plan', threadId: thread.id }
+  return step
 }

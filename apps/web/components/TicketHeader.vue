@@ -27,7 +27,7 @@ const props = defineProps<{
   editType: TicketType
   /** C9 D461: where Dispatch leads; null hides it (no permission, no fleet repo, or a closed ticket). */
   dispatchHref?: { path: string; query: Record<string, string> } | null
-  nextStep?: { labelKey: string; href: { path: string; query?: Record<string, string> }; fixHref?: { path: string; query: Record<string, string> } } | null
+  nextStep?: { hintKey?: string; labelKey: string; href: { path: string; query?: Record<string, string> }; fixHref?: { path: string; query: Record<string, string> } } | null
 }>()
 
 const emit = defineEmits<{
@@ -112,30 +112,6 @@ function onTitleInput(value: string | number): void {
         @update:model-value="onTitleInput"
       />
       <div class="flex shrink-0 gap-2">
-        <NuxtLink
-          v-if="!editing && nextStep"
-          :to="nextStep.href"
-          class="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          data-testid="ticket-primary-action"
-        >
-          {{ t(nextStep.labelKey) }}
-        </NuxtLink>
-        <NuxtLink
-          v-if="!editing && nextStep?.fixHref"
-          :to="nextStep.fixHref"
-          class="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm hover:bg-muted"
-          data-testid="ticket-fix-pr"
-        >
-          {{ t('fleet.tickets.next.fix') }}
-        </NuxtLink>
-        <NuxtLink
-          v-if="!editing && dispatchHref"
-          :to="dispatchHref"
-          class="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm hover:bg-muted"
-          data-testid="ticket-fleet-dispatch"
-        >
-          {{ t('fleet.tickets.dispatch') }}
-        </NuxtLink>
         <Button v-if="!editing" variant="outline" size="sm" @click="emit('start-edit')">
           {{ t('common.edit') }}
         </Button>
@@ -185,5 +161,41 @@ function onTitleInput(value: string | number): void {
       <span v-else :class="chipClass"><span :class="[dotClass, PRIORITY_DOT[ticket.priority]]" aria-hidden="true" />{{ t(`tickets.priority.${ticket.priority}`) }}</span>
       <span :class="typeClass">{{ t(`tickets.type.${ticket.type}`) }}</span>
     </div>
+    <section
+      v-if="!editing && (nextStep || dispatchHref)"
+      class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3"
+      data-testid="ticket-work"
+    >
+      <div class="min-w-0 flex-1 basis-48" aria-live="polite">
+        <h2 class="text-xs font-medium text-muted-foreground">{{ t('fleet.tickets.work.title') }}</h2>
+        <p class="mt-1 text-sm font-medium">{{ t(nextStep?.hintKey ?? 'fleet.tickets.hint.dispatch') }}</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <NuxtLink
+          v-if="!editing && nextStep"
+          :to="nextStep.href"
+          class="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          data-testid="ticket-primary-action"
+        >
+          {{ t(nextStep.labelKey) }}
+        </NuxtLink>
+        <NuxtLink
+          v-if="!editing && nextStep?.fixHref"
+          :to="nextStep.fixHref"
+          class="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm hover:bg-muted"
+          data-testid="ticket-fix-pr"
+        >
+          {{ t('fleet.tickets.next.fix') }}
+        </NuxtLink>
+        <NuxtLink
+          v-if="!editing && dispatchHref"
+          :to="dispatchHref"
+          class="inline-flex h-9 items-center rounded-md border border-input px-3 text-sm hover:bg-muted"
+          data-testid="ticket-fleet-dispatch"
+        >
+          {{ t('fleet.tickets.dispatch') }}
+        </NuxtLink>
+      </div>
+    </section>
   </header>
 </template>

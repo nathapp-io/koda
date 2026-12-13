@@ -103,4 +103,23 @@ describe('ticket next-step page', () => {
   test('AC-10: FleetRuns changed refetches fleet jobs', async () => { const { app, get, changed } = mountTicketPage({ keys: ['fleet.ticket-job.read'] }); await settle(); const initial = get.mock.calls.filter(([path]) => path === '/projects/web/tickets/WEB-3/fleet-jobs').length; changed(); await settle(); expect(get.mock.calls.filter(([path]) => path === '/projects/web/tickets/WEB-3/fleet-jobs').length).toBeGreaterThan(initial); app.unmount() })
   test('AC-11: links resolving after mount refresh Review PR step', async () => { const { app, resolveLinks } = mountTicketPage({ keys: ['fleet.ticket-job.read', 'fleet.job.dispatch'], jobs: [job('RUN')], links: [{ url: 'https://github.com/acme/app/pull/42', prNumber: 42, prState: 'open' }], fleetRepo: true, delayedLinks: true }); await settle(); resolveLinks(); await settle(); expect(actionText(app)).toBe('Review PR'); app.unmount() })
   test('AC-12: permissions resolving after mount loads Write a spec', async () => { const { app, resolvePermissions } = mountTicketPage({ delayedPermissions: true, keys: ['thread.create'] }); await settle(); expect(byId(app, 'ticket-primary-action')).toBeUndefined(); resolvePermissions(); await settle(); expect(actionText(app)).toBe('Write a spec'); app.unmount() })
+
+  test('ticket run visibility alone does not grant a job destination', async () => {
+    const { app } = mountTicketPage({ keys: ['fleet.ticket-job.read'], jobs: [job('RUN', { state: 'RUNNING' })] })
+    await settle()
+    expect(byId(app, 'ticket-primary-action')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('a published thread offers planning only with both grants', async () => {
+    const threads = { items: [{ id: 'published', status: 'ACTIVE', specPublished: true }] }
+    for (const allowed of [false, true]) {
+      const keys = allowed ? ['thread.read', 'thread.plan', 'fleet.job.dispatch'] : ['thread.read']
+      const { app } = mountTicketPage({ keys, threads })
+      await settle()
+      expect(actionText(app)).toBe(allowed ? 'Plan in thread' : 'Open spec thread')
+      expect(byId(app, 'ticket-primary-action')?.props.to).toEqual({ path: '/web/threads/published' })
+      app.unmount()
+    }
+  })
 })

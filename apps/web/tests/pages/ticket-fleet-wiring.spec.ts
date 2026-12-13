@@ -27,7 +27,7 @@ describe('ticket page fleet wiring (C9 §4)', () => {
 
   test('the Fleet runs card sits under the header and refreshes links after an unlink', () => {
     expect(page).toContain("import TicketFleetRuns from '~/components/TicketFleetRuns.vue'")
-    expect(page).toMatch(/<TicketHeader[\s\S]*?\/>\s*<TicketFleetRuns[\s\S]*?:ticket-id="ticket\.id"[\s\S]*?:ticket-links="ticketLinks"[\s\S]*?:can-work="canUnlinkFleetRun"[\s\S]*?@changed="refetchAll\(\)"/)
+    expect(page).toMatch(/<TicketHeader[\s\S]*?\/>[\s\S]*?<TicketFleetRuns[\s\S]*?:ticket-id="ticket\.id"[\s\S]*?:ticket-links="ticketLinks"[\s\S]*?:can-work="canUnlinkFleetRun"[\s\S]*?@changed="refetchAll\(\)"/)
   })
 
   test('live ticket events and resync also reload the links (P5: fleet PR links arrive as TICKET_UPDATED)', () => {

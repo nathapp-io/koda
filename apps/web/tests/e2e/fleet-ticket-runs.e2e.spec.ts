@@ -89,6 +89,14 @@ test.describe('Fleet runs on tickets (scripted runner)', () => {
     await expect(run.getByTestId('ticket-fleet-run-pr-state')).toHaveAttribute('data-state', 'open');
     await expect(run.getByTestId('ticket-fleet-run-cost')).toHaveText('$0.50');
     await expect(page.getByTestId('ticket-link-via-fleet')).toHaveCount(1);
+    await expect(page.getByTestId('ticket-primary-action')).toHaveText('Review PR');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.getByTestId('ticket-view-changes').click();
+    await expect(run).toBeHidden();
+    await expect(page.getByRole('link', { name: /^#\d+ ·/ })).toHaveAttribute('href', prUrl);
+    await page.getByTestId('ticket-view-runs').click();
+    await expect(run).toBeVisible();
   });
 
   test('a job fails live on an open ticket page with its reason and comment; Unlink removes it', async ({ page }) => {
@@ -105,6 +113,7 @@ test.describe('Fleet runs on tickets (scripted runner)', () => {
     await waitForHydration(page);
     const run = page.locator(`[data-testid="ticket-fleet-run"][data-job="${jobId}"]`);
     await expect(run).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('ticket-primary-action')).toHaveText('View progress');
     await page.evaluate(() => { (window as unknown as { __noReload: boolean }).__noReload = true; });
 
     const lease = await runner.acceptAssign(jobId);
@@ -121,6 +130,7 @@ test.describe('Fleet runs on tickets (scripted runner)', () => {
     await expect(page.getByText(`ended FAILED: acceptance failed ${suffix}`).first()).toBeVisible({ timeout: 15_000 });
     expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload)).toBe(true);
 
+    await expect(page.getByTestId('ticket-primary-action')).toHaveText('Inspect run');
     await run.getByTestId('ticket-fleet-run-unlink').click();
     await page.getByTestId('ticket-fleet-run-unlink-confirm').click();
     await expect(page.getByTestId('ticket-fleet-runs')).toHaveCount(0, { timeout: 10_000 });

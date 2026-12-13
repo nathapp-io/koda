@@ -63,6 +63,7 @@ interface Ticket {
 }
 
 const props = defineProps<{
+  hasWorkAction?: boolean
   ticket: Ticket
   projectSlug: string
   ticketRef: string
@@ -320,6 +321,7 @@ async function removeLink(linkId: string) {
           data-testid="ticket-pr-hint"
         >{{ prHintText }}</p>
         <TicketActionPanel
+          :secondary="hasWorkAction"
           :ticket="ticket"
           :project-slug="projectSlug"
           @transition="emit('transition')"
