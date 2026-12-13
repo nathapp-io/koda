@@ -1,5 +1,5 @@
 <template>
-  <div class="flex items-center gap-2">
+  <div class="flex flex-wrap items-center gap-2">
     <Switch :checked="repo.autoReview" :disabled="!allowed || saving" :aria-label="t('fleet.repos.autoReview.label')" @update:checked="toggle" />
     <span class="whitespace-nowrap text-xs" aria-hidden="true">{{ t('fleet.repos.autoReview.label') }}</span>
     <span v-if="repo.autoReview" class="text-xs text-muted-foreground">{{ repo.autoReviewProfiles.join(', ') }}</span>
@@ -13,7 +13,7 @@
           <div class="space-y-2">
             <label class="text-sm font-medium" for="review-trigger">{{ t('fleet.repos.reviewTiming.label') }}</label>
             <select id="review-trigger" :value="timingChoice" @change="setTimingChoice(($event.target as HTMLSelectElement).value)" data-testid="review-trigger" class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-              <option value="default">{{ t('fleet.repos.reviewTiming.followDefault', { trigger: defaultTimingLabel }) }}</option>
+              <option value="default">{{ reviewSettings ? t('fleet.repos.reviewTiming.followDefault', { trigger: defaultTimingLabel }) : t('fleet.repos.project.inherit') }}</option>
               <option value="interval">{{ t('fleet.repos.reviewTiming.everyMinutes', { minutes: minutesDraft || effectiveInterval }) }}</option>
               <option value="instant">{{ t('fleet.repos.reviewTiming.instant') }}</option>
             </select>
@@ -48,7 +48,7 @@ import * as z from 'zod'
 import { extractApiError } from '~/composables/useApi'
 import { useFleetRepos } from '~/composables/useFleetRepos'
 import type { FleetRepo, FleetReviewSettings } from '~/lib/fleet-types'
-const props = defineProps<{ repo: FleetRepo; reviewSettings: FleetReviewSettings | null }>()
+const props = defineProps<{ repo: FleetRepo; projectView?: boolean; reviewSettings: FleetReviewSettings | null }>()
 const emit = defineEmits<{ (e: 'saved', repo: FleetRepo): void }>()
 const { t } = useI18n()
 const { permissions } = useGlobalPermissions()
@@ -68,7 +68,7 @@ const effectiveInterval = computed(() => props.repo.autoReviewTrigger === 'inter
 const defaultTimingLabel = computed(() => props.reviewSettings?.trigger === 'instant'
   ? t('fleet.repos.reviewTiming.instant')
   : t('fleet.repos.reviewTiming.everyMinutes', { minutes: props.reviewSettings?.intervalMinutes ?? 5 }))
-const showGitlabWebhook = computed(() => props.repo.provider === 'gitlab' && effectiveTrigger.value === 'instant')
+const showGitlabWebhook = computed(() => !props.projectView && props.repo.provider === 'gitlab' && effectiveTrigger.value === 'instant')
 const webhookUrl = computed(() => props.reviewSettings?.webhookBaseUrl ? `${props.reviewSettings.webhookBaseUrl.replace(/\/$/, '')}/fleet/webhooks/gitlab/${encodeURIComponent(props.repo.id)}` : '')
 const schema = toTypedSchema(z.object({
   profiles: z.string().refine((v) => v.split(',').map((p) => p.trim()).filter(Boolean).length <= 8 && v.split(',').every((p) => p.trim().length <= 64), { message: t('fleet.repos.autoReview.profilesInvalid') }),

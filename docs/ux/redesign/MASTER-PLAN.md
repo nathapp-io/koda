@@ -73,6 +73,7 @@ Principles:
 | 24 | [Ticket work experience](./TICKET-WORK.md) | Merged in #630 |
 | 25 | [Unified run history](./RUN-HISTORY.md) | Merged in #631 |
 | 26 | [Unified inbox and approvals](./INBOX.md) | Implemented on `feat/unified-inbox` |
+| 27 | [Project repository management](./REPOSITORIES.md) | Implemented on `feat/repository-management` |
 
 ## 4b. Effort estimate (2026-10-05, a guess from file sizes, not measured)
 
@@ -239,3 +240,4 @@ Update these in Slice 3 (or sooner if you touch the area):
 | 2026-12-13 | Group linked discussions, runs and PRs under one ticket work action. | Live execution guidance follows the linked work while ticket transitions remain explicit. |
 | 2026-12-13 | Show project runs together and filter before pagination. | A single run may belong to multiple contexts. Fetch ticket links only when inspecting it. |
 | 2026-12-14 | Share Inbox navigation and preserve separate unread and pending counts. | Reading updates must never settle decisions. Project filtering stays with the approval engine. |
+| 2026-12-14 | Bring repository checks and automation to the project list. | Checks spend forge quota and require an explicit action. Keep global grants and credential management in Admin. |
