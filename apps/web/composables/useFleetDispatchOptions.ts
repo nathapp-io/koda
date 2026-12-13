@@ -38,7 +38,7 @@ export function useFleetDispatchOptions(slug: string) {
     const descriptions: Record<string, string> = {}
     for (const runner of runners.value) {
       for (const [name, description] of Object.entries(runner.profileDescriptions ?? {})) {
-        if (!(name in descriptions)) descriptions[name] = description
+        if (!Object.hasOwn(descriptions, name)) descriptions[name] = description
       }
     }
     return descriptions

@@ -42,12 +42,13 @@ describe('useFleetDispatchOptions', () => {
           { ...runner('n1', 'first', ['a'], []), profileDescriptions: { a: 'First' } },
           { ...runner('n2', 'second', ['a', 'b'], []), profileDescriptions: { a: 'Second', b: 'Bee' } },
           runner('n3', 'older', ['c'], []),
+          { ...runner('n4', 'special', ['constructor', 'toString'], []), profileDescriptions: { constructor: 'Constructor profile', toString: 'String profile' } },
         ]))
     g.useApi = () => ({ $api: { get } })
     const { useFleetDispatchOptions } = await import(composablePath)
     const options = useFleetDispatchOptions('web')
     await options.load()
-    expect(options.profileDescriptions.value).toEqual({ a: 'First', b: 'Bee' })
+    expect(options.profileDescriptions.value).toEqual({ a: 'First', b: 'Bee', constructor: 'Constructor profile', toString: 'String profile' })
   })
 
   test('settles after a rejected load and keeps raw-id fallbacks', async () => {
