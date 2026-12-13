@@ -18,6 +18,8 @@ import { DuplicateActiveJobError, FLEET_JOB_REPOSITORY, FleetJobRecord, FleetRep
 import { DispatchResultDto, FleetJobDto } from '../jobs/dto/fleet-job.dto';
 import { FenceService } from '../sync/fence.service';
 import { GIT_OBJECT_RE, validateBaseSha, validateConfigEdits, validatePrBody, validatePrTitle } from './config-edit-input';
+import { GIT_REF_RE } from '../jobs/dispatch-input';
+import type { SpecFileList } from './spec-files';
 import { CONFIG_EDIT_REPOSITORY, ConfigEditRecord, IConfigEditRepository } from './domain/config-edit.domain';
 import { ConfigEditPayloadDto, RegenerateConfigDto, SubmitConfigEditDto } from './dto/config-edit.dto';
 import { FLEET_REPO_FILES_READER, FleetRepoFilesReader, NaxFileContent, NaxFileList } from './fleet-repo-files.reader';
@@ -46,6 +48,20 @@ export class ConfigJobsService {
 
   async listFiles(projectId: string, repoId: string): Promise<NaxFileList> {
     return this.reader.list(await this.repoIn(projectId, repoId));
+  }
+
+  async listSpecs(projectId: string, repoId: string, ref: unknown): Promise<SpecFileList> {
+    const repo = await this.repoIn(projectId, repoId);
+    let resolvedRef: string;
+    if (ref === undefined) {
+      resolvedRef = repo.defaultBranch;
+    } else if (typeof ref !== 'string') {
+      throw new ValidationAppException({ reason: 'ref' }, 'fleet.dispatchInput');
+    } else {
+      resolvedRef = ref.trim() || repo.defaultBranch;
+    }
+    if (!GIT_REF_RE.test(resolvedRef)) throw new ValidationAppException({ reason: 'ref' }, 'fleet.dispatchInput');
+    return this.reader.listSpecs(repo, resolvedRef);
   }
 
   /** `ref` defaults to the default branch; otherwise it must be a commit id (the list call's baseSha). */

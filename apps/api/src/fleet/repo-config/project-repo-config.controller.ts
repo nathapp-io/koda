@@ -15,6 +15,7 @@ import { ProjectMembershipGuard } from '../../projects/project-membership.guard'
 import { DispatchResultDto } from '../jobs/dto/fleet-job.dto';
 import { ConfigJobsService } from './config-jobs.service';
 import { NaxFileContentDto, NaxFileListDto, RegenerateConfigDto, SubmitConfigEditDto } from './dto/config-edit.dto';
+import { SpecFileListDto } from './dto/spec-files.dto';
 
 @ApiTags('fleet')
 @ApiBearerAuth()
@@ -27,6 +28,21 @@ export class ProjectRepoConfigController {
     private readonly configJobs: ConfigJobsService,
     private readonly routeGate: ApprovalRouteGate,
   ) {}
+
+  @Get('specs')
+  @UseGuards(ProjectMembershipGuard, RequiresGuard)
+  @Requires('fleet.job.dispatch')
+  @ApiOperation({ summary: 'List spec paths at a repository ref (fleet.job.dispatch)' })
+  @ApiQuery({ name: 'ref', required: false, description: 'Branch name; defaults to the repository default branch' })
+  @ApiResponse({ status: 200, type: SpecFileListDto })
+  @ApiResponse({ status: 400, description: 'Invalid ref (fleet.dispatchInput)' })
+  @ApiResponse({ status: 403, description: 'fleet.job.dispatch is missing' })
+  @ApiResponse({ status: 404, description: 'Repo not found in this project' })
+  @ApiResponse({ status: 409, description: 'koda cannot read the repo (fleet.repoUnreachable)' })
+  @ApiResponse({ status: 502, description: 'The forge failed' })
+  async listSpecs(@Param('repoId') repoId: string, @Query('ref') ref: unknown, @CurrentProject() ctx: ProjectContext) {
+    return JsonResponse.Ok(await this.configJobs.listSpecs(ctx.project.id, repoId, ref));
+  }
 
   @Get('nax-files')
   @UseGuards(ProjectMembershipGuard, RequiresGuard)

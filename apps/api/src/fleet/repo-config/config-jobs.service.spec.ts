@@ -34,7 +34,11 @@ function setup() {
     create: vi.fn(async (d: Record<string, unknown>) => ({ id: 'e1', result: null, createdAt: NOW, ...d })),
     findByJobId: vi.fn(async () => ({ id: 'e1', jobId: 'job-1', mode: 'edit', edits: [{ path: '.nax/context.md', op: 'put', content: '# x', baseSha: null }], prTitle: 'T', prBody: null, baseSha: SHA, result: null, createdAt: NOW })),
   };
-  const reader = { list: vi.fn(async () => ({ baseSha: 'b'.repeat(40), defaultBranch: 'trunk', files: [] })), read: vi.fn(async () => ({ path: '.nax/context.md', blobSha: 'k', content: 'x' })) };
+  const reader = {
+    list: vi.fn(async () => ({ baseSha: 'b'.repeat(40), defaultBranch: 'trunk', files: [] })),
+    listSpecs: vi.fn(async (_repo: FleetRepoRef, ref: string) => ({ ref, files: [], truncated: false })),
+    read: vi.fn(async () => ({ path: '.nax/context.md', blobSha: 'k', content: 'x' })),
+  };
   const activity = { record: vi.fn() };
   const live = { event: vi.fn(() => ({ id: 'l' })), publish: vi.fn() };
   const placement = { placeJob: vi.fn(async () => ({ assigned: false, runnerId: null, leaseEpoch: null, misfits: [] })) };
@@ -115,6 +119,30 @@ describe('ConfigJobsService (fleet S3 §4)', () => {
     await svc.submitDrift('u1', 'p1', 'repo-1');
     expect(jobs.createJob).toHaveBeenLastCalledWith(expect.objectContaining({ command: 'CONFIG_DRIFT', feature: 'nax-config' }));
     expect(edits.create).toHaveBeenLastCalledWith({ jobId: 'job-1', mode: 'drift', edits: [], prTitle: null, prBody: null, baseSha: 'b'.repeat(40) });
+  });
+
+  it('AC-1 and AC-2: lists specs on the default branch for missing or whitespace refs', async () => {
+    const { svc, reader } = setup();
+    await expect(svc.listSpecs('p1', 'repo-1', undefined)).resolves.toEqual({ ref: 'trunk', files: [], truncated: false });
+    expect(reader.listSpecs).toHaveBeenLastCalledWith(REPO, 'trunk');
+    await svc.listSpecs('p1', 'repo-1', '   ');
+    expect(reader.listSpecs).toHaveBeenLastCalledWith(REPO, 'trunk');
+  });
+
+  it('AC-3: trims a valid ref before listing specs', async () => {
+    const { svc, reader } = setup();
+    await svc.listSpecs('p1', 'repo-1', '  feat/x  ');
+    expect(reader.listSpecs).toHaveBeenCalledWith(REPO, 'feat/x');
+  });
+
+  it.each(['a..b', '-main', ['a', 'b']])('AC-4, AC-5 and AC-6: rejects invalid ref %j before listing', async (ref) => {
+    const { svc, reader } = setup();
+    await expect(svc.listSpecs('p1', 'repo-1', ref)).rejects.toMatchObject({
+      constructor: ValidationAppException,
+      prefix: 'fleet.dispatchInput',
+      args: { reason: 'ref' },
+    });
+    expect(reader.listSpecs).not.toHaveBeenCalled();
   });
 
   it('reads a file at the given ref or the default branch, refusing a non-allowlisted path', async () => {

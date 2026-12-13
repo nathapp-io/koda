@@ -5815,6 +5815,32 @@ describeIntegration('API Integration Tests', () => {
       const flowInput = { remoteUrl: 'https://github.com/acme/threads-app.git', branch: 'feat/nax-entry-e2e', specSha: sha,
         features: [{ feature: 'nax-entry-e2e', specPath: 'docs/nax-entry.md' }], roles: { reviewer: 'acp:claude', supervisor: 'native:fast' }, costCapUsd: 25 };
 
+      it('GET /projects/:slug/fleet/repos/:repoId/specs lists spec paths and rejects invalid refs', async () => {
+        const github = app.get(GitHubAppClient);
+        const subtree = vi.spyOn(github, 'getSubtree').mockResolvedValue({
+          truncated: false,
+          entries: [
+            { path: 'features/login/spec.md', type: 'blob', sha: 'a'.repeat(40), size: 10 },
+            { path: 'specs/auth.md', type: 'blob', sha: 'b'.repeat(40), size: 10 },
+          ],
+        });
+        try {
+          const response = await request(httpServer).get(`/api/projects/${projectSlug}/fleet/repos/${world.repoId}/specs`)
+            .query({ ref: 'main' }).set('Authorization', `Bearer ${world.tokens.dev}`).expect(200);
+          expect(body<{ ref: string; files: Array<{ path: string; feature: string | null }> }>(response)).toEqual({
+            ref: 'main', files: [
+              { path: '.nax/features/login/spec.md', feature: 'login' },
+              { path: '.nax/specs/auth.md', feature: null },
+            ], truncated: false,
+          });
+          await request(httpServer).get(`/api/projects/${projectSlug}/fleet/repos/${world.repoId}/specs`)
+            .query({ ref: 'a..b' }).set('Authorization', `Bearer ${world.tokens.dev}`).expect(400);
+          expect(subtree).toHaveBeenCalledTimes(1);
+        } finally {
+          subtree.mockRestore();
+        }
+      });
+
       it('POST /fleet/flows returns 201 with NAX and a persisted PENDING flow', async () => {
         const github = app.get(GitHubAppClient);
         const mint = vi.spyOn(github, 'mintReadOnlyToken').mockResolvedValue({ token: 'nax-read-token', expiresAt: new Date() });
