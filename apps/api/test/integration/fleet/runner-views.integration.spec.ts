@@ -76,16 +76,16 @@ describeIntegration('fleet runner views (PG)', () => {
     expect((await adminGet(runner.runnerId)).bootedAt).toBeNull();
   });
 
-  interface Summary { id: string; name: string; online: boolean; profiles: string[] }
+  interface Summary { id: string; name: string; online: boolean; profiles: string[]; profileDescriptions: Record<string, string> }
 
   it('shows project members runner summaries with machine profile names only (D118)', async () => {
     const page = data<{ records: Array<Record<string, unknown>> }>(
       await request(server).get('/api/projects/web/fleet/runners').set(auth(world.tokens.viewer)).expect(200),
     );
     expect(page.records).toHaveLength(1);
-    expect(Object.keys(page.records[0]).sort()).toEqual(['arch', 'enabled', 'id', 'labels', 'name', 'online', 'os', 'profiles', 'projectThreads', 'threadBackends', 'workspaceThreads']);
+    expect(Object.keys(page.records[0]).sort()).toEqual(['arch', 'enabled', 'id', 'labels', 'name', 'online', 'os', 'profileDescriptions', 'profiles', 'projectThreads', 'threadBackends', 'workspaceThreads']);
     const summary = page.records[0] as unknown as Summary;
-    expect(summary).toEqual(expect.objectContaining({ id: runner.runnerId, name: 'box-1', online: true, profiles: ['fast'] }));
+    expect(summary).toEqual(expect.objectContaining({ id: runner.runnerId, name: 'box-1', online: true, profiles: ['fast'], profileDescriptions: {} }));
   });
 
   it('refuses project runner summaries to outsiders and to runner keys', async () => {
