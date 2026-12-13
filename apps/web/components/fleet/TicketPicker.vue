@@ -30,8 +30,8 @@ onMounted(async () => {
 })
 
 const full = computed(() => props.modelValue.length >= MAX_DISPATCH_TICKETS)
-const matches = computed(() => matchTicketOptions(options.value, props.modelValue, query.value))
-const hiddenMatchCount = computed(() => Math.max(0, countTicketMatches(options.value, props.modelValue, query.value) - matches.value.length))
+const matches = computed(() => query.value.trim() ? matchTicketOptions(options.value, props.modelValue, query.value) : [])
+const hiddenMatchCount = computed(() => query.value.trim() ? Math.max(0, countTicketMatches(options.value, props.modelValue, query.value) - matches.value.length) : 0)
 const titleOf = (ticketRef: string): string | null => options.value.find(o => o.ref === ticketRef)?.title ?? null
 
 function add(value: string): void {

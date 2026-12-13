@@ -40,7 +40,9 @@ onMounted(async () => {
   const prefill = dispatchPrefillFromQuery((route.query ?? {}) as Record<string, unknown>)
   let applied = false
   if (prefill.command !== undefined) { setFieldValue('command', prefill.command); applied = true }
-  if (prefill.repoId !== undefined && options.repos.value.some((r) => r.id === prefill.repoId)) { setFieldValue('repoId', prefill.repoId); applied = true }
+  const repoPrefilled = prefill.repoId !== undefined && options.repos.value.some((r) => r.id === prefill.repoId)
+  if (repoPrefilled) { setFieldValue('repoId', prefill.repoId); applied = true }
+  if (!repoPrefilled && options.repos.value.length === 1) setFieldValue('repoId', options.repos.value[0].id)
   if (prefill.feature !== undefined) { setFieldValue('feature', prefill.feature); applied = true }
   if (prefill.prNumber !== undefined) { setFieldValue('prNumber', prefill.prNumber); applied = true }
   if (prefill.profiles !== undefined) { setFieldValue('profiles', prefill.profiles); applied = true }

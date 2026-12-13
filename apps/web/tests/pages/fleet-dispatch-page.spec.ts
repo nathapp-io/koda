@@ -12,7 +12,7 @@ const read = (...parts: string[]): string => readFileSync(path.join(webDir, ...p
 const dispatch = read('pages', '[project]', 'fleet', 'dispatch.vue')
 const dispatchPage = webFile('pages', '[project]', 'fleet', 'dispatch.vue')
 
-function mountDispatch() {
+function mountDispatch(opts: { repos?: Array<{ id: string; owner: string; name: string; defaultBranch: string }>; query?: Record<string, unknown> } = {}) {
   const fields: Record<string, { value: { value: unknown } }> = {}
   const FormField = {
     props: ['name'],
@@ -51,10 +51,10 @@ function mountDispatch() {
     },
     globals: {
       ref: Vue.ref, computed: Vue.computed, onMounted: Vue.onMounted,
-      useRoute: () => ({ params: { project: 'koda' }, query: {} }),
+      useRoute: () => ({ params: { project: 'koda' }, query: opts.query ?? {} }),
       useI18n: () => enI18n(), useAppToast: () => ({ error: () => undefined }),
       useFleetDispatchOptions: () => ({
-        repos: Vue.ref([{ id: 'repo-1', owner: 'acme', name: 'app', defaultBranch: 'main' }]),
+        repos: Vue.ref(opts.repos ?? [{ id: 'repo-1', owner: 'acme', name: 'app', defaultBranch: 'main' }]),
         runners: Vue.ref([]), moreRepos: Vue.ref(false), moreRunners: Vue.ref(false),
         profileOptions: Vue.ref([]), labelOptions: Vue.ref([]), runnerName: () => '', load: async () => undefined,
       }),
@@ -66,6 +66,57 @@ function mountDispatch() {
 }
 
 describe('dispatch page', () => {
+  test('command select offers the plain labels for RUN, PLAN, REVIEW and FIX', async () => {
+    const { app } = mountDispatch()
+    await Vue.nextTick()
+    expect(app.text()).toContain('Implement')
+    expect(app.text()).toContain('Plan')
+    expect(app.text()).toContain('Review PR')
+    expect(app.text()).toContain('Fix PR')
+    app.unmount()
+  })
+
+  test('RUN renders the tickets hint in plain state names', async () => {
+    const { app } = mountDispatch()
+    await Vue.nextTick()
+    expect(app.text()).toContain('The job is linked to these tickets. Implement moves Created and Verified tickets to In progress.')
+    app.unmount()
+  })
+
+  test('selects the sole repository after options load without showing a prefilled notice', async () => {
+    const { app, fields } = mountDispatch()
+    await Vue.nextTick()
+    await Vue.nextTick()
+    expect(fields.repoId.value.value).toBe('repo-1')
+    expect(app.one('[data-testid="dispatch-prefilled"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test('does not choose between multiple repositories without a query prefill', async () => {
+    const { app, fields } = mountDispatch({ repos: [
+      { id: 'repo-1', owner: 'acme', name: 'one', defaultBranch: 'main' },
+      { id: 'repo-2', owner: 'acme', name: 'two', defaultBranch: 'main' },
+    ] })
+    await Vue.nextTick()
+    await Vue.nextTick()
+    expect(fields.repoId.value.value).toBe('')
+    app.unmount()
+  })
+
+  test('query repo prefill wins when multiple repositories are available', async () => {
+    const { app, fields } = mountDispatch({
+      repos: [
+        { id: 'repo-1', owner: 'acme', name: 'one', defaultBranch: 'main' },
+        { id: 'repo-2', owner: 'acme', name: 'two', defaultBranch: 'main' },
+      ],
+      query: { repoId: 'repo-2' },
+    })
+    await Vue.nextTick()
+    await Vue.nextTick()
+    expect(fields.repoId.value.value).toBe('repo-2')
+    app.unmount()
+  })
+
   test('validates with the shared schema and sends toDispatchBody', () => {
     expect(dispatch).toContain('toTypedSchema(buildDispatchSchema(t))')
     expect(dispatch).toContain('jobsApi.dispatch(toDispatchBody(formValues, opts))')

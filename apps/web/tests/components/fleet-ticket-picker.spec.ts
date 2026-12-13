@@ -38,12 +38,19 @@ describe('FleetTicketPicker (C9 §4, P1)', () => {
     const { app, gets } = mountPicker([])
     await flush()
     expect(gets).toEqual([{ path: '/projects/web/tickets', query: { size: '100' } }])
+    expect(byTestid(app, 'dispatch-tickets-suggestion')).toHaveLength(0)
+    const input = byTestid(app, 'dispatch-tickets-input')[0]
+    ;(input.props['onUpdate:modelValue'] as (value: string) => void)('web')
+    await flush()
     expect(byTestid(app, 'dispatch-tickets-suggestion').map(s => s.props['data-ref'])).toEqual(['WEB-12', 'WEB-1'])
     app.unmount()
   })
 
   test('chosen refs show as chips with their title; a suggestion click emits the longer list', async () => {
     const { app } = mountPicker(['WEB-12'])
+    await flush()
+    const input = byTestid(app, 'dispatch-tickets-input')[0]
+    ;(input.props['onUpdate:modelValue'] as (value: string) => void)('web')
     await flush()
     const chips = byTestid(app, 'dispatch-tickets-item')
     expect(chips.map(c => c.props['data-ref'])).toEqual(['WEB-12'])
@@ -108,6 +115,23 @@ describe('FleetTicketPicker (C9 §4, P1)', () => {
     expect(byTestid(app, 'dispatch-tickets-suggestion')).toHaveLength(8)
     expect(byTestid(app, 'dispatch-tickets-more')).toHaveLength(1)
     expect(app.textOf(byTestid(app, 'dispatch-tickets-more')[0])).toBe('4 more match. Keep typing to narrow the list.')
+    app.unmount()
+  })
+
+  test('12 loaded open tickets show no more line until the user searches', async () => {
+    const records = Array.from({ length: 12 }, (_, i) => ({ ref: `WEB-${i + 1}`, title: `Fix issue ${i + 1}`, status: 'CREATED' }))
+    const { app } = mountPicker([], { records })
+    await flush()
+    expect(byTestid(app, 'dispatch-tickets-more')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('Enter with an empty query and loaded open tickets emits no update', async () => {
+    const { app } = mountPicker([])
+    await flush()
+    const input = byTestid(app, 'dispatch-tickets-input')[0]
+    ;(input.props.onKeydown as (e: unknown) => void)({ key: 'Enter', preventDefault: () => undefined })
+    expect(app.emitted('update:modelValue')).toHaveLength(0)
     app.unmount()
   })
 
