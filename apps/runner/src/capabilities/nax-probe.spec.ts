@@ -223,6 +223,26 @@ describe('NaxCapabilityProbe (design §3.2, D98-D101)', () => {
     expect(capabilities.workspaceThreads).toBe(true);
   });
 
+  test('US-002 AC-9: includes a machine profile description after successful resolution', async () => {
+    const home = await naxHome(['native']);
+    await writeFile(join(home, 'profiles', 'native.json'), JSON.stringify({ description: 'Native Opus' }));
+    const { capabilities } = await probeWith(home, new FakeNaxCli({ config: { native: NATIVE } })).run();
+    expect(capabilities.profiles.native?.description).toBe('Native Opus');
+  });
+
+  test('US-002 AC-10: omits the description key when the profile has none', async () => {
+    const home = await naxHome(['native']);
+    const { capabilities } = await probeWith(home, new FakeNaxCli({ config: { native: NATIVE } })).run();
+    expect(capabilities.profiles.native).toEqual({ protocol: 'native', providers: [], sandbox: false });
+  });
+
+  test('US-002 AC-11: does not include descriptions for profiles nax cannot resolve', async () => {
+    const home = await naxHome(['broken']);
+    await writeFile(join(home, 'profiles', 'broken.json'), JSON.stringify({ description: 'Do not report' }));
+    const { capabilities } = await probeWith(home, new FakeNaxCli({ config: { broken: naxError('PROFILE_INVALID') } })).run();
+    expect(capabilities.profiles).not.toHaveProperty('broken');
+  });
+
   test("reports nax's answers: version, ProfileNeeds per profile, needed credentials first, sandbox, protocols and tools", async () => {
     const home = await naxHome(['native-ds', 'cross-agent', 'koda-job-cabc']);
     const nax = new FakeNaxCli({
