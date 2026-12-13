@@ -3,7 +3,7 @@
   "feature": "dispatch-form",
   "branchName": "feat/dispatch-form",
   "createdAt": "2026-12-13T03:09:45.583Z",
-  "updatedAt": "2026-12-13T03:43:35.918Z",
+  "updatedAt": "2026-12-13T03:49:11.448Z",
   "userStories": [
     {
       "id": "US-001",
@@ -321,14 +321,17 @@
         "specs"
       ],
       "dependencies": [],
-      "status": "pending",
-      "passes": false,
+      "status": "passed",
+      "passes": true,
       "attempts": 0,
       "escalations": [],
       "routing": {
         "complexity": "simple",
         "testStrategy": "tdd-simple",
-        "reasoning": "A single new pure module filters existing ForgeTreeEntry values, sorts two groups and caps the result; focused input/output tests need no framework, network or database."
+        "reasoning": "A single new pure module filters existing ForgeTreeEntry values, sorts two groups and caps the result; focused input/output tests need no framework, network or database.",
+        "initialComplexity": "simple",
+        "modelTier": "fast",
+        "initialModelTier": "fast"
       },
       "contextFiles": [
         "apps/api/src/fleet/git-broker/forge-tree.ts",
@@ -346,7 +349,8 @@
       "workdirSource": "stated",
       "priorErrors": [],
       "priorFailures": [],
-      "storyPoints": 1
+      "storyPoints": 1,
+      "storyGitRef": "e89964c122ff798287c9cdfaf9ca88177fc7592d"
     },
     {
       "id": "US-005",
