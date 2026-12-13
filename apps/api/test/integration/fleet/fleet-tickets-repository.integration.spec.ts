@@ -5,6 +5,7 @@ import { canRunDbTests } from '../../helpers/test-environment';
  */
 import { Prisma } from '../../../src/generated/prisma/client';
 import { resetDb } from '../../helpers/reset-db';
+import { PrismaFleetJobRepository } from '../../../src/fleet/jobs/prisma-fleet-job.repository';
 import { PrismaFleetTicketsRepository } from '../../../src/fleet/tickets/prisma-fleet-tickets.repository';
 import { createTestPrismaClient } from '../../helpers/test-prisma';
 
@@ -62,6 +63,11 @@ describeIntegration('fleet tickets repository (PG)', () => {
     expect((await repo.findTicketsForJob(job.id)).map((t) => t.ref)).toEqual(['WEB-10', 'WEB-11']);
     await prisma.ticket.update({ where: { id: a.id }, data: { deletedAt: new Date() } });
     expect((await repo.findTicketsForJob(job.id)).map((t) => t.ref)).toEqual(['WEB-10']);
+    const jobs = new PrismaFleetJobRepository({ client: prisma } as never);
+    const linked = () => jobs.findPage({ projectId, linked: 'ticket', feature: 'link' }, { current: 1, size: 20 });
+    expect((await linked()).records.map(row => row.ticketCount)).toEqual([1]);
+    await prisma.ticket.update({ where: { id: b.id }, data: { deletedAt: new Date() } });
+    expect((await linked()).total).toBe(0);
   });
 
   it('claims a notification once per epoch and again for a later epoch', async () => {

@@ -70,5 +70,9 @@ describeIntegration('fleet jobs schedule link (PG)', () => {
     expect(page.records[0]).toEqual(expect.objectContaining({ scheduleId: schedule.id, coalescedCount: 0 }));
     const none = data<{ records: JobRow[] }>(await request(server).get('/api/projects/web/fleet/jobs?scheduleId=nope').set(auth).expect(200));
     expect(none.records).toEqual([]);
+    const linked = data<{ total: number; records: JobRow[] }>(await request(server)
+      .get('/api/projects/web/fleet/jobs?linked=schedule&group=active&size=1').set(auth).expect(200));
+    expect(linked.total).toBe(1);
+    expect(linked.records.map(r => r.id)).toEqual([scheduled.job.id]);
   });
 });

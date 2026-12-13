@@ -11,6 +11,8 @@ export const FLEET_JOB_PAGE_SIZE = 20
 export const FLEET_EVENT_PAGE_SIZE = 50
 
 export interface FleetJobFilters {
+  group?: 'active' | 'attention'
+  linked?: 'schedule' | 'thread' | 'ticket'
   state?: string
   repoId?: string
   runnerId?: string
@@ -23,6 +25,8 @@ export interface FleetJobFilters {
 export function buildJobQuery(filters: FleetJobFilters): Record<string, string> {
   const entries: Array<[string, string | undefined]> = [
     ['state', filters.state],
+    ['group', filters.group],
+    ['linked', filters.linked],
     ['repoId', filters.repoId],
     ['runnerId', filters.runnerId],
     ['requestedById', filters.requestedById],

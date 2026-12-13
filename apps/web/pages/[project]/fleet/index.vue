@@ -3,10 +3,12 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { createDebouncer } from '~/lib/debounce'
 import { codeLabel } from '~/lib/fleet-i18n'
-import { formatUsd } from '~/lib/fleet-jobs'
+import { ageParts } from '~/lib/fleet-age'
+import { formatUsd, isActiveJobState, runningFirstJobs } from '~/lib/fleet-jobs'
 import { jobFeatureLabel, jobRequesterLabel } from '~/lib/fleet-job-labels'
 import { FLEET_JOB_STATES } from '~/lib/project-event-stream'
-import { runningFirstJobs } from '~/lib/fleet-jobs'
+import FleetRunInspector from '~/components/fleet/FleetRunInspector.vue'
+import type { FleetJobDto } from '~/lib/fleet-types'
 import { useLocalDates } from '~/lib/local-dates'
 import { repoChoices } from '~/lib/fleet-repo-choices'
 import FleetJobStateBadge from '~/components/fleet/FleetJobStateBadge.vue'
@@ -29,7 +31,29 @@ const canDispatch = computed(() => permissions.value.has('fleet.job.dispatch'))
 
 /** Radix Select items cannot have an empty value, so "no filter" is a sentinel. */
 const ALL = '__all__'
-const filters = reactive({ state: ALL, repoId: ALL, runnerId: ALL, requestedById: ALL })
+const defaults = { state: ALL, repoId: ALL, runnerId: ALL, requestedById: ALL, linked: ALL }
+const filters = reactive({ ...defaults })
+const filtered = computed(() => Object.values(filters).some(value => value !== ALL))
+const expanded = ref<string | null>(null)
+const now = ref(new Date())
+let timer: ReturnType<typeof setInterval> | undefined
+
+function elapsed(job: FleetJobDto): string {
+  const end = job.finishedAt ? new Date(job.finishedAt) : isActiveJobState(job.state) ? now.value : null
+  if (!end || !Number.isFinite(end.getTime())) return '—'
+  const age = ageParts(job.startedAt, end)
+  return age ? t(`fleet.common.duration.${age.unit}`, { n: age.n }) : '—'
+}
+
+function clearFilters() {
+  Object.assign(filters, defaults)
+}
+
+const group = computed(() => filters.state === 'active' || filters.state === 'attention' ? filters.state : undefined)
+const linked = computed(() => {
+  const value = filters.linked
+  return value === 'thread' || value === 'ticket' || value === 'schedule' ? value : undefined
+})
 const page = ref(1)
 const pending = ref(true)
 const loadFailed = ref(false)
@@ -41,18 +65,25 @@ async function reload(): Promise<void> {
   const reloadId = ++latestReloadId
   try {
     const accepted = await jobsApi.load({
-      state: pick(filters.state),
+      state: group.value ? undefined : pick(filters.state),
+      group: group.value,
+      linked: linked.value,
       repoId: pick(filters.repoId),
       runnerId: pick(filters.runnerId),
       requestedById: pick(filters.requestedById),
       page: page.value,
     })
     if (!accepted || reloadId !== latestReloadId) return
+    if (page.value > 1 && !jobsApi.jobs.value.length) {
+      page.value = 1
+      return reload()
+    }
+    if (!jobsApi.jobs.value.some(job => job.id === expanded.value)) expanded.value = null
     loadFailed.value = false
   }
   catch (err: unknown) {
     if (reloadId !== latestReloadId) return
-    loadFailed.value = jobsApi.jobs.value.length === 0
+    loadFailed.value = pending.value || jobsApi.jobs.value.length === 0
     toast.error(extractApiError(err))
   }
   finally {
@@ -61,18 +92,22 @@ async function reload(): Promise<void> {
 }
 
 onMounted(() => {
+  timer = setInterval(() => { now.value = new Date() }, 1000)
   void reload()
   // Names are cosmetic: a failure leaves ids on screen.
   void options.load().catch(() => undefined)
   void people.load().catch(() => undefined)
 })
 
+onBeforeUnmount(() => clearInterval(timer))
+
 watch(filters, () => {
-  page.value = 1
-  void reload()
+  goTo(1)
 })
 
 function goTo(next: number): void {
+  expanded.value = null
+  pending.value = true
   page.value = next
   void reload()
 }
@@ -90,9 +125,15 @@ useProjectEvents(slug, {
 
 const stateLabel = (state: string): string => codeLabel(t, te, 'fleet.state', state)
 
-// Slice 4: the state filter is a single-select chip row (the API takes exactly one state); the
-// name filters stay selects. Sorting keeps running jobs on top within the loaded page.
-const stateChips = [{ value: ALL, label: t('fleet.jobs.filters.allStates') }, ...FLEET_JOB_STATES.map((state) => ({ value: state, label: stateLabel(state) }))]
+const stateChips = computed(() => [
+  { value: ALL, label: t('fleet.jobs.history.all') },
+  { value: 'active', label: t('fleet.jobs.history.active') },
+  { value: 'attention', label: t('fleet.jobs.history.attention') },
+  ...['FAILED', 'COMPLETED'].map(value => ({ value, label: stateLabel(value) })),
+])
+const associations = ['schedule', 'thread', 'ticket']
+const advanced = computed(() => [filters.repoId, filters.runnerId, filters.requestedById, filters.linked].some(v => v !== ALL)
+  || !stateChips.value.some(chip => chip.value === filters.state))
 
 const sortedJobs = computed(() => runningFirstJobs(jobsApi.jobs.value))
 
@@ -104,116 +145,147 @@ const repoFilterOptions = computed(() => repoChoices(options.repos.value))
   <div class="space-y-6">
     <PageHeader :title="t('fleet.jobs.title')" :subtitle="t('fleet.jobs.subtitle')">
       <template #actions>
-        <Button variant="outline" data-testid="fleet-approvals-link" @click="navigateTo(`/${slug}/approvals`)">
-          {{ t('fleet.jobs.approvals') }}
-        </Button>
-        <Button variant="outline" data-testid="fleet-schedules-link" @click="navigateTo(`/${slug}/fleet/schedules`)">
-          {{ t('fleet.jobs.schedules') }}
-        </Button>
-        <Button variant="outline" data-testid="fleet-budgets-link" @click="navigateTo(`/${slug}/fleet/budgets`)">
-          {{ t('fleet.jobs.budgets') }}
-        </Button>
-        <Button :disabled="!canDispatch" :title="canDispatch ? undefined : t('fleet.jobs.dispatchNoPermission')" data-testid="fleet-dispatch-button" @click="navigateTo(`/${slug}/fleet/dispatch`)">
-          {{ t('fleet.jobs.dispatch') }}
-        </Button>
+        <div class="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+          <Button variant="outline" data-testid="fleet-approvals-link" @click="navigateTo(`/${slug}/approvals`)">
+            {{ t('fleet.jobs.approvals') }}
+          </Button>
+          <Button variant="outline" data-testid="fleet-schedules-link" @click="navigateTo(`/${slug}/fleet/schedules`)">
+            {{ t('fleet.jobs.schedules') }}
+          </Button>
+          <Button variant="outline" data-testid="fleet-budgets-link" @click="navigateTo(`/${slug}/fleet/budgets`)">
+            {{ t('fleet.jobs.budgets') }}
+          </Button>
+          <Button :disabled="!canDispatch" :title="canDispatch ? undefined : t('fleet.jobs.dispatchNoPermission')" data-testid="fleet-dispatch-button" @click="navigateTo(`/${slug}/fleet/dispatch`)">
+            {{ t('fleet.jobs.dispatch') }}
+          </Button>
+        </div>
       </template>
     </PageHeader>
 
     <FleetBudgetBanner ref="banner" :slug="slug" :repo-name="options.repoName" />
 
-    <RepoConfigList :slug="slug" :repos="options.repos.value" />
+    <div class="space-y-3">
+      <div class="flex flex-wrap items-center gap-1.5" role="group" :aria-label="t('fleet.jobs.filters.state')" data-testid="fleet-filter-state">
+        <button
+          v-for="chip in stateChips"
+          :key="chip.value"
+          type="button"
+          :aria-pressed="filters.state === chip.value"
+          :data-testid="`fleet-filter-chip-${chip.value}`"
+          :class="['h-11 sm:h-8 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors', filters.state === chip.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground']"
+          @click="filters.state = chip.value"
+        >
+          {{ chip.label }}
+        </button>
+      </div>
+      <p v-if="filters.state === 'attention'" class="text-sm text-muted-foreground">{{ t('fleet.jobs.history.attentionHint') }}</p>
+      <details class="rounded-lg border bg-card px-3 open:pb-3" :open="advanced">
+        <summary class="cursor-pointer py-2.5 text-sm font-medium">{{ t('fleet.jobs.history.more') }}</summary>
+        <div class="mb-3 grid gap-3 sm:grid-cols-2">
+          <label class="flex flex-col gap-1 text-xs text-muted-foreground">
+            {{ t('fleet.jobs.filters.state') }}
+            <select v-model="filters.state" class="h-10 rounded-md border bg-background px-2 text-sm text-foreground" data-testid="fleet-exact-state">
+              <option :value="ALL">{{ t('fleet.jobs.filters.allStates') }}</option>
+              <option v-for="chip in stateChips.slice(1, 3)" :key="chip.value" :value="chip.value">{{ chip.label }}</option>
+              <option v-for="state in FLEET_JOB_STATES" :key="state" :value="state">{{ stateLabel(state) }}</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-xs text-muted-foreground">
+            {{ t('fleet.jobs.history.linked') }}
+            <select v-model="filters.linked" class="h-10 rounded-md border bg-background px-2 text-sm text-foreground" data-testid="fleet-linked">
+              <option :value="ALL">{{ t('fleet.jobs.history.any') }}</option>
+              <option v-for="kind in associations" :key="kind" :value="kind">{{ t(`fleet.jobs.history.${kind}`) }}</option>
+            </select>
+          </label>
+        </div>
+        <FilterBar columns="3">
+          <Select v-model="filters.repoId">
+            <SelectTrigger data-testid="fleet-filter-repo" :aria-label="t('fleet.jobs.filters.repo')"><SelectValue :placeholder="t('fleet.jobs.filters.repo')" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem :value="ALL">{{ t('fleet.jobs.filters.allRepos') }}</SelectItem>
+              <SelectItem v-for="repo in repoFilterOptions" :key="repo.value" :value="repo.value">{{ repo.label }}</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select v-model="filters.runnerId">
+            <SelectTrigger data-testid="fleet-filter-runner" :aria-label="t('fleet.jobs.filters.runner')"><SelectValue :placeholder="t('fleet.jobs.filters.runner')" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem :value="ALL">{{ t('fleet.jobs.filters.allRunners') }}</SelectItem>
+              <SelectItem v-for="runner in options.runners.value" :key="runner.id" :value="runner.id">{{ runner.name }}</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select v-model="filters.requestedById">
+            <SelectTrigger data-testid="fleet-filter-requester" :aria-label="t('fleet.jobs.filters.requester')"><SelectValue :placeholder="t('fleet.jobs.filters.requester')" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem :value="ALL">{{ t('fleet.jobs.filters.allRequesters') }}</SelectItem>
+              <SelectItem v-for="member in people.members.value" :key="member.userId" :value="member.userId">{{ member.name || member.email }}</SelectItem>
+            </SelectContent>
+          </Select>
+        </FilterBar>
 
-    <FilterBar columns="3">
-      <Select v-model="filters.repoId">
-        <SelectTrigger data-testid="fleet-filter-repo" :aria-label="t('fleet.jobs.filters.repo')"><SelectValue :placeholder="t('fleet.jobs.filters.repo')" /></SelectTrigger>
-        <SelectContent>
-          <SelectItem :value="ALL">{{ t('fleet.jobs.filters.allRepos') }}</SelectItem>
-          <SelectItem v-for="repo in repoFilterOptions" :key="repo.value" :value="repo.value">{{ repo.label }}</SelectItem>
-        </SelectContent>
-      </Select>
-      <Select v-model="filters.runnerId">
-        <SelectTrigger data-testid="fleet-filter-runner" :aria-label="t('fleet.jobs.filters.runner')"><SelectValue :placeholder="t('fleet.jobs.filters.runner')" /></SelectTrigger>
-        <SelectContent>
-          <SelectItem :value="ALL">{{ t('fleet.jobs.filters.allRunners') }}</SelectItem>
-          <SelectItem v-for="runner in options.runners.value" :key="runner.id" :value="runner.id">{{ runner.name }}</SelectItem>
-        </SelectContent>
-      </Select>
-      <Select v-model="filters.requestedById">
-        <SelectTrigger data-testid="fleet-filter-requester" :aria-label="t('fleet.jobs.filters.requester')"><SelectValue :placeholder="t('fleet.jobs.filters.requester')" /></SelectTrigger>
-        <SelectContent>
-          <SelectItem :value="ALL">{{ t('fleet.jobs.filters.allRequesters') }}</SelectItem>
-          <SelectItem v-for="member in people.members.value" :key="member.userId" :value="member.userId">{{ member.name || member.email }}</SelectItem>
-        </SelectContent>
-      </Select>
-    </FilterBar>
-
-    <div class="flex flex-wrap items-center gap-1.5" role="group" :aria-label="t('fleet.jobs.filters.state')" data-testid="fleet-filter-state">
-      <button
-        v-for="chip in stateChips"
-        :key="chip.value"
-        type="button"
-        :aria-pressed="filters.state === chip.value"
-        :data-testid="`fleet-filter-chip-${chip.value}`"
-        :class="['h-11 sm:h-8 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors', filters.state === chip.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground']"
-        @click="filters.state = chip.value"
-      >
-        {{ chip.label }}
-      </button>
+      </details>
+      <button v-if="filtered" type="button" class="text-sm text-link hover:underline" data-testid="fleet-clear" @click="clearFilters">{{ t('fleet.jobs.history.clear') }}</button>
     </div>
 
     <LoadingState v-if="pending" />
     <ErrorState v-else-if="loadFailed" @retry="reload()" />
-    <EmptyState v-else-if="jobsApi.jobs.value.length === 0" :message="t('fleet.jobs.empty')">
+    <EmptyState v-else-if="jobsApi.jobs.value.length === 0" :message="t(filtered ? 'fleet.jobs.history.noMatches' : 'fleet.jobs.empty')">
       <template #action>
-        <div class="mt-4 flex flex-wrap justify-center gap-4 text-sm">
+        <div v-if="!filtered" class="mt-4 flex flex-wrap justify-center gap-4 text-sm">
           <NuxtLink :to="`/${slug}/repos`" class="text-link underline-offset-4 hover:underline" data-testid="fleet-jobs-empty-repos">{{ t('fleet.jobs.emptyRepos') }}</NuxtLink>
           <NuxtLink v-if="canDispatch" :to="`/${slug}/fleet/dispatch`" class="text-link underline-offset-4 hover:underline" data-testid="fleet-jobs-empty-dispatch">{{ t('fleet.jobs.emptyDispatch') }}</NuxtLink>
         </div>
       </template>
     </EmptyState>
     <template v-else>
-      <div class="overflow-x-auto">
-        <Table data-testid="fleet-jobs-table">
-          <TableHeader>
-            <TableRow>
-              <TableHead>{{ t('fleet.jobs.table.feature') }}</TableHead>
-              <TableHead>{{ t('fleet.jobs.table.command') }}</TableHead>
-              <TableHead>{{ t('fleet.jobs.table.repo') }}</TableHead>
-              <TableHead>{{ t('fleet.jobs.table.runner') }}</TableHead>
-              <TableHead>{{ t('fleet.jobs.table.state') }}</TableHead>
-              <TableHead class="text-right">{{ t('fleet.jobs.table.cost') }}</TableHead>
-              <TableHead>{{ t('fleet.jobs.table.requester') }}</TableHead>
-              <TableHead>{{ t('fleet.jobs.table.queued') }}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow v-for="job in sortedJobs" :key="job.id" :data-testid="`fleet-job-row-${job.id}`">
-              <TableCell>
-                <NuxtLink :to="`/${slug}/fleet/jobs/${job.id}`" class="font-medium text-link underline-offset-4 hover:underline">{{ jobFeatureLabel(job, t) }}</NuxtLink>
-              </TableCell>
-              <TableCell class="whitespace-nowrap">{{ codeLabel(t, te, 'fleet.command', job.command) }}</TableCell>
-              <TableCell>{{ options.repoName(job.repoId) }}</TableCell>
-              <TableCell class="whitespace-nowrap">{{ options.runnerName(job.runnerId) ?? '-' }}</TableCell>
-              <TableCell>
-                <div class="flex flex-wrap items-center gap-2">
-                  <FleetJobStateBadge :state="job.state" />
-                  <Badge v-if="job.pendingApprovals > 0" variant="default" :data-testid="`fleet-job-needs-approval-${job.id}`">{{ t('fleet.jobs.needsApproval', { count: job.pendingApprovals }) }}</Badge>
-                </div>
-              </TableCell>
-              <TableCell class="whitespace-nowrap text-right tabular-nums">{{ formatUsd(job.costSpentUsd) }}</TableCell>
-              <TableCell>{{ jobRequesterLabel(job, people.nameOf, t) }}</TableCell>
-              <TableCell class="whitespace-nowrap text-muted-foreground">{{ dates.dateTime(job.queuedAt) }}</TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-      </div>
+      <ul class="divide-y rounded-lg border bg-card" data-testid="fleet-jobs-table">
+        <li v-for="job in sortedJobs" :key="job.id" :data-testid="`fleet-job-row-${job.id}`">
+          <div class="grid min-w-0 gap-3 p-4 text-sm lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto_auto] lg:items-center">
+            <div class="min-w-0 space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <Badge variant="outline">{{ codeLabel(t, te, 'fleet.command', job.command) }}</Badge>
+                <NuxtLink :to="`/${slug}/fleet/jobs/${job.id}`" class="break-all font-medium text-link hover:underline">{{ jobFeatureLabel(job, t) }}</NuxtLink>
+              </div>
+              <p class="break-words text-xs text-muted-foreground">
+                {{ options.repoName(job.repoId) }} · {{ jobRequesterLabel(job, people.nameOf, t) }}
+              </p>
+              <div class="flex flex-wrap gap-x-3 text-xs text-link">
+                <span v-if="job.ticketCount && permissions.has('ticket.read')" class="text-muted-foreground" data-testid="run-ticket-count">{{ t('fleet.jobs.detail.tickets') }} · {{ job.ticketCount }}</span>
+                <NuxtLink v-if="job.scheduleId && permissions.has('fleet.schedule.read')" :to="`/${slug}/fleet/schedules/${job.scheduleId}`">{{ t('fleet.jobs.history.schedule') }}</NuxtLink>
+                <NuxtLink v-if="job.threadId && permissions.has('thread.read')" :to="`/${slug}/threads/${job.threadId}`">{{ t('fleet.jobs.history.thread') }}</NuxtLink>
+              </div>
+            </div>
+            <div class="min-w-0 space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <FleetJobStateBadge :state="job.state" />
+                <Badge v-if="job.pendingApprovals > 0" variant="default" :data-testid="`fleet-job-needs-approval-${job.id}`">{{ t('fleet.jobs.needsApproval', { count: job.pendingApprovals }) }}</Badge>
+              </div>
+              <p v-if="job.currentPhase || job.currentStoryId" class="break-all text-xs">{{ [job.currentPhase, job.currentStoryId].filter(Boolean).join(' · ') }}</p>
+              <p class="break-all text-xs text-muted-foreground">{{ options.runnerName(job.runnerId) || t('fleet.jobs.history.unassigned') }}</p>
+            </div>
+            <div class="space-y-1 lg:text-right">
+              <span class="tabular-nums">{{ formatUsd(job.costSpentUsd) }} · {{ elapsed(job) }}</span>
+              <p class="text-xs text-muted-foreground">{{ t('fleet.jobs.table.queued') }} {{ dates.dateTime(job.queuedAt) }}</p>
+            </div>
+            <button
+              type="button"
+              class="min-h-10 rounded-md border px-3 hover:bg-muted"
+              :aria-expanded="expanded === job.id"
+              :aria-label="`${t('fleet.jobs.history.inspect')} · ${jobFeatureLabel(job, t)}`"
+              :data-testid="`inspect-${job.id}`"
+              @click="expanded = expanded === job.id ? null : job.id"
+            >{{ t(expanded === job.id ? 'fleet.jobs.history.hide' : 'fleet.jobs.history.inspect') }}</button>
+          </div>
+          <FleetRunInspector v-if="expanded === job.id" :slug="slug" :summary="job" @changed="reload()" />
+        </li>
+      </ul>
       <div class="flex items-center justify-between text-sm text-muted-foreground">
-        <span>{{ t('fleet.jobs.total', { total: jobsApi.total.value }) }}</span>
+        <span>{{ t('fleet.jobs.history.total', { count: jobsApi.total.value }) }}</span>
         <div class="flex gap-2">
           <Button variant="outline" size="sm" :disabled="page <= 1" @click="goTo(page - 1)">{{ t('fleet.jobs.previous') }}</Button>
           <Button variant="outline" size="sm" :disabled="!jobsApi.hasNext.value" @click="goTo(page + 1)">{{ t('fleet.jobs.next') }}</Button>
         </div>
       </div>
     </template>
+    <RepoConfigList v-if="permissions.has('fleet.repo.config.read')" :slug="slug" :repos="options.repos.value" />
   </div>
 </template>

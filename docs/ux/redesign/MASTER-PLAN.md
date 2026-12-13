@@ -70,7 +70,8 @@ Principles:
 | 21 | Round 5 audit and everyday workflows | **Implemented locally** on `feat/web-ux-round-5`. [Round 5](./AUDIT-2026-11.md) covers R5-1 through R5-12. All 12 fixed and checked in the Compose preview. |
 | 22 | [Unified threads](./THREADS.md) | Merged in #628 |
 | 23 | [Guided Fleet Dispatch and schedules](./GUIDED-DISPATCH.md) | Merged in #629 |
-| 24 | [Ticket work experience](./TICKET-WORK.md) | Implemented on `feat/ticket-work-experience` |
+| 24 | [Ticket work experience](./TICKET-WORK.md) | Merged in #630 |
+| 25 | [Unified run history](./RUN-HISTORY.md) | Implemented on `feat/unified-run-history` |
 
 ## 4b. Effort estimate (2026-10-05, a guess from file sizes, not measured)
 
@@ -235,3 +236,4 @@ Update these in Slice 3 (or sooner if you touch the area):
 | 2026-12-13 | Start with a discussion and Auto. Show repository fields only for repository work. | Preserve personal visibility and project permissions across a shared UI. An explicit model stays selected. |
 | 2026-12-13 | Lead dispatch with the intended action. Show cost and shell policy, summarize profiles and placement, and let eligible implementations seed a separate schedule. | Preserve server rules, avoid retyping run settings and keep one-time tickets out of recurring jobs. |
 | 2026-12-13 | Group linked discussions, runs and PRs under one ticket work action. | Live execution guidance follows the linked work while ticket transitions remain explicit. |
+| 2026-12-13 | Show project runs together and filter before pagination. | A single run may belong to multiple contexts. Fetch ticket links only when inspecting it. |

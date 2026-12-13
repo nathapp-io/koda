@@ -8,6 +8,7 @@ import type { IPageOption } from '@nathapp/nestjs-common';
 import type { IPageResult } from '@nathapp/nestjs-data';
 import { FleetCommandAckResult, FleetCommandType, FleetJobState, FleetJobKind } from '../../common/enums';
 import type { RunnerCapabilities, BashMode, RuleOverrideAssign } from '../common/protocol';
+import { FLEET_ASK_KEYS } from '../approvals/domain/approval.domain';
 import { ACTIVE_STATES, RUNNER_HELD_STATES } from './job-state';
 import type { ThreadAssign } from '../common/thread-jobs';
 import type { ThreadMcpServerAssign } from '@nathapp/fleet-protocol';
@@ -331,8 +332,32 @@ export class PrismaFleetJobRepository implements IFleetJobRepository {
       ...(f.feature ? { feature: f.feature } : {}),
       ...(f.scheduleId ? { scheduleId: f.scheduleId } : {}),
     };
-    const rows = await Paginate(this.db.fleetJob, page, { where, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }] });
-    return rows.remap((m: JobRow) => toJob(m));
+    if (f.linked === 'schedule') where.scheduleId = f.scheduleId || { not: null };
+    // Match findTicketsForJob so deleted tickets neither count nor match a filter.
+    const visibleTicket = { ticket: { deletedAt: null, projectId: f.projectId } };
+    if (f.linked === 'ticket') where.tickets = { some: visibleTicket };
+    if (f.linked === 'thread') where.thread = { is: { kind: { not: 'WORKSPACE' } } };
+    // Keep exact-state and group predicates conjunctive, including on count queries.
+    if (f.group === 'active') where.AND = { state: { in: [...ACTIVE_STATES] } };
+    if (f.group === 'attention') {
+      // FleetApprovalAsk.jobId has no Prisma relation. Match countPendingByJob before pagination.
+      const pending = await this.db.fleetApprovalAsk.groupBy({
+        by: ['jobId'],
+        where: {
+          projectId: f.projectId, jobId: { not: null },
+          request: { status: 'pending', permissionKey: { in: [...FLEET_ASK_KEYS] } },
+        },
+      });
+      where.OR = [
+        { state: { in: ['FAILED', 'CRASHED', 'ESCALATED'] } },
+        { id: { in: pending.flatMap(({ jobId }) => jobId ? [jobId] : []) } },
+      ];
+    }
+    const rows = await Paginate(this.db.fleetJob, page, {
+      where, orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }],
+      include: { _count: { select: { tickets: { where: visibleTicket } } } },
+    });
+    return rows.remap((m: JobRow & { _count: { tickets: number } }) => ({ ...toJob(m), ticketCount: m._count.tickets }));
   }
 
   async casAssign(jobId: string, runnerId: string, runnerBootId: string, now: Date): Promise<number | null> {

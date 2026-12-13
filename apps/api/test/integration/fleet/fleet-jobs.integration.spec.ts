@@ -136,6 +136,21 @@ describeIntegration('fleet jobs (PG)', () => {
     return created.job.id;
   }
 
+  it('filters attention and active runs before pagination and intersects exact states', async () => {
+    const id = await jobWithAsks('focus-pending');
+    const other = data<{ job: { id: string } }>(await dispatch('dev', { feature: 'focus-other' }).expect(201));
+    await ask(other.job.id, 'focus-settled', 'executed');
+    const read = async (query: string) => data<{ total: number; records: Array<{ id: string }> }>(
+      await request(server).get(`/api/projects/web/fleet/jobs?${query}`).set(auth('viewer')).expect(200));
+    const page = await read('group=attention&state=QUEUED&size=1');
+    expect(page.total).toBe(1);
+    expect(page.records.map(row => row.id)).toEqual([id]);
+    expect((await read('group=active&feature=focus-other')).total).toBe(1);
+    expect((await read('group=active&state=FAILED')).total).toBe(0);
+    expect((await read('group=attention&feature=focus-other')).total).toBe(0);
+    expect((await read('linked=thread&feature=focus-other')).total).toBe(0);
+  });
+
   it('US-011 AC-6: the list reports pendingApprovals 1 for a job with one pending and one settled bash ask', async () => {
     const jobId = await jobWithAsks('asks-list');
 

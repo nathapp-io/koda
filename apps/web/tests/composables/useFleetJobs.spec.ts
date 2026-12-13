@@ -21,6 +21,8 @@ describe('buildJobQuery', () => {
   test('sends only set filters, a page size, and current past page 1', async () => {
     const { buildJobQuery } = await import(composablePath)
     expect(buildJobQuery({})).toEqual({ size: '20' })
+    expect(buildJobQuery({ group: 'attention', linked: 'ticket', page: 2 }))
+      .toEqual({ group: 'attention', linked: 'ticket', size: '20', current: '2' })
     expect(buildJobQuery({ state: 'RUNNING', repoId: '', runnerId: 'r1', page: 1 })).toEqual({ state: 'RUNNING', runnerId: 'r1', size: '20' })
     expect(buildJobQuery({ requestedById: 'u1', page: 3 })).toEqual({ requestedById: 'u1', size: '20', current: '3' })
   })

@@ -215,6 +215,8 @@ export interface FleetJobRecord {
   cancelReason: string | null;
   /** The schedule that dispatched the job (S1b §3.1); null for a manual job or after the schedule was deleted. */
   scheduleId: string | null;
+  /** Only list queries include the relation count. */
+  ticketCount?: number;
   /** Ticks absorbed while this job sat QUEUED (S1b §3.2). */
   coalescedCount: number;
   /** Set once when this job's end was counted against its schedule (S1b §3.3, plan D195/D196). */
@@ -309,7 +311,12 @@ type Mutable =
 /** Columns a transition, snapshot or requeue may change. `bumpEpoch` adds one to leaseEpoch (plan D4). */
 export type FleetJobPatch = Partial<Pick<FleetJobRecord, Mutable>> & { bumpEpoch?: boolean };
 
+export const RUN_GROUPS = ['active', 'attention'] as const;
+export const RUN_LINKS = ['schedule', 'thread', 'ticket'] as const;
+
 export interface FleetJobFilters {
+  group?: typeof RUN_GROUPS[number];
+  linked?: typeof RUN_LINKS[number];
   projectId: string;
   state?: string;
   repoId?: string;

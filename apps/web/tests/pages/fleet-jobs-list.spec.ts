@@ -153,7 +153,7 @@ describe('fleet jobs list', () => {
 
   test('loads through useFleetJobs with the four filters, sentinel for "all"', () => {
     expect(list).toContain('useFleetJobs(slug)')
-    expect(list).toMatch(/state: pick\(filters\.state\)[\s\S]*repoId: pick\(filters\.repoId\)[\s\S]*runnerId: pick\(filters\.runnerId\)[\s\S]*requestedById: pick\(filters\.requestedById\)/)
+    expect(list).toMatch(/state: group\.value \? undefined : pick\(filters\.state\)[\s\S]*repoId: pick\(filters\.repoId\)[\s\S]*runnerId: pick\(filters\.runnerId\)[\s\S]*requestedById: pick\(filters\.requestedById\)/)
     expect(list).toContain("const ALL = '__all__'")
   })
 
@@ -178,8 +178,9 @@ describe('fleet jobs list', () => {
     expect(list).not.toContain('canWorkOnFleet')
   })
 
-  test('the table scrolls sideways on narrow screens and names a requester who left', () => {
-    expect(list).toMatch(/<div class="overflow-x-auto">\s*<Table data-testid="fleet-jobs-table">/)
+  test('the list stacks on narrow screens and names a requester who left', () => {
+    expect(list).toContain('lg:grid-cols-')
+    expect(list).not.toContain('overflow-x-auto')
     expect(list).toContain('jobRequesterLabel(job, people.nameOf, t)')
   })
 
@@ -207,16 +208,15 @@ describe('fleet jobs list', () => {
     expect(list).toContain('data-testid="fleet-filter-state"')
     expect(list).toMatch(/:aria-pressed="filters\.state === chip\.value"/)
     expect(list).toMatch(/@click="filters\.state = chip\.value"/)
-    // chips cover All + every API state, labelled through the same codeLabel fallback as the old select
-    expect(list).toMatch(/const stateChips = \[\{ value: ALL, label: t\('fleet\.jobs\.filters\.allStates'\) \}, \.\.\.FLEET_JOB_STATES\.map/)
-    // the three name filters keep the shared filter bar, now three columns wide
+    expect(list).toContain('v-for="state in FLEET_JOB_STATES"')
+    expect(list).toContain('data-testid="fleet-exact-state"')
+    expect(list).toContain('data-testid="fleet-linked"')
     expect(list).toContain('<FilterBar columns="3">')
-    expect(list).not.toContain('fleet.jobs.filters.allStates\') </SelectItem>') // the state select is gone
   })
 
   test('slice 4: the visible page lists running jobs first (lib-owned sort)', () => {
     expect(list).toContain("runningFirstJobs(jobsApi.jobs.value)")
-    expect(list).toMatch(/<TableRow v-for="job in sortedJobs"/)
+    expect(list).toMatch(/<li v-for="job in sortedJobs"/)
   })
 
   test('a job with pending approvals is marked next to its state, and the list reloads on approval_request (spec §5)', () => {
@@ -233,7 +233,8 @@ describe('fleet jobs list', () => {
   test('S3 §6: the fleet page shows the Repos card from the loaded dispatch options', () => {
     const list = readFileSync(path.join(__dirname, '../..', 'pages', '[project]', 'fleet', 'index.vue'), 'utf-8')
     expect(list).toContain("import RepoConfigList from '~/components/fleet/config/RepoConfigList.vue'")
-    expect(list).toContain('<RepoConfigList :slug="slug" :repos="options.repos.value" />')
+    expect(list).toContain("permissions.has('fleet.repo.config.read')")
+    expect(list).toContain(':slug="slug" :repos="options.repos.value" />')
   })
 })
 

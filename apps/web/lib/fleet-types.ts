@@ -513,6 +513,7 @@ export interface FleetJobDto {
   coalescedCount: number
   /** C9 D460: linked tickets on single-job responses; null on list pages. Optional for hand-built fixtures (plan P8). */
   tickets?: FleetJobTicketDto[] | null
+  ticketCount?: number
   /** S3 §4.3: present on config jobs (CONFIG_EDIT, CONFIG_DRIFT); absent or null otherwise. */
   configEdit?: FleetJobConfigEditDto | null
   /** US-011: AGENT task input and bounded result; null when not present. */
