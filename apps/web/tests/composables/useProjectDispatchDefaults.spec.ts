@@ -1,11 +1,11 @@
 import { describe, expect, test } from '@jest/globals'
 import * as Vue from 'vue'
-import { loadSourceModule } from '../helpers/mount-sfc'
+import { loadSourceModule, webFile } from '../helpers/mount-sfc'
 
 describe('useProjectDispatchDefaults', () => {
   test('AC-1: loads recommended profiles for the project', async () => {
     const calls: string[] = []
-    const module = loadSourceModule('composables/useProjectDispatchDefaults.ts', {
+    const module = loadSourceModule(webFile('composables', 'useProjectDispatchDefaults.ts'), {
       ref: Vue.ref,
       useApi: () => ({ $api: { get: async (path: string) => { calls.push(path); return { recommendedProfiles: ['native'] } } } }),
     })
@@ -16,7 +16,7 @@ describe('useProjectDispatchDefaults', () => {
   })
 
   test('AC-2: a rejected read resolves and keeps recommendations empty', async () => {
-    const module = loadSourceModule('composables/useProjectDispatchDefaults.ts', {
+    const module = loadSourceModule(webFile('composables', 'useProjectDispatchDefaults.ts'), {
       ref: Vue.ref,
       useApi: () => ({ $api: { get: async () => { throw new Error('offline') } } }),
     })
