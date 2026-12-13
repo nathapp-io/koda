@@ -75,7 +75,8 @@ describe('dispatch spec picker wiring', () => {
   test('AC-5/6/11: picker receives state/feature/id and Spec label', async () => {
     specApi.files.value = [specEntry]; specApi.status.value = 'ready'; specApi.truncated.value = true
     const app = mount(); await Vue.nextTick(); await Vue.nextTick()
-    expect(pickerProps).toMatchObject({ files: [specEntry], status: 'ready', truncated: true, feature: '', id: 'dispatch-plan-from' })
+    fields.feature.value.value = 'login'; await Vue.nextTick()
+    expect(pickerProps).toMatchObject({ files: [specEntry], status: 'ready', truncated: true, feature: 'login', id: 'dispatch-plan-from' })
     expect(app.one('[for="dispatch-plan-from"]') && app.text()).toContain('Spec')
     app.unmount()
   })
@@ -90,6 +91,15 @@ describe('dispatch spec picker wiring', () => {
     const app = mount(); await Vue.nextTick(); await Vue.nextTick()
     fields.feature.value.value = 'login'; await Vue.nextTick(); await Vue.nextTick()
     expect(fields.planFrom.value.value).toBe('.nax/features/login/spec.md')
+    app.unmount()
+  })
+  test('AC-12: preserves typed spec path when matching feature spec arrives', async () => {
+    const app = mount(); await Vue.nextTick(); await Vue.nextTick()
+    fields.feature.value.value = 'login'; fields.planFrom.value.value = '.nax/specs/typed.md'
+    await Vue.nextTick()
+    specApi.files.value = [specEntry]
+    await Vue.nextTick(); await Vue.nextTick()
+    expect(fields.planFrom.value.value).toBe('.nax/specs/typed.md')
     app.unmount()
   })
   test('empty feature and spec values remain safe for the picker', async () => {

@@ -56,6 +56,10 @@ function settle(): Promise<void> {
 function mountDispatch(repos: typeof repo[] = []) {
   const app = mountSfc(dispatchPage, {
     components: { ...uiStubs, EmptyState, FleetBudgetBanner: slotsStub, FormField: slotsStub, FormItem: slotsStub, FormControl: slotsStub, FormLabel: slotsStub, FormMessage: slotsStub, NuxtLink: NuxtLinkStub },
+    alias: {
+      '~/components/fleet/DispatchSpecPicker.vue': { render: () => null },
+      '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: ref([]), status: ref('idle'), truncated: ref(false), load: async () => undefined, reset: () => undefined }) },
+    },
     globals: {
       ref: Vue.ref, computed: Vue.computed, onMounted: Vue.onMounted,
       useRoute: () => ({ params: { project: 'koda' }, query: {} }),

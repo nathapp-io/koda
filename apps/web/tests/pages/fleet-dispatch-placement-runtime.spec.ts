@@ -60,6 +60,8 @@ function mountDispatch(repos: Record<string, unknown>[]): { app: Mounted; fields
     alias: {
       '~/components/fleet/FleetTokenListInput.vue': TokenInput,
       '~/components/fleet/TicketPicker.vue': { render: () => null },
+      '~/components/fleet/DispatchSpecPicker.vue': { render: () => null },
+      '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: Vue.ref([]), status: Vue.ref('idle'), truncated: Vue.ref(false), load: async () => undefined, reset: () => undefined }) },
     },
     globals: {
       ref: Vue.ref, computed: Vue.computed, onMounted: Vue.onMounted,

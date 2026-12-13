@@ -269,6 +269,10 @@ function mountDispatchPage(project: readonly string[]): Mounted {
   installPermissionsRuntime(get)
   return mountSfc(webFile('pages', '[project]', 'fleet', 'dispatch.vue'), {
     components: { ...uiStubs, FleetTicketPicker: inert('StubTicketPicker'), FleetTokenListInput: inert('StubTokenInput') },
+    alias: {
+      '~/components/fleet/DispatchSpecPicker.vue': { render: () => null },
+      '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: ref([]), status: ref('idle'), truncated: ref(false), load: async () => undefined, reset: () => undefined }) },
+    },
     globals: {
       ref, computed, watch, nextTick, onMounted, onBeforeUnmount,
       definePageMeta: () => undefined,
