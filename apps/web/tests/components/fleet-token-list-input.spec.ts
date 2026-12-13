@@ -57,6 +57,19 @@ describe('FleetTokenListInput suggestions', () => {
     suggestionsApp.unmount()
   })
 
+  test('never resolves an inherited object method as a description', () => {
+    // A profile name is untrusted runner input: `toString`/`valueOf` have no entry in the map, so a
+    // bare `descriptions[name]` reaches Object.prototype and renders `function toString() { [native
+    // code] }` where no description exists.
+    const suggestionsApp = mount(['toString', 'native'], false, { descriptions: { native: 'Native Opus' } })
+    const inherited = suggestions(suggestionsApp).find(item => suggestionsApp.textOf(item).includes('toString'))
+    expect(suggestionsApp.textOf(inherited)).toBe('+ toString')
+    suggestionsApp.unmount()
+    const chipApp = mount([], false, { descriptions: {}, modelValue: ['valueOf'] })
+    expect(chipApp.find('[data-testid="profiles-item"]')[0].props.title).toBeUndefined()
+    chipApp.unmount()
+  })
+
   test('renders descriptions in grouped suggestions', () => {
     const app = mount(['native-a', 'native-b'], true, { descriptions: { 'native-a': 'Alpha' } })
     const button = suggestions(app).find(item => app.textOf(item).includes('native-a'))

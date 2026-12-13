@@ -32,12 +32,21 @@ function add(token: string): void {
 function remove(token: string): void {
   emit('update:modelValue', removeToken(props.modelValue, token))
 }
+
+/**
+ * A profile name is untrusted: it can be `toString` or `constructor`, which a bare index would
+ * resolve to an inherited Object.prototype method and render as the description.
+ */
+function descriptionFor(name: string): string | undefined {
+  const descriptions = props.descriptions
+  return descriptions !== undefined && Object.hasOwn(descriptions, name) ? descriptions[name] : undefined
+}
 </script>
 
 <template>
   <div class="space-y-2">
     <div v-if="modelValue.length > 0" class="flex flex-wrap gap-2">
-      <Badge v-for="(item, index) in modelValue" :key="item" variant="secondary" class="gap-1" :title="descriptions?.[item]" :data-testid="`${testId}-item`">
+      <Badge v-for="(item, index) in modelValue" :key="item" variant="secondary" class="gap-1" :title="descriptionFor(item)" :data-testid="`${testId}-item`">
         <span class="text-muted-foreground">{{ index + 1 }}.</span>
         {{ item }}
         <Button type="button" variant="ghost" size="icon" class="h-4 w-4" :aria-label="t('fleet.dispatch.remove', { item })" :disabled="disabled" @click="remove(item)">
@@ -58,14 +67,14 @@ function remove(token: string): void {
           <p class="text-xs font-medium text-muted-foreground">{{ group.prefix || t('fleet.dispatch.profileGroupOther') }}</p>
           <div class="flex flex-wrap gap-2">
             <Button v-for="s in group.names" :key="s" type="button" variant="ghost" size="sm" :data-testid="`${testId}-suggestion`" :disabled="disabled" @click="add(s)">
-              + {{ s }} <span v-if="descriptions?.[s]" class="ml-1 text-muted-foreground">{{ descriptions[s] }}</span>
+              + {{ s }} <span v-if="descriptionFor(s)" class="ml-1 text-muted-foreground">{{ descriptionFor(s) }}</span>
             </Button>
           </div>
         </div>
       </template>
       <div v-else class="flex flex-wrap gap-2">
         <Button v-for="s in unused" :key="s" type="button" variant="ghost" size="sm" :data-testid="`${testId}-suggestion`" :disabled="disabled" @click="add(s)">
-          + {{ s }} <span v-if="descriptions?.[s]" class="ml-1 text-muted-foreground">{{ descriptions[s] }}</span>
+          + {{ s }} <span v-if="descriptionFor(s)" class="ml-1 text-muted-foreground">{{ descriptionFor(s) }}</span>
         </Button>
       </div>
     </div>
