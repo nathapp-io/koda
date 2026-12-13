@@ -172,6 +172,19 @@ export interface FleetReviewSettings {
   webhookBaseUrl: string | null
 }
 
+/** A repo-relative spec path returned by the fleet spec-list endpoint. */
+export interface SpecFileEntry {
+  path: string
+  feature: string | null
+}
+
+/** GET /projects/:slug/fleet/repos/:repoId/specs. */
+export interface SpecFileList {
+  ref: string
+  files: SpecFileEntry[]
+  truncated: boolean
+}
+
 export interface FleetRepo {
   id: string
   projectId: string
