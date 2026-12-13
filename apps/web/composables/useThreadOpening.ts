@@ -8,11 +8,17 @@ import { extractApiError } from '~/composables/useApi'
  * A successful creation and its initial send are separate requests. Keep the same client message ID
  * on retry, even if the original response was lost. Never retry creation or an approval-held send.
  */
-export function useThreadOpening(project?: string) {
+export interface FailedOpening {
+  path: string
+  message: NonNullable<ReturnType<typeof firstMessageBody>>
+  error: string
+}
+
+export function useThreadOpening(project?: string, initialFailure?: FailedOpening, onSent?: () => void) {
   const { $api } = useApi()
   const { t } = useI18n()
   const toast = useAppToast()
-  const failed = shallowRef<{ path: string, message: NonNullable<ReturnType<typeof firstMessageBody>>, error: string }>()
+  const failed = shallowRef<FailedOpening | undefined>(initialFailure)
   const retrying = ref(false)
 
   function destination(path: string) {
@@ -32,6 +38,7 @@ export function useThreadOpening(project?: string) {
       return
     }
     failed.value = undefined
+    onSent?.()
     await navigateTo(destination(path))
   }
 
@@ -49,7 +56,10 @@ export function useThreadOpening(project?: string) {
     const path = project ? apiPath`/projects/${project}/threads/${id}` : apiPath`/threads/${id}`
     const message = firstMessageBody(text, images)
     if (message) await send(path, message)
-    else await navigateTo(destination(path))
+    else {
+      onSent?.()
+      await navigateTo(destination(path))
+    }
   }
   return { open, retry, failed, retrying, destination }
 }

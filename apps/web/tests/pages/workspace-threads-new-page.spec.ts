@@ -678,3 +678,16 @@ describe('US-010 AC-6..AC-10: the workspace new-thread form takes an optional fi
     m.app.unmount()
   })
 })
+
+test('a rejected personal creation recomputes the title from the next message', async () => {
+  const post = jest.fn(async (_path: string, _body: unknown) => { throw new Error('refused') })
+  const m = mountPage({ runners: [readyRunner()], post })
+  await m.settle()
+  for (const text of ['Initial draft', 'Edited draft']) {
+    typeFirstMessage(m.app, text)
+    await submit(m.app)
+    await m.settle()
+    expect(post).toHaveBeenLastCalledWith('/threads', expect.objectContaining({ title: text }))
+  }
+  m.app.unmount()
+})

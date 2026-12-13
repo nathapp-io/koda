@@ -13,7 +13,8 @@
  * file handling.
  */
 import { Paperclip } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { draftUploadsKey } from '~/composables/useThreadStartDraft'
+import { computed, inject, onBeforeUnmount, ref } from 'vue'
 import { extractApiError } from '~/composables/useApi'
 import { IMAGE_ACCEPT, THREAD_IMAGE_LIMITS, checkImageFile, discardThreadImage, filesFrom, uploadThreadImage } from '~/lib/thread-image-upload'
 import type { FileListLike, ThreadImageRefusal } from '~/lib/thread-image-upload'
@@ -58,7 +59,10 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { $api } = useApi()
 
-const images = ref<DraftImage[]>([])
+const uploads = inject(draftUploadsKey, null)
+const images = ref<DraftImage[]>((uploads?.value ?? []).map(image => ({
+  ...image, key: 'saved-' + image.id, previewUrl: '', state: 'uploaded', progress: 100, error: null,
+})))
 const refusal = ref<AttachRefusal | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 /** Chip identity: never the upload's id, which a failed upload never gets. */
@@ -87,6 +91,10 @@ function uploadedIds(): string[] {
 }
 
 function emitImages(): void {
+  if (uploads) {
+    uploads.value = images.value.flatMap(({ state, id, name, sizeBytes }) =>
+      state === 'uploaded' && id ? [{ id, name, sizeBytes }] : [])
+  }
   emit('update:images', uploadedIds())
 }
 

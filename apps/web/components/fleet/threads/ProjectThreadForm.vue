@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { suggestedTitle, suggestedFeature } from '~/lib/thread-suggestions'
+import { withThreadSuggestions, isPlainSummary, suggestedTitle, suggestedFeature } from '~/lib/thread-suggestions'
+import { useThreadStartDraft } from '~/composables/useThreadStartDraft'
 import { useThreadOpening } from '~/composables/useThreadOpening'
 import { pendingApproval } from '~/lib/approval-requests'
 import { computed, onMounted, onDeactivated, ref, watch } from 'vue'
@@ -7,7 +8,7 @@ import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { extractApiError } from '~/composables/useApi'
 import type { ProjectSkillDto } from '~/composables/useProjectSkills'
-import { buildThreadCreateSchema, eligibleAgents, isAgentChoiceKey, threadModeChoices, toCreateThreadBody } from '~/lib/thread-create'
+import { buildThreadCreateSchema, backendSelectionAvailable, eligibleAgents, isAgentChoiceKey, threadModeChoices, toCreateThreadBody } from '~/lib/thread-create'
 import type { AgentChoiceKey, ThreadCreateFormValues } from '~/lib/thread-create'
 import type { ChatThreadKind } from '~/lib/thread-types'
 import { repoChoices } from '~/lib/fleet-repo-choices'
@@ -35,7 +36,8 @@ const skillsApi = useProjectSkills()
 const { permissions } = useProjectPermissions(slug)
 const canCreate = computed(() => permissions.value.has('thread.create'))
 const canUploadImages = computed(() => permissions.value.has('thread.image.upload'))
-const firstMessageImageIds = ref<string[]>([])
+const draft = useThreadStartDraft(slug, route.query?.ticket)
+const firstMessageImageIds = ref(draft.images.value.map(image => image.id))
 const firstMessageImageBusy = ref(false)
 const skills = ref<ProjectSkillDto[]>([])
 const loadFailed = ref(false)
@@ -52,8 +54,6 @@ const agents = computed(() => eligibleAgents(options.runners.value, scopeKind.va
 const chosenAgent = computed(() => agents.value.find(choice => choice.agent === values.agent)
   ?? agents.value.find(choice => choice.available)
   ?? agents.value[0])
-const models = computed(() => chosenAgent.value?.models ?? [])
-const efforts = computed(() => chosenAgent.value?.efforts ?? [])
 /**
  * US-009: every not-ready agent the form can offer, with the probe detail that explains it. One
  * notice each, shown under the picker whichever agent is chosen — a native-chosen form still tells
@@ -75,9 +75,7 @@ const { recheck, rechecking } = useAgentRecheck(
  * Create needs a ready agent, not a model: a native backend always has one (readiness means a runner
  * offers a native model), while a ready ACP agent may advertise none and run on its own default.
  */
-const canSubmit = computed(() => chosenAgent.value?.available === true
-  && (!values.model || models.value.includes(values.model))
-  && (!values.effort || efforts.value.includes(values.effort)))
+const canSubmit = computed(() => backendSelectionAvailable(chosenAgent.value, values.model, values.effort))
 const showAgentUnavailable = computed(() => options.settled.value && chosenAgent.value?.available === false && !isSubmitting.value)
 /** US-011: the REPO mode select offers only the modes the caller's project keys allow. */
 const modeOptions = computed(() => threadModeChoices(key => permissions.value.has(key))
@@ -87,22 +85,26 @@ const repoOptions = computed(() => repoChoices(options.repos.value))
 const selectedRepo = computed(() => options.repos.value.find(repo => repo.id === values.repoId) ?? null)
 /** A PROJECT thread has no repository, base ref or feature; the form hides those fields. */
 const isProject = computed(() => values.kind === 'PROJECT')
+const suffix = ref('')
+function proposeTitle(message: string) {
+  return suggestedTitle(message, t('fleet.threads.start.defaultTitle')) ||
+    (firstMessageImageIds.value.length ? t('fleet.threads.start.imageTitle') : '')
+}
 const { handleSubmit, isSubmitting, values, setFieldValue } = useForm({
-  validationSchema: toTypedSchema(buildThreadCreateSchema(t)),
+  validationSchema: withThreadSuggestions(toTypedSchema(buildThreadCreateSchema(t)), proposeTitle, title => suggestedFeature(title, suffix.value)),
   initialValues: {
     kind: route.query?.ticket || route.query?.kind === 'REPO' ? 'REPO' : 'PROJECT', repoId: '', baseRef: '', feature: '', title: '', maxCostUsd: 5,
-    agent: 'native', mode: 'read', model: '', effort: '', firstMessage: '',
+    agent: 'native', mode: 'read', model: '', effort: '', firstMessage: '', ...draft.initial,
   },
   keepValuesOnUnmount: true,
 })
 
-const suffix = ref('')
 function suggestAlternative() {
   const prefix = (values.feature || featureSuggestion.value).slice(0, 100)
   setFieldValue('feature', prefix + '-' + Math.random().toString(36).slice(2, 8))
 }
 onMounted(() => { suffix.value = globalThis.crypto?.randomUUID?.().slice(0, 8) ?? Math.random().toString(36).slice(2, 10) })
-const featureSuggestion = computed(() => suggestedFeature(values.title?.trim() || titleSuggestion.value, suffix.value))
+const featureSuggestion = computed(() => suggestedFeature(values.title?.trim() || '', suffix.value))
 watch(() => options.repos.value, repos => {
   const [repo] = repos
   if (!values.repoId && repo && repos.length === 1 && !options.moreRepos?.value) setFieldValue('repoId', repo.id)
@@ -115,7 +117,7 @@ watch(modeOptions, available => {
 })
 
 /** Keeps the form on a usable agent when the eligible runners change (one goes offline, say). */
-const pickedAgent = ref(false)
+const pickedAgent = draft.picked
 watch(agents, (choices) => {
   if (pickedAgent.value || values.model || values.effort) return
   if (choices.some(choice => choice.agent === values.agent && choice.available)) return
@@ -155,7 +157,8 @@ onMounted(() => {
     try {
       const ticket = await $api.get<TicketForThread>(apiPath`/projects/${slug}/tickets/${ticketRef}`)
       if (isLinkableTicket(ticket.status ?? '')) linkableTicketRef.value = ticket.ref
-      if (values.title === '') setFieldValue('title', ticketThreadTitle(ticket.ref, ticket.title))
+      const summary = isPlainSummary(ticket.title) ? ticket.title : ''
+      if (values.title === '') setFieldValue('title', summary ? ticketThreadTitle(ticket.ref, summary) : ticket.ref)
       if (values.firstMessage === '') {
         const ticketUrl = `${window.location.origin}/${slug}/tickets/${ticket.ref}`
         setFieldValue('firstMessage', ticketFirstMessage(ticket, ticketUrl, {
@@ -163,7 +166,7 @@ onMounted(() => {
           shortened: t('fleet.threads.new.ticketShortened'),
         }))
       }
-      if (values.feature === '') setFieldValue('feature', ticketFeatureSlug(ticket.ref, ticket.title))
+      if (values.feature === '') setFieldValue('feature', ticketFeatureSlug(ticket.ref, summary))
     }
     catch {
       ticketPrefillNote.value = t('fleet.threads.new.ticketUnavailable')
@@ -188,7 +191,8 @@ onMounted(async () => {
   }
 })
 
-const { open, retry, failed, retrying, destination } = useThreadOpening(slug)
+const { open, retry, failed, retrying, destination } = useThreadOpening(slug, draft.failed, draft.clear)
+draft.track(values, failed, firstMessageImageBusy)
 const settingsOpen = ref(false)
 const create = handleSubmit(async (formValues: ThreadCreateFormValues) => {
   submitError.value = ''
@@ -198,27 +202,25 @@ const create = handleSubmit(async (formValues: ThreadCreateFormValues) => {
     // to message or open yet, so say so and open the inbox at that request.
     if (pendingApproval(answer, 'thread.create')) {
       toast.success(t('fleet.threads.new.createApproval', { id: answer.id }))
+      draft.clear()
       await navigateTo(`/${slug}/approvals?id=${encodeURIComponent(answer.id)}`)
       return
     }
     const thread = answer as { id: string }
-    await open(thread.id, formValues.firstMessage, firstMessageImageIds.value)
+    await open(thread.id, formValues.firstMessage, canUploadImages.value ? firstMessageImageIds.value : [])
   }
   catch (error: unknown) {
     submitError.value = extractApiError(error)
     if (!isProject.value) settingsOpen.value = true
   }
 }, () => { settingsOpen.value = true })
-const titleSuggestion = computed(() => suggestedTitle(values.firstMessage ?? '') ||
-  (firstMessageImageIds.value.length ? t('fleet.threads.start.imageTitle') : ''))
-watch(() => isSubmitting.value || retrying.value, value => emit('busy', value))
+const titleSuggestion = computed(() => proposeTitle(values.firstMessage ?? ''))
+watch(() => !draft.completed.value && (isSubmitting.value || retrying.value || firstMessageImageBusy.value),
+  value => emit('busy', value), { flush: 'sync' })
 
 async function submit(event: Event) {
   event.preventDefault()
   if (failed.value || isSubmitting.value || firstMessageImageBusy.value || ticketLoading.value || !canSubmit.value) return
-  if (!values.title?.trim()) setFieldValue('title', titleSuggestion.value)
-  if (!isProject.value && !values.feature) setFieldValue('feature', featureSuggestion.value)
-  if (!values.title?.trim()) settingsOpen.value = true
   await create(event)
 }
 </script>

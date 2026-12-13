@@ -39,6 +39,7 @@ const choice = (agent: AgentChoice['agent'], over: Partial<AgentChoice> = {}): A
   reason: null,
   models: [],
   efforts: agent === 'native' ? ['low', 'medium', 'high', 'xhigh'] : [],
+  offers: [{ models: over.models ?? [], efforts: over.efforts ?? [] }],
   ...over,
 })
 
@@ -89,6 +90,7 @@ describe('BackendPicker', () => {
     expect(offeredModels(app)).toEqual(['', 'vendor/foo', 'other/bar'])
     expect(efforts(app)).toEqual(['', 'low', 'medium', 'high', 'xhigh'])
     await pickBackend(app, { model: '', effort: '' })
+    expect(app.emitted('update:agent')).toEqual([['native']])
     expect(app.emitted('update:model')).toEqual([['']])
     expect(app.emitted('update:effort')).toEqual([['']])
     app.unmount()
@@ -127,6 +129,24 @@ describe('BackendPicker', () => {
     expect(app.emitted('update:agent')).toEqual([['claude']])
     expect(app.emitted('update:model')).toEqual([['claude-opus-4']])
     expect(app.emitted('update:effort')).toEqual([['high']])
+    app.unmount()
+  })
+
+  test('changing model only offers efforts supported on the same runner and clears an incompatible effort', async () => {
+    const codex = choice('codex', {
+      models: ['a', 'b'], efforts: ['high', 'low'],
+      offers: [{ models: ['a'], efforts: ['low'] }, { models: ['b'], efforts: ['high'] }],
+    })
+    const app = mountPicker({ agents: [codex], agent: 'codex', model: 'a', effort: 'low' })
+    expect(efforts(app)).toEqual(['', 'low'])
+    await click(app, 'picker')
+    ;(find(app, '[data-model="b"]').props.onClick as () => void)()
+    await Vue.nextTick()
+    expect(efforts(app)).toEqual(['', 'high'])
+    await click(app, 'apply')
+    expect(app.emitted('update:agent')).toEqual([['codex']])
+    expect(app.emitted('update:model')).toEqual([['b']])
+    expect(app.emitted('update:effort')).toEqual([['']])
     app.unmount()
   })
 

@@ -1737,6 +1737,7 @@
         "shared": "{project} 成员可见",
         "private": "仅你可查看此对话",
         "retry": "重新加载项目",
+        "defaultTitle": "新对话",
         "imageTitle": "图片讨论",
         "discuss": "讨论项目",
         "work": "在仓库中工作",

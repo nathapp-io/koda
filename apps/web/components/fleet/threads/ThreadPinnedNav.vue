@@ -1,10 +1,52 @@
 <script setup lang="ts">
 import { ChevronDown, Pin } from 'lucide-vue-next'
+import { useUserEvents } from '~/composables/useUserEvents'
 
 const { t } = useI18n()
 const { user } = useAuth()
-const { pins, clear } = useThreadPins()
+const { $api } = useApi()
+const route = useRoute()
+const { pins: saved, clear, revoke } = useThreadPins()
+const allowed = ref(new Set<string>())
+const pins = computed(() => saved.value.filter(pin => pin.project === null || allowed.value.has(pin.project)))
+
+let generation = 0
+async function revalidate() {
+  const version = ++generation
+  allowed.value = new Set()
+  const projects = new Set(saved.value.flatMap(pin => pin.project === null ? [] : [pin.project]))
+  if (!projects.size) return
+
+  // Check once per project. A denied/deleted project loses its pins. Transport failures hide
+  // titles until a successful read, without throwing away shortcuts during a brief outage.
+  const denied = new Set<string>()
+  const verified = new Set<string>()
+  await Promise.all([...projects].map(async project => {
+    try {
+      const data = await $api.get<{ projectSlug: string; keys: string[] }>('/me/permissions', { query: { project } })
+      if (data?.projectSlug !== project || !Array.isArray(data.keys)) return
+      if (data.keys.includes('project.read') && data.keys.includes('thread.read')) verified.add(project)
+      else denied.add(project)
+    }
+    catch (error) {
+      const status = (error as { status?: number } | null)?.status
+      if (status === 403 || status === 404) denied.add(project)
+    }
+  }))
+  if (version !== generation) return
+  allowed.value = verified
+  revoke(denied)
+}
+
 watch(() => user.value?.id, clear, { flush: 'sync' })
+watch([saved, () => route.fullPath], revalidate, { immediate: true, flush: 'sync' })
+// User notifications, stream resync and the shared visible-tab polling backstop.
+useUserEvents(revalidate)
+onMounted(() => globalThis.window?.addEventListener('focus', revalidate))
+onBeforeUnmount(() => {
+  generation++
+  globalThis.window?.removeEventListener('focus', revalidate)
+})
 </script>
 
 <template>

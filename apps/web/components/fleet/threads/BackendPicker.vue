@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { Bot, ChevronDown, Search, Sparkles } from 'lucide-vue-next'
 import { FILTER_CONTROL_CLASS } from '~/lib/form-control'
-import { agentLabelKey, agentReasonKey, effortLabel } from '~/lib/thread-create'
+import { agentLabelKey, agentReasonKey, backendSelectionAvailable, effortLabel } from '~/lib/thread-create'
 import type { AgentChoice } from '~/lib/thread-create'
 
 const props = defineProps<{
@@ -24,12 +24,16 @@ const selection = computed(() => pending.value ?? props)
 const applied = computed(() => props.agents.find(option => option.agent === props.agent))
 const chosen = computed(() => props.agents.find(option => option.agent === selection.value.agent))
 
-function offered(option: AgentChoice | undefined, model: string, effort: string) {
-  return !!option?.available && (option.agent !== 'native' || option.models.length > 0)
-    && (!model || option.models.includes(model)) && (!effort || option.efforts.includes(effort))
+const compatibleEfforts = computed(() => chosen.value?.efforts.filter(effort =>
+  backendSelectionAvailable(chosen.value, selection.value.model, effort)) ?? [])
+
+function pickModel(id: string) {
+  if (!pending.value) return
+  pending.value.model = id
+  if (!backendSelectionAvailable(chosen.value, id, pending.value.effort)) pending.value.effort = ''
 }
 
-const valid = computed(() => offered(chosen.value, selection.value.model, selection.value.effort))
+const valid = computed(() => backendSelectionAvailable(chosen.value, selection.value.model, selection.value.effort))
 const matches = computed(() => {
   const needle = query.value.trim().toLowerCase()
   return chosen.value?.models.filter(id => id.toLowerCase().includes(needle)) ?? []
@@ -58,7 +62,8 @@ function closePicker() {
 function apply() {
   const value = pending.value
   if (!value || !valid.value) return
-  if (value.agent !== props.agent) emit('update:agent', value.agent)
+  // Applying the current agent explicitly pins it against later runner refreshes.
+  emit('update:agent', value.agent)
   emit('update:model', value.model)
   emit('update:effort', value.effort)
   closePicker()
@@ -82,7 +87,7 @@ function apply() {
       <ChevronDown aria-hidden="true" class="size-4 shrink-0" />
     </button>
     <p v-if="!agents.some(option => option.available)" class="text-sm text-muted-foreground">{{ t('fleet.threads.new.noBackend') }}</p>
-    <p v-else-if="!offered(applied, model, effort)" class="text-sm text-status-rejected" role="status">{{ t('fleet.threads.picker.unavailable') }}</p>
+    <p v-else-if="!backendSelectionAvailable(applied, model, effort)" class="text-sm text-status-rejected" role="status">{{ t('fleet.threads.picker.unavailable') }}</p>
 
     <dialog
       ref="dialog"
@@ -125,7 +130,7 @@ function apply() {
             type="button"
             :data-model="id" :aria-pressed="id === selection.model"
             class="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-link"
-            @click="pending && (pending.model = id)"
+            @click="pickModel(id)"
           >
             <span aria-hidden="true" class="size-4 shrink-0 rounded-full" :class="id === selection.model ? 'border-[5px] border-primary' : 'border border-input'" />
             <span class="min-w-0 [overflow-wrap:anywhere]">
@@ -142,11 +147,11 @@ function apply() {
           <span class="shrink-0">{{ t('fleet.threads.new.effortLabel') }}</span>
           <select
             id="thread-backend-effort" :value="selection.effort" :class="[FILTER_CONTROL_CLASS, 'min-w-0 w-full']"
-            :disabled="!chosen.efforts.length && !selection.effort" data-testid="thread-new-effort"
+            :disabled="!compatibleEfforts.length && !selection.effort" data-testid="thread-new-effort"
             @change="pending && (pending.effort = ($event.target as HTMLSelectElement).value)"
           >
             <option value="">{{ t('fleet.threads.new.effortDefault') }}</option>
-            <option v-for="item in chosen.efforts" :key="item" :value="item">{{ effortLabel(item, t) }}</option>
+            <option v-for="item in compatibleEfforts" :key="item" :value="item">{{ effortLabel(item, t) }}</option>
           </select>
         </label>
       </template>

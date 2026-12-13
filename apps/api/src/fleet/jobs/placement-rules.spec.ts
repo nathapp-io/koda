@@ -310,6 +310,36 @@ describe('ACP thread placement on every kind (thread-agents-modes US-001)', () =
     thread: { kind: 'PROJECT', enabled: true, action: 'SESSION', backend: { kind: 'acp', agent } },
   });
 
+  it('places an explicit ACP combination only on the runner offering both values', () => {
+    const target = session('claude');
+    if (!target.thread) throw new Error('Missing test session');
+    target.thread.backend = { kind: 'acp', agent: 'claude', model: 'a', effort: 'high' };
+    const candidate = acpRunner(['claude']);
+    const catalog = candidate.capabilities.threadBackends;
+    if (!catalog) throw new Error('Missing test catalog');
+    expect(misfit(target, candidate)).toBe('thread_backend');
+    const offer = { agent: 'claude' as const, launchable: true, loggedIn: true, models: ['a'], efforts: ['high'] };
+    for (const mismatch of [{ models: ['b'] }, { efforts: ['low'] }, { loggedIn: null }, { launchable: false }, { agent: 'cursor' as const }]) {
+      catalog.acpOffers = [{ ...offer, ...mismatch }];
+      expect(misfit(target, candidate)).toBe('thread_backend');
+    }
+    catalog.acpOffers = [offer];
+    expect(misfit(target, candidate)).toBeNull();
+    catalog.acp = [];
+    expect(misfit(target, candidate)).toBe('thread_backend');
+  });
+
+  it('admits Auto on legacy runners, and only matches explicit dimensions on a confirmed offer', () => {
+    const backend = { kind: 'acp' as const, agent: 'cursor' as const };
+    const catalog = report(['cursor']).threadBackends;
+    if (!catalog) throw new Error('Missing test catalog');
+    expect(servesThreadBackend(catalog, backend)).toBe(true);
+    expect(servesThreadBackend(catalog, { ...backend, effort: 'high' })).toBe(false);
+    catalog.acpOffers = [{ agent: 'cursor', launchable: true, loggedIn: true, models: [], efforts: ['high'] }];
+    expect(servesThreadBackend(catalog, { ...backend, effort: 'high' })).toBe(true);
+    expect(servesThreadBackend(catalog, { ...backend, model: 'a' })).toBe(false);
+  });
+
   it('AC-12: answers no misfit for a PROJECT SESSION on acp cursor when the runner advertises cursor', () => {
     expect(misfit(session('cursor'), acpRunner(['cursor']), EMPTY_LOAD)).toBeNull();
   });

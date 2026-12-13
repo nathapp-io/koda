@@ -1172,6 +1172,23 @@ describe('PrismaChatThreadRepository.threadServeMisfit pinned runner (#436)', ()
   const R1 = (models: string[], enabled = true) => ({ id: 'r1', enabled, capabilities: caps(models) });
   const R2 = { id: 'r2', enabled: true, capabilities: caps(['m']) };
 
+  it('refuses a cross-runner ACP combination at creation and respects pins on later sends', async () => {
+    const candidate = (id: string, model: string, effort: string) => ({
+      id, enabled: true, capabilities: {
+        projectThreads: true,
+        threadBackends: { native: [], acp: ['codex'], acpOffers: [
+          { agent: 'codex', launchable: true, loggedIn: true, models: [model], efforts: [effort] },
+        ] },
+      },
+    });
+    const backend = { kind: 'acp' as const, agent: 'codex' as const, model: 'a', effort: 'high' };
+    const fleet = [candidate('r1', 'a', 'low'), candidate('r2', 'b', 'high')];
+    await expect(repoWith(fleet).threadServeMisfit({ ...need, backend })).resolves.toBe('thread_backend');
+    fleet.push(candidate('r3', 'a', 'high'));
+    await expect(repoWith(fleet).threadServeMisfit({ ...need, backend })).resolves.toBeNull();
+    await expect(repoWith(fleet).threadServeMisfit({ ...need, backend, runnerId: 'r1' })).resolves.toBe('thread_backend');
+  });
+
   it('refuses when the pinned runner dropped the backend although another runner offers it', async () => {
     await expect(repoWith([R1(['x']), R2]).threadServeMisfit({ ...need, runnerId: 'r1' })).resolves.toBe('thread_backend');
   });

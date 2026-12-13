@@ -158,7 +158,7 @@ function hasTrustDomainMisfit(job: PlacementJob, load: RunnerLoad): boolean {
 
 /**
  * Fleet S5a §4: can a runner advertising `backends` host a session on `backend`? A native backend without a model takes
- * any native model the runner offers; one with a model needs that exact id. An ACP backend needs its agent. #399: thread
+ * any native model the runner offers; one with a model needs that exact id. An ACP backend needs its ready agent. #399: thread
  * create asks the same question of every enabled thread-capable runner and refuses a backend none of them offers.
  * Only the backend is judged there; placement's other thread rules (scope, modes, capacity) are not.
  */
@@ -167,7 +167,13 @@ export function servesThreadBackend(backends: RunnerCapabilities['threadBackends
     const models = backends?.native;
     return !!models?.length && (backend.model === undefined || models.includes(backend.model));
   }
-  return backends?.acp.includes(backend.agent) === true;
+  if (!backends?.acp?.includes(backend.agent)) return false;
+  // Older runners can run agent defaults without a discovery catalog. Explicit selections
+  // require a single confirmed offer on this runner, including both fields when both are set.
+  if (backend.model === undefined && backend.effort === undefined) return true;
+  return backends.acpOffers?.some(offer => offer.agent === backend.agent && offer.launchable && offer.loggedIn === true
+    && (backend.model === undefined || offer.models.includes(backend.model))
+    && (backend.effort === undefined || offer.efforts.includes(backend.effort))) === true;
 }
 
 /**

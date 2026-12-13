@@ -12,6 +12,10 @@ const canCreatePersonal = computed(() => permissions.value.has('thread.workspace
 const audience = ref(props.project ?? '')
 const projects = ref<{ name: string, slug: string }[]>([])
 const busy = ref(false)
+// While a file or message is in flight its final ID is unknown. Let the request settle
+// before leaving. Successful creation clears busy before navigating to the new thread.
+onBeforeRouteLeave(to => !busy.value || to.path === '/login')
+onBeforeRouteUpdate(() => !busy.value)
 const failed = ref(false)
 const route = useRoute()
 const ticket = typeof route.query.ticket === 'string' ? route.query.ticket : undefined

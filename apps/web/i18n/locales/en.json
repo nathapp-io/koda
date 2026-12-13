@@ -1737,6 +1737,7 @@
         "shared": "Visible to {project} members",
         "private": "Only you can read this conversation",
         "retry": "Reload projects",
+        "defaultTitle": "New conversation",
         "imageTitle": "Image discussion",
         "discuss": "Discuss project",
         "work": "Work in a repo",

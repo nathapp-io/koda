@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { suggestedTitle } from '~/lib/thread-suggestions'
+import { withThreadSuggestions, suggestedTitle } from '~/lib/thread-suggestions'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
+import { useThreadStartDraft } from '~/composables/useThreadStartDraft'
 import { useThreadOpening } from '~/composables/useThreadOpening'
 import { pendingApproval } from '~/lib/approval-requests'
 import { extractApiError } from '~/composables/useApi'
-import { eligibleAgents, isAgentChoiceKey } from '~/lib/thread-create'
+import { backendSelectionAvailable, eligibleAgents, isAgentChoiceKey } from '~/lib/thread-create'
 import type { AgentChoiceKey } from '~/lib/thread-create'
 import { buildWorkspaceThreadCreateSchema, toCreateWorkspaceThreadBody } from '~/lib/workspace-thread-create'
 import type { WorkspaceThreadCreateFormValues } from '~/lib/workspace-thread-create'
@@ -46,10 +47,17 @@ const host = computed(() => values.homeProject
 const loadFailed = ref(false)
 const submitError = ref('')
 
+const draft = useThreadStartDraft()
+const firstMessageImageIds = ref(draft.images.value.map(image => image.id))
+const firstMessageImageBusy = ref(false)
+function proposeTitle(message: string) {
+  return suggestedTitle(message, t('fleet.threads.start.defaultTitle')) ||
+    (firstMessageImageIds.value.length ? t('fleet.threads.start.imageTitle') : '')
+}
 const { handleSubmit, isSubmitting, values, setFieldValue } = useForm({
-  validationSchema: toTypedSchema(buildWorkspaceThreadCreateSchema(t)),
+  validationSchema: withThreadSuggestions(toTypedSchema(buildWorkspaceThreadCreateSchema(t)), proposeTitle),
   // R3-23: `firstMessage` is the optional message the thread gets after it is created.
-  initialValues: { homeProject: '', title: '', maxCostUsd: 5, agent: 'native', model: '', effort: '', firstMessage: '' },
+  initialValues: { homeProject: '', title: '', maxCostUsd: 5, agent: 'native', model: '', effort: '', firstMessage: '', ...draft.initial },
   keepValuesOnUnmount: true,
 })
 
@@ -65,15 +73,11 @@ const agents = computed(() => eligibleAgents(runnerSummaries.runners.value, 'WOR
 const chosenAgent = computed(() => agents.value.find(choice => choice.agent === values.agent)
   ?? agents.value.find(choice => choice.available)
   ?? agents.value[0])
-const models = computed(() => chosenAgent.value?.models ?? [])
-const efforts = computed(() => chosenAgent.value?.efforts ?? [])
 /**
  * Create needs a ready agent, not a model: a native backend always has one (readiness means a runner
  * offers a native model), while a ready ACP agent may advertise none and run on its own default.
  */
-const canSubmit = computed(() => !!host.value && chosenAgent.value?.available === true
-  && (!values.model || models.value.includes(values.model))
-  && (!values.effort || efforts.value.includes(values.effort)))
+const canSubmit = computed(() => !!host.value && backendSelectionAvailable(chosenAgent.value, values.model, values.effort))
 /**
  * US-009: every not-ready agent the form can offer, with the probe detail that explains it. One notice
  * each, under the picker, whichever agent is chosen.
@@ -83,8 +87,6 @@ const readinessNotices = computed(() => agents.value.filter(choice => choice.pro
 const { permissions: globalPermissions } = useGlobalPermissions()
 const canRecheck = computed(() => globalPermissions.value.has('fleet.runner.update'))
 const canUploadImages = computed(() => globalPermissions.value.has('thread.workspace.image.upload'))
-const firstMessageImageIds = ref<string[]>([])
-const firstMessageImageBusy = ref(false)
 /**
  * US-009: the slug the last `loadRunners` read. A Re-check must re-read the same project's summaries
  * *without* `loadRunners` — that blanks the list first, which would move the chosen agent.
@@ -98,7 +100,7 @@ const { recheck, rechecking } = useAgentRecheck(
 const runnerSlug = computed(() => host.value?.slug ?? '')
 
 /** Keeps the form on a usable agent when the eligible runners change (one goes offline, say). */
-const pickedAgent = ref(false)
+const pickedAgent = draft.picked
 watch(agents, (choices) => {
   if (pickedAgent.value || values.model || values.effort) return
   if (choices.some(choice => choice.agent === values.agent && choice.available)) return
@@ -158,7 +160,8 @@ onMounted(async () => {
   }
 })
 
-const { open, retry, failed, retrying, destination } = useThreadOpening()
+const { open, retry, failed, retrying, destination } = useThreadOpening(undefined, draft.failed, draft.clear)
+draft.track(values, failed, firstMessageImageBusy)
 const settingsOpen = ref(false)
 const create = handleSubmit(async (formValues: WorkspaceThreadCreateFormValues) => {
   submitError.value = ''
@@ -172,24 +175,23 @@ const create = handleSubmit(async (formValues: WorkspaceThreadCreateFormValues) 
     // summary carrying either is the same pending answer.
     if (pendingApproval(answer, 'thread.create') || pendingApproval(answer, 'thread.workspace.create')) {
       toast.success(t('fleet.threads.new.createApproval', { id: answer.id }))
+      draft.clear()
       await navigateTo(`/approvals?id=${encodeURIComponent(answer.id)}`)
       return
     }
     const thread = answer as { id: string }
-    await open(thread.id, formValues.firstMessage, firstMessageImageIds.value)
+    await open(thread.id, formValues.firstMessage, canUploadImages.value ? firstMessageImageIds.value : [])
   } catch (error: unknown) {
     submitError.value = extractApiError(error)
   }
 }, () => { settingsOpen.value = true })
-const titleSuggestion = computed(() => suggestedTitle(values.firstMessage ?? '') ||
-  (firstMessageImageIds.value.length ? t('fleet.threads.start.imageTitle') : ''))
-watch(() => isSubmitting.value || retrying.value, value => emit('busy', value))
+const titleSuggestion = computed(() => proposeTitle(values.firstMessage ?? ''))
+watch(() => !draft.completed.value && (isSubmitting.value || retrying.value || firstMessageImageBusy.value),
+  value => emit('busy', value), { flush: 'sync' })
 
 async function submit(event: Event) {
   event.preventDefault()
   if (failed.value || isSubmitting.value || firstMessageImageBusy.value || !canSubmit.value) return
-  if (!values.title?.trim()) setFieldValue('title', titleSuggestion.value)
-  if (!values.title?.trim()) settingsOpen.value = true
   await create(event)
 }
 </script>

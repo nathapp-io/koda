@@ -15,6 +15,7 @@ const label = computed(() => pinned.value
     type="button"
     class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
     :class="pinned ? 'text-link' : 'text-muted-foreground'"
+    :aria-pressed="pinned"
     :title="label"
     :aria-label="label"
     @click="toggle({ to, title })"

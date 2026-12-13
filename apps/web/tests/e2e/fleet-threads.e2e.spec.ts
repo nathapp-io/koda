@@ -347,10 +347,10 @@ test('unified composer separates personal drafts and creates a project discussio
   await expect(input).toHaveValue('');
   await expect(page.getByTestId('thread-kind-PROJECT')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('thread-new-repo')).toHaveCount(0);
-  const title = `Review permissions ${suffix}`;
+  const title = 'Review permissions';
   await input.fill(title);
   await page.getByTestId('thread-kind-REPO').click();
-  await expect(page.getByText('feat/review-permissions-' + suffix, { exact: false })).toBeVisible();
+  await expect(page.getByText(/feat\/thread-[a-z0-9]{8}/)).toBeVisible();
   await page.getByTestId('thread-kind-PROJECT').click();
   await audience.selectOption('');
   await expect(input).toHaveValue('My private review');
@@ -369,8 +369,13 @@ test('unified composer separates personal drafts and creates a project discussio
   const body = (await creation).postDataJSON();
   expect(body).toEqual({ kind: 'PROJECT', title, maxCostUsd: 5, backend: { kind: 'native' } });
   await page.waitForURL(new RegExp('/' + SLUG + '/threads/[^/]+$'));
-  await page.goto('/threads');
-  await waitForHydration(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('aside a[href="/threads"]').first().click();
+  await expect(input).toHaveValue('My private review');
+  await audience.selectOption(SLUG);
+  await expect(input).toHaveValue('');
+  await audience.selectOption('');
+  await input.clear();
   await page.getByTestId('thread-filter-projects').click();
   await page.getByTestId('thread-list-search').fill(title);
   await expect(page.getByRole('link', { name: title, exact: true })).toBeVisible();

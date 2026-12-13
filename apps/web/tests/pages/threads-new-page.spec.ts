@@ -901,3 +901,36 @@ describe('US-009 AC-8..AC-10, AC-12: agent readiness on pages/[project]/threads/
     m.app.unmount()
   })
 })
+
+test('confirming Native Auto prevents substitution when the scope changes', async () => {
+  const m = mountPage({ realDispatch: true, dispatchRunners: [
+    runnerWithModels(['m1']), runnerWithModels([], { id: 'rn2', projectThreads: true }, { acp: ['codex'] }),
+  ] })
+  await m.settle()
+  await pickBackend(m.app, {})
+  setScope(m.app, 'PROJECT')
+  await m.settle()
+  expect(submitButton(m.app)?.props.disabled).toBe(true)
+  await pickBackend(m.app, { agent: 'codex' })
+  expect(submitButton(m.app)?.props.disabled).toBe(false)
+  m.app.unmount()
+})
+
+test('a rejected repo creation keeps title and feature suggestions live', async () => {
+  const post = jest.fn(async (_path: string, _body: unknown) => { throw new Error('refused') })
+  const m = mountPage({ models: ['m1'], post })
+  await m.settle()
+  const first = must(m.app.one('[data-testid="thread-new-first-message"]'), 'message')
+  ;(first.props['onUpdate:modelValue'] as (value: string) => void)('Update environment PIN 1234')
+  await submitForm(m.app)
+  expect(post.mock.calls[0]?.[1]).toMatchObject({
+    title: 'fleet.threads.start.defaultTitle', feature: expect.stringMatching(/^thread-[a-z0-9]{8}$/),
+  })
+  ;(first.props['onUpdate:modelValue'] as (value: string) => void)('Fix login')
+  await submitForm(m.app)
+  expect(post.mock.calls[1]?.[1]).toMatchObject({ title: 'Fix login' })
+  typeInto(m.app, 'title', 'Manual summary')
+  await submitForm(m.app)
+  expect(post.mock.calls[2]?.[1]).toMatchObject({ title: 'Manual summary', feature: 'manual-summary' })
+  m.app.unmount()
+})
