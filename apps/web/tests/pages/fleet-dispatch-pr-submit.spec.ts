@@ -46,6 +46,7 @@ function mountDispatch(dispatch: jest.Mock, findActiveJob: jest.Mock, query: Rec
       '~/components/fleet/TicketPicker.vue': { props: ['testId'], render(this: { testId: string }) { return Vue.h('x-ticket-picker', { 'data-testid': this.testId }) } },
       '~/components/fleet/DispatchSpecPicker.vue': { render: () => null },
       '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: Vue.ref([]), status: Vue.ref('idle'), truncated: Vue.ref(false), load: async () => undefined, reset: () => undefined }) },
+      '~/composables/useProjectDispatchDefaults': { useProjectDispatchDefaults: () => ({ recommendedProfiles: Vue.ref([]), load: async () => undefined }) },
     },
     globals: {
       ref: Vue.ref, computed: Vue.computed, onMounted: Vue.onMounted,
@@ -54,7 +55,7 @@ function mountDispatch(dispatch: jest.Mock, findActiveJob: jest.Mock, query: Rec
       useFleetDispatchOptions: () => ({
         repos: Vue.ref([{ id: 'r1', owner: 'acme', name: 'app', defaultBranch: 'main' }]),
         runners: Vue.ref([]), moreRepos: Vue.ref(false), moreRunners: Vue.ref(false),
-        profileOptions: Vue.ref([]), labelOptions: Vue.ref([]), runnerName: () => '', load: async () => undefined,
+        profileOptions: Vue.ref([]), profileDescriptions: Vue.ref({}), labelOptions: Vue.ref([]), runnerName: () => '', load: async () => undefined,
       }),
       useProjectPermissions: () => projectPermissionsStub(['fleet.job.dispatch']),
       useFleetJobs: () => ({ dispatch, findActiveJob }),

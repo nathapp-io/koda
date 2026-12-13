@@ -48,6 +48,7 @@ function mountDispatch(query: Record<string, unknown> = {}, permissionKeys: stri
       },
       '~/components/fleet/DispatchSpecPicker.vue': { props: ['testId'], render(this: { testId: string }) { return Vue.h('x-spec-picker', { 'data-testid': this.testId }) } },
       '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: Vue.ref([]), status: Vue.ref('idle'), truncated: Vue.ref(false), load: async () => undefined, reset: () => undefined }) },
+      '~/composables/useProjectDispatchDefaults': { useProjectDispatchDefaults: () => ({ recommendedProfiles: Vue.ref([]), load: async () => undefined }) },
     },
     globals: {
       ref: Vue.ref, computed: Vue.computed, onMounted: Vue.onMounted,
@@ -56,7 +57,7 @@ function mountDispatch(query: Record<string, unknown> = {}, permissionKeys: stri
       useFleetDispatchOptions: () => ({
         repos: Vue.ref([{ id: 'repo-1', owner: 'acme', name: 'app', defaultBranch: 'main' }]),
         runners: Vue.ref([]), moreRepos: Vue.ref(false), moreRunners: Vue.ref(false),
-        profileOptions: Vue.ref([]), labelOptions: Vue.ref([]), runnerName: () => '', load: async () => undefined,
+        profileOptions: Vue.ref([]), profileDescriptions: Vue.ref({}), labelOptions: Vue.ref([]), runnerName: () => '', load: async () => undefined,
       }),
       useProjectPermissions: () => projectPermissionsStub(permissionKeys, { pending: permissionPending }),
       useFleetJobs: () => ({ dispatch: async () => null, findActiveJob: async () => null }),

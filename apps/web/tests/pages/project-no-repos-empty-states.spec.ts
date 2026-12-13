@@ -59,12 +59,13 @@ function mountDispatch(repos: typeof repo[] = []) {
     alias: {
       '~/components/fleet/DispatchSpecPicker.vue': { render: () => null },
       '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: ref([]), status: ref('idle'), truncated: ref(false), load: async () => undefined, reset: () => undefined }) },
+      '~/composables/useProjectDispatchDefaults': { useProjectDispatchDefaults: () => ({ recommendedProfiles: ref([]), load: async () => undefined }) },
     },
     globals: {
       ref: Vue.ref, computed: Vue.computed, onMounted: Vue.onMounted,
       useRoute: () => ({ params: { project: 'koda' }, query: {} }),
       useI18n: () => enI18n(), useAppToast: () => toastRecorder(),
-      useFleetDispatchOptions: () => ({ repos: ref(repos), runners: ref([]), moreRepos: ref(false), moreRunners: ref(false), profileOptions: ref([]), labelOptions: ref([]), load: async () => undefined, repoName: () => '', runnerName: () => '' }),
+      useFleetDispatchOptions: () => ({ repos: ref(repos), runners: ref([]), moreRepos: ref(false), moreRunners: ref(false), profileOptions: ref([]), profileDescriptions: ref({}), labelOptions: ref([]), load: async () => undefined, repoName: () => '', runnerName: () => '' }),
       useProjectPermissions: () => projectPermissionsStub(['fleet.job.dispatch']),
       useFleetJobs: () => ({ dispatch: jest.fn(), findActiveJob: jest.fn() }),
     },

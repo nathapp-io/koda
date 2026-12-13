@@ -36,11 +36,12 @@ function mount(command = 'PLAN') {
       '~/components/fleet/TicketPicker.vue': { props: ['testId'], render(this: { testId: string }) { return Vue.h('x-ticket', { 'data-testid': this.testId }) } },
       '~/components/fleet/DispatchSpecPicker.vue': Picker,
       '~/composables/useDispatchSpecs': { useDispatchSpecs: () => specApi },
+      '~/composables/useProjectDispatchDefaults': { useProjectDispatchDefaults: () => ({ recommendedProfiles: Vue.ref([]), load: async () => undefined }) },
     },
     globals: {
       ref: Vue.ref, computed: Vue.computed, onMounted: Vue.onMounted,
       useRoute: () => ({ params: { project: 'koda' }, query: { command } }), useI18n: () => enI18n(), useAppToast: () => ({ error: jest.fn() }),
-      useFleetDispatchOptions: () => ({ repos: Vue.ref([{ id: 'repo-1', owner: 'a', name: 'b', defaultBranch: 'main' }]), runners: Vue.ref([]), moreRepos: Vue.ref(false), moreRunners: Vue.ref(false), profileOptions: Vue.ref([]), labelOptions: Vue.ref([]), load: async () => undefined }),
+      useFleetDispatchOptions: () => ({ repos: Vue.ref([{ id: 'repo-1', owner: 'a', name: 'b', defaultBranch: 'main' }]), runners: Vue.ref([]), moreRepos: Vue.ref(false), moreRunners: Vue.ref(false), profileOptions: Vue.ref([]), profileDescriptions: Vue.ref({}), labelOptions: Vue.ref([]), load: async () => undefined }),
       useProjectPermissions: () => projectPermissionsStub(['fleet.job.dispatch']), useFleetJobs: () => ({ dispatch: async () => null, findActiveJob: async () => null }),
     },
   })
