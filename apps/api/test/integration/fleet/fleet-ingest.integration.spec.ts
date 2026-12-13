@@ -132,6 +132,25 @@ describeIntegration('fleet bundle ingest (PG)', () => {
     expect(await prisma.fleetCostEvent.count({ where: { jobId: job.id, leaseEpoch: 1, runnerId } })).toBe(2);
   });
 
+  it('recovers the original uploader when legacy cost rows already name a later runner', async () => {
+    const job = await seedJob({ runnerId, state: 'FAILED' });
+    await attach(job.id, fullBundle(null));
+    await drainAs().drain(now);
+    const other = await insertRunner(prisma);
+    await prisma.fleetJob.update({ where: { id: job.id }, data: { runnerId: other.id, leaseEpoch: 3 } });
+    await prisma.fleetBundleIngest.updateMany({ where: { jobId: job.id }, data: { runnerId: null } });
+    await prisma.fleetCostEvent.updateMany({ where: { jobId: job.id }, data: { runnerId: other.id } });
+    for (const [leaseEpoch, actorId] of [[1, runnerId], [3, other.id]] as const) {
+      await prisma.fleetActivity.create({ data: {
+        actorType: 'RUNNER', actorId, action: 'job.bundle_uploaded', entityType: 'job',
+        entityId: job.id, jobId: job.id, projectId: base.projectId, payload: { leaseEpoch },
+      } });
+    }
+    await asTestActor(repo, { type: 'USER', id: base.adminId }).rerunJob(job.id);
+    expect(await drainAs().drain(now)).toBe(1);
+    expect(await prisma.fleetCostEvent.count({ where: { jobId: job.id, leaseEpoch: 1, runnerId } })).toBe(2);
+  });
+
   it('waits for a terminal job before ingesting', async () => {
     const job = await seedJob({ state: 'UPLOADING', finishedAt: null });
     await attach(job.id, fullBundle(null));

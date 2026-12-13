@@ -35,6 +35,10 @@ export class PrismaBundleIngestRepository implements IBundleIngestRepository {
       UPDATE "FleetBundleIngest" i SET "claimToken" = ${randomUUID()}, "status" = 'running',
         -- Recover pre-migration attribution only from evidence for this exact attempt.
         "runnerId" = COALESCE(i."runnerId",
+          (SELECT u."actorId" FROM "FleetActivity" u WHERE u."jobId" = i."jobId"
+            AND u."action" = 'job.bundle_uploaded' AND u."actorType" = 'RUNNER'
+            AND u."payload"->>'leaseEpoch' = i."leaseEpoch"::text
+            ORDER BY u."createdAt" DESC, u."id" DESC LIMIT 1),
           (SELECT a."runnerId" FROM "FleetCommand" a WHERE a."jobId" = i."jobId"
             AND a."leaseEpoch" = i."leaseEpoch" AND a."type" = 'ASSIGN' LIMIT 1),
           (SELECT j."runnerId" FROM "FleetJob" j WHERE j."id" = i."jobId" AND j."leaseEpoch" = i."leaseEpoch"),
