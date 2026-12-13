@@ -238,4 +238,21 @@ describe('rollback.sh preflight', () => {
         .toEqual(['--project-name', 'koda-staging']);
     }
   });
+
+  it('#610: starts the proxy after api and web when the TLS certificate is present', () => {
+    const run = runDeployScript('rollback.sh', ['v0.4.1'], { envFile: 'POSTGRES_PASSWORD=pw\n', certs: true });
+
+    expect(run.status, run.output).toBe(0);
+    const ups = run.dockerCalls.filter(({ argv }) => argv.includes('up')).map(({ argv }) => argv.slice(argv.indexOf('-d') + 1));
+    expect(ups).toEqual([['api', 'web'], ['proxy']]);
+  });
+
+  it('#610: still rolls back without the TLS certificate, warns, and leaves the proxy alone', () => {
+    const run = runDeployScript('rollback.sh', ['v0.4.1'], { envFile: 'POSTGRES_PASSWORD=pw\n', certs: false });
+
+    expect(run.status, run.output).toBe(0);
+    expect(run.output).toContain('proxy not started');
+    const ups = run.dockerCalls.filter(({ argv }) => argv.includes('up')).map(({ argv }) => argv.slice(argv.indexOf('-d') + 1));
+    expect(ups).toEqual([['api', 'web']]);
+  });
 });

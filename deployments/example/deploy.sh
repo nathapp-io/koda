@@ -189,14 +189,15 @@ published_port() {
   fi
   printf '%s\n' "${published##*:}"
 }
-if ! api_port="$(published_port api 3100)" || ! https_port="$(published_port proxy 443)"; then
+# The proxy binds KODA_BIND_ADDR, which may be one specific address, so its whole published address is read:
+# the probe goes to that address, and to localhost only when it bound every interface.
+proxy_address="$(docker compose "${COMPOSE_ARGS[@]}" port proxy 443 2>/dev/null | head -n 1)" || proxy_address=''
+if ! api_port="$(published_port api 3100)" || [[ -z "$proxy_address" ]]; then
   echo "❌ Could not resolve the published ports of api and proxy from Compose" >&2
   exit 1
 fi
-# The proxy binds KODA_BIND_ADDR, which may be one specific address: probe the address Compose reports, and
-# localhost only when it bound every interface.
-https_host="$(docker compose "${COMPOSE_ARGS[@]}" port proxy 443 2>/dev/null | head -n 1)"
-https_host="${https_host%:*}"
+https_port="${proxy_address##*:}"
+https_host="${proxy_address%:*}"
 case "$https_host" in
   ''|0.0.0.0|'[::]'|'::') https_host=localhost ;;
 esac
