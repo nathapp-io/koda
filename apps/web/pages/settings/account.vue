@@ -12,6 +12,13 @@ const { changePassword } = usePasswordActions()
 const { $api } = useApi()
 const { user } = useAuth()
 useHead({ title: () => `${t('auth.account.pageTitle')} · Koda` })
+const accountTabs = [
+  { value: 'profile', label: 'auth.account.profileTitle' },
+  { value: 'password', label: 'auth.account.passwordTab' },
+  { value: 'two-factor', label: 'auth.account.twoFactorTab' },
+  { value: 'sessions', label: 'auth.account.sessions.title' },
+] as const
+
 const profileSchema = toTypedSchema(z.object({
   name: z.string().trim().min(1, t('auth.account.nameRequired')).max(100, t('auth.account.nameTooLong')),
 }))
@@ -57,12 +64,7 @@ const [currentPassword] = defineField('currentPassword')
 const [newPassword] = defineField('newPassword')
 const currentPasswordRules = computed(() => passwordRuleChecks(newPassword.value ?? ''))
 const [confirmNewPassword] = defineField('confirmNewPassword')
-/**
- * A successful password change ends every other session server-side (`AuthService.changePassword`
- * revokes them as `password-change`), so the Sessions section below would keep listing devices that
- * are already signed out (B1). The handle it exposes reloads its list in place — no navigation, no
- * page reload.
- */
+// Changing the password revokes other sessions. Refresh the mounted Sessions tab on success.
 const sessionsSection = ref<{ reload?: () => Promise<void> } | null>(null)
 const onSubmit = handleSubmit(async values => {
   try {
@@ -83,48 +85,65 @@ const onSubmit = handleSubmit(async values => {
 <template>
   <section class="max-w-3xl space-y-8">
     <h1 class="text-2xl font-semibold">{{ t('auth.account.pageTitle') }}</h1>
-    <div class="max-w-md space-y-4">
-      <h2 class="text-lg font-semibold">{{ t('auth.account.profileTitle') }}</h2>
-      <p class="text-sm text-muted-foreground"><span class="font-medium text-foreground">{{ t('auth.account.email') }}:</span> {{ user?.email ?? '' }}</p>
-      <form id="profile-form" class="space-y-4" @submit.prevent="onProfileSubmit">
-        <div class="space-y-2">
-          <label for="displayName" class="text-sm font-medium">{{ t('auth.account.displayName') }}</label>
-          <input id="displayName" :aria-invalid="profileErrors.name ? 'true' : undefined" :aria-describedby="profileErrors.name ? 'displayName-error' : undefined" :value="displayName" type="text" autocomplete="name" maxlength="100" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="displayName = ($event.target as HTMLInputElement).value">
-          <p v-if="profileErrors.name" id="displayName-error" class="text-sm text-status-rejected">{{ profileErrors.name }}</p>
-        </div>
-        <Button type="submit" :disabled="profileSaveDisabled">{{ t('auth.account.saveProfile') }}</Button>
-      </form>
-    </div>
-    <div class="max-w-md space-y-4">
-      <h2 class="text-lg font-semibold">{{ t('auth.account.title') }}</h2>
-      <form id="password-form" class="space-y-4" @submit.prevent="onSubmit">
-      <div class="space-y-2">
-        <label for="currentPassword" class="text-sm font-medium">{{ t('auth.account.currentPassword') }}</label>
-        <input id="currentPassword" :aria-invalid="errors.currentPassword ? 'true' : undefined" :aria-describedby="errors.currentPassword ? 'currentPassword-error' : undefined" :value="currentPassword" type="password" autocomplete="current-password" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="currentPassword = ($event.target as HTMLInputElement).value">
-        <p v-if="errors.currentPassword" id="currentPassword-error" class="text-sm text-status-rejected">{{ errors.currentPassword }}</p>
-      </div>
-      <div class="space-y-2">
-        <label for="newPassword" class="text-sm font-medium">{{ t('auth.account.newPassword') }}</label>
-        <input id="newPassword" :aria-invalid="errors.newPassword ? 'true' : undefined" :aria-describedby="errors.newPassword ? 'newPassword-error' : undefined" :value="newPassword" type="password" autocomplete="new-password" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="newPassword = ($event.target as HTMLInputElement).value">
-        <p v-if="errors.newPassword" id="newPassword-error" class="text-sm text-status-rejected">{{ errors.newPassword }}</p>
-        <div class="space-y-1" :aria-label="t('auth.account.rulesTitle')">
-          <p class="text-sm font-medium">{{ t('auth.account.rulesTitle') }}</p>
-          <ul class="list-disc space-y-1 pl-5 text-sm">
-            <li v-for="rule in passwordRules" :key="rule.key">
-              {{ t(rule.label) }} <span>{{ t(currentPasswordRules[rule.key] ? 'auth.account.ruleMet' : 'auth.account.ruleNotMet') }}</span>
-            </li>
-          </ul>
-        </div>
-      </div>
-      <div class="space-y-2">
-        <label for="confirmNewPassword" class="text-sm font-medium">{{ t('auth.account.confirmNewPassword') }}</label>
-        <input id="confirmNewPassword" :aria-invalid="errors.confirmNewPassword ? 'true' : undefined" :aria-describedby="errors.confirmNewPassword ? 'confirmNewPassword-error' : undefined" :value="confirmNewPassword" type="password" autocomplete="new-password" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="confirmNewPassword = ($event.target as HTMLInputElement).value">
-        <p v-if="errors.confirmNewPassword" id="confirmNewPassword-error" class="text-sm text-status-rejected">{{ errors.confirmNewPassword }}</p>
-      </div>
-      <Button type="submit" :disabled="isSubmitting">{{ t('auth.account.submit') }}</Button>
-      </form>
-    </div>
-    <AccountTwoFactor />
-    <AccountSessions ref="sessionsSection" />
+    <Tabs default-value="profile" class="space-y-6">
+      <TabsList :aria-label="t('auth.account.pageTitle')" class="flex h-auto w-full sm:w-fit">
+        <TabsTrigger
+          v-for="tab in accountTabs"
+          :key="tab.value"
+          :value="tab.value"
+          class="flex-1 px-2 py-2 text-xs sm:px-4 sm:text-sm"
+        >
+          {{ t(tab.label) }}
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="profile" class="max-w-md space-y-4">
+        <h2 class="text-lg font-semibold">{{ t('auth.account.profileTitle') }}</h2>
+        <p class="text-sm text-muted-foreground"><span class="font-medium text-foreground">{{ t('auth.account.email') }}:</span> {{ user?.email ?? '' }}</p>
+        <form id="profile-form" class="space-y-4" @submit.prevent="onProfileSubmit">
+          <div class="space-y-2">
+            <label for="displayName" class="text-sm font-medium">{{ t('auth.account.displayName') }}</label>
+            <input id="displayName" :aria-invalid="profileErrors.name ? 'true' : undefined" :aria-describedby="profileErrors.name ? 'displayName-error' : undefined" :value="displayName" type="text" autocomplete="name" maxlength="100" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="displayName = ($event.target as HTMLInputElement).value">
+            <p v-if="profileErrors.name" id="displayName-error" class="text-sm text-status-rejected">{{ profileErrors.name }}</p>
+          </div>
+          <Button type="submit" :disabled="profileSaveDisabled">{{ t('auth.account.saveProfile') }}</Button>
+        </form>
+      </TabsContent>
+      <TabsContent value="password" class="max-w-md space-y-4">
+        <h2 class="text-lg font-semibold">{{ t('auth.account.title') }}</h2>
+        <form id="password-form" class="space-y-4" @submit.prevent="onSubmit">
+          <div class="space-y-2">
+            <label for="currentPassword" class="text-sm font-medium">{{ t('auth.account.currentPassword') }}</label>
+            <input id="currentPassword" :aria-invalid="errors.currentPassword ? 'true' : undefined" :aria-describedby="errors.currentPassword ? 'currentPassword-error' : undefined" :value="currentPassword" type="password" autocomplete="current-password" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="currentPassword = ($event.target as HTMLInputElement).value">
+            <p v-if="errors.currentPassword" id="currentPassword-error" class="text-sm text-status-rejected">{{ errors.currentPassword }}</p>
+          </div>
+          <div class="space-y-2">
+            <label for="newPassword" class="text-sm font-medium">{{ t('auth.account.newPassword') }}</label>
+            <input id="newPassword" :aria-invalid="errors.newPassword ? 'true' : undefined" :aria-describedby="errors.newPassword ? 'newPassword-error' : undefined" :value="newPassword" type="password" autocomplete="new-password" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="newPassword = ($event.target as HTMLInputElement).value">
+            <p v-if="errors.newPassword" id="newPassword-error" class="text-sm text-status-rejected">{{ errors.newPassword }}</p>
+            <div class="space-y-1" :aria-label="t('auth.account.rulesTitle')">
+              <p class="text-sm font-medium">{{ t('auth.account.rulesTitle') }}</p>
+              <ul class="list-disc space-y-1 pl-5 text-sm">
+                <li v-for="rule in passwordRules" :key="rule.key">
+                  {{ t(rule.label) }} <span>{{ t(currentPasswordRules[rule.key] ? 'auth.account.ruleMet' : 'auth.account.ruleNotMet') }}</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+          <div class="space-y-2">
+            <label for="confirmNewPassword" class="text-sm font-medium">{{ t('auth.account.confirmNewPassword') }}</label>
+            <input id="confirmNewPassword" :aria-invalid="errors.confirmNewPassword ? 'true' : undefined" :aria-describedby="errors.confirmNewPassword ? 'confirmNewPassword-error' : undefined" :value="confirmNewPassword" type="password" autocomplete="new-password" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="confirmNewPassword = ($event.target as HTMLInputElement).value">
+            <p v-if="errors.confirmNewPassword" id="confirmNewPassword-error" class="text-sm text-status-rejected">{{ errors.confirmNewPassword }}</p>
+          </div>
+          <Button type="submit" :disabled="isSubmitting">{{ t('auth.account.submit') }}</Button>
+        </form>
+      </TabsContent>
+      <!-- Keep enrollment and one-time recovery codes available across tab switches. -->
+      <TabsContent value="two-factor" :force-mount="true">
+        <AccountTwoFactor />
+      </TabsContent>
+      <TabsContent value="sessions" :force-mount="true">
+        <AccountSessions ref="sessionsSection" />
+      </TabsContent>
+    </Tabs>
   </section>
 </template>

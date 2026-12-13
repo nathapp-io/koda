@@ -41,6 +41,8 @@
     },
     "account": {
       "pageTitle": "账户",
+      "passwordTab": "密码",
+      "twoFactorTab": "两步验证",
       "profileTitle": "个人资料",
       "email": "邮箱",
       "displayName": "显示名称",

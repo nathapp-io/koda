@@ -41,6 +41,8 @@
     },
     "account": {
       "pageTitle": "Account",
+      "passwordTab": "Password",
+      "twoFactorTab": "2FA",
       "profileTitle": "Profile",
       "email": "Email",
       "displayName": "Display name",

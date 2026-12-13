@@ -1,3 +1,4 @@
+import { uiStubs } from '../helpers/fleet-harness'
 import { jest, test, expect, beforeEach } from '@jest/globals'
 import { loadSfc, mountSfc, webFile } from '../helpers/mount-sfc'
 
@@ -232,18 +233,14 @@ test('US-014 AC-10 gates setup and action buttons on the enabled status', async 
   expect(on.one('[data-testid="account-2fa-regenerate"]')).toBeDefined()
   on.unmount()
 })
-test('AC-13 places AccountTwoFactor after password form and before sessions', () => {
+test('2FA has a dedicated persistent tab panel', () => {
   const page = mountSfc(webFile('pages', 'settings', 'account.vue'), {
     globals: { useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success: jest.fn(), error }), useHead: () => undefined, useAuth: () => ({ user: { value: null } }), useApi: () => ({ $api: { patch: jest.fn() } }) },
-    components: { Button: { template: '<button><slot /></button>' }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountSessions: { template: '<div data-testid="account-sessions-stub" />' } },
+    components: { ...uiStubs, Button: { template: '<button><slot /></button>' }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountSessions: { template: '<div data-testid="account-sessions-stub" />' } },
     alias: { '~/composables/usePasswordActions': { usePasswordActions: () => ({ changePassword: jest.fn() }), isCurrentPasswordWrong: () => false } },
   })
-  const password = page.one('[id="password-form"]')
   const twoFactor = page.one('[data-testid="account-two-factor-stub"]')
-  const sessions = page.one('[data-testid="account-sessions-stub"]')
-  if (!password || !twoFactor || !sessions || !password.parent || !twoFactor.parent || !sessions.parent) throw new Error('Missing ordered account sections')
-  const siblings = password.parent.parent?.children ?? []
-  expect(siblings.indexOf(twoFactor)).toBeGreaterThan(siblings.indexOf(password.parent))
-  expect(siblings.indexOf(sessions)).toBeGreaterThan(siblings.indexOf(twoFactor))
+  expect(twoFactor?.parent?.props.value).toBe('two-factor')
+  expect(twoFactor?.parent?.props['force-mount']).toBe(true)
   page.unmount()
 })

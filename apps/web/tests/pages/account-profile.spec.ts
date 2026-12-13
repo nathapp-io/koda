@@ -1,3 +1,4 @@
+import { uiStubs } from '../helpers/fleet-harness'
 import { jest, test, expect, beforeEach } from '@jest/globals'
 import { nextTick, ref } from 'vue'
 import { mountSfc, webFile } from '../helpers/mount-sfc'
@@ -17,7 +18,7 @@ const page = () => mountSfc(webFile('pages', 'settings', 'account.vue'), {
     useAuth: () => ({ user }),
     useApi: () => ({ $api: { patch } }),
   },
-  components: { Button: { template: '<button :disabled="disabled"><slot /></button>', props: ['disabled', 'type'] }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountSessions: { template: '<div data-testid="account-sessions-stub" />' } },
+  components: { ...uiStubs, Button: { template: '<button :disabled="disabled"><slot /></button>', props: ['disabled', 'type'] }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountSessions: { template: '<div data-testid="account-sessions-stub" />' } },
 })
 const enText = en as unknown as { auth: { account: Record<string, string> } }
 const zhText = zh as unknown as { auth: { account: Record<string, string> } }

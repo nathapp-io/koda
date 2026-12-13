@@ -1,3 +1,4 @@
+import { uiStubs } from '../helpers/fleet-harness'
 import { jest, test, expect, beforeEach } from '@jest/globals'
 import { mountSfc, loadSfc, webFile } from '../helpers/mount-sfc'
 
@@ -255,6 +256,7 @@ function mountAccountPage(): ReturnType<typeof mountSfc> {
   return mountSfc(webFile('pages', 'settings', 'account.vue'), {
     globals: { ...childGlobals, useHead: () => undefined, useAuth: () => ({ user: { value: null } }) },
     components: {
+      ...uiStubs,
       Button: { template: '<button><slot /></button>' },
       Badge: { template: '<span><slot /></span>' },
       AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' },
@@ -299,20 +301,16 @@ test('B1 reloads the session list after a successful password change and keeps o
   m.unmount()
 })
 
-test('AC-14 places AccountSessions below the password form on the account page', () => {
+test('sessions have their own persistent panel alongside the profile and password tabs', () => {
   const m = mountSfc(webFile('pages', 'settings', 'account.vue'), {
     globals: { useI18n: () => ({ t: (key: string) => key }), useAppToast: () => ({ success: jest.fn(), error: jest.fn() }), useHead: () => undefined, useAuth: () => ({ user: { value: null } }), useApi: () => ({ $api: { patch: jest.fn() } }) },
-    components: { Button: { template: '<button><slot /></button>' }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountSessions: accountSessionsStub },
+    components: { ...uiStubs, Button: { template: '<button><slot /></button>' }, AccountTwoFactor: { template: '<div data-testid="account-two-factor-stub" />' }, AccountSessions: accountSessionsStub },
     alias: { '~/composables/usePasswordActions': { usePasswordActions: () => ({ changePassword: jest.fn() }), isCurrentPasswordWrong: () => false } },
   })
-  const password = m.one('[id="password-form"]')
   const sessions = m.one('[data-testid="account-sessions-stub"]')
-  if (!password || !sessions || !password.parent) throw new Error('Expected password form and sessions section')
-  const pageSection = sessions.parent
-  const profile = m.one('[id="profile-form"]')
-  expect(pageSection?.props.class).toBe('max-w-3xl space-y-8')
-  expect(profile?.parent?.props.class).toContain('max-w-md')
-  expect(password.parent.props.class).toContain('max-w-md')
-  expect(pageSection?.children.indexOf(sessions)).toBeGreaterThan(pageSection?.children.indexOf(password.parent))
+  expect(sessions?.parent?.props.value).toBe('sessions')
+  expect(sessions?.parent?.props['force-mount']).toBe(true)
+  expect(m.one('[id="profile-form"]')?.parent?.props.value).toBe('profile')
+  expect(m.one('[id="password-form"]')?.parent?.props.value).toBe('password')
   m.unmount()
 })
