@@ -571,7 +571,9 @@
         "title": "Dispatch defaults",
         "description": "The profile chain the Dispatch form starts with.",
         "save": "Save",
-        "pending": "Waiting for approval (request {id})."
+        "pending": "Waiting for approval (request {id}).",
+        "conflict": "The project's recommended chain changed to {chain}. Your edits are kept.",
+        "conflictApply": "Use the recommendation"
       },
       "web": {
         "title": "Web access",

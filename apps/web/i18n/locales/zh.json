@@ -571,7 +571,9 @@
         "title": "Dispatch 默认配置",
         "description": "Dispatch 表单默认使用的配置链。",
         "save": "保存",
-        "pending": "等待审批（请求 {id}）。"
+        "pending": "等待审批（请求 {id}）。",
+        "conflict": "项目的推荐配置链已更改为 {chain}。你的修改已保留。",
+        "conflictApply": "使用推荐配置"
       },
       "web": {
         "title": "网页访问",

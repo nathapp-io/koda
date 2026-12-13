@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const MAX_DESCRIPTION_LENGTH = 200;
+const NUL = String.fromCharCode(0);
 
 /** Read and normalize the optional machine-profile description without affecting capability probing on bad files. */
 export async function readProfileDescription(naxHome: string, name: string): Promise<string | undefined> {
@@ -12,7 +13,9 @@ export async function readProfileDescription(naxHome: string, name: string): Pro
     const description: unknown = (profile as Record<string, unknown>)['description'];
     if (typeof description !== 'string') return undefined;
 
-    let normalized = description.toWellFormed().replace(/\s+/gu, ' ').trim();
+    // B2: the API stores this in a jsonb column, which refuses `\u0000`; one replaces it with a space here so the
+    // report it sends is always storable (the API refuses any that still slips in).
+    let normalized = description.toWellFormed().replaceAll(NUL, ' ').replace(/\s+/gu, ' ').trim();
     if (normalized.length === 0) return undefined;
     if (normalized.length > MAX_DESCRIPTION_LENGTH) {
       let end = MAX_DESCRIPTION_LENGTH;

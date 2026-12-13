@@ -243,6 +243,14 @@ describe('NaxCapabilityProbe (design §3.2, D98-D101)', () => {
     expect(capabilities.profiles).not.toHaveProperty('broken');
   });
 
+  /** Branch review B2: the report the API stores must never carry a NUL (its jsonb column refuses one). */
+  test('B2: normalizes a NUL in a profile description before it reaches the report', async () => {
+    const home = await naxHome(['native']);
+    await writeFile(join(home, 'profiles', 'native.json'), '{"description":"ok\\u0000bad"}');
+    const { capabilities } = await probeWith(home, new FakeNaxCli({ config: { native: NATIVE } })).run();
+    expect(capabilities.profiles.native?.description).toBe('ok bad');
+  });
+
   test("reports nax's answers: version, ProfileNeeds per profile, needed credentials first, sandbox, protocols and tools", async () => {
     const home = await naxHome(['native-ds', 'cross-agent', 'koda-job-cabc']);
     const nax = new FakeNaxCli({

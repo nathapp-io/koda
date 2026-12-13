@@ -67,7 +67,9 @@ function parseProfile(name: string, v: unknown): ProfileNeeds {
   }
   if ((v.providers as string[]).length > MAX_PROVIDERS_PER_PROFILE) fail(`profile ${name} providers`);
   const description = v.description;
-  if (description !== undefined && (typeof description !== 'string' || description.length < 1 || description.length > MAX_PROFILE_DESCRIPTION || !isWellFormed(description))) {
+  // B2: `Runner.capabilities` is jsonb, and Postgres refuses `\u0000` in a jsonb value — the write would fail with a
+  // 500 after the report was accepted. The runner normalizes one away, and this boundary refuses any that slips in.
+  if (description !== undefined && (typeof description !== 'string' || description.length < 1 || description.length > MAX_PROFILE_DESCRIPTION || description.includes('\u0000') || !isWellFormed(description))) {
     fail(`profile ${name} description`);
   }
   const interaction = (v as Obj).interaction;

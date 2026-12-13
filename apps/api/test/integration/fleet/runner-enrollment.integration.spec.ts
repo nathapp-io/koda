@@ -116,6 +116,32 @@ describeIntegration('fleet enrollment (PG)', () => {
     await request(server).post('/api/fleet/runner/enroll').send(enrollBody(token, 'box-4')).expect(201);
   });
 
+  /**
+   * Branch review B2: a profile description is stored in the runner's jsonb `capabilities` column, and Postgres
+   * refuses `\u0000` in a jsonb value — such a report would fail the write with a 500. The boundary refuses it as
+   * a controlled capability validation answer instead, and a normal description round-trips through the column.
+   */
+  it('B2: stores a profile description and refuses a NUL description with 400, not a database error', async () => {
+    const described = {
+      ...capabilities,
+      profiles: { native: { protocol: 'native', providers: [], sandbox: false, description: 'Native Opus' } },
+    };
+    const { token } = await newToken();
+    const enrolled = data<{ runnerId: string }>(
+      await request(server).post('/api/fleet/runner/enroll').send({ ...enrollBody(token, 'box-desc'), capabilities: described }).expect(201),
+    );
+    const stored = (await fixtureDb(app).runner.findUnique({ where: { id: enrolled.runnerId }, select: { capabilities: true } }))
+      ?.capabilities as { profiles: Record<string, { description?: string }> };
+    expect(stored.profiles.native.description).toBe('Native Opus');
+
+    const { token: nulToken } = await newToken();
+    const withNul = {
+      ...described,
+      profiles: { native: { ...described.profiles.native, description: 'ok\u0000bad' } },
+    };
+    await request(server).post('/api/fleet/runner/enroll').send({ ...enrollBody(nulToken, 'box-nul'), capabilities: withNul }).expect(400);
+  });
+
   it('rejects an expired token', async () => {
     const { id, token } = await newToken();
     const prisma = fixtureDb(app);

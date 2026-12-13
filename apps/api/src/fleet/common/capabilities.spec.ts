@@ -30,6 +30,18 @@ describe('parseCapabilities profile descriptions (US-001)', () => {
     try { parseCapabilities(report('')); throw new Error('expected validation failure'); }
     catch (error) { expect(error).toBeInstanceOf(ValidationAppException); expect((error as ValidationAppException).args).toMatchObject({ reason: 'profile native description' }); }
   });
+  /**
+   * Branch review B2: `Runner.capabilities` is jsonb, and Postgres refuses `\u0000` in a jsonb value, so a
+   * NUL-bearing description would fail the enroll/sync write with a 500 instead of a controlled answer.
+   */
+  it('B2: rejects a description holding a NUL', () => expect(() => parseCapabilitiesCore(report('ok\u0000bad'))).toThrow(CapabilityValidationError));
+  it('B2: answers a NUL description as the profile description refusal, not a database error', () => {
+    try { parseCapabilities(report('ok\u0000bad')); throw new Error('expected validation failure'); }
+    catch (error) {
+      expect(error).toBeInstanceOf(ValidationAppException);
+      expect((error as ValidationAppException).args).toMatchObject({ reason: 'profile native description' });
+    }
+  });
 });
 
 describe('parseCapabilities', () => {
