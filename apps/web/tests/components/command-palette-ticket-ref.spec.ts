@@ -42,7 +42,7 @@ async function flush(): Promise<void> {
   await Vue.nextTick()
 }
 
-function mountPalette(): Palette {
+function mountPalette(keys: string[] = []): Palette {
   const navigated: string[] = []
   const get = jest.fn(async () => [
     { id: 'p1', name: 'Sandbox', slug: 'sandbox', key: 'SB' },
@@ -64,7 +64,7 @@ function mountPalette(): Palette {
       useApi: () => ({ $api: { get } }),
       useColorMode: () => ({ value: 'light', preference: 'light' }),
       navigateTo: (to: string) => { navigated.push(to) },
-      useGlobalPermissions: () => globalPermissionsStub(),
+      useGlobalPermissions: () => globalPermissionsStub(keys),
     },
   })
   const options = (): FakeNode[] => app.find('[role="option"]')
@@ -119,11 +119,18 @@ describe('CommandPalette typed ticket refs', () => {
     palette.app.unmount()
   })
 
+  test('R5: only users with admin.slo.read can jump to SLOs', async () => {
+    const palette = mountPalette(['admin.slo.read'])
+    await openPalette(palette)
+    expect(palette.optionIds()).toContain('slos')
+    palette.app.unmount()
+  })
+
   test('AC-8: empty query preserves the static and loaded project command order', async () => {
     const palette = mountPalette()
     await openPalette(palette)
 
-    expect(palette.optionIds()).toEqual(['dashboard', 'account', 'agents', 'my-threads', 'slos', 'project-p1', 'project-p2', 'theme'])
+    expect(palette.optionIds()).toEqual(['dashboard', 'account', 'agents', 'my-threads', 'project-p1', 'project-p2', 'theme'])
     palette.app.unmount()
   })
 })

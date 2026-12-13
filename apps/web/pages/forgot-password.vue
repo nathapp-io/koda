@@ -22,7 +22,7 @@ const onSubmit = handleSubmit(async values => {
   } finally {
     complete.value = true
   }
-})
+}, () => globalThis.document?.getElementById('email')?.focus())
 </script>
 
 <template>
@@ -32,8 +32,8 @@ const onSubmit = handleSubmit(async values => {
     <form v-else class="space-y-4" @submit.prevent="onSubmit">
       <div class="space-y-2">
         <label for="email" class="text-sm font-medium">{{ t('auth.forgot.email') }}</label>
-        <input id="email" :value="email" type="email" autocomplete="email" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="email = ($event.target as HTMLInputElement).value">
-        <p v-if="errors.email" class="text-sm text-status-rejected">{{ errors.email }}</p>
+        <input id="email" :aria-invalid="errors.email ? 'true' : undefined" :aria-describedby="errors.email ? 'email-error' : undefined" :value="email" type="email" autocomplete="email" class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" @input="email = ($event.target as HTMLInputElement).value">
+        <p v-if="errors.email" id="email-error" role="alert" class="text-sm text-status-rejected">{{ errors.email }}</p>
       </div>
       <Button type="submit" :disabled="isSubmitting" class="w-full">{{ t('auth.forgot.submit') }}</Button>
     </form>

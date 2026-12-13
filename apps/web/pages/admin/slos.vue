@@ -118,7 +118,7 @@ async function reload() {
   }
   catch (err: unknown) {
     if (requestId !== latestRequestId) return
-    if (err instanceof ApiError && err.code === 403) {
+    if (err instanceof ApiError && (err.status === 403 || err.code === 40003 || err.code === 403)) {
       adminOnly.value = true
       return
     }

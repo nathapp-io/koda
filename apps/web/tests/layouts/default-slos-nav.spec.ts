@@ -32,7 +32,7 @@ function stubDiv(tag: string): VueFull.Component {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AC7 — The default layout renders a top-level navigation link to /admin/slos
-//       whose label resolves from nav.slos, shown for authenticated users
+//       whose label resolves from nav.slos, shown for authorized users
 //       regardless of projectSlug.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -54,6 +54,8 @@ describe('US-006 AC7 (Behavioral SSR): default layout renders /admin/slos top-le
       route: { path: routePath, params: {} },
       sidebarOpen: { value: true },
       projectSlug: undefined,
+      showAdminNav: true,
+      canReadSlos: true,
       breadcrumbItems: [{ label: 'Koda', to: '/' }],
       backTo: '/',
       navLinkClass: 'nav-link',
@@ -107,7 +109,7 @@ describe('US-006 AC7 (Behavioral SSR): default layout renders /admin/slos top-le
     expect(linkBlock?.[0]).toContain('nav.slos')
   })
 
-  test('the SLO link is also rendered on non-project routes (visible to all authenticated users)', async () => {
+  test('the SLO link is also rendered on non-project routes (with admin.slo.read)', async () => {
     const app = makeLayoutApp('/')
     const html = await renderToString(app)
 

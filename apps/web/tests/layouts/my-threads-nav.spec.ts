@@ -125,7 +125,7 @@ describe('US-005 AC-12/AC-13: the My threads sidebar link', () => {
   test('AC-12 (edge): with no project in the route the standard destinations are untouched', async () => {
     const nav = primaryNav(await renderLayout('/threads', {}))
 
-    for (const href of ['/', '/agents', '/admin/slos']) {
+    for (const href of ['/', '/agents']) {
       expect(nav).toContain(`href="${href}"`)
     }
     expect(nav).not.toContain('href="/web/threads"')

@@ -318,6 +318,58 @@ describe('US-007 AC1-AC4, AC6-AC7: ThreadComposer', () => {
     app.unmount()
   })
 
+  test('R5: only an actionable closed session explains the cost of another run', () => {
+    for (const [sessionClosed, reason, turnRunning, visible] of [
+      [true, null, false, true],
+      [false, null, false, false],
+      [true, 'readOnly', false, false],
+      [true, 'costCap', false, false],
+      [true, null, true, false],
+    ] as const) {
+      const app = mountComposer({ canSend: !reason, reason }, undefined, false, jest.fn(), () => enI18n(), { sessionClosed, turnRunning })
+      expect(app.text().includes('remaining thread budget')).toBe(visible)
+      expect(String(textarea(app)?.props['aria-describedby']).includes('thread-restart-hint')).toBe(visible)
+      app.unmount()
+    }
+  })
+
+  test('R5: cancelling navigation keeps an unsent draft and clearing it removes the prompt', async () => {
+    let leave!: (to: { path: string }) => boolean | Promise<boolean>
+    const confirm = jest.fn(async () => false)
+    const app = mountSfc(composerFile, {
+      props: { composerState: { canSend: true, reason: null }, send: jest.fn(), showStop: false, uploadPath: '/thread-images', canUploadImages: false },
+      components: uiStubs,
+      globals: {
+        useI18n: () => i18nStub(),
+        useConfirm: () => ({ confirm }),
+        onBeforeRouteLeave: (guard: typeof leave) => { leave = guard },
+      },
+    })
+    typeText(app, 'still writing')
+    await settle()
+    expect(await leave({ path: '/threads' })).toBe(false)
+    expect(textarea(app)?.props['model-value']).toBe('still writing')
+    typeText(app, '')
+    await settle()
+    expect(await leave({ path: '/threads' })).toBe(true)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    app.unmount()
+  })
+
+  test('R5: confirming an IME candidate does not send the draft', async () => {
+    const send = jest.fn(async () => ({ ok: true }))
+    const app = mountComposer({ canSend: true, reason: null }, send)
+    typeText(app, '草稿')
+    const preventDefault = jest.fn()
+    const keydown = textarea(app)?.props.onKeydown as (event: Partial<KeyboardEvent>) => void
+    keydown({ key: 'Enter', isComposing: true, preventDefault })
+    keydown({ key: 'Enter', keyCode: 229, preventDefault })
+    await settle()
+    expect(preventDefault).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+    app.unmount()
+  })
+
   test('AC2: pressing Shift+Enter inserts a newline and emits no send', async () => {
     const send = jest.fn(async () => ({ ok: true }))
     const app = mountComposer({ canSend: true, reason: null }, send)

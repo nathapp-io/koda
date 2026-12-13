@@ -211,6 +211,12 @@ describe('dispatch tickets (C9 §4)', () => {
     expect(messages(valid({ ticketRefs: Array.from({ length: 21 }, (_, i) => `WEB-${i + 1}`) }))).toContain('fleet.dispatch.validation.tickets')
   })
 
+  test('a repository shortcut does not claim a Plan handoff', () => {
+    const fromRepo = dispatchPrefillFromQuery({ repoId: 'r1' })
+    expect(fromRepo.repoId).toBe('r1')
+    expect(prefillNotice(fromRepo)).toBeNull()
+  })
+
   test('prefills tickets from ?tickets= and picks the notice (P7)', () => {
     const fromTicket = dispatchPrefillFromQuery({ command: 'PLAN', tickets: 'web-3', feature: 'web-3-add-csv-export' })
     expect(fromTicket).toEqual({ command: 'PLAN', ticketRefs: ['WEB-3'], feature: 'web-3-add-csv-export' })

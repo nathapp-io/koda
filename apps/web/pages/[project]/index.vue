@@ -186,7 +186,12 @@ function handleCreated() {
           {{ t('tickets.filter.showing', { n: filteredTickets.length, total: tickets.length }) }}
         </p>
       </div>
+    <p v-if="isFiltering && !filteredTickets.length" class="py-8 text-center text-sm text-muted-foreground">
+      {{ t('tickets.filter.noMatches') }}
+    </p>
     <TicketBoard
+      v-else
+      :filtering="isFiltering"
       :tickets="filteredTickets"
       @open-ticket="handleOpenTicket"
       @create="showCreateDialog = true"

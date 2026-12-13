@@ -171,6 +171,7 @@ const AUTO_IMPORT_DEFAULTS: Record<string, unknown> = {
   useThreads: undefined,
   // Pages may mount without exercising roster lookups; these tests should make no API request.
   useProjectAgentNames: () => ({ agents: [], load: async () => undefined, nameOf: () => null }),
+  onBeforeRouteLeave: () => undefined,
   useConfirm: () => ({ confirm: async () => true, settle: () => undefined, current: { value: null } }),
   useProjectPermissionsFor: () => ({ permissions: Vue.ref({ has: () => false, hasOwn: () => false }) }),
 }

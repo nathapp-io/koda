@@ -48,6 +48,7 @@ interface AttachHandle {
 const props = defineProps<{
   composerState: { canSend: boolean; reason: ComposerReason | null }
   showStop: boolean
+  sessionClosed?: boolean
   /** The send action: the trimmed text and the ids of the images the message carries. */
   send: (text: string, imageIds: string[]) => Promise<ThreadActionResult>
   /** Where an attached image uploads: `/projects/<slug>/thread-images`, or `/thread-images` for a WORKSPACE thread. */
@@ -139,6 +140,8 @@ function insertHighlighted(row: ThreadMcpComposerRow): void {
 
 /** Enter sends the validated draft; Shift+Enter inserts a newline at the cursor (never sends). */
 function handleKeydown(event: KeyboardEvent): void {
+  // Enter can commit a Chinese input candidate without submitting a turn.
+  if (event.isComposing || event.keyCode === 229) return
   const target = event.target as HTMLTextAreaElement | null
   if (target?.selectionStart !== undefined) caret.value = target.selectionStart
   if (event.key === 'Escape' && mcpListboxOpen.value) {
@@ -238,10 +241,34 @@ const draftHasImage = computed(() => attachedImages.value.length > 0 || busy.val
  * composer cannot see the runner's `threadSteer` capability, so a native runner without it is promised a steer the API
  * then stores as waiting — accepted for this story (see its Out of Scope).
  */
+const showRestartHint = computed(() => props.sessionClosed && props.composerState.canSend && !props.turnRunning)
 const hintKey = computed<'fleet.threads.composer.steerHint' | 'fleet.threads.composer.waitHint' | null>(() => {
   if (props.turnRunning !== true || !props.composerState.canSend) return null
   const steers = props.backendKind === 'native' && !draftHasImage.value && props.hasWaitingMessage !== true
   return steers ? 'fleet.threads.composer.steerHint' : 'fleet.threads.composer.waitHint'
+})
+
+// Never persist message contents or upload ids in browser storage.
+const { confirm } = useConfirm()
+const hasDraft = computed(() => !draftEmpty.value || busy.value)
+onBeforeRouteLeave(to => {
+  if (!hasDraft.value || to.path === '/login') return true
+  return confirm({
+    title: t('fleet.threads.composer.discardTitle'),
+    body: t('fleet.threads.composer.discardBody'),
+    confirmLabel: t('fleet.threads.composer.discard'),
+    destructive: true,
+  })
+})
+
+function warnBeforeUnload(event: BeforeUnloadEvent) {
+  event.preventDefault()
+  event.returnValue = true
+}
+watch(hasDraft, (dirty, _, onCleanup) => {
+  if (!dirty || typeof window === 'undefined') return
+  window.addEventListener('beforeunload', warnBeforeUnload)
+  onCleanup(() => window.removeEventListener('beforeunload', warnBeforeUnload))
 })
 
 async function sendDraft(): Promise<void> {
@@ -292,11 +319,15 @@ function stop(): void {
       <p v-if="hintKey !== null" class="text-xs text-muted-foreground" role="status" data-testid="thread-composer-hint">
         {{ t(hintKey) }}
       </p>
+      <p v-if="showRestartHint" id="thread-restart-hint" class="text-sm text-muted-foreground" role="status">
+        {{ t('fleet.threads.composer.restartHint') }}
+      </p>
       <Textarea
         ref="textareaComponent"
         :model-value="draft"
         :placeholder="t('fleet.threads.composer.placeholder')"
         :aria-label="t('fleet.threads.composer.placeholder')"
+        :aria-describedby="showRestartHint ? 'thread-restart-hint thread-send-keys' : 'thread-send-keys'"
         :disabled="!props.composerState.canSend"
         :aria-activedescendant="highlightedOptionId"
         class="min-h-[80px] text-sm"
@@ -307,6 +338,7 @@ function stop(): void {
         @keydown="handleKeydown"
         @paste="handlePaste"
       />
+      <p id="thread-send-keys" class="text-xs text-muted-foreground">{{ t('fleet.threads.composer.keys') }}</p>
       <p v-if="mcpPartial" class="px-2 py-1 text-xs text-muted-foreground" data-testid="thread-composer-mcp-partial">
         {{ t('fleet.threads.composer.mcpPartial') }}
       </p>

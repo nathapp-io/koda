@@ -85,8 +85,10 @@ const commands = computed<Command[]>(() => {
     { id: 'agents', label: t('nav.agents'), icon: Bot, run: go('/agents') },
     // A personal thread list is a top-level destination, so it is offered with or without a project.
     { id: 'my-threads', label: t('nav.myThreads'), icon: MessagesSquare, run: go('/threads') },
-    { id: 'slos', label: t('nav.slos'), icon: Activity, run: go('/admin/slos') },
   ]
+  if (globalPermissions.value.has('admin.slo.read')) {
+    list.push({ id: 'slos', label: t('nav.slos'), icon: Activity, run: go('/admin/slos') })
+  }
   if (canReadRoles.value) {
     list.push({ id: 'roles', label: t('nav.roles'), icon: ShieldCheck, run: go('/admin/roles') })
   }

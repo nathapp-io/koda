@@ -16,7 +16,7 @@
     <p role="alert" class="min-h-[1.25rem] text-sm text-status-rejected" data-testid="login-error">{{ loginError }}</p>
 
     <form v-if="step === 'password'" class="space-y-4" @submit.prevent="onSubmit">
-      <FormField name="email" v-slot="{ componentField }">
+      <FormField name="email" v-slot="{ componentField, errorMessage }">
         <!-- min-h keeps the field's height with or without its message, so the card does not jump. -->
         <FormItem class="min-h-[5.75rem]">
           <FormLabel for="login-email">{{ t('auth.login.email') }}</FormLabel>
@@ -27,14 +27,16 @@
               autocomplete="username"
               :placeholder="t('auth.login.emailPlaceholder')"
               v-bind="componentField"
+              :aria-invalid="errorMessage ? 'true' : undefined"
+              :aria-describedby="errorMessage ? 'login-email-error' : undefined"
               @update:model-value="loginError = ''"
             />
           </FormControl>
-          <FormMessage />
+          <FormMessage id="login-email-error" />
         </FormItem>
       </FormField>
 
-      <FormField name="password" v-slot="{ componentField }">
+      <FormField name="password" v-slot="{ componentField, errorMessage }">
         <FormItem class="min-h-[5.75rem]">
           <FormLabel for="login-password">{{ t('auth.login.password') }}</FormLabel>
           <FormControl>
@@ -44,10 +46,12 @@
               autocomplete="current-password"
               :placeholder="t('auth.login.passwordPlaceholder')"
               v-bind="componentField"
+              :aria-invalid="errorMessage ? 'true' : undefined"
+              :aria-describedby="errorMessage ? 'login-password-error' : undefined"
               @update:model-value="loginError = ''"
             />
           </FormControl>
-          <FormMessage />
+          <FormMessage id="login-password-error" />
         </FormItem>
       </FormField>
 
@@ -61,7 +65,7 @@
       is the only thing that can finish the sign-in; US-013 adds the enrollment step it can demand.
     -->
     <form v-else-if="step === 'code'" class="space-y-4" data-testid="login-2fa-form" @submit.prevent="onSubmit">
-      <FormField name="code" v-slot="{ componentField }">
+      <FormField name="code" v-slot="{ componentField, errorMessage }">
         <FormItem class="min-h-[5.75rem]">
           <FormLabel :for="recoveryMode ? 'login-2fa-recovery' : 'login-2fa-code'">
             {{ recoveryMode ? t('auth.twoFactor.recoveryCode') : t('auth.twoFactor.code') }}
@@ -76,6 +80,8 @@
               spellcheck="false"
               :placeholder="t('auth.twoFactor.recoveryPlaceholder')"
               v-bind="componentField"
+              :aria-invalid="errorMessage ? 'true' : undefined"
+              :aria-describedby="errorMessage ? 'login-code-error' : undefined"
               @update:model-value="loginError = ''"
             />
             <Input
@@ -86,10 +92,12 @@
               autocomplete="one-time-code"
               :placeholder="t('auth.twoFactor.codePlaceholder')"
               v-bind="componentField"
+              :aria-invalid="errorMessage ? 'true' : undefined"
+              :aria-describedby="errorMessage ? 'login-code-error' : undefined"
               @update:model-value="loginError = ''"
             />
           </FormControl>
-          <FormMessage />
+          <FormMessage id="login-code-error" />
         </FormItem>
       </FormField>
 
@@ -143,7 +151,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useForm } from 'vee-validate'
 import type { TypedSchema } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
@@ -231,6 +239,9 @@ onMounted(loadRegistrationStatus)
 const onSubmit = handleSubmit(async (values: LoginFormValues) => {
   if (step.value === 'password') await signIn(values)
   else await verifyStep(values)
+}, async () => {
+  await nextTick()
+  globalThis.document?.querySelector<HTMLInputElement>('input[id^="login-"][aria-invalid="true"]')?.focus()
 })
 
 /** The password step: a session starts, or the API hands back a challenge this page must finish. */
