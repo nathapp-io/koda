@@ -42,10 +42,11 @@ function mount(get: Get) {
 describe('FleetJobAnalytics (spec §5.4, D396)', () => {
   afterEach(() => jest.clearAllMocks())
 
-  test('stays hidden until the job has an ingest row', async () => {
+  test('explains why the breakdown is missing before the job has an ingest row', async () => {
     const m = mount(jest.fn(async () => ({ ...DATA, ingest: null })) as Get)
     await m.settle()
     expect(m.byId('fleet-job-analytics')).toHaveLength(0)
+    expect(m.app.text()).toContain('Analytics will appear here once a run bundle is available.')
     m.app.unmount()
   })
 
@@ -81,6 +82,18 @@ describe('FleetJobAnalytics (spec §5.4, D396)', () => {
     await failed.settle()
     expect(failed.app.textOf(failed.byId('fleet-job-analytics-ingest-error')[0])).toBe('corrupt gzip')
     failed.app.unmount()
+  })
+
+  test('an initial failure can be retried without leaving the tab', async () => {
+    const get = jest.fn(async () => DATA).mockRejectedValueOnce(new Error('503')) as Get
+    const m = mount(get)
+    await m.settle()
+    expect(m.byId('fleet-job-analytics-error')).toHaveLength(1)
+    m.byId('fleet-job-analytics-retry')[0].props.onClick()
+    await m.settle()
+    expect(m.byId('fleet-job-analytics-error')).toHaveLength(0)
+    expect(m.byId('fleet-job-analytics')).toHaveLength(1)
+    m.app.unmount()
   })
 
   test('a failed reload keeps the section, shows an inline retry, and the retry recovers (Review Focus 5)', async () => {

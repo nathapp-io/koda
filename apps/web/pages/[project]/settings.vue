@@ -55,9 +55,7 @@ const toast = useAppToast()
  * `route.query` is read here and never watched, which is what keeps the `replace` below from
  * re-entering this read and toasting again.
  *
- * The rewrite keeps every other query value as it arrived (arrays included) and drops only the
- * callback's own params: `?tab=` still decides the open tab, and a callback that arrived without one
- * is left without one.
+ * Legacy callbacks target General. Open Tools for those and preserve other explicit tabs.
  */
 onMounted(() => {
   const outcome = mcpOAuthOutcome(route.query)
@@ -67,7 +65,9 @@ onMounted(() => {
   } else {
     toast.error(t(mcpOAuthErrorKey(outcome)))
   }
-  void router.replace({ query: queryWithoutMcpOAuth(route.query) })
+  const query = queryWithoutMcpOAuth(route.query)
+  if (settingsTab(query.tab) === 'project') query.tab = 'tools'
+  void router.replace({ query })
 })
 
 interface ProjectDetails {
@@ -153,12 +153,18 @@ async function onThreadPrKodaLinkChange(value: boolean): Promise<void> {
 
     <!-- Tabs Container -->
     <Tabs :model-value="activeTab" class="w-full" @update:model-value="onTabChange">
-      <TabsList class="flex h-auto w-full flex-wrap justify-start">
+      <TabsList :aria-label="t('projects.settings.title')" class="flex h-auto w-full flex-wrap justify-start">
         <TabsTrigger value="project">
           {{ t('projects.settings.tab') }}
         </TabsTrigger>
         <TabsTrigger value="members">
           {{ t('projects.settings.tabs.members') }}
+        </TabsTrigger>
+        <TabsTrigger value="tools">
+          {{ t('pageTabs.tools') }}
+        </TabsTrigger>
+        <TabsTrigger value="automation">
+          {{ t('pageTabs.automation') }}
         </TabsTrigger>
         <TabsTrigger value="provider-keys">
           {{ t('projects.settings.tabs.providerKeys') }}
@@ -194,11 +200,35 @@ async function onThreadPrKodaLinkChange(value: boolean): Promise<void> {
           />
         </div>
 
+        <SettingsDangerZoneCard v-if="projectData" :project="projectData" />
+      </TabsContent>
+
+      <!-- R3-46: members and invites -->
+      <TabsContent value="members" class="space-y-4">
+        <!-- The members panel needs the loaded project; its load state shows here as well as on General. -->
+        <LoadingState v-if="loadingProject" />
+        <ErrorState v-else-if="projectError" @retry="refreshProject()" />
+        <!-- Permissions P1 US-013: the panel binds project roles, so it needs the project's id.
+             Rendered only after the project loaded, so the id is never empty. -->
+        <ProjectMembersPanel v-if="projectData" :slug="slug" :project-id="projectData.id" />
+
+        <ProjectInvitesPanel :slug="slug" @member-added="refreshProject()" />
+      </TabsContent>
+
+      <TabsContent value="tools" class="space-y-4">
+        <LoadingState v-if="loadingProject" />
+        <ErrorState v-else-if="projectError" @retry="refreshProject()" />
         <SettingsWebCard
           v-if="projectData"
           :project="projectData"
           @saved="refreshProject()"
         />
+        <SettingsMcpCard v-if="projectData" :slug="slug" />
+      </TabsContent>
+
+      <TabsContent value="automation" class="space-y-4">
+        <LoadingState v-if="loadingProject" />
+        <ErrorState v-else-if="projectError" @retry="refreshProject()" />
         <SettingsDispatchCard
           v-if="projectData"
           :project="projectData"
@@ -234,20 +264,6 @@ async function onThreadPrKodaLinkChange(value: boolean): Promise<void> {
             {{ threadPrNotice }}
           </p>
         </div>
-        <SettingsMcpCard v-if="projectData" :slug="slug" />
-        <SettingsDangerZoneCard v-if="projectData" :project="projectData" />
-      </TabsContent>
-
-      <!-- R3-46: members and invites -->
-      <TabsContent value="members" class="space-y-4">
-        <!-- The members panel needs the loaded project; its load state shows here as well as on General. -->
-        <LoadingState v-if="loadingProject" />
-        <ErrorState v-else-if="projectError" @retry="refreshProject()" />
-        <!-- Permissions P1 US-013: the panel binds project roles, so it needs the project's id.
-             Rendered only after the project loaded, so the id is never empty. -->
-        <ProjectMembersPanel v-if="projectData" :slug="slug" :project-id="projectData.id" />
-
-        <ProjectInvitesPanel :slug="slug" @member-added="refreshProject()" />
       </TabsContent>
 
       <TabsContent value="provider-keys" class="space-y-4">

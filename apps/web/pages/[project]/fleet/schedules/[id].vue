@@ -172,36 +172,45 @@ const runnerOptions = computed(() => options.runners.value.map((r) => ({ value: 
         </Badge>
       </div>
 
-      <section class="space-y-2">
-        <h2 class="text-sm font-medium">{{ t('fleet.schedules.detail.template') }}</h2>
-        <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.repo') }}</dt><dd>{{ options.repoName(schedule.repoId) }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.feature') }}</dt><dd class="break-all">{{ schedule.feature }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.ref') }}</dt><dd class="break-all">{{ schedule.ref }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.profiles') }}</dt><dd>{{ schedule.profiles.length > 0 ? schedule.profiles.join(' > ') : '-' }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.maxCost') }}</dt><dd>{{ formatUsd(schedule.maxCostUsd) }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.placement') }}</dt><dd>{{ placementText }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.bash') }}</dt><dd data-testid="fleet-schedule-bash">{{ bashSummary(t, schedule.bashMode, schedule.approvalTimeoutSec) }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.cron') }}</dt><dd class="font-mono">{{ schedule.cron }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.nextFire') }}</dt><dd data-testid="fleet-schedule-next-fire">{{ schedule.nextFireAt ? t('fleet.schedules.inZone', { time: formatInZone(schedule.nextFireAt, schedule.timezone), zone: schedule.timezone }) : '-' }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.lastFired') }}</dt><dd>{{ schedule.lastFiredAt ? t('fleet.schedules.inZone', { time: formatInZone(schedule.lastFiredAt, schedule.timezone), zone: schedule.timezone }) : '-' }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.progress') }}</dt><dd>{{ t('fleet.schedules.detail.progressValue', { passed: schedule.lastPassedCount, ticks: schedule.noProgressTicks, limit: schedule.noProgressLimit }) }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.owner') }}</dt><dd>{{ people.nameOf(schedule.createdById) ?? t('fleet.schedules.detail.unknownOwner') }}</dd></div>
-          <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.totalCost') }}</dt><dd data-testid="fleet-schedule-total-cost">{{ formatUsd(schedule.totalCostUsd) }}</dd></div>
-        </dl>
-      </section>
-
-      <section class="space-y-2">
-        <h2 class="text-sm font-medium">{{ t('fleet.schedules.history.title') }}</h2>
-        <ErrorState v-if="historyFailed" @retry="loadHistory()" />
-        <template v-else>
-          <FleetScheduleHistory :slug="slug" :rows="rows" :timezone="schedule.timezone" />
-          <div v-if="historyPage > 1 || jobsApi.hasNext.value" class="flex justify-end gap-2">
-            <Button variant="outline" size="sm" :disabled="historyPage <= 1" @click="goTo(historyPage - 1)">{{ t('fleet.schedules.history.previous') }}</Button>
-            <Button variant="outline" size="sm" :disabled="!jobsApi.hasNext.value" @click="goTo(historyPage + 1)">{{ t('fleet.schedules.history.next') }}</Button>
-          </div>
-        </template>
-      </section>
+      <Tabs default-value="configuration" class="space-y-5">
+        <TabsList :aria-label="schedule.name" class="flex h-auto w-fit max-w-full flex-wrap justify-start">
+          <TabsTrigger value="configuration">{{ t('pageTabs.configuration') }}</TabsTrigger>
+          <TabsTrigger value="history">{{ t('pageTabs.history') }}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="configuration" class="space-y-5">
+          <section class="space-y-2">
+            <h2 class="text-sm font-medium">{{ t('fleet.schedules.detail.template') }}</h2>
+            <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.repo') }}</dt><dd>{{ options.repoName(schedule.repoId) }}</dd></div>
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.feature') }}</dt><dd class="break-all">{{ schedule.feature }}</dd></div>
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.ref') }}</dt><dd class="break-all">{{ schedule.ref }}</dd></div>
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.profiles') }}</dt><dd>{{ schedule.profiles.length > 0 ? schedule.profiles.join(' > ') : '-' }}</dd></div>
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.maxCost') }}</dt><dd>{{ formatUsd(schedule.maxCostUsd) }}</dd></div>
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.placement') }}</dt><dd>{{ placementText }}</dd></div>
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.bash') }}</dt><dd data-testid="fleet-schedule-bash">{{ bashSummary(t, schedule.bashMode, schedule.approvalTimeoutSec) }}</dd></div>
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.cron') }}</dt><dd class="font-mono">{{ schedule.cron }}</dd></div>
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.nextFire') }}</dt><dd data-testid="fleet-schedule-next-fire">{{ schedule.nextFireAt ? t('fleet.schedules.inZone', { time: formatInZone(schedule.nextFireAt, schedule.timezone), zone: schedule.timezone }) : '-' }}</dd></div>
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.lastFired') }}</dt><dd>{{ schedule.lastFiredAt ? t('fleet.schedules.inZone', { time: formatInZone(schedule.lastFiredAt, schedule.timezone), zone: schedule.timezone }) : '-' }}</dd></div>
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.progress') }}</dt><dd>{{ t('fleet.schedules.detail.progressValue', { passed: schedule.lastPassedCount, ticks: schedule.noProgressTicks, limit: schedule.noProgressLimit }) }}</dd></div>
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.owner') }}</dt><dd>{{ people.nameOf(schedule.createdById) ?? t('fleet.schedules.detail.unknownOwner') }}</dd></div>
+              <div><dt class="text-muted-foreground">{{ t('fleet.schedules.detail.totalCost') }}</dt><dd data-testid="fleet-schedule-total-cost">{{ formatUsd(schedule.totalCostUsd) }}</dd></div>
+            </dl>
+          </section>
+        </TabsContent>
+        <TabsContent value="history" class="space-y-5">
+          <section class="space-y-2">
+            <h2 class="text-sm font-medium">{{ t('fleet.schedules.history.title') }}</h2>
+            <ErrorState v-if="historyFailed" @retry="loadHistory()" />
+            <template v-else>
+              <FleetScheduleHistory :slug="slug" :rows="rows" :timezone="schedule.timezone" />
+              <div v-if="historyPage > 1 || jobsApi.hasNext.value" class="flex justify-end gap-2">
+                <Button variant="outline" size="sm" :disabled="historyPage <= 1" @click="goTo(historyPage - 1)">{{ t('fleet.schedules.history.previous') }}</Button>
+                <Button variant="outline" size="sm" :disabled="!jobsApi.hasNext.value" @click="goTo(historyPage + 1)">{{ t('fleet.schedules.history.next') }}</Button>
+              </div>
+            </template>
+          </section>
+        </TabsContent>
+      </Tabs>
 
       <FleetScheduleEditDialog
         v-if="canChange"

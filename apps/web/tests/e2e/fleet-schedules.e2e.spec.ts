@@ -59,6 +59,7 @@ test.describe('Fleet schedules (scripted runner)', () => {
     await row.getByTestId('fleet-schedule-link').click();
     await page.waitForURL(new RegExp(`/${SLUG}/fleet/schedules/${scheduleId}$`));
     await waitForHydration(page);
+    await page.getByRole('tab', { name: 'Run history', exact: true }).click();
     await expect(page.getByTestId('fleet-schedule-history-empty')).toBeVisible();
 
     // 3. Fire it: one RUN pinned to the scripted runner.
@@ -103,6 +104,7 @@ test.describe('Fleet schedules (scripted runner)', () => {
     await expect(run.getByTestId('fleet-job-state')).toHaveAttribute('data-state', 'COMPLETED', { timeout: 10_000 });
     await expect(run.getByTestId('fleet-schedule-run-stories')).toContainText('2/2');
     await expect(page.getByTestId('fleet-schedule-status')).toHaveAttribute('data-status', 'completed', { timeout: 10_000 });
+    await page.getByRole('tab', { name: 'Configuration', exact: true }).click();
     await expect(page.getByTestId('fleet-schedule-total-cost')).toHaveText('$0.90');
     expect((await getSchedule(token, SLUG, scheduleId)).disabledReason).toBe('completed');
 

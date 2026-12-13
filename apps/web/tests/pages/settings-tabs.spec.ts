@@ -23,7 +23,7 @@ describe('settingsTab (R3-46)', () => {
   })
 
   test('the tab list is General, Members, Provider keys, Memory, then the existing VCS, Skills and Knowledge', () => {
-    expect(SETTINGS_TABS).toEqual(['project', 'members', 'provider-keys', 'memory', 'vcs', 'skills', 'knowledge'])
+    expect(SETTINGS_TABS).toEqual(['project', 'members', 'tools', 'automation', 'provider-keys', 'memory', 'vcs', 'skills', 'knowledge'])
   })
 })
 
@@ -32,9 +32,16 @@ describe('project settings page tabs (R3-46)', () => {
     const general = tabContent('project')
     expect(general).toContain('<SettingsProjectCard')
     expect(general).toContain('<SettingsDangerZoneCard')
-    for (const moved of ['<ProjectMembersPanel', '<ProjectInvitesPanel', '<SettingsProviderKeysCard', '<SettingsMemoryCard']) {
+    for (const moved of ['<SettingsWebCard', '<SettingsMcpCard', '<SettingsDispatchCard', 'project-thread-pr-koda-link', '<ProjectMembersPanel', '<ProjectInvitesPanel', '<SettingsProviderKeysCard', '<SettingsMemoryCard']) {
       expect(general).not.toContain(moved)
     }
+  })
+
+  test('Tools groups web and MCP, Automation groups dispatch and PR settings', () => {
+    expect(tabContent('tools')).toContain('<SettingsWebCard')
+    expect(tabContent('tools')).toContain('<SettingsMcpCard')
+    expect(tabContent('automation')).toContain('<SettingsDispatchCard')
+    expect(tabContent('automation')).toContain('project-thread-pr-koda-link')
   })
 
   test('Members, Provider keys and Memory each hold their panels', () => {

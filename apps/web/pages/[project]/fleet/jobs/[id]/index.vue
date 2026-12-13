@@ -363,12 +363,6 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
         </span>
       </div>
 
-      <FleetJobWorkflow v-if="job.workflow" :workflow="job.workflow" />
-      <FleetJobAgentResult v-if="job.command === 'AGENT'" :agent-result="job.agentResult" />
-      <FleetJobOpenItems v-if="draftRunPrNumber(job) !== null" :slug="slug" :job="job" />
-
-      <ConfigJobPanel v-if="configJob" :job="job" :slug="slug" :can-work="canEditConfig" @regenerate="regenOpen = true" />
-
       <div v-if="job.pendingApprovals > 0" class="flex flex-wrap items-center gap-3 rounded-md border border-primary p-4 text-sm" data-testid="fleet-job-approval-callout">
         <span class="font-medium">{{ t('fleet.jobs.detail.waitingApproval', { count: job.pendingApprovals }) }}</span>
         <NuxtLink :to="reviewHref" class="text-link underline-offset-4 hover:underline" data-testid="fleet-job-approval-review">{{ t('fleet.jobs.detail.reviewApproval') }}</NuxtLink>
@@ -379,70 +373,87 @@ const formatTime = (iso: string | null): string => dates.dateTime(iso)
         <FleetPlacementResult v-if="requeueResult" :slug="slug" :result="requeueResult" :runner-name="options.runnerName" hide-open-link />
       </section>
 
-      <FleetJobProgress v-if="!configJob" :job="job" />
-      <FleetJobPipeline v-if="!configJob" :job="job" />
-      <p v-if="job.ruleOverride" data-testid="fleet-job-rule-override">{{ t('fleet.jobs.ruleOverride.summary', { files: job.ruleOverride.ruleFiles, mode: job.ruleOverride.rulesMode, context: job.ruleOverride.contextMode ?? '-', sha256: job.ruleOverride.sha256.slice(0, 8) }) }}</p>
-
-      <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
-        <div><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.runner') }}</dt><dd data-testid="fleet-job-runner">{{ job.runnerId === null ? t('fleet.jobs.detail.unassigned') : options.settled.value ? options.runnerName(job.runnerId) : t('common.loading') }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.requester') }}</dt><dd>{{ jobRequesterLabel(job, people.nameOf, t) }}</dd></div>
-        <div v-if="!configJob && job.profiles.length > 0"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.profiles') }}</dt><dd>{{ job.profiles.join(' > ') }}</dd></div>
-        <div v-if="!configJob"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.bash') }}</dt><dd data-testid="fleet-job-bash">{{ bashSummary(t, job.bashMode, job.approvalTimeoutSec) }}</dd></div>
-        <div><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.queuedAt') }}</dt><dd>{{ formatTime(job.queuedAt) }}</dd></div>
-        <div v-if="job.startedAt"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.startedAt') }}</dt><dd>{{ formatTime(job.startedAt) }}</dd></div>
-        <div v-if="job.finishedAt"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.finishedAt') }}</dt><dd>{{ formatTime(job.finishedAt) }}</dd></div>
-        <div v-if="isActiveJobState(job.state)"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.heartbeat') }}</dt><dd>{{ formatTime(job.lastHeartbeatAt) }}</dd></div>
-        <div v-if="!configJob && job.finishResult"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.finishResult') }}</dt><dd data-testid="fleet-job-finish">{{ job.finishResult }}</dd></div>
-        <div v-if="job.resultBranch || wipPush"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.branch') }}</dt><dd class="break-all">{{ job.resultBranch ?? '-' }}<template v-if="job.resultSha"> ({{ job.resultSha.slice(0, 12) }})</template><span v-if="wipPush" class="block text-xs text-muted-foreground">{{ wipPush.key === 'failed' ? t('fleet.jobs.detail.wipPush.failed', { reason: wipPush.reason }) : t(`fleet.jobs.detail.wipPush.${wipPush.key}`) }}</span></dd></div>
-        <div v-if="job.planFrom"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.planFrom') }}</dt><dd class="break-all">{{ job.planFrom }}</dd></div>
-        <div v-if="job.resultPrUrl">
-          <dt class="text-muted-foreground">{{ t('fleet.jobs.detail.pr') }}</dt>
-          <dd>
-            <a v-if="prUrl" :href="prUrl" target="_blank" rel="noopener noreferrer" class="break-all text-link underline-offset-4 hover:underline" data-testid="fleet-job-pr">{{ prUrl }}</a>
-            <span v-else class="break-all">{{ job.resultPrUrl ?? '-' }}</span>
-          </dd>
-        </div>
-        <!--
-          A THREAD job is titled by its thread, so the row shows only when the name adds something to the
-          title — except when it can link, which is the whole point of the row (R3-30).
-        -->
-        <div v-if="showThreadRow" data-testid="fleet-job-thread">
-          <dt class="text-muted-foreground">{{ t('fleet.jobs.detail.thread') }}</dt>
-          <dd class="break-all">
-            <NuxtLink v-if="job.threadId" :to="`/${slug}/threads/${job.threadId}`" class="text-link underline-offset-4 hover:underline">{{ job.threadTitle }}</NuxtLink>
-            <template v-else>{{ job.threadTitle }}</template>
-          </dd>
-        </div>
-        <div v-if="job.tickets && job.tickets.length > 0" class="sm:col-span-3" data-testid="fleet-job-tickets">
-          <dt class="text-muted-foreground">{{ t('fleet.jobs.detail.tickets') }}</dt>
-          <dd class="mt-1 flex flex-wrap gap-2">
-            <NuxtLink
-              v-for="linked in job.tickets"
-              :key="linked.ref"
-              :to="`/${slug}/tickets/${linked.ref}`"
-              :class="[TICKET_CHIP_CLASS, 'max-w-full hover:bg-muted']"
-              data-testid="fleet-job-ticket"
-              :data-ref="linked.ref"
-            >
-              <span :class="[TICKET_DOT_CLASS, STATUS_DOT[linked.status] ?? 'bg-muted-foreground']" aria-hidden="true" />
-              <span class="font-mono">{{ linked.ref }}</span>
-              <span class="truncate">{{ linked.title }}</span>
-              <span class="text-muted-foreground">{{ t(`tickets.status.${linked.status}`) }}</span>
-            </NuxtLink>
-          </dd>
-        </div>
-      </dl>
-
-      <div v-if="job.escalationReason" class="rounded-md border border-border p-4 text-sm" data-testid="fleet-job-escalation">
-        <p class="font-medium">{{ t('fleet.jobs.detail.escalation') }}</p>
-        <p class="whitespace-pre-wrap text-muted-foreground">{{ job.escalationReason }}</p>
-      </div>
-
-      <FleetJobAnalytics v-if="!configJob" :slug="slug" :job-id="jobId" :reload-key="analyticsReload" />
-
       <FleetJobApprovals v-if="showApprovals" :slug="slug" :approvals="jobApprovals" :now="now" />
 
-      <FleetJobTimeline :events="events" :has-more="moreEvents" :loading="loadingEvents" :log-attempts="logAttempts" :logs-href="logsHref" @load-more="loadEventsFrom(eventPage + 1)" />
+      <Tabs :default-value="route.hash === '#timeline' ? 'timeline' : 'overview'" class="space-y-5">
+        <TabsList :aria-label="jobTitle" class="flex h-auto w-fit max-w-full flex-wrap justify-start">
+          <TabsTrigger value="overview">{{ t('pageTabs.overview') }}</TabsTrigger>
+          <TabsTrigger v-if="!configJob" value="analytics">{{ t('pageTabs.analytics') }}</TabsTrigger>
+          <TabsTrigger value="timeline">{{ t('pageTabs.timeline') }}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="overview" class="space-y-5">
+          <FleetJobWorkflow v-if="job.workflow" :workflow="job.workflow" />
+          <FleetJobAgentResult v-if="job.command === 'AGENT'" :agent-result="job.agentResult" />
+          <FleetJobOpenItems v-if="draftRunPrNumber(job) !== null" :slug="slug" :job="job" />
+
+          <ConfigJobPanel v-if="configJob" :job="job" :slug="slug" :can-work="canEditConfig" @regenerate="regenOpen = true" />
+
+          <FleetJobProgress v-if="!configJob" :job="job" />
+          <FleetJobPipeline v-if="!configJob" :job="job" />
+          <p v-if="job.ruleOverride" data-testid="fleet-job-rule-override">{{ t('fleet.jobs.ruleOverride.summary', { files: job.ruleOverride.ruleFiles, mode: job.ruleOverride.rulesMode, context: job.ruleOverride.contextMode ?? '-', sha256: job.ruleOverride.sha256.slice(0, 8) }) }}</p>
+
+          <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
+            <div><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.runner') }}</dt><dd data-testid="fleet-job-runner">{{ job.runnerId === null ? t('fleet.jobs.detail.unassigned') : options.settled.value ? options.runnerName(job.runnerId) : t('common.loading') }}</dd></div>
+            <div><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.requester') }}</dt><dd>{{ jobRequesterLabel(job, people.nameOf, t) }}</dd></div>
+            <div v-if="!configJob && job.profiles.length > 0"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.profiles') }}</dt><dd>{{ job.profiles.join(' > ') }}</dd></div>
+            <div v-if="!configJob"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.bash') }}</dt><dd data-testid="fleet-job-bash">{{ bashSummary(t, job.bashMode, job.approvalTimeoutSec) }}</dd></div>
+            <div><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.queuedAt') }}</dt><dd>{{ formatTime(job.queuedAt) }}</dd></div>
+            <div v-if="job.startedAt"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.startedAt') }}</dt><dd>{{ formatTime(job.startedAt) }}</dd></div>
+            <div v-if="job.finishedAt"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.finishedAt') }}</dt><dd>{{ formatTime(job.finishedAt) }}</dd></div>
+            <div v-if="isActiveJobState(job.state)"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.heartbeat') }}</dt><dd>{{ formatTime(job.lastHeartbeatAt) }}</dd></div>
+            <div v-if="!configJob && job.finishResult"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.finishResult') }}</dt><dd data-testid="fleet-job-finish">{{ job.finishResult }}</dd></div>
+            <div v-if="job.resultBranch || wipPush"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.branch') }}</dt><dd class="break-all">{{ job.resultBranch ?? '-' }}<template v-if="job.resultSha"> ({{ job.resultSha.slice(0, 12) }})</template><span v-if="wipPush" class="block text-xs text-muted-foreground">{{ wipPush.key === 'failed' ? t('fleet.jobs.detail.wipPush.failed', { reason: wipPush.reason }) : t(`fleet.jobs.detail.wipPush.${wipPush.key}`) }}</span></dd></div>
+            <div v-if="job.planFrom"><dt class="text-muted-foreground">{{ t('fleet.jobs.detail.planFrom') }}</dt><dd class="break-all">{{ job.planFrom }}</dd></div>
+            <div v-if="job.resultPrUrl">
+              <dt class="text-muted-foreground">{{ t('fleet.jobs.detail.pr') }}</dt>
+              <dd>
+                <a v-if="prUrl" :href="prUrl" target="_blank" rel="noopener noreferrer" class="break-all text-link underline-offset-4 hover:underline" data-testid="fleet-job-pr">{{ prUrl }}</a>
+                <span v-else class="break-all">{{ job.resultPrUrl ?? '-' }}</span>
+              </dd>
+            </div>
+            <!--
+              A THREAD job is titled by its thread, so the row shows only when the name adds something to the
+              title — except when it can link, which is the whole point of the row (R3-30).
+            -->
+            <div v-if="showThreadRow" data-testid="fleet-job-thread">
+              <dt class="text-muted-foreground">{{ t('fleet.jobs.detail.thread') }}</dt>
+              <dd class="break-all">
+                <NuxtLink v-if="job.threadId" :to="`/${slug}/threads/${job.threadId}`" class="text-link underline-offset-4 hover:underline">{{ job.threadTitle }}</NuxtLink>
+                <template v-else>{{ job.threadTitle }}</template>
+              </dd>
+            </div>
+            <div v-if="job.tickets && job.tickets.length > 0" class="sm:col-span-3" data-testid="fleet-job-tickets">
+              <dt class="text-muted-foreground">{{ t('fleet.jobs.detail.tickets') }}</dt>
+              <dd class="mt-1 flex flex-wrap gap-2">
+                <NuxtLink
+                  v-for="linked in job.tickets"
+                  :key="linked.ref"
+                  :to="`/${slug}/tickets/${linked.ref}`"
+                  :class="[TICKET_CHIP_CLASS, 'max-w-full hover:bg-muted']"
+                  data-testid="fleet-job-ticket"
+                  :data-ref="linked.ref"
+                >
+                  <span :class="[TICKET_DOT_CLASS, STATUS_DOT[linked.status] ?? 'bg-muted-foreground']" aria-hidden="true" />
+                  <span class="font-mono">{{ linked.ref }}</span>
+                  <span class="truncate">{{ linked.title }}</span>
+                  <span class="text-muted-foreground">{{ t(`tickets.status.${linked.status}`) }}</span>
+                </NuxtLink>
+              </dd>
+            </div>
+          </dl>
+
+          <div v-if="job.escalationReason" class="rounded-md border border-border p-4 text-sm" data-testid="fleet-job-escalation">
+            <p class="font-medium">{{ t('fleet.jobs.detail.escalation') }}</p>
+            <p class="whitespace-pre-wrap text-muted-foreground">{{ job.escalationReason }}</p>
+          </div>
+        </TabsContent>
+        <TabsContent v-if="!configJob" value="analytics" class="space-y-5">
+          <FleetJobAnalytics :slug="slug" :job-id="jobId" :reload-key="analyticsReload" />
+        </TabsContent>
+        <TabsContent value="timeline" class="space-y-5">
+          <FleetJobTimeline :events="events" :has-more="moreEvents" :loading="loadingEvents" :log-attempts="logAttempts" :logs-href="logsHref" @load-more="loadEventsFrom(eventPage + 1)" />
+        </TabsContent>
+      </Tabs>
 
       <ConfigPrDialog :open="regenOpen" mode="regenerate" :busy="busy" @update:open="regenOpen = $event" @submit="regenerate($event)" />
 

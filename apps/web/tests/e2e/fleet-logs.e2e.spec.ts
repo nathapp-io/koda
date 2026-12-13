@@ -132,7 +132,7 @@ test.describe('Fleet logs viewer (scripted v3 runner)', () => {
     await expect(page.getByTestId('fleet-log-download')).toHaveAttribute('href', `/api/projects/${SLUG}/fleet/jobs/${jobId}/logs/stdout/raw?download=1&leaseEpoch=${lease.leaseEpoch}`);
 
     // The job page links the attempt's full log from the timeline.
-    await page.goto(`/${SLUG}/fleet/jobs/${jobId}`);
+    await page.goto(`/${SLUG}/fleet/jobs/${jobId}#timeline`);
     await waitForHydration(page);
     await expect(page.getByTestId('fleet-job-timeline-logs')).toHaveCount(1);
   });

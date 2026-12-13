@@ -94,7 +94,7 @@ describe('settings page skills tab (US-007)', () => {
     const app = mountSettings()
 
     const triggers = app.find('[data-stub="tabs-trigger"]').map((t) => t.props.value)
-    expect(triggers).toEqual(['project', 'members', 'provider-keys', 'memory', 'vcs', 'skills', 'knowledge'])
+    expect(triggers).toEqual(['project', 'members', 'tools', 'automation', 'provider-keys', 'memory', 'vcs', 'skills', 'knowledge'])
     app.unmount()
   })
 

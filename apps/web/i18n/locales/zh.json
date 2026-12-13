@@ -1,4 +1,19 @@
 {
+  "pageTabs": {
+    "spending": "支出",
+    "ingestion": "数据导入",
+    "quality": "质量",
+    "costlyRuns": "高成本运行",
+    "overview": "概览",
+    "analytics": "分析",
+    "timeline": "时间线",
+    "authentication": "身份验证",
+    "mcpHosts": "MCP 主机",
+    "configuration": "配置",
+    "history": "运行历史",
+    "tools": "工具",
+    "automation": "自动化"
+  },
   "common": {
     "logout": "退出",
     "cancel": "取消",
@@ -3612,6 +3627,7 @@
         "total": "共 {total} 条"
       },
       "job": {
+        "unavailable": "运行数据包可用后，此处将显示分析结果。",
         "title": "花费与质量",
         "analysis": "分析",
         "files": "跳过的文件：{files}",

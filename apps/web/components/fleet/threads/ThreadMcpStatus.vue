@@ -23,7 +23,7 @@ const { permissions } = useProjectPermissionsFor(() => props.slug || null)
           <span>{{ t('fleet.threads.mcp.needsSignIn') }}</span>
           <a
             v-if="props.slug && permissions.has('project.update')"
-            :href="`/${props.slug}/settings?tab=project`"
+            :href="`/${props.slug}/settings?tab=tools`"
             data-testid="mcp-sign-in-link"
           >{{ t('fleet.threads.mcp.needsSignIn') }}</a>
         </template>

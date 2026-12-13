@@ -1,5 +1,5 @@
 /** R3-46: the project settings tabs, in display order; the value is also the `?tab=` query value. */
-export const SETTINGS_TABS = ['project', 'members', 'provider-keys', 'memory', 'vcs', 'skills', 'knowledge'] as const
+export const SETTINGS_TABS = ['project', 'members', 'tools', 'automation', 'provider-keys', 'memory', 'vcs', 'skills', 'knowledge'] as const
 export type SettingsTab = (typeof SETTINGS_TABS)[number]
 
 /** The tab a `?tab=` query value opens; a missing or unknown value opens General (`project`). */

@@ -84,6 +84,7 @@ test.describe('Fleet dispatch (scripted runner)', () => {
     await expectState(page, 'COMPLETED');
     await expect(page.getByTestId('fleet-job-finish')).toHaveText('opened');
     await expect(page.getByTestId('fleet-job-pr')).toHaveAttribute('href', 'https://github.com/acme/e2e-app/pull/7');
+    await page.getByRole('tab', { name: 'Timeline', exact: true }).click();
     await expect(page.getByTestId('fleet-job-event').filter({ hasText: 'US-001' }).first()).toBeVisible();
 
     // Every update above arrived over SSE: the page never reloaded.
