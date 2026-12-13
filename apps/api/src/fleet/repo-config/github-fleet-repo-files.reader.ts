@@ -3,6 +3,8 @@ import { GitHubAppClient } from '../git-broker/github-app-client';
 import type { FleetRepoRef } from '../jobs/domain/fleet-job.domain';
 import { decodeNaxFile, fileNotFound, forgeCall, FleetRepoFilesReader, NaxFileContent, NaxFileList, toNaxEntries } from './fleet-repo-files.reader';
 import { ForgeErrorException, RepoUnreachableException } from './repo-config.exceptions';
+import { selectSpecFiles } from './spec-files';
+import type { SpecFileList } from './spec-files';
 
 /** GitHub: a fresh installation token per request (D468; the broker's cache is keyed by job and epoch). */
 @Injectable()
@@ -22,6 +24,16 @@ export class GithubFleetRepoFilesReader implements FleetRepoFilesReader {
       if (!sub) return { baseSha, defaultBranch: repo.defaultBranch, files: [] };
       if (sub.truncated) throw new ForgeErrorException();
       return { baseSha, defaultBranch: repo.defaultBranch, files: toNaxEntries(sub.entries.map((e) => ({ ...e, path: `.nax/${e.path}` }))) };
+    });
+  }
+
+  async listSpecs(repo: FleetRepoRef, ref: string): Promise<SpecFileList> {
+    return forgeCall(async () => {
+      const token = await this.token(repo);
+      const head = await this.github.getBranchHead(token, repo.owner, repo.name, ref);
+      const subtree = await this.github.getSubtree(token, repo.owner, repo.name, head, '.nax', true);
+      const selected = selectSpecFiles((subtree?.entries ?? []).map((entry) => ({ ...entry, path: `.nax/${entry.path}` })));
+      return { ref, files: selected.files, truncated: (subtree?.truncated ?? false) || selected.truncated };
     });
   }
 

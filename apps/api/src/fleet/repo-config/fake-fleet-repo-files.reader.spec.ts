@@ -24,6 +24,11 @@ describe('FakeFleetRepoFilesReader (E2E only)', () => {
     expect((await fake.list({ ...repo, id: 'other' })).files).toEqual([]);
   });
 
+  it('AC-15: returns an empty spec listing for the requested ref', async () => {
+    const fake = new FakeFleetRepoFilesReader();
+    await expect(fake.listSpecs(repo, 'main')).resolves.toEqual({ ref: 'main', files: [], truncated: false });
+  });
+
   it('reading a missing path is a not-found error', async () => {
     const fake = new FakeFleetRepoFilesReader();
     fake.seed('r1', {});

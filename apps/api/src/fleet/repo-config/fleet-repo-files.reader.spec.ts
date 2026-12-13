@@ -4,6 +4,7 @@ import { decodeNaxFile, forgeCall, toNaxEntries } from './fleet-repo-files.reade
 import { GithubFleetRepoFilesReader } from './github-fleet-repo-files.reader';
 import { GitlabFleetRepoFilesReader } from './gitlab-fleet-repo-files.reader';
 import { FleetRepoFilesRouter } from './fleet-repo-files.router';
+import type { SpecFileList } from './spec-files';
 import { ForgeErrorException, NaxFileUnreadableException, RepoUnreachableException } from './repo-config.exceptions';
 
 const GH: FleetRepoRef = { id: 'repo-1', projectId: 'p1', provider: 'github', owner: 'acme', name: 'app', defaultBranch: 'trunk', githubInstallationId: BigInt(77) };
@@ -66,7 +67,13 @@ describe('GithubFleetRepoFilesReader', () => {
     getFile: vi.fn(async () => ({ sha: 'k', size: 2, content: Buffer.from('hi') })),
   };
   const reader = new GithubFleetRepoFilesReader(github as never);
-  afterEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    github.mintInstallationToken.mockResolvedValue({ token: 'ghs_t', expiresAt: new Date() });
+    github.getBranchHead.mockResolvedValue('c0ffee1');
+    github.getSubtree.mockResolvedValue({ truncated: false, entries: [{ path: 'context.md', type: 'blob', sha: 'k', size: 9 }, { path: 'features/x/prd.json', type: 'blob', sha: 'f', size: 1 }] });
+    github.getFile.mockResolvedValue({ sha: 'k', size: 2, content: Buffer.from('hi') });
+  });
 
   it('lists .nax from the default-branch head with one mint', async () => {
     await expect(reader.list(GH)).resolves.toEqual({ baseSha: 'c0ffee1', defaultBranch: 'trunk', files: [{ path: '.nax/context.md', size: 9, blobSha: 'k', group: 'context' }] });
@@ -93,6 +100,38 @@ describe('GithubFleetRepoFilesReader', () => {
     expect(github.getSubtree).not.toHaveBeenCalled();
   });
 
+  it('AC-1: resolves the requested GitHub branch using the minted token and repo identity', async () => {
+    await reader.listSpecs(GH, 'main');
+    expect(github.getBranchHead).toHaveBeenCalledWith('ghs_t', 'acme', 'app', 'main');
+  });
+
+  it('AC-2: reads the recursive .nax subtree at the requested GitHub head', async () => {
+    github.getBranchHead.mockResolvedValueOnce('spec-head');
+    await reader.listSpecs(GH, 'main');
+    expect(github.getSubtree).toHaveBeenCalledWith('ghs_t', 'acme', 'app', 'spec-head', '.nax', true);
+  });
+
+  it('AC-3: lists GitHub feature specs with their feature name and requested ref', async () => {
+    github.getSubtree.mockResolvedValueOnce({ truncated: false, entries: [{ path: 'features/login/spec.md', type: 'blob', sha: 's', size: 12 }] });
+    await expect(reader.listSpecs(GH, 'main')).resolves.toEqual({ ref: 'main', files: [{ path: '.nax/features/login/spec.md', feature: 'login' }], truncated: false });
+  });
+
+  it('AC-4: reports a truncated GitHub spec subtree without changing config listing refusal', async () => {
+    github.getSubtree.mockResolvedValueOnce({ truncated: true, entries: [{ path: 'features/login/spec.md', type: 'blob', sha: 's', size: 12 }] });
+    await expect(reader.listSpecs(GH, 'main')).resolves.toMatchObject({ truncated: true, files: [{ path: '.nax/features/login/spec.md', feature: 'login' }] });
+    github.getSubtree.mockResolvedValueOnce({ truncated: true, entries: [] });
+    await expect(reader.list(GH)).rejects.toBeInstanceOf(ForgeErrorException);
+  });
+
+  it('AC-5: answers with no files when the GitHub .nax subtree is absent', async () => {
+    github.getSubtree.mockResolvedValueOnce(null);
+    await expect(reader.listSpecs(GH, 'main')).resolves.toEqual({ ref: 'main', files: [], truncated: false });
+  });
+
+  it('AC-6: refuses GitHub spec listing without an installation', async () => {
+    await expect(reader.listSpecs({ ...GH, githubInstallationId: null }, 'main')).rejects.toBeInstanceOf(RepoUnreachableException);
+  });
+
   it('reads one file at a ref; a missing file is 404', async () => {
     await expect(reader.read(GH, '.nax/context.md', 'c0ffee1')).resolves.toEqual({ path: '.nax/context.md', blobSha: 'k', content: 'hi' });
     expect(github.getFile).toHaveBeenCalledWith('ghs_t', 'acme', 'app', '.nax/context.md', 'c0ffee1');
@@ -115,6 +154,7 @@ describe('GitlabFleetRepoFilesReader', () => {
   const gitlab = {
     getBranchHead: vi.fn(async () => 'c1'),
     listTree: vi.fn(async () => [{ path: '.nax/rules/a.md', type: 'blob', sha: 'a', size: null }]),
+    listTreeBounded: vi.fn(async () => ({ entries: [], truncated: false })),
     getFile: vi.fn(async () => ({ sha: 'a', size: 1, content: Buffer.from('x') })),
   };
   /** The access the credential store answers a GitLab call with. */
@@ -123,12 +163,74 @@ describe('GitlabFleetRepoFilesReader', () => {
     call: vi.fn(async (_repo: unknown, _kind: unknown, fn: (a: unknown) => Promise<unknown>) => fn(access)),
   };
   const reader = new GitlabFleetRepoFilesReader(gitlab as never, credentials as never);
+  beforeEach(() => {
+    vi.resetAllMocks();
+    gitlab.getBranchHead.mockResolvedValue('c1');
+    gitlab.listTree.mockResolvedValue([{ path: '.nax/rules/a.md', type: 'blob', sha: 'a', size: null }]);
+    gitlab.listTreeBounded.mockResolvedValue({ entries: [], truncated: false });
+    gitlab.getFile.mockResolvedValue({ sha: 'a', size: 1, content: Buffer.from('x') });
+    credentials.call.mockImplementation(async (_repo, _kind, fn) => fn(access));
+  });
 
   it('AC-14: lists the .nax entries through the read credential of the repo', async () => {
     await expect(reader.list(GL)).resolves.toEqual({ baseSha: 'c1', defaultBranch: 'trunk', files: [{ path: '.nax/rules/a.md', size: null, blobSha: 'a', group: 'rules' }] });
     expect(credentials.call).toHaveBeenCalledWith(expect.objectContaining({ id: 'repo-2' }), 'read', expect.any(Function));
     expect(gitlab.getBranchHead).toHaveBeenCalledWith(access, 'trunk');
     expect(gitlab.listTree).toHaveBeenCalledWith(access, '.nax', 'c1');
+  });
+
+  it('AC-7: obtains the GitLab reader access through the read credential callback', async () => {
+    await reader.listSpecs(GL, 'main');
+    expect(credentials.call).toHaveBeenCalledWith(expect.objectContaining({ id: 'repo-2' }), 'read', expect.any(Function));
+  });
+
+  it('AC-8: resolves the requested GitLab branch with the callback access', async () => {
+    await reader.listSpecs(GL, 'main');
+    expect(gitlab.getBranchHead).toHaveBeenCalledWith(access, 'main');
+  });
+
+  it('AC-9: lists .nax/specs with the resolved GitLab head and ten-page bound', async () => {
+    gitlab.getBranchHead.mockResolvedValueOnce('spec-head');
+    await reader.listSpecs(GL, 'main');
+    expect(gitlab.listTreeBounded).toHaveBeenCalledWith(access, '.nax/specs', 'spec-head', 10);
+  });
+
+  it('AC-10: lists .nax/features with the resolved GitLab head and thirty-page bound', async () => {
+    gitlab.getBranchHead.mockResolvedValueOnce('spec-head');
+    await reader.listSpecs(GL, 'main');
+    expect(gitlab.listTreeBounded).toHaveBeenCalledWith(access, '.nax/features', 'spec-head', 30);
+  });
+
+  it('AC-11: propagates truncation from the GitLab feature listing', async () => {
+    gitlab.listTreeBounded
+      .mockResolvedValueOnce({ entries: [], truncated: false })
+      .mockResolvedValueOnce({ entries: [], truncated: true });
+    await expect(reader.listSpecs(GL, 'main')).resolves.toMatchObject({ ref: 'main', truncated: true });
+  });
+
+  it('AC-12: selects GitLab feature specs before root specs', async () => {
+    gitlab.listTreeBounded
+      .mockResolvedValueOnce({ entries: [{ path: '.nax/specs/auth.md', type: 'blob', sha: 'a', size: null }], truncated: false })
+      .mockResolvedValueOnce({ entries: [{ path: '.nax/features/login/spec.md', type: 'blob', sha: 'b', size: null }], truncated: false });
+    await expect(reader.listSpecs(GL, 'main')).resolves.toEqual({ ref: 'main', truncated: false, files: [
+      { path: '.nax/features/login/spec.md', feature: 'login' }, { path: '.nax/specs/auth.md', feature: null },
+    ] });
+  });
+
+  it('AC-13: propagates truncation from the GitLab root-spec listing', async () => {
+    gitlab.listTreeBounded
+      .mockResolvedValueOnce({ entries: [], truncated: true })
+      .mockResolvedValueOnce({ entries: [], truncated: false });
+    await expect(reader.listSpecs(GL, 'main')).resolves.toMatchObject({ ref: 'main', truncated: true });
+  });
+
+  it('AC-14: routes GitLab spec listing through the GitLab reader', async () => {
+    const gh = { list: vi.fn(), read: vi.fn(), listSpecs: vi.fn() };
+    const gl = { list: vi.fn(), read: vi.fn(), listSpecs: vi.fn(async () => ({ ref: 'main', files: [], truncated: false } satisfies SpecFileList)) };
+    const router = new FleetRepoFilesRouter(gh as never, gl as never);
+    await expect(router.listSpecs(GL, 'main')).resolves.toEqual({ ref: 'main', files: [], truncated: false });
+    expect(gl.listSpecs).toHaveBeenCalledWith(GL, 'main');
+    expect(gh.listSpecs).not.toHaveBeenCalled();
   });
 
   it('AC-14: reads a file through the read credential of the repo', async () => {
