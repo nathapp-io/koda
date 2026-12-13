@@ -35,6 +35,7 @@ test.describe('Fleet dispatch (scripted runner)', () => {
     await page.getByTestId('dispatch-repo').selectOption({ label: 'acme/e2e-app' });
     await page.getByTestId('dispatch-feature').fill(feature);
     await page.getByTestId('dispatch-max-cost').fill('3');
+    await page.getByTestId('dispatch-advanced').click();
     await page.getByTestId('placement-pin').click();
     // By value: the label gains an "(offline)" suffix if the runner has gone quiet.
     await page.getByTestId('dispatch-pin').selectOption(runner.id);

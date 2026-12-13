@@ -159,6 +159,7 @@ const runnerOptions = computed(() => options.runners.value.map((r) => ({ value: 
       :repo-options="repoOptions"
       :runner-options="runnerOptions"
       :profile-suggestions="options.profileOptions.value"
+      :profile-descriptions="options.profileDescriptions.value"
       :label-suggestions="options.labelOptions.value"
       @saved="api.apply"
       @failed="refresh()"

@@ -48,9 +48,11 @@ test.describe('Fleet runs on tickets (scripted runner)', () => {
     await expect(page.getByTestId('dispatch-tickets-item')).toHaveCount(2);
 
     // A RUN pinned to the scripted runner, so the dispatch moves both tickets (D452).
-    await page.getByTestId('dispatch-command').selectOption('RUN');
+    await page.getByTestId('dispatch-action-RUN').click();
+    await expect(page.getByTestId('dispatch-schedule')).toHaveCount(0);
     await page.getByTestId('dispatch-repo').selectOption({ label: 'acme/e2e-app' });
     await page.getByTestId('dispatch-max-cost').fill('3');
+    await page.getByTestId('dispatch-advanced').click();
     await page.getByTestId('placement-pin').click();
     await page.getByTestId('dispatch-pin').selectOption(runner.id);
     await runner.heartbeat();

@@ -148,3 +148,36 @@ describe('mounted fleet PR dispatch submission', () => {
     m.app.unmount()
   })
 })
+
+test.each(['labels', 'pin'])('incomplete %s placement opens settings instead of submitting as automatic', async mode => {
+  const dispatch = jest.fn(async () => null)
+  const m = mountDispatch(dispatch, jest.fn(async () => null))
+  m.fields.repoId.value.value = 'r1'
+  m.fields.feature.value.value = 'login'
+  ;(m.app.one(`[data-testid="placement-${mode}"]`)?.props.onChange as () => void)()
+  await Vue.nextTick()
+  await submit(m.app)
+  expect(dispatch).not.toHaveBeenCalled()
+  expect(m.app.one('[data-testid="dispatch-advanced"]')?.props['aria-expanded']).toBe(true)
+  m.app.unmount()
+})
+
+test('a late conflict cannot authorize an earlier ticket after editing the form', async () => {
+  let finish!: (value: null) => void
+  let started!: () => void
+  const lookup = new Promise<null>(resolve => { finish = resolve })
+  const waiting = new Promise<void>(resolve => { started = resolve })
+  const dispatch = jest.fn(async () => { throw new apiModule.ApiError(409, 'open PR') })
+  const m = mountDispatch(dispatch, jest.fn(() => { started(); return lookup }))
+  m.fields.repoId.value.value = 'r1'
+  m.fields.feature.value.value = 'login'
+  m.fields.ticketRefs.value.value = ['KD-1']
+  const response = submit(m.app)
+  await waiting
+  m.fields.ticketRefs.value.value = ['KD-2']
+  finish(null)
+  await response
+  expect(m.app.one('[data-testid="dispatch-pr-conflict-confirm"]')).toBeUndefined()
+  expect(dispatch).toHaveBeenCalledTimes(1)
+  m.app.unmount()
+})

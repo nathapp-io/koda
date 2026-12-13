@@ -1,6 +1,17 @@
 <template>
   <div class="space-y-2">
     <template v-if="hasList">
+      <input
+        v-if="files.length > 8"
+        :value="query"
+        @input="query = ($event.target as HTMLInputElement).value"
+        @keydown.enter.prevent
+        type="search"
+        class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+        :placeholder="t('fleet.dispatch.searchSpecs')"
+        :aria-label="t('fleet.dispatch.searchSpecs')"
+        :data-testid="`${testId}-search`"
+      >
       <FleetNativeSelect
         :id="id"
         :aria-invalid="invalid"
@@ -14,6 +25,9 @@
       <input
         v-if="selectValue === OTHER_VALUE"
         :id="`${id}-other`"
+        :aria-label="t('fleet.dispatch.specOther')"
+        :aria-describedby="describedby"
+        :aria-invalid="invalid"
         :data-testid="`${testId}-input`"
         :value="modelValue"
         type="text"
@@ -67,13 +81,18 @@ const fallbackMessage = computed(() => {
   if (props.status === 'ready' && props.files.length === 0) return 'fleet.dispatch.specsNone'
   return ''
 })
+const query = ref('')
 const otherChosen = ref(false)
 
-watch(() => props.files, () => { otherChosen.value = false })
+watch(() => props.files, () => {
+  otherChosen.value = false
+  query.value = ''
+})
 
 const orderedFiles = computed(() => {
   const featurePath = props.feature ? `.nax/features/${props.feature}/spec.md` : ''
-  return [...props.files].sort((a, b) => {
+  const needle = query.value.trim().toLowerCase()
+  return props.files.filter(entry => entry.path === props.modelValue || entry.path.toLowerCase().includes(needle)).sort((a, b) => {
     const aFeatured = a.path === featurePath
     const bFeatured = b.path === featurePath
     return aFeatured === bFeatured ? 0 : aFeatured ? -1 : 1
@@ -99,6 +118,7 @@ function onSelect(value: string): void {
     return
   }
   otherChosen.value = false
+  query.value = ''
   const entry = props.files.find((file) => file.path === value)
   if (entry) {
     emit('update:modelValue', entry.path)

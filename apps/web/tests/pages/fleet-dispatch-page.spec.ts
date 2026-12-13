@@ -12,7 +12,7 @@ const read = (...parts: string[]): string => readFileSync(path.join(webDir, ...p
 const dispatch = read('pages', '[project]', 'fleet', 'dispatch.vue')
 const dispatchPage = webFile('pages', '[project]', 'fleet', 'dispatch.vue')
 
-function mountDispatch(opts: { repos?: Array<{ id: string; owner: string; name: string; defaultBranch: string }>; query?: Record<string, unknown> } = {}) {
+function mountDispatch(opts: { moreRepos?: boolean; repos?: Array<{ id: string; owner: string; name: string; defaultBranch: string }>; query?: Record<string, unknown> } = {}) {
   const fields: Record<string, { value: { value: unknown } }> = {}
   const FormField = {
     props: ['name'],
@@ -58,7 +58,7 @@ function mountDispatch(opts: { repos?: Array<{ id: string; owner: string; name: 
       useI18n: () => enI18n(), useAppToast: () => ({ error: () => undefined }),
       useFleetDispatchOptions: () => ({
         repos: Vue.ref(opts.repos ?? [{ id: 'repo-1', owner: 'acme', name: 'app', defaultBranch: 'main' }]),
-        runners: Vue.ref([]), moreRepos: Vue.ref(false), moreRunners: Vue.ref(false),
+        runners: Vue.ref([]), moreRepos: Vue.ref(opts.moreRepos ?? false), moreRunners: Vue.ref(false),
         profileOptions: Vue.ref([]), profileDescriptions: Vue.ref({}), labelOptions: Vue.ref([]), runnerName: () => '', load: async () => undefined,
       }),
       useProjectPermissions: () => projectPermissionsStub(['fleet.job.dispatch']),
@@ -92,6 +92,27 @@ describe('dispatch page', () => {
     await Vue.nextTick()
     expect(fields.repoId.value.value).toBe('repo-1')
     expect(app.one('[data-testid="dispatch-prefilled"]')).toBeUndefined()
+    app.unmount()
+  })
+
+  test.each([{ moreRepos: true }, { query: { repoId: 'missing' } }])('avoids silently choosing a different or ambiguous repository %j', async opts => {
+    const { app, fields } = mountDispatch(opts)
+    await Vue.nextTick(); await Vue.nextTick()
+    expect(fields.repoId.value.value).toBe('')
+    app.unmount()
+  })
+
+  test('a linked ticket suggests a lowercase name and no schedule without its own permission', async () => {
+    const { app, fields } = mountDispatch()
+    await Vue.nextTick(); await Vue.nextTick()
+    expect(app.one('[data-testid="dispatch-schedule"]')).toBeUndefined()
+    fields.ticketRefs.value.value = ['ABC-12']
+    await Vue.nextTick()
+    expect(fields.feature.value.value).toBe('abc-12')
+    fields.feature.value.value = 'custom'
+    fields.ticketRefs.value.value = ['ABC-13']
+    await Vue.nextTick()
+    expect(fields.feature.value.value).toBe('custom')
     app.unmount()
   })
 

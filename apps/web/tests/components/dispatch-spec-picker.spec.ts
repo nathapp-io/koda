@@ -164,3 +164,14 @@ describe('DispatchSpecPicker fallbacks and accessibility', () => {
     app.unmount()
   })
 })
+
+test('filtering a long spec list preserves the selected file and manual entry option', async () => {
+  const files = Array.from({ length: 10 }, (_, i) => ({ path: 'docs/spec-' + i + '.md', feature: null }))
+  const app = mount({ files, modelValue: 'docs/spec-1.md' })
+  const input = app.one('[data-testid="dispatch-plan-from-search"]')
+  ;(input?.props.onInput as (event: unknown) => void)({ target: { value: 'SPEC-7' } })
+  await nextTick()
+  expect(app.find('option').map(node => node.props.value)).toEqual(['', 'docs/spec-1.md', 'docs/spec-7.md', '__other__'])
+  expect(app.emitted('update:modelValue')).toEqual([])
+  app.unmount()
+})

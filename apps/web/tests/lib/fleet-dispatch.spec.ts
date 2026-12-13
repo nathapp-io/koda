@@ -23,6 +23,12 @@ describe('buildDispatchSchema', () => {
     expect(messages(valid({ feature }))).toContain('fleet.dispatch.validation.feature')
   })
 
+  test('a hidden invalid spec path cannot block an implementation', () => {
+    const planFrom = 'a'.repeat(513)
+    expect(messages(valid({ command: 'RUN', planFrom }))).toEqual([])
+    expect(messages(valid({ command: 'PLAN', planFrom }))).toContain('fleet.dispatch.validation.planFrom')
+  })
+
   test('PLAN needs planFrom; RUN does not', () => {
     expect(messages(valid({ command: 'PLAN', planFrom: '  ' }))).toContain('fleet.dispatch.validation.planFromRequired')
     expect(messages(valid({ command: 'PLAN', planFrom: 'docs/spec.md' }))).toEqual([])
