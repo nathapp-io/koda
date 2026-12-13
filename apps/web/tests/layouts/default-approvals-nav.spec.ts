@@ -180,7 +180,7 @@ describe('us-006 AC-7: /approvals follows the global mayDecide()', () => {
   })
 
   test('AC-7: the link sits right after My threads', async () => {
-    const nav = primaryNav(await renderLayout({ keys: ['approval.decide'] }))
+    const nav = primaryNav(await renderLayout({ keys: ['approval.decide', 'admin.slo.read'] }))
 
     expect(nav.indexOf('href="/threads"')).toBeGreaterThan(-1)
     expect(nav.indexOf('href="/approvals"')).toBeGreaterThan(nav.indexOf('href="/threads"'))

@@ -9,7 +9,19 @@ const sidebarOpen = ref(true)
 const paletteOpen = ref(false)
 
 // Below the lg breakpoint the sidebar is a drawer: start closed, close again after navigating.
-const isDrawer = () => import.meta.client && window.matchMedia('(max-width: 1023px)').matches
+let drawerQuery: MediaQueryList | undefined
+let desktopOpen = true
+const isDrawer = () => drawerQuery?.matches === true
+
+function onDrawerChange(event: MediaQueryListEvent) {
+  if (event.matches) desktopOpen = sidebarOpen.value
+  // Resizing while typing must not send focus to the menu toggle.
+  const focusInSidebar = document.activeElement?.closest('aside')
+  layoutReady.value = false
+  sidebarOpen.value = event.matches ? false : desktopOpen
+  layoutReady.value = true
+  if (!sidebarOpen.value && focusInSidebar) document.getElementById('sidebar-toggle')?.focus()
+}
 
 function onGlobalKeydown(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -23,11 +35,16 @@ function onGlobalKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  drawerQuery = window.matchMedia('(max-width: 1023px)')
+  drawerQuery.addEventListener('change', onDrawerChange)
   if (isDrawer()) sidebarOpen.value = false
   window.addEventListener('keydown', onGlobalKeydown)
   layoutReady.value = true
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeydown))
+onBeforeUnmount(() => {
+  drawerQuery?.removeEventListener('change', onDrawerChange)
+  window.removeEventListener('keydown', onGlobalKeydown)
+})
 watch(() => route.path, () => {
   if (isDrawer()) sidebarOpen.value = false
 })
@@ -54,6 +71,7 @@ watch(sidebarOpen, (open) => {
 // on a role name — roles are data, and a custom role has to work. One plain boolean per link, so a
 // test context without the binding renders that link hidden; the section label follows the links.
 const { permissions: globalPermissions } = useGlobalPermissions()
+const canReadSlos = computed(() => globalPermissions.value.has('admin.slo.read'))
 const canReadUsers = computed(() => globalPermissions.value.has('user.read'))
 // account-2fa US-015: the instance security page follows the key `GET /admin/security` needs.
 const canReadSecurity = computed(() => globalPermissions.value.has('instance.security.read'))
@@ -75,7 +93,8 @@ const canManageApprovalPolicies = computed(() => globalPermissions.value.has('ap
 // R3-11: the credential board and provider keys share the global credential read key.
 const canReadFleetCredentials = computed(() => globalPermissions.value.has('fleet.credential.read'))
 const showAdminNav = computed(() =>
-  canReadUsers.value
+  canReadSlos.value
+  || canReadUsers.value
   || canReadSecurity.value
   || canReadRoles.value
   || canManageApprovalPolicies.value
@@ -331,11 +350,12 @@ const backTo = computed(() => {
 
         <NuxtLink v-if="canDecideApprovals" to="/approvals" :class="navLinkClass" :active-class="activeClass"><Inbox class="h-4 w-4 shrink-0" />{{ t('nav.allApprovals') }}</NuxtLink>
 
-        <NuxtLink to="/admin/slos" :class="navLinkClass" :active-class="activeClass"><Activity class="h-4 w-4 shrink-0" />{{ t('nav.slos') }}</NuxtLink>
         </details>
 
         <details v-if="showAdminNav" class="group flex flex-col" data-testid="nav-group-admin" :open="navGroupOpen.admin" @toggle="onNavGroupToggle('admin', $event)">
         <summary :class="groupSummaryClass">{{ t('nav.sectionAdmin') }}<ChevronDown class="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
+        <NuxtLink v-if="canReadSlos" to="/admin/slos" :class="navLinkClass" :active-class="activeClass"><Activity class="h-4 w-4 shrink-0" />{{ t('nav.slos') }}</NuxtLink>
+
         <NuxtLink v-if="canReadUsers" to="/admin/users" :class="navLinkClass" :active-class="activeClass"><Users class="h-4 w-4 shrink-0" />{{ t('nav.users') }}</NuxtLink>
 
         <NuxtLink v-if="canReadSecurity" to="/admin/security" :class="navLinkClass" :active-class="activeClass"><Lock class="h-4 w-4 shrink-0" />{{ t('nav.security') }}</NuxtLink>

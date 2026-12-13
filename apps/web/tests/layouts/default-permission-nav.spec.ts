@@ -185,10 +185,17 @@ describe('US-006 AC-8: an ADMIN role with no keys renders no admin navigation', 
     expect(nav).not.toContain('nav.sectionAdmin')
   })
 
+  test('R5: admin.slo.read alone exposes the SLO dashboard under Admin', async () => {
+    const nav = primaryNav(await renderLayout({ role: 'USER', keys: ['admin.slo.read'] }))
+    expect(nav).toContain('nav.sectionAdmin')
+    expect(hasLink(nav, '/admin/slos')).toBe(true)
+  })
+
   test('AC-8 (control): the rest of the sidebar still renders for that user', async () => {
     const nav = primaryNav(await renderLayout({ role: 'ADMIN', keys: [] }))
 
-    for (const href of ['/', '/agents', '/threads', '/admin/slos']) expect(hasLink(nav, href)).toBe(true)
+    expect(hasLink(nav, '/admin/slos')).toBe(false)
+    for (const href of ['/', '/agents', '/threads']) expect(hasLink(nav, href)).toBe(true)
   })
 })
 

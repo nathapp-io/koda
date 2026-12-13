@@ -164,7 +164,8 @@ export function dispatchPrefillFromQuery(query?: DispatchQuery | null): Partial<
 /** P7: the notice a prefilled form shows: PR action, ticket (tickets, no ref), or PLAN/admin handoff. */
 export function prefillNotice(prefill: Partial<DispatchFormValues>): 'ticket' | 'plan' | 'review' | null {
   if (prefill.command === 'REVIEW' || prefill.command === 'FIX') return 'review'
-  if (Object.keys(prefill).length === 0) return null
+  // Repository links select a repo without handing off a Plan job.
+  if (Object.keys(prefill).every(key => key === 'repoId')) return null
   return prefill.ticketRefs !== undefined && prefill.ref === undefined ? 'ticket' : 'plan'
 }
 

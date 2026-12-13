@@ -101,7 +101,7 @@ function imageSrc(image: ChatMessageImage): string | null {
     </div>
     <div
       v-if="props.message.role === 'assistant' && props.message.content"
-      class="overflow-x-auto whitespace-pre-wrap break-words"
+      class="markdown-body overflow-x-auto break-words"
       v-html="renderThreadMarkdown(props.message.content, props.slug)"
     />
     <div v-else class="whitespace-pre-wrap break-words">{{ props.message.content }}</div>

@@ -14,7 +14,7 @@ import type { ThreadDetailDto } from '~/lib/thread-types'
 const props = defineProps<{ slug: string; thread: ThreadDetailDto }>()
 const { permissions } = useProjectPermissions(props.slug)
 const flows = useFleetFlows(props.slug)
-const { records, load, clear } = useThreadFlows(props.slug, props.thread.id)
+const { records, load, recordCreated, clear } = useThreadFlows(props.slug, props.thread.id)
 const { t } = useI18n()
 const auth = useAuth()
 const toast = useAppToast()
@@ -24,17 +24,20 @@ const showApprovalLink = ref(false)
 
 async function submit(payload: unknown): Promise<void> {
   const body = payload as FlowStartBody
-  if (submitting.value) return
+  if (submitting.value || !dialogOpen.value || !state.value.enabled) return
   submitting.value = true
   showApprovalLink.value = false
   try {
     const result: FlowWrite = await flows.createFromThread(props.thread.id, body)
+    dialogOpen.value = false
     if (result.kind === 'pending') {
-      dialogOpen.value = false
       showApprovalLink.value = true
       toast.success(t('fleet.flows.toast.approvalRequested'))
     }
     else {
+      // A draft guard can cancel navigation after the server has already created the flow.
+      if (canRead.value) recordCreated(result.flow)
+      toast.success(t('fleet.flows.toast.created'))
       await navigateTo(`/${props.slug}/flows/${result.flow.id}`)
     }
   }
@@ -65,7 +68,7 @@ const state = computed(() => flowStartState(props.thread, {
 
 <template>
   <div v-if="state.visible" class="space-y-2">
-    <Button :disabled="!state.enabled" data-testid="start-flow-button" @click="dialogOpen = true">
+    <Button :disabled="submitting || !state.enabled" data-testid="start-flow-button" @click="dialogOpen = true">
       {{ t('fleet.flows.start.button') }}
     </Button>
     <FleetThreadsThreadStartFlowDialog

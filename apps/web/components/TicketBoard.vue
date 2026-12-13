@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, watch } from 'vue'
 import TicketCard from '~/components/TicketCard.vue'
 import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import { TICKET_DOT_CLASS, statusDotClass } from '~/lib/ticket-chips'
@@ -20,7 +21,7 @@ interface Ticket {
   assignee?: Assignee | null
 }
 
-const props = defineProps<{ tickets: Ticket[] }>()
+const props = defineProps<{ tickets: Ticket[]; filtering?: boolean }>()
 
 const emit = defineEmits<{
   (e: 'create'): void
@@ -75,6 +76,15 @@ const COLUMNS: Ticket['status'][] = [
   'REJECTED',
 ]
 
+// Keep the workflow intact until the user filters. Empty lanes can otherwise
+// push the only match entirely outside the viewport.
+const visibleColumns = computed(() => props.filtering
+  ? COLUMNS.filter(status => ticketsForStatus(status).length > 0)
+  : COLUMNS)
+
+// The content width changes even when the viewport does not.
+watch(() => visibleColumns.value.length, measure, { flush: 'post' })
+
 function ticketsForStatus(status: string): Ticket[] {
   return props.tickets.filter((t) => t.status === status)
 }
@@ -90,7 +100,7 @@ function ticketsForStatus(status: string): Ticket[] {
     >
       <div class="flex gap-3 min-w-max pb-4">
         <div
-          v-for="status in COLUMNS"
+          v-for="status in visibleColumns"
           :key="status"
           :data-testid="`board-column-${status}`"
           class="w-72 flex flex-col gap-2 rounded-lg bg-muted/50 border border-border/60 p-3"

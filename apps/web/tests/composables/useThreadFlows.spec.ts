@@ -44,6 +44,18 @@ describe('useThreadFlows', () => {
     expect(startFlow.records.value).toEqual([flow])
   })
 
+  test('an older list response cannot overwrite a newly created flow shared with the panel', async () => {
+    let release!: (value: FleetFlowPage) => void
+    installNuxtGlobals(jest.fn(() => new Promise<FleetFlowPage>(resolve => { release = resolve })))
+    const { useThreadFlows } = await import(composablePath)
+    const panel = useThreadFlows('web', 't1')
+    const pending = panel.load()
+    useThreadFlows('web', 't1').recordCreated(flow)
+    release(page([]))
+    await pending
+    expect(panel.records.value).toEqual([flow])
+  })
+
   test('a later load after the first settles issues a fresh request for the thread', async () => {
     const get = jest.fn(async () => page([flow]))
     installNuxtGlobals(get)

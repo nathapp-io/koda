@@ -70,9 +70,9 @@ function mountFleetPage() {
   })
 }
 
-function mountBoard() {
+function mountBoard(tickets = statuses.map(ticket), filtering = false) {
   return mountSfc(board, {
-    props: { tickets: statuses.map(ticket) },
+    props: { tickets, filtering },
     globals: { useI18n: () => enI18n() },
     components: {
       ...uiStubs,
@@ -89,6 +89,16 @@ function mountNeedsYou(needsYou: HomeNeedsYou) {
     components: { ...uiStubs, FleetJobStateBadge: { template: '<div />' }, FleetAge: { template: '<div />' } },
   })
 }
+
+test('R5: a lone rejected match is visible without scrolling past empty columns', () => {
+  for (const filtering of [true, false]) {
+    const app = mountBoard([ticket('REJECTED')], filtering)
+    for (const status of statuses) {
+      expect(Boolean(app.one(`[data-testid="board-column-${status}"]`))).toBe(!filtering || status === 'REJECTED')
+    }
+    app.unmount()
+  }
+})
 
 describe('US-007 board and dashboard layout', () => {
   test('AC-1 Import Issue is outline', () => {

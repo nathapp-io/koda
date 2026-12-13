@@ -1,5 +1,5 @@
 <template>
-  <slot :componentField="componentField" />
+  <slot :componentField="componentField" :errorMessage="errorMessage" />
 </template>
 
 <script setup lang="ts">

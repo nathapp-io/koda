@@ -1,0 +1,26 @@
+import { expect, test } from '@playwright/test'
+import { webLogin } from './fixtures/page-helpers'
+
+test('the mobile drawer starts closed and preserves the desktop sidebar preference', async ({ page }) => {
+  const resize = (width: number) => page.setViewportSize({ width, height: 844 })
+  await resize(1440)
+  await webLogin(page)
+  const toggle = page.locator('#sidebar-toggle')
+  const sidebar = page.locator('aside').filter({ has: page.locator('#primary-nav') })
+  await expect(sidebar).toBeVisible()
+  await resize(390)
+  await expect(sidebar).toBeHidden()
+  await toggle.click()
+  await expect(sidebar).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(sidebar).toBeHidden()
+  await resize(1024)
+  await expect(sidebar).toBeVisible()
+  await toggle.click()
+  await expect(sidebar).toBeHidden()
+  await resize(1023)
+  await toggle.click()
+  await expect(sidebar).toBeVisible()
+  await resize(1440)
+  await expect(sidebar).toBeHidden()
+})

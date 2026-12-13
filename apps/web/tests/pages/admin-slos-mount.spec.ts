@@ -391,9 +391,9 @@ describe('US-006 AC4 (Behavioral SFC mount): pending state exposes a loading fla
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('US-006 AC5 (Behavioral SFC mount): 403 ApiError renders an admin-only state, not a generic toast', () => {
-  test('rejecting with ApiError code 403 sets adminOnly to true and does NOT call toast.error', async () => {
+  test.each([403, 40003])('ApiError code %i shows the access message without a toast', async code => {
     const { ApiError } = require(join(webDir, 'composables/useApi'))
-    const fetchMock = jest.fn(() => Promise.reject(new ApiError(403, 'Forbidden')))
+    const fetchMock = jest.fn(() => Promise.reject(new ApiError(code, 'Forbidden')))
 
     const { bindings, toast } = await mountSlosPage({ fetchMock })
     await new Promise(resolve => setTimeout(resolve, 30))

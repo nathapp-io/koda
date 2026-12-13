@@ -306,10 +306,14 @@ async function removeLink(linkId: string) {
 
 <template>
   <div class="min-w-0 space-y-3">
-    <section id="ticket-next-step" :class="panelClass" aria-label="Next step">
+    <section id="ticket-next-step" :class="panelClass" :aria-label="t('tickets.detail.nextStep')">
       <h3 :class="panelHeadingClass">{{ t('tickets.detail.nextStep') }}</h3>
       <div :class="panelBodyClass">
-        <p class="text-xs text-muted-foreground">{{ t('tickets.detail.nextHint') }}</p>
+        <p v-if="ticket.allowedActions?.length" class="text-xs text-muted-foreground">{{ t('tickets.detail.nextHint') }}</p>
+        <p v-else-if="!prHint" class="text-sm text-muted-foreground" data-testid="ticket-no-actions">
+          {{ t(ticket.status === 'REJECTED' ? 'tickets.detail.rejectedHint'
+            : ticket.status === 'CLOSED' ? 'tickets.detail.closedHint' : 'tickets.detail.noActionsHint') }}
+        </p>
         <p
           v-if="prHint"
           class="rounded-md border border-status-review/40 bg-muted px-2 py-1.5 text-xs"

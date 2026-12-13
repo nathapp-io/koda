@@ -9,10 +9,10 @@ const link = (prState: string, prNumber: number) => ({
   id: `l${prNumber}`, ticketId: 't1', url: `https://github.com/o/r/pull/${prNumber}`, provider: 'github', externalRef: null,
   createdAt: '2026-01-01T00:00:00Z', prState, prNumber, prUpdatedAt: '2026-01-02T00:00:00Z', linkType: 'pr',
 })
-function mount(status: string, ticketLinks: unknown[]) {
+function mount(status: string, ticketLinks: unknown[], allowedActions: string[] = []) {
   return mountSfc(file, {
     props: {
-      ticket: { id: 't1', ref: 'WEB-1', title: 'Ticket', type: 'BUG', priority: 'LOW', status, createdAt: '2026-01-01T00:00:00Z', assignee: null, labels: [] },
+      ticket: { id: 't1', ref: 'WEB-1', title: 'Ticket', type: 'BUG', priority: 'LOW', status, allowedActions, createdAt: '2026-01-01T00:00:00Z', assignee: null, labels: [] },
       projectSlug: 'web', ticketRef: 'WEB-1', ticketLinks, allLabels: [], canAssign: false, canLabel: false, canUnlabel: false, canLink: false, canDelete: false,
     },
     components: { ...uiStubs, Select: uiStubs.Button, SelectTrigger: uiStubs.Button, SelectValue: uiStubs.Button, SelectContent: uiStubs.Button, SelectItem: uiStubs.Button },
@@ -48,5 +48,21 @@ describe('TicketProperties PR hint (R3-15)', () => {
     const app = mount('IN_PROGRESS', [link('open', 2)])
     expect(hint(app)).toBeNull()
     app.unmount()
+  })
+})
+
+describe('R5 ticket guidance', () => {
+  test.each([['REJECTED', 'was rejected'], ['CLOSED', 'is closed'], ['IN_PROGRESS', 'no available status changes']])('%s explains an empty action list', (status, expected) => {
+    const app = mount(status, [])
+    expect(app.text()).toContain(expected)
+    expect(app.text()).not.toContain('Based on the current status')
+    app.unmount()
+  })
+
+  test('actions and PR guidance take priority over the empty state', () => {
+    for (const app of [mount('CREATED', [], ['verify']), mount('VERIFY_FIX', [link('merged', 3)])]) {
+      expect(app.one('[data-testid="ticket-no-actions"]')).toBeUndefined()
+      app.unmount()
+    }
   })
 })

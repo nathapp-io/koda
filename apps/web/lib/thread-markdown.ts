@@ -341,7 +341,7 @@ export function renderThreadMarkdown(content: string, slug?: string): string {
   // US-002: the image-free HTML (sanitized before *and* after the strip) comes from the shared
   // helper, so the no-slug branch below returns sanitized HTML too — it used to return the regex
   // output unsanitized, which `ThreadTimeline` reached through its default empty slug.
-  const html = renderMarkdownWithoutImages(content)
+  const html = renderMarkdownWithoutImages(content, { breaks: true })
   if (!slug) return html
   // B1: the rewrite reads and re-serialises sanitized HTML, so its own output goes through the
   // sanitizer again — what this returns is sanitized whatever the rewrite did.

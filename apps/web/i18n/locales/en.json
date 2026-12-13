@@ -759,6 +759,7 @@
       "any": "Any",
       "unassigned": "Unassigned",
       "clear": "Clear filters",
+      "noMatches": "No loaded tickets match these filters.",
       "showing": "Showing {n} of {total}"
     },
     "newTicket": "New Ticket",
@@ -820,6 +821,9 @@
       "activity": "Activity",
       "properties": "Properties",
       "nextStep": "Next step",
+      "rejectedHint": "This ticket was rejected. No further action is required.",
+      "closedHint": "This ticket is closed. No further action is required.",
+      "noActionsHint": "You have no available status changes for this ticket.",
       "nextHint": "Based on the current status",
       "jumpToActions": "Jump to next step and properties",
       "prHint": {
@@ -1463,7 +1467,7 @@
       "noTarget": "None"
     },
     "empty": "No SLO metrics available for the selected window.",
-    "adminOnly": "Admin only operation",
+    "adminOnly": "You don’t have permission to view SLO metrics.",
     "window": {
       "from": "From",
       "to": "To"
@@ -1636,6 +1640,7 @@
       },
       "toast": {
         "stopped": "Flow stopped",
+        "created": "Flow created",
         "approvalRequested": "Approval requested"
       },
       "detail": {
@@ -1890,6 +1895,11 @@
         "unfinished": "Unfinished"
       },
       "composer": {
+        "restartHint": "This session has ended. Sending a message queues another run and may use the remaining thread budget.",
+        "keys": "Enter to send · Shift+Enter for a new line",
+        "discardTitle": "Discard this draft?",
+        "discardBody": "Leaving this thread will discard your unsent message and attachments.",
+        "discard": "Discard draft",
         "placeholder": "Message the thread…",
         "send": "Send",
         "stop": "Stop",
@@ -1901,7 +1911,7 @@
       },
       "images": {
         "attach": "Attach images",
-        "attachHint": "PNG, JPEG, GIF or WebP — up to 10 images, 15,728,640 bytes in total",
+        "attachHint": "PNG, JPEG, GIF or WebP — up to 10 images, 3.75 MiB each, 15 MiB total",
         "uploading": "Uploading…",
         "progress": "{percent}% uploaded",
         "remove": "Remove {name}",
@@ -1911,9 +1921,9 @@
         "expired": "This image has expired and can no longer be shown.",
         "refused": {
           "type": "Only PNG, JPEG, GIF and WebP images can be attached.",
-          "tooLarge": "Each image must be at most 3,932,160 bytes.",
+          "tooLarge": "Each image must be at most 3.75 MiB.",
           "full": "A message can carry at most 10 images.",
-          "total": "The images of one message must total at most 15,728,640 bytes."
+          "total": "The images of one message must total at most 15 MiB."
         }
       },
       "costs": {
@@ -1997,7 +2007,7 @@
         "budgetPaused": "The project budget is paused.",
         "runnerOffline": "The runner is offline.",
         "runnerOutdated": "The runner is outdated.",
-        "closing": "Sending is closing the session - retrying.",
+        "closing": "Closing the session. Wait until it finishes before sending another message.",
         "turnRunning": "A turn is running. Stop it to send a new message.",
         "inputQueueFull": "Too many messages are queued for this thread. Wait for one to run.",
         "permissions": "You do not have permission to send this message.",

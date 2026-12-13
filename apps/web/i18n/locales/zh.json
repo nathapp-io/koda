@@ -759,6 +759,7 @@
       "any": "全部",
       "unassigned": "未指派",
       "clear": "清除筛选",
+      "noMatches": "已加载的工单中没有符合筛选条件的结果。",
       "showing": "显示 {n} / {total}"
     },
     "newTicket": "新建工单",
@@ -820,6 +821,9 @@
       "activity": "动态",
       "properties": "属性",
       "nextStep": "下一步",
+      "rejectedHint": "此工单已被拒绝，无需进一步操作。",
+      "closedHint": "此工单已关闭，无需进一步操作。",
+      "noActionsHint": "你目前无法更改此工单的状态。",
       "nextHint": "基于当前状态",
       "jumpToActions": "跳转到下一步和属性",
       "prHint": {
@@ -1463,7 +1467,7 @@
       "noTarget": "无目标"
     },
     "empty": "所选时间范围内没有可用的 SLO 指标。",
-    "adminOnly": "仅限管理员操作",
+    "adminOnly": "你没有查看 SLO 指标的权限。",
     "window": {
       "from": "开始",
       "to": "结束"
@@ -1636,6 +1640,7 @@
       },
       "toast": {
         "stopped": "流程已停止",
+        "created": "流程已创建",
         "approvalRequested": "已请求审批"
       },
       "detail": {
@@ -1890,6 +1895,11 @@
         "unfinished": "未完成"
       },
       "composer": {
+        "restartHint": "此会话已结束。发送消息会将新的运行加入队列，并可能消耗此线程的剩余预算。",
+        "keys": "按 Enter 发送，按 Shift+Enter 换行",
+        "discardTitle": "丢弃草稿？",
+        "discardBody": "离开此对话将丢弃未发送的消息和附件。",
+        "discard": "丢弃草稿",
         "placeholder": "给线程发消息…",
         "send": "发送",
         "stop": "停止",
@@ -1901,7 +1911,7 @@
       },
       "images": {
         "attach": "添加图片",
-        "attachHint": "支持 PNG、JPEG、GIF 或 WebP，每条消息最多 10 张、共 15,728,640 字节",
+        "attachHint": "支持 PNG、JPEG、GIF 或 WebP，每条消息最多 10 张，每张不超过 3.75 MiB，共 15 MiB",
         "uploading": "上传中…",
         "progress": "已上传 {percent}%",
         "remove": "移除 {name}",
@@ -1911,9 +1921,9 @@
         "expired": "该图片已过期，无法再显示。",
         "refused": {
           "type": "只能添加 PNG、JPEG、GIF 和 WebP 图片。",
-          "tooLarge": "每张图片不得超过 3,932,160 字节。",
+          "tooLarge": "每张图片不得超过 3.75 MiB。",
           "full": "一条消息最多可以添加 10 张图片。",
-          "total": "一条消息的图片总大小不得超过 15,728,640 字节。"
+          "total": "一条消息的图片总大小不得超过 15 MiB。"
         }
       },
       "costs": {
@@ -1997,7 +2007,7 @@
         "budgetPaused": "项目预算已暂停。",
         "runnerOffline": "执行机离线。",
         "runnerOutdated": "执行机版本过旧。",
-        "closing": "正在关闭会话，正在重试。",
+        "closing": "会话正在关闭，请稍后再发送消息。",
         "turnRunning": "对话正在进行，请先停止再发送新消息。",
         "inputQueueFull": "该线程排队的消息过多，请等待其中一条运行。",
         "permissions": "你没有权限发送此消息。",
