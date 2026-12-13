@@ -7,6 +7,7 @@ import TicketProperties from '~/components/TicketProperties.vue'
 import TicketFleetRuns from '~/components/TicketFleetRuns.vue'
 import TicketWatchButton from '~/components/TicketWatchButton.vue'
 import { isLinkableTicket, ticketDispatchQuery } from '~/lib/fleet-ticket-links'
+import { safePrUrl } from '~/lib/fleet-jobs'
 import { ticketFixHref, ticketNextStepHref } from '~/lib/ticket-next-step'
 import { useTicketNextStep } from '~/composables/useTicketNextStep'
 import { createDebouncer } from '~/lib/debounce'
@@ -79,7 +80,7 @@ const { data: ticketData, pending, error, refresh } = useAsyncData(
   },
 )
 
-const { data: ticketLinksData } = useAsyncData(
+const { data: ticketLinksData, error: linksError } = useAsyncData(
   `ticket-links-${slug}-${ref}`,
   () => $api.get(apiPath`/projects/${slug}/tickets/${ref}/links`) as Promise<TicketLink[]>,
 )
@@ -128,12 +129,21 @@ async function reloadCommentsSilently() {
   }
 }
 
+let linksRequest = 0
+const linksFailed = vueRef<boolean | null>(null)
+const missingLinks = computed(() => linksFailed.value ?? !!linksError?.value)
 async function reloadLinksSilently() {
+  const request = ++linksRequest
   try {
-    ticketLinksData.value = await ($api.get(apiPath`/projects/${slug}/tickets/${ref}/links`) as Promise<TicketLink[]>)
+    const links = await ($api.get(apiPath`/projects/${slug}/tickets/${ref}/links`) as Promise<TicketLink[]>)
+    if (request !== linksRequest) return
+    linksFailed.value = false
+    ticketLinksData.value = links
   }
   catch {
-    // The next live event or a resync retries.
+    if (request !== linksRequest) return
+    linksFailed.value = true
+    void refreshWork()
   }
 }
 
@@ -237,7 +247,17 @@ async function saveEdit() {
 // populated before hydration — no flash of "no controls" → "controls appear" on first paint — and a
 // pending or failed fetch leaves every key absent, which hides the control (fail closed).
 const { permissions, pending: permissionsPending } = useProjectPermissions(slug)
-const { step: ticketStep, load: loadTicketStep } = useTicketNextStep(slug, ref)
+const { step: ticketStep, runs, threads, loading: workLoading, failed: workFailed, load: loadTicketStep } = useTicketNextStep(slug, ref)
+const canViewJob = computed(() => permissions.value.has('fleet.job.read'))
+const changes = computed(() => ticketLinks.value.filter(link => link.prNumber != null && safePrUrl(link.url)))
+const views = computed(() => [
+  { key: 'runs', count: runs.value.length },
+  { key: 'threads', count: threads.value.length },
+  { key: 'changes', count: changes.value.length },
+].filter(view => view.count))
+const selectedView = vueRef('')
+const workView = computed(() => views.value.find(view => view.key === selectedView.value)?.key ?? views.value[0]?.key)
+
 const canReadRuns = computed(() => permissions.value.has('fleet.ticket-job.read'))
 const canReadThreads = computed(() => permissions.value.has('thread.read'))
 const canAssign = computed(() => permissions.value.has('ticket.assign'))
@@ -273,32 +293,49 @@ onMounted(() => {
 const dispatchHref = computed(() => {
   const current = ticket.value
   if (!current || !canDispatch.value || !hasFleetRepo.value || !isLinkableTicket(current.status)) return null
+  if (ticketDeleted.value) return null
   return { path: `/${slug}/fleet/dispatch`, query: ticketDispatchQuery(current) }
 })
 
 const nextStep = computed(() => {
   const current = ticket.value
-  const step = ticketStep.value
-  if (!current || !step || !isLinkableTicket(current.status)) return null
+  let step = ticketStep.value
+  if (!current || !step || missingLinks.value || ticketDeleted.value) return null
+  if ('jobId' in step) {
+    if (!canViewJob.value) return null
+    return { hintKey: `fleet.tickets.hint.${step.kind}`, labelKey: `fleet.tickets.next.${step.kind}`, href: ticketNextStepHref(step, slug, current.ref) }
+  }
+  if (!isLinkableTicket(current.status)) return null
 
+  // Thread owners still confirm on the thread page. Readers can always inspect it.
+  if (step.kind === 'plan' && (!canDispatch.value || !permissions.value.has('thread.plan'))) {
+    step = { kind: 'openThread', threadId: step.threadId }
+  }
+  if (step.kind === 'implement' && step.threadId && (!canDispatch.value || !permissions.value.has('thread.run'))) {
+    step = { kind: 'openThread', threadId: step.threadId }
+  }
   const allowed = step.kind === 'writeSpec'
     ? canCreateThread.value
-    : step.kind === 'openThread' || (step.kind === 'implement' && step.threadId !== null)
+    : step.kind === 'openThread' || step.kind === 'plan' || (step.kind === 'implement' && step.threadId !== null)
       ? permissions.value.has('thread.read')
       : canDispatch.value && hasFleetRepo.value
   if (!allowed) return null
 
   return {
+    hintKey: `fleet.tickets.hint.${step.kind}`,
     labelKey: `fleet.tickets.next.${step.kind}`,
     href: ticketNextStepHref(step, slug, current.ref),
     ...(step.kind === 'review' ? { fixHref: ticketFixHref(step, slug) } : {}),
   }
 })
 
+function refreshWork() {
+  if (permissionsPending.value) return loadTicketStep([], { runs: false, threads: false })
+  return loadTicketStep(ticketLinks.value, { runs: canReadRuns.value, threads: canReadThreads.value })
+}
+
 onMounted(() => {
-  watch([ticketLinks, canReadRuns, canReadThreads, permissionsPending], () => {
-    if (!permissionsPending.value) void loadTicketStep(ticketLinks.value, { runs: canReadRuns.value, threads: canReadThreads.value })
-  }, { immediate: true })
+  watch([ticketLinks, canReadRuns, canReadThreads, permissionsPending], refreshWork, { immediate: true })
 })
 
 async function refetchAll() {
@@ -306,7 +343,6 @@ async function refetchAll() {
   // LoadingState, unmounting the properties rail mid-interaction.
   // R3-16: the caller's own transition or assignment shows in the feed even if the live stream lags.
   await Promise.all([reloadTicketSilently(), reloadLinksSilently(), reloadLabelsSilently(), reloadHistorySilently()])
-  await loadTicketStep(ticketLinks.value, { runs: canReadRuns.value, threads: canReadThreads.value })
 }
 
 async function onTransition() {
@@ -367,7 +403,48 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
           @update:edit-priority="editState.priority = $event"
           @update:edit-type="editState.type = $event"
         />
+        <div v-if="workFailed || missingLinks" class="flex flex-wrap items-center gap-2 text-sm" role="status">
+          {{ t('fleet.tickets.work.error') }}
+          <button type="button" class="text-link underline" :disabled="workLoading" @click="missingLinks ? reloadLinksSilently() : refreshWork()">{{ t('fleet.tickets.work.retry') }}</button>
+        </div>
+        <h2 v-if="views.length === 1 && views[0]" class="text-sm font-medium text-muted-foreground">
+          {{ t(`fleet.tickets.work.${views[0].key}`) }} ({{ views[0].count }})
+        </h2>
+        <div v-else-if="views.length > 1" class="flex flex-wrap gap-1 border-b" role="group" :aria-label="t('fleet.tickets.work.title')">
+          <button
+            v-for="view in views"
+            :key="view.key"
+            type="button"
+            class="inline-flex min-h-10 items-center gap-2 border-b-2 px-2 text-sm font-medium"
+            :class="workView === view.key ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'"
+            :aria-pressed="workView === view.key"
+            :data-testid="`ticket-view-${view.key}`"
+            @click="selectedView = view.key"
+          >
+            {{ t(`fleet.tickets.work.${view.key}`) }}
+            <span class="rounded bg-muted px-1.5 text-xs tabular-nums">{{ view.count }}</span>
+          </button>
+        </div>
+        <ul v-if="workView === 'threads'" class="max-h-64 divide-y overflow-y-auto rounded-lg border text-sm">
+          <li v-for="thread in threads" :key="thread.id">
+            <NuxtLink :to="`/${slug}/threads/${thread.id}`" class="flex flex-wrap items-center justify-between gap-2 px-3 py-3 hover:bg-muted">
+              <span class="break-all text-link">{{ thread.title || thread.id }}</span>
+              <span v-if="thread.status === 'ARCHIVED'" class="text-xs text-muted-foreground">{{ t('fleet.tickets.work.archived') }}</span>
+              <span v-else-if="thread.specPublished" class="text-xs text-muted-foreground">{{ t('fleet.tickets.work.published') }}</span>
+            </NuxtLink>
+          </li>
+        </ul>
+        <ul v-if="workView === 'changes'" class="max-h-64 divide-y overflow-y-auto rounded-lg border text-sm">
+          <li v-for="link in changes" :key="link.id" class="flex flex-wrap items-center justify-between gap-2 px-3 py-3">
+            <a :href="link.url" target="_blank" rel="noopener noreferrer" class="break-all text-link hover:underline">#{{ link.prNumber }} · {{ link.title || link.url }}</a>
+            <span v-if="link.prState" class="text-xs text-muted-foreground">{{ t(`tickets.pr.status.${link.prState}`) }}</span>
+          </li>
+        </ul>
         <TicketFleetRuns
+          :hidden="workView !== 'runs'"
+          :shared-runs="runs"
+          :can-view-job="canViewJob"
+          @refresh="refreshWork()"
           :project-slug="slug"
           :ticket-ref="ref"
           :ticket-id="ticket.id"
@@ -397,6 +474,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPageKeydown))
       <div class="min-w-0 space-y-3 lg:col-span-1 lg:col-start-3 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-[72px] lg:self-start">
         <TicketWatchButton :project-slug="slug" :ticket-ref="ref" />
         <TicketProperties
+          :has-work-action="!!nextStep && !editState.isEditing"
           :ticket="ticket"
           :project-slug="slug"
           :ticket-ref="ref"

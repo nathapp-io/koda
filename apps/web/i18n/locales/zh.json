@@ -840,12 +840,12 @@
       "syncedFromGithub": "同步自 GitHub #{issue}",
       "activity": "动态",
       "properties": "属性",
-      "nextStep": "下一步",
+      "nextStep": "工单状态",
       "rejectedHint": "此工单已被拒绝，无需进一步操作。",
       "closedHint": "此工单已关闭，无需进一步操作。",
       "noActionsHint": "你目前无法更改此工单的状态。",
       "nextHint": "基于当前状态",
-      "jumpToActions": "跳转到下一步和属性",
+      "jumpToActions": "跳转到状态和属性",
       "prHint": {
         "mergedVerify": "PR #{number} 已合并：确认修复后即可关闭工单。",
         "merged": "PR #{number} 已合并：请提交修复以供验证。",
@@ -3571,14 +3571,39 @@
         "openThread": "打开规格线程",
         "implement": "开始实现",
         "review": "审查 PR",
-        "fix": "修复 PR"
+        "fix": "修复 PR",
+        "progress": "查看进度",
+        "inspect": "检查运行",
+        "result": "查看结果",
+        "plan": "在线程中规划"
       },
       "viaFleet": "来自集群",
       "pr": "PR",
       "unlink": "取消关联",
       "unlinkTitle": "取消关联此集群任务？",
       "unlinkBody": "任务、其 PR 和工单历史都会保留。该任务将不再显示在此工单上，其集群 PR 链接也会从工单中移除。",
-      "unlinked": "已取消关联集群任务"
+      "unlinked": "已取消关联集群任务",
+      "hint": {
+        "progress": "工作正在进行中",
+        "inspect": "上次运行需要处理",
+        "result": "实现已完成",
+        "plan": "规格已发布，可以开始规划",
+        "writeSpec": "先明确范围和验收标准",
+        "openThread": "继续关联的讨论",
+        "implement": "计划已就绪，可以开始实现",
+        "review": "拉取请求可供审查",
+        "dispatch": "为此工单选择任务"
+      },
+      "work": {
+        "title": "工单工作",
+        "runs": "运行",
+        "threads": "近期线程",
+        "changes": "拉取请求",
+        "published": "规格已发布",
+        "archived": "已归档",
+        "error": "部分关联工作未能刷新。",
+        "retry": "重试"
+      }
     },
     "analytics": {
       "title": "集群分析",

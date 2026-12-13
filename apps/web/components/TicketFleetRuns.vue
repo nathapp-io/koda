@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useTicketNextStep } from '~/composables/useTicketNextStep'
 import { extractApiError } from '~/composables/useApi'
 import { apiPath } from '~/lib/api-path'
 import { createDebouncer } from '~/lib/debounce'
@@ -16,48 +17,42 @@ const props = defineProps<{
   ticketId: string
   ticketLinks: ReadonlyArray<{ url: string; prState?: string | null }>
   canWork: boolean
+  sharedRuns?: TicketFleetJobDto[]
+  canViewJob?: boolean
 }>()
-const emit = defineEmits<{ (e: 'changed'): void }>()
+const emit = defineEmits<{ (e: 'changed'): void; (e: 'refresh'): void }>()
 
 const { t, te } = useI18n()
 const { $api } = useApi()
 const toast = useAppToast()
 
 const LIVE_RELOAD_DEBOUNCE_MS = 300
-const runs = ref<TicketFleetJobDto[]>([])
+// A standalone card owns its reads. The ticket page supplies its permission-gated snapshot.
+const standalone = props.sharedRuns ? null : useTicketNextStep(props.projectSlug, props.ticketRef)
+const runs = computed(() => props.sharedRuns ?? standalone?.runs.value ?? [])
 const now = ref(new Date())
 const unlinkTarget = ref<TicketFleetJobDto | null>(null)
 const unlinking = ref(false)
 
-/** Only the newest load may write: loads overlap (mount, live reload, after unlink). */
-let latestLoadId = 0
+watch(runs, () => { now.value = new Date() })
 
-/** P4: secondary content. A failed load keeps what is on screen; the next live event or resync retries. */
 async function load(): Promise<void> {
-  const loadId = ++latestLoadId
-  try {
-    const rows = await $api.get<TicketFleetJobDto[]>(apiPath`/projects/${props.projectSlug}/tickets/${props.ticketRef}/fleet-jobs`)
-    if (loadId !== latestLoadId) return
-    runs.value = rows
-    now.value = new Date()
-  }
-  catch {
-    // Keep the last list.
-  }
+  if (standalone) await standalone.load(props.ticketLinks, { runs: true, threads: false })
+  else emit('refresh')
 }
 
 const liveReload = createDebouncer(() => { void load() }, LIVE_RELOAD_DEBOUNCE_MS)
-onMounted(load)
+onMounted(() => { if (standalone) void load() })
 onBeforeUnmount(() => liveReload.cancel())
 
 useProjectEvents(props.projectSlug, {
   onEvent: (event) => {
-    if (event.ticketId === props.ticketId) liveReload.trigger()
+    if (standalone && event.ticketId === props.ticketId) liveReload.trigger()
   },
   onFleetJob: (event) => {
     if (affectsRuns(event, runs.value.map(r => r.id))) liveReload.trigger()
   },
-  onResync: () => liveReload.trigger(),
+  onResync: () => { if (standalone) liveReload.trigger() },
 })
 
 const rows = computed(() => runs.value.map(run => ({
@@ -81,27 +76,29 @@ async function confirmUnlink(): Promise<void> {
     await $api.delete(apiPath`/projects/${props.projectSlug}/tickets/${props.ticketRef}/fleet-jobs/${target.id}`)
     toast.success(t('fleet.tickets.unlinked'))
     emit('changed')
+    if (standalone) await load()
   }
   catch (err: unknown) {
     toast.error(extractApiError(err))
+    await load()
   }
   finally {
     unlinking.value = false
     unlinkTarget.value = null
-    await load()
   }
 }
 </script>
 
 <template>
   <section v-if="runs.length > 0" class="overflow-hidden rounded-lg border bg-card" :aria-label="t('fleet.tickets.title')" data-testid="ticket-fleet-runs">
-    <h2 class="border-b px-3.5 py-2.5 text-xs font-medium text-muted-foreground">{{ t('fleet.tickets.title') }}</h2>
-    <ul class="divide-y">
+    <h2 :class="sharedRuns ? 'sr-only' : 'border-b px-3.5 py-2.5 text-xs font-medium text-muted-foreground'">{{ t('fleet.tickets.title') }}</h2>
+    <ul class="max-h-80 divide-y overflow-y-auto">
       <li v-for="row in rows" :key="row.run.id" class="flex flex-col gap-1.5 px-3.5 py-3 text-sm" data-testid="ticket-fleet-run" :data-job="row.run.id">
         <div class="flex flex-wrap items-center gap-2">
           <Badge variant="outline" data-testid="ticket-fleet-run-command">{{ codeLabel(t, te, 'fleet.command', row.run.command) }}</Badge>
           <FleetJobStateBadge :state="row.run.state" />
-          <NuxtLink :to="`/${projectSlug}/fleet/jobs/${row.run.id}`" class="min-w-0 truncate font-medium text-link underline-offset-4 hover:underline" data-testid="ticket-fleet-run-link">{{ row.run.feature }}</NuxtLink>
+          <NuxtLink v-if="canViewJob || !sharedRuns" :to="`/${projectSlug}/fleet/jobs/${row.run.id}`" class="min-w-0 truncate font-medium text-link underline-offset-4 hover:underline" data-testid="ticket-fleet-run-link">{{ row.run.feature }}</NuxtLink>
+          <span v-else class="min-w-0 truncate font-medium">{{ row.run.feature }}</span>
           <span class="ml-auto text-xs text-muted-foreground"><FleetAge :iso="row.at" :now="now" mode="ago" /></span>
         </div>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
