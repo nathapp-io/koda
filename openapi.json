@@ -8598,6 +8598,33 @@
             }
           },
           {
+            "name": "group",
+            "required": false,
+            "in": "query",
+            "description": "Active jobs or jobs with failures, escalations or pending fleet approvals",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "attention"
+              ]
+            }
+          },
+          {
+            "name": "linked",
+            "required": false,
+            "in": "query",
+            "description": "Jobs linked to a schedule, thread or ticket",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "schedule",
+                "thread",
+                "ticket"
+              ]
+            }
+          },
+          {
             "name": "state",
             "required": false,
             "in": "query",
@@ -24787,6 +24814,10 @@
             "items": {
               "$ref": "#/components/schemas/FleetJobTicketDto"
             }
+          },
+          "ticketCount": {
+            "type": "number",
+            "description": "Number of linked tickets on run history rows"
           },
           "configEdit": {
             "nullable": true,

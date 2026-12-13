@@ -97,6 +97,20 @@ test.describe('Fleet runs on tickets (scripted runner)', () => {
     await expect(page.getByRole('link', { name: /^#\d+ ·/ })).toHaveAttribute('href', prUrl);
     await page.getByTestId('ticket-view-runs').click();
     await expect(run).toBeVisible();
+
+    await page.goto(`/${SLUG}/fleet`);
+    await waitForHydration(page);
+    await page.getByTestId('fleet-filter-chip-COMPLETED').click();
+    await page.getByText('More filters', { exact: true }).click();
+    await page.getByTestId('fleet-linked').selectOption('ticket');
+    await page.getByTestId(`inspect-${jobId}`).click();
+    await expect(page.getByTestId(`fleet-job-row-${jobId}`).getByTestId('run-ticket-count')).toContainText('2');
+    const inspector = page.getByTestId('run-inspector');
+    await expect(inspector.getByText(a.ref, { exact: false })).toHaveAttribute('href', `/${SLUG}/tickets/${a.ref}`);
+    await expect(inspector.getByText('Review PR')).toHaveAttribute('href', /command=REVIEW.*prNumber=41/);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.getByTestId('fleet-clear').click();
+    await expect(inspector).toHaveCount(0);
   });
 
   test('a job fails live on an open ticket page with its reason and comment; Unlink removes it', async ({ page }) => {
@@ -131,6 +145,17 @@ test.describe('Fleet runs on tickets (scripted runner)', () => {
     expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload)).toBe(true);
 
     await expect(page.getByTestId('ticket-primary-action')).toHaveText('Inspect run');
+    await page.goto(`/${SLUG}/fleet`);
+    await waitForHydration(page);
+    await page.getByTestId('fleet-filter-chip-attention').click();
+    await page.getByTestId(`inspect-${jobId}`).click();
+    await expect(page.getByTestId('run-inspector')).toContainText(`acceptance failed ${suffix}`);
+    await page.getByTestId('run-retry').click();
+    await expect(page.getByTestId('run-confirm')).toBeVisible();
+    await page.getByText('Go back', { exact: true }).click();
+    await expect(page.getByTestId('run-confirm')).toHaveCount(0);
+    await page.goto(`/${SLUG}/tickets/${t.ref}`);
+    await waitForHydration(page);
     await run.getByTestId('ticket-fleet-run-unlink').click();
     await page.getByTestId('ticket-fleet-run-unlink-confirm').click();
     await expect(page.getByTestId('ticket-fleet-runs')).toHaveCount(0, { timeout: 10_000 });

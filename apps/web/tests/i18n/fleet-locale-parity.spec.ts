@@ -151,7 +151,7 @@ describe('Fleet locale parity (en and zh)', () => {
   })
 
   test('nav has the project fleet jobs link (slice 4c)', () => {
-    expect(at(en, 'nav.fleetJobs')).toBe('Fleet jobs')
+    expect(at(en, 'nav.fleetJobs')).toBe(at(en, 'fleet.jobs.title'))
     expect(at(zh, 'nav.fleetJobs')).toBeTruthy()
   })
 

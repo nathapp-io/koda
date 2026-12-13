@@ -126,6 +126,8 @@ export class FleetJobDto {
   @ApiProperty({ description: 'Schedule ticks absorbed into this job while it sat queued (S1b §3.2)' }) declare coalescedCount: number;
   @ApiPropertyOptional({ type: [FleetJobTicketDto], nullable: true, description: 'Linked tickets (fleet C9 §2.2). Null on list pages (D460).' })
   declare tickets: FleetJobTicketDto[] | null;
+  @ApiPropertyOptional({ type: Number, description: 'Number of linked tickets on run history rows' })
+  declare ticketCount?: number;
   @ApiPropertyOptional({ type: FleetJobConfigEditDto, nullable: true, description: 'Config job edit summary (fleet S3 §4.3). Null for nax jobs and on list pages.' })
   declare configEdit: FleetJobConfigEditDto | null;
   @ApiPropertyOptional({ type: JobRuleOverrideSummaryDto, nullable: true, description: 'The summary of the repo rule override this job was assigned (US-008). Null when the job was assigned without one.' })
@@ -158,7 +160,7 @@ export class FleetJobDto {
 
   /** D149, D433: a list page leaves the story list and post-run stages out; `GET :id` carries them. */
   static summary(r: FleetJobRecord, pendingApprovals = 0): FleetJobDto {
-    return Object.assign(FleetJobDto.from(r, pendingApprovals), { reviewDecisions: null, stories: null, storiesTruncated: false, postRun: null, workflow: null });
+    return Object.assign(FleetJobDto.from(r, pendingApprovals), { ticketCount: r.ticketCount, reviewDecisions: null, stories: null, storiesTruncated: false, postRun: null, workflow: null });
   }
 }
 

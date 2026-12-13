@@ -102,8 +102,8 @@ export class FleetJobsController {
   @ApiResponse({ status: 200, description: 'Page of FleetJobDto' })
   @ApiResponse({ status: 403, description: 'fleet.job.read is missing' })
   async list(@Query() rawQuery: ListFleetJobsQuery, @CurrentProject() ctx: ProjectContext) {
-    const { current, size, state, repoId, runnerId, requestedById, feature, scheduleId } = parseQuery(ListFleetJobsQuery, rawQuery);
-    return JsonResponse.Ok(toPageResult(await this.jobs.list({ projectId: ctx.project.id, state, repoId, runnerId, requestedById, feature, scheduleId }, { current, size })));
+    const { current, size, state, repoId, runnerId, requestedById, feature, scheduleId, group, linked } = parseQuery(ListFleetJobsQuery, rawQuery);
+    return JsonResponse.Ok(toPageResult(await this.jobs.list({ projectId: ctx.project.id, state, repoId, runnerId, requestedById, feature, scheduleId, group, linked }, { current, size })));
   }
 
   @Get(':id')
