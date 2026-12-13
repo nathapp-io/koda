@@ -48,7 +48,7 @@ export function buildDispatchSchema(t: Translate) {
       const issue = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message: t(message) })
       if (!FEATURE_RE.test(v.feature) || v.feature.includes('..')) issue('feature', 'fleet.dispatch.validation.feature')
       if (v.ref !== undefined && v.ref.length > 255) issue('ref', 'fleet.dispatch.validation.ref')
-      if (v.planFrom !== undefined && v.planFrom.length > 512) issue('planFrom', 'fleet.dispatch.validation.planFrom')
+      if (v.command === 'PLAN' && v.planFrom !== undefined && v.planFrom.length > 512) issue('planFrom', 'fleet.dispatch.validation.planFrom')
       if (v.ticketRefs.length > MAX_DISPATCH_TICKETS || !v.ticketRefs.every(ref => TICKET_REF_RE.test(ref))) {
         issue('ticketRefs', 'fleet.dispatch.validation.tickets')
       }

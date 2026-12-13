@@ -59,7 +59,7 @@ function harness(over: Partial<Api> = {}) {
   return { api, toasts, flush }
 }
 
-function mountDialog(props: Record<string, unknown>, api: Api, toasts: ReturnType<typeof toastRecorder>) {
+function mountDialog(props: Record<string, unknown>, api: Api, toasts: ReturnType<typeof toastRecorder>, navigateTo = jest.fn()) {
   return mountSfc(dialog, {
     components: { ...uiStubs, FormField: formFieldStub },
     props: { slug: 'koda', repoOptions: [{ value: 'r1', label: 'acme/app' }], runnerOptions: [{ value: 'run1', label: 'mac-1' }], ...props },
@@ -69,6 +69,7 @@ function mountDialog(props: Record<string, unknown>, api: Api, toasts: ReturnTyp
       onMounted: Vue.onMounted,
       onBeforeUnmount: Vue.onBeforeUnmount,
       useI18n: () => enI18n(),
+      navigateTo,
       useAppToast: () => toasts,
       useApi: () => ({ $api: api }),
     },
@@ -369,4 +370,18 @@ describe('FleetScheduleEditDialog cron presets and timezone select (R3-22)', () 
     expect(app.one('[data-testid="fleet-schedule-timezone-custom"]')).toBeDefined()
     app.unmount()
   })
+})
+
+test('a pending schedule update links to the approval and never reports a saved schedule', async () => {
+  const { api, toasts, flush } = harness()
+  api.patch = jest.fn(async () => ({ id: 'req-1', status: 'pending', permissionKey: 'fleet.schedule.update' }))
+  const navigate = jest.fn()
+  const app = mountDialog({ open: true, schedule: schedule() }, api, toasts, navigate)
+  await flush()
+  await submit(app)
+  await flush()
+  expect(navigate).toHaveBeenCalledWith('/koda/approvals?id=req-1')
+  expect(app.emitted('saved')).toEqual([])
+  expect(toasts.successes).toEqual(['Schedule pending approval (req-1)'])
+  app.unmount()
 })

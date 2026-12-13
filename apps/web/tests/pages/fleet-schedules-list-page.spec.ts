@@ -66,7 +66,7 @@ function mountList(rows: ScheduleDto[], role: Keys, get?: jest.Mock, repos: Arra
       useFleetDispatchOptions: () => ({
         repos: ref(repos), runners: ref([]),
         repoName: (id: string) => (id === 'r1' ? 'acme/app' : id), runnerName: (id: string | null) => id,
-        profileOptions: ref([]), labelOptions: ref([]), load: async () => undefined,
+        profileOptions: ref([]), profileDescriptions: ref({}), labelOptions: ref([]), load: async () => undefined,
       }),
       useProjectMemberNames: () => ({ load: async () => undefined, nameOf: (id: string) => (id === 'owner' ? 'Olive' : null) }),
       useProjectEvents: () => undefined,

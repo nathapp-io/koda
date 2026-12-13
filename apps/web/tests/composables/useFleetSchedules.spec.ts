@@ -26,6 +26,15 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 describe('useFleetSchedules', () => {
   beforeEach(() => { (globalThis as Record<string, unknown>).useApi = undefined })
 
+  test('a pending create is returned without adding a phantom schedule', async () => {
+    const request = { id: 'req', status: 'pending', permissionKey: 'fleet.schedule.create' }
+    withApi({ post: jest.fn(async () => request) })
+    const { useFleetSchedules } = await import(composablePath)
+    const api = useFleetSchedules('koda')
+    expect(await api.create({ name: 'new', repoId: 'r1', feature: 'f', cron: '0 9 * * *', timezone: 'UTC', maxCostUsd: 1, noProgressLimit: 3 })).toEqual(request)
+    expect(api.schedules.value).toEqual([])
+  })
+
   test('paths encode the slug and the id', async () => {
     const { scheduleRoot, scheduleItem } = await import(composablePath)
     expect(scheduleRoot('a b')).toBe('/projects/a%20b/fleet/schedules')

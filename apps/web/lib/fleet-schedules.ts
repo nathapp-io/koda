@@ -172,12 +172,17 @@ export function buildScheduleSchema(t: TranslateNamed, mode: ScheduleFormMode) {
 export const placementOf = (s: Pick<ScheduleDto, 'pinnedRunnerId' | 'selectorLabels'>): PlacementMode =>
   s.pinnedRunnerId ? 'pin' : s.selectorLabels.length > 0 ? 'labels' : 'auto'
 
-export function initialScheduleValues(s: ScheduleDto | null, timezone: string): ScheduleFormValues {
+// A recurring implementation has its own identity and timing. Only copy fields common to
+// both request types and clone the lists so cancelling the dialog leaves dispatch unchanged.
+export type ScheduleSeed = Omit<ScheduleFormValues, 'name' | 'cron' | 'timezone' | 'noProgressLimit'>
+
+export function initialScheduleValues(s: ScheduleDto | null, timezone: string, seed?: ScheduleSeed): ScheduleFormValues {
   if (s === null) {
     return {
       name: '', repoId: '', feature: '', cron: '', timezone, ref: '', profiles: [], maxCostUsd: DEFAULT_MAX_COST,
       placement: 'auto', selectorLabels: [], pinnedRunnerId: '', noProgressLimit: String(DEFAULT_NO_PROGRESS_LIMIT),
       bashMode: 'raw', approvalTimeoutMinutes: minutesText(DEFAULT_APPROVAL_TIMEOUT_SEC),
+      ...(seed && { ...seed, profiles: [...seed.profiles], selectorLabels: [...seed.selectorLabels] }),
     }
   }
   return {

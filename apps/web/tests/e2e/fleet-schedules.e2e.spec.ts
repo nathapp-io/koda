@@ -29,6 +29,43 @@ test.describe('Fleet schedules (scripted runner)', () => {
     await deleteSchedules(token, SLUG);
   });
 
+  test('mobile dispatch opens a separate recurring draft and only creates a schedule', async ({ page }) => {
+    await webLogin(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/${SLUG}/fleet/dispatch`);
+    await waitForHydration(page);
+    const jobs: string[] = [];
+    page.on('request', req => {
+      if (req.method() === 'POST' && req.url().endsWith('/fleet/jobs')) jobs.push(req.url());
+    });
+    await page.getByTestId('dispatch-command').selectOption('PLAN');
+    await expect(page.getByTestId('dispatch-schedule')).toHaveCount(0);
+    await page.getByTestId('dispatch-command').selectOption('RUN');
+    await page.getByTestId('dispatch-repo').selectOption({ label: 'acme/e2e-app' });
+    const recurring = `recurring-${suffix}`;
+    await page.getByTestId('dispatch-feature').fill(recurring);
+    await page.getByTestId('dispatch-max-cost').fill('4');
+    await expect(page.getByTestId('dispatch-advanced')).toHaveAttribute('aria-expanded', 'false');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.getByTestId('dispatch-schedule').click();
+    await expect(page.getByTestId('fleet-schedule-feature')).toHaveValue(recurring);
+    await page.getByTestId('fleet-schedule-feature').fill('unsaved');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('dispatch-feature')).toHaveValue(recurring);
+    await page.getByTestId('dispatch-schedule').click();
+    await expect(page.getByTestId('fleet-schedule-max-cost')).toHaveValue('4');
+    await page.getByTestId('fleet-schedule-name').fill(recurring);
+    await page.getByTestId('fleet-schedule-cron').fill('0 3 1 1 *');
+    await page.getByTestId('fleet-schedule-timezone').selectOption('UTC');
+    const request = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/fleet/schedules'));
+    await page.getByTestId('fleet-schedule-submit').click();
+    expect((await request).postDataJSON()).toMatchObject({ feature: recurring, maxCostUsd: 4, timezone: 'UTC' });
+    await page.waitForURL(`**/${SLUG}/fleet/schedules`);
+    await expect(page.locator('[data-testid^="fleet-schedule-row-"]').filter({ hasText: recurring })).toHaveCount(1);
+    expect(jobs).toEqual([]);
+    await deleteSchedules(token, SLUG);
+  });
+
   test('create in the web, fire, the run completes, the schedule disables itself as completed', async ({ page }) => {
     test.setTimeout(120_000);
     await webLogin(page);

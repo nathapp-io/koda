@@ -1,3 +1,4 @@
+import { pendingApproval, type ApprovalRequestSummary } from '~/lib/approval-requests'
 import { ref } from 'vue'
 import { apiPath } from '~/lib/api-path'
 import { sortSchedules } from '~/lib/fleet-schedules'
@@ -44,9 +45,18 @@ export function useFleetSchedules(slug: string) {
     return saved
   }
 
-  const create = (body: NewScheduleBody): Promise<ScheduleDto> => applied($api.post<ScheduleDto>(scheduleRoot(slug), { ...body }))
-  const update = (id: string, patch: SchedulePatchBody): Promise<ScheduleDto> =>
-    applied($api.patch<ScheduleDto>(scheduleItem(slug, id), { ...patch }))
+  // Gated writes may return a pending request. It has its own ID and must never enter the list.
+  async function save(request: Promise<ScheduleDto | ApprovalRequestSummary>, key: string) {
+    const answer = await request
+    if (pendingApproval(answer, key)) return answer
+    apply(answer)
+    return answer
+  }
+
+  const create = (body: NewScheduleBody) =>
+    save($api.post<ScheduleDto | ApprovalRequestSummary>(scheduleRoot(slug), { ...body }), 'fleet.schedule.create')
+  const update = (id: string, patch: SchedulePatchBody) =>
+    save($api.patch<ScheduleDto | ApprovalRequestSummary>(scheduleItem(slug, id), { ...patch }), 'fleet.schedule.update')
   const enable = (id: string): Promise<ScheduleDto> => applied($api.post<ScheduleDto>(`${scheduleItem(slug, id)}/enable`))
   const disable = (id: string): Promise<ScheduleDto> => applied($api.post<ScheduleDto>(`${scheduleItem(slug, id)}/disable`))
 

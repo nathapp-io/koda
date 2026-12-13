@@ -8,7 +8,7 @@ import { projectPermissionsStub } from '../helpers/permission-nav'
 const page = webFile('pages', '[project]', 'fleet', 'dispatch.vue')
 const defaultsSpecifier = '~/composables/useProjectDispatchDefaults'
 
-function mountProfiles(options: { recommended?: string[]; query?: Record<string, unknown>; descriptions?: Record<string, string> } = {}) {
+function mountProfiles(options: { pending?: Promise<void>; recommended?: string[]; query?: Record<string, unknown>; descriptions?: Record<string, string> } = {}) {
   const fields: Record<string, ReturnType<typeof useField>> = {}
   let defaultsLoadCalls = 0
   const tokenInput = {
@@ -43,7 +43,7 @@ function mountProfiles(options: { recommended?: string[]; query?: Record<string,
       '~/components/fleet/TicketPicker.vue': { props: ['testId'], render(this: { testId: string }) { return Vue.h('x-ticket-picker', { 'data-testid': this.testId }) } },
       '~/components/fleet/DispatchSpecPicker.vue': { render: () => null },
       '~/composables/useDispatchSpecs': { useDispatchSpecs: () => ({ files: Vue.ref([]), status: Vue.ref('idle'), truncated: Vue.ref(false), load: async () => undefined, reset: () => undefined }) },
-      [defaultsSpecifier]: { useProjectDispatchDefaults: () => ({ recommendedProfiles: Vue.ref(options.recommended ?? []), load: async () => { defaultsLoadCalls += 1 } }) },
+      [defaultsSpecifier]: { useProjectDispatchDefaults: () => ({ recommendedProfiles: Vue.ref(options.recommended ?? []), load: async () => { defaultsLoadCalls += 1; if (options.pending) await options.pending } }) },
     },
     globals: {
       useRoute: () => ({ params: { project: 'web' }, query: options.query ?? {} }),
@@ -122,4 +122,18 @@ describe('dispatch profile chain', () => {
     expect(app.one('[data-testid="dispatch-profiles"]')?.props['data-descriptions']).toBe('{"native":"Native Opus"}')
     app.unmount()
   })
+})
+
+test('a late recommendation respects an explicitly emptied profile chain', async () => {
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  const { app, fields } = mountProfiles({ recommended: ['native'], pending })
+  await Vue.nextTick()
+  fields.profiles.value.value = ['codex']
+  fields.profiles.value.value = []
+  finish()
+  await pending
+  await Vue.nextTick()
+  expect(fields.profiles.value.value).toEqual([])
+  app.unmount()
 })

@@ -69,6 +69,48 @@ describe('dispatch spec picker wiring', () => {
     expect(specApi.reset).toHaveBeenCalled()
     app.unmount()
   })
+  test.each(['repoId', 'ref'])('clears the old spec on %s change while retaining a manual feature', async field => {
+    const app = mount()
+    await Vue.nextTick(); await Vue.nextTick()
+    fields.feature.value.value = 'manual'
+    fields.planFrom.value.value = 'old/spec.md'
+    await Vue.nextTick()
+    fields[field].value.value = 'changed'
+    await Vue.nextTick()
+    expect(fields.planFrom.value.value).toBe('')
+    expect(fields.feature.value.value).toBe('manual')
+    app.unmount()
+  })
+
+  test('changing specs replaces a generated feature, and clearing the repo drops the suggestion', async () => {
+    const app = mount()
+    await Vue.nextTick(); await Vue.nextTick()
+    const pick = app.one('[data-testid="dispatch-plan-from"]')?.props.onPick as (entry: unknown) => void
+    pick(specEntry)
+    await Vue.nextTick()
+    pick({ feature: 'logout', path: '.nax/features/logout/spec.md' })
+    await Vue.nextTick()
+    expect(fields.feature.value.value).toBe('logout')
+    fields.repoId.value.value = ''
+    await Vue.nextTick()
+    expect(fields.feature.value.value).toBe('')
+    app.unmount()
+  })
+
+  test('manual feature paths suggest a name until the user supplies their own', async () => {
+    const app = mount()
+    await Vue.nextTick(); await Vue.nextTick()
+    const setPath = app.one('[data-testid="dispatch-plan-from"]')?.props.onUpdateModelValue as (value: string) => void
+    setPath('.nax/features/reports/spec.md')
+    await Vue.nextTick()
+    expect(fields.feature.value.value).toBe('reports')
+    fields.feature.value.value = 'manually-edited'
+    setPath('.nax/features/analytics/spec.md')
+    await Vue.nextTick()
+    expect(fields.feature.value.value).toBe('manually-edited')
+    app.unmount()
+  })
+
   test('AC-4: RUN does not load specs', async () => {
     const app = mount('RUN'); await Vue.nextTick(); jest.advanceTimersByTime(600)
     expect(specApi.load).not.toHaveBeenCalled(); app.unmount()

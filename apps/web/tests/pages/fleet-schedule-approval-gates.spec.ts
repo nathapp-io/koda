@@ -222,7 +222,7 @@ function mountSchedulesIndex(over: SchedulesIndexOver): Mounted {
       useProjectEvents: () => undefined,
       useVisiblePolling: (pageTask: () => Promise<void>) => { (polling.capture as (t: () => Promise<void>) => void)(pageTask); return polling },
       useFleetDispatchOptions: () => ({
-        repos: ref([]), runners: ref([]), profileOptions: ref([]), labelOptions: ref([]),
+        repos: ref([]), runners: ref([]), profileOptions: ref([]), profileDescriptions: ref({}), labelOptions: ref([]),
         repoName: (id: string) => id, runnerName: (id: string | null) => id, load: jest.fn(async () => undefined),
       }),
       useProjectMemberNames: () => ({ load: jest.fn(async () => undefined), nameOf: () => null }),
@@ -339,7 +339,7 @@ function mountScheduleDetail(project: readonly string[], row: ScheduleDto, repos
       useVisiblePolling: (pageTask: () => Promise<void>) => { (polling.capture as (t: () => Promise<void>) => void)(pageTask); return polling },
       useFleetJobs: () => ({ jobs: ref([]), hasNext: ref(false), load: jest.fn(async () => true) }),
       useFleetDispatchOptions: () => ({
-        repos: ref(repos), runners: ref([]), profileOptions: ref([]), labelOptions: ref([]),
+        repos: ref(repos), runners: ref([]), profileOptions: ref([]), profileDescriptions: ref({}), labelOptions: ref([]),
         repoName: (id: string) => id, runnerName: (id: string | null) => id, load: jest.fn(async () => undefined),
       }),
       useProjectMemberNames: () => ({ load: jest.fn(async () => undefined), nameOf: () => null }),

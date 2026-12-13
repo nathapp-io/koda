@@ -89,20 +89,13 @@
           </FormItem>
         </FormField>
 
-        <FormField name="profiles">
-          <FormItem>
-            <FormLabel>{{ t('fleet.schedules.form.profiles') }}</FormLabel>
-            <FleetTokenListInput
-              :model-value="formValues.profiles ?? []"
-              :suggestions="profileSuggestions"
-              :placeholder="t('fleet.schedules.form.profilePlaceholder')"
-              test-id="fleet-schedule-profiles"
-              group-by-prefix
-              @update:model-value="setFieldValue('profiles', $event)"
-            />
-            <FormMessage />
-          </FormItem>
-        </FormField>
+        <WorkProfiles
+          schedule
+          :model-value="formValues.profiles ?? []"
+          :suggestions="profileSuggestions"
+          :descriptions="profileDescriptions"
+          @update:model-value="setFieldValue('profiles', $event)"
+        />
 
         <div class="grid gap-4 sm:grid-cols-2">
           <FormField v-slot="{ componentField }" name="maxCostUsd">
@@ -193,6 +186,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { extractApiError } from '~/composables/useApi'
+import { inboxHref } from '~/lib/approval-requests'
 import { useFleetSchedules } from '~/composables/useFleetSchedules'
 import { useSchedulePreview } from '~/composables/useSchedulePreview'
 import { BASH_MODES } from '~/lib/fleet-bash-mode'
@@ -201,6 +195,8 @@ import {
   timeZoneOptions, toCreateScheduleBody, toSchedulePatchBody,
 } from '~/lib/fleet-schedules'
 import type { ScheduleDto } from '~/lib/fleet-types'
+import WorkProfiles from './WorkProfiles.vue'
+import type { ScheduleSeed } from '~/lib/fleet-schedules'
 import FleetTokenListInput from '~/components/fleet/FleetTokenListInput.vue'
 
 const props = withDefaults(defineProps<{
@@ -210,6 +206,8 @@ const props = withDefaults(defineProps<{
   schedule: ScheduleDto | null
   repoOptions?: Array<{ value: string; label: string }>
   runnerOptions?: Array<{ value: string; label: string }>
+  seed?: ScheduleSeed
+  profileDescriptions?: Record<string, string>
   profileSuggestions?: string[]
   labelSuggestions?: string[]
 }>(), { repoOptions: () => [], runnerOptions: () => [], profileSuggestions: () => [], labelSuggestions: () => [] })
@@ -234,7 +232,7 @@ const zones = timeZoneOptions()
 const browserZone = browserTimeZone()
 const placementOptions = computed(() => PLACEMENT_MODES.map((mode) => ({ value: mode, label: t(`fleet.schedules.form.placementMode.${mode}`) })))
 const bashOptions = computed(() => BASH_MODES.map((mode) => ({ value: mode, label: t(`fleet.bash.mode.${mode}`) })))
-const initialValues = () => initialScheduleValues(props.schedule, browserTimeZone())
+const initialValues = () => initialScheduleValues(props.schedule, browserTimeZone(), props.seed)
 
 // D218: values under v-if stay put when their input unmounts; the body mappers read only the chosen placement.
 const { handleSubmit, isSubmitting, resetForm, values: formValues, setFieldValue } = useForm({
@@ -336,6 +334,12 @@ const onSubmit = handleSubmit(async (values) => {
     const saved = props.schedule
       ? await update(props.schedule.id, toSchedulePatchBody(values))
       : await create(toCreateScheduleBody(values))
+    if ('permissionKey' in saved) {
+      toast.success(t('fleet.dispatch.scheduleApproval', { id: saved.id }))
+      emit('update:open', false)
+      await navigateTo(inboxHref(props.slug, saved.id))
+      return
+    }
     toast.success(t(props.schedule ? 'fleet.schedules.toast.updated' : 'fleet.schedules.toast.created'))
     emit('saved', saved)
     emit('update:open', false)
