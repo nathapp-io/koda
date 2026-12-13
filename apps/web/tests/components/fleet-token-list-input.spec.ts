@@ -5,10 +5,10 @@ import { enI18n, uiStubs } from '../helpers/fleet-harness'
 
 const component = webFile('components', 'fleet', 'FleetTokenListInput.vue')
 
-function mount(suggestions: string[], groupByPrefix = false) {
+function mount(suggestions: string[], groupByPrefix = false, extra: Record<string, unknown> = {}) {
   return mountSfc(component, {
     components: uiStubs,
-    props: { modelValue: [], suggestions, testId: 'profiles', groupByPrefix },
+    props: { modelValue: [], suggestions, testId: 'profiles', groupByPrefix, ...extra },
     globals: { ref, useI18n: () => enI18n() },
   })
 }
@@ -46,6 +46,60 @@ describe('FleetTokenListInput suggestions', () => {
     expect(String(region[0].props.class)).toContain('max-h-')
     expect(String(region[0].props.class)).toContain('overflow-y-auto')
     app.unmount()
+  })
+
+  test('renders descriptions in flat suggestions and as chosen chip titles', () => {
+    const app = mount(['native'], false, { descriptions: { native: 'Native Opus' }, modelValue: ['native'] })
+    expect(app.find('[data-testid="profiles-item"]')[0].props.title).toBe('Native Opus')
+    app.unmount()
+    const suggestionsApp = mount(['native'], false, { descriptions: { native: 'Native Opus' } })
+    expect(suggestionsApp.textOf(suggestions(suggestionsApp)[0])).toContain('Native Opus')
+    suggestionsApp.unmount()
+  })
+
+  test('renders descriptions in grouped suggestions', () => {
+    const app = mount(['native-a', 'native-b'], true, { descriptions: { 'native-a': 'Alpha' } })
+    const button = suggestions(app).find(item => app.textOf(item).includes('native-a'))
+    expect(app.textOf(button)).toContain('Alpha')
+    app.unmount()
+  })
+
+  test('collapsible suggestions start hidden and toggle on demand', async () => {
+    const app = mount(['a', 'b', 'c'], false, { collapsible: true })
+    expect(app.find('[data-testid="profiles-suggestions"]')).toHaveLength(0)
+    const toggle = app.find('[data-testid="profiles-show-all"]')[0]
+    expect(app.textOf(toggle)).toContain('Show all profiles (3)')
+    ;(toggle.props.onClick as () => void)()
+    await Promise.resolve()
+    expect(app.find('[data-testid="profiles-suggestions"]')).toHaveLength(1)
+    ;(app.find('[data-testid="profiles-show-all"]')[0].props.onClick as () => void)()
+    await Promise.resolve()
+    expect(app.find('[data-testid="profiles-suggestions"]')).toHaveLength(0)
+    app.unmount()
+  })
+
+  test('collapsible suggestions filter while typing and hide toggle without unused suggestions', async () => {
+    const app = mount(['native-a', 'codex'], false, { collapsible: true })
+    ;(app.find('[data-testid="profiles-input"]')[0].props['onUpdate:modelValue'] as (value: string) => void)('nat')
+    await Promise.resolve()
+    expect(suggestions(app).map(button => app.textOf(button))).toEqual(['+ native-a'])
+    expect(app.find('[data-testid="profiles-show-all"]')).toHaveLength(0)
+    app.unmount()
+    const empty = mount(['native'], false, { collapsible: true, modelValue: ['native'] })
+    expect(empty.find('[data-testid="profiles-show-all"]')).toHaveLength(0)
+    empty.unmount()
+  })
+
+  test('keeps suggestions visible by default and disables all controls when requested', () => {
+    const ordinary = mount(['native'])
+    expect(ordinary.find('[data-testid="profiles-suggestions"]')).toHaveLength(1)
+    ordinary.unmount()
+    const disabled = mount(['native'], false, { disabled: true, modelValue: ['chosen'], collapsible: true })
+    expect(disabled.find('[data-testid="profiles-input"]')[0].props.disabled).toBe(true)
+    expect(disabled.find('[data-testid="profiles-add"]')[0].props.disabled).toBe(true)
+    expect(disabled.find('[data-testid="profiles-show-all"]')[0].props.disabled).toBe(true)
+    expect(disabled.find('[aria-label="Remove chosen"]')[0].props.disabled).toBe(true)
+    disabled.unmount()
   })
 
   test('keeps suggestions flat unless grouping is opted in', () => {

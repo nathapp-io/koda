@@ -108,6 +108,8 @@ export interface FleetRunnerSummary {
   enabled: boolean
   online: boolean
   profiles: string[]
+  /** Optional for older API responses. */
+  profileDescriptions?: Record<string, string>
   threadBackends: RunnerThreadBackends
   /** Fleet S5b: the runner hosts PROJECT threads with no checkout. */
   projectThreads: boolean

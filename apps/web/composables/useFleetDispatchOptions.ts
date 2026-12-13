@@ -34,6 +34,15 @@ export function useFleetDispatchOptions(slug: string) {
 
   /** Machine profiles any runner reports; repo-provided names are typed in (S1 spec §2.1). */
   const profileOptions = computed(() => sortedUnion(runners.value.map(r => r.profiles)))
+  const profileDescriptions = computed(() => {
+    const descriptions: Record<string, string> = {}
+    for (const runner of runners.value) {
+      for (const [name, description] of Object.entries(runner.profileDescriptions ?? {})) {
+        if (!(name in descriptions)) descriptions[name] = description
+      }
+    }
+    return descriptions
+  })
   const labelOptions = computed(() => sortedUnion(runners.value.map(r => r.labels)))
 
   const repoName = (id: string): string => {
@@ -43,5 +52,5 @@ export function useFleetDispatchOptions(slug: string) {
   const runnerName = (id: string | null): string | null =>
     id === null ? null : (runners.value.find(r => r.id === id)?.name ?? id)
 
-  return { repos, runners, moreRepos, moreRunners, load, settled, profileOptions, labelOptions, repoName, runnerName }
+  return { repos, runners, moreRepos, moreRunners, load, settled, profileOptions, profileDescriptions, labelOptions, repoName, runnerName }
 }
